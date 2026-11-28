@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -30,9 +30,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `USER_REWORK` `From`: `DOCUMENTING` `FailureType`: `IMPLEMENTATION`
-`Reason`:
-`The user asked Developer to fix limitation L6 of the implementation review: compare_verdicts misses an end or start that differs only in its item when both pieces name the same entry.`
+`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`Developer fixed L6 under recovery frame 2: compare_verdicts now gives an end or start difference when paired pieces name the same entry under different items. Tester re-verifies AC-058, then implementation Reviewer rechecks L6.`
 
 ## Recovery
 
@@ -49,7 +48,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `DOCUMENTING` `Owner`: `DEVELOPING` `FailureType`: `IMPLEMENTATION`
 `Reason`:
 `The user asked Developer to fix limitation L6 of the implementation review (.standards/docs/reviews/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896/implementation.md): compare_verdicts must give an end or start difference when paired pieces' items differ, even when their entries are the same.`
-`ResumeAt`: `DOCUMENTING` `RerunThrough`: `NONE`
+`ResumeAt`: `DOCUMENTING` `RerunThrough`: `REVIEWING_IMPLEMENTATION`
 
 ## Outstanding Obligations
 

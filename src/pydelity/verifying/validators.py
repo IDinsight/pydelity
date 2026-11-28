@@ -1625,8 +1625,10 @@ def _point(item: str, entry: str | None) -> str:
     Returns
     -------
     str
-        The entry's ID when the piece names one, else the item's. An entry's ID
-        starts with its item's.
+        The item's ID when the piece names no entry, and the entry's ID when the
+        entry belongs to the item, since an entry's ID starts with its item's.
+        Otherwise both, so that two points with the same entry under different
+        items differ.
 
     Examples
     --------
@@ -1634,9 +1636,18 @@ def _point(item: str, entry: str | None) -> str:
     'p0004-002.3'
     >>> _point("p0004-002", None)
     'p0004-002'
+    >>> _point("p0004-001", "p0004-002.3")
+    'p0004-001 (entry p0004-002.3)'
     """
 
-    return item if entry is None else entry
+    if entry is None:
+        return item
+    # An entry's ID is its list's ID, a dot and its position, so the entry ID
+    # alone names the item too. An entry from another item breaks the `ids` check,
+    # and naming both keeps that point apart from the same entry under its own item.
+    if entry.startswith(f"{item}."):
+        return entry
+    return f"{item} (entry {entry})"
 
 
 def _printed_forms(page: PageFile) -> list[str]:

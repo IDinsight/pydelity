@@ -1344,6 +1344,49 @@ deletions), SHA-256 starting `0e203a086200d51d`.
 - `IssueName`'s `verifier` comment still covers page breaks; DEV-015 limits it
   to the survey and page extraction when the page-break verifier issue goes.
 
+**L6 correction (recovery frame 2)**
+
+- Defect: `_point` named an end or start by its entry alone whenever the piece
+  named one. Two paired pieces with the same entry under different items, such
+  as `p0007-004` / `p0007-004.2` and `p0007-002` / `p0007-004.2`, gave the same
+  value, so `compare_verdicts` returned no difference. Pairing already used the
+  item and the entry.
+- Fix: `_point` returns the entry's ID alone only when it starts with the item's
+  ID and a dot, as every entry ID from page extraction does. Otherwise it
+  returns `<item> (entry <entry>)`, such as `p0007-002 (entry p0007-004.2)`.
+  Values and messages for verdicts that pass `ids` are unchanged. The
+  difference's `details` keep the kept piece's earlier `item` and `entry` as
+  before, so an `end` difference holds both verdicts' item and entry.
+- Evidence, 2026-11-28, repo root, on `b34a4b8` plus the uncommitted change
+  (macOS arm64, Python 3.13.9, tools from `.venv/bin`). Assessed content:
+  `git diff HEAD -- src scripts examples docs` (1 file, 16 insertions and 5
+  deletions), SHA-256 starting `79a5c9dbf9228e4c`.
+  - Scratchpad `dev013_l6_check.py` (`PYTHONPATH=src`, verdicts built in code):
+    12 of 12 checks passed. Against `git archive HEAD src` it fails its first
+    check: `compare_verdicts` returns `[]` for the review's case.
+    - The review's case gives one `end` difference with `details`
+      `{"entry": "p0007-004.2", "field": "end", "item": "p0007-004", "kept": "p0007-004.2", "verifier": "p0007-002 (entry p0007-004.2)"}`
+      and the message "in piece 1 (p0007-004 to p0008-001), the end is
+      p0007-004.2 in the kept verdict and p0007-002 (entry p0007-004.2) in the
+      verifier's".
+    - The same for a start (`p0008-003 (entry p0008-001.1)`), and with the stray
+      entry in the kept verdict instead.
+    - Both the end and the start stray: no pair, so two `piece` differences, the
+      verifier's naming both IDs at each end.
+    - Unchanged: same verdicts give nothing; valid entries give entry IDs;
+      pieces without entries give item IDs; an entry against no entry gives the
+      entry ID and the item ID. An item ID that is a prefix of the entry's
+      without the dot (`p0007-00`) names both.
+  - `ruff check scripts src tests`, `ruff format --check scripts src tests` (101
+    files) and `ty check scripts src tests`: all passed.
+    `interrogate scripts src tests`: 100%.
+  - `--doctest-modules src`: 40 passed, 1 skipped, including `_point`'s new
+    example.
+  - `.venv/bin/pytest --numprocesses auto -p no:cacheprovider`: 261 passed.
+  - `scripts/generate_reference_docs.py`, then the Markdown formatter (outside
+    the sandbox): no reference page changed. `markdownlint-cli2 --all-files`:
+    passed.
+
 ### DEV-014 — The stand-in answers a break's requests in arrival order
 
 `Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-040, AC-042`
@@ -1829,3 +1872,27 @@ plus the uncommitted DEV-016 changes (macOS arm64, Python 3.13.9, tools from
   under load before the rework (DEV-013). For Documenter:
   `guides/command-line.md`, `guides/python.md`, `guides/outputs.md` and
   `guides/verifiers.md` still describe the old page-break verifier (DEV-015).
+
+### Limitation L6 (recovery frame 2, 2026-11-28)
+
+- The user asked during `DOCUMENTING` to fix L6 of the implementation review
+  (`.standards/docs/reviews/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896/implementation.md`):
+  `compare_verdicts` gave no `end` or `start` difference when paired pieces
+  named the same entry under different items. Recovery frame 2
+  (`Owner: DEVELOPING`, `ResumeAt: DOCUMENTING`) belongs to Developer.
+- No Developer assignment was interrupted: the plan was `COMPLETE` when the
+  rework was routed, so no suspended assignment is saved.
+- DEV-013 is reopened. Its approved outcome already compares each pair's end and
+  start by item and entry (design, **Verdict comparison**), so the fix needs no
+  new approval. Only `_point` changes: a point names its entry alone when the
+  entry belongs to the item, as before, and names both otherwise.
+- Done: DEV-013's L6 correction and its evidence are recorded, and the plan is
+  `COMPLETE` again.
+- Reruns before the frame returns to `DOCUMENTING`, with `RerunThrough` set to
+  `REVIEWING_IMPLEMENTATION`:
+  - Tester re-verifies `AC-058` against the changed `compare_verdicts`. The
+    existing tests pass unchanged, and none covers an entry that is not in its
+    item.
+  - The implementation Reviewer rechecks L6, as the review asks.
+- The change touches no reference page, guide or README, so it adds no
+  documentation work.
