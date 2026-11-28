@@ -17,7 +17,7 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
 - `Architecture`:
   `.standards/docs/specs/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md`
 - `Request`:
-  `Build page-break verification (step 3) on top of 0.2.0: one verdict per break between consecutive pages, judged from both whole pages, naming the continuing pieces by item ID with their join rules, repeated header rows, repeated items, continuation markers and continuing containers; code checks and the survey's start-marker hint; an opt-in verifier; the step's settings, pause, estimate, spend control, reuse, review list, report, Python functions, smoke test and reference pages, ready for release 0.3.0. Rework of 2026-11-28 after the real Anthropic runs (DEV-012 to DEV-016): new_entry from a text item, a repeat cell join, the unfinished-text rule, a narrower start-marker hint, and a verifier that judges each break a second time without seeing the first, compared in code.`
+  `Build page-break verification (step 3) on top of 0.2.0: one verdict per break between consecutive pages, judged from both whole pages, naming the continuing pieces by item ID with their join rules, repeated header rows, repeated items, continuation markers and continuing containers; code checks and the survey's start-marker hint; an opt-in verifier; the step's settings, pause, estimate, spend control, reuse, review list, report, Python functions, smoke test and reference pages, ready for release 0.3.0. Rework of 2026-11-28 after the real Anthropic runs (DEV-012 to DEV-016): new_entry from a text item, a repeat cell join, the unfinished-text rule, a narrower start-marker hint, and a verifier that judges each break a second time without seeing the first, compared in code. Second rework of 2026-11-28 after the GPF runs (DEV-017): a paragraph-end cue in the instructions.`
 
 ## Build Steps
 
@@ -1781,6 +1781,96 @@ plus the uncommitted DEV-016 changes (macOS arm64, Python 3.13.9, tools from
   through `request_sizes`, which sets `judge`, and breaks whose pages are not
   written yet need the judge.
 
+### DEV-017 — The paragraph-end cue
+
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-022, AC-033, AC-063`
+
+**Goal**
+
+Tell the model that a sentence ending on a line that stops short ends its
+paragraph, so that it does not join two paragraphs across a break, and size
+requests made before the survey for the longer instructions.
+
+**Affected Area**
+
+MODIFY `src/pydelity/verifying/prompts.py` (the "When text carries on" rule) and
+`src/pydelity/verifying/verification.py` (`_INSTRUCTIONS_ALLOWANCE_CHARS` and
+its comment).
+
+**Expected Outcome**
+
+- The "When text carries on" rule, which both agents get, adds the cue after its
+  sentence on a paragraph broken between two sentences: a sentence that ends on
+  a line that stops short, with room left on that line for the next word or
+  character, ends its paragraph, so the paragraph does not carry on across the
+  break, even when the page after the break shows no other sign of a new
+  paragraph. The room is judged against the same text's other lines on the page
+  before the break, not against the page after it, whose lines may run wider.
+  The cue names no language, script, marker style or direction. `PROMPT_VERSION`
+  stays 1.
+- `_INSTRUCTIONS_ALLOWANCE_CHARS` is at least the longest instructions and
+  verdict format measured with the cue on the local real surveys under
+  `pydelity-output/` (git-ignored, read only), rounded up as before, and its
+  comment gives the new largest figure.
+- Nothing else changes: no schema, check, request shape, fixture, example or
+  reference page.
+
+**Self-Check**
+
+The lint commands; pytest and doctests, with any test that pins the old rule or
+allowance listed for Tester; a scratchpad script that reads the built
+instructions for the cue and its place in the rule, checks the rules for
+language, script, direction and marker words, and measures the instructions and
+verdict format on every local survey that loads, before and after the cue; the
+reference-page generator and the Markdown formatter, with no page changing.
+
+Evidence, 2026-11-28, repo root, on `9d1db1f` plus the uncommitted DEV-017
+changes (macOS arm64, Python 3.13.9, tools from `.venv/bin`). Assessed content:
+`git diff HEAD -- src scripts examples docs` (2 files, 8 insertions and 3
+deletions), SHA-256 starting `07f805e40816e895`.
+
+- `ruff check scripts src tests`, `ruff format --check scripts src tests` (101
+  files) and `ty check scripts src tests`: all passed.
+  `interrogate scripts src tests`: 100%.
+- `.venv/bin/pytest --numprocesses auto -p no:cacheprovider`: 262 passed, none
+  failed. No test pins the rule's text or the allowance, so none needs updating.
+  `--doctest-modules src`: 40 passed, 1 skipped.
+- Scratchpad `dev017_measure.py` (read only, `PYTHONPATH=src`) built the
+  instructions and verdict format (5,270 characters) for each `pdf_survey.json`
+  under `pydelity-output/`. 54 surveys load. The other 41, under `real/` and
+  `real-0.2.0/`, were written before surveys held `hints` and `verification`, so
+  they no longer load.
+  - Before the cue: 12,082 to 15,229 characters. The largest,
+    `real-hints/openai/verify/irs_form_w9`, was already above the old allowance
+    of 14,000, which came from 13,967 measured before the first rework's rules.
+  - With the cue: 12,495 to 15,642 characters (the cue adds 413 to each). The
+    largest is the same survey. The allowance is now 16,000.
+- Scratchpad `dev017_check.py` (`PYTHONPATH=src`): 9 of 9 checks passed. The
+  built instructions hold the cue's two sentences after the sentence on a
+  paragraph broken between two sentences and before the sentence on new entries,
+  inside "When text carries on", which still sits between "Text joins" and
+  "Tables". The rule holds none of 23 language, script, direction, punctuation,
+  document-type and marker words checked, such as "Arabic", "right-to-left",
+  "margin", "full stop", "indent", "report" and "contd". Its one "left" is "room
+  left". The cue is also in instructions that end with the user's own.
+  `PROMPT_VERSION` is 1, and `_INSTRUCTIONS_ALLOWANCE_CHARS` is 16,000.
+- `scripts/generate_reference_docs.py`, then the Markdown formatter (outside the
+  sandbox, which blocks prek's log in `~/.cache/prek`): no reference page
+  changed.
+
+**Implementation Notes**
+
+- The cue opens with "But", since it limits the sentence before it: a paragraph
+  broken between two sentences is unfinished unless the earlier sentence ends on
+  a short line. "Room left" means the room that remains on the line, not a side
+  of the page.
+- `PROMPT_VERSION`'s comment asks for a new version whenever the instructions
+  change. The scope and design keep it at 1 until 0.3.0 ships, so it stays 1.
+  Verdict files written before the cue still load and are reused, so real runs
+  on the changed prompt need new output folders or `--overwrite`.
+- `docs/src/content/docs/guides/page-breaks.md` states the unfinished-text rule
+  without the cue. It is Documenter's.
+
 ---
 
 ## Plan Notes
@@ -1896,3 +1986,35 @@ plus the uncommitted DEV-016 changes (macOS arm64, Python 3.13.9, tools from
   - The implementation Reviewer rechecks L6, as the review asks.
 - The change touches no reference page, guide or README, so it adds no
   documentation work.
+
+### Paragraph-end cue (recovery frame 1, 2026-11-28)
+
+- In the user's GPF reading runs, both judgments joined two paragraphs at pages
+  107–108 although the earlier one ends on a last line that stops short (R-5 of
+  the final-deliverable review). The user's rework (recovery frame 1,
+  `Owner: SCOPING`, `ResumeAt: REVIEWING_FINAL`, `RerunThrough: DOCUMENTING`,
+  reason "The user asked for a prompt cue after GPF reading's real runs joined
+  two separate paragraphs (R-5)…") reran Scoper, who added `AC-063`, and
+  Architect, whose design adds one build step. Developer reruns downstream with
+  its full gate.
+- No Developer assignment was interrupted: the plan was `COMPLETE` when final
+  review routed the rework, so no suspended assignment is saved.
+- DEV-001 to DEV-016 stay `DONE`. DEV-017 is new, since no approved step's
+  outcome holds the cue, and it changes the instructions every request sends, so
+  the plan was `PROPOSED` again. The user approved it on 2026-11-28. It adds no
+  names.
+- Tests are Tester's. DEV-017's evidence lists any test that pins the old rule
+  or allowance.
+- No real model run, download or new dependency is planned. Real runs on the
+  changed prompt, at least GPF reading pages 107–108, are the user's, with new
+  output folders or `--overwrite`, since `PROMPT_VERSION` stays 1.
+- Handoff to Tester, 2026-11-28: DEV-017 is `DONE`, and the plan is `COMPLETE`
+  on `9d1db1f` plus DEV-017's uncommitted changes (see its evidence for the
+  content's SHA-256). No existing test fails or pins the rule's text or the
+  allowance. For Tester: `AC-063` (the cue in the built instructions), `AC-022`
+  (the cue names no language, script, marker style or direction) and `AC-033`
+  (an estimate made before the survey uses the 16,000-character allowance). For
+  Documenter: `guides/page-breaks.md` states the unfinished-text rule without
+  the cue.
+- Reruns before frame 1 resumes `REVIEWING_FINAL`, as its `RerunThrough` of
+  `DOCUMENTING` sets: Tester, the implementation Reviewer and Documenter.

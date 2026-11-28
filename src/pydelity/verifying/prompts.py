@@ -114,7 +114,12 @@ when either cell has no text.
 When text carries on. Text or a list entry carries on only when the break cuts off a \
 sentence, a paragraph or an entry, so that the text itself is unfinished at the end \
 of the page before the break. A paragraph that breaks between two sentences, with no \
-new paragraph starting on the page after the break, is unfinished. An entry that is \
+new paragraph starting on the page after the break, is unfinished. But a sentence that \
+ends on a line that stops short, with room left on that line for the next word or \
+character, ends its paragraph, so the paragraph does not carry on across the break, \
+even when the page after the break shows no other sign of a new paragraph. Judge that \
+room against the other lines of the same text on the page before the break, not \
+against the page after the break, whose lines may run wider. An entry that is \
 complete on the page before the break, followed by an entry with its own new number, \
 is a new entry: use new_entry, not continue_entry.
 
