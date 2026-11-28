@@ -17,6 +17,11 @@ frame 1 (`Owner: SCOPING`, `ResumeAt: REVIEWING_FINAL`,
 review (2026-11-22, HEAD `8201e2e`, AC-001 to AC-051) is superseded; see
 **Progress and Conclusion**.
 
+It was rerun on 2026-11-28 inside recovery frame 2 (`Owner: DEVELOPING`,
+`ResumeAt: DOCUMENTING`, `RerunThrough: REVIEWING_IMPLEMENTATION`), after the
+user had Developer fix limitation L6. The inputs below are the ones of that
+rerun.
+
 - Cycle mode `STANDARD`, completion policy `FULL_DELIVERABLE`, project mode
   `BROWNFIELD`. Current acceptance set: `AC-001` to `AC-024`, `AC-027`,
   `AC-028`, `AC-031` to `AC-035`, `AC-037` to `AC-049`, `AC-052` to `AC-062`.
@@ -26,14 +31,21 @@ review (2026-11-22, HEAD `8201e2e`, AC-001 to AC-051) is superseded; see
   assessed:
   - scope `f8655478af2060c8`
   - design `5bd367355f1a64b8`
-  - plan `c8107620423e0d6e` (`COMPLETE`, `AFTER_IMPLEMENTATION`,
-    `Current Increment: NONE`, DEV-001 to DEV-016 `DONE`)
+  - plan `9c6b306b3aa87eef` (`COMPLETE`, `AFTER_IMPLEMENTATION`,
+    `Current Increment: NONE`, DEV-001 to DEV-016 `DONE`, with DEV-013's L6
+    correction). The first pass assessed `c8107620423e0d6e`; the plan changed
+    only by the L6 notes.
   - context `0e940ffe605aecff`
-  - verification report `783bc5e09658a610` (`COMPLETE`, `FULL`, `NONE`), as
-    committed in `5f5e75d`
+  - verification report `e790084c2a16150a` (`COMPLETE`, `FULL`, `NONE`), as
+    committed in `b8a31b7`. The first pass assessed `783bc5e09658a610`.
 - Change: `main...HEAD` on `tz6/pipeline-step-3`, merge base `7dc2cba` (0.2.0),
-  HEAD `5f5e75d`, also pushed as `origin/tz6/pipeline-step-3`. The working tree
+  HEAD `b8a31b7`, also pushed as `origin/tz6/pipeline-step-3`. The working tree
   is clean apart from this report.
+  - The L6 fix is `e1d8cb9` (Developer: `_point` in
+    `src/pydelity/verifying/validators.py`, now `87f3aade9e4ecab1`) and
+    `b8a31b7` (Tester: C7 in `tests/pydelity/verifying/test_validators.py`, now
+    `e98a6c468d84e695`). Both hashes match the verification report. Since
+    `5f5e75d`, nothing else outside `.standards/` changed.
   - The rework is `50229ba` to `bc56b21` (Developer) and `5f5e75d` (Tester).
     Reviewed as `git diff 1a0cae1..HEAD -- . ':!.standards'`: 29 files.
   - `5f5e75d` changes only tests, `tests/conftest.py`,
@@ -54,7 +66,11 @@ review (2026-11-22, HEAD `8201e2e`, AC-001 to AC-051) is superseded; see
   - `verifying/prompts.py` (the rework diff: the `new_entry`, `repeat` and "When
     text carries on" rules, the removed verifier prompt)
   - `verifying/schemas.py` in full
-  - `verifying/validators.py` `review_issues`, `_issue`, `_issue_item`
+  - `verifying/validators.py` `review_issues`, `_issue`, `_issue_item`, and for
+    the L6 recheck `_point`, `_pair_differences`, `_pair_pieces` and
+    `_piece_difference`
+  - `extracting/extraction.py`, where item IDs (`p0003-004`), container IDs
+    (`p0003-c01`) and entry IDs (`p0003-004.2`) are built
   - `costs/budget.py` (`BreakRequestSize`, `estimate_page_breaks`)
   - `pipeline/runner.py` `_breaks_estimate`, `_breaks_estimate_before_survey`,
     the step's `StepModel` (`verify=config.verify_page_breaks`)
@@ -67,7 +83,8 @@ review (2026-11-22, HEAD `8201e2e`, AC-001 to AC-051) is superseded; see
   Results**.
 - Tests read: the scenario list in the verification report, and in
   `tests/pydelity/verifying/test_verification.py` F3', F5'/F7', F9 and A3', to
-  see what they assert.
+  see what they assert. For the L6 recheck, C7 in
+  `tests/pydelity/verifying/test_validators.py`.
 - Project references: `NONE` (`.standards/project-references/` does not exist).
 - Session: this Reviewer conversation holds no authoring history. The client
   gives no session or model metadata, so freshness and the authoring models are
@@ -84,49 +101,96 @@ code does what the AC asks and the evidence shows it. ACs the rework did not
 touch were rechecked against the rework diff for side effects; their earlier
 evidence stands where its source is unchanged.
 
-| Obligation                                                     | Assessed evidence                                                                                                                                                                                                                                                      | Current disposition                                                                          |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| AC-001, AC-002, AC-003, AC-004, AC-005, AC-006, AC-007, AC-008 | Run flow, current page files, pause, API, `load` and model settings are unchanged by the rework. R1, R3, R4, R7, U4–U7, U11, API1, API2, CFG1 all pass on `5f5e75d`.                                                                                                   | Supported                                                                                    |
-| AC-009                                                         | `ask_model` builds one request from `judge_break` for both agents; the step's instructions go last. F2+P3; F5'/F7' assert the verifier's body equals the judge's.                                                                                                      | Supported                                                                                    |
-| AC-010                                                         | `examples/config.yaml` comments changed only. Example-config completeness test passes.                                                                                                                                                                                 | Supported                                                                                    |
-| AC-011, AC-012                                                 | Verdict and verdict file fields unchanged apart from `verification`. F1, V1, V7.                                                                                                                                                                                       | Supported                                                                                    |
-| AC-013, AC-014                                                 | `joins` matches the design's join table (subagent reference check, pass and fail). V1, V2, V11, V13.                                                                                                                                                                   | Supported. L7 notes messages that leave out a second reason.                                 |
-| AC-052                                                         | `new_entry` ends in a list or text item and starts in a list item; the rule is in `_RULES`. V10, V11; subagent.                                                                                                                                                        | Supported                                                                                    |
-| AC-053                                                         | `TextJoin` holds `repeat`; `joins` allows it only in `cell_joins`; `repeats` checks each `repeat` cell against the split row, in any script. V12–V14; subagent (Chinese, Arabic, Japanese, NFKC).                                                                      | Supported. L1 covers the design-accepted looseness of matching any cell.                     |
-| AC-054                                                         | Read `_RULES` "When text carries on": unfinished text only; a paragraph broken between sentences with no new paragraph is unfinished; a complete entry then a newly numbered one is `new_entry`. Sent in both agents' requests.                                        | Supported (prompt rule; code cannot enforce it, as the design says)                          |
-| AC-015, AC-024                                                 | `header_rows` unchanged. V1, V4.                                                                                                                                                                                                                                       | Supported. L4 stands.                                                                        |
-| AC-016                                                         | `repeated_items` and `repeats` unchanged for items. V1, V5.                                                                                                                                                                                                            | Supported. L1, L2 stand.                                                                     |
-| AC-017, AC-018                                                 | Unchanged. V1, V6, V7, H1.                                                                                                                                                                                                                                             | Supported. L5 stands.                                                                        |
-| AC-019, AC-020, AC-021                                         | Unchanged checks, rotation and rendering. V3, P1, P2, V8; subagent fuzzing on self-contradicting page files raised nothing.                                                                                                                                            | Supported                                                                                    |
-| AC-022                                                         | Greps of `verifying/*.py`: the only direction text is a statement chosen from each page's own value; the start-marker exceptions read only the verdict's join, markers and the start item's kind.                                                                      | Supported                                                                                    |
-| AC-023                                                         | One output validator for both agents; `ModelRetry` only for `run_checks` failures; last verdict kept. A1, L1, A3'.                                                                                                                                                     | Supported                                                                                    |
-| AC-055                                                         | Hints sit under their heading. `start_markers` skips `append_rows` and a piece with a marker on its start item (and start row for a table). V9, V15–V18; subagent.                                                                                                     | Supported. L9 notes two loose spots in the design's wording.                                 |
-| AC-056                                                         | `review_issues` lists hint differences unless a verification exists with no differences; `hints` keeps them; no retry message holds one. V9, F5'/F7', A2.                                                                                                              | Supported. L6 is one rare case where a verifier match is overstated.                         |
-| AC-027, AC-028                                                 | `verification=None` without the verifier; `verify_page_breaks` wiring unchanged (`StepModel.verify`). R1, CFG2, U12, U13.                                                                                                                                              | Supported                                                                                    |
-| AC-057                                                         | `_judge_break` sends the same request for `VERIFIER` after the judge's file is written, through the same agent factory and validator. F5'/F7' (equal bodies, ledger judge then verifier), A3' (sent back within `check_retries`).                                      | Supported                                                                                    |
-| AC-058                                                         | `compare_verdicts(kept, verifier)` with the judge's verdict kept; pairing, field order and uncompared fields match the design (subagent reference over 202,000 fuzzed pairs, plus C1–C6). No third request exists in the code.                                         | Supported, apart from L6 (an end or start that differs only in its item when entries match). |
-| AC-059                                                         | `BreakVerification` holds `attempts`, `checks`, `differences`, `verdict`; written by `_verified_file`. F5', F7', A3'.                                                                                                                                                  | Supported                                                                                    |
-| AC-031                                                         | Issues name the step, both pages and the item. F7', A1, H1; subagent. `item_id` can hold a container ID (L8, unchanged since the earlier pass).                                                                                                                        | Supported                                                                                    |
-| AC-032, AC-034                                                 | Each agent's request goes through `model.model.for_page(agent=..., page_index=earlier)`, so the ledger and `SpendGuard` cover verifier requests. U6, U12, F3', F9, R6 (corrected).                                                                                     | Supported                                                                                    |
-| AC-033                                                         | `estimate_page_breaks` prices `int(judge) + int(verify)` agents per break; `request_sizes` sets `judge=planned.unverified is None`; the runner passes unreused breaks only. U8, F3', E1, R5, U9.                                                                       | Supported                                                                                    |
-| AC-035                                                         | Fingerprint and `_matching_break` unchanged in substance. U4, F1, F2, Tester's one-off check (Execution Evidence 9).                                                                                                                                                   | Supported                                                                                    |
-| AC-060                                                         | `_needs_verifier` (model judgment, no verification, verifier on) sets `PlannedBreak.unverified`; `_judge_break` skips the judge and `_verified_file` keeps `verdict`, `checks`, `hints`. Another step's verifier reaches a break only through page bytes. F3', F9, F1. | Supported                                                                                    |
-| AC-037, AC-038                                                 | Two atomic writes per verified break; the judge's file is saved before the verifier's request. `_run` maps errors for either agent. F8, L1–L4, F9.                                                                                                                     | Supported                                                                                    |
-| AC-039                                                         | `_break_verifier_text` says matches, lists each difference, or no verifier ran; text goes through the existing escaping. H1, H2, U10, F5'/F7'.                                                                                                                         | Supported                                                                                    |
-| AC-040                                                         | 261 tests, run by Reviewer on `5f5e75d`.                                                                                                                                                                                                                               | Supported                                                                                    |
-| AC-041                                                         | `.github/` unchanged; Tester's ruleset read and Python 3.14 run.                                                                                                                                                                                                       | Supported                                                                                    |
-| AC-042                                                         | macOS smoke run by Tester on `bc56b21` source. Pull request 16's Linux and Windows wheel jobs passed, but on `d2e8cca`, before the rework's source changes. No check run exists for `5f5e75d`.                                                                         | Permitted later dependency (below)                                                           |
-| AC-043                                                         | Tester's build and `twine check --strict` on `bc56b21`; packaging inputs unchanged since.                                                                                                                                                                              | Supported                                                                                    |
-| AC-044                                                         | `pyproject.toml` text unchanged and correct. The README still describes a reviewing verifier (`README.md:18-20`, `:102`, per Tester).                                                                                                                                  | Package text supported; README is a permitted later dependency                               |
-| AC-045                                                         | Release config and the `0.2.0` manifest unchanged.                                                                                                                                                                                                                     | Readiness supported; the release follows sign-off and merge                                  |
-| AC-046, AC-048, AC-049                                         | The guides and README from `1a0cae1` describe the replaced verifier.                                                                                                                                                                                                   | Permitted later dependency (Documenter, rerun next)                                          |
-| AC-047                                                         | Tester regenerated all 13 reference pages on `bc56b21`, byte-identical; `page-break-json.md` and `page-break-checks.md` describe `repeat`, `verdicts_differ` and `verification`'s new fields. Source and scripts unchanged since.                                      | Supported in code; Documenter regenerates only if the docs work changes the code             |
-| AC-061, AC-062                                                 | None yet.                                                                                                                                                                                                                                                              | Permitted later dependency (the user's real runs)                                            |
+| Obligation                                                     | Assessed evidence                                                                                                                                                                                                                                                                                                          | Current disposition                                                              |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| AC-001, AC-002, AC-003, AC-004, AC-005, AC-006, AC-007, AC-008 | Run flow, current page files, pause, API, `load` and model settings are unchanged by the rework. R1, R3, R4, R7, U4–U7, U11, API1, API2, CFG1 all pass on `b8a31b7`.                                                                                                                                                       | Supported                                                                        |
+| AC-009                                                         | `ask_model` builds one request from `judge_break` for both agents; the step's instructions go last. F2+P3; F5'/F7' assert the verifier's body equals the judge's.                                                                                                                                                          | Supported                                                                        |
+| AC-010                                                         | `examples/config.yaml` comments changed only. Example-config completeness test passes.                                                                                                                                                                                                                                     | Supported                                                                        |
+| AC-011, AC-012                                                 | Verdict and verdict file fields unchanged apart from `verification`. F1, V1, V7.                                                                                                                                                                                                                                           | Supported                                                                        |
+| AC-013, AC-014                                                 | `joins` matches the design's join table (subagent reference check, pass and fail). V1, V2, V11, V13.                                                                                                                                                                                                                       | Supported. L7 notes messages that leave out a second reason.                     |
+| AC-052                                                         | `new_entry` ends in a list or text item and starts in a list item; the rule is in `_RULES`. V10, V11; subagent.                                                                                                                                                                                                            | Supported                                                                        |
+| AC-053                                                         | `TextJoin` holds `repeat`; `joins` allows it only in `cell_joins`; `repeats` checks each `repeat` cell against the split row, in any script. V12–V14; subagent (Chinese, Arabic, Japanese, NFKC).                                                                                                                          | Supported. L1 covers the design-accepted looseness of matching any cell.         |
+| AC-054                                                         | Read `_RULES` "When text carries on": unfinished text only; a paragraph broken between sentences with no new paragraph is unfinished; a complete entry then a newly numbered one is `new_entry`. Sent in both agents' requests.                                                                                            | Supported (prompt rule; code cannot enforce it, as the design says)              |
+| AC-015, AC-024                                                 | `header_rows` unchanged. V1, V4.                                                                                                                                                                                                                                                                                           | Supported. L4 stands.                                                            |
+| AC-016                                                         | `repeated_items` and `repeats` unchanged for items. V1, V5.                                                                                                                                                                                                                                                                | Supported. L1, L2 stand.                                                         |
+| AC-017, AC-018                                                 | Unchanged. V1, V6, V7, H1.                                                                                                                                                                                                                                                                                                 | Supported. L5 stands.                                                            |
+| AC-019, AC-020, AC-021                                         | Unchanged checks, rotation and rendering. V3, P1, P2, V8; subagent fuzzing on self-contradicting page files raised nothing.                                                                                                                                                                                                | Supported                                                                        |
+| AC-022                                                         | Greps of `verifying/*.py`: the only direction text is a statement chosen from each page's own value; the start-marker exceptions read only the verdict's join, markers and the start item's kind.                                                                                                                          | Supported                                                                        |
+| AC-023                                                         | One output validator for both agents; `ModelRetry` only for `run_checks` failures; last verdict kept. A1, L1, A3'.                                                                                                                                                                                                         | Supported                                                                        |
+| AC-055                                                         | Hints sit under their heading. `start_markers` skips `append_rows` and a piece with a marker on its start item (and start row for a table). V9, V15–V18; subagent.                                                                                                                                                         | Supported. L9 notes two loose spots in the design's wording.                     |
+| AC-056                                                         | `review_issues` lists hint differences unless a verification exists with no differences; `hints` keeps them; no retry message holds one. V9, F5'/F7', A2.                                                                                                                                                                  | Supported. L6, which could overstate a verifier match, is fixed.                 |
+| AC-027, AC-028                                                 | `verification=None` without the verifier; `verify_page_breaks` wiring unchanged (`StepModel.verify`). R1, CFG2, U12, U13.                                                                                                                                                                                                  | Supported                                                                        |
+| AC-057                                                         | `_judge_break` sends the same request for `VERIFIER` after the judge's file is written, through the same agent factory and validator. F5'/F7' (equal bodies, ledger judge then verifier), A3' (sent back within `check_retries`).                                                                                          | Supported                                                                        |
+| AC-058                                                         | `compare_verdicts(kept, verifier)` with the judge's verdict kept; pairing, field order and uncompared fields match the design (subagent reference over 202,000 fuzzed pairs, plus C1–C6). Ends and starts are compared by item and entry since `e1d8cb9` (C7; Reviewer's L6 recheck). No third request exists in the code. | Supported. L6 is fixed.                                                          |
+| AC-059                                                         | `BreakVerification` holds `attempts`, `checks`, `differences`, `verdict`; written by `_verified_file`. F5', F7', A3'.                                                                                                                                                                                                      | Supported                                                                        |
+| AC-031                                                         | Issues name the step, both pages and the item. F7', A1, H1; subagent. `item_id` can hold a container ID (L8, unchanged since the earlier pass).                                                                                                                                                                            | Supported                                                                        |
+| AC-032, AC-034                                                 | Each agent's request goes through `model.model.for_page(agent=..., page_index=earlier)`, so the ledger and `SpendGuard` cover verifier requests. U6, U12, F3', F9, R6 (corrected).                                                                                                                                         | Supported                                                                        |
+| AC-033                                                         | `estimate_page_breaks` prices `int(judge) + int(verify)` agents per break; `request_sizes` sets `judge=planned.unverified is None`; the runner passes unreused breaks only. U8, F3', E1, R5, U9.                                                                                                                           | Supported                                                                        |
+| AC-035                                                         | Fingerprint and `_matching_break` unchanged in substance. U4, F1, F2, Tester's one-off check (Execution Evidence 9).                                                                                                                                                                                                       | Supported                                                                        |
+| AC-060                                                         | `_needs_verifier` (model judgment, no verification, verifier on) sets `PlannedBreak.unverified`; `_judge_break` skips the judge and `_verified_file` keeps `verdict`, `checks`, `hints`. Another step's verifier reaches a break only through page bytes. F3', F9, F1.                                                     | Supported                                                                        |
+| AC-037, AC-038                                                 | Two atomic writes per verified break; the judge's file is saved before the verifier's request. `_run` maps errors for either agent. F8, L1–L4, F9.                                                                                                                                                                         | Supported                                                                        |
+| AC-039                                                         | `_break_verifier_text` says matches, lists each difference, or no verifier ran; text goes through the existing escaping. H1, H2, U10, F5'/F7'.                                                                                                                                                                             | Supported                                                                        |
+| AC-040                                                         | 262 tests, run by Reviewer on `b8a31b7`.                                                                                                                                                                                                                                                                                   | Supported                                                                        |
+| AC-041                                                         | `.github/` unchanged; Tester's ruleset read and Python 3.14 run.                                                                                                                                                                                                                                                           | Supported                                                                        |
+| AC-042                                                         | macOS smoke run by Tester on `e1d8cb9`. Pull request 16's Linux and Windows wheel jobs passed, but on `d2e8cca`, before the rework's source changes. No check run exists for `b8a31b7`.                                                                                                                                    | Permitted later dependency (below)                                               |
+| AC-043                                                         | Tester's build and `twine check --strict` on `e1d8cb9`; packaging inputs unchanged since.                                                                                                                                                                                                                                  | Supported                                                                        |
+| AC-044                                                         | `pyproject.toml` text unchanged and correct. The README still describes a reviewing verifier (`README.md:18-20`, `:102`, per Tester).                                                                                                                                                                                      | Package text supported; README is a permitted later dependency                   |
+| AC-045                                                         | Release config and the `0.2.0` manifest unchanged.                                                                                                                                                                                                                                                                         | Readiness supported; the release follows sign-off and merge                      |
+| AC-046, AC-048, AC-049                                         | The guides and README from `1a0cae1` describe the replaced verifier.                                                                                                                                                                                                                                                       | Permitted later dependency (Documenter, rerun next)                              |
+| AC-047                                                         | Tester regenerated all 13 reference pages on `e1d8cb9`, byte-identical; `page-break-json.md` and `page-break-checks.md` describe `repeat`, `verdicts_differ` and `verification`'s new fields. Source and scripts unchanged since.                                                                                          | Supported in code; Documenter regenerates only if the docs work changes the code |
+| AC-061, AC-062                                                 | None yet.                                                                                                                                                                                                                                                                                                                  | Permitted later dependency (the user's real runs)                                |
 
 ## Checks and Results
 
-All commands ran from the repo root on HEAD `5f5e75d` with a clean tree (apart
-from this report), macOS arm64, Python 3.13.9 in `.venv`, on 2026-11-28.
+L6 recheck (recovery frame 2), from the repo root on HEAD `b8a31b7` with a clean
+tree apart from this report, macOS arm64, Python 3.13.9 in `.venv`, on
+2026-11-28:
+
+- `node .standards/bin/check.mjs` before starting: passed.
+- A Reviewer script (not kept) built the review's L6 verdicts and ran
+  `compare_verdicts`, once with `PYTHONPATH=src` and once against
+  `git archive b34a4b8 src` (the code before the fix). It printed each module's
+  path to confirm which code ran.
+  - End case, the kept piece ending in `p0007-004` / `p0007-004.2` and the
+    verifier's in `p0007-002` / `p0007-004.2`: one `end` difference at HEAD,
+    with `kept` `p0007-004.2` and `verifier` `p0007-002 (entry p0007-004.2)`.
+    Nothing before the fix.
+  - Start case, `p0008-002` / `p0008-002.1` against `p0008-003` / `p0008-002.1`:
+    one `start` difference at HEAD, nothing before the fix.
+  - The same piece on both sides: no difference at HEAD or before.
+  - `_point` over 5 item IDs (including `p0003-00`, a prefix without the dot,
+    and the container ID `p0003-c01`) and 5 entry values (including none): 25
+    distinct values at HEAD, 16 clashes before the fix.
+- Entry IDs are built as `<item ID>.<position>` and item IDs hold no dot, so
+  `entry.startswith(f"{item}.")` is true exactly when the entry belongs to the
+  item. Pairing (`_pair_pieces`) already compared the item and entry and did not
+  change. The new value appears only where a piece names an entry outside its
+  item, which already fails `ids`.
+- `docs/src/content/docs/reference/page-break-checks.md` describes the
+  `verdicts_differ` details keys but not the shape of `kept` and `verifier` for
+  an end, so no page changes. Tester's regeneration on `e1d8cb9` agrees.
+- `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider`: 262
+  passed, exit 0, C7 included.
+- `.venv/bin/python -m pytest -q --doctest-modules src -p no:cacheprovider`: 40
+  passed, 1 skipped, `_point`'s new example included.
+- `.venv/bin/ruff check scripts src tests`,
+  `.venv/bin/ruff format --check scripts src tests` (101 files) and
+  `.venv/bin/ty check scripts src tests`: all passed.
+- `gh api .../commits/<HEAD>/check-runs` and
+  `gh pr list --head tz6/pipeline-step-3 --state open`, outside the sandbox: no
+  check runs and no open pull request for `b8a31b7`.
+- `node .standards/bin/check.mjs` after this report and the resume to
+  `DOCUMENTING`: no problem in Reviewer's files. Its 11 problems are all
+  Documenter's record, still `COMPLETE` from before the rework and not
+  accounting for AC-052 to AC-062. Documenter reconciles that record on its
+  frame 1 rerun, which is the next state.
+- Reused without rerunning, because `b8a31b7` changes only a test and records
+  since `e1d8cb9`: Tester's Python 3.14 run, build, `twine check --strict`,
+  macOS wheel smoke test and reference-page regeneration on `e1d8cb9` (Execution
+  Evidence 14).
+
+First pass, from the repo root on HEAD `5f5e75d` with a clean tree (apart from
+this report), macOS arm64, Python 3.13.9 in `.venv`, on 2026-11-28:
 
 - `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider`: 261
   passed, exit 0. The 70 warnings are the ones the verification report explains.
@@ -209,9 +273,10 @@ Carried over from the earlier review, still present:
 
 New in this review:
 
-- **L6 — an end or start that differs only in its item is no difference**
-  (`validators.py` `_pair_differences` with `_point`). `_point` names an end or
-  start by its entry ID when the piece names one, and ignores the item then.
+- **L6 — fixed: an end or start that differed only in its item was no
+  difference** (`validators.py` `_pair_differences` with `_point`). Before
+  `e1d8cb9`, `_point` named an end or start by its entry ID when the piece named
+  one, and ignored the item then.
   - Case: the kept piece ends in `p0007-004` / `p0007-004.2`, and the verifier's
     ends in `p0007-002` / `p0007-004.2`. `compare_verdicts` returns nothing. The
     same holds for starts.
@@ -232,6 +297,14 @@ New in this review:
     `later_item` differ give an `end` or `start` difference even when their
     entries are the same, with both verdicts' item and entry in the difference.
     The case above reproduces it. Reviewer rechecks it on the rerun.
+  - Fixed in `e1d8cb9`, rechecked by Reviewer on `b8a31b7` (see **Checks and
+    Results**). `_point` returns the entry ID alone only when the entry belongs
+    to the item, and otherwise `<item> (entry <entry>)`. The case above now
+    gives one `end` difference, and the start case one `start` difference. The
+    difference holds the kept piece's `item` and `entry` in `details` and each
+    verdict's point in `kept` and `verifier`, so both items and entries are
+    there. Values for verdicts that pass `ids` are unchanged. C7 covers the end
+    case and fails on the code before the fix. Nothing about L6 is open.
 - **L7 — `joins` messages can leave out a second reason.** `repeat` in a
   `text_join` whose end item is missing, and `newline` in `cell_joins` when the
   header-row count is also wrong, fail for the other reason first. The verdict
@@ -283,6 +356,12 @@ No blocking user question is open. `Active Work.BlockedOn` is `NONE`.
   was read against every current AC and the design's technical criteria. The
   suite and static checks were rerun on `5f5e75d`. The validators were checked
   by an independent read with fuzzing, and its one departure was reproduced.
+- Rerun in recovery frame 2: the user had Developer fix L6 after this review
+  first passed. The inputs were reconciled with Tester's at `b8a31b7`. Only
+  `_point`, C7 and the plan and verification records changed. Scope, design and
+  context are unchanged, so the other ACs' conclusions still hold. The fix was
+  rechecked against the original case, the start case and the code before it,
+  and the suite and static checks were rerun.
 - The gate passes:
   - no material finding or assessment gap is open;
   - every current AC is supported or has a permitted later dependency, with its
@@ -290,18 +369,18 @@ No blocking user question is open. `Active Work.BlockedOn` is `NONE`.
   - no blocking question is open, and no obligation belongs to this state;
   - `check` passes, and the inputs were rechecked against the hashes and HEAD
     above just before marking this report `COMPLETE`.
-- Next: Documenter (`DOCUMENTING`) reruns the docs under recovery frame 1
-  (`RerunThrough: DOCUMENTING`), then the frame returns to final review. Final
-  review must find Linux and Windows wheel CI on the reviewed HEAD for AC-042
-  and resolve every later dependency above.
+- Next: recovery frame 2 reaches its `RerunThrough` here, so it is popped and
+  the workflow resumes at Documenter (`DOCUMENTING`). Documenter reruns the docs
+  under recovery frame 1 (`RerunThrough: DOCUMENTING`), then that frame returns
+  to final review. Final review must find Linux and Windows wheel CI on the
+  reviewed HEAD for AC-042 and resolve every later dependency above.
 
 Plain-language summary: the reworked page-break code can move on to
 documentation. Nothing needs fixing first. The verifier now asks the same
 question a second time without seeing the first answer, code compares the two,
-and every difference goes on the review list. Tests, lint and type checks pass.
-One rare gap: if the second answer names a list entry under the wrong item and
-keeps doing so after its retries, the comparison misses it and the break reads
-as agreed (L6). The answer that is kept is not affected. Still unchecked: the
-wheel on Linux and Windows for the reworked code (CI runs when you open a pull
-request), the README and guides (Documenter, next), and real model runs (you, in
-new output folders).
+and every difference goes on the review list. The gap found in the first pass
+(L6) is fixed: when the second answer names a list entry under the wrong item,
+the comparison now reports it instead of reading the break as agreed. Tests,
+lint and type checks pass. Still unchecked: the wheel on Linux and Windows for
+the reworked code (CI runs when you open a pull request), the README and guides
+(Documenter, next), and real model runs (you, in new output folders).
