@@ -10,7 +10,7 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
 - Scope:
   `.standards/docs/scope/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md`
   (`AC-001` to `AC-024`, `AC-027`, `AC-028`, `AC-031` to `AC-035`, `AC-037` to
-  `AC-049`, `AC-052` to `AC-062`). `AC-025`, `AC-026`, `AC-029`, `AC-030`,
+  `AC-049`, `AC-052` to `AC-063`). `AC-025`, `AC-026`, `AC-029`, `AC-030`,
   `AC-036`, `AC-050` and `AC-051` are retired. Target maturity is Level 3.
   Architect mode: feature. The new step is a bounded capability that follows the
   shape the survey and page extraction already set (settings, checks and hints,
@@ -18,14 +18,18 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
   transition or a new cross-cutting rule.
 - Rework after the real runs. The user's ten Anthropic runs and their review
   (`.standards/docs/reviews/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896/final-deliverable.md`,
-  C12 and R-1 to R-4) led to the scope rework this revision follows. It changes
-  decisions 2, 4, 5, 7, 9, 13 and 14 and the sections they reach, and the rest
-  stands as built. The code from the earlier pass (`src/pydelity/verifying/` and
-  the run, estimate and report changes) is this cycle's own work, not baseline.
-  **Build Plan** lists only what changes in it. R-2, a header row that page
-  extraction misread, is a page file fault with no fix in this step. R-4, merge
-  or append for the same row, is the kind of disagreement the verifier's
-  comparison now flags.
+  C12 and R-1 to R-4) led to a first scope rework. It changed decisions 2, 4, 5,
+  7, 9, 13 and 14 and the sections they reach, and is built. The code from both
+  passes (`src/pydelity/verifying/` and the run, estimate and report changes) is
+  this cycle's own work, not baseline. R-2, a header row that page extraction
+  misread, is a page file fault with no fix in this step. R-4, merge or append
+  for the same row, is the kind of disagreement the verifier's comparison flags.
+- Second rework, which this revision follows. In the user's GPF reading runs
+  (same review, C25 and C26), both judgments joined two paragraphs at pages
+  107–108 although the earlier one ends on a last line that stops short (R-5).
+  `AC-063` adds a paragraph-end cue to the instructions. It changes decision 4,
+  **Judge request** and the estimate's instructions allowance, and the rest
+  stands as built. **Build Plan** lists only what changes.
 - Baseline: 0.2.0 as merged (`.standards/CONTEXT.md`). The designs of the survey
   (`git show 83743ef:...`), page extraction and the verifier cycle (both
   `git show af1b2d1:.standards/docs/specs/<id>.md`) stay in force. This design
@@ -69,13 +73,12 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
   `verifier`, the Python functions `verify_breaks` and `averify_breaks`, the
   module `verifying/verification.py`, the warning code `missing_page_files`, and
   the `run.json`, estimate and verdict-file field names and the check and hint
-  names. This revision's new names are proposals for the user to approve before
-  the build step that creates them: the cell join value `repeat`, the review
-  issue name `verdicts_differ`, the fields of `BreakVerification` (`attempts`,
-  `checks`, `differences`, `verdict`), the difference `details` keys (`field`,
-  `kept`, `verifier`, `item`, `entry`, `cell`) and their `field` values, the
-  function `compare_verdicts`, and the `BreakRequestSize` fields `chars` and
-  `judge`.
+  names. With the first rework's plan the user approved the cell join value
+  `repeat`, the review issue name `verdicts_differ`, the fields of
+  `BreakVerification` (`attempts`, `checks`, `differences`, `verdict`), the
+  difference `details` keys (`field`, `kept`, `verifier`, `item`, `entry`,
+  `cell`) and their `field` values, the function `compare_verdicts`, and the
+  `BreakRequestSize` fields `chars` and `judge`. This revision adds no names.
 - No project references exist under `.standards/project-references/`.
 
 ## Decision
@@ -141,7 +144,11 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
    with or without "(contd)", so that assembly keeps the text once (`AC-053`),
    or `null` where one side of the cell has no text. Text and list entries
    continue only when the break leaves the text itself unfinished, and the
-   instructions say so (**Judge request**, `AC-054`). Figures, fields and
+   instructions say so (**Judge request**, `AC-054`). They also say that a
+   sentence ending on a line that stops short, with room left for the next word
+   or character, ends its paragraph, so nothing continues there (`AC-063`). Code
+   cannot see where a page's last line ends, since page files give each item one
+   box and not one per line, so the cue is the model's. Figures, fields and
    formulas never continue: assembly has nothing to join for them, and a figure
    printed across two pages stays two images. The text join is the verdict's
    because code cannot choose it without language rules (`AC-014`).
@@ -335,6 +342,8 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
   **Checks and hints** (`joins`, `repeats`), **Judge request** (text joins
   rule).
 - `AC-054`: decision 4; **Judge request** (unfinished-text rule).
+- `AC-063`: decision 4; **Judge request** (paragraph-end cue); **Cost estimate**
+  (instructions allowance).
 - `AC-015`: **Verdict contract** (`repeated_header_rows`).
 - `AC-016`: **Verdict contract** (`repeated_items`).
 - `AC-017`: **Verdict contract** (`markers`), **Checks and hints** (`markers`).
@@ -603,10 +612,15 @@ judge's verdict is kept.
   6. When text continues: text or a list entry continues only when the break
      cuts off a sentence, paragraph or entry, so that the text itself is
      unfinished at the end of page N. A paragraph that breaks between two
-     sentences, with no new paragraph starting page N+1, is unfinished. A
+     sentences, with no new paragraph starting page N+1, is unfinished. But a
+     sentence that ends on a line that stops short, with room left on that line
+     for the next word or character, ends its paragraph, so the paragraph does
+     not continue across the break, even when page N+1 shows no other sign of a
+     new paragraph (`AC-063`). The room is judged against the same text's other
+     lines on page N, not against page N+1, whose lines may run wider. A
      complete entry followed by an entry with its own new number is a new entry
-     (`new_entry`), not a continued one (`AC-054`). The rule names no language
-     and no marker style.
+     (`new_entry`), not a continued one (`AC-054`). These rules name no
+     language, script, marker style or direction.
   7. Tables: the same table continues when its column structure matches, nothing
      outside the grid announces a new table between the start of page N+1 and
      the table, and no header redefines the columns; a border or closed box
@@ -845,7 +859,9 @@ step's `cost_usd` sum both agents' lines.
   measured from the survey when it exists, else one fixed allowance, plus for
   each page a fixed allowance plus twice its text-layer characters. The
   verifier's separate allowance goes. Developer rounds the allowance constants
-  up from measured requests on the test PDFs, as page extraction's were.
+  up from measured requests on the test PDFs, as page extraction's were. The
+  instructions allowance is measured again with the paragraph-end cue, since the
+  cue lengthens every request's instructions (`AC-063`).
 - Which breaks an estimate covers (in the run's single estimate, in `estimate()`
   and in `aestimate()`):
   - none when the PDF has one page, or the run will pause before the step (a new
@@ -1036,6 +1052,13 @@ them. Page names are the user's to approve with the other names.
   the break leaves it unfinished, that a paragraph broken between two sentences
   with no new paragraph on page N+1 is unfinished, and that a complete entry
   followed by an entry with a new number is a new entry.
+- `AC-063`: the instructions also say that a sentence ending on a line that
+  stops short, with room left on that line for the next word or character, ends
+  its paragraph, so the paragraph does not continue across the break, and that
+  the room is judged against the same text's other lines on page N. The cue
+  names no language, script, marker style or direction (`AC-022`). The
+  instructions allowance is at least the longest measured instructions with the
+  cue.
 - `AC-015`: every table piece carries `repeated_header_rows` ≥ 0.
 - `AC-016`: `repeated_items` holds page N+1 item IDs, checked by `ids` and
   `repeats`.
@@ -1128,55 +1151,24 @@ them. Page names are the user's to approve with the other names.
 ## Build Plan
 
 The earlier pass built the settings, the step, the run flow, the API, the
-estimate, the report, the smoke test and the reference pages (DEV-001 to DEV-011
-in the development plan), and they stand except where the steps below change
-them. The rework, in dependency order:
+estimate, the report, the smoke test and the reference pages. The first rework
+built the second judgment and its comparison, `new_entry` from a text item, the
+`repeat` cell join, the unfinished-text rule and the narrower start-marker hint.
+Both stand as built (the development plan's steps). This revision adds one step:
 
-1. **Verdict contract and names** (`AC-053`, `AC-058`, `AC-059`). MODIFY
-   `src/pydelity/verifying/schemas.py` (`TextJoin` gains `repeat`,
-   `BreakVerification` takes its new fields, `BreakVerifierVerdict`,
-   `BreakProblem` and `BreakProblemCategory` go, docstrings of `cell_joins`,
-   `verdict`, `verification` and `issues`) and `src/pydelity/review.py` (the
-   `verdicts_differ` issue name in `IssueName`, the `verifier` name's docstring
-   limited to the survey and page extraction, the `details` docstrings). Names
-   approved first.
-2. **Checks, hint and comparison** (`AC-052`, `AC-053`, `AC-055`, `AC-056`,
-   `AC-058`). MODIFY `src/pydelity/verifying/validators.py`: `joins`
-   (`new_entry` from a text item, `repeat` only in `cell_joins`), `repeats`
-   (`repeat` cells), the `start_markers` exceptions, `compare_verdicts`, and
-   `review_issues` with the new hint rule and difference issues in place of
-   verifier problems. Depends on 1.
-3. **Prompts and requests** (`AC-052` to `AC-054`, `AC-057`). MODIFY
-   `src/pydelity/verifying/prompts.py` (the rules for `new_entry`, `repeat` and
-   unfinished text, the verifier prompt and `review_text` removed;
-   `PROMPT_VERSION` stays 1), `src/pydelity/verifying/agents.py` (one factory
-   for both agents) and `src/pydelity/verifying/llm.py` (one function that sends
-   the break's request for either agent). Depends on 2.
-4. **The step** (`AC-038`, `AC-057` to `AC-060`). MODIFY
-   `src/pydelity/verifying/verification.py`: the reuse rule, the verdict file
-   written after the judge's verdict and again after the verifier's, the log
-   lines, and request sizes with `chars` and `judge`. Depends on 3. This is the
-   critical path.
-5. **Estimate** (`AC-033`, `AC-060`). MODIFY `src/pydelity/costs/budget.py`
-   (`BreakRequestSize`, `estimate_page_breaks`, the removed constant) and the
-   call sites in `src/pydelity/pipeline/runner.py` if their arguments change.
-   Depends on 4.
-6. **Report** (`AC-039`). MODIFY `src/pydelity/report/html.py` (the page-break
-   branch of the verifier line). Depends on 4; may go with 5.
-7. **Test tooling** (seams for self-checks). MODIFY
-   `tests/fixtures/mock_providers.py` (break answers in arrival order, no agent
-   key), `tests/fixtures/break_answers/irs_form_1040a_1965_scan.json` and
-   `scripts/smoke_installed_wheel.py` (the answer file's new shape). Depends on
-   3; goes with 4 so the step can be run against the stand-in. Tests themselves
-   are Tester's.
-8. **Reference pages** (`AC-047` in code). MODIFY
-   `scripts/generate_reference_docs.py` (the page-break checks page's comparison
-   section, the verdict file page) and regenerate
-   `docs/src/content/docs/reference/` with `just docs-reference`. After 1–6.
+1. **Paragraph-end cue** (`AC-063`). MODIFY `src/pydelity/verifying/prompts.py`:
+   the instructions' rule on when text carries on gains the cue, in the same
+   language-free terms as the rule around it. `PROMPT_VERSION` stays 1. MODIFY
+   `src/pydelity/verifying/verification.py`: `_INSTRUCTIONS_ALLOWANCE_CHARS`
+   measured again on the same real surveys with the new instructions and rounded
+   up, with its comment's figure updated. No schema, check, request shape,
+   fixture or reference page changes: the estimate measures the instructions as
+   built once the survey exists, the stand-in finds a break by its user
+   content's first line, and the reference pages do not hold the instructions.
 
 New code follows the user styles' module order and keyword-argument order. Tests
-are Tester's; the guides, README and `artifacts/next_cycle_inputs.md` are
-Documenter's.
+are Tester's; the guides (the page-break guide states the unfinished-text rule),
+README and `artifacts/next_cycle_inputs.md` are Documenter's.
 
 ## Risks and Follow-up
 
@@ -1217,9 +1209,14 @@ Documenter's.
   and text on the other cannot be joined, and fails `joins` if the model tries.
   A header row that page extraction misread (R-2) can still make a correct
   repeated-header count fail `header_rows`. That is a page extraction fault.
-- The unfinished-text rule is a prompt rule only. Code cannot tell a finished
-  sentence in any script, so a model that breaks the rule is caught only by the
-  verifier's comparison or the user's review.
+- The unfinished-text rule and the paragraph-end cue are prompt rules only. Code
+  cannot tell a finished sentence in any script or see where a page's last line
+  ends, so a model that breaks them is caught only by the verifier's comparison
+  or the user's review. R-5 shows that both judgments can share the same
+  misreading, so the comparison would not flag it there. The cue can mislead
+  where a line stops short without ending a paragraph, such as verse or an
+  address set line by line. Real runs on the changed prompt, at least GPF
+  reading pages 107–108, check it.
 - With `pause` on, a new PDF takes three runs. With `overwrite` and a narrowed
   `pages`, page-break verification never runs (decision 8).
 - Prompted output on Anthropic has no grammar, so a verdict that is not valid
@@ -1236,7 +1233,10 @@ Documenter's.
   `verification` shape, so it does not load: a run warns `damaged_output` and
   judges the break again, and `load()` raises `OutputError` on its folder. A
   file without a verifier still loads and its fingerprint still matches, so it
-  is reused with the older prompt's verdict. Real runs after the rework use new
+  is reused with the older prompt's verdict. The paragraph-end cue keeps
+  `PROMPT_VERSION` at 1 too, so every verdict file from the first rework's
+  builds, such as the runs in C23 to C25, still loads and matches and is reused
+  with the verdict made without the cue. Real runs on the changed prompt use new
   output folders or `--overwrite`, as the scope says.
 - What stops working (no backwards compatibility is kept):
   - A 0.2.0 `run.json` has no `breaks` in its step records, so `load()` on a
@@ -1293,6 +1293,10 @@ Documenter's.
 - Listing the verifier's own check failures as review issues: rejected. Assembly
   never uses its verdict, and its differences already flag the break.
 - Comparing repeated items, markers and containers: the scope leaves them out.
+- A code hint that a page's last line stops short: rejected. Page files give
+  each item one box, not one per line, and a scan has no text layer to measure,
+  so code cannot find the last line's end. The scope asks for an instruction
+  (`AC-063`).
 - One verdict file write per break, after the verifier: rejected. Writing the
   judge's verdict first lets a failed verifier request keep it, and the same
   code then serves a break whose file already holds the judge's verdict
