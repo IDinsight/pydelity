@@ -965,6 +965,50 @@ def test_pieces_pair_by_end_then_by_start_and_unpaired_pieces_come_first() -> No
     )
 
 
+def test_an_end_naming_the_same_entry_under_another_item_is_an_end_difference() -> None:
+    """An end is compared by its item and its entry, not by its entry alone.
+
+    Both pieces end in list entry ``p0003-004.2`` and start in the same item. The
+    verifier's names the entry under item ``p0003-002``, which does not hold it.
+    The pieces pair by their start, and the end is their one difference, naming
+    both the item and the entry for the verifier's end.
+    """
+
+    kept = _verdict(
+        _piece(
+            "p0003-004",
+            "p0004-001",
+            "continue_entry",
+            earlier_entry="p0003-004.2",
+            text_join="space",
+        )
+    )
+    verifier = _verdict(
+        _piece(
+            "p0003-002",
+            "p0004-001",
+            "continue_entry",
+            earlier_entry="p0003-004.2",
+            text_join="space",
+        )
+    )
+
+    (difference,) = compare_verdicts(kept, verifier, page_index=3)
+
+    assert difference.details == {
+        "entry": "p0003-004.2",
+        "field": "end",
+        "item": "p0003-004",
+        "kept": "p0003-004.2",
+        "verifier": "p0003-002 (entry p0003-004.2)",
+    }
+    assert difference.message == (
+        "verdicts_differ: in piece 1 (p0003-004 to p0004-001), the end is "
+        "p0003-004.2 in the kept verdict and p0003-002 (entry p0003-004.2) in the "
+        "verifier's"
+    )
+
+
 def test_a_pair_with_the_same_join_differs_in_each_text_join_cell_and_header_row() -> (
     None
 ):
