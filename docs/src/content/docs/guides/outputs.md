@@ -188,8 +188,10 @@ differs, which is `continues`, a `piece` only one verdict has, or a piece's
 `end`, `start`, `join`, `text_join`, `cell_joins` or `repeated_header_rows`.
 `details.kept` and `details.verifier` hold each verdict's value, and
 `details.item` and `details.entry` name where the piece ends on the earlier
-page. The kept verdict is the first one, so check the break in the report to see
-which reading is right. See
+page. When both verdicts give a split row the same number of cell joins, each
+cell whose join differs is its own issue, and `details.cell` gives the cell's
+position in its row, from 0. The kept verdict is the first one, so check the
+break in the report to see which reading is right. See
 [Judge each break twice](../page-breaks/#judge-each-break-twice).
 
 **Content no label fits.** When the survey gave no label for an item's role and

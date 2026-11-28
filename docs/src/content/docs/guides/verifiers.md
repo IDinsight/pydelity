@@ -181,7 +181,11 @@ Each verifier adds at least one request: one for the survey, one for each page
 it reviews and one for each page break it judges again. The survey's verifier
 sends the whole PDF again, so a reviewed survey costs about twice as much as one
 without. Page-break verification's verifier sends each break's request again, so
-it costs about as much as the first judgment. Check retries add more.
+it costs about as much as the first judgment. When the verifier's request
+follows soon after the first judgment, a provider that caches prompts, such as
+Anthropic, can read most of its input from the cache, and it then costs much
+less. The cost estimate doesn't count caching, so it can be higher than what you
+pay. Check retries add more.
 
 The cost estimate includes a step's verifier when it will run, and names it. For
 a 2-page scanned form with the default model, the survey's estimate without a
@@ -202,7 +206,7 @@ Page-break verification's estimate for the form's one break was about $0.14, at
 most $2.49, and with its verifier:
 
 ```text
-Page-break verification with its verifier cost estimate: about $0.28, at most $4.97 (1 break, up to 6 requests to anthropic:claude-opus-5-5)
+Page-break verification with its verifier cost estimate: about $0.28, at most $4.98 (1 break, up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 `pydelity.aestimate` gives the same figures without an API key, and each step's

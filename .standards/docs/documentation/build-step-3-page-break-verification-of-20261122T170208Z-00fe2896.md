@@ -11,42 +11,53 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
 
 ## Assessed Inputs and Boundary
 
-- This is the documentation rerun under recovery frame 1 (`From`
+- History. The first pass (2026-11-22, HEAD `acee8e2`) covered `AC-001` to
+  `AC-051`. The first rerun (2026-11-28, HEAD `ac3ca0d`, committed as `9dbe230`)
+  covered the user's rework of page-break verification after real Anthropic
+  runs: verdict format additions, a prompt rule, a narrower start-marker hint,
+  and a second, independent judgment (`AC-052` to `AC-062`). Final review then
+  re-reviewed the docs at `9dbe230` and raised R-5 from the user's GPF reading
+  runs.
+- This pass is the second rerun, under the current recovery frame 1 (`From`
   `REVIEWING_FINAL`, `Owner` `SCOPING`, `RerunThrough` `DOCUMENTING`). The user
-  reworked page-break verification after real Anthropic runs: verdict format
-  additions, a prompt rule, a narrower start-marker hint, and a second,
-  independent judgment in place of the verifier's review. The first pass of this
-  record (2026-11-22, HEAD `acee8e2`) was `COMPLETE` but did not cover `AC-052`
-  to `AC-062`, so it was reopened and every conclusion below was rechecked.
-- Rerun started 2026-11-28 on `tz6/pipeline-step-3`, HEAD `ac3ca0d`, clean tree.
-  The comparison is HEAD against the working tree. Every documentation change in
-  this pass is unstaged on top of `ac3ca0d`. HEAD holds the rework's code, tests
-  and the Scoper, Architect, Developer, Tester and implementation Reviewer
-  records.
+  asked for a prompt cue after both judgments joined two separate paragraphs at
+  GPF reading pages 107–108 (R-5): a sentence ending on a line that stops short
+  ends its paragraph (`AC-063`). Every conclusion below was rechecked against
+  the current inputs.
+- Started 2026-11-28 on `tz6/pipeline-step-3`, HEAD `2de7139`, clean tree. The
+  comparison is HEAD against the working tree. Every documentation change in
+  this pass is unstaged on top of `2de7139`. HEAD holds the cue (`457cdab`,
+  `src/pydelity/verifying/prompts.py` and the estimate's instructions allowance
+  in `verification.py`) and the Scoper, Architect, Developer, Tester and
+  implementation Reviewer records for it.
 - Records, by the first 16 hex digits of their SHA-256, unchanged from the start
   of this pass to its end:
-  - scope `.standards/docs/scope/<cycle>.md` `f8655478af2060c8`
-  - design `.standards/docs/specs/<cycle>.md` `5bd367355f1a64b8`
-  - plan `.standards/docs/development/<cycle>.md` `9c6b306b3aa87eef`
-  - verification `.standards/docs/verification/<cycle>.md` `e790084c2a16150a`
+  - scope `.standards/docs/scope/<cycle>.md` `dc25a830c4d95cec`
+  - design `.standards/docs/specs/<cycle>.md` `6eec3914c14e4312`
+  - plan `.standards/docs/development/<cycle>.md` `2857e3b37c4b0879`
+  - verification `.standards/docs/verification/<cycle>.md` `61bdbe00051f0d06`
   - implementation review `.standards/docs/reviews/<cycle>/implementation.md`
-    `858aa293e3809cf8`
-  - final-deliverable review (first pass, before the rework)
-    `.standards/docs/reviews/<cycle>/final-deliverable.md` `bef0daacb0a35a8b`
+    `89d07cea485ec4ac`
+  - final-deliverable review (the re-review before R-5's rework)
+    `.standards/docs/reviews/<cycle>/final-deliverable.md` `bde1491c983a3e17`
   - context `.standards/CONTEXT.md` `0e940ffe605aecff`
-- Behavior sources inspected: `src/pydelity/verifying/` (the second judgment,
-  `compare_verdicts`, the `start_markers` hint and its skips, the `repeat` cell
-  join, the `new_entry` start from a text item, the unfinished-text prompt rule
-  and the `verification` model), `src/pydelity/api.py` (`averify_breaks`,
-  `aestimate`), the CLI's verbose and summary lines, and the stand-in providers
-  in `tests/fixtures/mock_providers.py`. Generated reference pages under
-  `docs/src/content/docs/reference/` are a generation output, not edited.
+- Behavior sources inspected in this pass: the cue in `judge_instructions`
+  (`src/pydelity/verifying/prompts.py`), `_INSTRUCTIONS_ALLOWANCE_CHARS` and its
+  use in `verification.py` (only before the survey exists), how a
+  `verdicts_differ` issue gets `details.cell` (`_cell_join_values` and the issue
+  builder in `verifying/validators.py`), and how costs treat prompt caching
+  (`costs/pricing.py` prices reported cache reads, estimates assume none). The
+  first rerun's sources still apply: `src/pydelity/verifying/`,
+  `src/pydelity/api.py`, the CLI's verbose and summary lines, and the stand-in
+  providers in `tests/fixtures/mock_providers.py`. Generated reference pages
+  under `docs/src/content/docs/reference/` are a generation output, not edited.
 - Editing boundary: README, the docs site's guides, start pages, FAQ and
   overview, and `artifacts/next_cycle_inputs.md`. No source, test, fixture,
   example, package or release config was changed.
-- Collaboration, target and user style are reused from the first pass. User
-  style `tony` (`.standards/user-styles/documenter/tony.md`), selected again by
-  the user in this invocation. Technology style: Python, for the code examples.
+- Collaboration, target and user style are reused from this record. User style
+  `tony` (`.standards/user-styles/documenter/tony.md`), selected by the user in
+  this conversation and reloaded for this pass. Technology style: Python, for
+  the code examples.
 - Project references: `NONE`.
 
 ## Documentation Work and Evidence
@@ -54,9 +65,42 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
 Audiences: users who run pydelity from the command line or Python. Each surface
 below was edited, saved, formatted and read back. Hashes are the final content.
 
+### Second rerun: the paragraph-end cue and the re-review's limits
+
+- `guides/page-breaks.md` `2725e16f58452a17`, "How a break is judged": the
+  unfinished-text paragraph now says that a sentence ending on a line that stops
+  short, with room left for the next word or character, ends its paragraph, even
+  when the later page shows no other sign of a new paragraph, and that the model
+  judges that room against the earlier page's lines. "this rule" became "these
+  rules". AC: `AC-063`.
+- `guides/verifiers.md` `ec08ee436c14eb36`: the quoted estimate with the
+  page-break verifier is now `at most $4.98`. The cue lengthens the instructions
+  each break's request carries, and the stand-in run gave $4.98 where it gave
+  $4.97 before. "What a verifier costs" now says that a verifier request sent
+  soon after the first judgment can be read mostly from a provider's prompt
+  cache, as on Anthropic, and costs much less, and that the estimate doesn't
+  count caching (the re-review's L6, from its C23 to C25). ACs: `AC-048`,
+  `AC-060`.
+- `guides/outputs.md` `03c45a87e0d595a5`: the `verdicts_differ` paragraph now
+  names `details.cell`, the cell's position in its row from 0, given when both
+  verdicts have the same number of cell joins (the re-review's L5). AC:
+  `AC-059`.
+- `artifacts/next_cycle_inputs.md` `0625d440ac5b24ea`: "Observations left for
+  later" adds the three GPF math page-file shapes that assembly has to handle (a
+  grade table split at its figures, pages of one table with different column
+  layouts, and cell illustrations extracted as figures after the table), as the
+  re-review's L7 suggested. "Pushed to later steps" needs no change for the cue.
+  AC: `AC-049`.
+- Checked and left unchanged: no other doc describes the unfinished-text rule.
+  The FAQ's cost answer quotes only the survey. Every other quoted estimate
+  still matches (check 5). The allowance change affects only an estimate made
+  before the survey exists, which no doc quotes. `PROMPT_VERSION` stays 1, so
+  nothing about reuse changed.
+
 ### Verify page breaks guide
 
-`docs/src/content/docs/guides/page-breaks.md` `cb0fba35c84642a9`:
+`docs/src/content/docs/guides/page-breaks.md` (first rerun; final content in the
+section above):
 
 - The opening paragraph describes the verifier as a second judgment that doesn't
   see the first verdict, compared by pydelity.
@@ -85,23 +129,23 @@ below was edited, saved, formatted and read back. Hashes are the final content.
 
 ### Guides changed for the rework
 
-- `guides/verifiers.md` `7f18778927af53b3`: the intro separates the survey's and
-  page extraction's verifiers from the page-break verifier. "What each verifier
-  does" and "What the verifier changes" describe the second judgment and the
-  comparison. The review-list table is split, with a page-break table (No
-  verifier, Verdicts match, Verdicts differ). The cost section adds the
-  page-break estimate with its verifier. "Read what the verifier found" gives
-  the new report, log and `verification` fields. "Turn a verifier on or off
-  later" says only the second judgment is requested for saved verdicts. The
-  failure section says the first verdict is already saved. The two renamed
-  headings had no incoming links. ACs: `AC-055`, `AC-056`, `AC-057`, `AC-058`,
-  `AC-059`, `AC-060`.
-- `guides/outputs.md` `77f788f7b9f2bea3`: the report card's verifier line, when
-  a `start_markers` difference is listed, a new "Places where the two verdicts
-  for a break differ" paragraph (`details.field`, `kept`, `verifier`, `item`,
-  `entry`), the verdict file's `verdict` (always the first judgment's) and
-  `verification` (`verdict`, `attempts`, `checks`, `differences`). ACs:
-  `AC-056`, `AC-058`, `AC-059`.
+- `guides/verifiers.md` (final content in the second-rerun section): the intro
+  separates the survey's and page extraction's verifiers from the page-break
+  verifier. "What each verifier does" and "What the verifier changes" describe
+  the second judgment and the comparison. The review-list table is split, with a
+  page-break table (No verifier, Verdicts match, Verdicts differ). The cost
+  section adds the page-break estimate with its verifier. "Read what the
+  verifier found" gives the new report, log and `verification` fields. "Turn a
+  verifier on or off later" says only the second judgment is requested for saved
+  verdicts. The failure section says the first verdict is already saved. The two
+  renamed headings had no incoming links. ACs: `AC-055`, `AC-056`, `AC-057`,
+  `AC-058`, `AC-059`, `AC-060`.
+- `guides/outputs.md` (final content in the second-rerun section): the report
+  card's verifier line, when a `start_markers` difference is listed, a new
+  "Places where the two verdicts for a break differ" paragraph (`details.field`,
+  `kept`, `verifier`, `item`, `entry`), the verdict file's `verdict` (always the
+  first judgment's) and `verification` (`verdict`, `attempts`, `checks`,
+  `differences`). ACs: `AC-056`, `AC-058`, `AC-059`.
 - `guides/command-line.md` `4157ba376a838dd8`: the `--verify` comment, and the
   page-break outcomes `verifier agrees` and `verifier differs in 2 places`. ACs:
   `AC-058`, `AC-059`.
@@ -154,7 +198,8 @@ byte, with no git change: `page-break-json` `9619dee615a570a1`,
 
 ### Next cycle inputs
 
-`artifacts/next_cycle_inputs.md` `f0233d83dc53f540`:
+`artifacts/next_cycle_inputs.md` (first rerun; final content in the second-rerun
+section):
 
 - "Pushed to later steps" adds "Keeping a `repeat` cell's text once (assembly,
   step 4)" and "A break whose two verdicts differ (assembly, step 4)". AC:
@@ -180,9 +225,9 @@ criteria.
   `guides/outputs.md` and `start/first-survey.md`.
 - Judging each break: `AC-011`, `AC-012`, `AC-013`, `AC-014`, `AC-015`,
   `AC-016`, `AC-017`, `AC-018`, `AC-019`, `AC-020`, `AC-021`, `AC-022`,
-  `AC-052`, `AC-053`, `AC-054`. Covered in `guides/page-breaks.md` ("What you
-  get", "How a break is judged"), `guides/models-and-providers.md` and
-  `guides/outputs.md` ("Verdict files").
+  `AC-052`, `AC-053`, `AC-054`, `AC-063`. Covered in `guides/page-breaks.md`
+  ("What you get", "How a break is judged"), `guides/models-and-providers.md`
+  and `guides/outputs.md` ("Verdict files").
 - Checking every verdict: `AC-023`, `AC-024`, `AC-027`, `AC-028`, `AC-031`,
   `AC-055`, `AC-056`, `AC-057`, `AC-058`, `AC-059`. Covered in
   `guides/page-breaks.md` ("How a verdict is checked", "Judge each break
@@ -211,19 +256,24 @@ criteria.
 ## Checks and Applicability
 
 All commands ran from the repository root on macOS with the project's `.venv`
-unless noted. Each passed with exit code 0. The first pass's results were not
-reused, because the rework changed the behavior they covered.
+unless noted. Each passed with exit code 0. Every check below was rerun in the
+second rerun against HEAD `2de7139` plus this pass's edits, because the cue
+changed the instructions each break's request carries. The first rerun's results
+are kept only where the second rerun gave the same result.
 
 1. Formatting.
    `PATH=<cached prek node env>/bin:$PATH node scripts/format_markdown.mjs` with
    Prettier 3.10.1, the version `.pre-commit-config.yaml` pins. The sandbox
    blocks `prek exec` from writing its log, so the cached hook binaries were run
-   directly. It formatted the changed files and ran `check.mjs`, which passed.
+   directly. It formatted the changed files and ran `check.mjs`, whose only
+   problem was this record's missing `AC-063`, fixed here (check 9).
 2. Lint. `markdownlint-cli2` from the cached hook env: 243 files, 0 issues.
 3. Build. `pnpm run build` in `docs/`: 32 pages built. `pnpm run check-links`:
-   local links and fragments in 32 pages checked, none broken. The new anchor
-   `#judge-each-break-twice` is present once in the built HTML and is the target
-   of the links from `verifiers.md`.
+   local links and fragments in 32 pages checked, none broken. The built HTML
+   holds the cue's "stops short" sentence in `guides/page-breaks/`,
+   `details.cell` in `guides/outputs/` and `at most $4.98` in
+   `guides/verifiers/`. The anchor `#judge-each-break-twice` from the first
+   rerun is still present once.
 4. CLI behavior. A scratch script ran the installed `pydelity` command against
    `MockProviders` on `tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf`, with
    fixture survey, page and break answers, four times:
@@ -240,32 +290,39 @@ reused, because the rework changed the behavior they covered.
      `verification` holds `attempts`, `checks`, `differences` and `verdict`. The
      report shows `its verdict matches` and `its verdict differs in 1 place`,
      and `cost.jsonl` agents are `judge` and `verifier`.
-5. Paused flow and estimates. A scratch script ran three paused runs and the
-   estimates the docs quote: survey about $0.24, at most $2.53; extraction about
-   $0.23, at most $4.81; page breaks about $0.14, at most $2.49 (1 break, up to
-   3 requests); page breaks with the verifier about $0.28, at most $4.97 (up to
-   6 requests). This found the `costs.md` quote off by one cent, now fixed.
+5. Paused flow and estimates. A scratch script ran three paused runs with the
+   verifier off and on, and gave the estimates the docs quote: survey about
+   $0.24, at most $2.53; extraction about $0.23, at most $4.81; page breaks
+   about $0.14, at most $2.49 (1 break, up to 3 requests); page breaks with the
+   verifier about $0.28, at most $4.98 (up to 6 requests). Only the last moved
+   since the first rerun ($4.97), and `verifiers.md` now quotes it. The CLI run
+   in check 4 also showed the estimates before the survey exists, which the
+   allowance sets and no doc quotes.
 6. Python examples. A scratch script ran the `averify_breaks` example from
    `guides/python.md` in process against `MockProviders`. It printed
    `differs: verdicts_differ: …` for a differing second answer.
 7. Reference pages. `.venv/bin/python scripts/generate_reference_docs.py` (the
    `just docs-reference` recipe runs the same script through `uv run --locked`)
    wrote 13 pages. After formatting, `git status` showed no change under
-   `docs/src/content/docs/reference/`.
-8. Style. The added lines were searched for semicolons in prose, colons that set
-   up a reveal, British spellings, process references (step numbers, AC or DEV
-   IDs), filler and AI-sounding phrases. Two list colons were reworded. The
-   remaining colons are in list lead-ins written before this pass. Step numbers
-   appear only in `artifacts/next_cycle_inputs.md`, where the project uses them.
+   `docs/src/content/docs/reference/`. Their hashes match the list above.
+8. Style. The lines added in this pass were searched for semicolons in prose,
+   colons that set up a reveal, British spellings, process references (step
+   numbers, AC or DEV IDs), filler and AI-sounding phrases. The only hit is the
+   model ID's colon in quoted program output. Step and page numbers appear only
+   in `artifacts/next_cycle_inputs.md`, where the project uses them.
 9. `node .standards/bin/check.mjs`: passed, after this record was completed.
 
 Limits:
 
 - The stand-in providers return fixture answers and made-up costs. The estimate
   quotes use real prices and the fixture PDF, not a real model call.
+- The prompt-cache sentence in `verifiers.md` rests on the costs the final
+  re-review recorded from the user's real Anthropic runs (its C23 to C25) and on
+  `costs/pricing.py`. pydelity sets no caching itself, so the docs say a
+  provider "can" read the request from its cache, not that it will.
 - These checks show the docs match the code's behavior with canned answers.
-  Whether real models give good verdicts, and how often two judgments differ, is
-  `AC-061` and `AC-062`.
+  Whether real models give good verdicts, whether the cue fixes GPF reading
+  pages 107–108, and how often two judgments differ, is `AC-061` and `AC-062`.
 
 ## Discrepancies, Dependencies, and Remaining Work
 
@@ -276,8 +333,10 @@ this gate:
   request) happen after merge, as the scope says.
 - `AC-061` and `AC-062` are the user's real runs. Any issue they raise may need
   doc changes in a later rework.
-- Final review must recheck this record and the documentation against the
-  reworked scope, since its first pass came before the rework.
+- Final review must recheck this record and the documentation against the scope
+  with `AC-063`, since its re-review came before the cue.
+- The re-review's L4 (the title of `next_cycle_inputs.md`) stays for the next
+  cycle's start, as that review says.
 
 ## Resume and Conclusion
 

@@ -209,11 +209,15 @@ the bottom and top edges of the page.
 pydelity's instructions tell the model that text and list entries continue only
 when the break cuts off a sentence, paragraph or entry, so that the text on the
 earlier page is unfinished. A paragraph that breaks between two sentences is
-unfinished too, when no new paragraph starts the later page. A complete entry
-followed by an entry with its own new number is a new entry, not one that
-carries on. Code can't check this rule in every language, so a verdict that
-breaks it shows up only when the verifier's verdict differs or when you read the
-report.
+unfinished too, when no new paragraph starts the later page. But a sentence that
+ends on a line that stops short, with room left on the line for the next word or
+character, ends its paragraph, even when the later page shows no other sign of a
+new paragraph. The model judges that room against the other lines of the same
+text on the earlier page, because the later page's lines may be wider. A
+complete entry followed by an entry with its own new number is a new entry, not
+one that carries on. Code can't check these rules in every language, so a
+verdict that breaks one shows up only when the verifier's verdict differs or
+when you read the report.
 
 The request carries no PDF, none of the text stored in the PDF and no other
 step's instructions. Page-break verification uploads nothing.

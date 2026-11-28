@@ -484,6 +484,22 @@ From the user's real runs:
   of one against that page file, so the kept verdict counts none and assembly
   would print the header again mid-table. The fault is page extraction's, and
   the same page extracted again in another folder was right.
+- In the 0.3.0 Anthropic runs on the GPF math framework, page files had three
+  shapes that assembly has to handle. All three come from page extraction, and
+  the verdicts were right.
+  - On five pages (57, 65, 73, 83 and 94), page extraction split one grade table
+    into two to four tables at the figures or strand headings inside it, and
+    only the first part keeps the header row. The verdict ends at the page's
+    last part, which has no header rows, so it counts 0 repeated header rows.
+    The P/M/E header row the next page prints again then stays a body row of the
+    later table, and assembly would print it again mid-table. The verdict format
+    can't name a header row of another table.
+  - Pages of one table were extracted with different column layouts (3, 4, 6 or
+    7 columns, with the descriptor codes in their own cells or inside the text),
+    so 33 of the 70 `append_rows` verdicts join tables of different widths.
+  - Illustrations inside table cells were extracted as figures after the table
+    (nine breaks). The verdicts end at the table, and assembly decides where the
+    figures go.
 
 ## Loose ends
 
