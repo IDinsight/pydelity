@@ -258,6 +258,10 @@ language rules and builds no duplicate titles or split rows (brief E9).
   entry, so that the text itself is unfinished. A paragraph that breaks between
   two sentences, with no new paragraph starting the later page, is unfinished. A
   complete entry followed by an entry with a new number is a new entry.
+- `AC-063`: Page-break verification's instructions to its model also say that a
+  sentence ending on a line that stops short, with room left on that line for
+  the next word or character, ends its paragraph, so that the paragraph does not
+  continue across the break.
 - `AC-015`: For a table that continues, the verdict gives the number of header
   rows at the top of the later page's table that repeat the earlier table's
   header, `0` when none do.
