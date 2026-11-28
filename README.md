@@ -15,9 +15,12 @@ structured JSON in three steps:
   and decides whether content carries on across the break, such as a sentence, a
   list or a table, and how the two parts join.
 
-Each step has an optional verifier, a second request to the same model that
-reviews the step's answer against the PDF and may correct it. Verifiers are off
-unless you turn them on, because each one adds cost.
+Each step has an optional verifier, a second request to the same model. For the
+survey and page extraction, it reviews the step's answer against the PDF and may
+correct it. For page-break verification, it judges each break a second time
+without seeing the first verdict, and each way the two verdicts differ goes on
+the review list. Verifiers are off unless you turn them on, because each one
+adds cost.
 
 pydelity saves the results as JSON, with a list of things a person should check,
 and an HTML report you can open in a browser. These are the first steps of a
@@ -99,7 +102,7 @@ pydelity document.pdf
 
 To extract only some pages, add `--pages 1-5,8`. Page-break verification needs
 every page extracted, so it waits until each page has a page file. To run every
-step without stopping, add `--no-pause`. To have a verifier review each step's
+step without stopping, add `--no-pause`. To have a verifier check each step's
 answer, at extra cost, add `--verify`. Run `pydelity --help` for the options.
 
 From Python:

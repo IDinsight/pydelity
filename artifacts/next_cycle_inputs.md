@@ -452,6 +452,14 @@ none of which makes a verdict wrong unless the model has already erred):
   count.
 - A marker made only of symbols, such as "→", always passes `markers`, because
   its comparison form is empty.
+- `repeats` matches a `repeat` cell against any cell of the split row on page N,
+  so it can pass a wrong `repeat` when another cell of that row has similar
+  text, and assembly would drop that cell's text.
+- A `joins` failure message can leave out a second reason, such as `repeat` in a
+  `text_join` whose end item is also missing. The verdict is still sent back or
+  listed.
+- A page-break review issue's `item_id` can hold a container ID when the problem
+  is about a container.
 - A `ProviderError` from a break names the step and the earlier page
   (`page_breaks, page 4 (index 3), judge`), not both pages as a `PageBreakError`
   does.
@@ -470,12 +478,18 @@ From the user's real runs:
   verifier, and both verifiers accepted the page.
 - Not exercised by real runs: a filled or handwritten form value, a page that is
   one picture, and Ctrl+C at a CLI question on Windows.
+- In the 0.3.0 Anthropic runs, a CAPS page file from 0.2.0 put a strand label in
+  the overview table's header row and gave the body row one cell too few. The
+  next page repeats the grade header, but `header_rows` rightly rejected a count
+  of one against that page file, so the kept verdict counts none and assembly
+  would print the header again mid-table. The fault is page extraction's, and
+  the same page extracted again in another folder was right.
 
 ## Loose ends
 
-- After the merge, check that release-please opens the 0.2.0 release pull
-  request (tag `v0.2.0`) from the `0.1.1` manifest, and that merging it
-  publishes 0.2.0 to PyPI and the docs site.
+- After the merge, check that release-please opens the 0.3.0 release pull
+  request (tag `v0.3.0`) from the `0.2.0` manifest, and that merging it
+  publishes 0.3.0 to PyPI and the docs site.
 - Node `24.22.3` is kept by hand in two hooks in `.pre-commit-config.yaml` and
   in `docs.yml`. `docs/package.json`'s `engines.node` follows the locked Astro's
   minimum.
@@ -528,6 +542,16 @@ whenever work is moved out of the current step.
   furniture) gets a `no_content` verdict that nothing continues, with no
   request. Whether a unit that continues around such a page should be joined
   across it is open.
+- **Keeping a `repeat` cell's text once (assembly, step 4).** When a split table
+  row's later cell only repeats the earlier cell's text, such as a row label
+  printed again as "PHONICS (contd)", the verdict's cell join is `repeat`.
+  Assembly keeps the earlier cell's text once and drops the later cell's text
+  with its continuation marker.
+- **A break whose two verdicts differ (assembly, step 4).** With page-break
+  verification's verifier on, a break where the second judgment differs from the
+  first gets `verdicts_differ` review issues, and the verdict file keeps the
+  first judgment as the kept verdict. Whether assembly joins such a break by the
+  kept verdict, waits for a person, or treats it another way is open.
 - **"Continued on the next page" notes on the earlier page (page-break
   verification or assembly, not yet scheduled).** The verdict names markers on
   the continued unit on page N+1 and repeated items above it, but not a note on

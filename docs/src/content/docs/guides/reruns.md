@@ -74,12 +74,14 @@ neither the survey nor any page. Changing `concurrent_breaks`,
 By default the output folder is named after the PDF, so a renamed PDF also gets
 a new, empty output folder unless you set `output_dir`.
 
-The verifier settings are not among these inputs. With a step's verifier on, a
-saved survey, page file or verdict file that no verifier reviewed is made again
-with the verifier. With it off, saved outputs are reused whether or not a
-verifier reviewed them. Changing one step's verifier setting redoes another
-step's output only when the first step's new output changes what the other was
-made from. See
+The verifier settings are not among these inputs. With the survey's or page
+extraction's verifier on, a saved survey or page file that no verifier reviewed
+is made again with the verifier. With page-break verification's verifier on, a
+saved verdict file without a second judgment keeps its verdict, and only the
+second judgment is made. With a verifier off, saved outputs are reused whether
+or not a verifier ran on them. Changing one step's verifier setting redoes
+another step's output only when the first step's new output changes what the
+other was made from. See
 [Turn a verifier on or off later](../verifiers/#turn-a-verifier-on-or-off-later).
 
 **The upload** of the PDF to the provider (`uploads.json`) is reused while at

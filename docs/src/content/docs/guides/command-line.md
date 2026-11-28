@@ -30,7 +30,7 @@ pydelity document.pdf --no-pause
 # Use an OpenAI model. It needs OPENAI_API_KEY.
 pydelity document.pdf --model openai:gpt-6.2-astra
 
-# Have a verifier review each step's answer, at extra cost.
+# Have a verifier check each step's answer, at extra cost.
 pydelity document.pdf --verify
 
 # Write the results to a folder of your choice.
@@ -64,7 +64,9 @@ happens: the settings in use, what was measured in the PDF, the text sent with
 the survey, the survey's verifier outcome, each page's number of items and
 review issues, verifier outcome and cost, and each page break's verdict, review
 issues, verifier outcome and cost. The outcome is `no verifier` when the
-verifier is off. A page break's line looks like this:
+verifier is off. With page-break verification's verifier on, a page break's
+outcome is `verifier agrees`, or `verifier differs in 2 places` with the number
+of differences. A page break's line looks like this:
 
 ```text
 Break after page 1 (pages 1 and 2): nothing continues, 0 review issues, no verifier; ...

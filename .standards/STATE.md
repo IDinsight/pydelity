@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -30,19 +30,12 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `RESUME` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`: `NONE`
-`Reason`:
-`Implementation review rechecked the L6 fix and passed again; recovery frame 2 reached its rerun boundary and is popped, so Documenter resumes under frame 1.`
+`Kind`: `RESUME` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
+`Documentation covers the page-break rework and passes the full gate; recovery frame 1 reached its rerun boundary and is popped, so final review resumes.`
 
 ## Recovery
 
-`Active`: `true`
-
-### Frame 1
-
-`From`: `REVIEWING_FINAL` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
-`The user asked to rework page-break verification after the real Anthropic runs: verdict format additions, a prompt rule, a narrower start-marker hint, and a second independent judgment in place of the verifier's review.`
-`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
+`Active`: `false`
 
 ## Outstanding Obligations
 

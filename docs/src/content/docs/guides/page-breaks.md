@@ -10,8 +10,9 @@ between two pages that follow each other, a model looks at both pages and gives
 a verdict. The verdict says whether any content carries on from the earlier page
 to the later one and, if it does, how the two pages' items join. pydelity checks
 the verdict in code and saves it as one verdict file per break in
-`page_breaks/`. If you turn on the step's verifier, a second request to the same
-model also reviews each verdict against the two pages.
+`page_breaks/`. If you turn on the step's verifier, the same model judges each
+break a second time without seeing the first verdict, and pydelity compares the
+two verdicts.
 
 Page-break verification changes no page file. It records what later steps need
 to join the pages into one document.
@@ -29,9 +30,12 @@ body text and a footnote that both carry on. Each piece names:
 - how it joins (`join`):
   - `continue_text`: a text item carries on in a text item, or a code item in a
     code item
-  - `continue_entry`: the last entry of a list carries on, in the next page's
-    first list entry or in a text item
-  - `new_entry`: a list carries on with a new entry
+  - `continue_entry`: the text of a list entry carries on. The last entry of a
+    list carries on in the next page's first list entry or in a text item, or a
+    text item carries on in the first entry of a list on the next page.
+  - `new_entry`: a list carries on with a new entry on the next page. When page
+    extraction read the list's part on the earlier page as text, such as its
+    first entry, the piece ends in that text item.
   - `append_rows`: a table carries on with more rows
   - `merge_split_row`: a table carries on, and its last row is cut by the break,
     so that row and the next page's first row are one row
@@ -42,8 +46,11 @@ body text and a footnote that both carry on. Each piece names:
     inside a word that has no hyphen
   - `dehyphenate`: by removing the hyphen at the end of the earlier line
   - `newline`: with a line break, for code, which is never dehyphenated
-- for `merge_split_row`, the same choice for each cell of the split row
-  (`cell_joins`)
+- for `merge_split_row`, how each cell of the split row joins the cell above it
+  on the earlier page (`cell_joins`). Each cell gets `space`, `no_space` or
+  `dehyphenate` as above, `repeat` when the later cell only repeats the earlier
+  cell's text, such as a row label printed again with "(continued)", so that the
+  text is kept once, or `null` when either cell has no text.
 - for a table, how many rows at the top of the later page's table repeat the
   earlier table's header (`repeated_header_rows`), `0` when none do
 - the items above the continued unit on the later page that repeat what the
@@ -141,8 +148,8 @@ advanced:
     model: openai:gpt-6.2-astra
 ```
 
-The same model judges each break and, with the verifier on, reviews the verdict.
-It must read images. See
+The same model judges each break and, with the verifier on, judges it a second
+time. It must read images. See
 [Choose a model](../models-and-providers/#choose-a-model) for model IDs and API
 keys.
 
@@ -199,6 +206,15 @@ ends, and the start of the next page is where its reading order starts. On a
 right-to-left page with columns, or a page of vertical text, these are not at
 the bottom and top edges of the page.
 
+pydelity's instructions tell the model that text and list entries continue only
+when the break cuts off a sentence, paragraph or entry, so that the text on the
+earlier page is unfinished. A paragraph that breaks between two sentences is
+unfinished too, when no new paragraph starts the later page. A complete entry
+followed by an entry with its own new number is a new entry, not one that
+carries on. Code can't check this rule in every language, so a verdict that
+breaks it shows up only when the verifier's verdict differs or when you read the
+report.
+
 The request carries no PDF, none of the text stored in the PDF and no other
 step's instructions. Page-break verification uploads nothing.
 
@@ -218,32 +234,46 @@ item, list entry and container it names is on the page it names, that
 `continues` agrees with `pieces`, that no item ends or starts two pieces, that
 each join fits its items' kinds, that no piece ends or starts in page furniture,
 that the header rows a verdict counts as repeated match the earlier table's
-header, that each repeated item matches text printed on the earlier page, and
-that each marker's text is in the item or cell that carries it. A verdict that
-fails a check goes back to the model with the failures listed, up to
+header, that each repeated item matches text printed on the earlier page, that
+each `repeat` cell matches a cell of the split row on the earlier page, and that
+each marker's text is in the item or cell that carries it. A verdict that fails
+a check goes back to the model with the failures listed, up to
 `advanced.page_breaks.check_retries` times (2 by default). When retries run out,
 pydelity keeps the last verdict, puts each check it still fails on the review
 list and goes on with the run.
 
 **The hint** compares the verdict with what the survey found. `start_markers`
 flags a piece whose start on the later page begins with one of the survey's
-markers of where new units of content start, such as a numbered heading. The
-survey can be wrong, so the model's reading of the pages decides. A difference
-from the hint is never sent back to the model and never fails a break or a run.
-It goes on the review list, unless the verifier passed the verdict or its
-correction was kept. The verdict file's `hints` keeps every difference either
-way.
+markers of where new units of content start, such as a numbered heading. It
+skips a piece that appends table rows, because a new row can begin with such a
+marker while the table carries on. It also skips a piece whose verdict names a
+continuation marker, such as "(continued)", at its start. The survey can be
+wrong, so the model's reading of the pages decides. A difference from the hint
+is never sent back to the model and never fails a break or a run. It goes on the
+review list, unless the verifier ran and its verdict matches the kept verdict.
+The verdict file's `hints` keeps every difference either way.
 
-Page-break verification's verifier is off by default. When you turn it on, it
-looks for what code can't judge, such as content that continues but is missing
-from the verdict, a piece that doesn't continue, the wrong join or text join, a
-wrong count of repeated header rows, and repeated items, markers or containers
-that are missing or wrong. It either passes the verdict or lists the problems,
-usually with a corrected verdict. The correction goes through the same checks
-and retries. pydelity keeps it when it passes every check, whatever its
-difference from the hint. Otherwise pydelity keeps the first verdict and puts
-each problem the verifier found on the review list. The verdict file keeps the
-verifier's verdict and says when no verifier ran.
+## Judge each break twice
+
+Page-break verification's verifier is off by default. When you turn it on,
+pydelity sends each break's request a second time, unchanged, once the first
+verdict is saved. The model judges the break again without seeing the first
+verdict, its check failures or its hint differences. The second verdict goes
+through the same checks and retries.
+
+pydelity then compares the two verdicts on whether anything continues and, for
+each piece, where it ends and starts, its join, its text join, its cell joins
+and its repeated header rows. Repeated items, markers, containers and the reason
+are not compared.
+
+The first verdict is always the one kept. When the two verdicts match, the
+comparison adds nothing to the review list. When they differ, each difference
+goes on the review list as a `verdicts_differ` issue for a person to check, and
+no third request settles it. Both verdicts come from the same model and can
+share its mistakes, so a match doesn't prove the verdict right. Checks the
+second verdict still fails after its retries are saved in the verdict file and
+not listed, because only the kept verdict is used. The verdict file keeps the
+second verdict and the differences, and says when no verifier ran.
 [Review answers with a verifier](../verifiers/) shows how to turn it on and what
 it costs.
 
@@ -258,5 +288,7 @@ A break fails, and the run stops, only when no usable answer comes back: the
 model refuses, its answer runs out of output tokens, it never gives a verdict in
 the form pydelity expects, or the provider keeps returning errors. The breaks
 still in progress are canceled. Verdict files already written stay saved, and
-the next run judges only the rest. See
+the next run judges only the rest. When only the verifier's request failed, the
+first verdict is already saved, so the next run with the verifier on asks only
+for the second judgment. See
 [When page-break verification fails](../models-and-providers/#when-page-break-verification-fails).

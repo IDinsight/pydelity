@@ -95,9 +95,9 @@ extract only some pages, add `--pages`, such as `--pages 1-5,8`. To run every
 step in one go next time, add `--no-pause`.
 [Extract pages](../../guides/page-extraction/) covers both.
 
-To have a verifier, a second request to the same model, review the survey, each
-page and each page break against the PDF, add `--verify`. It adds about as much
-again to each step's cost. See
+To have a verifier, a second request to the same model, review the survey and
+each page against the PDF and judge each page break a second time, add
+`--verify`. It adds about as much again to each step's cost. See
 [Review answers with a verifier](../../guides/verifiers/).
 
 pydelity extracts up to 8 pages at the same time. When page extraction is done,

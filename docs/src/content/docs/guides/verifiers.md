@@ -1,15 +1,19 @@
 ---
 title: Review answers with a verifier
 description:
-  Turn on a verifier for every step or for one step, see what it reviews and
-  costs, and read what it found.
+  Turn on a verifier for every step or for one step, see what it does and costs,
+  and read what it found.
 ---
 
-A verifier is a second request to a step's own model. It reviews the step's
-answer against the PDF after the code checks, and looks for mistakes that code
-can't find. It either passes the answer or lists the problems it found, usually
-with a corrected answer. The survey, page extraction and page-break verification
-each have one.
+A verifier is a second request to a step's own model. The survey, page
+extraction and page-break verification each have one.
+
+The survey's and page extraction's verifiers review the step's answer against
+the PDF after the code checks, and look for mistakes that code can't find. Each
+either passes the answer or lists the problems it found, usually with a
+corrected answer. Page-break verification's verifier judges each page break a
+second time without seeing the first verdict, and pydelity compares the two
+verdicts.
 
 Verifiers are off by default, because each verifier request costs money. Without
 one, a step checks its answers with code only, and every difference from what
@@ -59,7 +63,7 @@ advanced:
 ```
 
 ```yaml
-# Review every page break only.
+# Judge every page break twice, and turn no other verifier on.
 advanced:
   page_breaks:
     verify: true
@@ -81,7 +85,7 @@ verification's uses that step's model and the `advanced.page_breaks` settings.
 Each step's `instructions`, `effort`, `max_output_tokens`,
 `request_timeout_seconds` and `check_retries` apply to its verifier too.
 
-## What each verifier reviews
+## What each verifier does
 
 **The survey's verifier** gets the whole PDF again, with the survey's answer,
 the [survey checks](../../reference/survey-checks/) the answer still fails and
@@ -112,16 +116,17 @@ difference is about. It looks for a missed or merged item, a misread word, a
 wrong reading order on a complex page and a box on the wrong content. The page
 image decides whether a difference from a hint is a problem.
 
-**Page-break verification's verifier** gets the break's two page images and
-their items, the verdict, the
-[page-break checks](../../reference/page-break-checks/) the verdict still fails
-and its differences from the survey's start markers. It looks for content that
-continues but is missing from the verdict, a piece that doesn't continue, the
-wrong end or start of a piece, the wrong join or text join, a wrong count of
-repeated header rows, and repeated items, markers or containers that are missing
-or wrong. The pages decide whether a difference from the hint is a problem.
+**Page-break verification's verifier** gets the same request as the first
+judgment of the break, with the break's two page images, their items, pydelity's
+instructions, the survey's hints and your instructions. It gets nothing from the
+first verdict, so it judges the break on its own. Its verdict goes through the
+[page-break checks](../../reference/page-break-checks/) with retries, as the
+first verdict does. pydelity then compares the two verdicts. See
+[Judge each break twice](../page-breaks/#judge-each-break-twice).
 
-## What the verdict changes
+## What the verifier changes
+
+For the survey and page extraction:
 
 - **The verifier passes the answer.** pydelity keeps the answer.
 - **It finds problems and gives a correction.** The correction goes through the
@@ -136,18 +141,32 @@ or wrong. The pages decide whether a difference from the hint is a problem.
 
 A kept correction is not reviewed again.
 
+For page-break verification, the first verdict is always kept:
+
+- **The two verdicts match.** The comparison adds nothing to the review list.
+- **They differ.** Each difference goes on the review list as a
+  `verdicts_differ` issue. The first verdict stays the kept verdict, and no
+  third request settles the difference.
+
 ## The review list with and without a verifier
 
 Which issues go on the review list depends on whether a verifier ran and what it
-decided:
+decided. For the survey and page extraction:
 
 | Issue                                                                                                           | No verifier | Passed, or correction kept | Problems, correction not kept |
 | --------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------- | ----------------------------- |
-| A check that the kept answer still fails, in the survey, on a page or at a page break                           | Listed      | Listed                     | Listed                        |
+| A check that the kept answer still fails, in the survey or on a page                                            | Listed      | Listed                     | Listed                        |
 | The survey's differences from the measured facts (`rotation_differs`, `page_number_differs`)                    | Listed      | Not listed                 | Listed                        |
 | A page's differences from its hints (`reading_order`, `artifacts`, `form_fields`, `text_dropped`, `text_added`) | Listed      | Not listed                 | Listed                        |
-| A page break's differences from the survey's start markers (`start_markers`)                                    | Listed      | Not listed                 | Listed                        |
 | Each problem the verifier found (`verifier`)                                                                    | —           | Not listed                 | Listed                        |
+
+For page-break verification:
+
+| Issue                                                                            | No verifier | Verdicts match | Verdicts differ |
+| -------------------------------------------------------------------------------- | ----------- | -------------- | --------------- |
+| A check that the kept verdict still fails                                        | Listed      | Listed         | Listed          |
+| The kept verdict's differences from the survey's start markers (`start_markers`) | Listed      | Not listed     | Listed          |
+| Each way the two verdicts differ (`verdicts_differ`)                             | —           | —              | Listed          |
 
 A difference left off the list is still saved, in the `hints` of
 `pdf_survey.json`, the page file or the verdict file. A difference from a hint
@@ -159,9 +178,10 @@ never sends an answer or a correction back, with or without a verifier. See
 ## What a verifier costs
 
 Each verifier adds at least one request: one for the survey, one for each page
-it reviews and one for each page break it reviews. The survey's verifier sends
-the whole PDF again, so a reviewed survey costs about twice as much as one
-without. Retries to fix a failing correction add more.
+it reviews and one for each page break it judges again. The survey's verifier
+sends the whole PDF again, so a reviewed survey costs about twice as much as one
+without. Page-break verification's verifier sends each break's request again, so
+it costs about as much as the first judgment. Check retries add more.
 
 The cost estimate includes a step's verifier when it will run, and names it. For
 a 2-page scanned form with the default model, the survey's estimate without a
@@ -178,9 +198,12 @@ with its verifier:
 Extraction with its verifier cost estimate: about $0.46, at most $10.42 (2 pages, up to 12 requests to anthropic:claude-opus-5-5)
 ```
 
-Page-break verification's line names its verifier the same way, as
-`Page-break verification with its verifier cost estimate`, and counts breaks in
-place of pages.
+Page-break verification's estimate for the form's one break was about $0.14, at
+most $2.49, and with its verifier:
+
+```text
+Page-break verification with its verifier cost estimate: about $0.28, at most $4.97 (1 break, up to 6 requests to anthropic:claude-opus-5-5)
+```
 
 `pydelity.aestimate` gives the same figures without an API key, and each step's
 `verifier` field says whether its figures include the verifier. `max_cost`
@@ -188,22 +211,29 @@ covers verifier requests like any other. See [Control costs](../costs/).
 
 ## Read what the verifier found
 
-- **The report.** The survey's section, each extracted page's details and each
-  page break's card have a "Verifier" line: `passed`, such as
+- **The report.** The survey's section and each extracted page's details have a
+  "Verifier" line: `passed`, such as
   `found 2 problems and its correction was kept` or
-  `found 2 problems, listed for review`, or `no verifier ran`.
-- **The command's log.** With `--verbose`, the survey's line, each page's line
-  and each page break's line give the outcome: `verifier passed`,
-  `verifier corrected the survey` (or `verifier corrected the extraction` on a
-  page and `verifier corrected the verdict` at a break), such as
-  `verifier found 2 problems`, or `no verifier`.
-- **The output files.** `verification` in `pdf_survey.json`, in each page file
-  and in each verdict file is `null` when no verifier ran. Otherwise it holds
-  the verdict as the verifier gave it (`passed`, the `problems` it found and any
-  `corrected` answer), whether the correction was kept (`correction_applied`),
-  the checks a correction that wasn't kept still failed (`correction_failures`)
-  and how many verdicts it took (`attempts`). This lets you count how often the
-  verifier passes answers, finds problems and has its corrections kept.
+  `found 2 problems, listed for review`, or `no verifier ran`. Each page break's
+  card has one too: `its verdict matches`, `its verdict differs in 1 place`
+  followed by each difference, or `no verifier ran`.
+- **The command's log.** With `--verbose`, the survey's line and each page's
+  line give the outcome: `verifier passed`, `verifier corrected the survey` (or
+  `verifier corrected the extraction` on a page), such as
+  `verifier found 2 problems`, or `no verifier`. Each page break's line says
+  `verifier agrees`, `verifier differs in 2 places` with the number of
+  differences, or `no verifier`.
+- **The output files.** `verification` in `pdf_survey.json` and in each page
+  file is `null` when no verifier ran. Otherwise it holds the verdict as the
+  verifier gave it (`passed`, the `problems` it found and any `corrected`
+  answer), whether the correction was kept (`correction_applied`), the checks a
+  correction that wasn't kept still failed (`correction_failures`) and how many
+  verdicts it took (`attempts`). This lets you count how often the verifier
+  passes answers, finds problems and has its corrections kept. In each verdict
+  file, `verification` is `null` when no verifier ran. Otherwise it holds the
+  verifier's own verdict (`verdict`), how many verdicts it took (`attempts`),
+  each check's result on it (`checks`) and each way it differs from the kept
+  verdict (`differences`), so you can count how often the two verdicts differ.
 - **The costs.** Each line of `cost.jsonl` names the request's `agent`:
   `surveyor` or `verifier` for the survey, `extractor` or `verifier` for page
   extraction, and `judge` or `verifier` for page-break verification. A step's
@@ -216,14 +246,16 @@ every field of `verification`.
 
 ## Turn a verifier on or off later
 
-Turning a step's verifier on redoes that step's saved outputs that no verifier
-reviewed: the survey, each selected page whose page file has no verification, or
-each page break whose verdict file has none. A break with no request, because a
-page of it has no content items, is not judged again. With `--verbose`, the
-command says so for each one. Outputs a verifier already reviewed are reused as
-usual.
+Turning the survey's or page extraction's verifier on redoes that step's saved
+outputs that no verifier reviewed: the survey, or each selected page whose page
+file has no verification. Turning page-break verification's verifier on keeps
+each saved verdict that has no second judgment and asks only for the second
+judgment, as long as nothing the verdict was made from has changed. A break with
+no request, because a page of it has no content items, gets no second judgment.
+With `--verbose`, the command says so for each survey, page or break. Outputs
+that already have a verifier's verdict are reused as usual.
 
-Turning a verifier off keeps the outputs it reviewed, which costs nothing. To
+Turning a verifier off keeps the outputs made with it, which costs nothing. To
 make them again without the verifier, use `overwrite`. See
 [Redo everything](../reruns/#redo-everything).
 
@@ -250,3 +282,5 @@ as described in
 [When page extraction fails](../models-and-providers/#when-page-extraction-fails),
 and when a page break's verifier fails, the break fails as described in
 [When page-break verification fails](../models-and-providers/#when-page-break-verification-fails).
+The break's first verdict is already saved, so the next run with the verifier on
+asks only for the second judgment.

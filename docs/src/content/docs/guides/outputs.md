@@ -58,8 +58,9 @@ the items and containers the verdict names: where each piece ends and starts,
 the repeated items, the items that carry a continuation marker and the
 containers that continue. Beside them are whether content continues, each
 piece's join, text join or cell joins, repeated header rows, repeated items and
-markers, the continuing containers, the verdict's reason, and what the verifier
-found or that no verifier ran. A break where a page has no content items says
+markers, the continuing containers, the verdict's reason, and whether the
+verifier's verdict matches the kept verdict, with each difference when it
+doesn't, or that no verifier ran. A break where a page has no content items says
 that no request was made. Each review issue about a break links to its card.
 
 The report is a single page with no scripts, and it loads nothing from the
@@ -169,15 +170,27 @@ one of the two pages.
 
 **Places where a verdict and the survey disagree.** `start_markers` lists a
 piece whose start on the later page begins with one of the survey's markers of
-where new units of content start. It is listed on every break no verifier
-reviewed, and on a reviewed break only when the verifier didn't pass the verdict
-and its correction wasn't kept. Either side can be wrong. See
-[How a verdict is checked](../page-breaks/#how-a-verdict-is-checked).
+where new units of content start. A piece that appends table rows, or whose
+verdict names a continuation marker at its start, is not listed. The difference
+is listed on every break no verifier judged, and on a break the verifier judged
+only when its verdict differs from the kept verdict. Either side can be wrong.
+See [How a verdict is checked](../page-breaks/#how-a-verdict-is-checked).
 
-**Problems a verifier found.** When the survey's, a page's or a break's verifier
-finds problems and its correction isn't kept, each problem goes on the list as a
+**Problems a verifier found.** When the survey's or a page's verifier finds
+problems and its correction isn't kept, each problem goes on the list as a
 `verifier` issue. See
 [Review answers with a verifier](../verifiers/#the-review-list-with-and-without-a-verifier).
+
+**Places where the two verdicts for a break differ.** With page-break
+verification's verifier on, each way its verdict differs from the kept verdict
+goes on the list as a `verdicts_differ` issue. `details.field` names what
+differs, which is `continues`, a `piece` only one verdict has, or a piece's
+`end`, `start`, `join`, `text_join`, `cell_joins` or `repeated_header_rows`.
+`details.kept` and `details.verifier` hold each verdict's value, and
+`details.item` and `details.entry` name where the piece ends on the earlier
+page. The kept verdict is the first one, so check the break in the report to see
+which reading is right. See
+[Judge each break twice](../page-breaks/#judge-each-break-twice).
 
 **Content no label fits.** When the survey gave no label for an item's role and
 kind, the item gets the label `other`, and the page gets one `no_matching_label`
@@ -222,9 +235,9 @@ after the two page indexes, so `page_breaks/0003-0004.json` is the break between
 the fourth and fifth pages.
 
 - `earlier_page_index` and `later_page_index`: the break's two pages
-- `verdict`: the kept verdict, with `continues`, the continuing `pieces`, the
-  continuing `containers` and the `reason`.
-  [Verify page breaks](../page-breaks/#what-you-get) describes them.
+- `verdict`: the kept verdict, which is always the first judgment's, with
+  `continues`, the continuing `pieces`, the continuing `containers` and the
+  `reason`. [Verify page breaks](../page-breaks/#what-you-get) describes them.
 - `judgment`: `model` when a model judged the break, or `no_content` when a page
   of the break has no content items, so nothing can continue and no request was
   made
@@ -232,15 +245,15 @@ the fourth and fifth pages.
 - `hints`: the kept verdict's differences from the survey's start markers,
   whether or not the review list shows them
 - `issues`: the break's review issues, the same ones `run.json` lists
-- `verification`: `null` when no verifier reviewed the verdict. Otherwise the
-  verifier's verdict as it gave it (`passed`, the `problems` it found and any
-  `corrected` verdict), whether the correction was kept (`correction_applied`)
-  and, if it wasn't, the checks it failed
+- `verification`: `null` when no verifier ran. Otherwise the verifier's own
+  verdict for the break (`verdict`), how many verdicts it took (`attempts`),
+  each check's result on it (`checks`) and each way it differs from the kept
+  verdict (`differences`), empty when the two match
 - `inputs` and `fingerprint`: what the verdict was made from, which decides when
   it is reused. See [Rerun and resume](../reruns/#what-gets-reused).
 
-Every verdict file a verifier reviewed keeps the verifier's verdict, so you can
-count how often it passed verdicts, found problems and had its correction kept.
+Every verdict file the verifier ran on keeps both verdicts and their
+differences, so you can count how often the two verdicts differ.
 
 ## pdf_facts.json
 

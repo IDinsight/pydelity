@@ -88,9 +88,8 @@ For page-break verification, each request carries one break:
 - the survey's notes on how content continues across pages and its start
   markers, as hints that the pages override
 - your `advanced.page_breaks.instructions`, if you set them
-- with page-break verification's verifier on, a second request with the verdict
-  to review, the checks it still fails and its differences from the start
-  markers
+- with page-break verification's verifier on, the same request sent a second
+  time, with nothing from the first verdict
 
 Page-break verification sends neither the PDF nor any text stored in it. No
 request asks a model to change its answer to match a hint. Run with `--verbose`
@@ -222,7 +221,9 @@ the error is a `PageBreakError` or a `ProviderError`. A `PageBreakError` names
 the break's two pages and the request that failed: `judge` for the request that
 judges the break, or `verifier`. A `ProviderError` names the step, the page
 before the break and the request. Verdict files already written stay saved, and
-the next run judges only the breaks that don't have one.
+the next run judges only the breaks that don't have one. When only the
+verifier's request failed, the break's first verdict is already saved, so the
+next run with the verifier on asks only for the second judgment.
 
 A verdict that fails one of the
 [page-break checks](../../reference/page-break-checks/) is not a failure.

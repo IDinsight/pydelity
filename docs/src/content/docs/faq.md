@@ -117,14 +117,17 @@ include the missing ones. A PDF with one page has no page breaks. See
 ### Can pydelity double-check the model's answers?
 
 Yes, if you turn on the verifiers with `--verify` (`verify: true` in a config
-file, `verify=True` in Python). A verifier is a second request to the same model
-that reviews a step's answer against the PDF and may correct it. It looks for
-mistakes code can't find, such as a label that doesn't fit, a missed item or a
-wrong reading order. Verifiers are off by default because each one adds cost.
-The survey's verifier sends the whole PDF again, page extraction's adds a
-request for every page, and page-break verification's a request for every page
-break. Without them, every difference from what pydelity measured goes on the
-review list. See [Review answers with a verifier](../guides/verifiers/).
+file, `verify=True` in Python). A verifier is a second request to the same
+model. The survey's and page extraction's verifiers review the step's answer
+against the PDF and may correct it. They look for mistakes code can't find, such
+as a label that doesn't fit, a missed item or a wrong reading order. Page-break
+verification's verifier judges each page break a second time without seeing the
+first verdict, and each way the two verdicts differ goes on the review list.
+Verifiers are off by default because each one adds cost. The survey's verifier
+sends the whole PDF again, page extraction's adds a request for every page, and
+page-break verification's a request for every page break. Without them, every
+difference from what pydelity measured goes on the review list. See
+[Review answers with a verifier](../guides/verifiers/).
 
 ## Models and your data
 
@@ -147,10 +150,12 @@ survey's results for that page, the page's repeated lines with their stored
 text, and its fillable form fields with their values. For page-break
 verification: images of the two pages of each break, their items as page
 extraction recorded them, pydelity's instructions, the survey's notes on how
-content continues across pages, and your `advanced.page_breaks.instructions` if
-you set them. A verifier, when it is on, also gets the step's answer to review,
-the checks it still fails and its differences from the hints. Only send a PDF
-that you're allowed to share with your provider. See
+content continues across pages and its markers of where new units of content
+start, and your `advanced.page_breaks.instructions` if you set them. The
+survey's and page extraction's verifiers, when they are on, also get the step's
+answer to review, the checks it still fails and its differences from the hints.
+Page-break verification's verifier gets the same request as the first judgment,
+sent again. Only send a PDF that you're allowed to share with your provider. See
 [What is sent to the provider](../guides/models-and-providers/#what-is-sent-to-the-provider).
 
 ### How long does the provider keep my PDF?
@@ -179,10 +184,10 @@ estimates a likely cost and a maximum for each step it will run. For a 6-page
 form with the default model, the survey was about $0.36, at most $2.90. Page
 extraction makes one request per page, so its cost grows with the number of
 pages you select. Page-break verification makes one request per page break, each
-with two page images. Turning on the verifiers adds a request to review the
-survey, each page and each page break, which about doubles the cost. On the
-command line pydelity then asks whether to go ahead. In Python,
-`pydelity.aestimate` shows the estimate without an API key. See
+with two page images. Turning on the verifiers adds a request for the survey,
+each page and each page break, which about doubles the cost. On the command line
+pydelity then asks whether to go ahead. In Python, `pydelity.aestimate` shows
+the estimate without an API key. See
 [The estimate](../guides/costs/#the-estimate).
 
 ### Does running it again cost money again?
@@ -194,9 +199,10 @@ survey and page files and makes no model request. Changing the survey's model,
 settings, such as `max_cost` or `advanced.survey.request_timeout_seconds`, keep
 the saved survey. A page is extracted again only when something it depends on
 changes, and a page break is judged again only when one of its two page files or
-something else it depends on changes. Turning a verifier on redoes the saved
-outputs that no verifier reviewed. See
-[What gets reused](../guides/reruns/#what-gets-reused).
+something else it depends on changes. Turning the survey's or page extraction's
+verifier on redoes the saved outputs that no verifier reviewed. Turning
+page-break verification's verifier on keeps each saved verdict and asks only for
+its second judgment. See [What gets reused](../guides/reruns/#what-gets-reused).
 
 ### How do I cap what a PDF can cost?
 

@@ -19,11 +19,13 @@ works in steps:
   and decides whether content carries on across the break, such as a sentence, a
   list or a table, and how the two parts join.
 
-Each step has an optional verifier, a second request to the same model that
-reviews the step's answer against the PDF and may correct it. Verifiers are off
-unless you turn them on, because each one adds cost. Every step keeps a list of
-things for a person to review. Later releases add the steps that join the pages
-into one document.
+Each step has an optional verifier, a second request to the same model. For the
+survey and page extraction, it reviews the step's answer against the PDF and may
+correct it. For page-break verification, it judges each break a second time
+without seeing the first verdict, and each way the two verdicts differ goes on
+the review list. Verifiers are off unless you turn them on, because each one
+adds cost. Every step keeps a list of things for a person to review. Later
+releases add the steps that join the pages into one document.
 
 ## Quickstart
 

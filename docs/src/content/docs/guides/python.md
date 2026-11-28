@@ -151,6 +151,10 @@ for page_break in breaks:
         # Where the piece ends and starts, and how the two parts join.
         print("  ", piece.earlier_item, "->", piece.later_item, piece.join)
         print("     text join:", piece.text_join)
+    # verification is None when no verifier judged the break a second time.
+    if page_break.verification is not None:
+        for difference in page_break.verification.differences:
+            print("  differs:", difference.message)
 ```
 
 Like `aextract`, `averify_breaks` writes no `run.json` and no report. The
@@ -183,7 +187,7 @@ result = await pydelity.arun(
     advanced={"extraction": {"instructions": "Each page is a slide with notes."}},
 )
 
-# Have a verifier review each step's answer, at extra cost.
+# Have a verifier check each step's answer, at extra cost.
 result = await pydelity.arun("document.pdf", verify=True)
 ```
 
@@ -301,8 +305,9 @@ except pydelity.PydelityError as error:
 ```
 
 `ProviderError` keeps the provider's own message in `provider_message`, and the
-HTTP status in `status_code`. An error from page extraction names the page, and
-one from page-break verification names the break. Page files and verdict files
+HTTP status in `status_code`. An error from page extraction names the page. A
+`PageBreakError` names the break, and a `ProviderError` from page-break
+verification names the page before the break. Page files and verdict files
 written before the error stay saved, and the next run makes only the ones still
 missing.
 

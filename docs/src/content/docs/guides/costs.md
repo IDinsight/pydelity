@@ -28,7 +28,7 @@ Extraction cost estimate: about $0.23, at most $4.81 (2 pages, up to 6 requests 
 and, on the run after that, page-break verification's, for the form's one break:
 
 ```text
-Page-break verification cost estimate: about $0.14, at most $2.48 (1 break, up to 3 requests to anthropic:claude-opus-5-5)
+Page-break verification cost estimate: about $0.14, at most $2.49 (1 break, up to 3 requests to anthropic:claude-opus-5-5)
 ```
 
 - **About** is the likely cost. For the survey, that is one request with an
@@ -48,8 +48,10 @@ pages that will be extracted: the selected pages without a saved page file that
 still fits, or every selected page with `overwrite`. Page-break verification's
 counts two page images and both pages' items for each break that will be judged:
 the breaks without a saved verdict that still fits, or every break with
-`overwrite`. A break where a page has no content items needs no request and
-costs nothing. Each estimate is a rough guide, and real costs can differ.
+`overwrite`. With the verifier on, a break whose saved verdict has no second
+judgment counts only the verifier's request. A break where a page has no content
+items needs no request and costs nothing. Each estimate is a rough guide, and
+real costs can differ.
 
 The estimate covers only the steps the run will reach. A run that pauses after
 the survey shows only the survey's estimate, and a run that pauses after page
@@ -217,7 +219,7 @@ uses it. A cache price of `0` counts as free.
 - Leave the verifiers off, which is the default, or turn on only the one you
   need with `advanced.survey.verify`, `advanced.extraction.verify` or
   `advanced.page_breaks.verify`. The survey's verifier sends the whole PDF
-  again.
+  again, and page-break verification's sends each break's request again.
 - Try a cheaper model, for page extraction or page-break verification only if
   you like, with `advanced.extraction.model` or `advanced.page_breaks.model`.
   Compare the estimates first with `pydelity.aestimate`.
