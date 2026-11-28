@@ -7,193 +7,196 @@ ReviewKind: FINAL_DELIVERABLE
 # Review Report
 
 `Cycle`: `build-step-3-page-break-verification-of-20261122T170208Z-00fe2896`
-`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `IN_PROGRESS` `User Style`: `tony`
+`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `BLOCKED` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
 
+This is the second pass of final review. It resumed on 2026-11-28 after the
+user's rework, when recovery frame 1 (`Owner: SCOPING`,
+`ResumeAt: REVIEWING_FINAL`, `RerunThrough: DOCUMENTING`) was popped. Recovery
+is now inactive. The first pass (2026-11-22 to 2026-11-28, scope
+`c0f8b54a9851b32c`, HEAD `1a0cae1`) is superseded. Its full text is in git as
+`bef0daacb0a35a8b` (committed in `53e978d`), and **Progress and Conclusion**
+says what carries over.
+
 - Cycle mode `STANDARD`, completion policy `FULL_DELIVERABLE`, project mode
-  `BROWNFIELD`. The current acceptance set is `AC-001` to `AC-051`. The scope
-  retires none, and the design's technical acceptance criteria use the same IDs.
+  `BROWNFIELD`.
+- Current acceptance set: `AC-001` to `AC-024`, `AC-027`, `AC-028`, `AC-031` to
+  `AC-035`, `AC-037` to `AC-049`, `AC-052` to `AC-062`. Retired: `AC-025`,
+  `AC-026`, `AC-029`, `AC-030`, `AC-036`, `AC-050`, `AC-051`. The design's
+  technical acceptance criteria use the same IDs.
 - Records, by the first 16 hex digits of their SHA-256. Each matches what the
   documentation record and the implementation review assessed:
-  - scope `c0f8b54a9851b32c`
-  - design `e9006fbf2a78ee99`
-  - plan `01434a6d99513f03` (`COMPLETE`)
+  - scope `f8655478af2060c8`
+  - design `5bd367355f1a64b8`
+  - plan `9c6b306b3aa87eef` (`COMPLETE`, DEV-001 to DEV-016 `DONE`)
   - context `0e940ffe605aecff`
-  - verification report `41861e7f5baec0a1` (`COMPLETE`, `FULL`, `NONE`)
-  - implementation review `47accb225ac7dc58` (`COMPLETE`, no findings)
-  - documentation record `84022bee20f0fc06` (`COMPLETE`)
+  - verification report `e790084c2a16150a` (`COMPLETE`, `FULL`, `NONE`)
+  - implementation review `858aa293e3809cf8` (`COMPLETE`, no findings)
+  - documentation record `27085c81f6cda33b` (`COMPLETE`)
 - Change: `main...HEAD` on `tz6/pipeline-step-3`, merge base `7dc2cba` (0.2.0),
-  HEAD `acee8e2`, plus the documentation changes staged on top of HEAD.
-  - `acee8e2` differs from `8201e2e`, the commit the implementation review
-    assessed, only in that review's record and `STATE.md`.
-  - `src/`, `scripts/`, `examples/`, `pyproject.toml`, the generated reference
-    pages, `.github/` and the release-please files are the same as at `68b675c`,
-    where Tester built the wheel and regenerated the pages. No test changed
-    after `8201e2e`.
-  - The staged documentation is 18 Markdown files and `docs/astro.config.mjs`.
-    Each matches the hash in the documentation record: the new
-    `guides/page-breaks.md` `9eb39f2f3303afdd`, nine changed guides, three start
-    and overview pages, the contributing page, `README.md` `54eb0adac395db69`
-    and `artifacts/next_cycle_inputs.md` `f9f1cb0b9c34460d`.
-  - The branch is pushed to `origin` at `acee8e2`. It has no pull request, and
-    the staged documentation is not pushed.
-- Resumed 2026-11-28: the user committed the staged documentation and records as
-  `1a0cae1` (`docs: document page-break verification`), pushed it and opened
-  draft pull request 16 (`tz6/pipeline-step-3` into `main`), head `1a0cae1`.
-  - `1a0cae1` holds the documentation files at the hashes above (checked for
-    `page-breaks.md`, `python.md`, `faq.md`, `README.md`, `next_cycle_inputs.md`
-    and `astro.config.mjs`), plus this report and `STATE.md`. It changes nothing
-    under `src/`, `scripts/`, `tests/`, `examples/`, `pyproject.toml` or the
-    reference pages. So every conclusion above still applies.
-- Source read to check the docs: `pipeline/runner.py` (`_page_breaks`,
-  `_current_page_files`, `_steps`, `_log_pause`, `_review`, `_page_ranges`,
-  estimate titles), `verifying/schemas.py` in full, `verifying/prompts.py`
-  rules, `_reusable_break` and the log labels in `verifying/verification.py`,
-  `PageBreaksConfig` in `config/schemas.py`, `averify_breaks` in `api.py`,
-  `PageBreakError`, and the request label in `providers/ledger_model.py`.
-- Docs read: `guides/page-breaks.md` in full, and the whole staged diff of every
-  other changed file.
+  HEAD `9dbe230`, clean tree. `origin/tz6/pipeline-step-3` is also at `9dbe230`.
+  - Since `b8a31b7`, where the implementation review reran the suite, only
+    `ac3ca0d` and `9dbe230` were added. They change the README, 12 docs-site
+    pages, `artifacts/next_cycle_inputs.md` and STANDARDS records. Nothing under
+    `src/`, `scripts/`, `tests/`, `examples/`, `pyproject.toml`, `uv.lock`,
+    `.github/` or the release-please files changed.
+  - Every doc file the documentation record lists matches its hash there,
+    including `guides/page-breaks.md` `cb0fba35c84642a9`, `guides/verifiers.md`
+    `7f18778927af53b3`, `README.md` `619edeafa74b140c`,
+    `artifacts/next_cycle_inputs.md` `f0233d83dc53f540` and the seven reference
+    pages it names.
+- Source read to check the docs: `verifying/verification.py` (`_judge_break`,
+  `_needs_verifier`, `_verified_file`, `_verifier_outcome`, `plan_breaks`,
+  `request_sizes`, `verify_breaks`), `verifying/validators.py`
+  (`check_start_markers`, `_start_has_marker`, `_start_text`,
+  `compare_verdicts`, `_pair_pieces`, `_pair_differences`, `_cell_join_values`,
+  `_difference`, `_continues_difference`, `_piece_difference`, `_point`,
+  `review_issues`), `verifying/schemas.py` (`TextJoin`, `ContinuingPiece`),
+  `report/html.py` `_break_verifier_text`, `config/schemas.py` (`verify`
+  fields), `examples/config.yaml`, the CLI help.
+- Docs read: the whole diff `b8a31b7..HEAD` of every changed doc, plus a search
+  of all docs for wording left from the reviewing page-break verifier.
 - Project references: `NONE` (`.standards/project-references/` does not exist).
 - Session: this conversation holds no authoring history for any record or file
   under review. The client gives no metadata on the models that wrote them.
-- Real model behavior is the user's to accept under `AC-050` and `AC-051`. C12
-  reads the user's Anthropic runs as supporting evidence only.
+- PR and CI state, read with `gh` on 2026-11-28 (C17): pull request 16 is
+  closed, with head `d2e8cca`. No open pull request exists for the branch, and
+  no check run exists for `9dbe230`.
+- Real runs: `pydelity-output/` holds no run made after the rework. The newest
+  are the ten pre-rework Anthropic runs in `real-0.3.0/anthropic/`, written
+  before 10:10 on 2026-11-28. The rework's code commits came later.
 
 ## Contract and Evidence Assessment
 
-Formal evidence is Tester's (the verification report). Reviewer diagnostics are
-under **Checks and Results**. Documentation evidence is Documenter's record plus
-this review's reading and checks. The implementation evidence for `AC-001` to
-`AC-041` is reused: the code, tests and records it rests on are unchanged since
-the implementation review, and the suite still passes (C1).
+Formal evidence is Tester's (the verification report). Implementation evidence
+is the implementation review's, on code that has not changed since, with the
+suite rerun here (C13). Documentation evidence is Documenter's record plus this
+review's reading and checks. Reviewer diagnostics are under **Checks and
+Results**.
 
-| Obligation       | Assessed evidence                                                                                                                                                                                                                                                                                                                                 | Current disposition                                            |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| AC-001 to AC-010 | Verification report and implementation review, unchanged inputs. Docs: `page-breaks.md`, `command-line.md`, `python.md`, `configuration.md`, `first-survey.md`. C4 shows the pause after extraction, the next run judging the break, and a narrowed run warning and completing. The eight `advanced.page_breaks.*` rows match `PageBreaksConfig`. | Supported                                                      |
-| AC-011 to AC-022 | As above. Docs: `page-breaks.md` "What you get" and "How a break is judged", `outputs.md` "Verdict files". Field names, join and text-join values, `judgment` and the file name match `verifying/schemas.py` and the prompt rules.                                                                                                                | Supported. See limitation L1 on `continue_entry`'s wording.    |
-| AC-023 to AC-031 | As above. Docs: `page-breaks.md` "How a verdict is checked", `verifiers.md`, `outputs.md` review list, `models-and-providers.md`. The review-list order and the `pages N and N+1` message match `_review` and `_issue_place`.                                                                                                                     | Supported                                                      |
-| AC-032 to AC-039 | As above. Docs: `costs.md`, `reruns.md`, `verifiers.md`, `command-line.md`. The reuse inputs in `reruns.md` match `BreakInputs`. C4 shows the estimate line, the verbose break line, both summary lines, and `overwrite` with `pages` judging no break, each as the docs quote them.                                                              | Supported                                                      |
-| AC-040           | Tester's scenario allocation, read by the implementation review. C1: 248 passed.                                                                                                                                                                                                                                                                  | Supported                                                      |
-| AC-041           | CI workflows unchanged from `main`. Tester read the ruleset. Python 3.14 run by Tester on unchanged code.                                                                                                                                                                                                                                         | Supported                                                      |
-| AC-042           | CI on pull request 16, head `1a0cae1`: `Wheel install` passes on `macos-latest`, `ubuntu-latest` and `windows-latest` (C10). Each installs the built wheel and runs all three steps through the CLI and the Python API against the stand-in.                                                                                                      | Supported (G-1 closed)                                         |
-| AC-043           | C5: wheel and sdist rebuilt with the new README as the long description, `twine check --strict` passes. Tester's clean-install smoke run still applies, because only the README changed.                                                                                                                                                          | Supported                                                      |
-| AC-044           | `pyproject.toml` description and classifiers (Tester). README now names the three steps and an optional verifier for each.                                                                                                                                                                                                                        | Supported                                                      |
-| AC-045           | Release config and the `0.2.0` manifest unchanged from `main`, `version = "0.2.0"` in `pyproject.toml`. The scope limits in-cycle evidence to release readiness.                                                                                                                                                                                  | Supported for release readiness. The release PR follows merge. |
-| AC-046           | `page-breaks.md` and the guide changes cover running the step, the every-page rule and narrowed `pages`, verdict files, verifier outcomes, the review list, the report, model, instructions, verifier, spend, resume and rerun. `python.md` lists async functions first. C2 and C3.                                                               | Supported                                                      |
-| AC-047           | Reference pages unchanged since Tester's byte-identical regeneration at `68b675c`, and so are `src/` and `scripts/`. Documenter regenerated them again with no change.                                                                                                                                                                            | Supported                                                      |
-| AC-048           | C4 for every quoted CLI line. Documenter's runs of the Python examples. The README quick start reads as the CLI now behaves: three runs, `--pages`, `--no-pause`, `--verify`, `result.breaks`.                                                                                                                                                    | Supported                                                      |
-| AC-049           | `next_cycle_inputs.md` "Pushed to later steps": the completed step 3 entry is gone and four pushed entries are added. The "each later step" entries stay, and still apply.                                                                                                                                                                        | Supported. See L4 for a stale entry outside this AC.           |
-| AC-050, AC-051   | Ten real Anthropic runs, verifier off and on, over all five required kinds of PDF (C12): all complete, every verdict read against its pages, issues R-1 to R-4 raised for the user. No OpenAI run, and no user acceptance yet.                                                                                                                    | Gap G-2                                                        |
+| Obligation                     | Assessed evidence                                                                                                                                                                                                                                                                                                                                                                                              | Current disposition                                            |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| AC-001, AC-002, AC-003, AC-004 | Verification report and implementation review, unchanged code. Docs: `page-breaks.md` ("Check the page files first", "Every page needs a page file"), `command-line.md`, `first-survey.md`, unchanged by the rework. C18 shows the pause after each step and the next run going on.                                                                                                                            | Supported                                                      |
+| AC-005, AC-006, AC-007, AC-008 | As above. Docs: `python.md`, `outputs.md`, `page-breaks.md` model section, which now says the verifier judges a second time.                                                                                                                                                                                                                                                                                   | Supported                                                      |
+| AC-009, AC-010                 | As above. `examples/config.yaml` comments describe the second judgment. The example-config test passes (C13).                                                                                                                                                                                                                                                                                                  | Supported                                                      |
+| AC-011, AC-012, AC-013, AC-014 | As above. Docs: `page-breaks.md` "What you get", `outputs.md` "Verdict files". Join values match `ContinuingPiece` and the reference page.                                                                                                                                                                                                                                                                     | Supported                                                      |
+| AC-052                         | As above. `page-breaks.md` says `new_entry` can end in a text item when page extraction read the list's earlier part as text, and `continue_entry` covers a text item carrying on in a list entry.                                                                                                                                                                                                             | Supported                                                      |
+| AC-053                         | As above. `page-breaks.md` lists `repeat` and `null` for `cell_joins`, as `ContinuingPiece.cell_joins` says. The checks list includes the `repeat` cell check.                                                                                                                                                                                                                                                 | Supported                                                      |
+| AC-054                         | Prompt rule read by the implementation review. `page-breaks.md` "How a break is judged" states it and says code cannot check it in every language.                                                                                                                                                                                                                                                             | Supported (prompt rule, as designed)                           |
+| AC-015, AC-016, AC-017, AC-018 | As above, unchanged by the rework.                                                                                                                                                                                                                                                                                                                                                                             | Supported                                                      |
+| AC-019, AC-020, AC-021, AC-022 | As above, unchanged by the rework.                                                                                                                                                                                                                                                                                                                                                                             | Supported                                                      |
+| AC-023, AC-024                 | As above. `page-breaks.md` "How a verdict is checked".                                                                                                                                                                                                                                                                                                                                                         | Supported                                                      |
+| AC-055, AC-056                 | As above. `page-breaks.md`, `outputs.md` and `verifiers.md` say `start_markers` skips `append_rows` pieces and pieces with a continuation marker at their start, and that a hint difference stays off the list only when the verifier ran and its verdict matches. This matches `check_start_markers` and `review_issues`.                                                                                     | Supported                                                      |
+| AC-027, AC-028                 | As above. C18: with the verifier off the break line ends `no verifier`. `configuration.md` and `config/schemas.py` describe `advanced.page_breaks.verify`.                                                                                                                                                                                                                                                     | Supported                                                      |
+| AC-057, AC-058, AC-059         | As above. "Judge each break twice" in `page-breaks.md`, `verifiers.md`, `outputs.md` and `models-and-providers.md` match `_judge_break`, `compare_verdicts` and `BreakVerification`. C18: `verifier agrees`, `its verdict matches`, a `continues` difference listed as `verdicts_differ`, the first verdict kept, and the second verdict's failed `joins` check saved in `verification.checks` and not listed. | Supported                                                      |
+| AC-031                         | As above. C18 shows the `verdicts_differ` issue in the CLI summary with the step, both pages and the item.                                                                                                                                                                                                                                                                                                     | Supported                                                      |
+| AC-032, AC-033, AC-034, AC-035 | As above. `costs.md` and `verifiers.md` quote estimates that C18 reproduces exactly: $0.23 / $4.81 for extraction, $0.14 / $2.49 for one break, $0.28 / $4.97 with the verifier. `cost.jsonl` agents are `judge` and `verifier` (C18).                                                                                                                                                                         | Supported                                                      |
+| AC-060                         | As above. C18: turning the page-break verifier on over a saved folder logs the "judges it now" line, estimates only the verifier's request, makes 1 request and keeps the judge's verdict. The next run makes none. `reruns.md`, `verifiers.md`, `costs.md` and the FAQ say so.                                                                                                                                | Supported                                                      |
+| AC-037, AC-038, AC-039         | As above. `models-and-providers.md` and `page-breaks.md` say a failed verifier request leaves the first verdict saved. C18 shows the report's verifier lines.                                                                                                                                                                                                                                                  | Supported                                                      |
+| AC-040                         | Tester's scenario allocation, read by the implementation review. C13: 262 passed.                                                                                                                                                                                                                                                                                                                              | Supported                                                      |
+| AC-041                         | `.github/` unchanged from `main`. Tester read the ruleset and ran Python 3.14 on unchanged code.                                                                                                                                                                                                                                                                                                               | Supported                                                      |
+| AC-042                         | Tester's macOS wheel smoke run on `e1d8cb9`, whose source and scripts match HEAD. No Linux or Windows run on the reworked code (C17).                                                                                                                                                                                                                                                                          | Gap G-1                                                        |
+| AC-043                         | C16: wheel and sdist rebuilt with the current README, `twine check --strict` passes. Tester's clean-install run on `e1d8cb9` still applies, because only the README changed in the package since.                                                                                                                                                                                                              | Supported                                                      |
+| AC-044                         | `pyproject.toml` description and classifiers (Tester). The README names the three steps and each step's verifier, with the page-break verifier as a second judgment.                                                                                                                                                                                                                                           | Supported                                                      |
+| AC-045                         | Release config and the `0.2.0` manifest unchanged from `main`. The scope limits in-cycle evidence to release readiness.                                                                                                                                                                                                                                                                                        | Supported for release readiness. The release PR follows merge. |
+| AC-046                         | The guides cover running the step, the every-page rule, verdict files, the second judgment and its differences, the review list, the report, model, instructions, verifier, spend, resume and rerun. `python.md` leads with async functions. C14 and C15.                                                                                                                                                      | Supported                                                      |
+| AC-047                         | C14: the generator rewrites all 13 reference pages, and after formatting they are byte-identical to HEAD.                                                                                                                                                                                                                                                                                                      | Supported                                                      |
+| AC-048                         | C18 for the quoted CLI lines and estimates. Documenter's run of the `averify_breaks` example. The README quick start matches the CLI.                                                                                                                                                                                                                                                                          | Supported                                                      |
+| AC-049                         | `next_cycle_inputs.md` "Pushed to later steps" adds the `repeat` cell and the differing-verdicts entries for assembly. The step 3 entries the cycle completes are gone.                                                                                                                                                                                                                                        | Supported. See L4 for the stale title.                         |
+| AC-061, AC-062                 | No real run on the reworked code. The ten Anthropic runs of 2026-11-28 used the earlier verdict rules and reviewing verifier, so they do not count (C12, superseded).                                                                                                                                                                                                                                          | Gap G-2                                                        |
 
 The implementation review's later dependencies are resolved as follows: AC-044,
-AC-046, AC-047, AC-048 and AC-049 by the documentation above. AC-042, AC-050 and
-AC-051 remain open as G-1 and G-2.
+AC-046, AC-047, AC-048 and AC-049 by the documentation above. AC-042, AC-061 and
+AC-062 remain open as G-1 and G-2.
 
 ## Checks and Results
 
-All commands ran from the repository root on 2026-11-28, macOS arm64, Python
-3.13.9 in `.venv`, on HEAD `acee8e2` with the staged documentation.
+This pass, from the repository root on 2026-11-28, macOS arm64, Python 3.13.9 in
+`.venv`, on HEAD `9dbe230` with a clean tree. The tree was clean after every
+check.
 
-- **C1.**
-  `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider`: 248
-  passed, exit 0, in 10.3 s. Same count as Tester and the implementation review.
-- **C2.** `pnpm run build` in `docs/`: 32 pages built. `pnpm run check-links`:
-  "Checked local links and fragments in 32 HTML pages", exit 0. This checks the
-  new guide's anchors and every link the changed pages add.
-- **C3.** Prettier 3.10.1 (the pinned hook binary) `--check` on the 18 staged
-  Markdown files: all pass. `markdownlint-cli2` from the hook env on the repo:
-  243 files, 0 issues.
-- **C4.** A scratch script started `tests/fixtures/mock_providers.py` with the
-  fixture survey, page and break answers and ran `.venv/bin/pydelity` on
-  `irs_form_1040a_1965_scan.pdf` (2 pages) with no real API key:
-  - Run 1 paused after the survey. Run 2 extracted both pages and paused with
-    the exact message `page-breaks.md` and `first-survey.md` quote, exit 0.
-  - Run 3 (`-v`) printed the estimate line `costs.md` quotes, the verbose break
-    line in the form `command-line.md` gives, and the summary line
-    `command-line.md` quotes. `page_breaks/0000-0001.json` was written.
-  - Run 4 reused every step, with the summary line `reruns.md` quotes.
-  - A new folder with `--pages 1 -np` printed the exact `missing_page_files`
-    warning `page-breaks.md` quotes, recorded the step `skipped`, completed and
-    exited 0.
-  - `--overwrite -np --pages 1` on the full folder judged no break, as
-    `reruns.md` says.
-  - The stand-in got 2 uploads and 8 model requests and nothing else.
-- **C5.** `UV_CACHE_DIR=$TMPDIR/uvcache uv build --out-dir <scratch>`, fetching
-  setuptools from PyPI, then `.venv/bin/python -m twine check --strict` (twine
-  7.0.0): `pydelity-0.2.0-py3-none-any.whl` and `pydelity-0.2.0.tar.gz` PASSED.
-  This covers the changed README's rendering as the package's long description.
-  The tree stayed clean.
-- **C6.** `gh pr list --head tz6/pipeline-step-3 --state all`: none.
-  `gh api .../branches/tz6/pipeline-step-3`: `acee8e2`. Check runs for
-  `acee8e2`: none, and no workflow run on the branch. `ci.yml` runs only on pull
-  requests to `main` and pushes to `main`. These `gh` calls ran outside the
-  sandbox, because `gh`'s TLS check fails inside it.
-- **C7.** An offline `pydelity.aestimate` over each folder in
-  `pydelity-output/real-hints/{anthropic,openai}/{default,verify}/`, to help the
-  user plan G-2. It writes nothing. Surveys and page files there are reused,
-  except slides (10 more pages) and W-9 (5 more pages), which those runs
-  extracted only in part. The Japanese gazette has one page and so no break.
-  Totals with the earlier five PDFs: Anthropic about $6.05 off and $11.85 with
-  the verifier, OpenAI about $16.27 and $32.02. The earlier runs spent less than
-  their estimates.
-- **C8.** Greps of the staged docs: no DEV or AC IDs, KGForEdGlobal, STANDARDS,
-  dates or numbered steps outside `artifacts/next_cycle_inputs.md`, no British
-  spellings, and no compatibility wording.
-- **C9.** `node .standards/bin/check.mjs`: passed.
-- **C10.** `gh pr view 16` and `gh pr checks 16`, outside the sandbox for `gh`'s
-  TLS check: draft, open, `tz6/pipeline-step-3` into `main`, head `1a0cae1`. All
-  pass: `Lint and test`, `Lint and test (Python 3.13)`, `Test (Python 3.14)`,
-  `Wheel install` on `macos-latest`, `ubuntu-latest` and `windows-latest`,
-  `Build the docs` and `TruffleHog secret scan`. `Publish to GitHub Pages` is
-  skipped, as on every pull request. This repeats C1 and C2 in CI on the
-  committed content.
-- **C11.** A second offline `pydelity.aestimate` with the Anthropic default
-  model over the candidate folders for G-2. The `real-hints` folders reuse their
-  surveys and page files. The `real-0.2.0` folders reuse nothing, so the Chinese
-  PDF, which only `real-0.2.0` holds, needs a fresh folder. For slides, CAPS,
-  W-9 and Arabic from `real-hints` copies plus a fresh Chinese folder: about
-  $6.70 without the verifier and $13.15 with `--verify`.
-- **C12.** The user's ten Anthropic runs of 2026-11-28, read with scratch
-  scripts over `run.json`, `cost.jsonl`, `page_breaks/`, `pages/` and
-  `report.html` in `pydelity-output/real-0.3.0/anthropic/{default,verify}/`.
-  Local HEAD is `1a0cae1`, with only this report and `STATE.md` changed. The
-  package still reports 0.2.0 until the release. Every request went to
-  `claude-opus-5-5`.
-  - All ten runs `completed`, with no errors. Each mode has 29 breaks: slides
-    15, CAPS 7, W-9 5, Arabic 1, Chinese 1. Every break has a verdict file, and
-    each report shows every break beside its two pages.
-  - Cost: about $4.36 with the verifier off and $7.92 with it on, $12.28 in all,
-    under C11's estimates. This includes extracting the slides' 10 new pages and
-    the fresh Chinese folder.
-  - Retries: five verdicts needed a second judge attempt (off: CAPS 0006-0007,
-    W-9 0002-0003; on: CAPS 0000-0001, W-9 0000-0001 and 0002-0003). Every kept
-    verdict passes every check. The verifier needed two attempts once (CAPS
-    0000-0001).
-  - The verifier passed all 29 verdicts and corrected none.
-  - Review lists: empty with the verifier on. With it off, CAPS has 6
-    `start_markers` hint differences. The rest are extraction issues (slides 4
-    `text_dropped`, W-9 1 `text_added`, Arabic 13 `text_dropped` and 10
-    `text_added`), not page-break ones.
-  - Verdicts read against their two pages:
-    - Slides: in both runs, nothing continues at all 15 breaks. Right: each
-      slide stands alone.
-    - Arabic and Chinese: in both runs, nothing continues at the one break.
-      Right: a boxed mission statement ends the first page and a new part starts
-      the second. Neither PDF carries text across a break, so no right-to-left
-      or Chinese text join was exercised.
-    - W-9: with the verifier off, all 5 are right: a `continue_text` with a
-      space at 0000-0001, nothing at the others. With it on, 4 of 5 (R-1).
-    - CAPS: in both runs, all 7 breaks continue the one overview table, with the
-      repeated title as a repeated item and `(contd)` as a marker where printed.
-      Right. The differences are R-2 to R-4.
-    - The 6 CAPS hint differences are false alarms. The survey's start markers
-      are the strand labels (PHONICS, READING AND VIEWING, HANDWRITING,
-      WRITING), and here they start new rows of the same table.
+- **C13.**
+  `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider`: 262
+  passed, exit 0, in 11.5 s. Same count as Tester and the implementation review.
+  `pytest -q --doctest-modules src`: 40 passed, 1 skipped.
+- **C14.** `.venv/bin/python scripts/generate_reference_docs.py` wrote all 13
+  reference pages. Prettier 3.10.1 (the pinned hook binary) `--write` on them,
+  then `git status`: no change.
+- **C15.** `pnpm run build` in `docs/`: 32 pages built. `pnpm run check-links`:
+  "Checked local links and fragments in 32 HTML pages", exit 0. Prettier 3.10.1
+  `--check` on every tracked Markdown file but `CHANGELOG.md`: all pass.
+  `markdownlint-cli2` from the hook env: 243 files, 0 issues.
+- **C16.** `.venv/bin/ruff check`, `ruff format --check` (101 files) and
+  `ty check` on `scripts src tests`: all pass.
+  `UV_CACHE_DIR=$TMPDIR/uvcache uv build --out-dir <scratch>`, then
+  `.venv/bin/python -m twine check --strict`: `pydelity-0.2.0-py3-none-any.whl`
+  and `pydelity-0.2.0.tar.gz` PASSED. This covers the changed README as the long
+  description.
+- **C17.** `gh pr list --head tz6/pipeline-step-3 --state all`,
+  `gh api repos/IDinsight/pydelity/branches/tz6/pipeline-step-3` and
+  `gh api .../commits/9dbe230.../check-runs`, outside the sandbox because `gh`'s
+  TLS check fails inside it: pull request 16 closed at head `d2e8cca`, remote
+  branch at `9dbe230`, no check runs.
+- **C18.** A scratch script (not kept) started
+  `tests/fixtures/mock_providers.py` with the fixture survey, page and break
+  answers and ran `.venv/bin/pydelity` on `irs_form_1040a_1965_scan.pdf` with no
+  real API key. The page-break verifier was turned on through a config file with
+  `advanced.page_breaks.verify: true`, since the stand-in has no survey verdicts
+  for the global `--verify`.
+  - Paused runs 1 and 2 printed the survey estimate (about $0.24, at most $2.53)
+    and the extraction estimate (about $0.23, at most $4.81) that `costs.md`
+    quotes.
+  - Run 3 printed the page-break estimate (about $0.14, at most $2.49, 1 break,
+    up to 3 requests), then `nothing continues, 0 review issues, no verifier`,
+    with 1 request.
+  - Run 4, with the page-break verifier on over the same folder, logged
+    `no verifier judged it, so the verifier judges it now and the judge's verdict is kept`,
+    estimated only the verifier's request ($0.14 / $2.49), made 1 request and
+    ended `verifier agrees`. The verdict file's `verification` holds `attempts`,
+    `checks`, `differences` and `verdict`. `cost.jsonl` holds a `judge` and a
+    `verifier` line. The report shows `its verdict matches`.
+  - Run 5 reused everything with 0 requests.
+  - A fresh folder with the verifier on and a second answer that says content
+    continues: the estimate was
+    `Page-break verification with its verifier cost estimate: about $0.28, at most $4.97 (1 break, up to 6 requests …)`,
+    as `verifiers.md` quotes. It made 4 requests (the judge's, then the
+    verifier's with 2 retries). The kept verdict says nothing continues. The one
+    difference is `continues`, listed once as `verdicts_differ` in the CLI
+    summary with the item and both pages. The verifier's failed `joins` check is
+    in `verification.checks` and not on the review list. The report shows
+    `its verdict differs in 1 place`.
+- **C19.** Greps of the 249 lines the rework added to the docs and README: no
+  DEV or AC IDs, KGForEdGlobal, STANDARDS, dates or step numbers, no British
+  spellings, no compatibility wording and no semicolons in prose. A search of
+  all docs for the reviewing verifier's wording (`corrected the verdict`,
+  `correction_applied`, `passed the verdict` and similar) finds it only where
+  the survey's and page extraction's verifiers are meant.
+- **C20.** A planning aid for G-2, not evidence. A scratch script copied each
+  `real-0.3.0/anthropic/default/<pdf>` folder without its `page_breaks/` and
+  asked `pydelity.aestimate` offline, with no request. Surveys and page files
+  are reused. Judging the 29 breaks again costs about $4.07 (slides $2.02, CAPS
+  $0.97, W-9 $0.79, Arabic $0.15, Chinese $0.15). With only the page-break
+  verifier on it costs about $8.15. The CAPS page files in the `default` folder
+  are the ones extracted right (first pass, R-2).
+- **C21.** `node .standards/bin/check.mjs`: passed before this pass and after
+  this report and `STATE.md` were written.
 - Reused without rerunning: Tester's Python 3.14 run, clean-install smoke test
-  on macOS and reference regeneration, and Documenter's runs of the Python
-  examples. They still apply because the code, scripts and examples they ran are
-  unchanged, and the Python examples call functions whose code is unchanged.
+  on macOS and the macOS wheel run on `e1d8cb9`, and Documenter's run of the
+  `averify_breaks` example. They still apply because the code, scripts, examples
+  and packaging inputs they ran are unchanged, apart from the README.
+
+First pass (superseded, kept as history; full text in `53e978d`):
+
+- C1 to C11 ran on `acee8e2` and `1a0cae1`, before the rework. C10 showed
+  `Wheel install` passing on all three systems on `1a0cae1`. The rework changed
+  the code since, so none of them is evidence now.
+- C12 read the user's ten Anthropic runs of 2026-11-28 in
+  `pydelity-output/real-0.3.0/anthropic/{default,verify}/`: all completed,
+  $12.28 in all, 53 of 58 verdicts right. Issues R-1 to R-4 led to the rework.
+  R-2 was a step 2 page-file fault in the `verify` CAPS folder, now recorded in
+  `next_cycle_inputs.md`. Those runs used the earlier verdict rules and the
+  reviewing verifier, so they cannot accept the reworked step.
 
 ## Findings
 
@@ -201,168 +204,95 @@ No material findings.
 
 ## Questions, Limitations, and Later Dependencies
 
-Gap that blocks this gate: G-2. G-1 is closed.
+Gaps that block this gate: G-1 and G-2. Both need the user.
 
-- **G-1, `AC-042`: no Linux or Windows wheel run (closed 2026-11-28).**
-  Resolution: the user opened draft pull request 16, and CI's `Wheel install`
-  passes on all three systems on head `1a0cae1`, whose content matches what this
-  review assessed (C10). The original gap follows. The AC needs the built wheel
-  to install with pip and run all three steps on Linux, macOS and Windows. macOS
-  has Tester's run. CI's `Wheel install (ubuntu-latest)` and
-  `Wheel install (windows-latest)` jobs would give the rest, but CI runs only on
-  a pull request to `main`, and the branch has none (C6).
-  - Owner: the user. Opening a pull request is outward-facing, so it needs the
-    user's go-ahead. A draft pull request is enough. The scope still keeps the
-    merge until after sign-off and Project Uninstallation.
-  - Needed: the staged documentation and the cycle records committed and pushed,
-    a pull request to `main`, and both jobs passing on its head. CI's docs build
-    on the pull request also rechecks C2.
-  - Next check: read the check runs for that head and confirm it matches the
-    content assessed here.
-- **G-2, `AC-050` and `AC-051`: no accepted real runs.** The user ran the
-  Anthropic half on 2026-11-28 (C12). The user has not yet accepted those runs,
-  and there are no OpenAI runs.
-  - `AC-050`: the user runs all three steps with default settings, with real
-    Anthropic and OpenAI models, on PDFs covering at least one two-column
-    right-to-left document, one Chinese or Japanese document, one tax or
-    fillable form, one slide deck or image-heavy PDF, and CAPS. The user reviews
-    the verdicts, review lists and reports, and accepts them, with every issue
-    raised resolved.
-  - `AC-051`: the same with page-break verification's verifier on, on PDFs of
-    the user's choice.
+- **G-1, `AC-042`: no Linux or Windows wheel run on the reworked code
+  (reopened).** The first pass closed it with CI on pull request 16 at
+  `1a0cae1`. The rework changed `src/` since, and pull request 16 is closed at
+  `d2e8cca`. CI runs only on a pull request to `main` (or a push to `main`).
+  - Owner: the user. Opening a pull request is outward-facing. A draft is
+    enough, and the scope still keeps the merge until after sign-off and Project
+    Uninstallation. Reviewer can open the draft if the user says so.
+  - Needed: `Wheel install` passing on `ubuntu-latest` and `windows-latest` (and
+    `macos-latest`) on a head whose content matches `9dbe230` outside
+    `.standards/`.
+  - Next check: read the check runs for that head and compare its content with
+    the identities above.
+- **G-2, `AC-061` and `AC-062`: no accepted real runs of the reworked step.**
+  - `AC-061`: the user runs all three steps with default settings and real
+    Anthropic models on PDFs covering a two-column right-to-left document, a
+    Chinese or Japanese document, a tax or fillable form, a slide deck or
+    image-heavy PDF, and CAPS, reviews verdicts, review lists and reports, and
+    accepts them, with every issue raised resolved.
+  - `AC-062`: the same with page-break verification's verifier on, reviewing the
+    kept verdicts and the differences between the two judgments.
   - Owner: the user. An issue they raise goes to its owner first.
-  - A planning note, not a requirement: the Japanese gazette used for 0.2.0 has
-    one page and gives no break. `irs_pub1_chinese_simplified.pdf` (2 pages)
-    gives one. Copying the `real-hints` folders to new output folders before
-    running keeps the 0.2.0 records and reuses their surveys and page files
-    (C7).
-  - Next check: record which PDFs and providers ran, with the verifier off and
-    on, and the user's acceptance or issues. If the user shares the folders,
-    inspect verdicts, review lists and reports as supporting evidence, and
-    recheck that the inputs above are unchanged.
-  - The user's plan (2026-11-28): run Anthropic models only, with and without
-    the verifier, and not OpenAI "for this exercise". Reviewer gave the commands
-    (C11): slides, CAPS, W-9 and Arabic in copies of the `real-hints` Anthropic
-    folders, and the Chinese PDF in a fresh folder, with `-y -np`, and `-vf` for
-    the verified runs. `AC-050` and `AC-051` name both providers, so Anthropic
-    runs alone leave them open. Closing them needs OpenAI runs too, or a scope
-    change the user asks Scoper for. Reviewer cannot waive either AC.
-  - The runs (2026-11-28): all ten complete, and 53 of 58 verdicts read right
-    against their pages with nothing to raise (C12). Reviewer raises four
-    issues, covering the other five verdicts, for the user's acceptance review.
-    Each needs the user to accept it or send it to its owner:
-    - **R-1, W-9 0002-0003, verifier on.** The judge says exempt payee code 1
-      (text item `p0002-039`, ending "section 401(f)(2).") carries on in the
-      first entry of the next page's list ("2— The United States …"), as
-      `continue_entry` with a space. Code 1 ends complete, and code 2 is a
-      separate code, so assembly that follows this verdict would make the two
-      codes one entry. No text would be lost. The verifier passed it. With the
-      verifier off, the judge said nothing continues. That is the best answer
-      the page files allow: step 2 extracted code 1 as a text item, and
-      `new_entry` needs a list on the earlier page. If the user wants a fix, it
-      goes to Developer, for example a prompt rule that `continue_entry` from a
-      text item needs the text itself to be cut.
-    - **R-2, CAPS 0000-0001, verifier on.** The later page repeats the grade
-      header, but the verdict counts 0 repeated header rows. The cause is step
-      2: the 0.2.0 extraction of the first page, copied into this folder, puts
-      "LISTENING AND SPEAKING" in the header row and gives the body row 4 cells.
-      The `header_rows` check rightly rejected a count of 1 against that page
-      file, so the judge retried and gave 0. Assembly would print the grade
-      header again mid-table. The verifier-off folder's first page is extracted
-      right, and its verdict counts 1.
-    - **R-3, CAPS 0001-0002, both runs.** Both merge the split PHONICS row, but
-      they join its label cell differently: `null` with the verifier off,
-      `space` with it on. Both cells have text ("PHONICS" and "PHONICS
-      (contd)"), and the field's rule gives `null` only when a cell has no text.
-      No join value says the later label only repeats the earlier one. After the
-      `(contd)` marker is removed, `space` gives "PHONICS PHONICS". No text is
-      lost. Step 4 (assembly) needs a rule for this, which would belong in
-      `next_cycle_inputs.md` "Pushed to later steps".
-    - **R-4, CAPS 0004-0005.** With the verifier off, the judge merges the
-      "READING AND VIEWING (contd)" row into the split row before it. With it
-      on, the judge appends it as a new row. Both keep all text. The `(contd)`
-      label favors merging, as both runs did for "PHONICS (contd)".
-  - None of R-1 to R-4 is a Reviewer finding. The code does what the scope and
-    design say, and each issue is a model's reading or a step 2 page file. The
-    acceptance call is the user's.
-  - The user's call (2026-11-28): rework step 3 now with four changes Reviewer
-    proposed from these runs, routed as `USER_REWORK` to Scoper, because the
-    scope's ACs define the verdict format, the hint and the verifier (`AC-025`
-    to `AC-030`):
-    1. Let `new_entry` start from a text item that is the first entry of a list
-       carrying on at the next page (R-1), and add a cell join value meaning the
-       later cell only repeats the earlier cell's text (R-3).
-    2. A prompt rule: `continue_text` and `continue_entry` need the text itself
-       to be cut off, and a complete entry followed by a new number is a new
-       entry (R-1).
-    3. The `start_markers` hint skips `append_rows` pieces, which clears 4 of
-       the 6 CAPS false alarms. Skipping a piece whose own continuation marker
-       is in that text would clear the other 2. That second rule is optional and
-       for Scoper to settle with the user.
-    4. Replace the verifier's review of the judge's verdict with a second,
-       independent judgment. Code compares the two, keeps the first when they
-       match and lists a review issue naming the difference when they do not. In
-       C12 the two runs' judges disagreed at exactly the R-1 to R-4 breaks and
-       nowhere else, while the verifier caught none.
-  - R-2 has no step 3 fix: the fault is in a step 2 page file. R-4 is a judgment
-    call that change 4 would flag.
-  - The OpenAI half is still open. The rework request asks Scoper to settle with
-    the user whether `AC-050` and `AC-051` still need OpenAI runs.
-  - Next check, after the rework returns here: reconcile every input against the
-    changed scope and design, and read the user's new real runs as C12 read
-    these.
+  - Planning note, not a requirement. Earlier verdict files still match under
+    `PROMPT_VERSION` 1 (implementation review L11), so the runs need folders
+    without them. Copying each `real-0.3.0/anthropic/default/<pdf>` folder to a
+    new folder and deleting `page_breaks/` in the copy keeps the surveys and
+    page files and judges only the breaks, for about $4.07 (C20). For `AC-062`,
+    the cheapest way is to copy the folders from that run once reviewed and
+    rerun them with `advanced.page_breaks.verify: true` in a config file. Each
+    break then keeps its first verdict and gets only the second judgment, for
+    about $4.07 more, and this also exercises `AC-060` on real data. The global
+    `--verify` would also turn on the survey's and page extraction's verifiers
+    and redo those steps, at more cost. Starting from the `default` folders
+    avoids R-2's faulty CAPS page file.
+  - Next check: record which PDFs ran, with the verifier off and on, and the
+    user's acceptance or issues. If the user shares the folders, read verdicts,
+    differences, review lists and reports as supporting evidence, as C12 did,
+    and recheck that the inputs above are unchanged.
 
-`Active Work.BlockedOn` is `NONE`: the user answered, and the open OpenAI
-question is in the rework request for Scoper.
+`Active Work.BlockedOn` holds both user actions.
 
-Limitations (not findings). None makes delivered output wrong, loses money,
-fails a run or breaks a function the acceptance review relies on, so under the
-scope's major-issues-only bar they do not block this gate:
+Limitations (not findings). Under the scope's major-issues-only bar, none makes
+delivered output wrong, loses money, fails a run or breaks a function the
+acceptance review relies on.
 
-- **L1.** `page-breaks.md` describes `continue_entry` as the last list entry
-  carrying on "in the next page's first list entry or in a text item". The code
-  and prompt also allow a text item carrying on in the next page's first list
-  entry. The generated reference page states the full rule.
-- **L2.** The FAQ's answer on what page-break verification sends leaves out the
-  survey's start markers. `models-and-providers.md` and `page-breaks.md` list
-  them.
-- **L3.** `python.md` says an error from page-break verification "names the
-  break". A `PageBreakError` does, while a `ProviderError` names the page before
-  the break. `models-and-providers.md` says this correctly, and
-  `next_cycle_inputs.md` records the label as an observation.
-- **L4.** `next_cycle_inputs.md` "Loose ends" still asks to check the 0.2.0
-  release pull request from the `0.1.1` manifest, which 0.2.0's release has
-  done, and the file's title still says it holds inputs for step 3. `AC-049`
-  covers only "Pushed to later steps". The next cycle's start should refresh
-  these.
-- The implementation review's L1 to L5 (check limits) stand as recorded there
-  and in `next_cycle_inputs.md`. G-2's real runs are where they would show.
+- First pass L1 (`continue_entry` wording), L2 (the FAQ leaving out start
+  markers) and L3 (`python.md` on which error names the break): resolved.
+  `page-breaks.md`, `faq.md` and `python.md` now say it right (read in this
+  pass).
+- **L4, partly resolved.** The `next_cycle_inputs.md` loose end now asks to
+  check the 0.3.0 release pull request from the `0.2.0` manifest. The file's
+  title still says it holds inputs for step 3. `AC-049` covers only "Pushed to
+  later steps", and the next cycle's start should refresh the title.
+- **L5 (new).** `outputs.md` names `details.field`, `kept`, `verifier`, `item`
+  and `entry` for a `verdicts_differ` issue, but not `details.cell`, which a
+  per-cell `cell_joins` difference adds. The generated reference page describes
+  the details, and the message names the cell.
+- The implementation review's L1 to L5, L7 to L9 and L11 stand as recorded
+  there. `next_cycle_inputs.md` records the ones that later steps need.
 
 ## Progress and Conclusion
 
-- Done: inputs reconciled with every earlier record, and none changed. Every
-  changed doc read against the code. The suite, docs build, link check,
-  formatting, lint and package check rerun. The quoted CLI output checked
-  against a stand-in run.
-- The gate does not pass. No material finding is open. G-1 is closed by CI on
-  pull request 16. G-2 stays open: the Anthropic runs are read (C12), but the
-  user has not accepted them, and the OpenAI half has no runs and no scope
-  change. Final review cannot pass with an open dependency.
-- Status `IN_PROGRESS`. The user's rework moves the cycle to `SCOPING`, with a
-  recovery frame that resumes at `REVIEWING_FINAL`.
-- Next, on resume: reconcile every input above against the reworked scope,
-  design, code, tests and docs, since the rework changes the verdict format, the
-  hint, the verifier and AC wording. Rerun C1 to C3, C5 and C9, recheck the CI
-  on pull request 16's new head, and read the new real runs. Then mark this
-  report `COMPLETE` and hand off to Synchronizer only when `AC-050` and `AC-051`
-  have accepted runs for the providers the scope then names.
+- Superseded: the first pass's conclusions on `AC-001` to `AC-051`. The rework
+  changed the verdict format, the prompt, the hint and the verifier, and retired
+  seven ACs, so each current AC was assessed again against current content. What
+  carries over is history only: C12's reading of the pre-rework runs, which
+  explains the rework, and its limitations, rechecked above.
+- Done in this pass: every input reconciled with the earlier records, and none
+  changed. Every changed doc read against the code. The suite, doctests, static
+  checks, reference regeneration, docs build, link check, formatting, lint and
+  package check rerun. The quoted CLI lines and estimates checked against a
+  stand-in run. PR and CI state read.
+- The gate does not pass. No material finding is open. G-1 and G-2 are open, and
+  both need the user. Final review cannot pass with open evidence gaps.
+- Status `BLOCKED`. The workflow stays in `REVIEWING_FINAL`, with
+  `Active Work.BlockedOn` set.
+- Next, when the user acts: for G-1, read the CI on the new pull request's head.
+  For G-2, read the new real runs and record the user's acceptance or issues.
+  Recheck the inputs above, rerun C13 and C21 if anything changed, then mark
+  this report `COMPLETE` and hand off to Synchronizer.
 
-Plain-language summary: the work goes back to scoping for a rework you asked
-for, and this review picks up again afterwards. The code did what the scope
-said. The docs match it, and the tests, docs build, link check and package check
-all pass, in CI too. The ten Anthropic runs all finished, for about $12, and 53
-of the 58 page-break verdicts look right. The misses showed where step 3 can do
-better, so you chose four changes: give the model the answers it was missing,
-tighten one prompt rule, quiet a noisy hint, and swap the verifier for a second
-independent judgment. The OpenAI question goes to Scoper with them. Four small
-wording slips in the docs are written down above and don't block anything.
+Plain-language summary: final review can't finish yet, but nothing in the work
+needs fixing. The reworked docs match what the code does. Tests, the docs build,
+link check, lint and the package check all pass, and every command line the docs
+quote came out the same in a test run. Two things are missing, and both are
+yours. First, the reworked code hasn't been tested on Linux and Windows. That
+happens when a pull request is open, so open a draft one, or ask me to. Second,
+the reworked step hasn't had real runs. The earlier ten runs used the old rules
+and don't count. Judging the 29 breaks again from copies of the earlier folders
+costs about $4 with the verifier off and about $4 more to add the second
+judgment.

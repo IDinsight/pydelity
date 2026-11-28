@@ -17,7 +17,8 @@
 `.standards/docs/specs/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md`
 `Development`:
 `.standards/docs/development/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Final review needs two user actions (final-deliverable.md G-1 and G-2): (1) open a pull request to main, a draft is enough, or let Reviewer open one, so CI runs Wheel install on Linux and Windows for the reworked code at 9dbe230 (AC-042); (2) run all three steps with real Anthropic models on the reworked step, with page-break verification's verifier off and on, in folders without earlier verdict files, and accept the verdicts, differences, review lists and reports or raise issues (AC-061, AC-062).`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
