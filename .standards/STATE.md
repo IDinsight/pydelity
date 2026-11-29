@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `SCOPING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -30,9 +30,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `USER_REWORK` `From`: `REVIEWING_FINAL` `FailureType`: `SCOPING`
-`Reason`:
-`The user asked for a prompt cue after both judgments on the changed prompt merged a new table row into the row above at CAPS pages 5-6 (R-6): a row ending with blank space below it is finished; PROMPT_VERSION stays at 1.`
+`Kind`: `FORWARD` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
+`Scope reworked: new AC-064 adds the finished-row cue to the instructions, so design, plan, verification, implementation review and docs rerun.`
 
 ## Recovery
 
@@ -42,7 +41,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 `From`: `REVIEWING_FINAL` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
 `The user asked for a prompt cue after both judgments on the changed prompt merged a new table row into the row above at CAPS pages 5-6 (R-6): a row ending with blank space below it is finished; PROMPT_VERSION stays at 1.`
-`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `NONE`
+`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
 
 ## Outstanding Obligations
 

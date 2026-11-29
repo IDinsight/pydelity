@@ -262,6 +262,11 @@ language rules and builds no duplicate titles or split rows (brief E9).
   sentence ending on a line that stops short, with room left on that line for
   the next word or character, ends its paragraph, so that the paragraph does not
   continue across the break.
+- `AC-064`: Page-break verification's instructions to its model also say that a
+  table row with blank space after it on the earlier page, so that the row ends
+  before the page runs out of room, is finished. The table's first row on the
+  later page is then a new row, and the table appends rows, even when that row's
+  label carries a continuation marker for the section it belongs to.
 - `AC-015`: For a table that continues, the verdict gives the number of header
   rows at the top of the later page's table that repeat the earlier table's
   header, `0` when none do.
