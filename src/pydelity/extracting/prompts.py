@@ -50,8 +50,9 @@ edges and in the margins.
 completed.
 4. Merged or split items: two items run together as one, or one item cut into \
 several.
-5. Kinds, roles and labels: a table given as a figure or text, a caption given as a \
-heading, page furniture given as content, and the like; labels that do not fit.
+5. Kinds, roles and labels: a table given as a figure, text or a container, a \
+container given as a table, a caption given as a heading, page furniture given as \
+content, and the like; labels that do not fit.
 6. Reading order: items out of the order a reader reads the page in, for its writing \
 direction and layout.
 7. Tables: rows or columns missing or merged, a grid read as a single column, wrong \
@@ -148,7 +149,10 @@ null.
 
 Containers. A bordered or shaded box that holds items is a container. Give it a ref, \
 a box and a label, and set container to its ref on each item inside it. A box inside \
-a box names its outer container.
+a box names its outer container. A table has cells lined up in two or more columns. A \
+bordered or shaded box whose content runs down the page as headings, paragraphs and \
+lists is a container, not a table, even when lines or shaded bands divide it into \
+sections.
 
 Languages. Give each item that has text the BCP-47 tag of the language its text is \
 in, such as en or ar: mul when one item mixes languages, und when you cannot tell, \

@@ -7,8 +7,8 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
 
 `Cycle`: `build-step-3-page-break-verification-of-20261122T170208Z-00fe2896`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -2105,7 +2105,7 @@ deletions), SHA-256 starting `8d993e639e3c9ccc`.
 
 ### DEV-020 — Page extraction gives a boxed one-column layout as a container
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-068`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-068`
 
 **Goal**
 
@@ -2147,6 +2147,55 @@ in the verifier's, checks both for document, label and language words, and
 measures both requests with a small profile and on the local real surveys,
 before and after; the reference-page generator and the Markdown formatter, with
 no page changing.
+
+Evidence, 2026-11-29, repo root, on `4c3507f` (the user's DEV-019 commit) plus
+the uncommitted DEV-020 changes (macOS arm64, Python 3.13.9, tools from
+`.venv/bin`). Assessed content: `git diff HEAD -- src scripts examples docs` (1
+file, `src/pydelity/extracting/prompts.py`, 7 insertions and 3 deletions),
+SHA-256 starting `e8bba26bf908e44c`.
+
+- `ruff check scripts src tests`, `ruff format --check scripts src tests` (101
+  files) and `ty check scripts src tests`: all passed.
+  `interrogate scripts src tests`: 100%.
+- `.venv/bin/pytest --numprocesses auto -p no:cacheprovider`: 262 passed, none
+  failed. No test pins the "Containers" paragraph or the review list, so none
+  needs updating. `--doctest-modules src`: 40 passed, 1 skipped.
+- Scratchpad `dev020_measure.py` (read only, `PYTHONPATH=src`) built each
+  request as `request_sizes` does (instructions, page details, and the answer or
+  verdict format, with an empty extraction for the verifier) from the saved
+  context of every page file under `pydelity-output/`. 3,271 page files load;
+  132 written by older versions do not.
+  - Before: with the smallest profile (4 labels, 80 pages) the extractor's
+    request is 15,863 to 16,072 characters and the verifier's 19,835 to 20,044.
+    The largest are 18,946 and 22,918 (12 labels,
+    `data/gpf_reading/pages/0062.json`).
+  - After: the rule adds 229 characters to each request and the review item 43
+    more to the verifier's. Smallest profile: 16,092 to 16,301 and 20,107 to
+    20,316. Largest: 19,175 and 23,190, the same page. All stay under
+    `_EXTRACTOR_ALLOWANCE_CHARS` (20,000) and `_VERIFIER_ALLOWANCE_CHARS`
+    (24,000), so `extracting/extraction.py` is unchanged.
+- Scratchpad `dev020_check.py` (`PYTHONPATH=src`, the saved context of
+  `pydelity-output/caps-verify/pages/0040.json`): 18 of 18 checks passed.
+  - With and without the user's instructions, the extractor's and the verifier's
+    instructions hold the rule once each, at the end of the "Containers"
+    paragraph.
+  - The verifier's review list holds the new item 5 once, and the old wording is
+    gone. The extractor's instructions do not hold it. Item 7's "a grid read as
+    a single column" is kept.
+  - The rule and the new item hold none of 19 document, label, language and
+    direction words checked, such as "CAPS", "ASSESSMENT", "Guided", "report",
+    "Arabic", "right-to-left" and "top". Page extraction's `PROMPT_VERSION`
+    is 1.
+- `scripts/generate_reference_docs.py`, then the Markdown formatter (outside the
+  sandbox, which blocks prek's log in `~/.cache/prek`): no reference page
+  changed.
+
+**Implementation Notes**
+
+- `PROMPT_VERSION` stays 1, so page files from 0.2.0 and from this cycle's
+  earlier runs are reused without the rule. Real runs on the changed
+  instructions need new output folders or `--overwrite`.
+- Guides that say how page extraction gives tables and boxes are Documenter's.
 
 ---
 
@@ -2366,3 +2415,22 @@ no page changing.
   since both `PROMPT_VERSION`s stay 1: the whole CAPS PDF with and without
   verifiers at least, at the breaks where a table met a container (page indexes
   40 and 131 among them), and the other test PDFs' tables.
+- Handoff to Tester, 2026-11-29: DEV-019 and DEV-020 are `DONE`, and the plan is
+  `COMPLETE` on `4c3507f` (the user's DEV-019 commit) plus DEV-020's uncommitted
+  change to `src/pydelity/extracting/prompts.py` (see each step's evidence for
+  the content's SHA-256). No existing test fails or pins the changed rules,
+  heading, check message, review list or allowances. For Tester: `AC-065`
+  (`newline` passes in `cell_joins`, and `compare_verdicts` counts it against
+  another cell join), `AC-013` and `AC-014` (`newline` in `text_join` still only
+  between code items), `AC-066` (the new-line cell cue and the `cell_joins`
+  description in the verdict format), `AC-067` (the hints heading for every
+  break, with and without the user's instructions), `AC-022` (the added text
+  names no language, script or direction), `AC-033` (the estimate before the
+  survey uses the 17,000-character allowance, above the largest measured,
+  16,741) and `AC-068` (the rule in both extraction prompts and the review
+  list's item 5). For Documenter: `guides/page-breaks.md` says `newline` joins
+  code only and does not say the survey's page numbers are page indexes, and any
+  guide that says how page extraction gives tables and boxes.
+- Reruns before frame 1 resumes `SYNCHRONIZING`, as its `RerunThrough` of
+  `REVIEWING_FINAL` sets: Tester, the implementation Reviewer, Documenter and
+  the final Reviewer.
