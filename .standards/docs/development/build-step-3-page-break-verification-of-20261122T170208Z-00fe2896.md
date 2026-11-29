@@ -17,7 +17,7 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
 - `Architecture`:
   `.standards/docs/specs/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md`
 - `Request`:
-  `Build page-break verification (step 3) on top of 0.2.0: one verdict per break between consecutive pages, judged from both whole pages, naming the continuing pieces by item ID with their join rules, repeated header rows, repeated items, continuation markers and continuing containers; code checks and the survey's start-marker hint; an opt-in verifier; the step's settings, pause, estimate, spend control, reuse, review list, report, Python functions, smoke test and reference pages, ready for release 0.3.0. Rework of 2026-11-28 after the real Anthropic runs (DEV-012 to DEV-016): new_entry from a text item, a repeat cell join, the unfinished-text rule, a narrower start-marker hint, and a verifier that judges each break a second time without seeing the first, compared in code. Second rework of 2026-11-28 after the GPF runs (DEV-017): a paragraph-end cue in the instructions.`
+  `Build page-break verification (step 3) on top of 0.2.0: one verdict per break between consecutive pages, judged from both whole pages, naming the continuing pieces by item ID with their join rules, repeated header rows, repeated items, continuation markers and continuing containers; code checks and the survey's start-marker hint; an opt-in verifier; the step's settings, pause, estimate, spend control, reuse, review list, report, Python functions, smoke test and reference pages, ready for release 0.3.0. Rework of 2026-11-28 after the real Anthropic runs (DEV-012 to DEV-016): new_entry from a text item, a repeat cell join, the unfinished-text rule, a narrower start-marker hint, and a verifier that judges each break a second time without seeing the first, compared in code. Second rework of 2026-11-28 after the GPF runs (DEV-017): a paragraph-end cue in the instructions. Third rework of 2026-11-28 after the runs on that prompt (DEV-018): a finished-row cue in the instructions.`
 
 ## Build Steps
 
@@ -1871,6 +1871,105 @@ deletions), SHA-256 starting `07f805e40816e895`.
 - `docs/src/content/docs/guides/page-breaks.md` states the unfinished-text rule
   without the cue. It is Documenter's.
 
+### DEV-018 — The finished-row cue
+
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-022, AC-033, AC-064`
+
+**Goal**
+
+Tell the model that a table row ending with blank space after it on the page
+before the break is finished, so that it does not merge the next page's first
+row into it, and size requests made before the survey for the longer
+instructions.
+
+**Affected Area**
+
+MODIFY `src/pydelity/verifying/prompts.py` (the "Tables" rule) and
+`src/pydelity/verifying/verification.py` (`_INSTRUCTIONS_ALLOWANCE_CHARS` and
+its comment).
+
+**Expected Outcome**
+
+- The "Tables" rule, which both agents get, adds the cue after its sentence on a
+  split row: "But a row that ends on the page before the break with blank space
+  after it, so that it ends before that page runs out of room for the table, is
+  finished. When the table carries on, the first row after the repeated header
+  rows on the page after the break is then a new row, so use append_rows, not
+  merge_split_row, even when that row's label carries a continuation marker for
+  the section it belongs to. Blank space is room left for more rows in the
+  direction the table's rows follow. The page's margin and its page furniture
+  are not blank space. This does not change whether the table carries on, or its
+  repeated items and markers."
+- The cue names no language, script, document type, label text or direction. The
+  split-row sentence and the `repeat` cell join stay as they are, so a row cut
+  where the page runs out of room still gives `merge_split_row`.
+  `PROMPT_VERSION` stays 1.
+- `_INSTRUCTIONS_ALLOWANCE_CHARS` is at least the longest instructions and
+  verdict format measured with both cues on the local real surveys under
+  `pydelity-output/` (git-ignored, read only), rounded up as before, and its
+  comment gives the new largest figure.
+- Nothing else changes: no schema, check, request shape, fixture, example or
+  reference page.
+
+**Self-Check**
+
+The lint commands; pytest and doctests, with any test that pins the old rule or
+allowance listed for Tester; a scratchpad script that reads the built
+instructions for the cue and its place in the "Tables" rule, checks that rule
+for language, script, direction, document-type and label words, checks that the
+paragraph-end cue is unchanged, and measures the instructions and verdict format
+on every local survey that loads, before and after the cue; the reference-page
+generator and the Markdown formatter, with no page changing.
+
+Evidence, 2026-11-28, repo root, on `2bfaf91` plus the uncommitted DEV-018
+changes (macOS arm64, Python 3.13.9, tools from `.venv/bin`). Assessed content:
+`git diff HEAD -- src scripts examples docs` (2 files, 10 insertions and 3
+deletions), SHA-256 starting `95093009b436d660`.
+
+- `ruff check scripts src tests`, `ruff format --check scripts src tests` (101
+  files) and `ty check scripts src tests`: all passed.
+  `interrogate scripts src tests`: 100%.
+- `.venv/bin/pytest --numprocesses auto -p no:cacheprovider`: 262 passed, none
+  failed. No test pins the "Tables" rule's text or the allowance, so none needs
+  updating. `--doctest-modules src`: 40 passed, 1 skipped.
+- Scratchpad `dev017_measure.py` (read only, `PYTHONPATH=src`) built the
+  instructions and verdict format (5,270 characters) for each `pdf_survey.json`
+  under `pydelity-output/`. 62 surveys load. The other 42, written before
+  surveys held `hints` and `verification`, no longer load.
+  - Before the cue: 12,495 to 15,642 characters. The largest is
+    `real-hints/openai/verify/irs_form_w9`, as in DEV-017.
+  - With the cue: 13,126 to 16,273 characters (the cue adds 631 to each). The
+    largest is the same survey. The allowance is now 17,000.
+- Scratchpad `dev018_check.py` (`PYTHONPATH=src`, given the measure's output):
+  12 of 12 checks passed.
+  - The built instructions hold the cue's five sentences, in order, after the
+    sentence on split rows, and they end the "Tables" rule. That rule still sits
+    between "When text carries on" and "Repeated items".
+  - The rule holds none of 33 language, script, direction, document-type and
+    label words checked, such as "Arabic", "right-to-left", "bottom", "foot",
+    "above", "report", "CAPS", "contd" and "READING". Its one "left" is "room
+    left". "margin" is allowed, since the design names the page's margin.
+  - The paragraph-end cue is unchanged, and the new cue is also in instructions
+    that end with the user's own.
+  - `PROMPT_VERSION` is 1, and `_INSTRUCTIONS_ALLOWANCE_CHARS` is 17,000, above
+    the largest measured, 16,273.
+- `scripts/generate_reference_docs.py`, then the Markdown formatter (outside the
+  sandbox, which blocks prek's log in `~/.cache/prek`): no reference page
+  changed.
+
+**Implementation Notes**
+
+- The last sentence differs from the approved wording, which said "Whether the
+  table carries on is still decided as above, and its repeated items and markers
+  are given as before." "As above" can read as a side of the page, which the cue
+  must not name. The new sentence keeps the meaning: the cue changes the join
+  only, not whether the table carries on or its repeated items and markers.
+- Like the paragraph-end cue, it opens with "But", since it limits the split-row
+  sentence before it. `PROMPT_VERSION` stays 1, so real runs on the changed
+  prompt need new output folders or `--overwrite`.
+- `docs/src/content/docs/guides/page-breaks.md` states the rule on when tables
+  carry on without the cue. It is Documenter's.
+
 ---
 
 ## Plan Notes
@@ -2016,5 +2115,44 @@ deletions), SHA-256 starting `07f805e40816e895`.
   (an estimate made before the survey uses the 16,000-character allowance). For
   Documenter: `guides/page-breaks.md` states the unfinished-text rule without
   the cue.
+- Reruns before frame 1 resumes `REVIEWING_FINAL`, as its `RerunThrough` of
+  `DOCUMENTING` sets: Tester, the implementation Reviewer and Documenter.
+
+### Finished-row cue (recovery frame 1, 2026-11-28)
+
+- In the user's runs on the paragraph-end cue, R-5 is fixed, but at CAPS pages
+  5–6 both judgments merged page 6's first row, labelled "READING AND VIEWING
+  (contd)", into page 5's last row, which ends with the rest of page 5 blank
+  (R-6 of the final-deliverable review, C34 and C35). The user's rework
+  (recovery frame 1, `Owner: SCOPING`, `ResumeAt: REVIEWING_FINAL`,
+  `RerunThrough: DOCUMENTING`) reran Scoper, who added `AC-064`, and Architect,
+  whose design adds one build step. Developer reruns downstream with its full
+  gate.
+- No Developer assignment was interrupted: the plan was `COMPLETE` when final
+  review routed the rework, so no suspended assignment is saved.
+- DEV-001 to DEV-017 stay `DONE`. DEV-018 is new, since no approved step's
+  outcome holds the cue, and it changes the instructions every request sends, so
+  the plan was `PROPOSED` again. The user approved it on 2026-11-28. It adds no
+  names.
+- The proposed wording follows the design's **Judge request** item 7 in the
+  instructions' own terms: "the page before the break" and "the page after the
+  break" for page N and N+1, and "carries on" for "continues". It leaves out the
+  design's "at its foot", which names a side of the page, and says instead that
+  the page's margin and its page furniture are not blank space.
+- Tests are Tester's. DEV-018's evidence will list any test that pins the old
+  rule or allowance.
+- No real model run, download or new dependency is planned. Real runs on the
+  changed prompt are the user's, with new output folders or `--overwrite`, since
+  `PROMPT_VERSION` stays 1. The design names at least CAPS pages 5–6 and 2–3,
+  GPF reading pages 107–108, and every break whose verdict differs from C34 or
+  C35.
+- Handoff to Tester, 2026-11-28: DEV-018 is `DONE`, and the plan is `COMPLETE`
+  on `2bfaf91` plus DEV-018's uncommitted changes (see its evidence for the
+  content's SHA-256). No existing test fails or pins the rule's text or the
+  allowance. For Tester: `AC-064` (the cue in the built instructions), `AC-022`
+  (the cue names no language, script, document type, label text or direction)
+  and `AC-033` (an estimate made before the survey uses the 17,000-character
+  allowance). For Documenter: `guides/page-breaks.md` states the rule on when
+  tables carry on without the cue.
 - Reruns before frame 1 resumes `REVIEWING_FINAL`, as its `RerunThrough` of
   `DOCUMENTING` sets: Tester, the implementation Reviewer and Documenter.

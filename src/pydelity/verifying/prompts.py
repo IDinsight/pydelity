@@ -130,7 +130,14 @@ box around each page's part of the table is no sign of a new table. The first ro
 of the later table that repeat the earlier table's header are repeated header rows. \
 Count them in repeated_header_rows, 0 when there are none. A split row is a row whose \
 cells the break cuts, and which resumes in the first row after the repeated header \
-rows.
+rows. But a row that ends on the page before the break with blank space after it, so \
+that it ends before that page runs out of room for the table, is finished. When the \
+table carries on, the first row after the repeated header rows on the page after the \
+break is then a new row, so use append_rows, not merge_split_row, even when that row's \
+label carries a continuation marker for the section it belongs to. Blank space is room \
+left for more rows in the direction the table's rows follow. The page's margin and its \
+page furniture are not blank space. This does not change whether the table carries \
+on, or its repeated items and markers.
 
 Repeated items. Items on the page after the break, before the content that carries \
 on, that repeat what the page before the break printed for that content, such as a \
