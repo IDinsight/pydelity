@@ -10,7 +10,7 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
 - Scope:
   `.standards/docs/scope/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md`
   (`AC-001` to `AC-024`, `AC-027`, `AC-028`, `AC-031` to `AC-035`, `AC-037` to
-  `AC-049`, `AC-052` to `AC-064`). `AC-025`, `AC-026`, `AC-029`, `AC-030`,
+  `AC-049`, `AC-052` to `AC-068`). `AC-025`, `AC-026`, `AC-029`, `AC-030`,
   `AC-036`, `AC-050` and `AC-051` are retired. Target maturity is Level 3.
   Architect mode: feature. The new step is a bounded capability that follows the
   shape the survey and page extraction already set (settings, checks and hints,
@@ -29,18 +29,32 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
   on a last line that stops short (R-5). `AC-063` added a paragraph-end cue to
   the instructions and a new measure of the estimate's instructions allowance.
   Both are built.
-- Third rework, which this revision follows. In the user's runs on that prompt
-  (same review, C34 and C35), R-5 is fixed, but at CAPS pages 5–6 both judgments
-  merged page 6's first row into page 5's last row, which ends with the rest of
-  the page blank (R-6). `AC-064` adds a finished-row cue to the instructions. It
-  changes decision 4, **Judge request** and the estimate's instructions
-  allowance again, and the rest stands as built. **Build Plan** lists only what
-  changes.
+- Third rework. In the user's runs on that prompt (same review, C34 and C35),
+  R-5 is fixed, but at CAPS pages 5–6 both judgments merged page 6's first row
+  into page 5's last row, which ends with the rest of the page blank (R-6).
+  `AC-064` added a finished-row cue to the instructions. It is built.
+- Fourth rework, which this revision follows. In the user's runs on the whole
+  CAPS PDF, without and with the verifiers, every text cell join of every
+  `merge_split_row` piece joined a finished line to a new bullet or sub-heading
+  with `space`, because the `joins` check rejects `newline` in `cell_joins`
+  (`AC-065`, `AC-066`). The survey's continuation notes give page indexes, which
+  the judge read as page numbers (`AC-067`). And page extraction gave CAPS's
+  one-column bordered boxes as a table on some pages and as a container on
+  others, so about 16 breaks with verifiers and 29 without met a table on one
+  side and a container on the other, which no join links (`AC-068`). This
+  revision changes decision 4, decision 2's hint heading, **Verdict contract**,
+  `joins`, **Judge request**, the estimate's instructions allowance and page
+  extraction's rules. The user then chose that page extraction's verifier review
+  list checks the table-versus-container mistake both ways, which **Page
+  extraction rule** adds. The rest stands as built. **Build Plan** lists only
+  what changes.
 - Baseline: 0.2.0 as merged (`.standards/CONTEXT.md`). The designs of the survey
   (`git show 83743ef:...`), page extraction and the verifier cycle (both
   `git show af1b2d1:.standards/docs/specs/<id>.md`) stay in force. This design
   adds a step and changes the run flow, the estimate placement, `run.json` and
-  the report. It replaces none of their decisions.
+  the report, and adds one rule to page extraction's instructions (`AC-068`). It
+  replaces none of their decisions. Page extraction's `PROMPT_VERSION` stays 1,
+  the user's choice, though 0.2.0 released it at 1 with the older rules.
 - Nearest analogue for everything new: page extraction.
   `extracting/extraction.py` (`plan_pages`, `_reusable_page`, `_saved_page`,
   `extract_pages`, `_extract_page`, `_kept_answer`, `_page_issues`),
@@ -115,9 +129,10 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
    `RENDERING_SETTINGS`, as page extraction renders them, so every image reads
    upright (`AC-020`). The instructions hold the rules, then the survey's
    continuation notes and start markers under a heading that calls them hints
-   the pages override, then `advanced.page_breaks.instructions` last when set.
-   The instructions are the same for every break of a run, so Anthropic caches
-   them (`anthropic_cache_instructions`) and OpenAI caches the prefix itself. No
+   the pages override and says that their page numbers are page indexes from 0
+   (`AC-067`), then `advanced.page_breaks.instructions` last when set. The
+   instructions are the same for every break of a run, so Anthropic caches them
+   (`anthropic_cache_instructions`) and OpenAI caches the prefix itself. No
    request carries the PDF, the text layer, a page file's `inputs`, `checks`,
    `hints` or `issues`, another step's instructions (`AC-009`), another verdict
    or a hint difference. The judge and the verifier send the same request
@@ -145,26 +160,35 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
    (`AC-052`). Its later start is a list. `append_rows` continues a table with
    new rows. `merge_split_row` merges the row cut by the break with the first
    row on page N+1 after any repeated header rows, and gives one cell join per
-   cell of that row. A cell join is a text join, or `repeat` when the later cell
-   only repeats the text of the cell above it, such as a row label printed again
-   with or without "(contd)", so that assembly keeps the text once (`AC-053`),
-   or `null` where one side of the cell has no text. Text and list entries
-   continue only when the break leaves the text itself unfinished, and the
-   instructions say so (**Judge request**, `AC-054`). They also say that a
-   sentence ending on a line that stops short, with room left for the next word
-   or character, ends its paragraph, so nothing continues there (`AC-063`). And
-   they say that a table row ending on page N with blank space after it, before
-   the page runs out of room, is finished: when the table continues, page N+1's
-   first row after any repeated header rows is a new row and the piece is
-   `append_rows`, even when that row's label carries a continuation marker for
-   the section it belongs to (`AC-064`). A row cut where page N runs out of room
-   still gives `merge_split_row`, with `repeat` for a label printed again. Code
-   can judge neither cue. Page files give each item one box, not one per line or
-   row, and nothing in them says how far a page's room reaches, so both cues are
-   the model's. Figures, fields and formulas never continue: assembly has
-   nothing to join for them, and a figure printed across two pages stays two
-   images. The text join is the verdict's because code cannot choose it without
-   language rules (`AC-014`).
+   cell of that row. A cell join is `space`, `no_space` or `dehyphenate`;
+   `newline` when the cell's part on page N ends with a finished line and its
+   part on page N+1 starts a new line, such as a new bullet or sub-heading, so
+   that assembly keeps the line break (`AC-065`, `AC-066`); `repeat` when the
+   later cell only repeats the text of the cell above it, such as a row label
+   printed again with or without "(contd)", so that assembly keeps the text once
+   (`AC-053`); or `null` where one side of the cell has no text. `newline` is
+   the value code already joins with, and assembly does the same for a cell: it
+   puts a line break between the two texts. In `text_join` it stays code's only.
+   Prose that ends a finished line on page N does not continue (`AC-063`), but a
+   split row continues whatever its cells hold, so only a cell needs a way to
+   keep that line break. Text and list entries continue only when the break
+   leaves the text itself unfinished, and the instructions say so (**Judge
+   request**, `AC-054`). They also say that a sentence ending on a line that
+   stops short, with room left for the next word or character, ends its
+   paragraph, so nothing continues there (`AC-063`). And they say that a table
+   row ending on page N with blank space after it, before the page runs out of
+   room, is finished: when the table continues, page N+1's first row after any
+   repeated header rows is a new row and the piece is `append_rows`, even when
+   that row's label carries a continuation marker for the section it belongs to
+   (`AC-064`). A row cut where page N runs out of room still gives
+   `merge_split_row`, with `repeat` for a label printed again. Code can judge
+   none of these cues. Page files give each item one box, not one per line or
+   row, nothing in them says how far a page's room reaches, and telling a new
+   bullet or sub-heading from a wrapped line would take marker or language
+   rules, so the cues are the model's. Figures, fields and formulas never
+   continue: assembly has nothing to join for them, and a figure printed across
+   two pages stays two images. The text join is the verdict's because code
+   cannot choose it without language rules (`AC-014`).
 5. **Checks are what code can decide about the verdict, and the only hint is the
    survey's start markers.** Checks test the verdict against itself, the two
    page files and its hard limits; a failure may send it back within
@@ -354,6 +378,10 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
 - `AC-053`: decision 4; **Verdict contract** (`repeat` in `cell_joins`),
   **Checks and hints** (`joins`, `repeats`), **Judge request** (text joins
   rule).
+- `AC-065`: decision 4; **Verdict contract** (`newline` in `cell_joins`),
+  **Checks and hints** (`joins`).
+- `AC-066`: decision 4; **Judge request** (text joins rule, new-line cell cue);
+  **Cost estimate** (instructions allowance).
 - `AC-054`: decision 4; **Judge request** (unfinished-text rule).
 - `AC-063`: decision 4; **Judge request** (paragraph-end cue); **Cost estimate**
   (instructions allowance).
@@ -372,6 +400,8 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
 - `AC-024`: decision 5; **Checks and hints** (`header_rows`).
 - `AC-055`: decisions 2 and 5; **Judge request** (hints), **Checks and hints**
   (`start_markers` and its exceptions).
+- `AC-067`: decision 2; **Judge request** (hints heading); **Cost estimate**
+  (instructions allowance).
 - `AC-056`: decision 5; **Review issues**, **Test seams**.
 - `AC-027`: decisions 7 and 11; **Verdict file** (`verification: null`).
 - `AC-028`: decision 11; **Settings**.
@@ -413,6 +443,7 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
   with Anthropic models after the build, with the default settings and with the
   step's verifier on. The verdict file, review list and report fields they rely
   on are covered under `AC-011` to `AC-039` and `AC-052` to `AC-060`.
+- `AC-068`: **Page extraction rule**.
 
 ## Components
 
@@ -450,6 +481,9 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
   `averify_breaks`, `BreakFile` and `PageBreakError` exported; the CLI gains no
   option.
 - **Report** (`report/html.py`, its stylesheet): the page-breaks section.
+- **Page extraction** (`extracting/prompts.py`, `extracting/extraction.py`): the
+  boxed one-column rule in `_RULES`, the verifier's review list in `_REVIEW`,
+  and the request-size allowances.
 - **Test tooling** (`tests/fixtures/mock_providers.py`, canned break answers,
   `scripts/smoke_installed_wheel.py`): answering break requests in the order
   they arrive and running the step from the wheel.
@@ -511,10 +545,13 @@ Fields in alphabetical order, as pydelity's other models:
 - `cell_joins: list[TextJoin | None] | None` — for `merge_split_row`, one value
   per cell of page N+1's merged row (the first row after the repeated header
   rows), in the row's cell order: how that cell's text joins the text of the
-  cell above it on page N (`space`, `no_space` or `dehyphenate`), `repeat` when
-  both cells have text and the later cell only repeats the earlier cell's text,
-  so that assembly keeps that text once, or `null` when either cell has no text
-  to join. `null` for every other join.
+  cell above it on page N (`space`, `no_space` or `dehyphenate`), `newline` when
+  the earlier part ends with a finished line and the later part starts a new
+  line, such as a new bullet or sub-heading, `repeat` when both cells have text
+  and the later cell only repeats the earlier cell's text, so that assembly
+  keeps that text once, or `null` when either cell has no text to join. `null`
+  for every other join. The field's docstring, which the model reads in the
+  verdict format, names `newline` too.
 - `earlier_entry: str | None` — the list entry's ID when the piece ends in a
   list entry on page N.
 - `earlier_item: str` — the ID of the item where the piece ends on page N.
@@ -536,20 +573,22 @@ Fields in alphabetical order, as pydelity's other models:
   `newline`, for `continue_text` and `continue_entry`; `null` for other joins.
 
 `TextJoin` is `space`, `no_space`, `dehyphenate`, `newline` or `repeat`.
-`repeat` is for `cell_joins` only and `newline` never goes there. One enum
-serves both fields so that a value in the wrong field fails the `joins` check,
-which is kept and listed after the retries, rather than the answer format, which
-stops the run at the last attempt.
+`repeat` is for `cell_joins` only. `newline` joins code in `text_join` and the
+cells of a merged row in `cell_joins`, and its comment in `schemas.py` says so.
+One enum serves both fields so that a value in the wrong field fails the `joins`
+check, which is kept and listed after the retries, rather than the answer
+format, which stops the run at the last attempt. The enum is unchanged, so
+`BREAK_SCHEMA_VERSION` stays `"1.0"`.
 
 Join rules (enforced by the `joins` check):
 
-| Join              | Earlier end                                                    | Later start                                | Text join                                                                                                   | Other fields                                           |
-| ----------------- | -------------------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `continue_text`   | text item, or code item                                        | same kind as the earlier end               | text: `space`, `no_space`, `dehyphenate`; code: `newline`                                                   | entries, cell joins, header rows `null`                |
-| `continue_entry`  | last entry of a list item, or a text item                      | first entry of a list item, or a text item | `space`, `no_space`, `dehyphenate`                                                                          | at least one entry set; cell joins, header rows `null` |
-| `new_entry`       | list item, or a text item (the list's part on page N, as text) | list item                                  | `null`                                                                                                      | entries, cell joins, header rows `null`                |
-| `append_rows`     | table item                                                     | table item                                 | `null`                                                                                                      | header rows set, from 0 to the later table's rows      |
-| `merge_split_row` | table item with at least one row                               | table item                                 | `null`; `cell_joins` one per cell of the merged row: `space`, `no_space`, `dehyphenate`, `repeat` or `null` | header rows set, below the later table's rows          |
+| Join              | Earlier end                                                    | Later start                                | Text join                                                                                                              | Other fields                                           |
+| ----------------- | -------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `continue_text`   | text item, or code item                                        | same kind as the earlier end               | text: `space`, `no_space`, `dehyphenate`; code: `newline`                                                              | entries, cell joins, header rows `null`                |
+| `continue_entry`  | last entry of a list item, or a text item                      | first entry of a list item, or a text item | `space`, `no_space`, `dehyphenate`                                                                                     | at least one entry set; cell joins, header rows `null` |
+| `new_entry`       | list item, or a text item (the list's part on page N, as text) | list item                                  | `null`                                                                                                                 | entries, cell joins, header rows `null`                |
+| `append_rows`     | table item                                                     | table item                                 | `null`                                                                                                                 | header rows set, from 0 to the later table's rows      |
+| `merge_split_row` | table item with at least one row                               | table item                                 | `null`; `cell_joins` one per cell of the merged row: `space`, `no_space`, `dehyphenate`, `newline`, `repeat` or `null` | header rows set, below the later table's rows          |
 
 Figures, fields and formulas are never an end or a start.
 
@@ -623,7 +662,12 @@ judge's verdict is kept.
      extraction read the list's part on page N as text (`AC-052`). A cell join
      is `repeat` when the later cell only repeats the earlier cell's text, such
      as a row label printed again with a continuation marker, and never a text
-     join that would print that text twice (`AC-053`).
+     join that would print that text twice (`AC-053`). A cell join is `newline`,
+     not `space`, when the cell's part on page N ends with a finished line and
+     its part on page N+1 starts a new line, such as a new bullet or
+     sub-heading, so the two parts join on a new line (`AC-066`). The `newline`
+     entry says it serves code in `text_join` and cells in `cell_joins`, and
+     only those. The cue names no language, script, marker style or direction.
   6. When text continues: text or a list entry continues only when the break
      cuts off a sentence, paragraph or entry, so that the text itself is
      unfinished at the end of page N. A paragraph that breaks between two
@@ -656,8 +700,13 @@ judge's verdict is kept.
   10. The answer is checked by code for consistency, and the model is told what
       to fix if a check fails.
   11. Hints: the survey's continuation notes and start markers (each start
-      marker's text and description), which describe the whole PDF, can be
-      wrong, and are overridden by the pages; `none` when the survey gave none.
+      marker's text and description); `none` when the survey gave none. Their
+      heading is exactly
+      `Hints from the survey, which read the whole PDF. They describe the whole PDF, can be wrong, and the pages override them. Their page numbers are page indexes, which start at 0.`
+      followed by a newline (`AC-067`). The survey writes page indexes in its
+      continuation notes, and the first line of each break's user content
+      already names the break by page index and by page number, so the model can
+      match the two.
   12. `advanced.page_breaks.instructions` under its own heading, when set.
 - The instructions say nothing about a second judgment, so the judge's and the
   verifier's requests are the same.
@@ -721,7 +770,9 @@ and its `page_index` is the page it is on:
    also a piece's start.
 4. `joins` — **Verdict contract**'s join rules: kinds, entries, text joins,
    `cell_joins` length and values, `repeated_header_rows` set only for tables
-   and within its bounds.
+   and within its bounds. `newline` in `cell_joins` passes (`AC-065`), so the
+   failure that rejected it goes; `newline` in `text_join` still fails unless
+   both ends are code.
 5. `furniture` — no piece ends or starts in an item with role `artifact`.
 6. `header_rows` — for each table piece with `repeated_header_rows` n above 0,
    page N+1's table's first n rows match, in order, n distinct rows among page
@@ -884,8 +935,10 @@ step's `cost_usd` sum both agents' lines.
   each page a fixed allowance plus twice its text-layer characters. The
   verifier's separate allowance goes. Developer rounds the allowance constants
   up from measured requests on the test PDFs, as page extraction's were. The
-  instructions allowance is measured again with each cue the instructions gain,
-  since each cue lengthens every request's instructions (`AC-063`, `AC-064`).
+  instructions allowance is measured again whenever the instructions or the
+  verdict format grow, since every request carries both (`AC-063`, `AC-064`, and
+  now the new-line cell cue, the `cell_joins` docstring and the hints heading,
+  `AC-066`, `AC-067`).
 - Which breaks an estimate covers (in the run's single estimate, in `estimate()`
   and in `aestimate()`):
   - none when the PDF has one page, or the run will pause before the step (a new
@@ -998,6 +1051,39 @@ comparison**, in place of the verifier issue it describes now), and picks up
 constants in `costs/budget.py` from the code, so CI's staleness check covers
 them. Page names are the user's to approve with the other names.
 
+### Page extraction rule
+
+- `extracting/prompts.py` `_RULES`, which the extractor's and the verifier's
+  instructions both carry, ends its "Containers" paragraph with the rule in
+  `AC-068`'s words: "A table has cells lined up in two or more columns. A
+  bordered or shaded box whose content runs down the page as headings,
+  paragraphs and lists is a container, not a table, even when lines or shaded
+  bands divide it into sections." Because both prompts carry `_RULES`, the
+  extraction verifier corrects toward the same form.
+- The verifier's review list (`_REVIEW`) checks the table-versus-container
+  mistake both ways, the user's choice after this revision. Item 5 reads:
+  "Kinds, roles and labels: a table given as a figure, text or a container, a
+  container given as a table, a caption given as a heading, page furniture given
+  as content, and the like; labels that do not fit." Its old wording named only
+  a table given as something else, which leans the verifier toward tables. In
+  the whole-CAPS runs the ASSESSMENT band sat in a table on 12 pages and in a
+  box on 34 without verifiers, and 40 and 8 with them. Item 7's "a grid read as
+  a single column" stays: under the rule a one-column box is not a grid. The
+  rest of `_REVIEW` and `_VERDICT` stay as they are.
+- Page extraction's `PROMPT_VERSION` stays 1 (scope **Constraints**), so its
+  page fingerprints do not change and saved page files are reused as they are.
+- No extraction check or hint enforces the rule. The checks test an answer's
+  form and consistency, and the scope asks for an instruction. A one-column
+  table still passes them.
+- Page-break verification needs no change for this layout. With both pages
+  giving the box as a container, the verdict names it in `containers`, and the
+  headings and lists inside it join with the joins that already exist.
+- `_EXTRACTOR_ALLOWANCE_CHARS` and `_VERIFIER_ALLOWANCE_CHARS` in
+  `extracting/extraction.py` stay at least the largest extractor and verifier
+  request measured with the rule, measured as they were set, with a small
+  profile. The rule adds about 270 characters to each, and the review list about
+  40 more to the verifier's.
+
 ## Data and Control Flow
 
 1. Settings resolve `page_breaks_model` and `verify_page_breaks` once.
@@ -1065,13 +1151,23 @@ them. Page names are the user's to approve with the other names.
   when an end or start is a list entry; a verdict may hold several pieces.
 - `AC-013`, `AC-014`: a verdict breaking a join rule of **Verdict contract**
   fails `joins`; `continue_text` and `continue_entry` always carry a text join,
-  `newline` only between code items, and `merge_split_row` one cell join per
-  cell of the merged row.
+  `newline` in `text_join` only between code items, and `merge_split_row` one
+  cell join per cell of the merged row.
 - `AC-052`: a `new_entry` piece from a text item on page N to a list item on
   page N+1 passes `joins`, and one whose start is not a list item fails it.
 - `AC-053`: `repeat` passes `joins` in `cell_joins` and fails it in `text_join`.
   A `repeat` cell whose text is empty, or matches no cell of page N's split row,
   fails `repeats`. The instructions say when a cell join is `repeat`.
+- `AC-065`: `newline` in a `merge_split_row` piece's `cell_joins` passes
+  `joins`, and `compare_verdicts` counts `newline` against another cell join as
+  a `cell_joins` difference. The `cell_joins` description in the verdict format
+  names `newline`.
+- `AC-066`: the instructions say that a cell join is `newline`, not `space`,
+  when the cell's part on page N ends with a finished line and its part on page
+  N+1 starts a new line, such as a new bullet or sub-heading. The cue names no
+  language, script, marker style or direction (`AC-022`). The instructions
+  allowance is at least the longest measured instructions and verdict format
+  with the cue.
 - `AC-054`: the instructions say that text or a list entry continues only when
   the break leaves it unfinished, that a paragraph broken between two sentences
   with no new paragraph on page N+1 is unfinished, and that a complete entry
@@ -1117,6 +1213,10 @@ them. Page names are the user's to approve with the other names.
   markers under the hints heading. A piece starting with a start marker gives a
   `start_markers` difference, unless its join is `append_rows` or one of its
   markers is on its start item (and, for a table, on its start row).
+- `AC-067`: the instructions hold
+  `Hints from the survey, which read the whole PDF. They describe the whole PDF, can be wrong, and the pages override them. Their page numbers are page indexes, which start at 0.\n`
+  immediately before the continuation notes' line, for every break and with or
+  without the user's instructions.
 - `AC-056`: a hint difference never raises `ModelRetry`, never appears in a
   request or a retry message, and never sets a step or run status. It is in
   `hints` always, and in `issues` unless `verification` is set with no
@@ -1178,6 +1278,11 @@ them. Page names are the user's to approve with the other names.
 - `AC-047`: the generated reference pages hold every new setting, function,
   verdict-file field, `run.json` and `cost.jsonl` change, the page-break checks
   and hint, and the verifier's comparison, and CI's staleness check passes.
+- `AC-068`: the extractor's and the extraction verifier's instructions both hold
+  `AC-068`'s rule word for word, once, in the "Containers" paragraph. The
+  extraction verifier's review list names a table given as a container and a
+  container given as a table. Neither names a document, label or language, and
+  page extraction's `PROMPT_VERSION` is 1.
 
 ## Build Plan
 
@@ -1185,25 +1290,40 @@ The earlier pass built the settings, the step, the run flow, the API, the
 estimate, the report, the smoke test and the reference pages. The first rework
 built the second judgment and its comparison, `new_entry` from a text item, the
 `repeat` cell join, the unfinished-text rule and the narrower start-marker hint.
-The second rework built the paragraph-end cue and measured the instructions
-allowance again. All of it stands as built (the development plan's steps). This
-revision adds one step:
+The second and third reworks built the paragraph-end and finished-row cues and
+measured the instructions allowance again. All of it stands as built (the
+development plan's steps). This revision adds two steps, which touch separate
+files and can be built in either order:
 
-1. **Finished-row cue** (`AC-064`). MODIFY `src/pydelity/verifying/prompts.py`:
-   the instructions' rule on tables gains the cue after its split-row sentence,
-   in the same language-free terms as the rules around it. `PROMPT_VERSION`
-   stays 1. MODIFY `src/pydelity/verifying/verification.py`:
-   `_INSTRUCTIONS_ALLOWANCE_CHARS` measured again on the same real surveys with
-   the new instructions and rounded up, with its comment's figure updated. Its
-   16,000 leaves 358 characters over the largest measured, 15,642, and the cue
-   adds more. No schema, check, request shape, fixture or reference page
-   changes: the estimate measures the instructions as built once the survey
-   exists, the stand-in finds a break by its user content's first line, and the
-   reference pages do not hold the instructions.
+1. **New-line cell join, its cue and the hints heading** (`AC-065`, `AC-066`,
+   `AC-067`). MODIFY `src/pydelity/verifying/schemas.py`: the `TextJoin` comment
+   and the `cell_joins` docstring name `newline` for cells. MODIFY
+   `src/pydelity/verifying/validators.py`: `_CELL_JOINS` gains `newline`,
+   `_cell_join_problems` drops its `newline` failure, and the docstrings of both
+   and of `check_joins` say `newline` joins code and the cells of a merged row.
+   MODIFY `src/pydelity/verifying/prompts.py`: the "Text joins" rule's `newline`
+   entry and its `cell_joins` sentence gain the cue, and `_hints` writes the new
+   heading. `PROMPT_VERSION` stays 1. MODIFY
+   `src/pydelity/verifying/verification.py`: `_INSTRUCTIONS_ALLOWANCE_CHARS`
+   measured again on the same local real surveys as before and rounded up, with
+   its comment's figure updated. Its 17,000 leaves 727 characters over the
+   largest measured, 16,273. MODIFY the generated reference pages
+   `docs/src/content/docs/reference/page-break-json.md` and
+   `page-break-checks.md` by running the generator and the Markdown formatter,
+   since they carry the docstrings this step changes. No request shape, fixture
+   or schema version changes.
+2. **Boxed one-column rule** (`AC-068`). MODIFY
+   `src/pydelity/extracting/prompts.py`: `_RULES` and `_REVIEW`'s item 5 as
+   **Page extraction rule** says. `PROMPT_VERSION` stays 1. MODIFY
+   `src/pydelity/extracting/extraction.py` only when a measured request with the
+   rule passes `_EXTRACTOR_ALLOWANCE_CHARS` or `_VERIFIER_ALLOWANCE_CHARS`. The
+   reference pages do not hold the extraction instructions, and the generator
+   then changes nothing.
 
 New code follows the user styles' module order and keyword-argument order. Tests
-are Tester's; the guides (the page-break guide states the rules on when text and
-tables carry on), README and `artifacts/next_cycle_inputs.md` are Documenter's.
+are Tester's; the guides (the page-break guide's join values and hints, and any
+guide that says how page extraction gives tables and boxes), README and
+`artifacts/next_cycle_inputs.md` are Documenter's.
 
 ## Risks and Follow-up
 
@@ -1241,9 +1361,39 @@ tables carry on), README and `artifacts/next_cycle_inputs.md` are Documenter's.
 - Page extraction can structure two pages differently (a list on one page, text
   on the next; providers differ). `continue_entry` accepts a list entry joined
   to a text item, and `new_entry` a text item on page N, but a table on one page
-  and text on the other cannot be joined, and fails `joins` if the model tries.
-  A header row that page extraction misread (R-2) can still make a correct
-  repeated-header count fail `header_rows`. That is a page extraction fault.
+  and text or a container on the other cannot be joined, and fails `joins` if
+  the model tries. The boxed one-column rule (`AC-068`) removes the case the
+  whole-CAPS runs showed, a one-column box given as a table on some pages and a
+  container on others. Other layouts that page extraction gives two forms still
+  meet it. A header row that page extraction misread (R-2) can still make a
+  correct repeated-header count fail `header_rows`. That is a page extraction
+  fault.
+- The boxed one-column rule is a prompt rule only, shared by every PDF, and no
+  check enforces it. A model may still give such a box as a table on some pages.
+  It can also move layouts the whole-CAPS runs did not show: a one-column data
+  grid becomes a container of text or lists and loses its rows, and a box laid
+  out in two columns of bullets may now read as a table. Page extraction's
+  verifier gets the rule, and its review list now checks the mistake both ways,
+  but it may still turn some boxes into tables, or tables into boxes, against
+  the rule. The user's real runs on the changed prompt check it, with and
+  without verifiers: the whole CAPS PDF at least, at the breaks where a table
+  met a container (page indexes 40 and 131 among them), and the other test PDFs'
+  tables.
+- Saved page files keep the form they were extracted in. Page extraction's
+  `PROMPT_VERSION` stays 1, so page files from 0.2.0 and from this cycle's
+  earlier builds still match and are reused without the rule, and their breaks
+  still meet a table on one side and a container on the other. Real runs on the
+  changed prompt use new output folders or `--overwrite`, as the scope says.
+- The new-line cell cue is the model's to apply, and two judgments can share a
+  misreading. A cell whose earlier part ends a line that only wraps, such as a
+  long bullet cut by the break, should still join with `space`; one that gets
+  `newline` keeps a stray line break inside a sentence. A `newline` against a
+  `space` for the same cell is a `cell_joins` difference, so the verifier's
+  comparison flags such cells when the two judgments differ.
+- The hints heading now says the survey's page numbers are page indexes. The
+  user decided this from the survey's notes in the whole-CAPS and imnci runs. If
+  a survey model writes page numbers in a note instead, the model places that
+  note one page late. The pages still override the hints.
 - The unfinished-text rule and the paragraph-end cue are prompt rules only. Code
   cannot tell a finished sentence in any script or see where a page's last line
   ends, so a model that breaks them is caught only by the verifier's comparison
@@ -1272,18 +1422,20 @@ tables carry on), README and `artifacts/next_cycle_inputs.md` are Documenter's.
   page N, which the verdict does not name; structure tags as evidence (option
   A); whether a `no_content` page breaks a unit that continues around it; how
   assembly keeps a `repeat` cell's text once and drops its continuation marker;
-  and what assembly does at a break whose two verdicts differ.
+  that assembly joins a `newline` cell with a line break, as it joins code; and
+  what assembly does at a break whose two verdicts differ.
 - Verdict files from the earlier 0.3.0 builds, such as the user's real-run
   folders, are not migrated. `PROMPT_VERSION` and `BREAK_SCHEMA_VERSION` stay at
   1 and `"1.0"`, as the scope says. A file whose verifier ran has the old
   `verification` shape, so it does not load: a run warns `damaged_output` and
   judges the break again, and `load()` raises `OutputError` on its folder. A
   file without a verifier still loads and its fingerprint still matches, so it
-  is reused with the older prompt's verdict. Both cues keep `PROMPT_VERSION` at
-  1 too, so every verdict file from the reworks' builds, such as the runs in C23
-  to C25, C34 and C35, still loads and matches and is reused with the verdict
-  made without the newer cues. Real runs on the changed prompt use new output
-  folders or `--overwrite`, as the scope says.
+  is reused with the older prompt's verdict. The cues, the new-line cell join
+  and the hints heading keep `PROMPT_VERSION` at 1 too, so every verdict file
+  from the reworks' builds, such as the runs in C23 to C25, C34 and C35 and the
+  whole-CAPS runs, still loads and matches and is reused with the verdict made
+  without the later changes, its split cells joined with `space`. Real runs on
+  the changed prompt use new output folders or `--overwrite`, as the scope says.
 - What stops working (no backwards compatibility is kept):
   - A 0.2.0 `run.json` has no `breaks` in its step records, so `load()` on a
     0.2.0 output folder raises `OutputError` until a run rewrites `run.json`.
@@ -1332,10 +1484,24 @@ tables carry on), README and `artifacts/next_cycle_inputs.md` are Documenter's.
   would shorten a break's wait but lose the cache read, and the stand-in's
   arrival order within a break would no longer be fixed. Breaks already run
   `concurrent_breaks` at a time.
-- A `CellJoin` enum without `newline`, apart from `TextJoin`: rejected. On
-  Anthropic's prompted output a value outside the enum fails the answer format,
-  which stops the run at the last attempt, while a `joins` failure is kept and
-  listed.
+- A `CellJoin` enum apart from `TextJoin`: rejected. On Anthropic's prompted
+  output a value outside the enum fails the answer format, which stops the run
+  at the last attempt, while a `joins` failure is kept and listed.
+- A new cell join value for a line break, apart from `newline`: rejected.
+  Assembly does the same for both, a line break between the two texts, and a
+  second value would only add a name and an enum entry.
+- `newline` in `text_join` for text and list entries: rejected. Prose whose line
+  ends finished on page N does not continue (`AC-063`), and the scope gives the
+  value to the cells of a split row only.
+- A code rule that picks `newline` when the later cell starts with a bullet:
+  rejected. Telling a bullet or sub-heading from wrapped text needs marker and
+  language rules (`AC-022`).
+- A join between a table on one page and a container on the other: rejected. The
+  scope fixes the layout in page extraction instead, and assembly would have to
+  turn table rows into headings and lists.
+- An extraction check that fails a one-column table: rejected. The scope asks
+  for an instruction only, and page extraction's checks test an answer's form
+  and consistency, not its reading of the layout.
 - Listing the verifier's own check failures as review issues: rejected. Assembly
   never uses its verdict, and its differences already flag the break.
 - Comparing repeated items, markers and containers: the scope leaves them out.
