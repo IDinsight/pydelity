@@ -419,6 +419,7 @@ def test_a_break_card_shows_its_pieces_beside_both_pages_with_links_from_issues(
     verdict = {
         "containers": [{"earlier": "p0000-c01", "later": "p0001-c01"}],
         "continues": True,
+        "mismatched_boxes": [],
         "pieces": [piece],
         "reason": "Table 4 carries on.",
     }
@@ -489,7 +490,13 @@ def test_a_break_with_an_empty_page_and_markup_in_a_verdict_show_safely(
     mock_providers(
         answers=[survey_answer(labels=_BREAK_LABELS)],
         break_answers={
-            0: {"containers": [], "continues": False, "pieces": [], "reason": reason}
+            0: {
+                "containers": [],
+                "continues": False,
+                "mismatched_boxes": [],
+                "pieces": [],
+                "reason": reason,
+            }
         },
         page_answers={
             0: {

@@ -10,6 +10,10 @@ reach a retry message.
 Other tests use a break in a school's weekly plan: a table whose "PHONICS" row is cut
 by the break and printed again as "PHONICS (contd)", and a list whose first entry page
 extraction read as text. The comparison of two verdicts needs no pages.
+
+The tests of boxes in two forms use a break in a list of learning goals, where page
+extraction gave each of two boxes as a table on one page and as a container on the
+other.
 """
 
 # Standard Library
@@ -38,6 +42,47 @@ from pydelity.verifying.validators import (
 
 # What every check finds in a verdict that passes them all.
 _NO_FAILURES = {name: [] for name in CHECKS}
+
+
+def _box_pages(
+    page_file: Callable[..., PageFile], page_item: Callable[..., Item]
+) -> tuple[PageFile, PageFile]:
+    """Build the pages on either side of a break where two boxes change form.
+
+    Parameters
+    ----------
+    page_file
+        The fixture that builds a page file.
+    page_item
+        The fixture that builds an item.
+
+    Returns
+    -------
+    tuple[PageFile, PageFile]
+        Page index 5, with a heading, a one-column table (``p0005-002``) and the
+        text inside a container (``p0005-c01``), and page index 6, with a list
+        inside a container (``p0006-c01``), a one-column table (``p0006-002``) and
+        plain text (``p0006-003``). The first box is a table on page index 5 and a
+        container on page index 6, and the second the other way round.
+    """
+
+    earlier = page_file(
+        5,
+        page_item("p0005-001", role="heading", text="Reading"),
+        page_item("p0005-002", rows=[["Reading"], ["Reads aloud with expression"]]),
+        page_item("p0005-003", container="p0005-c01", text="Writes a short note"),
+        containers=[("p0005-c01", "Writing box")],
+    )
+    later = page_file(
+        6,
+        page_item(
+            "p0006-001", container="p0006-c01", entries=["Builds a sight vocabulary"]
+        ),
+        page_item("p0006-002", rows=[["Writes a longer paragraph"]]),
+        page_item("p0006-003", text="Plain text after both boxes"),
+        containers=[("p0006-c01", "Reading box")],
+    )
+    return earlier, later
 
 
 def _code_and_list_pages(
@@ -259,9 +304,11 @@ def _table_piece(**changes: object) -> dict[str, object]:
 
 
 def _verdict(
-    *pieces: dict[str, object], containers: list[tuple[str, str]] | None = None
+    *pieces: dict[str, object],
+    containers: list[tuple[str, str]] | None = None,
+    mismatched_boxes: list[tuple[str, str]] | None = None,
 ) -> BreakVerdict:
-    """Write a verdict with these pieces and containers.
+    """Write a verdict with these pieces, containers and boxes in two forms.
 
     Parameters
     ----------
@@ -269,6 +316,9 @@ def _verdict(
         The continuing pieces, from `_piece`.
     containers
         The continuing containers, as ``(earlier, later)`` ID pairs.
+    mismatched_boxes
+        The boxes given as a table on one page and a container on the other, as
+        ``(earlier, later)`` ID pairs.
 
     Returns
     -------
@@ -283,6 +333,10 @@ def _verdict(
                 for earlier, later in containers or []
             ],
             "continues": bool(pieces),
+            "mismatched_boxes": [
+                {"earlier": earlier, "later": later}
+                for earlier, later in mismatched_boxes or []
+            ],
             "pieces": list(pieces),
             "reason": "The table and the sentence carry on.",
         }
@@ -323,6 +377,7 @@ def test_a_right_verdict_with_several_pieces_passes_every_check_and_hint(
             earlier=earlier,
             hints=hint_results(differences),
             later=later,
+            verdict=verdict,
             verification=None,
         )
         == []
@@ -676,6 +731,101 @@ def test_an_unknown_item_an_entry_of_another_item_and_a_container_fail_ids(
     ]
 
 
+def test_boxes_in_two_forms_either_way_round_pass_every_check(
+    page_file: Callable[..., PageFile], page_item: Callable[..., Item]
+) -> None:
+    """A box given as a table on one page and a container on the other passes.
+
+    One box is a table before the break and a container after it, the other a
+    container before and a table after. With nothing else carrying on, no check
+    fails, so no box can send the verdict back.
+    """
+
+    earlier, later = _box_pages(page_file, page_item)
+    verdict = _verdict(
+        mismatched_boxes=[("p0005-002", "p0006-c01"), ("p0005-c01", "p0006-002")]
+    )
+
+    assert run_checks(verdict, earlier, later) == _NO_FAILURES
+
+
+@pytest.mark.parametrize(
+    ("box", "reason", "details", "page_index"),
+    [
+        (("p0005-002", "p0006-002"), "both tables", {"item": "p0005-002"}, 5),
+        (("p0005-c01", "p0006-c01"), "both containers", {"container": "p0005-c01"}, 5),
+        (
+            ("p0005-002", "p0006-c09"),
+            "not a table item or a container on the later page",
+            {"container": "p0006-c09"},
+            6,
+        ),
+        (
+            ("p0005-002", "p0006-003"),
+            "not a table item or a container on the later page",
+            {"item": "p0006-003"},
+            6,
+        ),
+    ],
+    ids=["two-tables", "two-containers", "missing-id", "text-item"],
+)
+def test_a_box_in_two_forms_that_is_not_one_table_and_one_container_fails_ids(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    box: tuple[str, str],
+    details: dict[str, str],
+    page_file: Callable[..., PageFile],
+    page_index: int,
+    page_item: Callable[..., Item],
+    reason: str,
+) -> None:
+    """A box in two forms must pair a table item on one page with a container.
+
+    Two tables, two containers, an ID the later page does not have and a text item
+    each fail ``ids`` once, naming the ID under ``item`` for an item and
+    ``container`` otherwise, on the page it is named for. No other check fails.
+    """
+
+    earlier, later = _box_pages(page_file, page_item)
+
+    failures = run_checks(_verdict(mismatched_boxes=[box]), earlier, later)
+
+    (failure,) = failures["ids"]
+    assert reason in failure.message
+    assert (failure.details, failure.page_index) == (details, page_index)
+    assert {name: found for name, found in failures.items() if name != "ids"} == {
+        name: [] for name in CHECKS if name != "ids"
+    }
+
+
+def test_an_id_named_as_a_continuing_container_and_a_box_in_two_forms_fails_duplicates(
+    page_file: Callable[..., PageFile], page_item: Callable[..., Item]
+) -> None:
+    """One container cannot carry on both as itself and as a box in two forms.
+
+    The later page's container is named in ``containers`` and in
+    ``mismatched_boxes``. Each entry alone is right, so only ``duplicates`` fails,
+    once, naming the container on the later page.
+    """
+
+    earlier, later = _box_pages(page_file, page_item)
+    verdict = _verdict(
+        containers=[("p0005-c01", "p0006-c01")],
+        mismatched_boxes=[("p0005-002", "p0006-c01")],
+    )
+
+    failures = run_checks(verdict, earlier, later)
+
+    assert failures == _NO_FAILURES | {
+        "duplicates": [
+            CheckFailure(
+                details={"container": "p0006-c01"},
+                message="duplicates: p0006-c01 is named more than once on the later "
+                "page across containers and mismatched_boxes",
+                page_index=6,
+            )
+        ]
+    }
+
+
 def test_page_files_that_break_their_own_rules_go_through_every_check_and_prompt(
     break_context: Callable[..., BreakContext],
     page_file: Callable[..., PageFile],
@@ -731,6 +881,7 @@ def test_page_files_that_break_their_own_rules_go_through_every_check_and_prompt
         earlier=earlier,
         hints=hint_results(differences),
         later=later,
+        verdict=verdict,
         verification=None,
     )
     judged = judge_break(context, earlier=earlier, later=later)
@@ -773,6 +924,7 @@ def test_a_piece_that_starts_with_a_start_marker_is_a_hint_difference_only(
         {
             "containers": [],
             "continues": False,
+            "mismatched_boxes": [],
             "pieces": [
                 _piece("p0003-004", "p0004-004", "continue_text", text_join="space")
             ],
@@ -815,7 +967,12 @@ def test_a_piece_that_starts_with_a_start_marker_is_a_hint_difference_only(
     assert [
         issue.check
         for issue in review_issues(
-            checks=checks, earlier=earlier, hints=hints, later=later, verification=None
+            checks=checks,
+            earlier=earlier,
+            hints=hints,
+            later=later,
+            verdict=verdict,
+            verification=None,
         )
     ] == ["continues", "start_markers"]
     assert [
@@ -826,6 +983,7 @@ def test_a_piece_that_starts_with_a_start_marker_is_a_hint_difference_only(
                 earlier=earlier,
                 hints=hints,
                 later=later,
+                verdict=verdict,
                 verification=verification,
             )
         ]
@@ -913,6 +1071,124 @@ def test_appended_rows_and_a_marked_start_are_no_start_marker_difference(
 
     assert [difference.details for difference in differences["start_markers"]] == (
         [{"entry": None, "item": "p0008-001", "marker": "PHONICS"}] if differs else []
+    )
+
+
+def test_each_box_in_two_forms_the_kept_verdict_records_is_listed_after_its_failures(
+    page_file: Callable[..., PageFile], page_item: Callable[..., Item]
+) -> None:
+    """With no verifier, each box in two forms is listed, also one that fails ``ids``.
+
+    The first box is a table and a container, so its issue names the table as its
+    item. The second names a text item on the later page, so it fails ``ids``,
+    which is listed first, and its issue still follows, with no item. The retry
+    message names the check failure and no box.
+    """
+
+    earlier, later = _box_pages(page_file, page_item)
+    verdict = _verdict(
+        mismatched_boxes=[("p0005-002", "p0006-c01"), ("p0005-c01", "p0006-003")]
+    )
+
+    failures = run_checks(verdict, earlier, later)
+    issues = review_issues(
+        checks=check_results(failures, attempts=3),
+        earlier=earlier,
+        hints=hint_results({"start_markers": []}),
+        later=later,
+        verdict=verdict,
+        verification=None,
+    )
+
+    assert [name for name, found in failures.items() if found] == ["ids"]
+    assert "box_forms_differ" not in retry_message(failures)
+    assert [
+        (issue.check, issue.item_id, issue.details, issue.page_index, issue.step)
+        for issue in issues
+    ] == [
+        ("ids", "p0006-003", {"item": "p0006-003"}, 5, "page_breaks"),
+        (
+            "box_forms_differ",
+            "p0005-002",
+            {"earlier": "p0005-002", "later": "p0006-c01", "verdict": "kept"},
+            5,
+            "page_breaks",
+        ),
+        (
+            "box_forms_differ",
+            None,
+            {"earlier": "p0005-c01", "later": "p0006-003", "verdict": "kept"},
+            5,
+            "page_breaks",
+        ),
+    ]
+    assert issues[1].message == (
+        "pages 6 and 7: box_forms_differ: the table p0005-002 on page 6 and the "
+        "container p0006-c01 on page 7 are one box that page extraction gave a "
+        "different form on each page, so no join links its content."
+    )
+
+
+def test_a_box_only_the_verifier_records_is_listed_after_the_kept_boxes(
+    break_context: Callable[..., BreakContext],
+    page_file: Callable[..., PageFile],
+    page_item: Callable[..., Item],
+) -> None:
+    """A box only a differing verifier records follows the kept boxes.
+
+    The kept verdict joins the heading to the later page's text, which starts with
+    a start marker, and records the first box. The verifier's verdict joins
+    nothing and records both boxes. The issues are the hint difference, the kept
+    box, the box only the verifier records, which names its table and says only
+    the second judgment records it, then the difference on whether content
+    continues. The box both record is listed once.
+    """
+
+    earlier, later = _box_pages(page_file, page_item)
+    kept = _verdict(
+        _piece("p0005-001", "p0006-003", "continue_text", text_join="space"),
+        mismatched_boxes=[("p0005-002", "p0006-c01")],
+    )
+    verifier = _verdict(
+        mismatched_boxes=[("p0005-002", "p0006-c01"), ("p0005-c01", "p0006-002")]
+    )
+    context = break_context(start_markers=[("Plain", "Starts a new part.")])
+    verification = BreakVerification(
+        attempts=1,
+        checks=check_results(run_checks(verifier, earlier, later), attempts=1),
+        differences=compare_verdicts(kept, verifier, page_index=5),
+        verdict=verifier,
+    )
+
+    failures = run_checks(kept, earlier, later)
+    issues = review_issues(
+        checks=check_results(failures, attempts=1),
+        earlier=earlier,
+        hints=hint_results(compare_with_hints(kept, earlier, later, context)),
+        later=later,
+        verdict=kept,
+        verification=verification,
+    )
+
+    assert failures == _NO_FAILURES
+    assert [
+        (issue.check, issue.item_id, issue.details.get("verdict")) for issue in issues
+    ] == [
+        ("start_markers", "p0006-003", None),
+        ("box_forms_differ", "p0005-002", "kept"),
+        ("box_forms_differ", "p0006-002", "verifier"),
+        ("verdicts_differ", "p0005-001", None),
+    ]
+    assert issues[2].details == {
+        "earlier": "p0005-c01",
+        "later": "p0006-002",
+        "verdict": "verifier",
+    }
+    assert issues[2].message == (
+        "pages 6 and 7: box_forms_differ: the container p0005-c01 on page 6 and the "
+        "table p0006-002 on page 7 are one box that page extraction gave a "
+        "different form on each page, so no join links its content. Only the "
+        "second judgment records it."
     )
 
 

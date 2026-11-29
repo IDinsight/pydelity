@@ -63,6 +63,7 @@ _LABELS = [
 _NOTHING_CONTINUES = {
     "containers": [],
     "continues": False,
+    "mismatched_boxes": [],
     "pieces": [],
     "reason": "Each page ends with a whole line.",
 }
@@ -180,6 +181,7 @@ def _joined(earlier_page_index: int, **changes: object) -> dict[str, object]:
     return {
         "containers": [],
         "continues": True,
+        "mismatched_boxes": [],
         "pieces": [piece],
         "reason": "The sentence carries on to the next page.",
     }
@@ -312,6 +314,132 @@ def _text(page_count: int) -> list[list[str]]:
         [f"Part {index + 1} goes on from the page before."]
         for index in range(1, page_count)
     ]
+
+
+def test_a_box_in_two_forms_both_judgments_record_is_listed_once_and_drawn(
+    blank_pdf: Callable[..., Path],
+    log_messages: list[tuple[str, str]],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A box that is a table on one page and a container on the next is listed once.
+
+    Page extraction gives the first page's box as a one-column table and the
+    second page's as a container holding a list. The judge and the verifier both
+    record the box and nothing that carries on, so their verdicts match and pass
+    every check, and no request is sent again. The box is still the break's one
+    review issue, as the kept verdict's, naming the table. The verdict file,
+    ``run.json`` and the summary list it, the run completes, and the report's card
+    lists the box and draws it on both pages.
+    """
+
+    def cell(text: str) -> dict[str, object]:
+        """Write a table cell that spans one row and one column."""
+
+        return {"col_span": 1, "row_span": 1, "text": text}
+
+    item: dict[str, object] = {
+        "box": [100, 100, 900, 400],
+        "caption_of": None,
+        "container": None,
+        "entries": None,
+        "field": None,
+        "figure": None,
+        "kind": "table",
+        "label": "Body",
+        "language": "en",
+        "latex": None,
+        "ref": "t1",
+        "role": "body",
+        "table": {
+            "header_rows": 0,
+            "rows": [[cell("Reading")], [cell("Reads aloud with expression")]],
+        },
+        "text": None,
+    }
+    listed = item | {
+        "container": "c1",
+        "entries": [{"level": 0, "marker": "-", "text": "Builds a sight vocabulary"}],
+        "kind": "list",
+        "table": None,
+    }
+    verdict = _NOTHING_CONTINUES | {
+        "mismatched_boxes": [{"earlier": "p0000-001", "later": "p0001-c01"}],
+        "reason": "The box carries on, as a table on page 1 and a container on page 2.",
+    }
+    mock_providers(
+        answers=[survey_answer(labels=_LABELS)],
+        break_answers={0: verdict},
+        page_answers={
+            0: {"extractor": {"column_order": None, "containers": [], "items": [item]}},
+            1: {
+                "extractor": {
+                    "column_order": None,
+                    "containers": [
+                        {
+                            "box": [80, 80, 920, 500],
+                            "container": None,
+                            "label": "Body",
+                            "ref": "c1",
+                        }
+                    ],
+                    "items": [listed],
+                }
+            },
+        },
+    )
+
+    result = pydelity.run(
+        blank_pdf(2),
+        advanced={"page_breaks": {"verify": True}},
+        output_dir="out",
+        pause=False,
+    )
+
+    assert _break_agents() == [("judge", 0), ("verifier", 0)]
+    (break_file,) = result.breaks
+    verification = break_file.verification
+    assert verification is not None
+    assert break_file.verdict.model_dump(mode="json") == verdict
+    assert verification.verdict == break_file.verdict
+    assert verification.differences == []
+    assert all(check.passed for check in [*break_file.checks, *verification.checks])
+    message = (
+        "pages 1 and 2: box_forms_differ: the table p0000-001 on page 1 and the "
+        "container p0001-c01 on page 2 are one box that page extraction gave a "
+        "different form on each page, so no join links its content."
+    )
+    assert [
+        (issue.check, issue.item_id, issue.details, issue.message)
+        for issue in break_file.issues
+    ] == [
+        (
+            "box_forms_differ",
+            "p0000-001",
+            {"earlier": "p0000-001", "later": "p0001-c01", "verdict": "kept"},
+            message,
+        )
+    ]
+    assert pydelity.load("out").breaks == [break_file]
+    assert result.record is not None
+    assert result.record.status == "completed"
+    assert result.record.steps[2].status == "completed"
+    assert result.record.review == break_file.issues
+    assert ("INFO", "Review issues by check: box_forms_differ 1") in log_messages
+    assert ("INFO", f"  page_breaks, item p0000-001: {message}") in log_messages
+    html = Path("out/report.html").read_text(encoding="utf-8")
+    card = html[html.index('<article class="break" id="break-0000">') :]
+    card = card[: card.index("</article>")]
+    assert "<h4>Boxes in two forms</h4>" in card
+    assert (
+        "box 1: the table p0000-001 on page 1 and the container p0001-c01 on page 2"
+        in card
+    )
+    for label in ("two forms 1 !", "two forms 1"):
+        assert f'<span class="box-label">{label}</span>' in card
+    assert "each box that is a table on one page and a container on the other" in card
+    assert "<dt>Verifier</dt><dd>its verdict matches</dd>" in card
+    assert message in card
 
 
 def test_a_damaged_verdict_file_warns_and_its_break_is_judged_again(
@@ -614,6 +742,7 @@ def test_a_page_with_no_content_items_and_turning_on_the_step_s_verifier(
     assert no_content.verdict.model_dump() == {
         "containers": [],
         "continues": False,
+        "mismatched_boxes": [],
         "pieces": [],
         "reason": "Page 3 has no content items, so nothing can carry on across the "
         "break.",

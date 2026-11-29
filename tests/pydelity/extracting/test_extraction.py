@@ -7,6 +7,8 @@ page and three lines of their own.
 """
 
 # Standard Library
+import asyncio
+import base64
 import json
 import re
 
@@ -23,6 +25,7 @@ import pydelity
 
 from pydelity.errors import ExtractionError, ProviderError, PydelityWarning
 from pydelity.extracting.prompts import extract_page, verify_page
+from pydelity.extracting.rendering import PdfWorker
 from pydelity.extracting.schemas import (
     AnswerItem,
     PageAnswer,
@@ -30,14 +33,20 @@ from pydelity.extracting.schemas import (
     PageFile,
     PageRepeatedLine,
 )
-from pydelity.surveying.schemas import FormField
+from pydelity.surveying.schemas import Angle, FormField
 from tests.fixtures.mock_providers import MockProviders, RecordedRequest
 
 # A code item's text, with indentation and a line break to keep.
 _CODE = "def total(values):\n    return sum(values)  # all of them"
 
+# How the label of a neighboring page's image ends.
+_CONTEXT_ONLY = "It is for context only, and nothing from it goes in the answer."
+
 # The running header at the top of every text page.
 _HEADER = "Quarterly Notice Header"
+
+# How the text about the page to extract names its image.
+_IMAGES_LINE = "The image right after this text is the page to extract."
 
 # The verdict of a verifier that finds nothing wrong.
 _PASSED = {"corrected": None, "passed": True, "problems": []}
@@ -169,6 +178,34 @@ def _instructions(request: RecordedRequest, *, provider: str) -> str:
     return str(request.body["instructions"])
 
 
+def _page_images(path: Path, *, rotations: Sequence[Angle]) -> list[bytes]:
+    """Render each page of a PDF upright, as page extraction renders a page image.
+
+    Parameters
+    ----------
+    path
+        The PDF.
+    rotations
+        Each page's clockwise turn, in page order.
+
+    Returns
+    -------
+    list[bytes]
+        Each page's JPEG image.
+    """
+
+    async def render() -> list[bytes]:
+        """Open the PDF in a worker and render each page."""
+
+        async with PdfWorker(path) as worker:
+            return [
+                (await worker.page_image(page_index=index, rotation=rotation)).data
+                for index, rotation in enumerate(rotations)
+            ]
+
+    return asyncio.run(render())
+
+
 def _page_requests(mock: MockProviders) -> list[tuple[int | None, str | None]]:
     """List the page and agent of each model request the stand-in received.
 
@@ -189,6 +226,35 @@ def _page_requests(mock: MockProviders) -> list[tuple[int | None, str | None]]:
         for request in mock.requests
         if request.route == "model"
     ]
+
+
+def _parts(request: RecordedRequest, *, provider: str) -> list[str | bytes]:
+    """Give the texts and images of a model request's first user message, in order.
+
+    Parameters
+    ----------
+    request
+        The recorded request.
+    provider
+        ``anthropic`` or ``openai``.
+
+    Returns
+    -------
+    list[str | bytes]
+        Each text part as text and each image as its decoded bytes.
+    """
+
+    messages = request.body["messages" if provider == "anthropic" else "input"]
+    assert isinstance(messages, list)
+    parts: list[str | bytes] = []
+    for part in messages[0]["content"]:
+        if part["type"] in ("input_text", "text"):
+            parts.append(part["text"])
+        elif part["type"] == "image":
+            parts.append(base64.b64decode(part["source"]["data"]))
+        elif part["type"] == "input_image":
+            parts.append(base64.b64decode(part["image_url"].split(",", 1)[1]))
+    return parts
 
 
 def _retry_messages(request: RecordedRequest) -> list[str]:
@@ -309,7 +375,7 @@ def _text_pdf() -> Path:
 
 
 def _user_text(request: RecordedRequest, *, provider: str) -> str:
-    """Give the text a model request sent with the page image.
+    """Give the text a model request sent about the page to extract.
 
     Parameters
     ----------
@@ -321,12 +387,15 @@ def _user_text(request: RecordedRequest, *, provider: str) -> str:
     Returns
     -------
     str
-        The text part of the request's first user message.
+        The text part of the request's first user message that starts with the
+        page's ``Page index`` line.
     """
 
-    messages = request.body["messages" if provider == "anthropic" else "input"]
-    assert isinstance(messages, list)
-    return str(messages[0]["content"][0]["text"])
+    return next(
+        part
+        for part in _parts(request, provider=provider)
+        if isinstance(part, str) and part.startswith("Page index ")
+    )
 
 
 def _verifier_sections(mock: MockProviders) -> tuple[list[str], list[str]]:
@@ -349,7 +418,7 @@ def _verifier_sections(mock: MockProviders) -> tuple[list[str], list[str]]:
         .split(_VERIFIER_CHECKS)[1]
         .split(f"\n\n{_VERIFIER_HINTS}")
     )
-    return checks.splitlines(), hints.splitlines()
+    return checks.splitlines(), hints.split(f"\n\n{_IMAGES_LINE}")[0].splitlines()
 
 
 def test_a_failed_page_stops_the_run_and_the_next_run_extracts_only_what_is_missing(
@@ -424,6 +493,41 @@ def test_a_model_that_never_answers_in_the_format_fails_its_page(
     )
     assert _page_requests(mock)[1:] == [(0, "extractor")] * 3
     assert not Path("out/pages/0000.json").exists()
+
+
+def test_a_one_page_pdf_s_requests_carry_only_its_page(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """A one-page PDF's extractor and verifier requests send no neighboring page.
+
+    Each request sends the text about the page and its image alone, and the text
+    ends by naming that image as the page to extract, with nothing about other
+    pages.
+    """
+
+    pdf = _blank_pdf(pages=1)
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels, artifacts=[])],
+        page_answers={0: {"extractor": _figure_page(answer_item), "verifier": _PASSED}},
+    )
+
+    (page,) = pydelity.extract(
+        pdf, advanced={"extraction": {"verify": True}}, output_dir="out"
+    )
+
+    requests = [r for r in mock.requests if r.agent in ("extractor", "verifier")]
+    assert [request.agent for request in requests] == ["extractor", "verifier"]
+    (image,) = _page_images(pdf, rotations=[0])
+    for request in requests:
+        text, sent_image = _parts(request, provider="anthropic")
+        assert sent_image == image
+        assert isinstance(text, str)
+        assert text.startswith("Page index 0 (page 1 of 1)\n")
+        assert text.endswith(f"\n\n{_IMAGES_LINE}")
+        assert "for context only" not in text
+    assert page.issues == []
 
 
 def test_a_page_file_naming_a_missing_crop_is_extracted_again(
@@ -784,31 +888,43 @@ def test_an_inconsistent_survey_still_gives_every_page_a_context(
 
 
 @pytest.mark.parametrize("provider", ["anthropic", "openai"])
-def test_each_page_request_carries_one_upright_image_and_only_its_own_instructions(
+def test_each_page_request_sends_its_page_between_its_neighbors_and_own_instructions(
     answer_item: Callable[..., AnswerItem],
     mock_providers: Callable[..., MockProviders],
     profile_labels: list[dict[str, object]],
     provider: Literal["anthropic", "openai"],
 ) -> None:
-    """Each page request sends one page image, no PDF and no stored text lines.
+    """Each page request sends its page between the neighboring pages' images.
 
-    With the verifier on, both of the page's requests give the writing direction as
-    what the survey found, and the running header, with the survey's finding that it
-    is page furniture, under a heading that calls it a hint the image overrides.
-    Page extraction's instructions go to the extraction model and the verifier only,
-    and the survey's to the survey only.
-    Anthropic requests ask for the answer as JSON in the instructions; OpenAI
-    requests ask for a JSON-schema answer and send the image at its original
-    detail.
+    Only the middle page of three is selected, and the survey turns the last page
+    by 90 degrees. With the verifier on, both of the page's requests send, in page
+    order, a label and the image of the page before, the text about the page and its
+    image, then a label and the image of the page after, each image upright as page
+    extraction renders that page. Each label names its page and says it is for
+    context only, and the text ends by naming the page's own image. No PDF and no
+    page's stored text lines are sent, and each request is answered as the middle
+    page's. Both requests give the writing direction as what the survey found, and
+    the running header, with the survey's finding that it is page furniture, under
+    a heading that calls it a hint the image overrides. Page extraction's
+    instructions, with their rules on the neighboring pages and on a box that
+    carries on, go to the extraction model and the verifier only, and the survey's
+    to the survey only. Anthropic requests ask for the answer as JSON in the
+    instructions; OpenAI requests ask for a JSON-schema answer and send each image
+    at its original detail.
     """
 
     model = {"anthropic": "anthropic:claude-opus-5-5", "openai": "openai:gpt-6.2-astra"}
     pdf = _text_pdf()
     mock = mock_providers(
-        answers=[_survey_answer(profile_labels)],
+        answers=[
+            _survey_answer(
+                profile_labels,
+                rotation=[{"degrees": 90, "first_page_index": 2, "last_page_index": 2}],
+            )
+        ],
         page_answers={
-            0: {
-                "extractor": _text_answer(answer_item, lines=_TEXT_LINES[0]),
+            1: {
+                "extractor": _text_answer(answer_item, lines=_TEXT_LINES[1]),
                 "verifier": _PASSED,
             }
         },
@@ -822,32 +938,61 @@ def test_each_page_request_carries_one_upright_image_and_only_its_own_instructio
         },
         model=model[provider],
         output_dir="out",
-        pages="1",
+        pages="2",
     )
 
     survey, extractor, verifier = [
         request for request in mock.requests if request.route == "model"
     ]
     assert (extractor.agent, verifier.agent) == ("extractor", "verifier")
+    assert (extractor.page_index, verifier.page_index) == (1, 1)
+    assert page.page_index == 1
+    assert [item.text for item in page.items] == [_HEADER, *_TEXT_LINES[1]]
     assert page.text_comparison == "compared"
     assert all(check.passed for check in page.checks)
+    images = _page_images(pdf, rotations=[0, 0, 90])
     for request in (extractor, verifier):
         sent = json.dumps(request.body, ensure_ascii=False)
-        image_type = "image" if provider == "anthropic" else "input_image"
-        assert sent.count(f'"type": "{image_type}"') == 1
+        before, before_image, text, image, after, after_image = _parts(
+            request, provider=provider
+        )
+        assert (before_image, image, after_image) == tuple(images)
+        assert before == (
+            "The page before the page to extract: page 1 of 3, at page index 0. The "
+            f"image shows the page as it is displayed. {_CONTEXT_ONLY}"
+        )
+        assert after == (
+            "The page after the page to extract: page 3 of 3, at page index 2. The "
+            f"image was turned 90 degrees clockwise to show the page upright. "
+            f"{_CONTEXT_ONLY}"
+        )
+        assert isinstance(text, str)
+        assert text.startswith("Page index 1 (page 2 of 3)\n")
+        assert text.endswith(
+            f"\n\n{_IMAGES_LINE} The image before this text shows the page before "
+            "it, and the last image the page after it, both for context only."
+        )
+        assert re.findall(r"Page index \d+ \(", sent) == ["Page index 1 ("]
         assert "application/pdf" not in sent
         assert request.file_ids == []
-        assert "Page index 0 (page 1 of 3)" in sent
-        text = _user_text(request, provider=provider)
         assert "The survey found the page written left to right." in text
         hints = text.split(
             "Hints from the PDF's stored text and the survey, which the image "
             "overrides."
         )[1]
         assert f'- R1: "{_HEADER}", page furniture' in hints
-        assert "Stamps are content." in _instructions(request, provider=provider)
+        instructions = _instructions(request, provider=provider)
+        assert "Stamps are content." in instructions
+        assert "Neighboring pages. The image of the page to extract comes between" in (
+            instructions
+        )
+        assert "When a box or table carries on from or onto a neighboring page" in (
+            instructions
+        )
         assert "Margin notes are content." not in sent
-    for line in _TEXT_LINES[0]:
+        for line in [*_TEXT_LINES[0], *_TEXT_LINES[2]]:
+            assert line not in sent
+    for line in _TEXT_LINES[1]:
         assert line not in json.dumps(extractor.body, ensure_ascii=False)
         assert (
             line
@@ -879,7 +1024,7 @@ def test_each_page_request_carries_one_upright_image_and_only_its_own_instructio
                 answer_name,
             )
     if provider == "openai":
-        assert '"detail": "original"' in json.dumps(extractor.body)
+        assert json.dumps(extractor.body).count('"detail": "original"') == 3
 
 
 def test_no_more_pages_run_at_once_than_the_limit(
@@ -975,7 +1120,8 @@ def test_page_prompts_give_what_the_pdf_and_the_survey_say_as_hints(
     prompts' rules say the image decides, and no sentence in them tells the model to
     put a repeated line in an item with role artifact. The extraction model is told
     that code checks form and consistency, and the verifier that a correction need
-    not agree with the hints.
+    not agree with the hints. Both user messages end by naming the page's image, the
+    only one a one-page PDF's requests carry.
     """
 
     lines = [
@@ -1006,7 +1152,7 @@ def test_page_prompts_give_what_the_pdf_and_the_survey_say_as_hints(
     extractor = extract_page(context)
     verifier = verify_page(context, answer=empty, differences={}, failures={})
 
-    page, repeated, fields = extractor.user_message.split("\n\n")
+    page, repeated, fields, images = extractor.user_message.split("\n\n")
     assert page == (
         "Page index 0 (page 1 of 1)\nThe survey found the page written right to "
         "left. The image shows the page as it is displayed."
@@ -1024,7 +1170,9 @@ def test_page_prompts_give_what_the_pdf_and_the_survey_say_as_hints(
         "form fields on this page, with the values the PDF stores:"
     )
     assert fields.splitlines()[1].startswith('- "city", text, value "Springfield", ')
-    assert verifier.user_message.startswith(extractor.user_message + "\n\n")
+    assert images == _IMAGES_LINE
+    assert verifier.user_message.startswith(f"{page}\n\n{repeated}\n\n{fields}\n\n")
+    assert verifier.user_message.endswith(f"\n\n{_IMAGES_LINE}")
     for prompts in (extractor, verifier):
         assert "Where a hint and the image disagree, give what the image shows." in (
             prompts.system_message
@@ -1040,6 +1188,58 @@ def test_page_prompts_give_what_the_pdf_and_the_survey_say_as_hints(
         "told what to fix if a check fails."
     )
     assert "a correction need not agree with the hints" in verifier.system_message
+
+
+def test_the_first_and_last_pages_show_only_the_neighbor_the_pdf_has(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """The first page's requests show only the next page, the last only the one before.
+
+    With all three pages extracted, the first page's request sends its text and
+    image, then the second page's label and image, and the last page's request
+    sends the second page's label and image, then its text and image. Each text
+    names its own image and the one neighboring page it has.
+    """
+
+    pdf = _blank_pdf(pages=3)
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels, artifacts=[])],
+        page_answers={
+            index: {"extractor": _figure_page(answer_item)} for index in range(3)
+        },
+    )
+
+    pydelity.extract(pdf, output_dir="out")
+
+    requests = {r.page_index: r for r in mock.requests if r.agent == "extractor"}
+    assert set(requests) == {0, 1, 2}
+    first = _parts(requests[0], provider="anthropic")
+    last = _parts(requests[2], provider="anthropic")
+    assert [type(part) for part in first] == [str, bytes, str, bytes]
+    assert [type(part) for part in last] == [str, bytes, str, bytes]
+    first_text, _, after, _ = first
+    before, _, last_text, _ = last
+    assert isinstance(first_text, str)
+    assert isinstance(last_text, str)
+    assert first_text.startswith("Page index 0 (page 1 of 3)\n")
+    assert first_text.endswith(
+        f"\n\n{_IMAGES_LINE} The last image shows the page after it, for context only."
+    )
+    assert after == (
+        "The page after the page to extract: page 2 of 3, at page index 1. The image "
+        f"shows the page as it is displayed. {_CONTEXT_ONLY}"
+    )
+    assert before == (
+        "The page before the page to extract: page 2 of 3, at page index 1. The "
+        f"image shows the page as it is displayed. {_CONTEXT_ONLY}"
+    )
+    assert last_text.startswith("Page index 2 (page 3 of 3)\n")
+    assert last_text.endswith(
+        f"\n\n{_IMAGES_LINE} The image before this text shows the page before it, "
+        "for context only."
+    )
 
 
 def test_the_same_answer_gives_the_same_items_and_containers_again(

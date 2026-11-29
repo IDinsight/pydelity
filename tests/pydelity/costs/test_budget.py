@@ -578,6 +578,72 @@ def test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_
         assert without.max_usd < with_verifier.max_usd
 
 
+@pytest.mark.parametrize(
+    ("surveyed", "pages", "images"),
+    [(False, "1-3", 7), (True, "2", 3)],
+    ids=["before_the_survey", "after_the_survey"],
+)
+def test_the_extraction_estimate_prices_every_page_image_its_requests_carry(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    blank_pdf: Callable[..., Path],
+    images: int,
+    mock_providers: Callable[..., MockProviders],
+    monkeypatch: pytest.MonkeyPatch,
+    pages: str,
+    survey_answer: Callable[..., dict],
+    surveyed: bool,
+) -> None:
+    """Page extraction's estimate prices each page image a page's requests carry.
+
+    At the prices set, an image costs $1 of input. Of three pages, the first and the
+    last send their own image and one neighboring page's, and the middle page its
+    own and two. Before the survey, all three pages cost $7 more with images than
+    without for each of the extractor and the verifier, expected, and $7 more for
+    each attempt of each, at most. After the survey, the middle page alone costs $3
+    more for each. Nothing is sent.
+    """
+
+    pdf = blank_pdf(3)
+    mock = mock_providers(answers=[survey_answer()])
+    prices: dict[str, object] = {
+        "advanced": {
+            "models": {
+                "anthropic:claude-opus-5-5": {
+                    "input_usd_per_mtok": "1",
+                    "output_usd_per_mtok": "1",
+                }
+            }
+        }
+    }
+    if surveyed:
+        pydelity.survey(pdf, output_dir="out")
+    requests_before = len(mock.requests)
+
+    steps = []
+    for image_tokens in (0, 1_000_000):
+        monkeypatch.setitem(
+            PROFILES,
+            "anthropic",
+            dataclasses.replace(PROFILES["anthropic"], image_tokens=image_tokens),
+        )
+        estimate = pydelity.estimate(
+            pdf, config=prices, output_dir="out", pages=pages, pause=False, verify=True
+        )
+        steps.append(next(step for step in estimate.steps if step.name == "extraction"))
+
+    assert len(mock.requests) == requests_before
+    without, with_images = steps
+    attempts = 3
+    assert [(step.pages, step.verifier) for step in steps] == [
+        (3 if pages == "1-3" else 1, True)
+    ] * 2
+    assert without.expected_usd is not None
+    assert without.max_usd is not None
+    assert with_images.expected_usd is not None
+    assert with_images.max_usd is not None
+    assert with_images.expected_usd - without.expected_usd == 2 * images
+    assert with_images.max_usd - without.max_usd == 2 * attempts * images
+
+
 def test_the_survey_estimate_prices_its_verifier_only_when_it_runs(
     pdf_path: Callable[[str], Path],
 ) -> None:
