@@ -58,9 +58,6 @@ from pydelity.verifying.schemas import (
     TextJoin,
 )
 
-# How the cells of a merged row join the cells above them, besides null.
-_CELL_JOINS: tuple[TextJoin, ...] = ("space", "no_space", "dehyphenate", "repeat")
-
 # The kinds of item each join can end in on the earlier page.
 _JOIN_END_KINDS: dict[Join, frozenset[ItemKind]] = {
     "append_rows": frozenset({ItemKind.TABLE}),
@@ -306,38 +303,24 @@ def _cell_join_problems(
     Returns
     -------
     list[CheckFailure]
-        A ``joins`` failure when ``cell_joins`` does not have one value per cell,
-        and one when it uses ``newline``, which only joins code.
+        A ``joins`` failure when ``cell_joins`` does not have one value per cell.
+        Every join value can join a cell.
     """
 
     cell_joins = piece.piece.cell_joins
-    if cell_joins is None:
+    if cell_joins is None or len(cell_joins) == len(cells):
         return []
 
-    failures = []
     item = piece.piece.later_item
-    if len(cell_joins) != len(cells):
-        failures.append(
-            _failure(
-                "joins",
-                f"{piece.name} gives {len(cell_joins)} cell_joins, but the merged row, "
-                f"row {row} of {item}, has {len(cells)} cells. Give one value per cell",
-                details={"item": item, "row": row},
-                page=piece.later,
-            )
+    return [
+        _failure(
+            "joins",
+            f"{piece.name} gives {len(cell_joins)} cell_joins, but the merged row, "
+            f"row {row} of {item}, has {len(cells)} cells. Give one value per cell",
+            details={"item": item, "row": row},
+            page=piece.later,
         )
-    if "newline" in cell_joins:
-        failures.append(
-            _failure(
-                "joins",
-                f"{piece.name} uses newline in cell_joins, but table cells join with "
-                f"{_alternatives(_CELL_JOINS)}, or null when a cell has no text to "
-                "join",
-                details={"item": item, "row": row},
-                page=piece.later,
-            )
-        )
-    return failures
+    ]
 
 
 def _cell_join_values(
@@ -2261,7 +2244,7 @@ def check_joins(
     keep ``repeated_header_rows`` and ``cell_joins`` within the later table.
     ``new_entry`` starts in a list, and ends in a list or in a text item, for a list
     whose part on the earlier page was extracted as text. ``repeat`` joins only the
-    cells of a merged row, and ``newline`` only code.
+    cells of a merged row, and ``newline`` joins code and the cells of a merged row.
 
     Parameters
     ----------

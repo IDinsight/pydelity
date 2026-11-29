@@ -78,7 +78,7 @@ from pydelity.verifying.validators import (
 # The size of a break's request before the survey has made the hints its
 # instructions hold, in characters, without the pages: the instructions with the
 # hints, plus the verdict format. Rounded up from the largest measured on real
-# surveys, 16,273.
+# surveys, 16,741.
 _INSTRUCTIONS_ALLOWANCE_CHARS = 17_000
 
 # The size of one page's details in a break's requests before its page file exists,

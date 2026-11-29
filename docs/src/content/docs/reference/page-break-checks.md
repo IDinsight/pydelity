@@ -63,7 +63,7 @@ uses and leaves the others null. `continue_text` joins two items of one kind,
 keep `repeated_header_rows` and `cell_joins` within the later table. `new_entry`
 starts in a list, and ends in a list or in a text item, for a list whose part on
 the earlier page was extracted as text. `repeat` joins only the cells of a
-merged row, and `newline` only code.
+merged row, and `newline` joins code and the cells of a merged row.
 
 ### `furniture`
 

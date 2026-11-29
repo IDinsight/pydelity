@@ -101,7 +101,8 @@ join:
 that has no hyphen at the end of the earlier piece.
 - dehyphenate: a word broken with a hyphen at the end of the earlier piece carries \
 on, and the hyphen is removed.
-- newline: code carries on, on a new line. Use it for code only.
+- newline: the later piece carries on, on a new line. Use it only for code in \
+text_join and for cells in cell_joins.
 - repeat: the cell on the page after the break only repeats the text of the cell \
 above it, such as a row label printed again, with or without a continuation marker, \
 so the text is kept once. Use it in cell_joins only, and never give such a cell a \
@@ -109,7 +110,9 @@ text join that would print its text twice.
 For merge_split_row, give cell_joins one value per cell of the merged row on the page \
 after the break, in the row's cell order: how that cell's text joins the text of the \
 cell it continues in the split row, repeat when it only repeats that text, or null \
-when either cell has no text.
+when either cell has no text. A cell's join is newline, not space, when the cell's \
+text on the page before the break ends with a finished line and its text on the page \
+after the break starts a new line, such as a new bullet or sub-heading.
 
 When text carries on. Text or a list entry carries on only when the break cuts off a \
 sentence, a paragraph or an entry, so that the text itself is unfinished at the end \
@@ -253,7 +256,8 @@ def _hints(context: BreakContext) -> str:
     ]
     return (
         "Hints from the survey, which read the whole PDF. They describe the whole PDF, "
-        "can be wrong, and the pages override them.\n"
+        "can be wrong, and the pages override them. Their page numbers are page "
+        "indexes, which start at 0.\n"
         "How content continues from one page to the next:\n"
         + ("\n".join(notes) or "none")
         + "\nStart markers, text that marks where a new unit of content starts:\n"

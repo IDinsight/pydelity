@@ -234,9 +234,11 @@ A piece of content that carries on from the earlier page to the later page.
   cell of the later page's merged row (its first row after the repeated header
   rows), in the row's cell order: how that cell's text joins the text of the
   cell above it on the earlier page (`space`, `no_space` or `dehyphenate`),
-  `repeat` when the later cell only repeats the earlier cell's text, such as a
-  row label printed again, so that the text is kept once, or null when either
-  cell has no text. Null for every other join.
+  `newline` when the earlier cell's text ends with a finished line and the later
+  cell's text starts a new line, such as a new bullet or sub-heading, `repeat`
+  when the later cell only repeats the earlier cell's text, such as a row label
+  printed again, so that the text is kept once, or null when either cell has no
+  text. Null for every other join.
 - `earlier_entry` (string or null; required): When the piece ends in a list
   entry on the earlier page, that entry's ID; null otherwise.
 - `earlier_item` (string; required): The ID of the item where the piece ends on

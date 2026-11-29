@@ -7,8 +7,8 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
 
 `Cycle`: `build-step-3-page-break-verification-of-20261122T170208Z-00fe2896`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
-`NONE`
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -17,7 +17,7 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
 - `Architecture`:
   `.standards/docs/specs/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md`
 - `Request`:
-  `Build page-break verification (step 3) on top of 0.2.0: one verdict per break between consecutive pages, judged from both whole pages, naming the continuing pieces by item ID with their join rules, repeated header rows, repeated items, continuation markers and continuing containers; code checks and the survey's start-marker hint; an opt-in verifier; the step's settings, pause, estimate, spend control, reuse, review list, report, Python functions, smoke test and reference pages, ready for release 0.3.0. Rework of 2026-11-28 after the real Anthropic runs (DEV-012 to DEV-016): new_entry from a text item, a repeat cell join, the unfinished-text rule, a narrower start-marker hint, and a verifier that judges each break a second time without seeing the first, compared in code. Second rework of 2026-11-28 after the GPF runs (DEV-017): a paragraph-end cue in the instructions. Third rework of 2026-11-28 after the runs on that prompt (DEV-018): a finished-row cue in the instructions.`
+  `Build page-break verification (step 3) on top of 0.2.0: one verdict per break between consecutive pages, judged from both whole pages, naming the continuing pieces by item ID with their join rules, repeated header rows, repeated items, continuation markers and continuing containers; code checks and the survey's start-marker hint; an opt-in verifier; the step's settings, pause, estimate, spend control, reuse, review list, report, Python functions, smoke test and reference pages, ready for release 0.3.0. Rework of 2026-11-28 after the real Anthropic runs (DEV-012 to DEV-016): new_entry from a text item, a repeat cell join, the unfinished-text rule, a narrower start-marker hint, and a verifier that judges each break a second time without seeing the first, compared in code. Second rework of 2026-11-28 after the GPF runs (DEV-017): a paragraph-end cue in the instructions. Third rework of 2026-11-28 after the runs on that prompt (DEV-018): a finished-row cue in the instructions. Fourth rework of 2026-11-29 after the whole-CAPS runs (DEV-019, DEV-020): newline as a cell join with its cue, a hints heading that says the survey's page numbers are page indexes, and page extraction's rule that a boxed one-column layout is a container, with its verifier's review list checking the table-versus-container mistake both ways.`
 
 ## Build Steps
 
@@ -1970,6 +1970,184 @@ deletions), SHA-256 starting `95093009b436d660`.
 - `docs/src/content/docs/guides/page-breaks.md` states the rule on when tables
   carry on without the cue. It is Documenter's.
 
+### DEV-019 — Newline as a cell join, its cue and the page-index hints heading
+
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`:
+`AC-013, AC-014, AC-022, AC-033, AC-065, AC-066, AC-067`
+
+**Goal**
+
+Let a split row's cell join its two parts on a new line when the earlier part
+ends a finished line and the later part starts a new one, tell the model when to
+use it, and tell the model that the survey's page numbers are page indexes.
+
+**Affected Area**
+
+MODIFY `src/pydelity/verifying/schemas.py` (the `TextJoin` comment, the
+`cell_joins` docstring), `src/pydelity/verifying/validators.py` (`_CELL_JOINS`,
+`_cell_join_problems`, `check_joins`'s docstring),
+`src/pydelity/verifying/prompts.py` (the "Text joins" rule, `_hints`),
+`src/pydelity/verifying/verification.py` (`_INSTRUCTIONS_ALLOWANCE_CHARS` and
+its comment); regenerate `docs/src/content/docs/reference/page-break-json.md`
+and `page-break-checks.md`.
+
+**Expected Outcome**
+
+- `joins` accepts `newline` in a `merge_split_row` piece's `cell_joins`, so the
+  failure "uses newline in cell_joins" goes. `newline` in `text_join` still
+  fails unless both ends are code. `_cell_join_problems` checks only the number
+  of cell joins. `_CELL_JOINS` fed only the removed message, so it is removed
+  (the design says it gains `newline`; with all five values allowed in cells,
+  nothing reads it). `compare_verdicts` needs no change: it already counts
+  `newline` against another cell join as a `cell_joins` difference.
+- The `TextJoin` comment says a line break joins code and the cells of a split
+  row. The `cell_joins` docstring, which the model reads in the verdict format,
+  adds: "`newline` when the earlier cell's text ends with a finished line and
+  the later cell's text starts a new line, such as a new bullet or sub-heading".
+  `check_joins`'s docstring says `newline` joins code and the cells of a merged
+  row. `TextJoin` and `BREAK_SCHEMA_VERSION` stay as they are.
+- The "Text joins" rule, which both agents get:
+  - its `newline` entry becomes "newline: the later piece carries on, on a new
+    line. Use it only for code in text_join and for cells in cell_joins.";
+  - its `cell_joins` sentence gains "A cell's join is newline, not space, when
+    the cell's text on the page before the break ends with a finished line and
+    its text on the page after the break starts a new line, such as a new bullet
+    or sub-heading."
+- `_hints` opens with
+  `Hints from the survey, which read the whole PDF. They describe the whole PDF, can be wrong, and the pages override them. Their page numbers are page indexes, which start at 0.`
+  and a newline, then the continuation notes' line, for every break and with or
+  without the user's instructions.
+- No added text names a language, script or direction. "bullet" and
+  "sub-heading" are the scope's and the design's own examples of a new line.
+  `PROMPT_VERSION` stays 1.
+- `_INSTRUCTIONS_ALLOWANCE_CHARS` is at least the longest instructions and
+  verdict format measured with these changes on the local real surveys under
+  `pydelity-output/` (git-ignored, read only), rounded up as before, and its
+  comment gives the new largest figure.
+- The page-break JSON and checks reference pages describe `newline` in
+  `cell_joins`. No request shape, fixture or example changes.
+
+**Self-Check**
+
+The lint commands; pytest and doctests, with any test that pins the old rule,
+heading or allowance listed for Tester; a scratchpad script with hand-built page
+files and verdicts (the builders in `tests/pydelity/verifying/conftest.py`) that
+passes `newline` in `cell_joins`, still fails `newline` in a text
+`continue_text` and in `continue_entry`, still fails a wrong number of cell
+joins, and gives a `cell_joins` difference for `newline` against `space`; reads
+the built instructions for the new entry, the cue, the heading line before the
+continuation notes, and the earlier cues unchanged; checks the rules for
+language, script and direction words; and measures the instructions and verdict
+format on every local survey that loads, before and after. The reference-page
+generator and the Markdown formatter, run twice with no change the second time.
+
+Evidence, 2026-11-29, repo root, on `4fb2fdb` plus the uncommitted DEV-019
+changes (macOS arm64, Python 3.13.9, tools from `.venv/bin`). Assessed content:
+`git diff HEAD -- src scripts examples docs` (6 files, 35 insertions and 43
+deletions), SHA-256 starting `8d993e639e3c9ccc`.
+
+- `ruff check scripts src tests`, `ruff format --check scripts src tests` (101
+  files) and `ty check scripts src tests`: all passed.
+  `interrogate scripts src tests`: 100%.
+- `.venv/bin/pytest --numprocesses auto -p no:cacheprovider`: 262 passed, none
+  failed. No test pins the `newline` cell join failure, the "Text joins" rule,
+  the hints heading or the allowance, so none needs updating.
+  `--doctest-modules src`: 40 passed, 1 skipped.
+- Scratchpad `dev019_measure.py` (read only, `PYTHONPATH=src`) built the
+  instructions and verdict format for each `pdf_survey.json` under
+  `pydelity-output/`. 80 surveys load. The other 42, written before surveys held
+  `hints` and `verification`, no longer load.
+  - Before: verdict format 5,270 characters, totals 13,126 to 16,273, as in
+    DEV-018. The largest is `real-hints/openai/verify/irs_form_w9`.
+  - After: verdict format 5,421 (the `cell_joins` docstring adds 151), totals
+    13,594 to 16,741 (468 more each). The largest is the same survey. The
+    allowance stays 17,000, rounded up as before, and its comment now gives
+    16,741.
+- Scratchpad `dev019_check.py` (`PYTHONPATH=src:.`, page files from the builders
+  in `tests/pydelity/verifying/conftest.py` and the pages of
+  `test_validators.py`): 20 of 20 checks passed.
+  - On the weekly plan's split row, `cell_joins` `["repeat", "newline"]`,
+    `["newline", "newline"]` and `["repeat", "space"]` pass every check. One
+    cell join for two cells fails `joins` alone, with the "Give one value per
+    cell" message and no other.
+  - `newline` as the `text_join` of a text `continue_text` and of
+    `continue_entry` still fails `joins`, and still joins code.
+  - `compare_verdicts` gives one difference, `field` `cell_joins` and `cell` 1,
+    for `newline` against `space`.
+  - With no hints, and with a continuation note and the user's instructions, the
+    built instructions hold the new `newline` entry once, the cue once at the
+    end of "Text joins" before "When text carries on", and the new heading once,
+    followed by the continuation notes' line. The paragraph-end and finished-row
+    cues are unchanged, and "Use it for code only" is gone.
+  - The added text holds none of 27 language, script, direction, label and
+    marker-symbol words checked, such as "Arabic", "right-to-left", "top",
+    "above", "contd", "PHONICS" and "•". The older rules' "top and bottom
+    edges", "top-left corner" and "the cell above it" were there before.
+    `PROMPT_VERSION` is 1.
+- `scripts/generate_reference_docs.py`, then the Markdown formatter (outside the
+  sandbox, which blocks prek's log in `~/.cache/prek`): only
+  `page-break-checks.md` (`newline` joins code and the cells of a merged row)
+  and `page-break-json.md` (`cell_joins`) changed. A second run of both changed
+  nothing.
+
+**Implementation Notes**
+
+- `_CELL_JOINS` is removed, not given `newline`. It fed only the removed
+  failure's message, and with all five values allowed in cells nothing else
+  reads it. `_cell_join_problems` returns early when the count matches.
+- `newline` in the `text_join` of `new_entry`, `append_rows` or
+  `merge_split_row` still fails, since those joins set no text join.
+- `PROMPT_VERSION` stays 1, so verdict files from the whole-CAPS runs still load
+  and are reused with their `space` cell joins. Real runs on the changed prompt
+  need new output folders or `--overwrite`.
+- `docs/src/content/docs/guides/page-breaks.md` lists the join values and the
+  hints without `newline` for cells or the page-index note. It is Documenter's.
+
+### DEV-020 — Page extraction gives a boxed one-column layout as a container
+
+`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-068`
+
+**Goal**
+
+Tell page extraction's models that a bordered or shaded box running down the
+page in one column is a container, not a table, and let the extraction verifier
+check the table-versus-container mistake both ways.
+
+**Affected Area**
+
+MODIFY `src/pydelity/extracting/prompts.py` (`_RULES`' "Containers" paragraph,
+`_REVIEW` item 5); `src/pydelity/extracting/extraction.py` only if a measured
+request passes its allowance.
+
+**Expected Outcome**
+
+- The "Containers" paragraph of `_RULES`, which the extractor's and the
+  verifier's instructions both carry, ends with: "A table has cells lined up in
+  two or more columns. A bordered or shaded box whose content runs down the page
+  as headings, paragraphs and lists is a container, not a table, even when lines
+  or shaded bands divide it into sections." It appears once in each prompt.
+- `_REVIEW` item 5 reads: "Kinds, roles and labels: a table given as a figure,
+  text or a container, a container given as a table, a caption given as a
+  heading, page furniture given as content, and the like; labels that do not
+  fit." The rest of `_REVIEW` and `_VERDICT` stay as they are.
+- Neither names a document, label or language. Page extraction's
+  `PROMPT_VERSION` stays 1, so saved page files are reused as they are.
+- `_EXTRACTOR_ALLOWANCE_CHARS` (20,000) and `_VERIFIER_ALLOWANCE_CHARS` (24,000)
+  stay above the extractor and verifier requests measured with a small profile,
+  as they were set (about 15,000 and 19,000 in 0.2.0). They change only if a
+  measured request passes them.
+- No extraction check, hint, fixture or reference page changes.
+
+**Self-Check**
+
+The lint commands; pytest and doctests, with any test that pins the old rules or
+review list listed for Tester; a scratchpad script that builds the extractor's
+and the verifier's instructions, finds the rule once in each and the new item 5
+in the verifier's, checks both for document, label and language words, and
+measures both requests with a small profile and on the local real surveys,
+before and after; the reference-page generator and the Markdown formatter, with
+no page changing.
+
 ---
 
 ## Plan Notes
@@ -2156,3 +2334,35 @@ deletions), SHA-256 starting `95093009b436d660`.
   tables carry on without the cue.
 - Reruns before frame 1 resumes `REVIEWING_FINAL`, as its `RerunThrough` of
   `DOCUMENTING` sets: Tester, the implementation Reviewer and Documenter.
+
+### New-line cell join, hints heading and boxed one-column rule (recovery frame 1, 2026-11-29)
+
+- In the user's whole-CAPS runs, every text cell join of every `merge_split_row`
+  piece joined a finished line to a new bullet or sub-heading with `space`,
+  because `joins` rejects `newline` in `cell_joins`; the judge read the survey's
+  page indexes as page numbers; and page extraction gave CAPS's one-column
+  bordered boxes as a table on some pages and a container on others. The user's
+  rework during `SYNCHRONIZING` (recovery frame 1, `Owner: SCOPING`,
+  `ResumeAt: SYNCHRONIZING`, `RerunThrough: REVIEWING_FINAL`) reran Scoper, who
+  added `AC-065` to `AC-068`, and Architect, whose design adds two build steps.
+  Developer reruns downstream with its full gate.
+- No Developer assignment was interrupted: the plan was `COMPLETE` when
+  synchronization routed the rework, so no suspended assignment is saved.
+- DEV-001 to DEV-018 stay `DONE`. DEV-019 and DEV-020 are new, since no approved
+  step's outcome holds them, and they change a check and the instructions every
+  page-break and extraction request sends, so the plan was `PROPOSED` again. The
+  user approved it on 2026-11-29. They add no names: `newline` is an existing
+  `TextJoin` value.
+- Order: DEV-019 and DEV-020 touch separate files and may run in either order.
+  DEV-019 goes first.
+- DEV-012's self-check listed "bullet" among the marker words the rules must not
+  hold. `AC-066` and the design's **Judge request** use "a new bullet or
+  sub-heading" as the cue's example, so DEV-019's word check leaves out "bullet"
+  and "sub-heading" and still checks language, script and direction words.
+- Tests are Tester's. Each step's evidence lists any test that pins the old
+  rules, heading, review list or allowance.
+- No real model run, download or new dependency is planned. Real runs on the
+  changed prompts are the user's, with new output folders or `--overwrite`,
+  since both `PROMPT_VERSION`s stay 1: the whole CAPS PDF with and without
+  verifiers at least, at the breaks where a table met a container (page indexes
+  40 and 131 among them), and the other test PDFs' tables.

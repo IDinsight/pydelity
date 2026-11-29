@@ -51,9 +51,10 @@ type Join = Literal[
 type Judgment = Literal["model", "no_content"]
 
 # How two pieces of text join across the break: with a space, with nothing between
-# them, by removing the hyphen at the end of the earlier piece, or, for code, with a
-# line break. ``repeat`` is only for the cells of a split row: the later cell only
-# repeats the text of the cell above it, so the text is kept once.
+# them, by removing the hyphen at the end of the earlier piece, or with a line break,
+# for code and for the cells of a split row. ``repeat`` is only for the cells of a
+# split row: the later cell only repeats the text of the cell above it, so the text
+# is kept once.
 type TextJoin = Literal["space", "no_space", "dehyphenate", "newline", "repeat"]
 
 
@@ -195,9 +196,11 @@ class ContinuingPiece(_Output):
     """For ``merge_split_row``, one value per cell of the later page's merged row
     (its first row after the repeated header rows), in the row's cell order: how that
     cell's text joins the text of the cell above it on the earlier page (``space``,
-    ``no_space`` or ``dehyphenate``), ``repeat`` when the later cell only repeats the
-    earlier cell's text, such as a row label printed again, so that the text is kept
-    once, or null when either cell has no text. Null for every other join."""
+    ``no_space`` or ``dehyphenate``), ``newline`` when the earlier cell's text ends
+    with a finished line and the later cell's text starts a new line, such as a new
+    bullet or sub-heading, ``repeat`` when the later cell only repeats the earlier
+    cell's text, such as a row label printed again, so that the text is kept once, or
+    null when either cell has no text. Null for every other join."""
 
     earlier_entry: str | None
     """When the piece ends in a list entry on the earlier page, that entry's ID; null
