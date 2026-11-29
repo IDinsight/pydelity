@@ -33,9 +33,11 @@ Here the verifier is a second judgment that does not see the first, and where
 the two disagree goes on the review list. The cycle extends the run features to
 the new step: settings, the CLI and Python API, the pause between steps, the
 cost estimate and spend control, resume, the review list and HTML report, tests,
-docs and the release. It also gives one layout in page extraction, a bordered
-box in one column divided into sections, a single form, so that page-break
-verification can carry such a box across pages.
+docs and the release. It also changes page extraction so that a box carrying on
+across pages takes one form on every page: each request sees the neighboring
+pages, and the instructions say which form such a box takes. Where the two pages
+still give it different forms, page-break verification records the box and lists
+the break for a person.
 
 ## Constraints
 
@@ -102,9 +104,9 @@ verification can carry such a box across pages.
   existing output `schema_version` stay where they are, and page-break
   verification's own versions start at 1 (`"1.0"` for its output). Page
   extraction's `PROMPT_VERSION` stays at 1 though item 9 changes its
-  instructions (the user's choice on 2026-11-29), so saved page files are not
-  extracted again on their own, and real runs on the changed instructions use
-  new output folders or `--overwrite`.
+  instructions and what each request sends (the user's choices on 2026-11-29),
+  so saved page files are not extracted again on their own, and real runs on the
+  changed requests use new output folders or `--overwrite`.
 - Automated tests mock every model call and make no network calls to model
   providers. Real model runs use the user's own API keys, only with the user's
   go-ahead, and record the spend.
@@ -159,10 +161,15 @@ verification can carry such a box across pages.
   request that chooses between two judgments that differ.
 - Real model runs with OpenAI models for this cycle's acceptance.
 - Changing what the survey and page extraction produce, beyond the run flow
-  changes this step needs and page extraction's rule for a boxed one-column
-  layout (item 9). The page extraction items under "Pushed to later steps" and
-  "Observations left for later" in `artifacts/next_cycle_inputs.md` stay open,
-  and so do the risks listed there.
+  changes this step needs and item 9's changes to page extraction. The page
+  extraction items under "Pushed to later steps" and "Observations left for
+  later" in `artifacts/next_cycle_inputs.md` stay open, and so do the risks
+  listed there.
+- Page-break verification changing page files, a join that links a table's
+  content on one page to a container's content on the other, and a pass that
+  extracts pages again where a break shows a box in two forms. That pass goes
+  under "Pushed to later steps" in `artifacts/next_cycle_inputs.md` (the user's
+  choice on 2026-11-29).
 - Raising `PROBE_VERSION`, an existing `PROMPT_VERSION` or an existing output
   `schema_version`, and deciding when pydelity starts keeping backwards
   compatibility.
@@ -296,6 +303,10 @@ language rules and builds no duplicate titles or split rows (brief E9).
 - `AC-018`: The verdict names each container that continues across the break by
   its ID on both pages, also when the content inside it starts a new unit on the
   later page.
+- `AC-069`: When a box or table carries on across the break and page extraction
+  gave it as a table on one page and as a container on the other, the verdict
+  records that it carries on, naming the table on the one page and the container
+  on the other.
 - `AC-019`: A verdict never joins page furniture (items with role `artifact`) to
   content, and page furniture between the two pieces, such as a footer and a
   running header, does not stop content from continuing.
@@ -320,8 +331,9 @@ language rules and builds no duplicate titles or split rows (brief E9).
 
 **Intent:** Catch verdicts that contradict themselves, the pages or the profile,
 treat the survey's continuation findings as hints, flag the breaks where the
-optional verifier's independent second judgment disagrees with the first, and
-leave a person only what code and two agreeing judgments do not settle.
+optional verifier's independent second judgment disagrees with the first or
+where a box carries on in two forms, and leave a person only what code and two
+agreeing judgments do not settle.
 
 **Done when:**
 
@@ -374,6 +386,12 @@ leave a person only what code and two agreeing judgments do not settle.
 - `AC-059`: When the verifier ran, the verdict file saves the second judgment
   and the differences between the two judgments, so that how often they differ
   can be measured.
+- `AC-070`: Code lists on the review list every break whose kept verdict, or
+  whose second judgment when the verifier ran, records a box or table given as a
+  table on one page and as a container on the other, as `AC-069` says, naming
+  the table and the container. This holds whether or not the two judgments
+  match. Such a listing never sends a verdict back to the model and never fails
+  the break, the step or a run.
 - `AC-031`: Review issues from page-break verification name the step, the
   break's two pages and, where one applies, the item. They are listed in
   `run.json` and in the CLI summary at the end of the run.
@@ -498,8 +516,12 @@ maintainer work on it, from the docs alone.
 - `AC-049`: Under "Pushed to later steps", `artifacts/next_cycle_inputs.md`
   lists any work this cycle moves to a later step, and no longer lists as open
   the step 3 entries this cycle completes.
+- `AC-074`: The docs say that each page extraction request also shows the
+  neighboring pages for context, that page extraction gives a box or table that
+  carries on across pages one form, and how page-break verification records and
+  lists a box given as a table on one page and as a container on the other.
 
-**Depends on:** 1–6.
+**Depends on:** 1–6, 9.
 
 ### 8. User review of real runs
 
@@ -522,15 +544,20 @@ mocked tests cannot show.
 
 **Depends on:** 1, 2, 3, 4, 9.
 
-### 9. Give a boxed one-column layout one form in page extraction
+### 9. Give a box that carries on across pages one form in page extraction
 
-**Intent:** A bordered or shaded box that runs down the page in one column,
-divided into sections by lines or shaded bands, can carry on across pages, as
-CAPS's requirement tables do. Page extraction gave this layout as a table on
-some pages and as a container of headings and lists on others, and no join links
-a table to a container, so the verdict said nothing continued. With one form,
-both sides of such a break are containers, which page-break verification already
-records as a continuing container with list joins inside it.
+**Intent:** A bordered or shaded box can carry on across pages, as CAPS's
+requirement tables do. Page extraction gave such a box as a table on some pages
+and as a container of headings and lists on others, and no join links a table to
+a container, so the verdict said nothing continued. A box that runs down the
+page in one column, divided into sections by lines or shaded bands, now counts
+as a container. But page extraction sees one page at a time, so where a box
+opens with a heading row of two cells, the page where it starts could still give
+it as a table while the next page, all body, gave it as a container. Each
+request now sees the neighboring pages, and one rule gives a box that carries on
+the same form on every page, so that both sides of such a break match, which
+page-break verification already records as a continuing container with list
+joins inside it.
 
 **Done when:**
 
@@ -539,6 +566,20 @@ records as a continuing container with list joins inside it.
   down the page as headings, paragraphs and lists is a container, not a table,
   even when lines or shaded bands divide it into sections." The rule is the same
   for every PDF and names no document, label or language.
+- `AC-071`: Each page extraction request, the extraction verifier's included,
+  also carries the page before and the page after, where the PDF has them and
+  whether or not `pages` selects them, as images for context only. Each reads
+  upright, as the request's own page does. The answer covers only the request's
+  own page. A one-page PDF's request carries no neighboring page.
+- `AC-072`: Page extraction's instructions to its model also say: "When a box or
+  table carries on from or onto a neighboring page, give it the same form on
+  every page, decided by how its body runs, not by a heading row at its top."
+  The rule is the same for every PDF and names no document, label or language.
+- `AC-073`: The cost estimate and spend control count every page image each page
+  extraction request sends, the neighboring pages' included, so that no run
+  takes the output folder's recorded spend over `max_cost` through page
+  extraction requests without the warning and, in the CLI, the question, or in
+  Python, the caller's permission.
 
 **Depends on:** None.
 
@@ -587,6 +628,10 @@ break a second time without seeing the first, and code compares the two.
   how a second judgment that still fails a check after its retries is compared
   and listed, the verdict's value for a cell that only repeats the cell above
   it, and its value for a cell whose text carries on on a new line.
+- Architect decides how the verdict records a box or table given as a table on
+  one page and as a container on the other, the review issue's name, and how a
+  request shows its neighboring pages apart from its own, such as their order
+  and image size.
 - The user chose on 2026-11-22 that verdicts cover only the whole PDF, so trying
   page-break verification on part of a long PDF needs a cut copy of the PDF, as
   the CAPS test fixture is. A real run of a whole long PDF pays for page

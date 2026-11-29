@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `SCOPING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -30,9 +30,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `USER_REWORK` `From`: `REVIEWING_FINAL` `FailureType`: `SCOPING`
-`Reason`:
-`The user raised R-7 after the whole-CAPS runs on the changed prompts: page extraction gave a box's first page as a table and its next page as a container at about 8 and 13 breaks; page extraction will see the neighboring pages, a rule will give such a box one form, and page-break verification will flag a box that still differs.`
+`Kind`: `FORWARD` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
+`Scope reworked for R-7: AC-069 and AC-070 record and list a box given as a table on one page and a container on the other, AC-071 to AC-073 add neighboring pages, the one-form rule and their cost to page extraction, and AC-074 documents them, so design, plan, verification, implementation review and docs rerun.`
 
 ## Recovery
 
@@ -48,7 +47,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 `From`: `REVIEWING_FINAL` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
 `The user raised R-7 after the whole-CAPS runs on the changed prompts: page extraction gave a box's first page as a table and its next page as a container at about 8 and 13 breaks; page extraction will see the neighboring pages, a rule will give such a box one form, and page-break verification will flag a box that still differs.`
-`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `NONE`
+`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
 
 ## Outstanding Obligations
 
