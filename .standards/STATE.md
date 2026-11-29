@@ -1,8 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
-`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
-`PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -31,8 +30,9 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
-`Tester fully reverified the fifth rework on cafa54b: new tests for the neighboring pages, the one-form rule, image counting and boxes in two forms pass and fail on the pre-change source, and every suite, build, smoke and reference-page check passes (AC-069 to AC-073; AC-074 waits on the Documenter rerun). Implementation review is next, then documentation before final review resumes.`
+`Kind`: `FORWARD` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`: `NONE`
+`Reason`:
+`Implementation review of the fifth rework passed on 9ea00a5 with no material findings: neighboring pages, the one-form rule, image counting and boxes in two forms (AC-069 to AC-073) are supported. Documenter reruns the docs for AC-074 and the fifth rework, then pops frame 2 and resumes final review.`
 
 ## Recovery
 
