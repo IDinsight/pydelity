@@ -79,6 +79,7 @@ def _curriculum_pages(
     page_file: Callable[..., PageFile],
     page_item: Callable[..., Item],
     *,
+    earlier_rows: list[list[str | None]] | None = None,
     later_rows: list[list[str | None]] | None = None,
 ) -> tuple[PageFile, PageFile]:
     """Build the pages on either side of a break in a school's weekly plan.
@@ -89,6 +90,8 @@ def _curriculum_pages(
         The fixture that builds a page file.
     page_item
         The fixture that builds an item.
+    earlier_rows
+        The earlier table's rows, to replace the default ones.
     later_rows
         The later table's rows, to replace the default ones.
 
@@ -107,7 +110,8 @@ def _curriculum_pages(
         page_item(
             "p0007-001",
             header_rows=1,
-            rows=[["Subject", "Activity"], ["PHONICS", "Blend the short"]],
+            rows=earlier_rows
+            or [["Subject", "Activity"], ["PHONICS", "Blend the short"]],
         ),
         page_item("p0007-002", text="1. Bring a pencil."),
     )
@@ -382,6 +386,44 @@ def test_a_new_entry_from_a_text_item_and_a_repeated_row_label_pass_every_check(
             repeated_header_rows=1,
         ),
         _piece("p0007-002", "p0008-002", "new_entry"),
+    )
+
+    assert run_checks(verdict, earlier, later) == _NO_FAILURES
+
+
+def test_a_newline_cell_join_after_a_finished_line_passes_every_check(
+    page_file: Callable[..., PageFile], page_item: Callable[..., Item]
+) -> None:
+    """A split cell that ends a finished line can join its later part on a new line.
+
+    The "PHONICS" row's activity cell ends with the finished line "Blend the short
+    vowel sounds." on the earlier page, and its later part starts the new bullet
+    "• Read the word list." So the label cell repeats and the activity cell joins
+    with ``newline``. No check fails.
+    """
+
+    earlier, later = _curriculum_pages(
+        page_file,
+        page_item,
+        earlier_rows=[
+            ["Subject", "Activity"],
+            ["PHONICS", "Blend the short vowel sounds."],
+        ],
+        later_rows=[
+            ["Subject", "Activity"],
+            ["PHONICS (contd)", "• Read the word list."],
+            ["WRITING (contd)", "Copy the letters"],
+        ],
+    )
+    verdict = _verdict(
+        _piece(
+            "p0007-001",
+            "p0008-001",
+            "merge_split_row",
+            cell_joins=["repeat", "newline"],
+            markers=[{"cell": 0, "item": "p0008-001", "row": 1, "text": "(contd)"}],
+            repeated_header_rows=1,
+        )
     )
 
     assert run_checks(verdict, earlier, later) == _NO_FAILURES
