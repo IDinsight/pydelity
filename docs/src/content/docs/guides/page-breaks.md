@@ -215,9 +215,23 @@ character, ends its paragraph, even when the later page shows no other sign of a
 new paragraph. The model judges that room against the other lines of the same
 text on the earlier page, because the later page's lines may be wider. A
 complete entry followed by an entry with its own new number is a new entry, not
-one that carries on. Code can't check these rules in every language, so a
-verdict that breaks one shows up only when the verifier's verdict differs or
-when you read the report.
+one that carries on.
+
+The instructions also say when a table's last row on the earlier page is
+finished. A row that ends with blank space after it, before the page runs out of
+room for the table, is finished. When the table carries on, its first row on the
+later page is then a new row, and the rows are appended (`append_rows`), even
+when that row's label carries a marker such as "(continued)" for the section it
+belongs to. Blank space means room left for more rows, not the page's margin or
+page furniture such as a footer. A row cut off where the page runs out of room
+is still a split row (`merge_split_row`). This rule decides how the rows join,
+not whether the table carries on.
+
+Code can't check these rules. It would need to know how each language ends a
+sentence, and a page file gives each item one box, not one per line or row, so
+it doesn't show where a line stops or how much room a page has left. A verdict
+that breaks one of these rules shows up only when the verifier's verdict differs
+or when you read the report.
 
 The request carries no PDF, none of the text stored in the PDF and no other
 step's instructions. Page-break verification uploads nothing.
