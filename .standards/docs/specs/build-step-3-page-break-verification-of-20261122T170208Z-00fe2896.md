@@ -10,7 +10,7 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
 - Scope:
   `.standards/docs/scope/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md`
   (`AC-001` to `AC-024`, `AC-027`, `AC-028`, `AC-031` to `AC-035`, `AC-037` to
-  `AC-049`, `AC-052` to `AC-068`). `AC-025`, `AC-026`, `AC-029`, `AC-030`,
+  `AC-049`, `AC-052` to `AC-074`). `AC-025`, `AC-026`, `AC-029`, `AC-030`,
   `AC-036`, `AC-050` and `AC-051` are retired. Target maturity is Level 3.
   Architect mode: feature. The new step is a bounded capability that follows the
   shape the survey and page extraction already set (settings, checks and hints,
@@ -33,28 +33,47 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
   R-5 is fixed, but at CAPS pages 5–6 both judgments merged page 6's first row
   into page 5's last row, which ends with the rest of the page blank (R-6).
   `AC-064` added a finished-row cue to the instructions. It is built.
-- Fourth rework, which this revision follows. In the user's runs on the whole
-  CAPS PDF, without and with the verifiers, every text cell join of every
-  `merge_split_row` piece joined a finished line to a new bullet or sub-heading
-  with `space`, because the `joins` check rejects `newline` in `cell_joins`
-  (`AC-065`, `AC-066`). The survey's continuation notes give page indexes, which
-  the judge read as page numbers (`AC-067`). And page extraction gave CAPS's
-  one-column bordered boxes as a table on some pages and as a container on
-  others, so about 16 breaks with verifiers and 29 without met a table on one
-  side and a container on the other, which no join links (`AC-068`). This
-  revision changes decision 4, decision 2's hint heading, **Verdict contract**,
-  `joins`, **Judge request**, the estimate's instructions allowance and page
-  extraction's rules. The user then chose that page extraction's verifier review
-  list checks the table-versus-container mistake both ways, which **Page
-  extraction rule** adds. The rest stands as built. **Build Plan** lists only
-  what changes.
+- Fourth rework. In the user's runs on the whole CAPS PDF, without and with the
+  verifiers, every text cell join of every `merge_split_row` piece joined a
+  finished line to a new bullet or sub-heading with `space`, because the `joins`
+  check rejects `newline` in `cell_joins` (`AC-065`, `AC-066`). The survey's
+  continuation notes give page indexes, which the judge read as page numbers
+  (`AC-067`). And page extraction gave CAPS's one-column bordered boxes as a
+  table on some pages and as a container on others, so about 16 breaks with
+  verifiers and 29 without met a table on one side and a container on the other,
+  which no join links (`AC-068`). That revision changed decision 4, decision 2's
+  hint heading, **Verdict contract**, `joins`, **Judge request**, the estimate's
+  instructions allowance and page extraction's rules, and the user chose that
+  page extraction's verifier review list checks the table-versus-container
+  mistake both ways. It is built.
+- Fifth rework, which this revision follows. In the user's runs on the changed
+  prompts (final review, C53, C54 and R-7), the five PDFs are clean, but on the
+  whole CAPS PDF a box that opens with a two-cell heading row still came out as
+  a table on the page where it starts, body included, on 13 of 36 such pages
+  without verifiers and 20 with them, while the next page, all body, is a
+  container. About 8 breaks without verifiers and 13 with them still meet a
+  table and a container; most verdicts there record nothing and list nothing
+  (0129-0130, 0065-0066), and at 0115-0116 the kept verdict appends rows from a
+  table to a list and fails `joins`. The scope now gives each page extraction
+  request the neighboring pages as images (`AC-071`, `AC-073`) and a rule that
+  gives a box that carries on one form (`AC-072`), and has page-break
+  verification record and list a box that still comes out in two forms
+  (`AC-069`, `AC-070`). This revision adds decisions 17 and 18, touches
+  decisions 3, 5, 7 and 14, and changes **Verdict contract**, **Judge request**,
+  **Checks and hints**, **Review issues**, **HTML report**, **Page extraction**
+  (which replaces **Page extraction rule**) and both steps' estimate sizes. The
+  rest stands as built. **Build Plan** lists only what changes.
 - Baseline: 0.2.0 as merged (`.standards/CONTEXT.md`). The designs of the survey
   (`git show 83743ef:...`), page extraction and the verifier cycle (both
   `git show af1b2d1:.standards/docs/specs/<id>.md`) stay in force. This design
   adds a step and changes the run flow, the estimate placement, `run.json` and
-  the report, and adds one rule to page extraction's instructions (`AC-068`). It
-  replaces none of their decisions. Page extraction's `PROMPT_VERSION` stays 1,
-  the user's choice, though 0.2.0 released it at 1 with the older rules.
+  the report. In page extraction it adds two rules to the instructions
+  (`AC-068`, `AC-072`) and the neighboring pages' images to each request
+  (`AC-071`), and replaces page extraction's decision 4, under which each
+  extractor and verifier request carries one image, with the images of the page
+  before, the page and the page after, all at full size. It replaces none of
+  their other decisions. Page extraction's `PROMPT_VERSION` stays 1, the user's
+  choice, though 0.2.0 released it at 1 with the older rules and requests.
 - Nearest analogue for everything new: page extraction.
   `extracting/extraction.py` (`plan_pages`, `_reusable_page`, `_saved_page`,
   `extract_pages`, `_extract_page`, `_kept_answer`, `_page_issues`),
@@ -98,7 +117,12 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
   `BreakVerification` (`attempts`, `checks`, `differences`, `verdict`), the
   difference `details` keys (`field`, `kept`, `verifier`, `item`, `entry`,
   `cell`) and their `field` values, the function `compare_verdicts`, and the
-  `BreakRequestSize` fields `chars` and `judge`. This revision adds no names.
+  `BreakRequestSize` fields `chars` and `judge`. This revision proposes, for the
+  user's approval in the development plan: the verdict field `mismatched_boxes`
+  and its type `MismatchedBox` (fields `earlier`, `later`), the review issue
+  name `box_forms_differ` and its `details` keys (`earlier`, `later`,
+  `verdict`), and the `PageRequestSize` field `images`. Developer names the
+  private helpers and attributes.
 - No project references exist under `.standards/project-references/`.
 
 ## Decision
@@ -146,7 +170,9 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
    for a table, the repeated items above it on page N+1 to drop, and its
    continuation markers. Several pieces may continue at one break (body text and
    a footnote). Containers continue apart from pieces, also when the content
-   inside starts a new unit. **Verdict contract** has every field.
+   inside starts a new unit. A box that carries on as a table on one page and a
+   container on the other goes in a list of its own (decision 18). **Verdict
+   contract** has every field.
 4. **Join rules follow the kinds, and only text, code, list and table items
    continue.** `continue_text` joins a text item to a text item, or a code item
    to a code item, with a text join of `space`, `no_space` or `dehyphenate` for
@@ -209,7 +235,8 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
    unless the verifier ran and its verdict matched the kept verdict (decision
    7), and the verdict file's `hints` always keep it (`AC-056`). The survey's
    continuation notes are free text, so code compares nothing with them. They
-   reach only the model.
+   reach only the model. A box recorded in two forms is neither a check nor a
+   hint: it is listed whatever else holds (decision 18).
 6. **A break where a page has no content items gets a verdict without a
    request.** When either page has no item whose role is not `artifact` (a blank
    page, or one holding only page furniture), nothing can continue, since only
@@ -228,7 +255,8 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
    kept verdict. Code compares the two on `continues` and, for each piece, its
    end, start, join, text join, cell joins and repeated header rows (**Verdict
    comparison**). Each difference becomes a `verdicts_differ` review issue, a
-   match adds none, and no third request settles a difference (`AC-058`). The
+   match adds none, and no third request settles a difference (`AC-058`). Boxes
+   in two forms are not compared; each judgment's are listed (decision 18). The
    verdict file saves the verifier's verdict, its attempts and checks, and the
    differences (`AC-059`). A verifier's verdict that still fails a check after
    its retries is compared as it is. Its check failures are saved and not
@@ -321,11 +349,12 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
     `report/pages/<NNNN>.jpg`, no new image files) with the items and containers
     the verdict names drawn on them, and beside them whether content continues,
     each piece with its join rule, text join or cell joins, repeated header
-    rows, repeated items and markers, the continuing containers, the reason,
-    whether the verifier's verdict matched, with each difference when it did
-    not, or that no verifier ran (or that no request was made, for a
-    `no_content` verdict), and the break's review issues. Each review issue
-    about a break links to its card (`AC-039`).
+    rows, repeated items and markers, the continuing containers, the boxes in
+    two forms with their table and container drawn, the reason, whether the
+    verifier's verdict matched, with each difference when it did not, or that no
+    verifier ran (or that no request was made, for a `no_content` verdict), and
+    the break's review issues. Each review issue about a break links to its card
+    (`AC-039`).
 15. **The step's code lives in `src/pydelity/verifying/`.** `schemas.py`,
     `prompts.py`, `validators.py`, `agents.py`, `llm.py` and the step module
     `verification.py`, split as page extraction splits its own. `verifying`
@@ -341,6 +370,45 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
     `run.json` and no report, and return the verdicts in break order: every
     break's, or none when the PDF has one page or a page lacks a current page
     file (with the warning).
+17. **Page extraction shows each request its neighboring pages, in page order,
+    for context only.** Every extractor and extraction verifier request carries
+    an image of the page before and of the page after, where the PDF has them,
+    whether or not `pages` selects them (`AC-071`). The request runs in page
+    order, each image right after its own text: the page before, then the page
+    itself, then the page after, so content that runs across either edge reads
+    in sequence. A neighbor's text is a short label that names it and says it is
+    context only. The page's own text is the request's details about it as now
+    (which page it is, its direction and turn, its hints, and for the verifier
+    the extraction to review), ending with a line that says the image after it
+    is the page to extract. No page's printed text is sent; the model reads it
+    from the images. Each image is upright by its own rotation from the survey
+    and rendered as a page image is, at full size, the user's choice: the
+    neighbors add about 60% to page extraction's cost without its verifier and
+    about three quarters with it (**Risks and Follow-up**), and they show the
+    model the neighboring pages as clearly as its own. The rules, which both
+    prompts share, gain a paragraph on the neighboring pages and, in
+    "Containers", `AC-072`'s rule after `AC-068`'s. The neighbors are no part of
+    a page's inputs, so page fingerprints, page files and `PROMPT_VERSION` stay
+    as they are (the user's choice) and saved page files are reused. The
+    estimate counts each neighbor image (`AC-073`), and spend control already
+    counts every image a request carries (**Page extraction**).
+18. **A box in two forms is recorded by the model and listed by code.** The
+    verdict gains `mismatched_boxes`: each box or table that carries on across
+    the break as a table item on one page and a container on the other, named by
+    the table's item ID on its page and the container's ID on the other
+    (`AC-069`). The model decides whether the two are the same box, since a
+    table at the end of page N and a container at the start of page N+1 can be
+    two boxes, and code cannot tell without reading the pages. No piece joins
+    such a box's content, as the scope rules out a join from a table to a
+    container, and the box does not make `continues` true. The `ids` and
+    `duplicates` checks cover the new entries and may send a verdict back. Code
+    then lists one `box_forms_differ` review issue for each entry of the kept
+    verdict and, when the verifier ran, for each entry of its verdict that the
+    kept verdict lacks, whether or not the two judgments match and whatever the
+    hints say. The listing never sends a verdict back and never fails a break,
+    the step or a run (`AC-070`). It is neither a check, since nothing in the
+    verdict is wrong when it records such a box, nor a hint, which a matching
+    second judgment would hide.
 
 ### Defaults
 
@@ -442,8 +510,20 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
 - `AC-061`, `AC-062`: No architectural impact — the user's review of real runs
   with Anthropic models after the build, with the default settings and with the
   step's verifier on. The verdict file, review list and report fields they rely
-  on are covered under `AC-011` to `AC-039` and `AC-052` to `AC-060`.
-- `AC-068`: **Page extraction rule**.
+  on are covered under `AC-011` to `AC-039` and `AC-052` to `AC-073`.
+- `AC-068`: **Page extraction** (rules).
+- `AC-069`: decision 18; **Verdict contract** (`mismatched_boxes`), **Judge
+  request** (boxes in two forms), **Checks and hints** (`ids`, `duplicates`).
+- `AC-070`: decision 18; **Review issues** (`box_forms_differ`), **HTML
+  report**.
+- `AC-071`: decision 17; **Page extraction** (neighboring pages, request
+  content, rendering).
+- `AC-072`: decision 17; **Page extraction** (rules).
+- `AC-073`: decision 17; **Page extraction** (estimate and spend control).
+- `AC-074`: No architectural impact — Documenter's guides and generated pages
+  describe what decisions 17 and 18 fix; the verdict file and checks reference
+  pages pick up `mismatched_boxes` and `box_forms_differ` from the code (**Docs
+  generator**).
 
 ## Components
 
@@ -467,8 +547,9 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
     fingerprints, `plan_breaks`, `verify_breaks` (the concurrent tasks),
     `break_file_path`, `BREAKS_FOLDER_NAME`, and request sizes for the estimate.
 - **Review** (`review.py`): `page_breaks` in `StepName`, `BreakCheckName`,
-  `BreakHintName` and the `verdicts_differ` issue name, all in `IssueName`. The
-  `verifier` issue name stays the survey's and page extraction's only.
+  `BreakHintName`, the `verdicts_differ` issue name and the `box_forms_differ`
+  issue name, all in `IssueName`. The `verifier` issue name stays the survey's
+  and page extraction's only.
 - **Errors** (`errors.py`): `PageBreakError`, warning code `missing_page_files`.
 - **Versions** (`schema_versions.py`): `BREAK_SCHEMA_VERSION = "1.0"`.
 - **Costs and providers** (`costs/budget.py`, `costs/schemas.py`,
@@ -481,9 +562,11 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
   `averify_breaks`, `BreakFile` and `PageBreakError` exported; the CLI gains no
   option.
 - **Report** (`report/html.py`, its stylesheet): the page-breaks section.
-- **Page extraction** (`extracting/prompts.py`, `extracting/extraction.py`): the
-  boxed one-column rule in `_RULES`, the verifier's review list in `_REVIEW`,
-  and the request-size allowances.
+- **Page extraction** (`extracting/prompts.py`, `extracting/llm.py`,
+  `extracting/extraction.py`, `costs/budget.py`): the boxed one-column and
+  one-form rules and the neighboring-pages paragraph in `_RULES`, the verifier's
+  review list in `_REVIEW`, the three images in page order with their text parts
+  in each request, and the request sizes the estimate counts.
 - **Test tooling** (`tests/fixtures/mock_providers.py`, canned break answers,
   `scripts/smoke_installed_wheel.py`): answering break requests in the order
   they arrive and running the step from the wheel.
@@ -536,9 +619,18 @@ Fields in alphabetical order, as pydelity's other models:
 - `containers: list[ContinuingContainer]` — each box that continues across the
   break: `earlier` (its container ID on page N) and `later` (on page N+1).
 - `continues: bool` — whether any content continues from page N to page N+1.
+- `mismatched_boxes: list[MismatchedBox]` — each box or table that carries on
+  across the break as a table on one page and a container on the other:
+  `earlier` (on page N, the table's item ID or the container's ID) and `later`
+  (on page N+1, the other of the two). Its docstring, which the model reads,
+  says so and says that no piece joins such a box's content. Empty when there is
+  none (`AC-069`). Required, with no default, as every field of the answer is.
 - `pieces: list[ContinuingPiece]` — each continuing piece; empty when nothing
   continues.
 - `reason: str` — why, in a sentence or two, quoting the text that decides it.
+
+`continues` stays about pieces only: a verdict with a box in two forms and no
+piece says nothing continues, as one with only a continuing container does.
 
 `ContinuingPiece`:
 
@@ -577,8 +669,9 @@ Fields in alphabetical order, as pydelity's other models:
 cells of a merged row in `cell_joins`, and its comment in `schemas.py` says so.
 One enum serves both fields so that a value in the wrong field fails the `joins`
 check, which is kept and listed after the retries, rather than the answer
-format, which stops the run at the last attempt. The enum is unchanged, so
-`BREAK_SCHEMA_VERSION` stays `"1.0"`.
+format, which stops the run at the last attempt. `BREAK_SCHEMA_VERSION` stays
+`"1.0"` though `mismatched_boxes` is new, as the scope keeps the step's own
+versions at 1 before 0.3.0.
 
 Join rules (enforced by the `joins` check):
 
@@ -696,10 +789,18 @@ judge's verdict is kept.
      its repeated items and markers are given as before. The cue names no
      language, script, document type, label text or direction.
   8. Repeated items, continuation markers and containers, as defined.
-  9. Nothing continuing is a valid answer; decide from what the pages show.
-  10. The answer is checked by code for consistency, and the model is told what
+  9. Boxes in two forms (`AC-069`), after the containers rule: another model
+     extracted each page by itself, so a box or table that carries on across the
+     break can be a table item on one page and a container on the other. Each
+     such box goes in `mismatched_boxes`, with the table's item ID on its page
+     and the container's ID on the other, and none of its content is joined: no
+     piece links a table to items inside a container. A box that is a container
+     on both pages goes in `containers`. Like the other rules, it names no
+     document type, label, language or direction.
+  10. Nothing continuing is a valid answer; decide from what the pages show.
+  11. The answer is checked by code for consistency, and the model is told what
       to fix if a check fails.
-  11. Hints: the survey's continuation notes and start markers (each start
+  12. Hints: the survey's continuation notes and start markers (each start
       marker's text and description); `none` when the survey gave none. Their
       heading is exactly
       `Hints from the survey, which read the whole PDF. They describe the whole PDF, can be wrong, and the pages override them. Their page numbers are page indexes, which start at 0.`
@@ -707,7 +808,7 @@ judge's verdict is kept.
       continuation notes, and the first line of each break's user content
       already names the break by page index and by page number, so the model can
       match the two.
-  12. `advanced.page_breaks.instructions` under its own heading, when set.
+  13. `advanced.page_breaks.instructions` under its own heading, when set.
 - The instructions say nothing about a second judgment, so the judge's and the
   verifier's requests are the same.
 - No instruction, example or field description is in a particular language,
@@ -763,11 +864,16 @@ and its `page_index` is the page it is on:
    it names (ends and earlier containers on page N; starts, later containers,
    repeated items and marker items on page N+1); each entry belongs to the item
    named with it; each marker's `row` and `cell` exist in its item's table; a
-   marker with a `cell` has a `row`.
+   marker with a `cell` has a `row`. Each `mismatched_boxes` entry's `earlier`
+   is a table item or a container on page N and its `later` one on page N+1, and
+   exactly one of the two is a table item (`AC-069`). A failure's `details` name
+   the ID concerned under `item` for an item and `container` for a container or
+   an ID found on neither list.
 2. `continues` — `continues` is true exactly when `pieces` is not empty.
 3. `duplicates` — no item or entry on page N ends two pieces, none on page N+1
-   starts two, no container is named twice on one page, and no repeated item is
-   also a piece's start.
+   starts two, no container or table item is named twice on one page across
+   `containers` and `mismatched_boxes`, and no repeated item is also a piece's
+   start.
 4. `joins` — **Verdict contract**'s join rules: kinds, entries, text joins,
    `cell_joins` length and values, `repeated_header_rows` set only for tables
    and within its bounds. `newline` in `cell_joins` passes (`AC-065`), so the
@@ -841,25 +947,40 @@ and `cell` where they apply.
 when only the verifier names that piece, so a difference's review issue points
 at the piece. For a `continues` difference they are the first piece's of the
 verdict that continues, or `null` when it names none. Repeated items, markers,
-containers and `reason` are not compared (`AC-058`). The verdicts match when the
-list is empty.
+containers, `mismatched_boxes` and `reason` are not compared (`AC-058`); boxes
+in two forms are listed from both judgments instead (**Review issues**). The
+verdicts match when the list is empty.
 
 ### Review issues
 
 A break's `issues`, in this order: each check still failing on the kept verdict;
 each hint difference, unless a verifier ran and its verdict matched the kept
-verdict (`AC-056`); each difference from **Verdict comparison**, with
-`check: "verdicts_differ"` and the difference's `details` (`AC-058`). The
-verifier's verdict's own check failures are saved in `verification.checks` and
-not listed. Every issue has `step: "page_breaks"`, `page_index` = the break's
-earlier page, `item_id` = the item the failure or difference names when it is on
-either page, else `null`, and a message that names both pages, such as
+verdict (`AC-056`); each box in two forms (below); each difference from
+**Verdict comparison**, with `check: "verdicts_differ"` and the difference's
+`details` (`AC-058`). The verifier's verdict's own check failures are saved in
+`verification.checks` and not listed.
+
+Boxes in two forms (`AC-070`): one issue with `check: "box_forms_differ"` for
+each entry of the kept verdict's `mismatched_boxes`, then, when the verifier
+ran, one for each entry of the verifier's verdict whose `earlier` and `later`
+pair is not among the kept verdict's. They are listed whether or not the two
+judgments match, whatever the checks and hints found, and also for an entry that
+fails a check. `details`: `earlier` and `later` (the IDs as the verdict names
+them) and `verdict` (`"kept"` or `"verifier"`). `item_id` is the table's item ID
+when exactly one of the two IDs is a table item on its page, else `null`. The
+message names the table and the container with their pages, says that page
+extraction gave the box a different form on each page so no join links its
+content, and says when only the second judgment records it. `review_issues`
+takes the kept verdict to find these. No listing reaches a request, a retry
+message or a status. Every issue has `step: "page_breaks"`, `page_index` = the
+break's earlier page, `item_id` = the item the failure or difference names when
+it is on either page, else `null`, and a message that names both pages, such as
 `pages 4 and 5: ...`. Page-break verification gives no `verifier` issue.
 `run.json` `review` lists the survey's issues, then each selected page's, then
 each break's in break order. `ReviewIssue.page_index`'s docstring says that for
 page-break verification it is the break's earlier page, and the `details`
 docstrings of `ReviewIssue` and `CheckFailure` describe a `verdicts_differ`
-issue's keys.
+issue's keys, and `ReviewIssue`'s also a `box_forms_differ` issue's.
 
 ### `cost.jsonl`
 
@@ -936,9 +1057,10 @@ step's `cost_usd` sum both agents' lines.
   verifier's separate allowance goes. Developer rounds the allowance constants
   up from measured requests on the test PDFs, as page extraction's were. The
   instructions allowance is measured again whenever the instructions or the
-  verdict format grow, since every request carries both (`AC-063`, `AC-064`, and
-  now the new-line cell cue, the `cell_joins` docstring and the hints heading,
-  `AC-066`, `AC-067`).
+  verdict format grow, since every request carries both (`AC-063`, `AC-064`, the
+  new-line cell cue, the `cell_joins` docstring and the hints heading, `AC-066`,
+  `AC-067`, and now the boxes-in-two-forms rule and the `mismatched_boxes`
+  field, `AC-069`).
 - Which breaks an estimate covers (in the run's single estimate, in `estimate()`
   and in `aestimate()`):
   - none when the PDF has one page, or the run will pause before the step (a new
@@ -989,11 +1111,14 @@ file does.
   they were judged from, by page index.
 - Section "Page breaks", after the pages, one card per verdict with anchor
   `break-<NNNN>` (earlier page index): heading `Pages <n> and <n+1>`, both page
-  images with boxes for each piece's end and start, repeated items, marker items
-  and continuing containers (boxes in points on the displayed page, as page
-  cards draw them), and the details of decision 14. The card's verifier line
-  says that the verifier's verdict matches, or lists each difference's message,
-  or that no verifier ran. `_STEP_TITLES` gains
+  images with boxes for each piece's end and start, repeated items, marker
+  items, continuing containers and each box in two forms' table and container
+  (boxes in points on the displayed page, as page cards draw them), and the
+  details of decision 14. A box in two forms is listed under its own heading
+  with the table and container IDs and their pages, and the card's explanatory
+  line and its "names no items or containers" case count it. The card's verifier
+  line says that the verifier's verdict matches, or lists each difference's
+  message, or that no verifier ran. `_STEP_TITLES` gains
   `page_breaks: "Page-break verification"`, and review entries for a break link
   to its card. All text from the PDF, settings or model is escaped.
 - No verdicts: no section.
@@ -1023,7 +1148,12 @@ it, never as an error. The step reads no profile range or artifact mapping.
   order is fixed. The ledger's `agent` says which agent sent each request. The
   canned break answers (`tests/fixtures/break_answers/`) and the stand-in's
   `break_answers` argument become one answer or a list per break, with no agent
-  key.
+  key. Every canned break answer, the smoke script's included, carries
+  `mismatched_boxes`, since an answer without it no longer matches the format.
+- A page extraction request's user message still starts with `Page index <i> (`,
+  and no neighbor's label contains `Page index <n> (`, so the stand-in, which
+  searches the whole request body, still routes each request to its own page's
+  answers although the page before's label comes first.
 - No request carries a hint difference or another verdict. Every retry message
   is built from `run_checks` failures only.
 - No step code reads the environment or chooses behavior for tests.
@@ -1044,45 +1174,103 @@ it, never as an error. The step reads no profile range or artifact mapping.
 `scripts/generate_reference_docs.py` gains a verdict file page
 (`page_breaks/<NNNN>-<NNNN>.json` from `BreakFile` and its parts) and a
 page-break checks page (checks and hints apart, from `CHECKS` and `HINTS`, with
-the rules of decision 5, and the verifier's comparison from **Verdict
-comparison**, in place of the verifier issue it describes now), and picks up
-`advanced.page_breaks`, `verify_breaks`, `averify_breaks`, `StepRecord.breaks`,
-`RunResult.breaks`, `StepEstimate.breaks`, the new ledger docstrings and the new
-constants in `costs/budget.py` from the code, so CI's staleness check covers
-them. Page names are the user's to approve with the other names.
+the rules of decision 5, the verifier's comparison from **Verdict comparison**,
+in place of the verifier issue it describes now, and the `box_forms_differ`
+listing from **Review issues**), and picks up `advanced.page_breaks`,
+`verify_breaks`, `averify_breaks`, `StepRecord.breaks`, `RunResult.breaks`,
+`StepEstimate.breaks`, the new ledger docstrings and the new constants in
+`costs/budget.py` from the code, so CI's staleness check covers them. Page names
+are the user's to approve with the other names.
 
-### Page extraction rule
+### Page extraction
 
-- `extracting/prompts.py` `_RULES`, which the extractor's and the verifier's
-  instructions both carry, ends its "Containers" paragraph with the rule in
-  `AC-068`'s words: "A table has cells lined up in two or more columns. A
-  bordered or shaded box whose content runs down the page as headings,
-  paragraphs and lists is a container, not a table, even when lines or shaded
-  bands divide it into sections." Because both prompts carry `_RULES`, the
-  extraction verifier corrects toward the same form.
-- The verifier's review list (`_REVIEW`) checks the table-versus-container
-  mistake both ways, the user's choice after this revision. Item 5 reads:
+Rules (`extracting/prompts.py` `_RULES`, which the extractor's and the
+verifier's instructions both carry, so the extraction verifier corrects toward
+the same forms):
+
+- The "Containers" paragraph ends with `AC-068`'s rule, as built: "A table has
+  cells lined up in two or more columns. A bordered or shaded box whose content
+  runs down the page as headings, paragraphs and lists is a container, not a
+  table, even when lines or shaded bands divide it into sections." Then
+  `AC-072`'s rule, word for word: "When a box or table carries on from or onto a
+  neighboring page, give it the same form on every page, decided by how its body
+  runs, not by a heading row at its top."
+- A new "Neighboring pages." paragraph, after "Hints.": the page's image comes
+  between images of the page before and the page after, where the PDF has them,
+  each named and upright; the neighbors are for context only. They show how a
+  box, table, list or paragraph that runs across the page's edge carries on. The
+  answer gives this page's content only: no item, text, ref or box from a
+  neighboring page. Like every rule, it names no document, label, language or
+  direction.
+- The verifier's review list (`_REVIEW`) stays as the fourth rework built it.
+  Item 5 checks the table-versus-container mistake both ways, the user's choice:
   "Kinds, roles and labels: a table given as a figure, text or a container, a
   container given as a table, a caption given as a heading, page furniture given
-  as content, and the like; labels that do not fit." Its old wording named only
-  a table given as something else, which leans the verifier toward tables. In
-  the whole-CAPS runs the ASSESSMENT band sat in a table on 12 pages and in a
-  box on 34 without verifiers, and 40 and 8 with them. Item 7's "a grid read as
-  a single column" stays: under the rule a one-column box is not a grid. The
-  rest of `_REVIEW` and `_VERDICT` stay as they are.
-- Page extraction's `PROMPT_VERSION` stays 1 (scope **Constraints**), so its
-  page fingerprints do not change and saved page files are reused as they are.
-- No extraction check or hint enforces the rule. The checks test an answer's
-  form and consistency, and the scope asks for an instruction. A one-column
-  table still passes them.
-- Page-break verification needs no change for this layout. With both pages
-  giving the box as a container, the verdict names it in `containers`, and the
-  headings and lists inside it join with the joins that already exist.
-- `_EXTRACTOR_ALLOWANCE_CHARS` and `_VERIFIER_ALLOWANCE_CHARS` in
-  `extracting/extraction.py` stay at least the largest extractor and verifier
-  request measured with the rule, measured as they were set, with a small
-  profile. The rule adds about 270 characters to each, and the review list about
-  40 more to the verifier's.
+  as content, and the like; labels that do not fit." Item 7's "a grid read as a
+  single column" stays: under the rule a one-column box is not a grid.
+  `_VERDICT` stays as it is.
+- No extraction check or hint enforces either rule. The checks test an answer's
+  form and consistency, and the scope asks for instructions. A one-column table
+  still passes them.
+
+Neighboring pages (`AC-071`):
+
+- `plan_pages` records, beside each planned page's inputs, its neighbors: the
+  page before and the page after, where the PDF has them, each with its page
+  index and the rotation that makes it upright, found from the survey's profile
+  exactly as `page_context` finds a page's own rotation. `pages` plays no part.
+  A one-page PDF's page has none, the first page only the page after, the last
+  only the page before. The neighbors are not in `PageInputs`, so they reach no
+  fingerprint and no page file.
+- A neighbor's image is rendered by `PdfWorker.page_image` with the neighbor's
+  rotation, exactly as a page's own image, so `extracting/rendering.py` does not
+  change.
+- `extracting/llm.py`: `PageInput` gains the neighbors' images, each with its
+  side, page index and rotation. `_content`, which builds both agents' content,
+  gives, in page order: the page before's label and image (when there is one),
+  the user message and the page's image, the page after's label and image (when
+  there is one), then the cache point. Each image carries the provider's detail
+  value. A one-page PDF's request is the user message, the page's image and the
+  cache point, as now.
+- `extracting/prompts.py`: both prompts' user messages, which start with
+  `Page index <i> (`, end with a line saying that the image after it is the page
+  to extract, and, where the PDF has them, that the images before and after it
+  are the neighboring pages, for context only. A function (Developer names it)
+  writes a neighbor's label: which side it is on, its page number and index, the
+  turn applied to its image as the page text states a turn, that it is context
+  only, and that nothing from it goes in the answer. No label contains
+  `Page index <n> (` (**Test seams**). Page-break verification's requests are
+  unchanged.
+- `_extract_page` renders the page's image and its neighbors' on the step's one
+  `PdfWorker` and passes them to both agents. Developer may keep a rendered
+  image for reuse by the neighboring pages' tasks.
+
+Fingerprints and versions:
+
+- Page extraction's `PROMPT_VERSION` stays 1 (scope **Constraints**), and page
+  fingerprints, `PageInputs` and the page file are unchanged, so saved page
+  files are reused as they are, made without the neighbors and the rules.
+
+Estimate and spend control (`AC-073`):
+
+- `PageRequestSize` gains `images: int`, how many page images the page's
+  requests carry: the page's own and its neighbors', 1 to 3. `extractor_chars`
+  and `verifier_chars` include the neighbors' labels.
+- `estimate_extraction` adds `images * image_tokens` to both agents' input, in
+  the expected cost and the maximum, where it now adds one `image_tokens`. Its
+  docstring says so.
+- `request_sizes` counts each page's images and measures the neighbors' labels.
+  `request_sizes_before_survey` counts the images from the facts' page count,
+  and `_EXTRACTOR_ALLOWANCE_CHARS` and `_VERIFIER_ALLOWANCE_CHARS` stay at least
+  the largest extractor and verifier request measured with both rules, the
+  neighbors' paragraph and two neighbors' labels, with a small profile.
+- Spend control needs no change: `LedgerModel` measures every image a request
+  carries and reserves each at the profile's `image_tokens`.
+
+Page-break verification takes the page files as they come. Where both pages give
+a box that carries on as a container, the verdict names it in `containers`.
+Where one gives it as a table and the other as a container, the verdict records
+it in `mismatched_boxes` and the break is listed (decision 18).
 
 ## Data and Control Flow
 
@@ -1093,7 +1281,9 @@ them. Page names are the user's to approve with the other names.
 3. Pause after a new survey; extraction and page-break verification are recorded
    `skipped`.
 4. Page extraction as now, with the estimate when it is the run's first spending
-   step. `extract()` ends here.
+   step, except that each page's task renders its own image and its neighbors'
+   and both agents' requests carry all of them in page order (decision 17).
+   `extract()` ends here.
 5. Page-break step: one page → `skipped`. Current page files (**Current page
    files**); a page without one → `missing_page_files`, `skipped`, run
    `completed`. New page files and `pause` on → `skipped`, run `paused`.
@@ -1103,11 +1293,12 @@ them. Page names are the user's to approve with the other names.
    Per break: a page without content items → `no_content` verdict. Otherwise
    render both upright images and build the request. Unless the verdict file
    keeps the judge's verdict, send the judge's request with checks and retries,
-   compute hints and issues, and write the verdict file atomically. With the
-   verifier on, send the same request for the verifier, compare, recompute the
-   issues and write the file again. Then log the line. Developer may keep a
-   page's image until both its breaks have used it. The first failure cancels
-   the other tasks and ends the step `failed`.
+   compute hints and issues (its boxes in two forms included), and write the
+   verdict file atomically. With the verifier on, send the same request for the
+   verifier, compare, recompute the issues, adding the boxes in two forms only
+   the verifier records, and write the file again. Then log the line. Developer
+   may keep a page's image until both its breaks have used it. The first failure
+   cancels the other tasks and ends the step `failed`.
 7. Every request goes through its agent's `LedgerModel` wrapper: reserve its
    bound, send, write its ledger line (`page_breaks`, earlier page, agent),
    release.
@@ -1283,6 +1474,38 @@ them. Page names are the user's to approve with the other names.
   extraction verifier's review list names a table given as a container and a
   container given as a table. Neither names a document, label or language, and
   page extraction's `PROMPT_VERSION` is 1.
+- `AC-069`: `BreakVerdict.mismatched_boxes` is required in the answer format. An
+  entry whose `earlier` is a table item or container on page N and whose `later`
+  is one on page N+1, exactly one of them a table item, passes `ids`; an entry
+  naming two tables, two containers, an ID missing from its page or a non-table
+  item fails `ids`; a container or table item named twice on one page across
+  `containers` and `mismatched_boxes` fails `duplicates`. The judge's
+  instructions hold the boxes-in-two-forms rule, which names no document type,
+  label, language or direction (`AC-022`), and the instructions allowance is at
+  least the longest measured instructions and verdict format with it.
+- `AC-070`: each kept-verdict entry of `mismatched_boxes`, and each verifier
+  entry whose `earlier` and `later` pair the kept verdict lacks, gives one
+  `box_forms_differ` issue in the verdict file's `issues`, in `run.json`
+  `review` and in the summary, naming the table and the container, whether the
+  verifier ran or not and whether its verdict matched or not. No such entry
+  raises `ModelRetry`, appears in a request or retry message, or sets a break,
+  step or run status. The report's card draws both and lists them.
+- `AC-071`: each extractor and extraction verifier request for page i of an
+  n-page PDF carries, in this order, page i-1's label and image when i > 0, its
+  user message and page i's image, then page i+1's label and image when i < n-1,
+  whether or not `pages` selects them; a one-page PDF's request carries the user
+  message and page i's image alone. Each neighbor's image is rendered as a page
+  image is, with that page's rotation from the survey. The rules hold the
+  neighboring-pages paragraph. Page fingerprints are those of a run without
+  neighbors, and a saved page file whose fingerprint matches is reused without a
+  request.
+- `AC-072`: the extractor's and the extraction verifier's instructions both hold
+  `AC-072`'s rule word for word, once, in the "Containers" paragraph after
+  `AC-068`'s, naming no document, label or language.
+- `AC-073`: `estimate_extraction` prices each page's requests with
+  `image_tokens` for every image they carry (1 to 3), for the extractor and,
+  when it runs, the verifier, both before and after the survey; each extraction
+  request's `SpendGuard` bound counts every image the request carries.
 
 ## Build Plan
 
@@ -1290,40 +1513,52 @@ The earlier pass built the settings, the step, the run flow, the API, the
 estimate, the report, the smoke test and the reference pages. The first rework
 built the second judgment and its comparison, `new_entry` from a text item, the
 `repeat` cell join, the unfinished-text rule and the narrower start-marker hint.
-The second and third reworks built the paragraph-end and finished-row cues and
-measured the instructions allowance again. All of it stands as built (the
-development plan's steps). This revision adds two steps, which touch separate
-files and can be built in either order:
+The second and third reworks built the paragraph-end and finished-row cues. The
+fourth built the new-line cell join, the hints heading and the boxed one-column
+rule with the review list both ways. All of it stands as built (the development
+plan's steps). This revision adds two steps, which touch separate files and can
+be built in either order:
 
-1. **New-line cell join, its cue and the hints heading** (`AC-065`, `AC-066`,
-   `AC-067`). MODIFY `src/pydelity/verifying/schemas.py`: the `TextJoin` comment
-   and the `cell_joins` docstring name `newline` for cells. MODIFY
-   `src/pydelity/verifying/validators.py`: `_CELL_JOINS` gains `newline`,
-   `_cell_join_problems` drops its `newline` failure, and the docstrings of both
-   and of `check_joins` say `newline` joins code and the cells of a merged row.
-   MODIFY `src/pydelity/verifying/prompts.py`: the "Text joins" rule's `newline`
-   entry and its `cell_joins` sentence gain the cue, and `_hints` writes the new
-   heading. `PROMPT_VERSION` stays 1. MODIFY
-   `src/pydelity/verifying/verification.py`: `_INSTRUCTIONS_ALLOWANCE_CHARS`
-   measured again on the same local real surveys as before and rounded up, with
-   its comment's figure updated. Its 17,000 leaves 727 characters over the
-   largest measured, 16,273. MODIFY the generated reference pages
+1. **Neighboring pages and the one-form rule in page extraction** (`AC-071`,
+   `AC-072`, `AC-073`). MODIFY `src/pydelity/extracting/prompts.py`: `_RULES`
+   gains the "Neighboring pages." paragraph and, in "Containers", `AC-072`'s
+   rule; both user messages gain their closing line, and a function writes a
+   neighbor's label. `PROMPT_VERSION` stays 1. MODIFY
+   `src/pydelity/extracting/llm.py`: `PageInput`'s neighbors and `_content`'s
+   page order, and the module docstring, which says each request carries one
+   image. MODIFY `src/pydelity/extracting/extraction.py`: `plan_pages` records
+   each page's neighbors, `_extract_page` renders them, `request_sizes` and
+   `request_sizes_before_survey` count them, and both allowances are measured
+   again and rounded up, with their comment. MODIFY
+   `src/pydelity/costs/budget.py`: `PageRequestSize.images` and
+   `estimate_extraction`. The runner passes the sizes on as now. MODIFY the
+   generated reference pages only if the generator's output changes, by running
+   it and the Markdown formatter.
+2. **A box in two forms in page-break verification** (`AC-069`, `AC-070`).
+   MODIFY `src/pydelity/verifying/schemas.py`: `MismatchedBox` and
+   `BreakVerdict.mismatched_boxes`. MODIFY `src/pydelity/review.py`: the
+   `box_forms_differ` issue name in `IssueName` and the `ReviewIssue` details
+   docstring. MODIFY `src/pydelity/verifying/prompts.py`: the boxes-in-two-forms
+   rule after "Containers". `PROMPT_VERSION` stays 1. MODIFY
+   `src/pydelity/verifying/validators.py`: `ids` and `duplicates` cover the
+   entries, and `review_issues` takes the kept verdict and lists the boxes.
+   MODIFY `src/pydelity/verifying/verification.py`: passes the kept verdict to
+   `review_issues`, and `_INSTRUCTIONS_ALLOWANCE_CHARS` measured again on the
+   same local real surveys and rounded up, with its comment's figure. MODIFY
+   `src/pydelity/report/html.py`: the card lists and draws the boxes. MODIFY
+   `tests/fixtures/break_answers/irs_form_1040a_1965_scan.json` and every other
+   canned break answer with `mismatched_boxes: []` in the same change, so the
+   suite and the smoke script keep passing; Developer and Tester split the test
+   files as their plans say. MODIFY `scripts/generate_reference_docs.py` where
+   the checks page describes the listing, then the generated pages
    `docs/src/content/docs/reference/page-break-json.md` and
-   `page-break-checks.md` by running the generator and the Markdown formatter,
-   since they carry the docstrings this step changes. No request shape, fixture
-   or schema version changes.
-2. **Boxed one-column rule** (`AC-068`). MODIFY
-   `src/pydelity/extracting/prompts.py`: `_RULES` and `_REVIEW`'s item 5 as
-   **Page extraction rule** says. `PROMPT_VERSION` stays 1. MODIFY
-   `src/pydelity/extracting/extraction.py` only when a measured request with the
-   rule passes `_EXTRACTOR_ALLOWANCE_CHARS` or `_VERIFIER_ALLOWANCE_CHARS`. The
-   reference pages do not hold the extraction instructions, and the generator
-   then changes nothing.
+   `page-break-checks.md` by running the generator and the Markdown formatter.
 
 New code follows the user styles' module order and keyword-argument order. Tests
-are Tester's; the guides (the page-break guide's join values and hints, and any
-guide that says how page extraction gives tables and boxes), README and
-`artifacts/next_cycle_inputs.md` are Documenter's.
+are Tester's; the guides (how page extraction shows neighboring pages and gives
+a box one form, and how page-break verification records and lists a box in two
+forms), README and `artifacts/next_cycle_inputs.md` (the repair pass under
+"Pushed to later steps") are Documenter's.
 
 ## Risks and Follow-up
 
@@ -1362,12 +1597,40 @@ guide that says how page extraction gives tables and boxes), README and
   on the next; providers differ). `continue_entry` accepts a list entry joined
   to a text item, and `new_entry` a text item on page N, but a table on one page
   and text or a container on the other cannot be joined, and fails `joins` if
-  the model tries. The boxed one-column rule (`AC-068`) removes the case the
-  whole-CAPS runs showed, a one-column box given as a table on some pages and a
-  container on others. Other layouts that page extraction gives two forms still
-  meet it. A header row that page extraction misread (R-2) can still make a
-  correct repeated-header count fail `header_rows`. That is a page extraction
-  fault.
+  the model tries. The boxed one-column rule (`AC-068`) cut the table-to-box
+  breaks on the whole CAPS PDF from 25 to 8 without verifiers and 21 to 13 with
+  them (C54); the neighboring pages and the one-form rule (`AC-071`, `AC-072`)
+  aim at the rest, and `mismatched_boxes` lists what remains. Text on one page
+  and a table on the other is still neither joined nor listed. A header row that
+  page extraction misread (R-2) can still make a correct repeated-header count
+  fail `header_rows`. That is a page extraction fault.
+- A box in two forms is listed only when a judgment records it. At 0129-0130 and
+  0065-0066 (C54) the verdicts recorded nothing, and both judgments can miss a
+  box the same way. Code cannot find it alone: a table ending page N and a
+  container starting page N+1 can be two boxes. A judgment can also record two
+  separate boxes as one, which only adds a review line. The listing loses no
+  content and joins nothing, so assembly leaves such a box in two parts until a
+  later repair pass extracts the pages again.
+- The neighboring pages cost money on every page. On the whole CAPS PDF, the
+  page's own image is about 4,700 of an extractor request's 10,600 input tokens
+  (C54's ledger, whose lines fit about $5 per million tokens written to the
+  cache). Two full-size neighbors add up to about 9,600 tokens per request:
+  about $6.80 on page extraction's $11.08 without verifiers and $13.60 on $17.78
+  with them, about 60% and three quarters more, the user's choice over
+  quarter-size neighbors at about a quarter of that. The first and last pages
+  carry one neighbor. The real runs report the actual cost.
+- The neighbors and the one-form rule are context and a prompt rule. A model may
+  still give a box two forms, for instance where both requests misjudge how its
+  body runs, and the two pages are still extracted by two requests that do not
+  see each other's answers. A model may also copy items from a neighbor; the
+  `text_added` hint and the review list catch some of that. Page extraction's
+  verifier sees the same neighbors and rules.
+- The neighbors are not in a page's fingerprint. A change that only moves a
+  neighbor's rotation in the survey's profile does not extract the page again;
+  since a neighbor is context only, the page file stays valid. This follows from
+  keeping `PROMPT_VERSION` at 1.
+- Each page's image is rendered for its own request and as a neighbor for up to
+  two others, on the one PyMuPDF thread, unless Developer keeps rendered images.
 - The boxed one-column rule is a prompt rule only, shared by every PDF, and no
   check enforces it. A model may still give such a box as a table on some pages.
   It can also move layouts the whole-CAPS runs did not show: a one-column data
@@ -1375,15 +1638,16 @@ guide that says how page extraction gives tables and boxes), README and
   out in two columns of bullets may now read as a table. Page extraction's
   verifier gets the rule, and its review list now checks the mistake both ways,
   but it may still turn some boxes into tables, or tables into boxes, against
-  the rule. The user's real runs on the changed prompt check it, with and
-  without verifiers: the whole CAPS PDF at least, at the breaks where a table
-  met a container (page indexes 40 and 131 among them), and the other test PDFs'
-  tables.
+  the rule. C53 found the five PDFs' tables unchanged, and C54 the whole CAPS
+  PDF better but not fixed (R-7).
 - Saved page files keep the form they were extracted in. Page extraction's
   `PROMPT_VERSION` stays 1, so page files from 0.2.0 and from this cycle's
-  earlier builds still match and are reused without the rule, and their breaks
-  still meet a table on one side and a container on the other. Real runs on the
-  changed prompt use new output folders or `--overwrite`, as the scope says.
+  earlier builds still match and are reused without the rules or the neighbors,
+  and their breaks still meet a table on one side and a container on the other.
+  Real runs on the changed requests use new output folders or `--overwrite`, as
+  the scope says. They should cover at least the whole CAPS PDF without and with
+  verifiers, at the breaks R-7 names (0065-0066, 0115-0116, 0129-0130, page
+  indexes 39, 56 and 58), and the five PDFs, whose tables must keep their forms.
 - The new-line cell cue is the model's to apply, and two judgments can share a
   misreading. A cell whose earlier part ends a line that only wraps, such as a
   long bullet cut by the break, should still join with `space`; one that gets
@@ -1422,8 +1686,10 @@ guide that says how page extraction gives tables and boxes), README and
   page N, which the verdict does not name; structure tags as evidence (option
   A); whether a `no_content` page breaks a unit that continues around it; how
   assembly keeps a `repeat` cell's text once and drops its continuation marker;
-  that assembly joins a `newline` cell with a line break, as it joins code; and
-  what assembly does at a break whose two verdicts differ.
+  that assembly joins a `newline` cell with a line break, as it joins code; what
+  assembly does at a break whose two verdicts differ; and a pass that extracts
+  the pages of a box in two forms again (the user's choice), which assembly
+  would need before it can join such a box.
 - Verdict files from the earlier 0.3.0 builds, such as the user's real-run
   folders, are not migrated. `PROMPT_VERSION` and `BREAK_SCHEMA_VERSION` stay at
   1 and `"1.0"`, as the scope says. A file whose verifier ran has the old
@@ -1436,6 +1702,9 @@ guide that says how page extraction gives tables and boxes), README and
   whole-CAPS runs, still loads and matches and is reused with the verdict made
   without the later changes, its split cells joined with `space`. Real runs on
   the changed prompt use new output folders or `--overwrite`, as the scope says.
+  Now that every verdict has the required `mismatched_boxes`, no verdict file
+  from before this revision validates: a run warns `damaged_output` for each and
+  judges the break again, and `load()` raises `OutputError` on such a folder.
 - What stops working (no backwards compatibility is kept):
   - A 0.2.0 `run.json` has no `breaks` in its step records, so `load()` on a
     0.2.0 output folder raises `OutputError` until a run rewrites `run.json`.
@@ -1450,6 +1719,9 @@ guide that says how page extraction gives tables and boxes), README and
   - `LedgerEntry.page_index` and `ReviewIssue.page_index` now also mean a
     break's earlier page, for `step: "page_breaks"`; code that groups ledger
     lines or issues by page without the step mixes breaks with pages.
+  - Code that builds `PageRequestSize` must pass `images`, and code that builds
+    a `BreakVerdict` must pass `mismatched_boxes`.
+  - Verdict files written before this revision no longer load (above).
 
 ## Alternatives
 
@@ -1499,6 +1771,38 @@ guide that says how page extraction gives tables and boxes), README and
 - A join between a table on one page and a container on the other: rejected. The
   scope fixes the layout in page extraction instead, and assembly would have to
   turn table rows into headings and lists.
+- Recording a box in two forms in `containers`, with a table's item ID on one
+  side: rejected. `containers` would no longer always pair two container IDs, so
+  assembly and the `ids` check would have to tell the cases apart, and the
+  listing would depend on reading kinds out of a list meant for something else.
+- Code finding a box in two forms itself, from a table item ending page N and a
+  container starting page N+1: rejected. The two can be separate boxes, and
+  telling them apart needs the page images. Code lists what a judgment records.
+- `box_forms_differ` as a check or a hint: rejected. A check sends the verdict
+  back though nothing in it is wrong, and a hint is hidden when the two
+  judgments match, which `AC-070` forbids.
+- Comparing `mismatched_boxes` between the two judgments: rejected. Both
+  judgments' entries are listed anyway, so a difference would only repeat them.
+- Quarter-size neighbor images, at about half the page image's width and height:
+  rejected by the user. They would cost about a quarter as much, but need a
+  second rendering size and token figure, and show the neighbors less clearly
+  than the page itself.
+- The page's own image first, then the neighbors: rejected by the user. Page
+  order puts content that runs across an edge in sequence, the text right before
+  each image says which page it is, and the user message's last line says the
+  next image is the page to extract.
+- Neighbors in `PageInputs`, so they enter the page fingerprint: rejected. That
+  extracts every saved page again, which the user's choice to keep
+  `PROMPT_VERSION` at 1 rules out, and a neighbor is context only.
+- The neighbors' page files or items as text instead of images: rejected. Pages
+  are extracted at the same time, so a neighbor may have no page file yet, and
+  the scope asks for images.
+- One text part naming both neighbors before all the images, or the page's
+  details first and then all three images: rejected. The user asked for page
+  order throughout, and text right before each image says which page it is.
+- A review-list item for the one-form rule: not added. The extraction verifier
+  carries the rule in `_RULES` and sees the same neighbors, and item 5 already
+  checks a table given as a container and the reverse.
 - An extraction check that fails a one-column table: rejected. The scope asks
   for an instruction only, and page extraction's checks test an answer's form
   and consistency, not its reading of the layout.

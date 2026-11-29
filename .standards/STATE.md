@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -30,8 +30,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
-`Scope reworked for R-7: AC-069 and AC-070 record and list a box given as a table on one page and a container on the other, AC-071 to AC-073 add neighboring pages, the one-form rule and their cost to page extraction, and AC-074 documents them, so design, plan, verification, implementation review and docs rerun.`
+`Kind`: `RESUME` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
+`The design now gives each page extraction request in page order, each image right after its own text: the page before, the page's details and image, then the page after; Developer had not started, so nothing reruns.`
 
 ## Recovery
 
