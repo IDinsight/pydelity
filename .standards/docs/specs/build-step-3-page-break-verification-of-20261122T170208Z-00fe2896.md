@@ -10,7 +10,7 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
 - Scope:
   `.standards/docs/scope/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md`
   (`AC-001` to `AC-024`, `AC-027`, `AC-028`, `AC-031` to `AC-035`, `AC-037` to
-  `AC-049`, `AC-052` to `AC-063`). `AC-025`, `AC-026`, `AC-029`, `AC-030`,
+  `AC-049`, `AC-052` to `AC-064`). `AC-025`, `AC-026`, `AC-029`, `AC-030`,
   `AC-036`, `AC-050` and `AC-051` are retired. Target maturity is Level 3.
   Architect mode: feature. The new step is a bounded capability that follows the
   shape the survey and page extraction already set (settings, checks and hints,
@@ -24,12 +24,18 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
   this cycle's own work, not baseline. R-2, a header row that page extraction
   misread, is a page file fault with no fix in this step. R-4, merge or append
   for the same row, is the kind of disagreement the verifier's comparison flags.
-- Second rework, which this revision follows. In the user's GPF reading runs
-  (same review, C25 and C26), both judgments joined two paragraphs at pages
-  107–108 although the earlier one ends on a last line that stops short (R-5).
-  `AC-063` adds a paragraph-end cue to the instructions. It changes decision 4,
-  **Judge request** and the estimate's instructions allowance, and the rest
-  stands as built. **Build Plan** lists only what changes.
+- Second rework. In the user's GPF reading runs (same review, C25 and C26), both
+  judgments joined two paragraphs at pages 107–108 although the earlier one ends
+  on a last line that stops short (R-5). `AC-063` added a paragraph-end cue to
+  the instructions and a new measure of the estimate's instructions allowance.
+  Both are built.
+- Third rework, which this revision follows. In the user's runs on that prompt
+  (same review, C34 and C35), R-5 is fixed, but at CAPS pages 5–6 both judgments
+  merged page 6's first row into page 5's last row, which ends with the rest of
+  the page blank (R-6). `AC-064` adds a finished-row cue to the instructions. It
+  changes decision 4, **Judge request** and the estimate's instructions
+  allowance again, and the rest stands as built. **Build Plan** lists only what
+  changes.
 - Baseline: 0.2.0 as merged (`.standards/CONTEXT.md`). The designs of the survey
   (`git show 83743ef:...`), page extraction and the verifier cycle (both
   `git show af1b2d1:.standards/docs/specs/<id>.md`) stay in force. This design
@@ -146,12 +152,19 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
    continue only when the break leaves the text itself unfinished, and the
    instructions say so (**Judge request**, `AC-054`). They also say that a
    sentence ending on a line that stops short, with room left for the next word
-   or character, ends its paragraph, so nothing continues there (`AC-063`). Code
-   cannot see where a page's last line ends, since page files give each item one
-   box and not one per line, so the cue is the model's. Figures, fields and
-   formulas never continue: assembly has nothing to join for them, and a figure
-   printed across two pages stays two images. The text join is the verdict's
-   because code cannot choose it without language rules (`AC-014`).
+   or character, ends its paragraph, so nothing continues there (`AC-063`). And
+   they say that a table row ending on page N with blank space after it, before
+   the page runs out of room, is finished: when the table continues, page N+1's
+   first row after any repeated header rows is a new row and the piece is
+   `append_rows`, even when that row's label carries a continuation marker for
+   the section it belongs to (`AC-064`). A row cut where page N runs out of room
+   still gives `merge_split_row`, with `repeat` for a label printed again. Code
+   can judge neither cue. Page files give each item one box, not one per line or
+   row, and nothing in them says how far a page's room reaches, so both cues are
+   the model's. Figures, fields and formulas never continue: assembly has
+   nothing to join for them, and a figure printed across two pages stays two
+   images. The text join is the verdict's because code cannot choose it without
+   language rules (`AC-014`).
 5. **Checks are what code can decide about the verdict, and the only hint is the
    survey's start markers.** Checks test the verdict against itself, the two
    page files and its hard limits; a failure may send it back within
@@ -343,6 +356,8 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
   rule).
 - `AC-054`: decision 4; **Judge request** (unfinished-text rule).
 - `AC-063`: decision 4; **Judge request** (paragraph-end cue); **Cost estimate**
+  (instructions allowance).
+- `AC-064`: decision 4; **Judge request** (finished-row cue); **Cost estimate**
   (instructions allowance).
 - `AC-015`: **Verdict contract** (`repeated_header_rows`).
 - `AC-016`: **Verdict contract** (`repeated_items`).
@@ -626,7 +641,16 @@ judge's verdict is kept.
      the table, and no header redefines the columns; a border or closed box
      around each page's part is no sign of a new table; a split row is a row
      whose cells are cut by the break and resume in the first row after any
-     repeated header rows.
+     repeated header rows. But a row that ends on page N with blank space after
+     it, so that it ends before page N runs out of room, is finished. When the
+     table continues, page N+1's first row after any repeated header rows is
+     then a new row and the piece is `append_rows`, even when that row's label
+     carries a continuation marker for the section it belongs to (`AC-064`).
+     Blank space means room left for more of the table in the direction its rows
+     follow, beyond the page's own margin and any page furniture at its foot.
+     Whether the table continues at all is still decided by the rule above, and
+     its repeated items and markers are given as before. The cue names no
+     language, script, document type, label text or direction.
   8. Repeated items, continuation markers and containers, as defined.
   9. Nothing continuing is a valid answer; decide from what the pages show.
   10. The answer is checked by code for consistency, and the model is told what
@@ -860,8 +884,8 @@ step's `cost_usd` sum both agents' lines.
   each page a fixed allowance plus twice its text-layer characters. The
   verifier's separate allowance goes. Developer rounds the allowance constants
   up from measured requests on the test PDFs, as page extraction's were. The
-  instructions allowance is measured again with the paragraph-end cue, since the
-  cue lengthens every request's instructions (`AC-063`).
+  instructions allowance is measured again with each cue the instructions gain,
+  since each cue lengthens every request's instructions (`AC-063`, `AC-064`).
 - Which breaks an estimate covers (in the run's single estimate, in `estimate()`
   and in `aestimate()`):
   - none when the PDF has one page, or the run will pause before the step (a new
@@ -1059,6 +1083,13 @@ them. Page names are the user's to approve with the other names.
   names no language, script, marker style or direction (`AC-022`). The
   instructions allowance is at least the longest measured instructions with the
   cue.
+- `AC-064`: the instructions also say that a table row ending on page N with
+  blank space after it, before the page runs out of room, is finished, so that
+  when the table continues, page N+1's first row after any repeated header rows
+  is a new row and the piece is `append_rows`, even when that row's label
+  carries a continuation marker. The cue names no language, script, document
+  type, label text or direction (`AC-022`). The instructions allowance is at
+  least the longest measured instructions with both cues.
 - `AC-015`: every table piece carries `repeated_header_rows` ≥ 0.
 - `AC-016`: `repeated_items` holds page N+1 item IDs, checked by `ids` and
   `repeats`.
@@ -1154,21 +1185,25 @@ The earlier pass built the settings, the step, the run flow, the API, the
 estimate, the report, the smoke test and the reference pages. The first rework
 built the second judgment and its comparison, `new_entry` from a text item, the
 `repeat` cell join, the unfinished-text rule and the narrower start-marker hint.
-Both stand as built (the development plan's steps). This revision adds one step:
+The second rework built the paragraph-end cue and measured the instructions
+allowance again. All of it stands as built (the development plan's steps). This
+revision adds one step:
 
-1. **Paragraph-end cue** (`AC-063`). MODIFY `src/pydelity/verifying/prompts.py`:
-   the instructions' rule on when text carries on gains the cue, in the same
-   language-free terms as the rule around it. `PROMPT_VERSION` stays 1. MODIFY
-   `src/pydelity/verifying/verification.py`: `_INSTRUCTIONS_ALLOWANCE_CHARS`
-   measured again on the same real surveys with the new instructions and rounded
-   up, with its comment's figure updated. No schema, check, request shape,
-   fixture or reference page changes: the estimate measures the instructions as
-   built once the survey exists, the stand-in finds a break by its user
-   content's first line, and the reference pages do not hold the instructions.
+1. **Finished-row cue** (`AC-064`). MODIFY `src/pydelity/verifying/prompts.py`:
+   the instructions' rule on tables gains the cue after its split-row sentence,
+   in the same language-free terms as the rules around it. `PROMPT_VERSION`
+   stays 1. MODIFY `src/pydelity/verifying/verification.py`:
+   `_INSTRUCTIONS_ALLOWANCE_CHARS` measured again on the same real surveys with
+   the new instructions and rounded up, with its comment's figure updated. Its
+   16,000 leaves 358 characters over the largest measured, 15,642, and the cue
+   adds more. No schema, check, request shape, fixture or reference page
+   changes: the estimate measures the instructions as built once the survey
+   exists, the stand-in finds a break by its user content's first line, and the
+   reference pages do not hold the instructions.
 
 New code follows the user styles' module order and keyword-argument order. Tests
-are Tester's; the guides (the page-break guide states the unfinished-text rule),
-README and `artifacts/next_cycle_inputs.md` are Documenter's.
+are Tester's; the guides (the page-break guide states the rules on when text and
+tables carry on), README and `artifacts/next_cycle_inputs.md` are Documenter's.
 
 ## Risks and Follow-up
 
@@ -1215,8 +1250,19 @@ README and `artifacts/next_cycle_inputs.md` are Documenter's.
   or the user's review. R-5 shows that both judgments can share the same
   misreading, so the comparison would not flag it there. The cue can mislead
   where a line stops short without ending a paragraph, such as verse or an
-  address set line by line. Real runs on the changed prompt, at least GPF
-  reading pages 107–108, check it.
+  address set line by line. Real runs on that prompt fixed GPF reading pages
+  107–108, and the only other verdict that changed was CAPS pages 5–6 (R-6, C34
+  and C35).
+- The finished-row cue is a prompt rule too, and two judgments can share its
+  misreading as they shared R-6's. It can mislead where a row is cut but leaves
+  space on page N, such as a cell whose next block, an image or a formula, moved
+  whole to page N+1 while the other cells ended, or where a wide bottom margin
+  looks like blank space. It must leave R-3's `repeat` at CAPS pages 2–3, where
+  the row runs to where page 2 runs out of room. CAPS pages 5–6 has changed with
+  every prompt so far (merge, then append, then merge), so the cue may move
+  other breaks too. Real runs on the changed prompt check it: at least CAPS
+  pages 5–6 and 2–3, GPF reading pages 107–108, and every break whose verdict
+  differs from C34 or C35.
 - With `pause` on, a new PDF takes three runs. With `overwrite` and a narrowed
   `pages`, page-break verification never runs (decision 8).
 - Prompted output on Anthropic has no grammar, so a verdict that is not valid
@@ -1233,11 +1279,11 @@ README and `artifacts/next_cycle_inputs.md` are Documenter's.
   `verification` shape, so it does not load: a run warns `damaged_output` and
   judges the break again, and `load()` raises `OutputError` on its folder. A
   file without a verifier still loads and its fingerprint still matches, so it
-  is reused with the older prompt's verdict. The paragraph-end cue keeps
-  `PROMPT_VERSION` at 1 too, so every verdict file from the first rework's
-  builds, such as the runs in C23 to C25, still loads and matches and is reused
-  with the verdict made without the cue. Real runs on the changed prompt use new
-  output folders or `--overwrite`, as the scope says.
+  is reused with the older prompt's verdict. Both cues keep `PROMPT_VERSION` at
+  1 too, so every verdict file from the reworks' builds, such as the runs in C23
+  to C25, C34 and C35, still loads and matches and is reused with the verdict
+  made without the newer cues. Real runs on the changed prompt use new output
+  folders or `--overwrite`, as the scope says.
 - What stops working (no backwards compatibility is kept):
   - A 0.2.0 `run.json` has no `breaks` in its step records, so `load()` on a
     0.2.0 output folder raises `OutputError` until a run rewrites `run.json`.
@@ -1297,6 +1343,15 @@ README and `artifacts/next_cycle_inputs.md` are Documenter's.
   each item one box, not one per line, and a scan has no text layer to measure,
   so code cannot find the last line's end. The scope asks for an instruction
   (`AC-063`).
+- A code hint that a table ends with blank space after it on page N: rejected.
+  The table's box shows where the table ends, but not how far page N's room for
+  it reaches, which turns on its margins, its furniture and the turn applied to
+  its image. Start markers stay the only hint, and the scope asks for an
+  instruction (`AC-064`).
+- A rule that a continuation marker on a row's label means a new row: rejected.
+  At CAPS pages 2–3 (R-3) a split row prints its label again with "(contd)" and
+  does continue, so the marker cannot decide. The space after the row on page N
+  does.
 - One verdict file write per break, after the verifier: rejected. Writing the
   judge's verdict first lets a failed verifier request keep it, and the same
   code then serves a break whose file already holds the judge's verdict
