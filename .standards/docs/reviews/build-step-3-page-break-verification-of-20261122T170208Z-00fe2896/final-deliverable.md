@@ -7,7 +7,7 @@ ReviewKind: FINAL_DELIVERABLE
 # Review Report
 
 `Cycle`: `build-step-3-page-break-verification-of-20261122T170208Z-00fe2896`
-`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `BLOCKED` `User Style`: `tony`
+`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `IN_PROGRESS` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
 
@@ -84,6 +84,12 @@ says what carries over.
   prompts.
 - Pull requests: 16, 17 and 18 are closed (18 at 16:23 UTC on 2026-11-29, head
   `ce12105`). No pull request is open, and `9176e86` has no check run (C48).
+- On resume: HEAD `c0eb10f`, which adds only this report and `STATE.md` to
+  `9176e86`. Draft pull request 19 at that head (C52). The user's runs on the
+  changed prompts, written after `9176e86`:
+  `pydelity-output/real-0.3.0-box/anthropic/{default,verify}/` (five PDFs, C53),
+  `pydelity-output/caps-0.3.0-box/` and `pydelity-output/caps-0.3.0-box-verify/`
+  (whole CAPS, C54).
 
 **Fourth pass** (2026-11-28, HEAD `b5fc7ef`, clean tree, equal to
 `origin/tz6/pipeline-step-3` and to pull request 18's head):
@@ -275,7 +281,7 @@ evidence, rerun in C45 to C47.
 | AC-037, AC-038, AC-039         | As above. `models-and-providers.md` and `page-breaks.md` say a failed verifier request leaves the first verdict saved. C18 shows the report's verifier lines.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Supported                                                      |
 | AC-040                         | Tester's scenario allocation, read by the implementation review. C45: 263 passed on `9176e86`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Supported                                                      |
 | AC-041                         | `.github/` unchanged from `main`. Tester ran Python 3.14 on the fourth rework's code (Execution Evidence 17). `Test (Python 3.14)` last ran in CI on pull request 18 at `ce12105`, with the code before the rework (C48).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Supported                                                      |
-| AC-042                         | No CI run covers the fourth rework's code: pull request 18 closed at `ce12105`, whose source is `b5fc7ef`'s, and `9176e86` has no check run (C48). Tester's macOS smoke run on `210b40b` passes (Execution Evidence 17). Tester and the implementation review reuse `ce12105`'s Linux and Windows runs because the rework changes only prompt text and one pure-Python check, and the implementation review left the CI check on the reviewed head to this review.                                                                                                                                                                                                                                                                                                                                                                                                       | Gap G-1 (reopened)                                             |
+| AC-042                         | Pull request 19, a draft to `main` at `c0eb10f`, whose content outside `.standards/` equals `9176e86`'s: `Wheel install` passes on `ubuntu-latest`, `windows-latest` and `macos-latest`, with lint, both test jobs and the docs build (C52). Tester's macOS smoke run on `210b40b` passes (Execution Evidence 17). The fourth pass's C40 and C48's empty check list are history.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Supported                                                      |
 | AC-043                         | Tester rebuilt the wheel and sdist on `210b40b` and ran `twine check --strict` (passed) and the clean-install smoke test on macOS (Execution Evidence 17). Only the test, docs and records changed since.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Supported                                                      |
 | AC-044                         | `pyproject.toml` description and classifiers (Tester). The README names the three steps and each step's verifier, with the page-break verifier as a second judgment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Supported                                                      |
 | AC-045                         | Release config and the `0.2.0` manifest unchanged from `main`. The scope limits in-cycle evidence to release readiness.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Supported for release readiness. The release PR follows merge. |
@@ -283,14 +289,15 @@ evidence, rerun in C45 to C47.
 | AC-047                         | C47: the generator rewrites all 13 reference pages on `9176e86`, and after formatting they are byte-identical to HEAD, including `newline` in `cell_joins` and the `joins` rule.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Supported                                                      |
 | AC-048                         | C46 for every quoted estimate on the current code, including page extraction's `at most $4.82` (the rule added about 270 characters to each page request) and, with its verifier, `at most $10.42`. C18 for the other CLI lines (that code is unchanged). Documenter's run of the `averify_breaks` example. The README quick start matches the CLI.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Supported                                                      |
 | AC-049                         | `next_cycle_inputs.md` "Pushed to later steps" holds the `repeat` cell, the `newline` cell (new) and the differing-verdicts entries for assembly. "Risks" adds that the boxed one-column rule is in the instructions only and that page files from before it are reused. The KGForEdGlobal note now says page extraction gives CAPS's requirement boxes as containers, which the adapter turns into one-column tables. "Observations left for later" holds L7's GPF math shapes next to R-2.                                                                                                                                                                                                                                                                                                                                                                             | Supported. See L4 for the stale title.                         |
-| AC-061, AC-062                 | No real run exists on the changed prompts (C50). The fourth rework changes both the page-break instructions and page extraction's, and item 8 now depends on item 9, so the runs accepted in the fourth pass (C42, C43), made on the earlier prompts and page files, no longer stand for these ACs. Nor do the whole-CAPS runs that led to the rework.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Gap G-2 (reopened)                                             |
+| AC-061, AC-062                 | The user's runs on the changed prompts, with page files extracted again: the five PDFs with the page-break verifier off and on (C53) and the whole CAPS PDF without and with verifiers (C54). Every run completed. The five PDFs pass every check with no difference between the two judgments, and split cells that start a new bullet join with `newline`. On the whole CAPS PDF the boxed rule gives one form on most pages but not all, and about 8 breaks without verifiers and 13 with them still meet a table on one side and a container on the other (R-7). The user has not yet accepted the runs.                                                                                                                                                                                                                                                             | Gap G-2: runs read, R-7 raised for rework                      |
 | AC-068                         | Read here in `extracting/prompts.py`: `_RULES`, which the extractor's and the extraction verifier's instructions both carry, ends its "Containers" paragraph with the scope's two sentences word for word, once. `_REVIEW` item 5 names a table given as a container and a container given as a table, as the design says. Neither names a document, label or language, and page extraction's `PROMPT_VERSION` is 1. Tester's check with its negative control and the allowance measurement (Execution Evidence 17). The estimates the docs quote match (C46). `page-extraction.md` and `verifiers.md` state the rule and the review item. Whether the rule gives one form on real pages is G-2.                                                                                                                                                                         | Supported (prompt rule, as designed)                           |
 
 The implementation review's later dependencies for the fourth rework stand as
 follows: AC-044, AC-046, AC-047, AC-048 and AC-049 are resolved by the
-documentation above. AC-042 needs CI on the reviewed head (G-1), and AC-061 and
-AC-062 need the user's accepted real runs on the changed prompts (G-2). Both are
-open. The fourth pass's resolutions (C40, C42, C43) are kept below as history.
+documentation above. AC-042's CI on the reviewed head passes on pull request 19
+(C52, G-1 closed). AC-061 and AC-062 have the user's real runs on the changed
+prompts (C53, C54) but not yet the user's acceptance (G-2). The fourth pass's
+resolutions (C40, C42, C43) are kept below as history.
 
 ## Checks and Results
 
@@ -356,6 +363,109 @@ check.
   cost $7.03 from scratch in `real-0.3.0/anthropic/default/` (slides $2.31, W-9
   $1.86, CAPS excerpt $1.51, Arabic $0.83, Chinese $0.52).
 - **C51.** `node .standards/bin/check.mjs`: passed after this report and
+  `STATE.md` were written.
+
+Fifth pass, on resume on 2026-11-29, after the user opened draft pull request 19
+and ran the commands G-2 lists. HEAD `c0eb10f`, clean tree, equal to
+`origin/tz6/pipeline-step-3`. It adds only this report and `STATE.md` to
+`9176e86` (`git diff --stat 9176e86 c0eb10f`), so every identity under **Fifth
+pass** still holds and C44 to C49 stand. The scratch scripts named below are in
+this session's scratchpad and only read the run folders.
+
+- **C52.** `gh pr view 19 --repo IDinsight/pydelity` with its check rollup,
+  outside the sandbox for `gh`'s TLS check: a draft to `main`, open, head
+  `c0eb10f`. `Wheel install` passes on `ubuntu-latest`, `windows-latest` and
+  `macos-latest`. `Lint and test`, `Lint and test (Python 3.13)`,
+  `Test (Python 3.14)`, `Build the docs` and `TruffleHog secret scan` pass.
+  `Publish to GitHub Pages` is skipped, as on every pull request. G-1 is closed.
+- **C53.** The five PDFs, in
+  `pydelity-output/real-0.3.0-box/anthropic/{default,verify}/`, read with
+  `runs_summary.py`, `verdict_diff.py` against C42's folders, `split_cells.py`
+  and `form_counts.py`.
+  - `default/` ran all three steps on each PDF for $6.63 (slides $2.19, W-9
+    $1.82, CAPS excerpt $1.50, Arabic $0.62, Chinese $0.50). `verify/` reused
+    `default/`'s survey and page files and added the second judgment for $2.46,
+    about what the judge cost, as a later verifier run does (L6). Every run
+    `completed`.
+  - At all 29 breaks every kept verdict passes every check, no hint differs,
+    page breaks list no review issue, and the second judgment matches the first.
+    The judge and the verifier each took a second try at W-9 break 0002-0003.
+  - Against C42, two CAPS excerpt verdicts changed, both as `AC-066` intends. At
+    break 0001-0002 cell 4 now joins with `newline`: its text before the break
+    ends "-ful, -ness)" and after it starts "• Uses words that are pronounced".
+    At 0003-0004 cell 2 now joins with `newline` too: "broke a window" ends a
+    line and "• Gives an opinion on what was read" starts the next. R-3's
+    `repeat` cell at 0001-0002 and R-6's `append_rows` at 0004-0005 stay. Every
+    other difference is an item ID that moved with the new page files.
+  - Page extraction gives the same tables and columns as before. The Arabic
+    first page no longer has a container. Its review issues are dropped and
+    added text, one reading order, and two `no_matching_label` on the Chinese
+    PDF. None changes a verdict.
+- **C54.** The whole CAPS PDF, in `pydelity-output/caps-0.3.0-box/` (no
+  verifier) and `pydelity-output/caps-0.3.0-box-verify/` (all verifiers), read
+  with `folder_summary.py`, `forms.py`, `mismatch.py`, `table_shape.py`,
+  `lost.py` and two page images rendered from the PDF.
+  - Both `completed`, 142 pages. Without verifiers $23.78 (survey $1.81,
+    extraction $11.08, page breaks $10.89). With them $34.07 (survey $3.68,
+    extraction $17.78, page breaks $12.61).
+  - Both runs keep the same pieces at 22 of 141 breaks: 11 `new_entry`, 6
+    `append_rows`, 3 `continue_text`, 2 `merge_split_row`. A continuing
+    container is recorded at 38 and 33 breaks. Before the rework the run with
+    verifiers had 17 `merge_split_row` pieces. Most of those boxes are now
+    containers, so their lists carry on inside a continuing container instead.
+  - Split cells (`AC-065`, `AC-066`): the two left, breaks 0028-0029 and
+    0030-0031, join a cell that starts a new bullet with `newline`, and the
+    PHONICS label with `repeat`, in both runs.
+  - Hints (`AC-067`): no hint differs at any break.
+  - The boxed rule (`AC-068`): the ASSESSMENT band is in a table cell on 9 pages
+    and a heading in a box on 39 without verifiers, 13 and 35 with them. Before
+    the rework it was 12 and 34, and 40 and 8. `mismatch.py` counts the breaks
+    where the earlier page's last item and the later page's first are a table on
+    one side and an item in a container on the other, and the later page does
+    not open a new requirements table. Without verifiers: 25 before, 8 now. With
+    verifiers: 21 before, 13 now.
+  - **R-7, the body of a box that opens with a two-cell row.** Each requirements
+    box opens with its title, its term and a heading row of two cells, such as
+    "LISTENING AND SPEAKING (ORAL)" beside "SUGGESTED CONTACT TIME", then runs
+    down in one column (CONTENT/CONCEPTS/SKILLS, the grey ASSESSMENT band). The
+    rule's "a table has cells lined up in two or more columns" fits the heading
+    row, so each page where a box starts keeps a table (36 such pages in each
+    run). On most of them page extraction gives only the heading rows as the
+    table and the box's body as a container, and the body carries on as a
+    container on the next page. But on 13 of the 36 without verifiers and 20
+    with them the table also holds the body, such as PDF pages 116 and 130,
+    while the next page, all body, is a container. At most of the breaks
+    `mismatch.py` counts, the table side is such a page (`table_shape.py`: rows
+    of one and two cells). Page indexes 39 and 56 (no verifier) and 58 (with
+    verifiers) are one-column tables all the same. At these breaks the verdict
+    records nothing, so assembly will not join the box. At 0129-0130 (no
+    verifier) and 0065-0066 (with verifiers) the box's bullet list carries on
+    with a new bullet, and nothing records it or lists the break. The second's
+    reason says it "drops a real continuation". No sentence is cut and no text
+    is lost: the bullets on both sides are whole.
+  - **0115-0116**, in both runs: the kept verdict is `append_rows` from table
+    `p0115-002` to list `p0116-002` in a container, which fails `joins`, so the
+    break is listed. With verifiers the second judgment says nothing continues,
+    and `verdicts_differ` lists that too. The page images show the ASSESSMENT
+    bullets running on.
+  - Better than before: breaks 0051, 0059, 0078, 0084 and 0096, where a new
+    requirements table starts, now say nothing continues. The old run without
+    verifiers carried them on. The breaks the user named: 0130-0131 is
+    `new_entry` with a continuing container in both runs. 0039-0040, 0040-0041
+    and 0131-0132 say nothing continues, and 0039-0040 records a continuing
+    container in the run with verifiers.
+  - A verdict with `continues: false` and a continuing container is now common
+    (32 breaks and 27, against 16 and 0 before). That fits the contract: the
+    instructions list a box that carries on "also when the content inside it
+    starts something new", and `continues` is true exactly when a piece is
+    listed (design, `continues` check). It reflects more boxes as containers,
+    not a defect.
+  - Survey, not this cycle's code: with verifiers the survey's verifier
+    corrected the profile and dropped its `page_furniture` label, so page
+    extraction gives page furniture the label `other` and lists 140
+    `no_matching_label` issues. The survey and page files are 0.2.0's behavior
+    (L17).
+- **C55.** `node .standards/bin/check.mjs`: passed after this report and
   `STATE.md` were written.
 
 Fourth pass, from the repository root on 2026-11-28, macOS arm64, Python 3.13.9
@@ -828,11 +938,73 @@ No material findings.
 
 ## Questions, Limitations, and Later Dependencies
 
-Two gaps block this gate, both reopened in the fifth pass. No defect is
-established. Each needs a user action, which `Active Work.BlockedOn` records.
+One gap blocks this gate. No defect is established. The user raised R-7, so
+accepted runs on the reworked code are still needed.
 
-- **G-1, `AC-042`, reopened in the fifth pass: no Linux or Windows wheel run on
-  the fourth rework's code.** Pull request 18 closed at `ce12105`, whose code is
+- **G-2, `AC-061` and `AC-062`, fifth pass: the runs are read, and the user
+  raised R-7.** The user ran everything G-2 asked for below (C53, C54).
+  - The five PDFs are clean: every check passes, the two judgments agree at all
+    29 breaks, and the two split cells that start a new bullet now join with
+    `newline`. Reviewer finds nothing to raise there.
+  - The whole CAPS PDF is better but not fixed (R-7). The boxed rule gives the
+    box one form at most breaks, but where a box opens with a two-cell heading
+    row, page extraction sometimes puts the box's body into the first page's
+    table too, and its continuation page is a container. About 8 breaks without
+    verifiers and 13 with them still meet a table on one side and a container on
+    the other, against 25 and 21 before, and the verdict records nothing there.
+    At 0115-0116 both runs keep an `append_rows` that fails `joins`, which the
+    review list shows. That is the failure the fourth rework set out to fix,
+    still at about a third of the breaks it counted without verifiers and three
+    in five with them.
+  - Reviewer's view: R-7 is worth raising. The rule's wording (`AC-068`) is met
+    word for word, so this is not a Developer defect: "cells lined up in two or
+    more columns" fits a two-cell heading row. A fix is the rule's wording,
+    which Scoper owns. One general option: the box is a container even when a
+    row at its top puts a heading beside a short note. Accepting the runs as
+    they are is also open to the user, as R-7 loses no text.
+  - The user's call (2026-11-29, after C54): raise R-7 and fix it, routed as
+    `USER_REWORK` to Scoper, because the change reaches page extraction's
+    requests and the verdict format, which the scope's acceptance conditions
+    define. The plan settled in the session:
+    - Page extraction gives each request, the extractor's and the extraction
+      verifier's, the pages before and after as images, for context only, and
+      extracts only its own page. The user's view, which Reviewer shares: page
+      extraction sees one page at a time, so it cannot tell how a box carries
+      on.
+    - A rule says which form both pages take, with no document's layout as an
+      example (the user dropped one that named CAPS's heading row). Starting
+      wording from the session: "When a box or table carries on from or onto a
+      neighboring page, give it the same form on every page, decided by how its
+      body runs, not by a heading row at its top." Reviewer's reason for keeping
+      it: each page is still extracted by its own request, and the two requests
+      need the same deciding rule, as page 66's two forms in two runs show.
+    - Page-break verification records a box that carries on when one page gives
+      it as a table and the other as a container, and code lists that break on
+      the review list, so no such break passes silently.
+    - Not in this rework: page-break verification editing page files, which
+      would make each page's two breaks depend on each other and need page
+      extraction's text checks, and a repair pass that re-extracts flagged
+      pages.
+    - Scoper settles with the user: both neighbors or only the next page
+      (session recommendation: both), page extraction's `PROMPT_VERSION`
+      (session recommendation: 2, as the request itself changes), the rule's
+      wording, and whether the repair pass goes to "Pushed to later steps".
+  - The user has not accepted the runs in C53 and C54. They are evidence for the
+    code before this rework.
+  - Next check, after the rework returns here: reconcile every input against the
+    changed scope, design, code, tests and docs, read CI on pull request 19's
+    new head, then read the user's real runs on the reworked code, at least the
+    five PDFs with the page-break verifier off and on and the whole CAPS PDF
+    without and with verifiers. Read the breaks R-7 names (0065-0066, 0115-0116,
+    0129-0130, page indexes 39, 56 and 58) and count table-to-box breaks with
+    `mismatch.py`. Then ask the user to accept the runs.
+  - The survey's dropped `page_furniture` label (C54, L17) is outside this cycle
+    and does not affect the gate.
+
+- **G-1, `AC-042`, fifth pass: closed on resume.** Pull request 19, a draft at
+  `c0eb10f` whose code is `9176e86`'s, passes `Wheel install` on all three
+  systems (C52). As recorded before it closed: no Linux or Windows wheel run on
+  the fourth rework's code. Pull request 18 closed at `ce12105`, whose code is
   the finished-row cue's, and `9176e86` has no check run (C48). The wheel's
   `verifying/` and `extracting/prompts.py` changed since. Tester's reuse of
   `ce12105`'s runs is reasonable (prompt text and one pure-Python check, no
@@ -846,7 +1018,7 @@ established. Each needs a user action, which `Active Work.BlockedOn` records.
     `.standards/`.
   - Next check: read that head's check runs and compare its content with the
     identities under **Fifth pass**.
-- **G-2, `AC-061` and `AC-062`, reopened in the fifth pass: no accepted real
+- **G-2 as reopened in the fifth pass, before the user's runs: no accepted real
   runs on the changed prompts.** Both the page-break instructions and page
   extraction's changed, and item 8 now depends on item 9, so the runs accepted
   in the fourth pass (C42, C43) cannot stand for these ACs (C44). No run on the
@@ -1050,8 +1222,10 @@ established. Each needs a user action, which `Active Work.BlockedOn` records.
   - The user's call (2026-11-28, after C43): the runs are accepted. G-2 is
     closed.
 
-`Active Work.BlockedOn` holds G-1's and G-2's user actions (fifth pass). In the
-fourth pass it was `NONE` once the user accepted the runs in C42 and C43.
+`Active Work.BlockedOn` is `NONE`: the user raised R-7, which routes the cycle
+to Scoper. Before that it held G-2's call (fifth pass, on resume), and before
+the runs G-1's and G-2's user actions. In the fourth pass it was `NONE` once the
+user accepted the runs in C42 and C43.
 
 Limitations (not findings). Under the scope's major-issues-only bar, none makes
 delivered output wrong, loses money, fails a run or breaks a function the
@@ -1114,6 +1288,13 @@ acceptance review relies on.
   are where they show. `next_cycle_inputs.md` records L15 under "Risks".
 - The implementation review's L1 to L5, L7 to L9 and L11 stand as recorded
   there. `next_cycle_inputs.md` records the ones that later steps need.
+- **L17 (new, from C54): the survey's verifier can drop a label page extraction
+  needs.** In the whole-CAPS run with verifiers, the survey's verifier corrected
+  the profile and left out `page_furniture`, so page extraction labeled page
+  furniture `other` and listed 140 `no_matching_label` issues. Survey and page
+  extraction behave as in 0.2.0, and no step 3 verdict depends on the label.
+  Synchronizer can carry it to "Observations left for later" in
+  `next_cycle_inputs.md`.
 
 ## Progress and Conclusion
 
@@ -1149,27 +1330,34 @@ acceptance review relies on.
   every quoted estimate, now including page extraction with its verifier (C46),
   reference pages, formatting, lint, docs build and link check (C47), PR and CI
   state (C48) and the docs' claims (C49) rerun. Real runs looked for (C50).
+- Done on resume: pull request 19's CI read (C52, G-1 closed), and the user's
+  runs on the changed prompts read: the five PDFs (C53) and the whole CAPS PDF
+  (C54). R-7 and L17 recorded. The user raised R-7 (G-2).
 - The gate does not pass. No material finding is established, and the code,
-  tests and docs for `AC-065` to `AC-068` hold up. But two current ACs lack
-  current evidence: `AC-042` has no Linux or Windows wheel run on the reworked
-  code (G-1), and `AC-061` and `AC-062` have no accepted real runs on the
-  changed prompts (G-2). Both need the user, so `Active Work.BlockedOn` is set.
-- Status `BLOCKED`. Recovery frame 1 stays on the stack, and the workflow stays
-  in `REVIEWING_FINAL`. Next: when the user opens a draft pull request, read its
-  CI (G-1). When the user's runs exist, read them as G-2 lists and ask the user
-  to accept them or raise issues. Then recheck every input, complete this
-  report, pop frame 1 and resume Synchronizer.
+  tests and docs for `AC-065` to `AC-068` hold up. `AC-042` now has its CI.
+  `AC-061` and `AC-062` need accepted runs on the reworked code.
+- Status `IN_PROGRESS`. The user's rework moves the cycle to `SCOPING`. Recovery
+  frame 1 stays on the stack, and frame 2 is pushed with
+  `ResumeAt: REVIEWING_FINAL`. When frame 2's reruns return here, this review is
+  again frame 1's rerun boundary.
+- Next, on resume: reconcile every input against the reworked scope, design,
+  plan, verification report, implementation review and documentation record.
+  Rerun the suite and `check.mjs`, read CI on the new head, read the new real
+  runs as G-2 lists, and ask the user to accept them. Then close G-2, mark this
+  report `COMPLETE`, pop frame 1 and resume Synchronizer.
 
-Plain-language summary: final review can't finish yet, though nothing is wrong
-with the new work. The new-line join for split table cells, the note that the
-survey's page numbers start at 0, and page extraction's rule that a one-column
-box is a container are all built, tested and documented correctly, and every
-check passes on `9176e86`. Two things are missing, and both need you. First, the
-wheel hasn't been tested on Linux and Windows since these changes, because the
-pull request was closed. A new draft pull request would run those tests, and I
-can open it if you say so. Second, the real runs you accepted yesterday used the
-old instructions for both page extraction and page breaks, so they no longer
-show that the step works. New runs are needed: the five test PDFs with the
-page-break verifier off and on, and the whole CAPS PDF without and with
-verifiers, about $60 in all. Once both are in, I check them and, if you accept
-the runs, the cycle goes back to Synchronizer.
+Plain-language summary: the wheel tests pass on Linux, Windows and macOS, and
+the five test PDFs came out clean, with the new line join working on the split
+cells it was meant for. The whole CAPS PDF improved but isn't fixed. The rule
+that a one-column box is a container works on most pages, but when a box opens
+with a two-cell heading row ("LISTENING AND SPEAKING (ORAL)" beside "SUGGESTED
+CONTACT TIME"), page extraction sometimes makes that whole first page a table.
+So about 8 breaks without verifiers and 13 with them still say nothing carries
+on where the box does, down from 25 and 21, and pages 116–117 still fail a
+check. Nothing is wrong with how the code follows the rule as written. The cause
+is that page extraction sees one page at a time. You chose to fix it: page
+extraction will also see the pages on either side, a general rule will say which
+form a box that carries on takes on both pages, and page-break verification will
+flag any break where the forms still differ instead of saying nothing. The cycle
+goes back to Scoper, and final review picks up again after it, with fresh real
+runs for you to accept.
