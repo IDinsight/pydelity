@@ -12,6 +12,9 @@ the image. The verifier's request also lists the extraction's differences from t
 hints, quoting the stored lines a text difference is about. No message asks a model
 to change its answer to match a hint.
 
+Each request also shows the page before and the page after, where the PDF has them,
+for context only. A short label before each of their images says which page it is.
+
 No prompt names a document type, a language or a writing direction as a default.
 """
 
@@ -19,12 +22,13 @@ No prompt names a document type, a language or a writing direction as a default.
 import json
 
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 
 # Package Library
 from pydelity.extracting.rendering import GRID, points_box_to_grid
 from pydelity.extracting.schemas import PageAnswer, PageContext
 from pydelity.review import CheckFailure, ExtractionCheckName, ExtractionHintName
-from pydelity.surveying.schemas import FormField, ItemKind, ItemRole, Label
+from pydelity.surveying.schemas import Angle, FormField, ItemKind, ItemRole, Label
 from pydelity.utils.prompts import PromptPair
 
 # How the writing direction the survey found is given to the models.
@@ -104,6 +108,13 @@ the survey: the page's writing direction, its repeated lines and its fillable fo
 fields. It can be wrong, so the image decides. Where a hint and the image disagree, \
 give what the image shows.
 
+Neighboring pages. The image of the page to extract comes between images of the page \
+before it and the page after it, where the PDF has them. The text right before each \
+image says which page it shows, and each image is turned upright. The neighboring \
+pages are for context only. They show how a box, table, list or paragraph that runs \
+across the page's edge carries on. Give only the content of the page to extract, with \
+no item, text, ref or box from a neighboring page.
+
 Text. Transcribe text exactly as printed, in its own script: keep its spelling, \
 mistakes, punctuation, numbers and dot leaders. Do not translate, correct, sum up or \
 complete text, including text cut off at the edge of the page, and add no text that \
@@ -152,7 +163,9 @@ a box and a label, and set container to its ref on each item inside it. A box in
 a box names its outer container. A table has cells lined up in two or more columns. A \
 bordered or shaded box whose content runs down the page as headings, paragraphs and \
 lists is a container, not a table, even when lines or shaded bands divide it into \
-sections.
+sections. When a box or table carries on from or onto a neighboring page, give it the \
+same form on every page, decided by how its body runs, not by a heading row at its \
+top.
 
 Languages. Give each item that has text the BCP-47 tag of the language its text is \
 in, such as en or ar: mul when one item mixes languages, und when you cannot tell, \
@@ -235,6 +248,39 @@ def _form_field_line(field: FormField, context: PageContext) -> str:
     return "- " + ", ".join(parts)
 
 
+def _images_line(context: PageContext) -> str:
+    """Say which of the request's images is the page to extract.
+
+    Parameters
+    ----------
+    context
+        The page's context, for its index and the PDF's page count.
+
+    Returns
+    -------
+    str
+        A line naming the image after the text as the page to extract and, where the
+        PDF has them, the images of the page before and the page after as context.
+    """
+
+    line = "The image right after this text is the page to extract."
+    has_before = context.page_index > 0
+    has_after = context.page_index < context.page_count - 1
+    if has_before and has_after:
+        return (
+            f"{line} The image before this text shows the page before it, and the last "
+            "image the page after it, both for context only."
+        )
+    if has_before:
+        return (
+            f"{line} The image before this text shows the page before it, for context "
+            "only."
+        )
+    if has_after:
+        return f"{line} The last image shows the page after it, for context only."
+    return line
+
+
 def _labels(labels: Sequence[Label]) -> str:
     """List the PDF's labels with their roles, kinds and descriptions.
 
@@ -290,15 +336,9 @@ def _page_text(context: PageContext) -> list[str]:
     """
 
     index = context.page_index
-    rotation = (
-        f"The image was turned {context.rotation} degrees clockwise to show the page "
-        "upright."
-        if context.rotation
-        else "The image shows the page as it is displayed."
-    )
     sections = [
         f"Page index {index} (page {index + 1} of {context.page_count})\n"
-        f"{_DIRECTIONS[context.writing_direction]} {rotation}"
+        f"{_DIRECTIONS[context.writing_direction]} {_turn(context.rotation)}"
     ]
     if context.repeated_lines:
         found = {
@@ -324,6 +364,35 @@ def _page_text(context: PageContext) -> list[str]:
             + "\n".join(_form_field_line(field, context) for field in fields)
         )
     return sections
+
+
+def _turn(rotation: Angle) -> str:
+    """Say how a page's image was turned to show the page upright.
+
+    Parameters
+    ----------
+    rotation
+        The clockwise rotation applied to the image.
+
+    Returns
+    -------
+    str
+        One sentence.
+
+    Examples
+    --------
+    >>> _turn(90)
+    'The image was turned 90 degrees clockwise to show the page upright.'
+    >>> _turn(0)
+    'The image shows the page as it is displayed.'
+    """
+
+    if rotation:
+        return (
+            f"The image was turned {rotation} degrees clockwise to show the page "
+            "upright."
+        )
+    return "The image shows the page as it is displayed."
 
 
 def _with_user_instructions(system_message: str, instructions: str | None) -> str:
@@ -352,6 +421,22 @@ def _with_user_instructions(system_message: str, instructions: str | None) -> st
     )
 
 
+@dataclass(frozen=True)
+class Neighbor:
+    """A page next to the page to extract, which its requests show for context only.
+
+    Attributes
+    ----------
+    page_index
+        The neighboring page (0-based).
+    rotation
+        The clockwise rotation that makes the neighboring page's content upright.
+    """
+
+    page_index: int
+    rotation: Angle
+
+
 def extract_page(context: PageContext) -> PromptPair:
     """Write the extraction model's messages for one page.
 
@@ -364,7 +449,7 @@ def extract_page(context: PageContext) -> PromptPair:
     -------
     PromptPair
         The instructions, the same for every page of a run, and the text sent with
-        the page image.
+        the page image, which ends by saying which image is the page to extract.
     """
 
     system_message = (
@@ -377,7 +462,33 @@ def extract_page(context: PageContext) -> PromptPair:
     )
     return PromptPair(
         system_message=_with_user_instructions(system_message, context.instructions),
-        user_message="\n\n".join(_page_text(context)),
+        user_message="\n\n".join([*_page_text(context), _images_line(context)]),
+    )
+
+
+def neighbor_label(neighbor: Neighbor, *, context: PageContext) -> str:
+    """Write the text sent right before a neighboring page's image.
+
+    Parameters
+    ----------
+    neighbor
+        The page before or the page after the page to extract.
+    context
+        The context of the page to extract.
+
+    Returns
+    -------
+    str
+        Which side of the page to extract the neighbor is on, its page number and
+        index, how its image was turned, and that it is for context only.
+    """
+
+    side = "before" if neighbor.page_index < context.page_index else "after"
+    return (
+        f"The page {side} the page to extract: page {neighbor.page_index + 1} of "
+        f"{context.page_count}, at page index {neighbor.page_index}. "
+        f"{_turn(neighbor.rotation)} It is for context only, and nothing from it goes "
+        "in the answer."
     )
 
 
@@ -408,7 +519,8 @@ def verify_page(
     PromptPair
         The instructions, the same for every page of a run, and the text sent with
         the page image: the page's details, the extraction, the checks it still
-        fails and its differences from the hints.
+        fails, its differences from the hints, and which image is the page to
+        extract.
     """
 
     system_message = (
@@ -427,6 +539,7 @@ def verify_page(
         + _listed(failures.values()),
         "Differences from the hints, which the page image overrides:\n"
         + _listed(differences.values()),
+        _images_line(context),
     ]
     return PromptPair(
         system_message=_with_user_instructions(system_message, context.instructions),

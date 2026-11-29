@@ -78,8 +78,8 @@ from pydelity.verifying.validators import (
 # The size of a break's request before the survey has made the hints its
 # instructions hold, in characters, without the pages: the instructions with the
 # hints, plus the verdict format. Rounded up from the largest measured on real
-# surveys, 16,741.
-_INSTRUCTIONS_ALLOWANCE_CHARS = 17_000
+# surveys, 18,053.
+_INSTRUCTIONS_ALLOWANCE_CHARS = 19_000
 
 # The size of one page's details in a break's requests before its page file exists,
 # in characters, beyond twice its text-layer characters. Rounded up from real runs
@@ -197,6 +197,7 @@ def _break_file(
             earlier=earlier,
             hints=hints,
             later=later,
+            verdict=kept.verdict,
             verification=None,
         ),
         judged_at=datetime.now(UTC),
@@ -610,6 +611,7 @@ def _no_content_break(
     verdict = BreakVerdict(
         containers=[],
         continues=False,
+        mismatched_boxes=[],
         pieces=[],
         reason=f"{_pages_phrase(empty)} no content items, so nothing can carry on "
         "across the break.",
@@ -802,6 +804,7 @@ def _verified_file(
         earlier=planned.earlier.page_file,
         hints=break_file.hints,
         later=planned.later.page_file,
+        verdict=break_file.verdict,
         verification=verification,
     )
     return break_file.model_copy(

@@ -108,6 +108,32 @@ def _box(*, bbox: Sequence[float], kind: str, label: str, page: PageFacts) -> st
     )
 
 
+def _box_part(box_id: str, page_file: PageFile) -> str:
+    """Name an ID of a box in two forms by what it is on its page.
+
+    Parameters
+    ----------
+    box_id
+        The ID.
+    page_file
+        The page file of the page the verdict names it on.
+
+    Returns
+    -------
+    str
+        ``the table <ID>`` for a table item, ``the container <ID>`` for a
+        container, and the ID alone for anything else.
+    """
+
+    if any(
+        item.id == box_id and item.kind == ItemKind.TABLE for item in page_file.items
+    ):
+        return f"the table {box_id}"
+    if any(container.id == box_id for container in page_file.containers):
+        return f"the container {box_id}"
+    return box_id
+
+
 def _box_style(bbox: Sequence[float], *, height_pt: float, width_pt: float) -> str:
     """Position a box over a page image, in percent of the page.
 
@@ -207,6 +233,11 @@ def _break_card(
         f"as {container.later} on page {later + 1}"
         for number, container in enumerate(verdict.containers, start=1)
     ]
+    boxes = [
+        f"box {number}: {_box_part(box.earlier, pages[earlier])} on page "
+        f"{earlier + 1} and {_box_part(box.later, pages[later])} on page {later + 1}"
+        for number, box in enumerate(verdict.mismatched_boxes, start=1)
+    ]
     issues = (
         "<h4>Review issues</h4>" + _list([issue.message for issue in break_file.issues])
         if break_file.issues
@@ -215,14 +246,16 @@ def _break_card(
     details = (
         f"{_definitions(_break_findings(break_file))}<h4>Pieces</h4>"
         + (f'<ol class="pieces">{pieces}</ol>' if pieces else "<p>None.</p>")
-        + f"<h4>Containers</h4>{_list(containers)}<h4>Reason</h4>"
+        + f"<h4>Containers</h4>{_list(containers)}"
+        f"<h4>Boxes in two forms</h4>{_list(boxes)}<h4>Reason</h4>"
         f'<p class="item-text" dir="auto">{_escape(verdict.reason)}</p>{issues}'
     )
     caption = (
         "Boxes show where each piece ends and starts, the items that repeat it or mark "
-        "it as continued, and the containers that carry on. Solid boxes are items and "
-        "dotted boxes containers. A box marked ! has review issues."
-        if verdict.pieces or verdict.containers
+        "it as continued, the containers that carry on, and each box that is a table "
+        "on one page and a container on the other. Solid boxes are items and dotted "
+        "boxes containers. A box marked ! has review issues."
+        if verdict.pieces or verdict.containers or verdict.mismatched_boxes
         else "The verdict names no items or containers on these pages."
     )
     return (
@@ -272,8 +305,8 @@ def _break_labels(
     -------
     tuple[dict[str, list[str]], dict[str, list[str]]]
         The labels on the earlier page and on the later page, such as
-        ``{"p0001-001": ["start 1", "marker 1"]}``. Pieces and containers are
-        numbered from 1 in the verdict's order.
+        ``{"p0001-001": ["start 1", "marker 1"]}``. Pieces, containers and boxes
+        in two forms are numbered from 1 in the verdict's order.
 
     Examples
     --------
@@ -281,6 +314,7 @@ def _break_labels(
     >>> verdict = BreakVerdict(
     ...     containers=[ContinuingContainer(earlier="p0000-c01", later="p0001-c01")],
     ...     continues=True,
+    ...     mismatched_boxes=[],
     ...     pieces=[
     ...         ContinuingPiece(
     ...             cell_joins=None,
@@ -316,6 +350,9 @@ def _break_labels(
     for number, container in enumerate(verdict.containers, start=1):
         earlier[container.earlier].append(f"container {number}")
         later[container.later].append(f"container {number}")
+    for number, box in enumerate(verdict.mismatched_boxes, start=1):
+        earlier[box.earlier].append(f"two forms {number}")
+        later[box.later].append(f"two forms {number}")
     return dict(earlier), dict(later)
 
 

@@ -155,6 +155,13 @@ Containers. Each bordered or shaded box that carries on across the break goes in
 containers, with its container ID on each page, also when the content inside it \
 starts something new on the page after the break.
 
+Boxes in two forms. Another model extracted each page by itself, so a box or table \
+that carries on across the break can be a table item on one page and a container on \
+the other. Give each such box in mismatched_boxes, with the table's item ID on its \
+page and the container's ID on the other, and join none of its content: no piece \
+links a table to items inside a container. A box that is a container on both pages \
+goes in containers.
+
 Nothing carrying on is a valid answer. Set continues to true when you list at least \
 one piece, and to false with no pieces when nothing carries on. Decide from what the \
 pages show, and in reason quote the text that decides it."""

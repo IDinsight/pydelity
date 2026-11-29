@@ -2,7 +2,8 @@
 title: Page-break checks
 description:
   The checks every page-break verdict goes through, the hint it is compared
-  with, and how the verifier's verdict is compared with the judge's.
+  with, how the verifier's verdict is compared with the judge's, and how a box
+  in two forms is listed.
 sidebar:
   order: 13
 ---
@@ -43,7 +44,8 @@ Check that every ID the verdict names exists on the page it is named for.
 Ends and earlier containers are on the earlier page. Starts, later containers,
 repeated items and the items carrying markers are on the later page. Each entry
 belongs to the item named with it, and each marker's row and cell exist in its
-item's table.
+item's table. Each box in two forms names a table item or a container on each
+page, one of each.
 
 ### `continues`
 
@@ -127,8 +129,8 @@ When only one verdict says content continues, that is the one difference, and
 when neither does, nothing else is compared. Otherwise the pieces are paired by
 their end, then by their start. Each piece left unpaired is a difference, the
 kept verdict's first, and each pair is compared field by field in the kept
-verdict's order. Repeated items, markers, containers and the reason are not
-compared.
+verdict's order. Repeated items, markers, containers, boxes in two forms and the
+reason are not compared.
 
 ### `verdicts_differ`
 
@@ -138,3 +140,21 @@ Each way the verifier's verdict differs from the judge's is a review issue. Its
 verdict's value as `kept` and `verifier`, the `item` and `entry` where the piece
 ends on the page before the break, null when no piece applies, and the `cell` of
 one cell's join. The verdict file's `verification` keeps each difference.
+
+## Boxes in two forms
+
+Page extraction extracts each page by itself, so a box or table that carries on
+across a break can be a table on one page and a container on the other. No join
+links a table's content to a container's, so the verdict records such a box in
+`mismatched_boxes`, by the table's item ID on its page and the container's ID on
+the other. The `ids` and `duplicates` checks cover these IDs like every other ID
+the verdict names.
+
+### `box_forms_differ`
+
+Each box in two forms is a review issue, whatever the checks, the hint and the
+comparison found, and it never sends a verdict back. The judge's boxes come
+first, then each box only the verifier's verdict records. Its `details` hold the
+`earlier` and `later` IDs and which `verdict` records it, `kept` or `verifier`.
+Its `item_id` is the table's item ID when exactly one of the two IDs is a table
+item on its page.

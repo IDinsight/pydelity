@@ -7,10 +7,12 @@ warning and the page is extracted again.
 
 Pages to extract run several at a time, at most
 ``advanced.extraction.concurrent_pages`` at once. For each page, the extraction model
-reads the page. When page extraction's verifier is on, a second request to the same
-model reviews the reading. Python then assigns item IDs, maps boxes to points, and
-writes the figure crops and then the page file. When one page fails, the others are
-canceled and the first error ends the step; page files already written stay valid.
+reads the page, shown between images of the page before and the page after for
+context. When page extraction's verifier is on, a second request to the same model,
+with the same images, reviews the reading. Python then assigns item IDs, maps boxes
+to points, and writes the figure crops and then the page file. When one page fails,
+the others are canceled and the first error ends the step; page files already
+written stay valid.
 """
 
 # Standard Library
@@ -34,12 +36,19 @@ from pydelity.costs.ledger import LEDGER_FILE_NAME, read_ledger
 from pydelity.extracting.llm import (
     ModelPage,
     ModelVerdict,
+    NeighborImage,
     PageInput,
     StepModel,
     ask_extractor,
     ask_verifier,
 )
-from pydelity.extracting.prompts import PROMPT_VERSION, extract_page, verify_page
+from pydelity.extracting.prompts import (
+    PROMPT_VERSION,
+    Neighbor,
+    extract_page,
+    neighbor_label,
+    verify_page,
+)
 from pydelity.extracting.rendering import (
     RENDERING_SETTINGS,
     PdfWorker,
@@ -77,7 +86,7 @@ from pydelity.extracting.validators import (
 )
 from pydelity.review import CheckFailure, ExtractionCheckName, ReviewIssue
 from pydelity.schema_versions import PAGE_SCHEMA_VERSION
-from pydelity.surveying.schemas import Facts, PdfSurvey
+from pydelity.surveying.schemas import Angle, Facts, PdfSurvey
 from pydelity.surveying.validators import covering_range
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import (
@@ -90,8 +99,8 @@ from pydelity.utils.fingerprints import fingerprint
 
 # The size of a page's extractor and verifier requests before the survey has made the
 # profile they are built from, in characters: the instructions, the profile's labels,
-# the page's details and the answer or verdict format. Rounded up from the measured
-# requests with a small profile.
+# the page's details, the labels of the page before and the page after, and the answer
+# or verdict format. Rounded up from the measured requests with a small profile.
 _EXTRACTOR_ALLOWANCE_CHARS = 20_000
 _VERIFIER_ALLOWANCE_CHARS = 24_000
 
@@ -275,10 +284,21 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
     image = await run.worker.page_image(
         page_index=page_index, rotation=context.rotation
     )
+    neighbors = [
+        NeighborImage(
+            image=await run.worker.page_image(
+                page_index=neighbor.page_index, rotation=neighbor.rotation
+            ),
+            neighbor=neighbor,
+        )
+        for neighbor in page.neighbors
+    ]
     page_text = await run.worker.call(
         lambda document: read_page_text(document, context=context)
     )
-    page_input = PageInput(context=context, image=image, page_text=page_text)
+    page_input = PageInput(
+        context=context, image=image, neighbors=neighbors, page_text=page_text
+    )
 
     extracted = await ask_extractor(model=run.model, page=page_input)
     verified = None
@@ -471,6 +491,61 @@ def _kept_answer(*, extracted: ModelPage, verified: ModelVerdict | None) -> _Kep
             verdict=verified.verdict,
         ),
     )
+
+
+def _neighbor_indexes(*, page_count: int, page_index: int) -> list[int]:
+    """List the pages next to a page that the PDF has.
+
+    Parameters
+    ----------
+    page_count
+        How many pages the PDF has.
+    page_index
+        The page (0-based).
+
+    Returns
+    -------
+    list[int]
+        The page before and the page after, where the PDF has them, in page order.
+
+    Examples
+    --------
+    >>> _neighbor_indexes(page_count=5, page_index=2)
+    [1, 3]
+    >>> _neighbor_indexes(page_count=5, page_index=0)
+    [1]
+    >>> _neighbor_indexes(page_count=1, page_index=0)
+    []
+    """
+
+    return [
+        other for other in (page_index - 1, page_index + 1) if 0 <= other < page_count
+    ]
+
+
+def _neighbors(*, page_index: int, survey: PdfSurvey) -> list[Neighbor]:
+    """Find the pages a page's requests show for context, with their rotations.
+
+    Parameters
+    ----------
+    page_index
+        The page (0-based).
+    survey
+        The survey, for the PDF's page count and each page's rotation.
+
+    Returns
+    -------
+    list[Neighbor]
+        The page before and the page after, where the PDF has them, in page order,
+        whether or not they are selected.
+    """
+
+    return [
+        Neighbor(page_index=other, rotation=_rotation(page_index=other, survey=survey))
+        for other in _neighbor_indexes(
+            page_count=len(survey.facts.pages), page_index=page_index
+        )
+    ]
 
 
 def _page_file_name(page_index: int) -> str:
@@ -684,6 +759,30 @@ def _reusable_page(
     return saved
 
 
+def _rotation(*, page_index: int, survey: PdfSurvey) -> Angle:
+    """Find the rotation that makes a page's content upright.
+
+    Parameters
+    ----------
+    page_index
+        The page (0-based), which must be in the PDF.
+    survey
+        The survey, whose profile gives the rotation of page ranges.
+
+    Returns
+    -------
+    Angle
+        The rotation of the first range inside the PDF that covers the page, else 0.
+    """
+
+    rotation = covering_range(
+        survey.profile.rotation,
+        page_count=len(survey.facts.pages),
+        page_index=page_index,
+    )
+    return 0 if rotation is None else rotation.degrees
+
+
 def _saved_page(
     *, output_folder: Path, page_index: int, quiet: bool
 ) -> PageFile | None:
@@ -827,12 +926,17 @@ class PlannedPage:
         The fingerprint of ``inputs``.
     inputs
         What the page's extraction depends on, its context included.
+    neighbors
+        The page before and the page after, where the PDF has them, in page order,
+        which the page's requests show for context. They are not part of ``inputs``,
+        so they do not change the fingerprint.
     saved
         The page file to reuse, or ``None`` when the page is to be extracted.
     """
 
     fingerprint: str
     inputs: PageInputs
+    neighbors: list[Neighbor]
     saved: PageFile | None
 
     @property
@@ -967,9 +1071,6 @@ def page_context(*, config: Config, page_index: int, survey: PdfSurvey) -> PageC
     direction = covering_range(
         profile.writing_direction.ranges, page_count=page_count, page_index=page_index
     )
-    rotation = covering_range(
-        profile.rotation, page_count=page_count, page_index=page_index
-    )
 
     # Being listed in an artifact wins over being listed as content.
     uses: dict[str, RepeatedLineUse] = {
@@ -999,7 +1100,7 @@ def page_context(*, config: Config, page_index: int, survey: PdfSurvey) -> PageC
         page_count=page_count,
         page_index=page_index,
         repeated_lines=repeated_lines,
-        rotation=0 if rotation is None else rotation.degrees,
+        rotation=_rotation(page_index=page_index, survey=survey),
         rotation_attribute=page.rotation_attribute,
         text_quality=page.text.quality,
         width_pt=page.width_pt,
@@ -1097,7 +1198,8 @@ def plan_pages(
     A page file is reused when it is valid, its fingerprint matches the page's
     inputs, ``overwrite`` is not set, and it holds a verifier's review or page
     extraction's verifier is off. A damaged page file gives a warning, and the plan
-    is logged.
+    is logged. Each planned page also names the page before and the page after,
+    where the PDF has them, which its requests show for context.
 
     Parameters
     ----------
@@ -1126,7 +1228,14 @@ def plan_pages(
             output_folder=output_folder, page_index=page_index, quiet=quiet
         )
         reusable = _reusable_page(saved, config=config, expected=expected, quiet=quiet)
-        planned.append(PlannedPage(fingerprint=expected, inputs=inputs, saved=reusable))
+        planned.append(
+            PlannedPage(
+                fingerprint=expected,
+                inputs=inputs,
+                neighbors=_neighbors(page_index=page_index, survey=survey),
+                saved=reusable,
+            )
+        )
 
     reused = sum(page.saved is not None for page in planned)
     if quiet:
@@ -1169,14 +1278,21 @@ def request_sizes(
         context = page.inputs.context
         extractor = extract_page(context)
         verifier = verify_page(context, answer=empty, differences={}, failures={})
+        labels = sum(
+            len(neighbor_label(neighbor, context=context))
+            for neighbor in page.neighbors
+        )
         sizes.append(
             PageRequestSize(
                 extractor_chars=len(extractor.system_message)
                 + len(extractor.user_message)
+                + labels
                 + answer_format,
+                images=1 + len(page.neighbors),
                 text_chars=survey.facts.pages[context.page_index].text.chars,
                 verifier_chars=len(verifier.system_message)
                 + len(verifier.user_message)
+                + labels
                 + verdict_format,
             )
         )
@@ -1189,7 +1305,8 @@ def request_sizes_before_survey(
     """Size the selected pages' requests before the survey has run.
 
     The requests are built from the survey's profile, so their size is an
-    allowance.
+    allowance. Each page's images are its own and those of the page before and the
+    page after, where the PDF has them.
 
     Parameters
     ----------
@@ -1204,9 +1321,12 @@ def request_sizes_before_survey(
         Each page's request sizes, in the order of ``page_indexes``.
     """
 
+    page_count = len(facts.pages)
     return [
         PageRequestSize(
             extractor_chars=_EXTRACTOR_ALLOWANCE_CHARS,
+            images=1
+            + len(_neighbor_indexes(page_count=page_count, page_index=page_index)),
             text_chars=facts.pages[page_index].text.chars,
             verifier_chars=_VERIFIER_ALLOWANCE_CHARS,
         )

@@ -25,10 +25,11 @@ The contents of `page_breaks/<NNNN>-<NNNN>.json`: one break's verdict.
   on.
 - `issues` (list of objects ([`issues[]`](#issues)); required): The break's
   review issues, in this order: checks still failing on the kept verdict, hint
-  differences, and each way the verifier's verdict differs from the kept
-  verdict. Hint differences are listed unless the verifier's verdict matches the
-  kept verdict, so on a break no verifier judged every one is listed. The
-  `hints` list keeps them either way.
+  differences, each box in two forms that either verdict records, and each way
+  the verifier's verdict differs from the kept verdict. Hint differences are
+  listed unless the verifier's verdict matches the kept verdict, so on a break
+  no verifier judged every one is listed. The `hints` list keeps them either
+  way. Boxes in two forms are always listed.
 - `judged_at` (date and time (ISO 8601); required): When the verdict file was
   written (UTC).
 - `judgment` (one of `model`, `no_content`; required): How the verdict was made:
@@ -94,13 +95,14 @@ A problem a person should review.
 
 - `check` (one of `ids`, `continues`, `duplicates`, `joins`, `furniture`,
   `header_rows`, `repeats`, `markers` or `verdicts_differ` or `start_markers` or
-  one of `labels`, `content`, `languages`, `boxes`, `containers`, `captions` or
-  one of `reading_order`, `artifacts`, `form_fields`, `text_dropped`,
-  `text_added` or `no_matching_label` or one of `labels`, `regions`, `rotation`,
-  `page_numbering`, `artifacts`, `writing_direction`, `languages` or one of
-  `rotation_differs`, `page_number_differs` or `verifier`; required): What found
-  the problem: a check, a hint or another source. `step` says whose, since two
-  steps can have checks and hints of the same name.
+  `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
+  `containers`, `captions` or one of `reading_order`, `artifacts`,
+  `form_fields`, `text_dropped`, `text_added` or `no_matching_label` or one of
+  `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
+  `writing_direction`, `languages` or one of `rotation_differs`,
+  `page_number_differs` or `verifier`; required): What found the problem: a
+  check, a hint or another source. `step` says whose, since two steps can have
+  checks and hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
@@ -109,7 +111,9 @@ A problem a person should review.
   (`item_refs`, `item_ids`). A `verifier` issue gives the problem's `category`,
   with its `item_ref` on a page. A `verdicts_differ` issue gives the
   difference's `details`, with the `field`, the `kept` and `verifier` values,
-  and the `item`, `entry` and `cell` where they apply.
+  and the `item`, `entry` and `cell` where they apply. A `box_forms_differ`
+  issue gives the box's ID on the page before the break and on the page after it
+  (`earlier`, `later`), and the `verdict` that records it, `kept` or `verifier`.
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
 - `message` (string; required): What is wrong.
@@ -129,6 +133,12 @@ A verdict on one break: whether content continues across it, and how.
   none does.
 - `continues` (boolean; required): Whether any content carries on from the
   earlier page to the later page.
+- `mismatched_boxes` (list of objects
+  ([`verdict.mismatched_boxes[]`](#verdictmismatched_boxes)); required): Each
+  box or table that carries on across the break as a table item on one page and
+  a container on the other, named by the table's item ID on its page and the
+  container's ID on the other. No piece joins such a box's content. Empty when
+  there is none.
 - `pieces` (list of objects ([`verdict.pieces[]`](#verdictpieces)); required):
   Each piece of content that carries on across the break; empty when nothing
   continues.
@@ -224,6 +234,15 @@ A bordered or shaded box that continues across the break.
 
 - `earlier` (string; required): The box's container ID on the earlier page.
 - `later` (string; required): The box's container ID on the later page.
+
+## `verdict.mismatched_boxes[]`
+
+A box that is a table on one page of a break and a container on the other.
+
+- `earlier` (string; required): On the earlier page, the table's item ID or the
+  box's container ID.
+- `later` (string; required): On the later page, the table's item ID or the
+  box's container ID.
 
 ## `verdict.pieces[]`
 

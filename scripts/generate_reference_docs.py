@@ -1196,14 +1196,34 @@ def page_break_checks_page() -> _Page:
                 "break, null when no piece applies, and the ``cell`` of one cell's "
                 "join. The verdict file's ``verification`` keeps each difference."
             ),
+            "## Boxes in two forms",
+            _prose(
+                "Page extraction extracts each page by itself, so a box or table that "
+                "carries on across a break can be a table on one page and a container "
+                "on the other. No join links a table's content to a container's, so "
+                "the verdict records such a box in ``mismatched_boxes``, by the "
+                "table's item ID on its page and the container's ID on the other. "
+                "The ``ids`` and ``duplicates`` checks cover these IDs like every "
+                "other ID the verdict names."
+            ),
+            "### `box_forms_differ`",
+            _prose(
+                "Each box in two forms is a review issue, whatever the checks, the "
+                "hint and the comparison found, and it never sends a verdict back. "
+                "The judge's boxes come first, then each box only the verifier's "
+                "verdict records. Its ``details`` hold the ``earlier`` and ``later`` "
+                "IDs and which ``verdict`` records it, ``kept`` or ``verifier``. Its "
+                "``item_id`` is the table's item ID when exactly one of the two IDs "
+                "is a table item on its page."
+            ),
         ]
     )
     return _Page(
         body=body,
         description=(
             "The checks every page-break verdict goes through, the hint it is "
-            "compared with, and how the verifier's verdict is compared with the "
-            "judge's."
+            "compared with, how the verifier's verdict is compared with the "
+            "judge's, and how a box in two forms is listed."
         ),
         name="page-break-checks",
         order=13,

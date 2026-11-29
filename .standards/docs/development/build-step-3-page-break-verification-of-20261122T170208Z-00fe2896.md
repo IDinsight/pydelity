@@ -17,7 +17,7 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
 - `Architecture`:
   `.standards/docs/specs/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md`
 - `Request`:
-  `Build page-break verification (step 3) on top of 0.2.0: one verdict per break between consecutive pages, judged from both whole pages, naming the continuing pieces by item ID with their join rules, repeated header rows, repeated items, continuation markers and continuing containers; code checks and the survey's start-marker hint; an opt-in verifier; the step's settings, pause, estimate, spend control, reuse, review list, report, Python functions, smoke test and reference pages, ready for release 0.3.0. Rework of 2026-11-28 after the real Anthropic runs (DEV-012 to DEV-016): new_entry from a text item, a repeat cell join, the unfinished-text rule, a narrower start-marker hint, and a verifier that judges each break a second time without seeing the first, compared in code. Second rework of 2026-11-28 after the GPF runs (DEV-017): a paragraph-end cue in the instructions. Third rework of 2026-11-28 after the runs on that prompt (DEV-018): a finished-row cue in the instructions. Fourth rework of 2026-11-29 after the whole-CAPS runs (DEV-019, DEV-020): newline as a cell join with its cue, a hints heading that says the survey's page numbers are page indexes, and page extraction's rule that a boxed one-column layout is a container, with its verifier's review list checking the table-versus-container mistake both ways.`
+  `Build page-break verification (step 3) on top of 0.2.0: one verdict per break between consecutive pages, judged from both whole pages, naming the continuing pieces by item ID with their join rules, repeated header rows, repeated items, continuation markers and continuing containers; code checks and the survey's start-marker hint; an opt-in verifier; the step's settings, pause, estimate, spend control, reuse, review list, report, Python functions, smoke test and reference pages, ready for release 0.3.0. Rework of 2026-11-28 after the real Anthropic runs (DEV-012 to DEV-016): new_entry from a text item, a repeat cell join, the unfinished-text rule, a narrower start-marker hint, and a verifier that judges each break a second time without seeing the first, compared in code. Second rework of 2026-11-28 after the GPF runs (DEV-017): a paragraph-end cue in the instructions. Third rework of 2026-11-28 after the runs on that prompt (DEV-018): a finished-row cue in the instructions. Fourth rework of 2026-11-29 after the whole-CAPS runs (DEV-019, DEV-020): newline as a cell join with its cue, a hints heading that says the survey's page numbers are page indexes, and page extraction's rule that a boxed one-column layout is a container, with its verifier's review list checking the table-versus-container mistake both ways. Fifth rework of 2026-11-29 after the whole-CAPS runs on those prompts (DEV-021, DEV-022): page extraction requests also carry the neighboring pages' images, in page order, for context only, with a rule that gives a box carrying on across pages one form, and the estimate counts every image; page-break verdicts record a box given as a table on one page and a container on the other, and code lists each on the review list.`
 
 ## Build Steps
 
@@ -2197,6 +2197,429 @@ SHA-256 starting `e8bba26bf908e44c`.
   instructions need new output folders or `--overwrite`.
 - Guides that say how page extraction gives tables and boxes are Documenter's.
 
+### DEV-021 — Page extraction shows the neighboring pages and gives a box one form
+
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-071, AC-072, AC-073`
+
+**Goal**
+
+Send each extractor and extraction verifier request the page before and the page
+after as images, in page order, for context only; add the one-form rule; and
+price and measure every image a request carries.
+
+**Affected Area**
+
+MODIFY `src/pydelity/extracting/prompts.py` (module docstring, `_RULES`, both
+user messages, a `Neighbor` type and `neighbor_label`),
+`src/pydelity/extracting/llm.py` (module docstring, `PageInput`, `_content`, a
+`NeighborImage` type), `src/pydelity/extracting/extraction.py` (`PlannedPage`,
+`plan_pages`, `page_context`, `_extract_page`, `request_sizes`,
+`request_sizes_before_survey`, the allowances' comment),
+`src/pydelity/costs/budget.py` (`PageRequestSize`, `estimate_extraction`). The
+generated reference pages only if the generator's output changes.
+
+**Expected Outcome**
+
+- `_RULES`, which both extraction prompts carry:
+  - "Containers" ends with `AC-072`'s rule word for word, after `AC-068`'s:
+    "When a box or table carries on from or onto a neighboring page, give it the
+    same form on every page, decided by how its body runs, not by a heading row
+    at its top."
+  - A new paragraph after "Hints.": "Neighboring pages. The image of the page to
+    extract comes between images of the page before it and the page after it,
+    where the PDF has them. The text right before each image says which page it
+    shows, and each image is turned upright. The neighboring pages are for
+    context only. They show how a box, table, list or paragraph that runs across
+    the page's edge carries on. Give only the content of the page to extract,
+    with no item, text, ref or box from a neighboring page."
+- Both user messages, which still start with `Page index <i> (`, end with a line
+  built from the page's index and the PDF's page count: "The image right after
+  this text is the page to extract." and, where the PDF has them, "The image
+  before this text shows the page before it" and "the last image the page after
+  it", "for context only". A one-page PDF's line has only the first sentence.
+- `Neighbor` (`page_index`, `rotation`) is a frozen dataclass in
+  `extracting/prompts.py`, beside the function that writes its label, as
+  `verifying/prompts.py` keeps `BreakPrompts`.
+  `neighbor_label(neighbor, context=...)` writes, for example, "The page before
+  the page to extract: page 4 of 120, at page index 3. The image was turned 90
+  degrees clockwise to show the page upright. It is for context only, and
+  nothing from it goes in the answer." The turn sentence is the one the page's
+  own text uses. No label holds `Page index <n> (`, so the stand-in still routes
+  each request by its own page's line.
+- `plan_pages` gives each `PlannedPage` its `neighbors`, the page before and the
+  page after where the PDF has them, whether or not `pages` selects them, in
+  page order, each with the rotation the survey's profile gives it. A private
+  `_rotation` finds it, and `page_context` uses the same helper for the page's
+  own rotation. `PageInputs`, page fingerprints, page files and both
+  `PROMPT_VERSION`s do not change, so saved page files are reused.
+- `PageInput` gains `neighbors: list[NeighborImage]` (`image`, `neighbor`).
+  `_content` gives, in order: the page before's label and image (when there is
+  one), the user message and the page's image, the page after's label and image
+  (when there is one), then the cache point. Every image carries the provider's
+  detail value. `_extract_page` renders each neighbor with
+  `PdfWorker.page_image` and its own rotation, on the step's one worker, and
+  passes them to both agents. Each page task renders its neighbors itself, with
+  no shared image store, the simpler choice the design allows.
+- `PageRequestSize` gains `images: int`, 1 to 3. `request_sizes` counts a page's
+  images and adds its neighbors' labels to `extractor_chars` and
+  `verifier_chars`. `request_sizes_before_survey` counts images from the facts'
+  page count. `estimate_extraction` adds `images * image_tokens` to both agents'
+  input, expected and maximum, and its docstring says so. Spend control is
+  unchanged: `LedgerModel` already counts every image a request carries.
+- `_EXTRACTOR_ALLOWANCE_CHARS` (20,000) and `_VERIFIER_ALLOWANCE_CHARS` (24,000)
+  stay at least the largest requests measured with both rules, the new paragraph
+  and line, and two neighbors' labels, with a small profile. They are raised and
+  rounded up only if a measured request passes them. Their comment says the
+  figure includes the neighbors' labels.
+- Rules and labels name no document, label, language or direction. Page-break
+  verification's requests do not change.
+
+**Self-Check**
+
+The lint commands; pytest and doctests, listing for Tester each test that fails
+or pins one image per request, the old content parts or `PageRequestSize`
+without `images`; a scratchpad script that records each page's fingerprint from
+the local real surveys before the change and checks they match after; a
+scratchpad stand-in run (`tests/fixtures/mock_providers.py`) on a multi-page and
+a one-page test PDF, with and without the extraction verifier and with `pages`
+selecting one page, that reads the logged request bodies for: the parts' order,
+1 to 3 images (first, middle, last, one-page), each neighbor's image equal to
+its page's `page_image` with its rotation, the rule and paragraph once in each
+prompt's instructions, the closing line, each request answered with its own
+page's answer, and no `Page index <n> (` in a label; a check that the ledger
+model counts each request's images; the estimate with 1 to 3 images before and
+after the survey; the requests measured with the smallest profile on the local
+surveys, before and after; the rules checked for document, label, language and
+direction words; the reference-page generator and the Markdown formatter, with
+any changed page listed.
+
+Evidence, 2026-11-29, repo root, on `1ba6aa4` plus the uncommitted DEV-021
+changes (macOS arm64, Python 3.13.9, tools from `.venv/bin`). Assessed content:
+`git diff HEAD -- src scripts examples docs` (4 files, 358 insertions and 52
+deletions), SHA-256 starting `b9113e110272fa7d`.
+
+- `ruff check scripts src tests`, `ruff format --check scripts src tests` (101
+  files) and `ty check scripts src tests`: all passed.
+  `interrogate scripts src tests`: 100%.
+- `.venv/bin/pytest --numprocesses auto -p no:cacheprovider`: 256 passed, 7
+  failed, all in `tests/pydelity/extracting/test_extraction.py` and all pinning
+  the old request shape. For Tester:
+  - `test_each_page_request_carries_one_upright_image_and_only_its_own_instructions[anthropic]`
+    and `[openai]` count one image per request; the page's first request now
+    carries two.
+  - `test_page_prompts_give_what_the_pdf_and_the_survey_say_as_hints` unpacks a
+    request's content into three parts.
+  - `test_the_verifier_s_verdict_decides_the_kept_answer_and_its_issues[passed]`,
+    `[correction_kept]` and `[correction_rejected]`, and
+    `test_an_answer_failing_a_check_is_sent_back_then_kept_with_its_failure_listed[passed]`
+    read the verifier message's last section as the hint differences, which the
+    closing line now follows. No test builds `PageRequestSize`, so none fails on
+    `images`. `--doctest-modules src`: 42 passed, 1 skipped (the two new
+    examples, for `_turn` and `_neighbor_indexes`, included).
+- Scratchpad `dev021_measure.py` (read only, `PYTHONPATH=src`), run before and
+  after on every page file under `pydelity-output/`: 3,623 load, 132 written by
+  older versions do not.
+  - Fingerprints: `page_fingerprint(inputs)` equals the stored fingerprint for
+    all 3,623 before and after, and none changed.
+  - Smallest profile (4 labels, 80 pages), extractor and verifier requests:
+    before 16,092 to 16,301 and 20,107 to 20,316; after, with both neighbors'
+    labels where the PDF has them, 17,041 to 17,504 and 21,056 to 21,519. Both
+    stay under `_EXTRACTOR_ALLOWANCE_CHARS` (20,000) and
+    `_VERIFIER_ALLOWANCE_CHARS` (24,000), so they are unchanged.
+  - Two neighbors add 1,157 to 1,211 characters to a request, one neighbor 926
+    to 967 (the rule, the paragraph, the closing line and the labels).
+  - The largest profile (12 labels, `data/gpf_reading/pages/0062.json`) now
+    measures 20,340 and 24,355, above the allowances. The allowances are set
+    from a small profile, as the design says, and apply only before the survey.
+- Scratchpad `dev021_check.py`, a pytest module run with the repo's fixtures
+  (`PYTHONPATH=. pytest -p tests.conftest -p tests.pydelity.extracting.conftest`)
+  against the stand-in: 7 of 7 passed.
+  - A three-page PDF whose survey turns page index 2 by 90 degrees, all pages,
+    with the extraction verifier, for Anthropic and OpenAI: six requests. Each
+    has its parts in page order (first page: text, image, label, image; middle:
+    label, image, text, image, label, image; last: label, image, text, image).
+    Each image equals `PdfWorker.page_image` of its page with that page's
+    rotation. Each request's body holds `Page index <n> (` once, for its own
+    page, and each page file keeps its own page's answer. The closing lines and
+    the middle page's two labels read as planned, the page after's with "turned
+    90 degrees clockwise". Both prompts' instructions hold `AC-072`'s rule once,
+    after `AC-068`'s, and the new paragraph once. OpenAI images keep detail
+    `original`.
+  - `pages="2"` on the three-page PDF: the one request still carries both
+    neighbors.
+  - A one-page PDF, with the verifier: both requests are the text and one image,
+    and the text ends with "The image right after this text is the page to
+    extract."
+  - A second run reuses all three page files, with the same fingerprints.
+  - `_content` for a middle page measures 3 images in `LedgerModel`'s
+    `_user_content_size`, so spend control reserves `image_tokens` for each.
+  - `request_sizes_before_survey` gives 2, 3, 3, 3, 2 images on a five-page PDF
+    and 1 on a one-page PDF.
+- Scratchpad estimate check (`resolve_config` with `anthropic:claude-opus-5-5`,
+  `image_tokens` 4,784): with and without the verifier, each extra image adds
+  one image's input price per agent to the expected cost and per agent and
+  attempt to the maximum, exactly.
+- The added prompt text names none of 22 document, label, language and direction
+  words checked, such as "CAPS", "ASSESSMENT", "Arabic", "right-to-left",
+  "left", "bottom" and "above". "right" occurs only as "right before" and "right
+  after", and "top" only in `AC-072`'s own wording ("a heading row at its top").
+  Page extraction's `PROMPT_VERSION` is 1.
+- `scripts/generate_reference_docs.py`, then the Markdown formatter (outside the
+  sandbox, which blocks prek's log in `~/.cache/prek`), twice: no reference page
+  changed.
+- Rendering on `data/caps_english_hl_grade_3_fs.pdf` takes 0.111 seconds per
+  page image (30 pages), so two neighbors add about 0.22 seconds per page task
+  on the one PyMuPDF thread, about 32 seconds over 142 pages.
+
+**Implementation Notes**
+
+- Each page task renders its neighbors itself. At 0.111 seconds an image, a
+  shared image store would save little and needs a rule for when to drop an
+  image.
+- `_rotation` gives `page_context` and the neighbors the same rotation for a
+  page. `_neighbor_indexes` serves `plan_pages` and
+  `request_sizes_before_survey`.
+- The extractor's opening ("You read one page of a PDF from an image of it") is
+  unchanged; the neighbors paragraph and the closing line name which image is
+  the page to extract.
+- Both `PROMPT_VERSION`s stay 1, so saved page files are reused without the
+  neighbors and the rules. Real runs on the changed requests need new output
+  folders or `--overwrite`.
+- Guides that say how page extraction shows the neighboring pages are
+  Documenter's.
+
+### DEV-022 — Page-break verification records and lists a box in two forms
+
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`:
+`AC-069, AC-070, AC-022, AC-031, AC-033, AC-039`
+
+**Goal**
+
+Let the verdict record a box or table that carries on as a table on one page and
+a container on the other, check those entries, and list each one on the review
+list whatever else holds.
+
+**Affected Area**
+
+MODIFY `src/pydelity/verifying/schemas.py` (`MismatchedBox`,
+`BreakVerdict.mismatched_boxes`), `src/pydelity/review.py` (`BreakIssueName`,
+`IssueName`, the `ReviewIssue.details` docstring),
+`src/pydelity/verifying/prompts.py` (`_RULES`),
+`src/pydelity/verifying/validators.py` (`check_ids`, `check_duplicates`,
+`review_issues`), `src/pydelity/verifying/verification.py` (both `review_issues`
+calls, the `no_content` verdict, `_INSTRUCTIONS_ALLOWANCE_CHARS` and its
+comment), `src/pydelity/report/html.py` (the break card, `_break_labels` and its
+doctest), `tests/fixtures/break_answers/irs_form_1040a_1965_scan.json` (the one
+canned break answer), `scripts/generate_reference_docs.py` (the checks page);
+regenerate `docs/src/content/docs/reference/page-break-json.md` and
+`page-break-checks.md`.
+
+**Expected Outcome**
+
+- `MismatchedBox` (`earlier`, `later`), placed before `BreakVerdict`. Its
+  docstrings say each is, on its page, the table's item ID or the box's
+  container ID. `BreakVerdict.mismatched_boxes: list[MismatchedBox]` is
+  required, between `continues` and `pieces`. Its docstring, which the model
+  reads: each box or table that carries on across the break as a table item on
+  one page and a container on the other, named by the table's item ID on its
+  page and the container's ID on the other; no piece joins its content; empty
+  when there is none. `continues` stays about pieces only.
+  `BREAK_SCHEMA_VERSION` stays `"1.0"`.
+- `review.py` gains `BreakIssueName = Literal["box_forms_differ"]`, a review
+  issue found without a check, hint or comparison, as `ExtractionIssueName` is
+  for page extraction. `IssueName` includes it. `ReviewIssue.details`'s
+  docstring describes the keys `earlier`, `later` and `verdict`.
+- `_RULES` gains a paragraph after "Containers": "Boxes in two forms. Another
+  model extracted each page by itself, so a box or table that carries on across
+  the break can be a table item on one page and a container on the other. Give
+  each such box in mismatched_boxes, with the table's item ID on its page and
+  the container's ID on the other, and join none of its content: no piece links
+  a table to items inside a container. A box that is a container on both pages
+  goes in containers." `PROMPT_VERSION` stays 1.
+- `ids` also fails a `mismatched_boxes` entry whose `earlier` is not a table
+  item or container on page N, whose `later` is not one on page N+1, or whose
+  two IDs are not exactly one table item and one container. A failure's
+  `details` give the ID under `item` when it is an item on its page, else
+  `container`.
+- `duplicates` also fails an ID on one page named more than once across
+  `containers` and `mismatched_boxes`, when at least one mention is in
+  `mismatched_boxes`. The existing message for a container named twice in
+  `containers` alone stays.
+- `review_issues` takes the kept `verdict`. After the hint differences and
+  before the verdict differences, it lists one `box_forms_differ` issue for each
+  kept entry, then, when the verifier ran, one for each verifier entry whose
+  `earlier` and `later` pair the kept verdict lacks. They are listed whether or
+  not the judgments match and whatever the checks and hints found, also for an
+  entry that fails a check. `details`: `earlier`, `later`, `verdict` (`"kept"`
+  or `"verifier"`). `item_id` is the table's item ID when exactly one of the two
+  IDs is a table item on its page, else `None`. The message names both pages,
+  then the table and the container with their page numbers, says page extraction
+  gave the box a different form on each page so no join links its content, and
+  adds that only the second judgment records it when that holds. No listing
+  reaches `run_checks`, a retry message or a status.
+- `verification.py` passes the kept verdict to both `review_issues` calls, and
+  the `no_content` verdict has `mismatched_boxes=[]`.
+  `_INSTRUCTIONS_ALLOWANCE_CHARS` is at least the longest instructions and
+  verdict format measured on the local real surveys, rounded up to the next
+  thousand as before (17,000 now; the rule and field add about 900 characters to
+  the largest, 16,741), and its comment gives the new largest figure.
+- The break card lists the kept verdict's boxes under "Boxes in two forms", each
+  as `box <n>: the table <ID> on page <n> and the container <ID> on page <n>`,
+  and draws both on the page images, labeled `two forms <n>`. The caption
+  mentions them, and a verdict with only such boxes no longer shows "names no
+  items or containers". A box only the verifier records shows in the card's
+  review issues, not on the images.
+- The canned break answer gains `"mismatched_boxes": []`, so stand-in runs and
+  the smoke script keep loading it.
+- The checks page gains a `box_forms_differ` section after `verdicts_differ`,
+  describing the listing and its `details`. The JSON page picks up
+  `mismatched_boxes` from the docstrings.
+- Verdict files written before this step no longer validate, so a run warns
+  `damaged_output` and judges such a break again (design, **Risks and
+  Follow-up**). No migration.
+
+**Self-Check**
+
+The lint commands; pytest and doctests, listing for Tester each test that fails
+on verdicts or answers without `mismatched_boxes`, `review_issues` without
+`verdict`, or the old card; a scratchpad script with hand-built page files
+(`tests/pydelity/verifying/conftest.py`'s builders) for: a table-to-container
+and a container-to-table entry passing `ids` and `duplicates`; two tables, two
+containers, a missing ID and a text item failing `ids` with the right `details`
+key; an ID named across `containers` and `mismatched_boxes` failing
+`duplicates`; `review_issues` with no verifier, a matching verifier and a
+differing one, kept-only, verifier-only and shared entries, an entry failing
+`ids`, and the issue order, `details`, `item_id` and message; no listing in
+`run_checks` or `retry_message`; the built instructions holding the paragraph
+once and none of the language, script, document, label or direction words
+checked before; the instructions and verdict format measured on every local
+survey that loads, before and after; a report built from a verdict file with a
+box in two forms, read for the heading, list, boxes and caption; a stand-in run
+on the IRS fixture that loads the canned break answer; the reference-page
+generator and the Markdown formatter, run twice with no change the second time.
+
+Evidence, 2026-11-29, repo root, on `1ba6aa4` plus the uncommitted DEV-021 and
+DEV-022 changes (macOS arm64, Python 3.13.9, tools from `.venv/bin`). Assessed
+content: `git diff HEAD -- src scripts examples tests docs` (17 files, 869
+insertions and 132 deletions), SHA-256 starting `015496452122b076`. DEV-022's
+part is the unstaged `git diff -- src scripts examples tests docs` (13 files,
+511 insertions and 80 deletions), SHA-256 starting `677b56646d8f0baa`, since
+DEV-021's files are staged.
+
+- `ruff check scripts src tests` and `ruff format --check scripts src tests`
+  (101 files): passed. `interrogate scripts src tests`: 100%.
+  `ty check scripts src tests`: `src` and `scripts` pass. 4 errors, all in
+  `tests/pydelity/verifying/test_validators.py` (lines 321, 729, 817 and 824),
+  where `review_issues` is called without `verdict`.
+- `.venv/bin/pytest -p no:cacheprovider`: 214 passed, 49 failed. For Tester:
+  - The 7 from DEV-021 in `tests/pydelity/extracting/test_extraction.py`,
+    unchanged.
+  - 26 in `tests/pydelity/verifying/test_validators.py`. 25 build verdicts
+    through `_verdict` (line 279), and
+    `test_verdicts_that_differ_only_in_what_is_not_compared_match` builds one at
+    line 772, all without `mismatched_boxes`. The four `review_issues` calls
+    above also lack `verdict`.
+  - 14 in `tests/pydelity/verifying/test_verification.py`. Their break answers
+    (`_NOTHING_CONTINUES` at line 65, and the answers at lines 182 and 616) lack
+    `mismatched_boxes`, so the stand-in's answers fail the output schema and the
+    judge runs out of retries. In
+    `test_a_refused_verifier_request_keeps_the_judge_s_verdict_for_the_next_run`
+    the judge, not the verifier, now fails, so its message match fails.
+  - 2 in `tests/pydelity/report/test_html.py`:
+    `test_a_break_card_shows_its_pieces_beside_both_pages_with_links_from_issues`
+    and `test_a_break_with_an_empty_page_and_markup_in_a_verdict_show_safely`,
+    whose break answers (lines 421 and 492) lack `mismatched_boxes`. No test
+    pins the old caption text.
+  - `--doctest-modules src`: 42 passed, 1 skipped (`_break_labels`' example now
+    gives `mismatched_boxes=[]`).
+- Scratchpad `dev022_measure.py` (read only), on every `pdf_survey.json` under
+  `pydelity-output/`: 92 load, and 42 written before surveys held `hints` and
+  `verification` do not.
+  - Before, on the committed `src` (`git archive HEAD src`): verdict format
+    5,421 characters, totals 13,594 to 16,741, the largest
+    `real-hints/openai/verify/irs_form_w9`.
+  - After: verdict format 6,298 (877 more, from `MismatchedBox` and the field's
+    docstring), totals 14,906 to 18,053 (1,312 more each, the rule adding 435).
+    The largest is the same survey. `_INSTRUCTIONS_ALLOWANCE_CHARS` is now
+    19,000, rounded up to the next thousand as before, and its comment gives
+    18,053. The plan expected 18,000, from an estimate of about 900 added
+    characters. The measured 1,312 puts the largest above 18,000.
+- Scratchpad `dev022_check.py`, a pytest module with the repo's builders
+  (`PYTHONPATH=. pytest -p tests.conftest -p tests.pydelity.verifying.conftest`):
+  6 of 6 passed.
+  - A table-to-container entry (`p0003-002` to `p0004-c01`) and a
+    container-to-table entry (`p0003-c01` to `p0004-002`) pass `ids`,
+    `duplicates` and every check.
+  - `ids` fails two tables (`item` key, "both tables ... A table on both pages
+    carries on as a piece"), two containers (`container` key, "both containers
+    ... goes in containers"), a missing ID (`container` key), and a text item on
+    either page (`item` key), each on the page the ID is named for.
+  - `duplicates` fails `p0004-c01` named in both `containers` and
+    `mismatched_boxes` (`container` key, page index 4), and both IDs of one box
+    given twice. A container named twice in `containers` alone keeps its old
+    message.
+  - `review_issues` with no verifier lists `ids`, `duplicates`, then both kept
+    boxes, the one failing `ids` included. The first has `details` `earlier`,
+    `later` and `verdict: kept`, `item_id` `p0003-002`, page index 3, step
+    `page_breaks` and the message "pages 4 and 5: box_forms_differ: the table
+    p0003-002 on page 4 and the container p0004-c01 on page 5 are one box that
+    page extraction gave a different form on each page, so no join links its
+    content." The box of two containers has `item_id` `None` and says "are
+    recorded as one box". A later-page table names the container first and gives
+    the table as `item_id`.
+  - With a matching verifier, the kept box is listed once. A verifier with one
+    more box adds it after the kept one, with `verdict: verifier` and "Only the
+    second judgment records it." A differing verifier lists both boxes before
+    `verdicts_differ`. A kept verdict with no box and a verifier with one lists
+    only the verifier's. `compare_verdicts` finds no difference between verdicts
+    that differ only in their boxes.
+  - `retry_message` never names `box_forms_differ`.
+  - The judge's instructions hold the paragraph once, after "Containers.", and
+    it holds none of 33 language, script, direction, document-type and label
+    words checked, such as "Arabic", "right-to-left", "bottom", "CAPS",
+    "ASSESSMENT", "heading row" and "shaded". `PROMPT_VERSION` is 1.
+- Scratchpad `dev022_run.py` against the stand-in (`-p tests.conftest`): 2 of 2
+  passed.
+  - The IRS 1965 scan with its canned answers and default settings: one upload,
+    the survey, two page requests and one break request. The break file loads
+    with `mismatched_boxes` empty and no review issue.
+  - The same scan with page 1 answered as a text item and a table (`p0000-002`)
+    and page 2 as a container (`p0001-c01`) holding a list, and a break answer
+    naming the two as a box in two forms: no check fails, and the one review
+    issue is `box_forms_differ` with `item_id` `p0000-002`. The card shows
+    "Boxes in two forms" with "box 1: the table p0000-002 on page 1 and the
+    container p0001-c01 on page 2", the table labeled "two forms 1 !" and the
+    container "two forms 1", the new caption, and the issue under "Review
+    issues". The run again with the verifier on, given the same answer, records
+    a matching judgment and lists the box once, as `kept`.
+- `scripts/generate_reference_docs.py`, then the Markdown formatter (outside the
+  sandbox), twice, with the same diff both times. Changed:
+  `page-break-checks.md` (the new section, the `ids` text, the comparison note
+  and the description), `page-break-json.md` (`mismatched_boxes` and
+  `MismatchedBox`), and `page-json.md`, `pdf-survey-json.md` and `run-json.md`
+  (`box_forms_differ` in `check` and its `details`).
+  `prek run markdownlint-cli2 --all-files`: passed.
+
+**Implementation Notes**
+
+- `review_issues` has six keyword arguments, so it carries a `noqa: PLR0913`
+  with its reason, as `create_break_agent` does.
+- The box listing is built in `_box_issues`, apart from the check, hint and
+  comparison failures, since it is not a failure. `_box_form` decides each ID's
+  form for `ids` and for the message. `_box_key` gives `details` the `item` or
+  `container` key.
+- The card always shows "Boxes in two forms", with "None." when there are none,
+  as "Containers" does. `_box_part` names each ID as a table or container from
+  the page file, and an ID that is neither appears bare.
+- `BreakFile.issues` and `compare_verdicts` docstrings now name the boxes, and
+  the module docstrings of `verifying/schemas.py` and `verifying/validators.py`
+  describe them.
+- Verdict files written before this step no longer validate, so a run warns
+  `damaged_output` and judges such a break again. The canned break answer for
+  the IRS scan gained `"mismatched_boxes": []`.
+- Guides that say how page-break verification records and lists a box in two
+  forms are Documenter's.
+
 ---
 
 ## Plan Notes
@@ -2434,3 +2857,65 @@ SHA-256 starting `e8bba26bf908e44c`.
 - Reruns before frame 1 resumes `SYNCHRONIZING`, as its `RerunThrough` of
   `REVIEWING_FINAL` sets: Tester, the implementation Reviewer, Documenter and
   the final Reviewer.
+
+### Neighboring pages and boxes in two forms (recovery frame 2, 2026-11-29)
+
+- In the user's whole-CAPS runs on the fourth rework's prompts, a box that opens
+  with a two-cell heading row still came out as a table on the page where it
+  starts and a container on the next, and most such breaks recorded and listed
+  nothing (R-7 of the final-deliverable review, C53 and C54). The user's rework
+  during `REVIEWING_FINAL` (recovery frame 2, `Owner: SCOPING`,
+  `ResumeAt: REVIEWING_FINAL`, `RerunThrough: DOCUMENTING`) reran Scoper, who
+  added `AC-069` to `AC-074`, and Architect, whose design adds decisions 17 and
+  18 and two build steps. Developer reruns downstream with its full gate.
+- No Developer assignment was interrupted: the plan was `COMPLETE` when final
+  review routed the rework, so no suspended assignment is saved.
+- DEV-001 to DEV-020 stay `DONE`. DEV-021 and DEV-022 are new, since no approved
+  step's outcome holds them, and they change what every extraction request
+  sends, the estimate and the verdict format, so the plan was `PROPOSED` again.
+  The user approved it with these names on 2026-11-29.
+- Names for the user's approval. From the design: `MismatchedBox` (`earlier`,
+  `later`), `BreakVerdict.mismatched_boxes`, the issue name `box_forms_differ`
+  and its `details` keys `earlier`, `later` and `verdict`, and
+  `PageRequestSize.images`. Developer's proposals: `Neighbor` (`page_index`,
+  `rotation`) and `neighbor_label` in `extracting/prompts.py`, `NeighborImage`
+  (`image`, `neighbor`) in `extracting/llm.py`, `PlannedPage.neighbors` and
+  `PageInput.neighbors` (DEV-021); `BreakIssueName` for the type holding
+  `box_forms_differ`, `review_issues(verdict=...)`, and the card's heading
+  "Boxes in two forms" with box labels `two forms <n>` (DEV-022). Private
+  helpers are Developer's.
+- Order: DEV-021 and DEV-022 touch separate files and may run in either order.
+  DEV-021 goes first, as in the design's Build Plan.
+- Tests are Tester's. Tests of the replaced contracts fail until Tester updates
+  them: from DEV-021, code building `PageRequestSize` without `images` and any
+  test that pins one image per request; from DEV-022, verdicts and break answers
+  without `mismatched_boxes` (in `test_validators.py`, `test_verification.py`
+  and `test_html.py`) and `review_issues` calls without `verdict`. Each step
+  lists the failing tests in its evidence.
+- No real model run, download or new dependency is planned. Real runs on the
+  changed requests are the user's, with new output folders or `--overwrite`,
+  since both `PROMPT_VERSION`s stay 1: at least the whole CAPS PDF without and
+  with verifiers, at the breaks R-7 names (0065-0066, 0115-0116, 0129-0130, page
+  indexes 39, 56 and 58), and the five PDFs, whose tables must keep their forms.
+  The neighbors add about 60% to page extraction's cost without its verifier and
+  three quarters with it (design, **Risks and Follow-up**).
+- Handoff to Tester, 2026-11-29: DEV-021 and DEV-022 are `DONE`, and the plan is
+  `COMPLETE` on `1ba6aa4` plus their uncommitted changes (see DEV-022's evidence
+  for the content's SHA-256). 49 tests fail on the replaced contracts, each
+  listed in DEV-021's and DEV-022's evidence. For Tester: `AC-071` (each
+  extraction request, the verifier's included, carries the neighbors' images in
+  page order, for context only, with labels and the closing line), `AC-072` (the
+  rule in both extraction prompts), `AC-073` (the estimate counts every image),
+  `AC-069` (`mismatched_boxes` in the verdict format and the instructions, and
+  `ids` and `duplicates` on its entries), `AC-070` (each box in two forms on the
+  review list, kept and verifier-only, whatever else holds), `AC-022` (the added
+  text names no language, script or direction), `AC-031` (each such issue names
+  the step, both pages and the table, in `run.json` and the CLI summary),
+  `AC-033` (the estimate before the survey uses the 19,000-character allowance,
+  above the largest measured, 18,053) and `AC-039` (the break card's "Boxes in
+  two forms", its boxes on both pages and its caption). For Documenter: the
+  guides on page extraction's neighboring pages and on how page-break
+  verification records and lists a box in two forms.
+- Reruns before frame 2 resumes `REVIEWING_FINAL`, as its `RerunThrough` of
+  `DOCUMENTING` sets: Tester, the implementation Reviewer and Documenter. Frame
+  1 stays below it.

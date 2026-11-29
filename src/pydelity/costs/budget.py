@@ -216,17 +216,23 @@ class PageRequestSize:
     Attributes
     ----------
     extractor_chars
-        The extraction model's instructions, the page's details and the answer
-        format, in characters, without the image.
+        The extraction model's instructions, the page's details, the neighboring
+        pages' labels and the answer format, in characters, without the images.
+    images
+        How many page images each of the page's requests carries: the page's own
+        and those of the page before and the page after, where the PDF has them, 1
+        to 3.
     text_chars
         The page's measured text-layer characters, which an answer's text roughly
         matches.
     verifier_chars
-        The verifier's instructions, the page's details and the verdict format, in
-        characters, without the image and the answer it reviews.
+        The verifier's instructions, the page's details, the neighboring pages'
+        labels and the verdict format, in characters, without the images and the
+        answer it reviews.
     """
 
     extractor_chars: int
+    images: int
     text_chars: int
     verifier_chars: int
 
@@ -419,7 +425,8 @@ def estimate_extraction(
     """Estimate what page extraction will cost, before anything is spent.
 
     Each page's input tokens are its request size divided by
-    `PROMPT_CHARS_PER_TOKEN`, plus the provider's tokens per image. The expected cost
+    `PROMPT_CHARS_PER_TOKEN`, plus the provider's tokens per image for each page image
+    its requests carry, the neighboring pages' included. The expected cost
     is one extractor request, whose answer is `TYPICAL_PAGE_OUTPUT_TOKENS` plus the
     page's text-layer characters divided by `TEXT_CHARS_PER_OUTPUT_TOKEN`, and, when
     page extraction's verifier is on, one verifier request, which reads that answer
@@ -453,7 +460,8 @@ def estimate_extraction(
     maximum: list[Decimal | None] = []
     for page in pages:
         extractor_input = (
-            math.ceil(page.extractor_chars / PROMPT_CHARS_PER_TOKEN) + image_tokens
+            math.ceil(page.extractor_chars / PROMPT_CHARS_PER_TOKEN)
+            + page.images * image_tokens
         )
         answer = min(
             longest,
@@ -481,7 +489,8 @@ def estimate_extraction(
             continue
 
         verifier_input = (
-            math.ceil(page.verifier_chars / PROMPT_CHARS_PER_TOKEN) + image_tokens
+            math.ceil(page.verifier_chars / PROMPT_CHARS_PER_TOKEN)
+            + page.images * image_tokens
         )
         expected.append(
             _price(

@@ -1,9 +1,12 @@
 """Asking the models about one page: the requests, the runs and their errors.
 
-Each request carries one page image and no PDF: one text part about the page, the
-upright page image, and a cache point after them, so retries read both from the
-provider's prompt cache. Anthropic requests also cache the instructions, which are the
-same for every page of a run; OpenAI caches such prefixes itself.
+Each request carries page images and no PDF, in page order: the page before, with a
+short label, where the PDF has one; one text part about the page and its upright
+image; the page after, with a short label, where the PDF has one; and a cache point
+after them all, so retries read them from the provider's prompt cache. The
+neighboring pages are for context only. Anthropic requests also cache the
+instructions, which are the same for every page of a run; OpenAI caches such prefixes
+itself.
 """
 
 # Standard Library
@@ -25,7 +28,12 @@ from pydantic_ai.settings import ModelSettings
 from pydelity.config.schemas import ExtractionConfig
 from pydelity.errors import ExtractionError
 from pydelity.extracting.agents import create_extraction_agent, create_verifier_agent
-from pydelity.extracting.prompts import extract_page, verify_page
+from pydelity.extracting.prompts import (
+    Neighbor,
+    extract_page,
+    neighbor_label,
+    verify_page,
+)
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageAnswer, PageContext, VerifierVerdict
 from pydelity.extracting.text_layer import PageText
@@ -40,31 +48,43 @@ VERIFIER = "verifier"
 
 
 def _content(*, choice: ModelChoice, page: "PageInput", text: str) -> list[UserContent]:
-    """Put together a request's content: the page text, the image, a cache point.
+    """Put together a request's content, in page order, then a cache point.
 
     Parameters
     ----------
     choice
-        The step's model, whose provider decides the image's detail value.
+        The step's model, whose provider decides the images' detail value.
     page
-        The page, for its upright image.
+        The page, for its upright image and its neighbors' images.
     text
         The text about the page.
 
     Returns
     -------
     list[UserContent]
-        The text, the image (with the provider's detail value, if it takes one) and
-        a cache point.
+        The page before's label and image, when there is one; the text and the
+        page's image; the page after's label and image, when there is one; and a
+        cache point.
     """
 
-    detail = choice.profile.image_detail
-    picture = BinaryContent(
-        data=page.image.data,
-        media_type="image/jpeg",
-        vendor_metadata=None if detail is None else {"detail": detail},
-    )
-    return [text, picture, CachePoint()]
+    before: list[UserContent] = []
+    after: list[UserContent] = []
+    for shown in page.neighbors:
+        parts = [
+            neighbor_label(shown.neighbor, context=page.context),
+            _picture(choice=choice, image=shown.image),
+        ]
+        if shown.neighbor.page_index < page.context.page_index:
+            before += parts
+        else:
+            after += parts
+    return [
+        *before,
+        text,
+        _picture(choice=choice, image=page.image),
+        *after,
+        CachePoint(),
+    ]
 
 
 def _model_settings(choice: ModelChoice) -> ModelSettings | None:
@@ -86,6 +106,30 @@ def _model_settings(choice: ModelChoice) -> ModelSettings | None:
         return None
     settings: AnthropicModelSettings = {"anthropic_cache_instructions": True}
     return settings
+
+
+def _picture(*, choice: ModelChoice, image: UprightImage) -> BinaryContent:
+    """Wrap an upright page image for a request.
+
+    Parameters
+    ----------
+    choice
+        The step's model, whose provider decides the image's detail value.
+    image
+        The image.
+
+    Returns
+    -------
+    BinaryContent
+        The JPEG image, with the provider's detail value if it takes one.
+    """
+
+    detail = choice.profile.image_detail
+    return BinaryContent(
+        data=image.data,
+        media_type="image/jpeg",
+        vendor_metadata=None if detail is None else {"detail": detail},
+    )
 
 
 async def _run[OutputT](
@@ -184,6 +228,22 @@ class ModelVerdict:
 
 
 @dataclass(frozen=True)
+class NeighborImage:
+    """The upright image of a page next to the page to extract.
+
+    Attributes
+    ----------
+    image
+        The neighboring page's upright image.
+    neighbor
+        Which page it is and how it was turned.
+    """
+
+    image: UprightImage
+    neighbor: Neighbor
+
+
+@dataclass(frozen=True)
 class PageInput:
     """What the models are given about one page.
 
@@ -193,12 +253,16 @@ class PageInput:
         The page's context.
     image
         The upright page image.
+    neighbors
+        The images of the page before and the page after, where the PDF has them,
+        in page order. They are for context only.
     page_text
         The page's text layer.
     """
 
     context: PageContext
     image: UprightImage
+    neighbors: list[NeighborImage]
     page_text: PageText
 
 

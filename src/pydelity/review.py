@@ -36,6 +36,11 @@ type BreakComparisonName = Literal["verdicts_differ"]
 # survey found. A difference never sends the verdict back.
 type BreakHintName = Literal["start_markers"]
 
+# Page-break verification's other review issue, which is listed whatever the checks,
+# hints and comparison found and never sends a verdict back: a box or table that a
+# verdict records as a table on one page and a container on the other.
+type BreakIssueName = Literal["box_forms_differ"]
+
 # Page extraction's checks on each answer, in the order they run. A failure may send
 # the answer back.
 type ExtractionCheckName = Literal[
@@ -67,6 +72,7 @@ type IssueName = (
     BreakCheckName
     | BreakComparisonName
     | BreakHintName
+    | BreakIssueName
     | ExtractionCheckName
     | ExtractionHintName
     | ExtractionIssueName
@@ -153,7 +159,9 @@ class ReviewIssue(_Output):
     ``verifier`` issue gives the problem's ``category``, with its ``item_ref`` on a
     page. A ``verdicts_differ`` issue gives the difference's ``details``, with the
     ``field``, the ``kept`` and ``verifier`` values, and the ``item``, ``entry`` and
-    ``cell`` where they apply."""
+    ``cell`` where they apply. A ``box_forms_differ`` issue gives the box's ID on the
+    page before the break and on the page after it (``earlier``, ``later``), and the
+    ``verdict`` that records it, ``kept`` or ``verifier``."""
 
     item_id: str | None
     """The item the problem is about, or ``None`` when no single item applies."""

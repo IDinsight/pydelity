@@ -19,7 +19,14 @@ verdict for the break matches the kept verdict.
 The comparison of the kept verdict for a break with the verifier's gives one
 difference when only one of them says content continues, one for each piece only one
 of them gives, and one for each compared field that differs in a piece both give.
-Repeated items, markers, containers and the reason are not compared.
+Repeated items, markers, containers, boxes in two forms and the reason are not
+compared.
+
+A box or table that a verdict records as a table item on one page and a container on
+the other is checked like every other ID the verdict names. Each one the kept verdict
+or the verifier's verdict records is also listed for review, whatever the checks,
+hints and comparison found, since no join links its content. The listing never sends
+a verdict back.
 
 Text is compared in `comparison_form` and as runs of three characters, so the checks
 hold in any script and assume no writing direction. Each check returns every failure
@@ -55,6 +62,7 @@ from pydelity.verifying.schemas import (
     ContinuationMarker,
     ContinuingPiece,
     Join,
+    MismatchedBox,
     TextJoin,
 )
 
@@ -109,8 +117,14 @@ _PROSE_JOINS: tuple[TextJoin, ...] = ("space", "no_space", "dehyphenate")
 # The joins that continue a table.
 _TABLE_JOINS: tuple[Join, ...] = ("append_rows", "merge_split_row")
 
+# What a box in two forms is on one page: a table item or a container.
+type _BoxForm = Literal["container", "table"]
+
 # A check on one piece for one join, after the checks every join gets.
 type _JoinRule = Callable[[_Piece], list[CheckFailure]]
+
+# The page of a break that an ID in a verdict is on.
+type _Side = Literal["earlier", "later"]
 
 # The fields of two verdicts that a difference between them can be about.
 type _VerdictField = Literal[
@@ -123,6 +137,9 @@ type _VerdictField = Literal[
     "start",
     "text_join",
 ]
+
+# Which verdict records a box in two forms: the kept verdict or the verifier's.
+type _VerdictName = Literal["kept", "verifier"]
 
 # A check on a verdict, given the page files of the pages before and after the break.
 type Check = Callable[[BreakVerdict, PageFile, PageFile], list[CheckFailure]]
@@ -284,6 +301,191 @@ def _append_rows_problems(piece: _Piece) -> list[CheckFailure]:
             )
         ]
     return []
+
+
+def _box_duplicates(
+    verdict: BreakVerdict, *, page: PageFile, side: _Side
+) -> list[CheckFailure]:
+    """Find the IDs a box in two forms shares with another box on one page.
+
+    Parameters
+    ----------
+    verdict
+        The verdict.
+    page
+        The page file of the side checked.
+    side
+        Which page of the break it is.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A ``duplicates`` failure for each ID that ``mismatched_boxes`` names on the
+        page and that ``containers`` and ``mismatched_boxes`` together name more
+        than once there, in the order of their first mention.
+    """
+
+    boxes = [getattr(box, side) for box in verdict.mismatched_boxes]
+    named = [getattr(container, side) for container in verdict.containers] + boxes
+    return [
+        _failure(
+            "duplicates",
+            f"{name} is named more than once on the {side} page across containers "
+            "and mismatched_boxes",
+            details={_box_key(name, page): name},
+            page=page,
+        )
+        for name, count in Counter(named).items()
+        if count > 1 and name in boxes
+    ]
+
+
+def _box_form(box_id: str, page: PageFile) -> _BoxForm | None:
+    """Tell whether an ID names a table item or a container on a page.
+
+    Parameters
+    ----------
+    box_id
+        The ID.
+    page
+        The page file.
+
+    Returns
+    -------
+    _BoxForm | None
+        ``table`` for a table item, ``container`` for a container, and ``None`` for
+        an item of another kind or an ID the page does not have.
+    """
+
+    item = _items(page).get(box_id)
+    if item is not None:
+        return "table" if item.kind == ItemKind.TABLE else None
+    if any(container.id == box_id for container in page.containers):
+        return "container"
+    return None
+
+
+def _box_issue(
+    box: MismatchedBox, *, earlier: PageFile, later: PageFile, verdict: _VerdictName
+) -> ReviewIssue:
+    """Turn a box in two forms into a review issue.
+
+    Parameters
+    ----------
+    box
+        The box, as a verdict records it.
+    earlier
+        The page file of the page before the break.
+    later
+        The page file of the page after the break.
+    verdict
+        Which verdict records it.
+
+    Returns
+    -------
+    ReviewIssue
+        The issue, naming the table and the container with their pages, and the
+        table as its item when exactly one of the two IDs is a table item.
+    """
+
+    earlier_number, later_number = earlier.page_index + 1, later.page_index + 1
+    earlier_form = _box_form(box.earlier, earlier)
+    later_form = _box_form(box.later, later)
+    table: str | None = None
+    if earlier_form == "table" and later_form != "table":
+        table = box.earlier
+        named = (
+            f"the table {box.earlier} on page {earlier_number} and the container "
+            f"{box.later} on page {later_number} are one box"
+        )
+    elif later_form == "table" and earlier_form != "table":
+        table = box.later
+        named = (
+            f"the container {box.earlier} on page {earlier_number} and the table "
+            f"{box.later} on page {later_number} are one box"
+        )
+    else:
+        named = (
+            f"{box.earlier} on page {earlier_number} and {box.later} on page "
+            f"{later_number} are recorded as one box"
+        )
+    message = (
+        f"{_pages(earlier.page_index)}: box_forms_differ: {named} that page "
+        "extraction gave a different form on each page, so no join links its content."
+    )
+    if verdict == "verifier":
+        message += " Only the second judgment records it."
+    return ReviewIssue(
+        check="box_forms_differ",
+        details={"earlier": box.earlier, "later": box.later, "verdict": verdict},
+        item_id=table,
+        message=message,
+        page_index=earlier.page_index,
+        step="page_breaks",
+    )
+
+
+def _box_issues(
+    *,
+    earlier: PageFile,
+    later: PageFile,
+    verdict: BreakVerdict,
+    verification: BreakVerification | None,
+) -> list[ReviewIssue]:
+    """List the boxes in two forms that the break's verdicts record.
+
+    Parameters
+    ----------
+    earlier
+        The page file of the page before the break.
+    later
+        The page file of the page after the break.
+    verdict
+        The kept verdict.
+    verification
+        The verifier's second judgment, or ``None`` when no verifier ran.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        One issue for each box the kept verdict records, then one for each box the
+        verifier's verdict records with an ``earlier`` and ``later`` pair the kept
+        verdict lacks.
+    """
+
+    listed: list[tuple[MismatchedBox, _VerdictName]] = [
+        (box, "kept") for box in verdict.mismatched_boxes
+    ]
+    if verification is not None:
+        kept = {(box.earlier, box.later) for box in verdict.mismatched_boxes}
+        listed += [
+            (box, "verifier")
+            for box in verification.verdict.mismatched_boxes
+            if (box.earlier, box.later) not in kept
+        ]
+    return [
+        _box_issue(box, earlier=earlier, later=later, verdict=name)
+        for box, name in listed
+    ]
+
+
+def _box_key(box_id: str, page: PageFile) -> str:
+    """Name the ``details`` key for an ID of a box in two forms.
+
+    Parameters
+    ----------
+    box_id
+        The ID.
+    page
+        The page file of the page the verdict names it on.
+
+    Returns
+    -------
+    str
+        ``item`` when the ID is an item on the page, else ``container``.
+    """
+
+    return "item" if box_id in _items(page) else "container"
 
 
 def _cell_join_problems(
@@ -1334,6 +1536,68 @@ _JOIN_RULES: dict[Join, _JoinRule] = {
 }
 
 
+def _mismatched_box_problems(
+    verdict: BreakVerdict, *, earlier: PageFile, later: PageFile
+) -> list[CheckFailure]:
+    """Check that each box in two forms names a table item and a container.
+
+    Parameters
+    ----------
+    verdict
+        The verdict.
+    earlier
+        The page file of the page before the break.
+    later
+        The page file of the page after the break.
+
+    Returns
+    -------
+    list[CheckFailure]
+        An ``ids`` failure for each ID that is not a table item or a container on
+        the page it is named for, and one for each box whose two IDs are both table
+        items or both containers.
+    """
+
+    failures = []
+    for box in verdict.mismatched_boxes:
+        forms = []
+        for page, side, box_id in (
+            (earlier, "earlier", box.earlier),
+            (later, "later", box.later),
+        ):
+            form = _box_form(box_id, page)
+            forms.append(form)
+            if form is None:
+                failures.append(
+                    _failure(
+                        "ids",
+                        f"mismatched_boxes names {box_id}, which is not a table item "
+                        f"or a container on the {side} page",
+                        details={_box_key(box_id, page): box_id},
+                        page=page,
+                    )
+                )
+        if forms[0] is None or forms[0] != forms[1]:
+            continue
+        same = (
+            "tables. A table on both pages carries on as a piece"
+            if forms[0] == "table"
+            else "containers. A box that is a container on both pages goes in "
+            "containers"
+        )
+        failures.append(
+            _failure(
+                "ids",
+                f"mismatched_boxes pairs {box.earlier} and {box.later}, which are "
+                f"both {same}. An entry pairs a table item on one page with a "
+                "container on the other",
+                details={_box_key(box.earlier, earlier): box.earlier},
+                page=earlier,
+            )
+        )
+    return failures
+
+
 def _page_ids(page: PageFile) -> frozenset[str]:
     """Collect the IDs of a page's items and containers.
 
@@ -2077,8 +2341,9 @@ def check_duplicates(
     list[CheckFailure]
         A failure for each item or entry on the earlier page that ends more than one
         piece, each on the later page that starts more than one, each container
-        named more than once on one page, and each repeated item that is also where
-        a piece starts.
+        named more than once on one page, each ID of a box in two forms named more
+        than once on one page across ``containers`` and ``mismatched_boxes``, and
+        each repeated item that is also where a piece starts.
     """
 
     pieces = verdict.pieces
@@ -2124,6 +2389,8 @@ def check_duplicates(
             message="containers names {name} on the later page more than once",
             page=later,
         )
+        + _box_duplicates(verdict, page=earlier, side="earlier")
+        + _box_duplicates(verdict, page=later, side="later")
         + _repeated_start_problems(verdict, later=later)
     )
 
@@ -2207,7 +2474,8 @@ def check_ids(
     Ends and earlier containers are on the earlier page. Starts, later containers,
     repeated items and the items carrying markers are on the later page. Each entry
     belongs to the item named with it, and each marker's row and cell exist in its
-    item's table.
+    item's table. Each box in two forms names a table item or a container on each
+    page, one of each.
 
     Parameters
     ----------
@@ -2222,7 +2490,8 @@ def check_ids(
     -------
     list[CheckFailure]
         A failure for each item, entry, container, row or cell that does not exist
-        where the verdict puts it.
+        where the verdict puts it, and for each box in two forms that does not pair
+        a table item with a container.
     """
 
     failures = []
@@ -2230,7 +2499,11 @@ def check_ids(
         failures += _end_id_problems(piece)
         failures += _repeated_id_problems(piece)
         failures += _marker_id_problems(piece)
-    return failures + _container_id_problems(verdict, earlier=earlier, later=later)
+    return (
+        failures
+        + _container_id_problems(verdict, earlier=earlier, later=later)
+        + _mismatched_box_problems(verdict, earlier=earlier, later=later)
+    )
 
 
 def check_joins(
@@ -2467,8 +2740,8 @@ def compare_verdicts(
     when neither does, nothing else is compared. Otherwise the pieces are paired by
     their end, then by their start. Each piece left unpaired is a difference, the
     kept verdict's first, and each pair is compared field by field in the kept
-    verdict's order. Repeated items, markers, containers and the reason are not
-    compared.
+    verdict's order. Repeated items, markers, containers, boxes in two forms and the
+    reason are not compared.
 
     Parameters
     ----------
@@ -2588,12 +2861,13 @@ def retry_message(failures: Mapping[BreakCheckName, list[CheckFailure]]) -> str:
     )
 
 
-def review_issues(
+def review_issues(  # noqa: PLR0913 - the break's pages, verdict, and what was found
     *,
     checks: Sequence[BreakCheckResult],
     earlier: PageFile,
     hints: Sequence[BreakHintResult],
     later: PageFile,
+    verdict: BreakVerdict,
     verification: BreakVerification | None,
 ) -> list[ReviewIssue]:
     """Collect a break's review issues.
@@ -2608,6 +2882,8 @@ def review_issues(
         The hint results on the kept verdict, from `hint_results`.
     later
         The page file of the page after the break.
+    verdict
+        The kept verdict, for the boxes in two forms it records.
     verification
         The verifier's second judgment, or ``None`` when no verifier ran.
 
@@ -2615,31 +2891,42 @@ def review_issues(
     -------
     list[ReviewIssue]
         The checks still failing on the kept verdict, then its hint differences,
-        then each way the verifier's verdict differs from it. Hint differences are
-        left out when the verifier's verdict matches the kept verdict, since two
-        judgments of the page images agree. The checks the verifier's verdict fails
-        are not listed. Each issue is on the page before the break and names both
-        pages in its message.
+        then each box in two forms that either verdict records, then each way the
+        verifier's verdict differs from the kept verdict. Hint differences are left
+        out when the verifier's verdict matches the kept verdict, since two
+        judgments of the page images agree. Boxes in two forms are always listed.
+        The checks the verifier's verdict fails are not listed. Each issue is on the
+        page before the break and names both pages in its message.
     """
 
     ids = _page_ids(earlier) | _page_ids(later)
-    found: list[
-        tuple[BreakCheckName | BreakComparisonName | BreakHintName, CheckFailure]
-    ] = [(result.name, failure) for result in checks for failure in result.failures]
+    found: list[tuple[BreakCheckName | BreakHintName, CheckFailure]] = [
+        (result.name, failure) for result in checks for failure in result.failures
+    ]
     if verification is None or verification.differences:
         found += [
             (result.name, difference)
             for result in hints
             for difference in result.differences
         ]
-    if verification is not None:
-        found += [
-            ("verdicts_differ", difference) for difference in verification.differences
-        ]
-    return [
+    issues = [
         _issue(failure, ids=ids, name=name, page_index=earlier.page_index)
         for name, failure in found
     ]
+    issues += _box_issues(
+        earlier=earlier, later=later, verdict=verdict, verification=verification
+    )
+    if verification is not None:
+        issues += [
+            _issue(
+                difference,
+                ids=ids,
+                name="verdicts_differ",
+                page_index=earlier.page_index,
+            )
+            for difference in verification.differences
+        ]
+    return issues
 
 
 def run_checks(

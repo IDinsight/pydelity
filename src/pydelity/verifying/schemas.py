@@ -10,9 +10,12 @@ the same fields, with the fields its join does not use set to null.
 code can decide about a verdict.
 
 A verdict names items, list entries and containers by the IDs in the two pages' page
-files. The verdict file (``page_breaks/<NNNN>-<NNNN>.json``, `BreakFile`) keeps the
-judge's verdict with its checks, hints, review issues and what it was made from, and
-the verifier's verdict with how it differs from the judge's.
+files. A box or table that page extraction gave as a table on one page and as a
+container on the other is recorded apart from the pieces, since no join links a
+table's content to a container's. The verdict file
+(``page_breaks/<NNNN>-<NNNN>.json``, `BreakFile`) keeps the judge's verdict with its
+checks, hints, review issues and what it was made from, and the verifier's verdict
+with how it differs from the judge's.
 
 Output models accept fields they do not know, so a file written by a newer pydelity
 with the same major ``schema_version`` still loads.
@@ -239,6 +242,16 @@ class ContinuingPiece(_Output):
     Null for every other join."""
 
 
+class MismatchedBox(_Output):
+    """A box that is a table on one page of a break and a container on the other."""
+
+    earlier: str
+    """On the earlier page, the table's item ID or the box's container ID."""
+
+    later: str
+    """On the later page, the table's item ID or the box's container ID."""
+
+
 class BreakVerdict(_Output):
     """A verdict on one break: whether content continues across it, and how."""
 
@@ -248,6 +261,12 @@ class BreakVerdict(_Output):
 
     continues: bool
     """Whether any content carries on from the earlier page to the later page."""
+
+    mismatched_boxes: list[MismatchedBox]
+    """Each box or table that carries on across the break as a table item on one page
+    and a container on the other, named by the table's item ID on its page and the
+    container's ID on the other. No piece joins such a box's content. Empty when there
+    is none."""
 
     pieces: list[ContinuingPiece]
     """Each piece of content that carries on across the break; empty when nothing
@@ -296,10 +315,11 @@ class BreakFile(_Output):
 
     issues: list[ReviewIssue]
     """The break's review issues, in this order: checks still failing on the kept
-    verdict, hint differences, and each way the verifier's verdict differs from the
-    kept verdict. Hint differences are listed unless the verifier's verdict matches
-    the kept verdict, so on a break no verifier judged every one is listed. The
-    ``hints`` list keeps them either way."""
+    verdict, hint differences, each box in two forms that either verdict records,
+    and each way the verifier's verdict differs from the kept verdict. Hint
+    differences are listed unless the verifier's verdict matches the kept verdict, so
+    on a break no verifier judged every one is listed. The ``hints`` list keeps them
+    either way. Boxes in two forms are always listed."""
 
     judged_at: datetime
     """When the verdict file was written (UTC)."""
