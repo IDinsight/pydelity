@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `SCOPING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -30,8 +30,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `USER_REWORK` `From`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
-`The user added a page-extraction rule that gives one-column boxed tables, such as CAPS's requirement tables, one form, so that a table no longer meets a box of headings and lists at a page break.`
+`Kind`: `FORWARD` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
+`Scope reworked: AC-065 and AC-066 add a new-line cell join and its cue, AC-067 fixes the hint heading, and AC-068 adds page extraction's boxed one-column rule, so design, plan, verification, both reviews and docs rerun.`
 
 ## Recovery
 
@@ -41,7 +41,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 `From`: `SYNCHRONIZING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
 `The user asked for a cell join that carries a split cell's text on a new line, after the whole-CAPS runs gave space between bullets in every split cell, and for the hint heading to say the survey's page numbers are page indexes from 0; PROMPT_VERSION stays at 1.`
-`ResumeAt`: `SYNCHRONIZING` `RerunThrough`: `NONE`
+`ResumeAt`: `SYNCHRONIZING` `RerunThrough`: `REVIEWING_FINAL`
 
 ## Outstanding Obligations
 

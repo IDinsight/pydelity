@@ -33,7 +33,9 @@ Here the verifier is a second judgment that does not see the first, and where
 the two disagree goes on the review list. The cycle extends the run features to
 the new step: settings, the CLI and Python API, the pause between steps, the
 cost estimate and spend control, resume, the review list and HTML report, tests,
-docs and the release.
+docs and the release. It also gives one layout in page extraction, a bordered
+box in one column divided into sections, a single form, so that page-break
+verification can carry such a box across pages.
 
 ## Constraints
 
@@ -98,7 +100,11 @@ docs and the release.
   files or defaults kept for older calls, and output folders written by 0.2.0
   are not migrated. `PROBE_VERSION`, the existing `PROMPT_VERSION`s and every
   existing output `schema_version` stay where they are, and page-break
-  verification's own versions start at 1 (`"1.0"` for its output).
+  verification's own versions start at 1 (`"1.0"` for its output). Page
+  extraction's `PROMPT_VERSION` stays at 1 though item 9 changes its
+  instructions (the user's choice on 2026-11-29), so saved page files are not
+  extracted again on their own, and real runs on the changed instructions use
+  new output folders or `--overwrite`.
 - Automated tests mock every model call and make no network calls to model
   providers. Real model runs use the user's own API keys, only with the user's
   go-ahead, and record the spend.
@@ -153,9 +159,10 @@ docs and the release.
   request that chooses between two judgments that differ.
 - Real model runs with OpenAI models for this cycle's acceptance.
 - Changing what the survey and page extraction produce, beyond the run flow
-  changes this step needs. The page extraction items under "Pushed to later
-  steps" and "Observations left for later" in `artifacts/next_cycle_inputs.md`
-  stay open, and so do the risks listed there.
+  changes this step needs and page extraction's rule for a boxed one-column
+  layout (item 9). The page extraction items under "Pushed to later steps" and
+  "Observations left for later" in `artifacts/next_cycle_inputs.md` stay open,
+  and so do the risks listed there.
 - Raising `PROBE_VERSION`, an existing `PROMPT_VERSION` or an existing output
   `schema_version`, and deciding when pydelity starts keeping backwards
   compatibility.
@@ -253,6 +260,11 @@ language rules and builds no duplicate titles or split rows (brief E9).
   of the cell above it, such as a row label printed again as "PHONICS (contd)",
   the verdict says that the later cell repeats it in place of a text join, so
   that assembly keeps the text once.
+- `AC-065`: When the earlier part of a split cell ends with a finished line and
+  the later part starts a new line, such as a new bullet or sub-heading, the
+  verdict can say that the later cell's text carries on on a new line, so that
+  assembly keeps the line break. Code's checks accept this join for the cells of
+  a split row.
 - `AC-054`: Page-break verification's instructions to its model say that text or
   a list entry continues only when the break cuts off a sentence, paragraph or
   entry, so that the text itself is unfinished. A paragraph that breaks between
@@ -267,6 +279,10 @@ language rules and builds no duplicate titles or split rows (brief E9).
   before the page runs out of room, is finished. The table's first row on the
   later page is then a new row, and the table appends rows, even when that row's
   label carries a continuation marker for the section it belongs to.
+- `AC-066`: Page-break verification's instructions to its model also say that
+  when the earlier part of a split cell ends with a finished line and the later
+  part starts a new line, such as a new bullet or sub-heading, the two parts
+  join on a new line, not with a space.
 - `AC-015`: For a table that continues, the verdict gives the number of header
   rows at the top of the later page's table that repeat the earlier table's
   header, `0` when none do.
@@ -325,6 +341,11 @@ leave a person only what code and two agreeing judgments do not settle.
   unless the piece appends table rows or the verdict names a continuation marker
   in that start. These exceptions rest only on the verdict's own join and
   continuation markers, and they name no document, label or language.
+- `AC-067`: The survey's hints reach page-break verification's model under the
+  heading "Hints from the survey, which read the whole PDF. They describe the
+  whole PDF, can be wrong, and the pages override them. Their page numbers are
+  page indexes, which start at 0." followed by a newline, so that the model
+  reads the page numbers in the survey's continuation notes as page indexes.
 - `AC-056`: A hint difference never sends a verdict back to the model and never
   fails a break, the step or a run. It goes on the review list unless the step's
   verifier ran and its judgment matched the kept verdict, and the verdict file
@@ -499,7 +520,27 @@ mocked tests cannot show.
   differences between the two judgments, the review lists and the HTML reports,
   and accepts them, with every issue they raise resolved.
 
-**Depends on:** 1, 2, 3, 4.
+**Depends on:** 1, 2, 3, 4, 9.
+
+### 9. Give a boxed one-column layout one form in page extraction
+
+**Intent:** A bordered or shaded box that runs down the page in one column,
+divided into sections by lines or shaded bands, can carry on across pages, as
+CAPS's requirement tables do. Page extraction gave this layout as a table on
+some pages and as a container of headings and lists on others, and no join links
+a table to a container, so the verdict said nothing continued. With one form,
+both sides of such a break are containers, which page-break verification already
+records as a continuing container with list joins inside it.
+
+**Done when:**
+
+- `AC-068`: Page extraction's instructions to its model say: "A table has cells
+  lined up in two or more columns. A bordered or shaded box whose content runs
+  down the page as headings, paragraphs and lists is a container, not a table,
+  even when lines or shaded bands divide it into sections." The rule is the same
+  for every PDF and names no document, label or language.
+
+**Depends on:** None.
 
 ## Retired Acceptance Identifiers
 
@@ -544,8 +585,8 @@ break a second time without seeing the first, and code compares the two.
   request. Architect proposes names that keep these apart.
 - Architect decides how the two judgments' pieces are paired for the comparison,
   how a second judgment that still fails a check after its retries is compared
-  and listed, and the verdict's value for a cell that only repeats the cell
-  above it.
+  and listed, the verdict's value for a cell that only repeats the cell above
+  it, and its value for a cell whose text carries on on a new line.
 - The user chose on 2026-11-22 that verdicts cover only the whole PDF, so trying
   page-break verification on part of a long PDF needs a cut copy of the PDF, as
   the CAPS test fixture is. A real run of a whole long PDF pays for page
