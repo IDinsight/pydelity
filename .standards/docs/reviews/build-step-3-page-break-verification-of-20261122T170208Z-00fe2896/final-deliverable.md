@@ -7,19 +7,61 @@ ReviewKind: FINAL_DELIVERABLE
 # Review Report
 
 `Cycle`: `build-step-3-page-break-verification-of-20261122T170208Z-00fe2896`
-`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `IN_PROGRESS` `User Style`: `tony`
+`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `COMPLETE` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
 
-This is the third pass of final review. It resumed on 2026-11-28 after the
-user's second rework (R-5, the paragraph-end cue, `AC-063`), when recovery frame
-1 (`Owner: SCOPING`, `ResumeAt: REVIEWING_FINAL`, `RerunThrough: DOCUMENTING`)
-was popped. Recovery is inactive. **Third pass** below lists what changed and
-what was rechecked. The second pass (after the first rework) is kept beneath it,
-and its conclusions hold except where the third pass says otherwise. The first
-pass (2026-11-22 to 2026-11-28, scope `c0f8b54a9851b32c`, HEAD `1a0cae1`) is
+This is the fourth pass of final review. It resumed on 2026-11-28 after the
+user's third rework (R-6, the finished-row cue, `AC-064`), when Documenter
+reached recovery frame 1's rerun boundary and popped it (`Owner: SCOPING`,
+`ResumeAt: REVIEWING_FINAL`). Recovery is inactive. **Fourth pass** below lists
+what changed and what was rechecked. The third pass (after the second rework,
+R-5) and the second pass (after the first rework) are kept beneath it, and their
+conclusions hold except where a later pass says otherwise. The first pass
+(2026-11-22 to 2026-11-28, scope `c0f8b54a9851b32c`, HEAD `1a0cae1`) is
 superseded. Its full text is in git as `bef0daacb0a35a8b` (committed in
 `53e978d`), and **Progress and Conclusion** says what carries over.
+
+**Fourth pass** (2026-11-28, HEAD `b5fc7ef`, clean tree, equal to
+`origin/tz6/pipeline-step-3` and to pull request 18's head):
+
+- Current acceptance set: the third pass's set plus `AC-064`. No ID retired.
+- Records, by the first 16 hex digits of their SHA-256. Each matches what the
+  documentation record lists for this pass:
+  - scope `277246151c00ecfd` (adds `AC-064`)
+  - design `89fcbd202e4097ca` (decision 4, **Judge request** item 7, **Cost
+    estimate**, **Build Plan** step 1, a new risk)
+  - plan `db4a631db0cb1528` (`COMPLETE`, DEV-018 `DONE`)
+  - context `0e940ffe605aecff` (unchanged)
+  - verification report `a014bd1890c22682` (`REVERIFY`, `COMPLETE`, `FULL`,
+    `NONE`, Execution Evidence 16)
+  - implementation review `ee0acffa7aa60695` (`COMPLETE`, no findings, `AC-061`
+    and `AC-062` left to the real runs)
+  - documentation record `708f1a38c111e698` (`COMPLETE`)
+- Change since `e3cebcf`, where this review routed R-6: six commits, `80e70bb`
+  to `b5fc7ef`. Outside `.standards/` they change only
+  `src/pydelity/verifying/prompts.py` (the cue, five sentences ending the
+  "Tables" rule), `src/pydelity/verifying/verification.py`
+  (`_INSTRUCTIONS_ALLOWANCE_CHARS` 16,000 to 17,000, from the largest measured
+  with both cues, 16,273, and its comment) and `guides/page-breaks.md` (a
+  paragraph on when a table row is finished, and the closing paragraph on why
+  code can't check these rules). No test, fixture, script, example, dependency,
+  CI or release file changed. `PROMPT_VERSION` is still 1.
+- Source read: the whole "Tables" rule with the cue in `prompts.py`, and the
+  allowance constant.
+- Docs read: the whole diff `e3cebcf..HEAD` of `page-breaks.md`.
+- Session: this conversation's history is this review's own (all four passes).
+  It holds no authoring history for the scope, design, code, tests, docs or
+  records of any rework, which other sessions wrote.
+- Real runs: none on the changed prompt when this pass started. The newest under
+  `pydelity-output/` were C34's and C35's (`real-0.3.0-cue/`,
+  `gpf-reading-0.3.0-cue/`), made on `767dad1`, before the cue. The user then
+  made them on `b5fc7ef` (2026-11-29 02:53 to 02:58 UTC) in
+  `pydelity-output/real-0.3.0-row/anthropic/{default,verify}/` and
+  `pydelity-output/gpf-reading-0.3.0-row/{default,verify}/`, through the
+  editable install (`.venv/bin/pydelity`), with this report and `STATE.md` the
+  only uncommitted files. C42 and C43 read them. GPF math was not rerun.
+- Pull request 18: draft, open, into `main`, head `b5fc7ef` (C40).
 
 **Third pass** (2026-11-28, HEAD `767dad1`, clean tree, equal to
 `origin/tz6/pipeline-step-3`):
@@ -129,57 +171,152 @@ Second pass:
 
 ## Contract and Evidence Assessment
 
-Formal evidence is Tester's (the verification report, Execution Evidence 15 for
-the cue). Implementation evidence is the implementation review's, on code that
-has not changed since, with the suite rerun here (C28). Documentation evidence
-is Documenter's record plus this review's reading and checks. Reviewer
-diagnostics are under **Checks and Results**. The third pass rechecked every row
-below against the cue's changes. Rows the cue does not reach keep the second
-pass's evidence, because nothing they rest on changed: the cue adds prompt text
+Formal evidence is Tester's (the verification report, Execution Evidence 15 and
+16 for the two cues). Implementation evidence is the implementation review's, on
+code that has not changed since, with the suite rerun here (C28, C37).
+Documentation evidence is Documenter's record plus this review's reading and
+checks. Reviewer diagnostics are under **Checks and Results**. The fourth pass
+rechecked every row below against the finished-row cue's changes, as the third
+pass did for the paragraph-end cue. Rows neither cue reaches keep the second
+pass's evidence, because nothing they rest on changed: each cue adds prompt text
 only, and no schema, check, request shape, test, fixture or reference page
 changed.
 
-| Obligation                     | Assessed evidence                                                                                                                                                                                                                                                                                                                                                                                                                                 | Current disposition                                            |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| AC-001, AC-002, AC-003, AC-004 | Verification report and implementation review, unchanged code. Docs: `page-breaks.md` ("Check the page files first", "Every page needs a page file"), `command-line.md`, `first-survey.md`, unchanged by the rework. C18 shows the pause after each step and the next run going on.                                                                                                                                                               | Supported                                                      |
-| AC-005, AC-006, AC-007, AC-008 | As above. Docs: `python.md`, `outputs.md`, `page-breaks.md` model section, which now says the verifier judges a second time.                                                                                                                                                                                                                                                                                                                      | Supported                                                      |
-| AC-009, AC-010                 | As above. `examples/config.yaml` comments describe the second judgment. The example-config test passes (C13).                                                                                                                                                                                                                                                                                                                                     | Supported                                                      |
-| AC-011, AC-012, AC-013, AC-014 | As above. Docs: `page-breaks.md` "What you get", `outputs.md` "Verdict files". Join values match `ContinuingPiece` and the reference page.                                                                                                                                                                                                                                                                                                        | Supported                                                      |
-| AC-052                         | As above. `page-breaks.md` says `new_entry` can end in a text item when page extraction read the list's earlier part as text, and `continue_entry` covers a text item carrying on in a list entry.                                                                                                                                                                                                                                                | Supported                                                      |
-| AC-053                         | As above. `page-breaks.md` lists `repeat` and `null` for `cell_joins`, as `ContinuingPiece.cell_joins` says. The checks list includes the `repeat` cell check.                                                                                                                                                                                                                                                                                    | Supported                                                      |
-| AC-054                         | Prompt rule read by the implementation review and here. The cue sits between its second and third sentences and leaves them as they were. `page-breaks.md` "How a break is judged" states it and says code cannot check it in every language.                                                                                                                                                                                                     | Supported (prompt rule, as designed)                           |
-| AC-063                         | Read here in `prompts.py`: a sentence ending on a line that stops short, with room left for the next word or character, ends its paragraph, so nothing carries on, judged against the same text's other lines on the earlier page. Every judge and verifier request holds it. Tester's cue check with its negative control (Execution Evidence 15). `page-breaks.md` states the cue in the same terms. Whether it fixes R-5 on real pages is G-2. | Supported (prompt rule, as designed)                           |
-| AC-015, AC-016, AC-017, AC-018 | As above, unchanged by the rework.                                                                                                                                                                                                                                                                                                                                                                                                                | Supported                                                      |
-| AC-019, AC-020, AC-021, AC-022 | As above, unchanged by the rework.                                                                                                                                                                                                                                                                                                                                                                                                                | Supported                                                      |
-| AC-023, AC-024                 | As above. `page-breaks.md` "How a verdict is checked".                                                                                                                                                                                                                                                                                                                                                                                            | Supported                                                      |
-| AC-055, AC-056                 | As above. `page-breaks.md`, `outputs.md` and `verifiers.md` say `start_markers` skips `append_rows` pieces and pieces with a continuation marker at their start, and that a hint difference stays off the list only when the verifier ran and its verdict matches. This matches `check_start_markers` and `review_issues`.                                                                                                                        | Supported                                                      |
-| AC-027, AC-028                 | As above. C18: with the verifier off the break line ends `no verifier`. `configuration.md` and `config/schemas.py` describe `advanced.page_breaks.verify`.                                                                                                                                                                                                                                                                                        | Supported                                                      |
-| AC-057, AC-058, AC-059         | As above. "Judge each break twice" in `page-breaks.md`, `verifiers.md`, `outputs.md` and `models-and-providers.md` match `_judge_break`, `compare_verdicts` and `BreakVerification`. C18: `verifier agrees`, `its verdict matches`, a `continues` difference listed as `verdicts_differ`, the first verdict kept, and the second verdict's failed `joins` check saved in `verification.checks` and not listed.                                    | Supported                                                      |
-| AC-031                         | As above. C18 shows the `verdicts_differ` issue in the CLI summary with the step, both pages and the item.                                                                                                                                                                                                                                                                                                                                        | Supported                                                      |
-| AC-032, AC-033, AC-034, AC-035 | As above. `costs.md` and `verifiers.md` quote estimates that C29 reproduces exactly on the cue's code: $0.24 / $2.53 for the survey, $0.23 / $4.81 for extraction, $0.14 / $2.49 for one break, $0.28 / $4.98 with the verifier (was $4.97 before the cue). The instructions allowance, 16,000 characters, covers the longest measured with the cue, 15,642 (Execution Evidence 15). `cost.jsonl` agents are `judge` and `verifier` (C18).        | Supported                                                      |
-| AC-060                         | As above. C18: turning the page-break verifier on over a saved folder logs the "judges it now" line, estimates only the verifier's request, makes 1 request and keeps the judge's verdict. The next run makes none. `reruns.md`, `verifiers.md`, `costs.md` and the FAQ say so.                                                                                                                                                                   | Supported                                                      |
-| AC-037, AC-038, AC-039         | As above. `models-and-providers.md` and `page-breaks.md` say a failed verifier request leaves the first verdict saved. C18 shows the report's verifier lines.                                                                                                                                                                                                                                                                                     | Supported                                                      |
-| AC-040                         | Tester's scenario allocation, read by the implementation review. C28: 262 passed on `767dad1`.                                                                                                                                                                                                                                                                                                                                                    | Supported                                                      |
-| AC-041                         | `.github/` unchanged from `main`. Tester read the ruleset and ran Python 3.14 on `457cdab`, which holds the cue (Execution Evidence 15).                                                                                                                                                                                                                                                                                                          | Supported                                                      |
-| AC-042                         | CI on pull request 18, head `767dad1`: `Wheel install` passes on `macos-latest`, `ubuntu-latest` and `windows-latest` (C33). Each installs the built wheel, which holds the cue, and runs every step through the CLI and the Python API against the stand-in. Tester's macOS smoke run on `457cdab` agrees.                                                                                                                                       | Supported (G-1 closed)                                         |
-| AC-043                         | Tester rebuilt the wheel and sdist on `457cdab` and ran `twine check --strict` (passed) and the clean-install smoke test on macOS (Execution Evidence 15). Only docs changed since.                                                                                                                                                                                                                                                               | Supported                                                      |
-| AC-044                         | `pyproject.toml` description and classifiers (Tester). The README names the three steps and each step's verifier, with the page-break verifier as a second judgment.                                                                                                                                                                                                                                                                              | Supported                                                      |
-| AC-045                         | Release config and the `0.2.0` manifest unchanged from `main`. The scope limits in-cycle evidence to release readiness.                                                                                                                                                                                                                                                                                                                           | Supported for release readiness. The release PR follows merge. |
-| AC-046                         | The guides cover running the step, the every-page rule, verdict files, the second judgment and its differences, the review list, the report, model, instructions (now with the paragraph-end cue), verifier, spend (now with the prompt cache), resume and rerun. `python.md` leads with async functions. C14, C15 and C30.                                                                                                                       | Supported                                                      |
-| AC-047                         | C30: the generator rewrites all 13 reference pages on `767dad1`, and after formatting they are byte-identical to HEAD.                                                                                                                                                                                                                                                                                                                            | Supported                                                      |
-| AC-048                         | C29 for the quoted estimates on the cue's code, C18 for the other CLI lines (that code is unchanged). Documenter's run of the `averify_breaks` example. The README quick start matches the CLI.                                                                                                                                                                                                                                                   | Supported                                                      |
-| AC-049                         | `next_cycle_inputs.md` "Pushed to later steps" adds the `repeat` cell and the differing-verdicts entries for assembly. The step 3 entries the cycle completes are gone. "Observations left for later" now holds L7's three GPF math page-file shapes next to R-2.                                                                                                                                                                                 | Supported. See L4 for the stale title.                         |
-| AC-061, AC-062                 | The user's runs on the changed prompt (C34, C35): all completed, every check passes, no page-break review issue, and the second judgment matches the first at all 180 breaks. R-5 is fixed. 179 of 180 verdicts read right. R-6, CAPS pages 5–6: both judgments merge a new row into the earlier page's last row. The C23 to C25 verdicts, made without the cue, do not count (C27), nor do the ten pre-rework runs (C12).                        | Gap G-2: runs read, the user's call on R-6 and acceptance      |
+| Obligation                     | Assessed evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Current disposition                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| AC-001, AC-002, AC-003, AC-004 | Verification report and implementation review, unchanged code. Docs: `page-breaks.md` ("Check the page files first", "Every page needs a page file"), `command-line.md`, `first-survey.md`, unchanged by the rework. C18 shows the pause after each step and the next run going on.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Supported                                                      |
+| AC-005, AC-006, AC-007, AC-008 | As above. Docs: `python.md`, `outputs.md`, `page-breaks.md` model section, which now says the verifier judges a second time.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Supported                                                      |
+| AC-009, AC-010                 | As above. `examples/config.yaml` comments describe the second judgment. The example-config test passes (C13).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Supported                                                      |
+| AC-011, AC-012, AC-013, AC-014 | As above. Docs: `page-breaks.md` "What you get", `outputs.md` "Verdict files". Join values match `ContinuingPiece` and the reference page.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Supported                                                      |
+| AC-052                         | As above. `page-breaks.md` says `new_entry` can end in a text item when page extraction read the list's earlier part as text, and `continue_entry` covers a text item carrying on in a list entry.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Supported                                                      |
+| AC-053                         | As above. `page-breaks.md` lists `repeat` and `null` for `cell_joins`, as `ContinuingPiece.cell_joins` says. The checks list includes the `repeat` cell check.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Supported                                                      |
+| AC-054                         | Prompt rule read by the implementation review and here. The paragraph-end cue sits between its second and third sentences and leaves them as they were. The finished-row cue is in the "Tables" rule and does not touch this one. `page-breaks.md` "How a break is judged" states it and says code cannot check it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Supported (prompt rule, as designed)                           |
+| AC-063                         | Read here in `prompts.py`: a sentence ending on a line that stops short, with room left for the next word or character, ends its paragraph, so nothing carries on, judged against the same text's other lines on the earlier page. Every judge and verifier request holds it. Tester's cue check with its negative control (Execution Evidence 15, passed again in 16). `page-breaks.md` states the cue in the same terms. C35 shows it fixing R-5.                                                                                                                                                                                                                                                                                                                                                                                                                      | Supported (prompt rule, as designed)                           |
+| AC-064                         | Read here in `prompts.py`: the "Tables" rule ends with the cue. A row ending on the earlier page with blank space after it, before that page runs out of room for the table, is finished, so when the table carries on, the later page's first row after the repeated header rows is a new row (`append_rows`, not `merge_split_row`), even when its label carries a continuation marker. Blank space is room for more rows in the direction the rows follow, not the margin or page furniture. The cue leaves whether the table carries on, and its repeated items and markers, as they were, and names no language, script, document type or direction. Every judge and verifier request holds it. Tester's cue check with its negative control (Execution Evidence 16). `page-breaks.md` states it in the same terms. Whether it fixes R-6 without moving R-3 is G-2. | Supported (prompt rule, as designed)                           |
+| AC-015, AC-016, AC-017, AC-018 | As above, unchanged by the rework.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Supported                                                      |
+| AC-019, AC-020, AC-021, AC-022 | As above, unchanged by the rework.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Supported                                                      |
+| AC-023, AC-024                 | As above. `page-breaks.md` "How a verdict is checked".                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Supported                                                      |
+| AC-055, AC-056                 | As above. `page-breaks.md`, `outputs.md` and `verifiers.md` say `start_markers` skips `append_rows` pieces and pieces with a continuation marker at their start, and that a hint difference stays off the list only when the verifier ran and its verdict matches. This matches `check_start_markers` and `review_issues`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Supported                                                      |
+| AC-027, AC-028                 | As above. C18: with the verifier off the break line ends `no verifier`. `configuration.md` and `config/schemas.py` describe `advanced.page_breaks.verify`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Supported                                                      |
+| AC-057, AC-058, AC-059         | As above. "Judge each break twice" in `page-breaks.md`, `verifiers.md`, `outputs.md` and `models-and-providers.md` match `_judge_break`, `compare_verdicts` and `BreakVerification`. C18: `verifier agrees`, `its verdict matches`, a `continues` difference listed as `verdicts_differ`, the first verdict kept, and the second verdict's failed `joins` check saved in `verification.checks` and not listed.                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Supported                                                      |
+| AC-031                         | As above. C18 shows the `verdicts_differ` issue in the CLI summary with the step, both pages and the item.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Supported                                                      |
+| AC-032, AC-033, AC-034, AC-035 | As above. `costs.md` and `verifiers.md` quote estimates that C29 and C38 reproduce exactly on each cue's code: $0.24 / $2.53 for the survey, $0.23 / $4.81 for extraction, $0.14 / $2.49 for one break, $0.28 / $4.98 with the verifier (was $4.97 before the cues). The instructions allowance, 17,000 characters, covers the longest measured with both cues, 16,273 (Execution Evidence 16). `cost.jsonl` agents are `judge` and `verifier` (C18).                                                                                                                                                                                                                                                                                                                                                                                                                    | Supported                                                      |
+| AC-060                         | As above. C18: turning the page-break verifier on over a saved folder logs the "judges it now" line, estimates only the verifier's request, makes 1 request and keeps the judge's verdict. The next run makes none. `reruns.md`, `verifiers.md`, `costs.md` and the FAQ say so.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Supported                                                      |
+| AC-037, AC-038, AC-039         | As above. `models-and-providers.md` and `page-breaks.md` say a failed verifier request leaves the first verdict saved. C18 shows the report's verifier lines.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Supported                                                      |
+| AC-040                         | Tester's scenario allocation, read by the implementation review. C37: 262 passed on `b5fc7ef`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Supported                                                      |
+| AC-041                         | `.github/` unchanged from `main`. Tester ran Python 3.14 with both cues (Execution Evidence 16), and `Test (Python 3.14)` passes on pull request 18 at `b5fc7ef` (C40).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Supported                                                      |
+| AC-042                         | CI on pull request 18, head `b5fc7ef`: `Wheel install` passes on `macos-latest`, `ubuntu-latest` and `windows-latest` (C40). Each installs the built wheel, which holds both cues, and runs every step through the CLI and the Python API against the stand-in. Tester's macOS smoke run with both cues agrees (Execution Evidence 16).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Supported (G-1 closed)                                         |
+| AC-043                         | Tester rebuilt the wheel and sdist with both cues and ran `twine check --strict` (passed) and the clean-install smoke test on macOS (Execution Evidence 16). Only `page-breaks.md` and records changed since.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Supported                                                      |
+| AC-044                         | `pyproject.toml` description and classifiers (Tester). The README names the three steps and each step's verifier, with the page-break verifier as a second judgment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Supported                                                      |
+| AC-045                         | Release config and the `0.2.0` manifest unchanged from `main`. The scope limits in-cycle evidence to release readiness.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Supported for release readiness. The release PR follows merge. |
+| AC-046                         | The guides cover running the step, the every-page rule, verdict files, the second judgment and its differences, the review list, the report, model, instructions (now with the paragraph-end and finished-row cues), verifier, spend (now with the prompt cache), resume and rerun. `python.md` leads with async functions. C14, C15, C30 and C39.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Supported                                                      |
+| AC-047                         | C37: the generator rewrites all 13 reference pages on `b5fc7ef`, and after formatting they are byte-identical to HEAD.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Supported                                                      |
+| AC-048                         | C38 for the quoted estimates on the current code, C18 for the other CLI lines (that code is unchanged). Documenter's run of the `averify_breaks` example. The README quick start matches the CLI.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Supported                                                      |
+| AC-049                         | `next_cycle_inputs.md` "Pushed to later steps" adds the `repeat` cell and the differing-verdicts entries for assembly. The step 3 entries the cycle completes are gone. "Observations left for later" now holds L7's three GPF math page-file shapes next to R-2.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Supported. See L4 for the stale title.                         |
+| AC-061, AC-062                 | The user's runs on the prompt with the finished-row cue (C42, C43): all twelve completed, every check passes, no page-break review issue, and the second judgment matches the first at all 180 breaks. R-6 is fixed, and R-3 and R-5 stay fixed. All 180 verdicts read right. The user accepted these runs on 2026-11-28. The C34 and C35 verdicts, made without the new cue, do not count, nor do C23 to C25 (C27) or the ten pre-rework runs (C12).                                                                                                                                                                                                                                                                                                                                                                                                                    | Supported (G-2 closed)                                         |
 
 The implementation review's later dependencies are resolved as follows: AC-044,
-AC-046, AC-047, AC-048 and AC-049 by the documentation above. AC-042 is open
-again as G-1, and AC-061 and AC-062 remain open as G-2.
+AC-046, AC-047, AC-048 and AC-049 by the documentation above, and AC-042 by CI
+on pull request 18 (C40, G-1 closed), and AC-061 and AC-062 by the user's
+accepted runs (C42, C43, G-2 closed).
 
 ## Checks and Results
 
-Third pass, from the repository root on 2026-11-28, macOS arm64, Python 3.13.9
-in `.venv`, on HEAD `767dad1` with a clean tree. The tree was clean after every
+Fourth pass, from the repository root on 2026-11-28, macOS arm64, Python 3.13.9
+in `.venv`, on HEAD `b5fc7ef` with a clean tree. The tree was clean after every
 check.
+
+- **C36.** Reconciliation. The record hashes under **Fourth pass** match the
+  documentation record's list. `git diff --stat e3cebcf HEAD` lists the files
+  there and nothing under `tests/`, `scripts/`, `examples/`, `.github/`,
+  `pyproject.toml` or `uv.lock`. Every record accounts for `AC-064`, and
+  `check.mjs` passes. The built cue, the design's **Judge request** item 7 and
+  `page-breaks.md` say the same thing. Which real runs still apply: none of C34
+  and C35 for acceptance. Every judge and verifier request carries the changed
+  "Tables" rule, so any break with a table could change, not only CAPS pages
+  5–6. With `PROMPT_VERSION` still 1, rerunning in those folders would reuse the
+  verdicts made without the cue.
+- **C37.**
+  `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider`: 262
+  passed, exit 0, in 10.8 s. `pytest -q --doctest-modules src`: 40 passed, 1
+  skipped. `ruff check`, `ruff format --check` (101 files) and `ty check` on
+  `scripts src tests`: all pass. `scripts/generate_reference_docs.py`, then
+  Prettier 3.10.1 `--write` on the 13 reference pages: `git status` clean.
+- **C38.** `estimates_check.py` (C29's scratch script, no real key) again:
+  survey about $0.24, at most $2.53; extraction about $0.23, at most $4.81; page
+  breaks about $0.14, at most $2.49 (1 break, up to 3 requests); with the
+  verifier about $0.28, at most $4.98 (up to 6 requests). Same as C29, and as
+  `costs.md`, `verifiers.md` and `first-survey.md` quote. All six runs exited 0
+  with 0 review issues, and the stand-in got 11 requests. The allowance change
+  moves only the estimate made before a survey exists, which no doc quotes.
+- **C39.** Prettier `--check` on every tracked Markdown file but `CHANGELOG.md`:
+  all pass. `markdownlint-cli2`: 243 files, 0 issues. `pnpm run build` in
+  `docs/`: exit 0, 32 pages. `pnpm run check-links`: 32 HTML pages checked,
+  exit 0.
+- **C40.** `gh pr view 18` and `gh pr checks 18`, outside the sandbox for `gh`'s
+  TLS check, then `git fetch origin tz6/pipeline-step-3`: pull request 18 is a
+  draft, open, into `main`, head `b5fc7ef`, equal to local HEAD and the remote
+  branch. Every check passed: `Lint and test`, `Lint and test (Python 3.13)`,
+  `Test (Python 3.14)`, `Wheel install` on `macos-latest`, `ubuntu-latest` and
+  `windows-latest`, `Build the docs` and `TruffleHog secret scan`.
+  `Publish to GitHub Pages` is skipped, as on every pull request.
+- **C41.** `node .standards/bin/check.mjs`: passed before this pass and after
+  this report and `STATE.md` were written.
+- **C42.** The user's runs of the five PDFs on the prompt with the finished-row
+  cue, in `pydelity-output/real-0.3.0-row/anthropic/{default,verify}/`, read
+  with the scratch scripts (`runs_summary.py`, `verdict_diff.py`, next to
+  `estimates_check.py`) over `run.json`, `cost.jsonl`, `page_breaks/` and
+  `report.html`.
+  - Each `default/` folder is a copy of C34's `default/` folder with
+    `page_breaks/` deleted, and its `pdf_survey.json` and `pages/` are
+    byte-identical to C34's. Each `verify/` folder is a copy of the finished
+    `default/` folder, run at once with `verify-page-breaks.yaml`.
+  - All ten runs `completed`, with no warning. `default/`: 30 judge requests
+    (one W-9 retry at pages 3–4 after a failed check), $2.52. `verify/`: 30
+    verifier requests (the same retry), $0.25, with 545,476 of 546,059 input
+    tokens read from the prompt cache. Every kept verdict and every second
+    judgment passes every check, with no hint difference and no page-break
+    review issue. The second judgment matches the first at all 29 breaks, each
+    `verify/` report card says `its verdict matches`, and each `default/` card
+    says `no verifier ran`. Each `verify/` folder kept the `default/` verdicts.
+    The review lists hold only page extraction's issues from the reused page
+    files, as in C23 and C34.
+  - 28 of the 29 kept verdicts equal C34's, which C34 read as right on the same
+    page files. That includes CAPS pages 2–3, still `merge_split_row` with R-3's
+    `repeat` label cell. Both judgments' reasons say the row's Grade 3 cell runs
+    to the bottom of the table on page 2 with no blank space left, so the row is
+    cut. CAPS pages 4–5 also stays `merge_split_row`, as in C23 and C34.
+  - **R-6, CAPS pages 5–6: fixed.** Both judgments now give `append_rows` from
+    `p0004-003` to `p0005-004`, with one repeated header row, the repeated title
+    `p0005-003` and the marker `(contd)` on row 1. Both reasons give the cue:
+    page 5's last row ends with "calendar" and blank space below it, so it is
+    finished, and the "READING AND VIEWING (contd)" row on page 6 is a new row.
+    This is the verdict C23 read as right, except that C23's marker text was the
+    whole label and this one is `(contd)` alone, as in C34. Both name the marker
+    on the same cell, and the `markers` check passes.
+  - Not exercised, as in C23 and C34: no right-to-left or Chinese text join on
+    real data.
+- **C43.** The user's GPF reading runs on the same prompt, in
+  `pydelity-output/gpf-reading-0.3.0-row/{default,verify}/`, read with
+  `gpf_summary.py` and `verdict_diff.py` and compared with C35's kept verdicts.
+  - `default/` is a copy of C35's `default/` with `page_breaks/` deleted, with
+    byte-identical survey and page files. `verify/` is a copy of the finished
+    `default/`, run at once with `verify-page-breaks.yaml`.
+  - Both runs `completed`, with no warning. `default/`: 152 judge requests (one
+    retry) from 02:55:40 to 02:56:58 UTC, $11.16. `verify/`: 152 verifier
+    requests (one retry) from 02:57:05 to 02:58:18 UTC, $1.15, with 2,799,923 of
+    2,801,029 input tokens read from the cache.
+  - 151 breaks: nothing continues at 96, `append_rows` at 52, `continue_text` at
+    2 and `new_entry` at 1. Every kept verdict and second judgment passes every
+    check, with no hint difference and no page-break review issue. The second
+    judgment matches the first at all 151 breaks, each `verify/` card says
+    `its verdict matches`, and `verify/` kept the `default/` verdicts.
+  - All 151 kept verdicts equal C35's, which C25, C26 and C35 read as right on
+    the same page files. Pages 107–108 still say nothing continues, and both
+    reasons cite the short last line with room left on it. None of the 52
+    `append_rows` breaks moved.
+
+Third pass, on HEAD `767dad1` with a clean tree:
 
 - **C27.** Reconciliation. The record hashes above match the documentation
   record's list. `git diff --stat c6c1555 HEAD` lists the files under **Third
@@ -554,13 +691,15 @@ No material findings.
 
 ## Questions, Limitations, and Later Dependencies
 
-Gap that blocks this gate: G-2. It needs the user. G-1 is closed.
+No gap blocks this gate. G-1 and G-2 are closed.
 
 - **G-1, `AC-042`: no Linux or Windows wheel run on the code with the cue
-  (reopened again in the third pass, then closed).** Resolution: the user opened
-  draft pull request 18 at head `767dad1`, and `Wheel install` passes on all
-  three systems (C33). The gap as recorded follows. Pull request 17 is closed,
-  and `767dad1` has no check run (C31). The wheel's `prompts.py` and
+  (reopened again in the third pass, then closed).** Fourth pass: closed for
+  `b5fc7ef`, the head with the finished-row cue, where `Wheel install` passes on
+  all three systems (C40). Resolution in the third pass: the user opened draft
+  pull request 18 at head `767dad1`, and `Wheel install` passes on all three
+  systems (C33). The gap as recorded follows. Pull request 17 is closed, and
+  `767dad1` has no check run (C31). The wheel's `prompts.py` and
   `verification.py` changed since the last passing run at `51fd923`, and the
   implementation review left this check to final review on the reviewed HEAD.
   - Owner: the user. A draft pull request to `main` is enough, as before, and
@@ -585,7 +724,9 @@ Gap that blocks this gate: G-2. It needs the user. G-1 is closed.
     `.standards/`.
   - Next check: read the check runs for that head and compare its content with
     the identities above.
-- **G-2, `AC-061` and `AC-062`: no accepted real runs of the reworked step.**
+- **G-2, `AC-061` and `AC-062`: no accepted real runs of the reworked step
+  (closed in the fourth pass).** Resolution: the user accepted the runs in C42
+  and C43 on 2026-11-28. The gap's history follows.
   - `AC-061`: the user runs all three steps with default settings and real
     Anthropic models on PDFs covering a two-column right-to-left document, a
     Chinese or Japanese document, a tax or fillable form, a slide deck or
@@ -690,9 +831,41 @@ Gap that blocks this gate: G-2. It needs the user. G-1 is closed.
     the new head, then read the user's real runs on the changed prompt, at least
     CAPS pages 5–6, GPF reading pages 107–108 and every break whose verdict
     differs from C34 or C35, and ask the user to accept them.
+  - Fourth pass: every input reconciled (C36), and CI passes on the new head
+    (C40). No run on the prompt with the finished-row cue exists, and C34 and
+    C35 cannot stand for it (C36).
+  - Needed: the five kinds of PDF both ACs name, judged again on the changed
+    prompt with the verifier off (`AC-061`) and on (`AC-062`), and GPF reading,
+    judged again the same way, to check that R-5 stays fixed. Reviewer then
+    reads at least CAPS pages 5–6 (R-6), CAPS pages 2–3 (R-3's `repeat`, a row
+    cut where the page runs out of room, which must stay `merge_split_row`), GPF
+    reading pages 107–108 and every break whose verdict differs from C34 or C35,
+    and asks the user to accept them. GPF math is optional. It last ran before
+    both cues (C24), and its 70 `append_rows` breaks make it the widest test of
+    the new cue.
+  - Planning note, not a requirement. As before, copy each folder that holds the
+    survey and page files, delete `page_breaks/` in the copy and run it, then
+    copy the finished folder to a `verify` folder and run it at once with
+    `verify-page-breaks.yaml`, so the verifier reads the prompt cache: the five
+    PDFs from `real-0.3.0-cue/anthropic/default/<pdf>` to
+    `real-0.3.0-row/anthropic/{default,verify}/<pdf>`, GPF reading from
+    `gpf-reading-0.3.0-cue/default` to `gpf-reading-0.3.0-row/{default,verify}`,
+    and GPF math, if run, from `gpf-math-0.3.0/default` to
+    `gpf-math-0.3.0-row/{default,verify}`. From C34, C35 and C24, that costs
+    about $2.60 for the five PDFs, $12.25 for GPF reading and $11 for GPF math.
+  - The runs (2026-11-29 UTC, C42 and C43): all twelve complete, on the five
+    kinds of PDF both ACs name and on GPF reading, with the verifier off and on,
+    for $15.08. GPF math was not rerun. The only verdict that changed from C34
+    and C35 is CAPS pages 5–6, now `append_rows`: R-6 is fixed. CAPS pages 2–3
+    keeps R-3's `merge_split_row` with the `repeat` cell, and GPF reading pages
+    107–108 still say nothing continues. Reviewer read the changed break and
+    both named breaks against their pages, and every unchanged verdict is on
+    byte-identical page files that earlier passes read as right. Reviewer finds
+    nothing to raise.
+  - The user's call (2026-11-28, after C43): the runs are accepted. G-2 is
+    closed.
 
-`Active Work.BlockedOn` is `NONE`: the user answered on R-6, and acceptance of
-the real runs waits for runs on the changed prompt.
+`Active Work.BlockedOn` is `NONE`: the user accepted the runs in C42 and C43.
 
 Limitations (not findings). Under the scope's major-issues-only bar, none makes
 delivered output wrong, loses money, fails a run or breaks a function the
@@ -770,31 +943,30 @@ acceptance review relies on.
   rerun. L5, L6 and L7 are resolved by the docs and `next_cycle_inputs.md`. On
   resume, CI on pull request 18 read and G-1 closed (C33), and the user's runs
   on the changed prompt read (C34, C35).
-- The gate does not pass. No material finding is open. G-2 stays open: the user
-  raised R-6, and accepted runs on the changed prompt are still needed.
-- Status `IN_PROGRESS`. The user's rework moves the cycle to `SCOPING`, with a
-  recovery frame that resumes at `REVIEWING_FINAL`.
-- Next, on resume: reconcile every input against the reworked scope, design,
-  plan, verification report, implementation review and documentation record.
-  Rerun the suite and `check.mjs`, read pull request 18's CI on the new head
-  (G-1 closes only for a head that holds the new cue), read the new real runs,
-  and ask the user to accept them. Then close G-2, mark this report `COMPLETE`
-  and hand off to Synchronizer.
+- Done in the fourth pass: every input reconciled against the third rework
+  (C36). `AC-064` and the changed rows read against the code and docs. Suite,
+  doctests, static checks and reference pages (C37), the quoted estimates (C38),
+  formatting, lint, docs build and link check (C39), and CI on pull request 18's
+  new head (C40, G-1 closed again) rerun. The user's runs on the new prompt read
+  (C42, C43).
+- The user accepted the runs in C42 and C43 on 2026-11-28, closing G-2. Before
+  completing, HEAD was still `b5fc7ef`, the only uncommitted files were this
+  report and `STATE.md`, and every record hash matched **Fourth pass**.
+- The gate passes. Every current acceptance condition and technical criterion
+  has sufficient current evidence. No material finding, gap, dependency or
+  blocking question remains, and no obligation is outstanding. Limitations L4
+  and the implementation review's limits are recorded above and are not material
+  under the scope's bar.
+- Status `COMPLETE`. Recovery is inactive, so the cycle hands off to
+  Synchronizer. This review passing does not complete synchronization or sign
+  the cycle off.
 
-Plain-language summary: the paragraph fix works, and the wheel tests pass on all
-three systems, but you've chosen to fix one new miss before accepting the runs.
-On GPF reading, pages 107–108 now come out right: the model says nothing carries
-on, and it cites the short last line. The other 150 GPF reading verdicts are
-unchanged, and so are 28 of the 29 on the five test PDFs. All fourteen runs
-finished, the second judgment agreed with the first everywhere, and the whole
-set cost about $14.81. The miss is CAPS pages 5–6, the same break that went back
-and forth before. Page 5 ends with the last few bullets of one row and then
-blank space, and page 6 starts a new row marked "READING AND VIEWING (contd)".
-Both judgments now treat that as one row split across the pages, so assembly
-would join the two rows and run "calendar" into the heading "Group guided
-reading". Nothing is lost, but the table's shape would be wrong at that spot.
-Both judgments made the same mistake, so the verifier can't flag it. You chose
-to fix it: the prompt gets a cue that a row ending with blank space below it is
-finished, so the next page starts a new row, and the prompt version stays at 1.
-The cycle goes back to Scoper for that change, and final review picks up again
-after it, with fresh real runs for you to accept.
+Plain-language summary: final review is done, and the cycle can move on to
+Synchronizer. You accepted the real runs, and they were the last thing this
+review needed. With the finished-row fix, all 180 page breaks across the six
+test PDFs come out right. That includes the CAPS row that kept flipping, the
+CAPS row that really is split, and the GPF reading paragraph end. The code,
+tests, docs and the wheel tests on all three systems pass on `b5fc7ef`, and no
+problem is left open. What's still ahead: Synchronizer checks that every record
+still matches the delivered work, then the cycle waits for your sign-off. The
+draft pull request stays unmerged until after that.
