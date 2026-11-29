@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -30,9 +30,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`: `NONE`
-`Reason`:
-`Implementation review of the fourth rework passed with no material findings (AC-065 to AC-068 supported). Documenter reruns for the newline cell join, the page-index hints and the boxed one-column rule, then final review, before synchronization resumes.`
+`Kind`: `FORWARD` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
+`Documentation rerun for the fourth rework is complete (AC-065 to AC-068 documented, extraction estimate quote now $4.82). Final review (FINAL_DELIVERABLE) is the rerun boundary of frame 1, then synchronization resumes.`
 
 ## Recovery
 

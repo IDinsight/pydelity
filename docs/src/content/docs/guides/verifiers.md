@@ -113,8 +113,9 @@ and the languages you set with `languages` stay first in the profile.
 [page extraction checks](../../reference/extraction-checks/) it still fails and
 its differences from the page's hints, quoting the stored lines a text
 difference is about. It looks for a missed or merged item, a misread word, a
-wrong reading order on a complex page and a box on the wrong content. The page
-image decides whether a difference from a hint is a problem.
+wrong reading order on a complex page, a box on the wrong content, and a table
+given as a container or a container given as a table. The page image decides
+whether a difference from a hint is a problem.
 
 **Page-break verification's verifier** gets the same request as the first
 judgment of the break, with the break's two page images, their items, pydelity's
@@ -195,7 +196,7 @@ verifier was about $0.24, at most $2.53, and with one:
 Survey with its verifier cost estimate: about $0.47, at most $5.46 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
-Page extraction's estimate for both pages was about $0.23, at most $4.81, and
+Page extraction's estimate for both pages was about $0.23, at most $4.82, and
 with its verifier:
 
 ```text

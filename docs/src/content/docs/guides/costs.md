@@ -22,7 +22,7 @@ Spent so far in this output folder: $0.00; max_cost: not set
 on the next run, page extraction's:
 
 ```text
-Extraction cost estimate: about $0.23, at most $4.81 (2 pages, up to 6 requests to anthropic:claude-opus-5-5)
+Extraction cost estimate: about $0.23, at most $4.82 (2 pages, up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 and, on the run after that, page-break verification's, for the form's one break:

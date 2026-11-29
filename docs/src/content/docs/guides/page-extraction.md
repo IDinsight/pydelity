@@ -34,6 +34,12 @@ Bordered or shaded boxes on the page are recorded as containers. Items inside a
 box keep their own kind and role and name the box they sit in. A caption names
 the item it captions.
 
+A table has cells lined up in two or more columns. A box whose content runs down
+the page in one column as headings, paragraphs and lists is a container, not a
+table, even when lines or shaded bands divide it into sections. Such a box that
+runs across several pages is then a container on each page, so page-break
+verification can record it as one box that continues.
+
 A page that is a single picture, such as a slide or a poster, comes back as one
 figure item. That is a valid answer, not a problem to review.
 

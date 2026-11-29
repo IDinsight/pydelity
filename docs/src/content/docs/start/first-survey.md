@@ -85,7 +85,7 @@ pydelity reuses the survey, estimates page extraction and asks again. For the
 same form:
 
 ```text
-16:04:48 | INFO     | Extraction cost estimate: about $0.23, at most $4.81 (2 pages, up to 6 requests to anthropic:claude-opus-5-5)
+16:04:48 | INFO     | Extraction cost estimate: about $0.23, at most $4.82 (2 pages, up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 It also shows what the folder has spent so far, then asks the same question.

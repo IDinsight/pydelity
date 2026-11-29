@@ -309,15 +309,18 @@ Scoped before the pipeline was split into one cycle per step.
 - KGForEdGlobal compatibility: segment IDs follow today's recipe and are stable
   across reruns, boxes are in PDF points, and an item ID to segment ID lookup is
   included. `document.json` holds the data an adapter needs for each KG field in
-  use today and for CAPS requirement boxes as one-column tables, with a written
-  mapping of where each comes from. Each KGForEdGlobal `TextUnit` needs a BCP-47
-  `language`, which page items with text already carry. KGForEdGlobal's KG stage
-  loads `stitching/document_ir.json` with `extra="forbid"` models, so even a
-  top-level `schema_version` fails there, and reading pydelity's output needs
-  KGForEdGlobal-side changes outside pydelity's cycles. The brief's field-use
-  counts are substring matches. Whole-word counts are lower for `segment_id`
-  (38, not 223), `section_path` (23, not 72), `grid_sources` (46, not 53) and
-  `columns_signature` (19, not 31).
+  use today and for CAPS requirement boxes, with a written mapping of where each
+  comes from. KGForEdGlobal reads those boxes as one-column tables, while page
+  extraction gives them as containers of headings, paragraphs and lists, so the
+  adapter has to build the one-column table from the container. Each
+  KGForEdGlobal `TextUnit` needs a BCP-47 `language`, which page items with text
+  already carry. KGForEdGlobal's KG stage loads `stitching/document_ir.json`
+  with `extra="forbid"` models, so even a top-level `schema_version` fails
+  there, and reading pydelity's output needs KGForEdGlobal-side changes outside
+  pydelity's cycles. The brief's field-use counts are substring matches.
+  Whole-word counts are lower for `segment_id` (38, not 223), `section_path`
+  (23, not 72), `grid_sources` (46, not 53) and `columns_signature` (19, not
+  31).
 - Each later step extends the cross-cutting outcomes (configuration, CLI and
   library use, cost and spend controls, resume, providers and tests, the review
   list and HTML report, user docs) to its own outputs.
@@ -387,6 +390,13 @@ Scoped before the pipeline was split into one cycle per step.
   difference off the list, visible only in the output's `hints`. Without
   verifiers, which is the default, nothing beyond the checks catches missed or
   merged items, a wrong reading order or boxes on the wrong content.
+- Page extraction's rule that a one-column bordered or shaded box is a
+  container, not a table, is in its instructions only, and no check enforces it.
+  A model may still give such a box as a table on some pages, so a break can
+  meet a table on one side and a container on the other, which no verdict joins.
+  The rule can also turn a one-column data grid into a container. Page
+  extraction's `PROMPT_VERSION` stayed 1 when 0.3.0 added the rule, so page
+  files extracted before it are reused without it.
 - One changed word in a long line stays within the text hints' tolerance, so
   single-word misreadings never reach the review list. The 2026-11-22 runs had a
   few in Arabic (such as `بشأن` for the printed `بشان`) and Japanese (such as
@@ -563,6 +573,10 @@ whenever work is moved out of the current step.
   printed again as "PHONICS (contd)", the verdict's cell join is `repeat`.
   Assembly keeps the earlier cell's text once and drops the later cell's text
   with its continuation marker.
+- **Keeping a `newline` cell's line break (assembly, step 4).** When a split
+  table row's earlier cell ends with a finished line and the later cell starts a
+  new line, such as a new bullet or sub-heading, the verdict's cell join is
+  `newline`. Assembly joins the two texts with a line break, as it joins code.
 - **A break whose two verdicts differ (assembly, step 4).** With page-break
   verification's verifier on, a break where the second judgment differs from the
   first gets `verdicts_differ` review issues, and the verdict file keeps the

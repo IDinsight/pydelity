@@ -47,10 +47,14 @@ body text and a footnote that both carry on. Each piece names:
   - `dehyphenate`: by removing the hyphen at the end of the earlier line
   - `newline`: with a line break, for code, which is never dehyphenated
 - for `merge_split_row`, how each cell of the split row joins the cell above it
-  on the earlier page (`cell_joins`). Each cell gets `space`, `no_space` or
-  `dehyphenate` as above, `repeat` when the later cell only repeats the earlier
-  cell's text, such as a row label printed again with "(continued)", so that the
-  text is kept once, or `null` when either cell has no text.
+  on the earlier page (`cell_joins`), one value per cell:
+  - `space`, `no_space` or `dehyphenate`, as for text
+  - `newline`: on a new line, when the earlier cell's text ends with a finished
+    line and the later cell's text starts a new line, such as a new bullet or
+    sub-heading
+  - `repeat`: the later cell only repeats the earlier cell's text, such as a row
+    label printed again with "(continued)", so the text is kept once
+  - `null`: either cell has no text
 - for a table, how many rows at the top of the later page's table repeat the
   earlier table's header (`repeated_header_rows`), `0` when none do
 - the items above the continued unit on the later page that repeat what the
@@ -197,7 +201,9 @@ For each break, pydelity sends one request with both pages:
 - each page's writing direction and column order
 - pydelity's instructions for page-break verification
 - the survey's notes on how content continues across pages and its markers of
-  where new units of content start, as hints that the pages override
+  where new units of content start, as hints that the pages override. The survey
+  names pages by page index, from 0, so pydelity tells the model that the page
+  numbers in these hints are page indexes.
 - your `advanced.page_breaks.instructions`, if you set them
 
 The items help the model name and find content. They can be wrong in places, so
@@ -227,11 +233,17 @@ page furniture such as a footer. A row cut off where the page runs out of room
 is still a split row (`merge_split_row`). This rule decides how the rows join,
 not whether the table carries on.
 
+In a split row, a cell joins on a new line (`newline`), not with a space, when
+its text on the earlier page ends with a finished line and its text on the later
+page starts a new line, such as a new bullet or sub-heading. When a line of the
+cell's text runs across the break, the cell joins as text does, with `space`,
+`no_space` or `dehyphenate`.
+
 Code can't check these rules. It would need to know how each language ends a
-sentence, and a page file gives each item one box, not one per line or row, so
-it doesn't show where a line stops or how much room a page has left. A verdict
-that breaks one of these rules shows up only when the verifier's verdict differs
-or when you read the report.
+sentence and marks a bullet or sub-heading, and a page file gives each item one
+box, not one per line or row, so it doesn't show where a line stops or how much
+room a page has left. A verdict that breaks one of these rules shows up only
+when the verifier's verdict differs or when you read the report.
 
 The request carries no PDF, none of the text stored in the PDF and no other
 step's instructions. Page-break verification uploads nothing.
