@@ -66,7 +66,12 @@ body text and a footnote that both carry on. Each piece names:
 
 `containers` lists each bordered or shaded box that continues across the break,
 by its ID on both pages. A box can continue even when the content inside it
-starts something new on the later page. `reason` says why, in a sentence or two.
+starts something new on the later page. `mismatched_boxes` lists each box or
+table that carries on across the break but that page extraction gave as a table
+on one page and as a container on the other. It names the table's item ID on its
+page and the container's ID on the other page, and no piece joins its content.
+See [A box in two forms](#a-box-in-two-forms). `reason` says why, in a sentence
+or two.
 
 Only text, code, lists and tables continue. Figures, form fields and formulas
 never do, so a figure printed across two pages stays two images. Page furniture,
@@ -260,17 +265,18 @@ The [page-break checks](../../reference/page-break-checks/) reference lists
 both.
 
 **Checks** test the verdict against itself and the two page files: that every
-item, list entry and container it names is on the page it names, that
+item, list entry and container it names is on the page it names, that each box
+in two forms names a table on one page and a container on the other, that
 `continues` agrees with `pieces`, that no item ends or starts two pieces, that
-each join fits its items' kinds, that no piece ends or starts in page furniture,
-that the header rows a verdict counts as repeated match the earlier table's
-header, that each repeated item matches text printed on the earlier page, that
-each `repeat` cell matches a cell of the split row on the earlier page, and that
-each marker's text is in the item or cell that carries it. A verdict that fails
-a check goes back to the model with the failures listed, up to
-`advanced.page_breaks.check_retries` times (2 by default). When retries run out,
-pydelity keeps the last verdict, puts each check it still fails on the review
-list and goes on with the run.
+no table or container is named twice on one page, that each join fits its items'
+kinds, that no piece ends or starts in page furniture, that the header rows a
+verdict counts as repeated match the earlier table's header, that each repeated
+item matches text printed on the earlier page, that each `repeat` cell matches a
+cell of the split row on the earlier page, and that each marker's text is in the
+item or cell that carries it. A verdict that fails a check goes back to the
+model with the failures listed, up to `advanced.page_breaks.check_retries` times
+(2 by default). When retries run out, pydelity keeps the last verdict, puts each
+check it still fails on the review list and goes on with the run.
 
 **The hint** compares the verdict with what the survey found. `start_markers`
 flags a piece whose start on the later page begins with one of the survey's
@@ -283,6 +289,36 @@ is never sent back to the model and never fails a break or a run. It goes on the
 review list, unless the verifier ran and its verdict matches the kept verdict.
 The verdict file's `hints` keeps every difference either way.
 
+## A box in two forms
+
+Page extraction's instructions tell its model to give a box or table that runs
+across pages the same form on every page, and each request shows the neighboring
+pages to help. See [What you get](../page-extraction/#what-you-get) in the page
+extraction guide. But each page is still read in its own request, and the model
+can still misjudge how a box's body runs, so a box can come out as a table on
+one page and as a container of headings, paragraphs and lists on the next. No
+join links a table's rows to the items inside a container, so such a box can't
+be recorded as content that continues.
+
+pydelity's instructions tell the model to record each such box in
+`mismatched_boxes` instead, with the table's item ID on its page and the
+container's ID on the other page, and to join none of its content. The model
+decides whether the table and the container are one box, because a table that
+ends one page and a container that starts the next can be two boxes. A box that
+is a container on both pages goes in `containers`, and a box in two forms alone
+doesn't make `continues` true.
+
+Each box in `mismatched_boxes` goes on the review list as a `box_forms_differ`
+issue, with or without the verifier, whether or not the two verdicts match and
+whatever the checks and the hint found. With the verifier on, a box that only
+the second verdict records is listed too. The listing never sends a verdict back
+to the model and never fails a break or a run. Check the break's card in the
+report, which marks the table and the container on both pages.
+
+A box that neither verdict records isn't listed, and code can't find it on its
+own, since only a reading of the pages shows whether a table and a container are
+one box.
+
 ## Judge each break twice
 
 Page-break verification's verifier is off by default. When you turn it on,
@@ -293,8 +329,9 @@ through the same checks and retries.
 
 pydelity then compares the two verdicts on whether anything continues and, for
 each piece, where it ends and starts, its join, its text join, its cell joins
-and its repeated header rows. Repeated items, markers, containers and the reason
-are not compared.
+and its repeated header rows. Repeated items, markers, containers, boxes in two
+forms and the reason are not compared. Boxes in two forms are listed from both
+verdicts instead. See [A box in two forms](#a-box-in-two-forms).
 
 The first verdict is always the one kept. When the two verdicts match, the
 comparison adds nothing to the review list. When they differ, each difference

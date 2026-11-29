@@ -390,13 +390,23 @@ Scoped before the pipeline was split into one cycle per step.
   difference off the list, visible only in the output's `hints`. Without
   verifiers, which is the default, nothing beyond the checks catches missed or
   merged items, a wrong reading order or boxes on the wrong content.
-- Page extraction's rule that a one-column bordered or shaded box is a
-  container, not a table, is in its instructions only, and no check enforces it.
-  A model may still give such a box as a table on some pages, so a break can
-  meet a table on one side and a container on the other, which no verdict joins.
-  The rule can also turn a one-column data grid into a container. Page
-  extraction's `PROMPT_VERSION` stayed 1 when 0.3.0 added the rule, so page
-  files extracted before it are reused without it.
+- Page extraction's rules that a one-column bordered or shaded box is a
+  container, not a table, and that a box or table carrying on across pages takes
+  one form on every page, decided by how its body runs, are in its instructions
+  only, and no check enforces them. Each request shows the page before and the
+  page after for context, but the two pages of a break are still extracted by
+  separate requests, so a box can still come out as a table on one page and a
+  container on the next, which no verdict joins. Page-break verification lists
+  such a box (`box_forms_differ`) only when a verdict records it in
+  `mismatched_boxes`, and both judgments can miss it the same way. The box rule
+  can also turn a one-column data grid into a container, and a model can copy
+  items from a neighboring page, which the `text_added` hint catches only in
+  part. Page extraction's `PROMPT_VERSION` stayed 1 when 0.3.0 added the rules
+  and the neighboring pages, so page files extracted before them are reused
+  without them, and a neighbor's rotation is not in a page's fingerprint.
+- The neighboring pages, sent at full size, add about 60% to page extraction's
+  cost without its verifier and about three quarters with it, going by the
+  whole-CAPS runs' ledger. The first real runs with them report the actual cost.
 - One changed word in a long line stays within the text hints' tolerance, so
   single-word misreadings never reach the review list. The 2026-11-22 runs had a
   few in Arabic (such as `بشأن` for the printed `بشان`) and Japanese (such as
@@ -473,6 +483,17 @@ none of which makes a verdict wrong unless the model has already erred):
 - A `ProviderError` from a break names the step and the earlier page
   (`page_breaks, page 4 (index 3), judge`), not both pages as a `PageBreakError`
   does.
+
+From the implementation review of the neighboring pages and boxes in two forms:
+
+- A `box_forms_differ` issue for an entry that names a table and an ID missing
+  from the other page still calls that ID "the container". The same entry fails
+  `ids`, whose issue names the missing ID.
+- Before the survey exists, page extraction's estimate uses fixed request sizes
+  that cover a small profile with two neighbors' labels. A profile with many
+  labels (12 on GPF reading) makes requests about 400 characters longer, so that
+  estimate counts about 100 tokens too few per request. Spend control measures
+  each real request, so `max_cost` still holds.
 
 From the user's real runs:
 
@@ -582,6 +603,14 @@ whenever work is moved out of the current step.
   first gets `verdicts_differ` review issues, and the verdict file keeps the
   first judgment as the kept verdict. Whether assembly joins such a break by the
   kept verdict, waits for a person, or treats it another way is open.
+- **Extracting a box's pages again (before assembly, step 4).** A break whose
+  verdict records a box or table given as a table on one page and as a container
+  on the other (`mismatched_boxes`) gets a `box_forms_differ` review issue, and
+  no piece joins the box's content. Page-break verification changes no page
+  file. A pass that extracts the pages of such a box again, so that both give it
+  one form, is needed before assembly can join the box. Before page extraction
+  showed the neighboring pages, the whole CAPS PDF had about 8 such breaks
+  without verifiers and 13 with them.
 - **"Continued on the next page" notes on the earlier page (page-break
   verification or assembly, not yet scheduled).** The verdict names markers on
   the continued unit on page N+1 and repeated items above it, but not a note on

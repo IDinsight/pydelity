@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -30,9 +30,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`: `NONE`
-`Reason`:
-`Implementation review of the fifth rework passed on 9ea00a5 with no material findings: neighboring pages, the one-form rule, image counting and boxes in two forms (AC-069 to AC-073) are supported. Documenter reruns the docs for AC-074 and the fifth rework, then pops frame 2 and resumes final review.`
+`Kind`: `RESUME` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
+`Documentation rerun for the fifth rework passed its full gate: the guides describe neighboring pages, the one-form rule, their cost and boxes in two forms (AC-069 to AC-074), and next_cycle_inputs.md lists the repair pass. Frame 2's rerun boundary is reached, so it is popped and final review resumes; frame 1 then returns to synchronization.`
 
 ## Recovery
 
@@ -43,12 +42,6 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `SYNCHRONIZING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
 `The user asked for a cell join that carries a split cell's text on a new line, after the whole-CAPS runs gave space between bullets in every split cell, and for the hint heading to say the survey's page numbers are page indexes from 0; PROMPT_VERSION stays at 1.`
 `ResumeAt`: `SYNCHRONIZING` `RerunThrough`: `REVIEWING_FINAL`
-
-### Frame 2
-
-`From`: `REVIEWING_FINAL` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
-`The user raised R-7 after the whole-CAPS runs on the changed prompts: page extraction gave a box's first page as a table and its next page as a container at about 8 and 13 breaks; page extraction will see the neighboring pages, a rule will give such a box one form, and page-break verification will flag a box that still differs.`
-`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
 
 ## Outstanding Obligations
 

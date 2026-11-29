@@ -109,7 +109,8 @@ wrong. It looks for:
 It may correct any part of the survey's answer. The measured facts never change,
 and the languages you set with `languages` stay first in the profile.
 
-**Page extraction's verifier** gets the page image, the extraction, the
+**Page extraction's verifier** gets the page image with the images of the page
+before and the page after, the extraction, the
 [page extraction checks](../../reference/extraction-checks/) it still fails and
 its differences from the page's hints, quoting the stored lines a text
 difference is about. It looks for a missed or merged item, a misread word, a
@@ -167,7 +168,11 @@ For page-break verification:
 | -------------------------------------------------------------------------------- | ----------- | -------------- | --------------- |
 | A check that the kept verdict still fails                                        | Listed      | Listed         | Listed          |
 | The kept verdict's differences from the survey's start markers (`start_markers`) | Listed      | Not listed     | Listed          |
+| A box a verdict records in two forms (`box_forms_differ`)                        | Listed      | Listed         | Listed          |
 | Each way the two verdicts differ (`verdicts_differ`)                             | —           | —              | Listed          |
+
+A box in two forms is listed whichever of the two verdicts records it. See
+[A box in two forms](../page-breaks/#a-box-in-two-forms).
 
 A difference left off the list is still saved, in the `hints` of
 `pdf_survey.json`, the page file or the verdict file. A difference from a hint
@@ -196,18 +201,18 @@ verifier was about $0.24, at most $2.53, and with one:
 Survey with its verifier cost estimate: about $0.47, at most $5.46 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
-Page extraction's estimate for both pages was about $0.23, at most $4.82, and
+Page extraction's estimate for both pages was about $0.27, at most $4.94, and
 with its verifier:
 
 ```text
-Extraction with its verifier cost estimate: about $0.46, at most $10.42 (2 pages, up to 12 requests to anthropic:claude-opus-5-5)
+Extraction with its verifier cost estimate: about $0.54, at most $10.66 (2 pages, up to 12 requests to anthropic:claude-opus-5-5)
 ```
 
 Page-break verification's estimate for the form's one break was about $0.14, at
 most $2.49, and with its verifier:
 
 ```text
-Page-break verification with its verifier cost estimate: about $0.28, at most $4.98 (1 break, up to 6 requests to anthropic:claude-opus-5-5)
+Page-break verification with its verifier cost estimate: about $0.29, at most $4.99 (1 break, up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 `pydelity.aestimate` gives the same figures without an API key, and each step's

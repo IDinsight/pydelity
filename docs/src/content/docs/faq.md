@@ -144,7 +144,8 @@ provider accepts works. See
 
 For the survey: the PDF, pydelity's instructions, a plain-text summary of what
 it measured, and your `languages` and `advanced.survey.instructions` if you set
-them. For page extraction: an image of each page, pydelity's instructions, your
+them. For page extraction: an image of each page, with images of the page before
+and the page after for context, pydelity's instructions, your
 `advanced.extraction.instructions` if you set them, and these hints: the
 survey's results for that page, the page's repeated lines with their stored
 text, and its fillable form fields with their values. For page-break
@@ -182,12 +183,12 @@ then stops with exit code 2. See
 It depends on the model and the PDF. Before spending anything, pydelity
 estimates a likely cost and a maximum for each step it will run. For a 6-page
 form with the default model, the survey was about $0.36, at most $2.90. Page
-extraction makes one request per page, so its cost grows with the number of
-pages you select. Page-break verification makes one request per page break, each
-with two page images. Turning on the verifiers adds a request for the survey,
-each page and each page break, which about doubles the cost. On the command line
-pydelity then asks whether to go ahead. In Python, `pydelity.aestimate` shows
-the estimate without an API key. See
+extraction makes one request per page, each with up to three page images, so its
+cost grows with the number of pages you select. Page-break verification makes
+one request per page break, each with two page images. Turning on the verifiers
+adds a request for the survey, each page and each page break, which about
+doubles the cost. On the command line pydelity then asks whether to go ahead. In
+Python, `pydelity.aestimate` shows the estimate without an API key. See
 [The estimate](../guides/costs/#the-estimate).
 
 ### Does running it again cost money again?

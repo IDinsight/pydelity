@@ -55,13 +55,14 @@ the PDF's stored text.
 Below the pages, the "Page breaks" section has one card per break, headed with
 its two page numbers, such as "Pages 4 and 5". It shows both pages with boxes on
 the items and containers the verdict names: where each piece ends and starts,
-the repeated items, the items that carry a continuation marker and the
-containers that continue. Beside them are whether content continues, each
-piece's join, text join or cell joins, repeated header rows, repeated items and
-markers, the continuing containers, the verdict's reason, and whether the
-verifier's verdict matches the kept verdict, with each difference when it
-doesn't, or that no verifier ran. A break where a page has no content items says
-that no request was made. Each review issue about a break links to its card.
+the repeated items, the items that carry a continuation marker, the containers
+that continue, and the table and the container of each box in two forms. Beside
+them are whether content continues, each piece's join, text join or cell joins,
+repeated header rows, repeated items and markers, the continuing containers, the
+boxes in two forms, the verdict's reason, and whether the verifier's verdict
+matches the kept verdict, with each difference when it doesn't, or that no
+verifier ran. A break where a page has no content items says that no request was
+made. Each review issue about a break links to its card.
 
 The report is a single page with no scripts, and it loads nothing from the
 internet. It shows images from the `report/` and `figures/` folders next to it,
@@ -176,6 +177,16 @@ is listed on every break no verifier judged, and on a break the verifier judged
 only when its verdict differs from the kept verdict. Either side can be wrong.
 See [How a verdict is checked](../page-breaks/#how-a-verdict-is-checked).
 
+**Boxes in two forms.** Each box or table that a verdict records as a table on
+one page and a container on the other (`mismatched_boxes`) goes on the list as a
+`box_forms_differ` issue, with or without the verifier and whether or not the
+two verdicts match. `details.earlier` and `details.later` give the box's IDs on
+the two pages, and `details.verdict` says which verdict records it, `kept` or
+`verifier`. `item_id` is the table's item ID, or `null` when the entry doesn't
+name one table and one container. No piece joins such a box's content, so check
+both pages in the report. See
+[A box in two forms](../page-breaks/#a-box-in-two-forms).
+
 **Problems a verifier found.** When the survey's or a page's verifier finds
 problems and its correction isn't kept, each problem goes on the list as a
 `verifier` issue. See
@@ -238,8 +249,10 @@ the fourth and fifth pages.
 
 - `earlier_page_index` and `later_page_index`: the break's two pages
 - `verdict`: the kept verdict, which is always the first judgment's, with
-  `continues`, the continuing `pieces`, the continuing `containers` and the
-  `reason`. [Verify page breaks](../page-breaks/#what-you-get) describes them.
+  `continues`, the continuing `pieces`, the continuing `containers`, the boxes
+  given as a table on one page and a container on the other (`mismatched_boxes`)
+  and the `reason`. [Verify page breaks](../page-breaks/#what-you-get) describes
+  them.
 - `judgment`: `model` when a model judged the break, or `no_content` when a page
   of the break has no content items, so nothing can continue and no request was
   made

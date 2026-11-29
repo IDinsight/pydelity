@@ -63,9 +63,12 @@ With the survey's verifier on, a second request sends the same PDF again, with
 the survey's answer, the checks it still fails and its differences from the
 measured facts.
 
-For page extraction, each request carries one page:
+For page extraction, each request extracts one page and carries:
 
 - an image of the page, turned upright, and how far it was turned
+- images of the page before and the page after, where the PDF has them, each
+  turned upright, with a line that names each one and says it is for context
+  only
 - pydelity's instructions for page extraction, with the labels the survey found
 - hints about the page, which the image overrides: the writing direction the
   survey found, the page's repeated lines with their stored text and what the
@@ -139,9 +142,9 @@ is a `ProviderError`, with the provider's own message in `provider_message`.
 A rejected request reports no usage, so it adds nothing to `cost.jsonl`. Check
 your provider's documentation for its current limits on PDF size and pages.
 
-Page extraction sends one page image at a time, and page-break verification two,
-each sized to fit both providers' image limits, so the PDF's length doesn't
-matter there.
+Page extraction sends up to three page images in each request, and page-break
+verification two, each sized to fit both providers' image limits, so the PDF's
+length doesn't matter there.
 
 ## Failed requests and retries
 
