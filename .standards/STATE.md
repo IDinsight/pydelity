@@ -1,7 +1,8 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
+`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
+`PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -30,8 +31,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
-`Developer added the finished-row cue to the instructions and measured the instructions allowance again (DEV-018, AC-064). Tester verifies it next, then implementation review and documentation before final review resumes.`
+`Kind`: `FORWARD` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
+`Full reverification of the finished-row cue complete (AC-064): 262 tests pass on Python 3.13 and 3.14, the 17,000 instructions allowance covers the longest measured, 16,273, and the wheel installs on Linux, macOS and Windows in CI. Implementation review next, then documentation before final review resumes.`
 
 ## Recovery
 
