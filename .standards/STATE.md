@@ -17,7 +17,8 @@
 `.standards/docs/specs/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md`
 `Development`:
 `.standards/docs/development/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Final review needs two user actions (final-deliverable.md G-1 and G-2): (1) open a draft pull request to main, or let Reviewer open one, so CI runs Wheel install on Linux, macOS and Windows for 9176e86 (AC-042); (2) run all three steps with real Anthropic models on the changed prompts, with page files extracted again in new output folders or with --overwrite: the five test PDFs with page-break verification's verifier off (AC-061) and on (AC-062), and the whole CAPS PDF without and with verifiers, then review and accept them or raise issues.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
