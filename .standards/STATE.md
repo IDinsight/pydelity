@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `SCOPING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -30,8 +30,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FAILURE` `From`: `SYNCHRONIZING` `FailureType`: `SCOPING` `Reason`:
-`The scope still sends the repair pass to "Pushed to later steps", but the user's step 4 direction of 2026-11-29 (final review) drops that pass, and artifacts/next_cycle_inputs.md records neither (synchronization record D-001).`
+`Kind`: `FORWARD` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
+`The scope's repair-pass non-goal now follows the user's step 4 direction (D-001), and the acceptance set is unchanged. Reruns: Architect drops the repair pass from the Build Plan note and the Risks line, then RESUME to DOCUMENTING for artifacts/next_cycle_inputs.md (AC-049), then final review. Development, verification and implementation review are unaffected, as no AC, behavior, technical decision, code or test changes.`
 
 ## Recovery
 
@@ -41,7 +41,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 `From`: `SYNCHRONIZING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
 `The scope still sends the repair pass to "Pushed to later steps", but the user's step 4 direction of 2026-11-29 (final review) drops that pass, and artifacts/next_cycle_inputs.md records neither (synchronization record D-001).`
-`ResumeAt`: `SYNCHRONIZING` `RerunThrough`: `NONE`
+`ResumeAt`: `SYNCHRONIZING` `RerunThrough`: `REVIEWING_FINAL`
 
 ## Outstanding Obligations
 

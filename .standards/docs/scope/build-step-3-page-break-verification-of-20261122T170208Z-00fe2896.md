@@ -167,9 +167,13 @@ the break for a person.
   listed there.
 - Page-break verification changing page files, a join that links a table's
   content on one page to a container's content on the other, and a pass that
-  extracts pages again where a break shows a box in two forms. That pass goes
-  under "Pushed to later steps" in `artifacts/next_cycle_inputs.md` (the user's
-  choice on 2026-11-29).
+  extracts pages again where a break shows a box in two forms. After the real
+  runs, the user decided on 2026-11-29 that no such pass will be built. Assembly
+  (step 4) will join each chain of pieces that the verdicts join across
+  consecutive breaks with one model call, checked by code, and those chains
+  include a box given in two forms, which the verdict records in
+  `mismatched_boxes`. That work goes under "Pushed to later steps" in
+  `artifacts/next_cycle_inputs.md` for step 4, in place of the pass.
 - Raising `PROBE_VERSION`, an existing `PROMPT_VERSION` or an existing output
   `schema_version`, and deciding when pydelity starts keeping backwards
   compatibility.
