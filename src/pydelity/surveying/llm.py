@@ -212,7 +212,7 @@ class ModelVerdict:
     attempts
         How many verdicts the verifier gave: 1 plus the retries used.
     correction_failures
-        Each check's failures on the verdict's correction, C1 to C7 in order, or
+        Each check's failures on the verdict's correction, C1 to C8 in order, or
         ``None`` when it has no correction.
     verdict
         The verdict as the verifier gave it.

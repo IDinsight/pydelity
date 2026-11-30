@@ -127,10 +127,10 @@ A problem a person should review.
   `containers`, `captions` or one of `reading_order`, `artifacts`,
   `form_fields`, `text_dropped`, `text_added` or `no_matching_label` or one of
   `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
-  `writing_direction`, `languages` or one of `rotation_differs`,
-  `page_number_differs` or `verifier`; required): What found the problem: a
-  check, a hint or another source. `step` says whose, since two steps can have
-  checks and hints of the same name.
+  `writing_direction`, `languages`, `artifact_label` or one of
+  `rotation_differs`, `page_number_differs` or `verifier`; required): What found
+  the problem: a check, a hint or another source. `step` says whose, since two
+  steps can have checks and hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
@@ -238,6 +238,9 @@ What one page's requests are made from and its answers are checked against.
   required): The profile's labels.
 - `languages` (list of strings; required): The profile's languages, as BCP-47
   tags in standard form.
+- `neighbor_pages` (integer; required): The most pages before and the most pages
+  after the page that its requests show, from
+  `advanced.extraction.neighbor_pages`.
 - `page_count` (integer; required): The PDF's number of pages.
 - `page_index` (integer; required): The page (0-based).
 - `repeated_lines` (list of objects

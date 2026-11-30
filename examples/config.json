@@ -7,6 +7,7 @@
       "instructions": null,
       "max_output_tokens": 32000,
       "model": null,
+      "neighbor_pages": 1,
       "request_timeout_seconds": 600,
       "verify": null
     },

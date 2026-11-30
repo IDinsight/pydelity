@@ -674,6 +674,68 @@ def test_a_page_break_request_first_shows_the_estimate_and_a_no_stops_it_unsent(
     assert record.status == "stopped"
 
 
+def test_a_page_file_made_at_another_neighbor_count_is_extracted_again(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A page file made with another ``neighbor_pages`` is not current.
+
+    A second run at the same count reuses all three page files. Extracting page 1
+    with the setting at 0 makes its page file again, recording 0. Page-break
+    verification at the default count of pages 2 and 3 then extracts nothing,
+    treats page 1 as having no current page file, warns and judges no break.
+    Verifying every page at the default count extracts page 1 again, recording 1,
+    and judges both breaks.
+    """
+
+    pdf = blank_pdf(3)
+    mock = _start(
+        mock_providers,
+        survey_answer,
+        break_answers=dict.fromkeys(range(2), _NOTHING_CONTINUES),
+        pages=_text(3),
+    )
+
+    first = pydelity.extract(pdf, output_dir="out")
+    before_reuse = len(mock.requests)
+    pydelity.extract(pdf, output_dir="out")
+    reused = _sent(mock, start=before_reuse)
+    before_zero = len(mock.requests)
+    (at_zero,) = pydelity.extract(
+        pdf, advanced={"extraction": {"neighbor_pages": 0}}, output_dir="out", pages="1"
+    )
+    extracted_at_zero = _sent(mock, start=before_zero)
+    before_narrowed = len(mock.requests)
+    with pytest.warns(PydelityWarning, match="page 1 has none") as issued:
+        narrowed = pydelity.verify_breaks(pdf, output_dir="out", pages="2-3")
+    sent_narrowed = _sent(mock, start=before_narrowed)
+    before_full = len(mock.requests)
+    verdicts = pydelity.verify_breaks(pdf, output_dir="out")
+
+    assert [page.inputs.context.neighbor_pages for page in first] == [1, 1, 1]
+    assert reused == []
+    assert extracted_at_zero == [("extractor", 0)]
+    assert at_zero.inputs.context.neighbor_pages == 0
+    assert at_zero.fingerprint != first[0].fingerprint
+    assert narrowed == []
+    assert sent_narrowed == []
+    assert [str(warning.message) for warning in issued] == [
+        "Page-break verification needs a current page file for every page, and "
+        "page 1 has none. Run pydelity again without --pages (pages in the config "
+        "file), or with pages that include it, to verify the page breaks."
+    ]
+    assert _sent(mock, start=before_full) == [
+        ("break", 0),
+        ("break", 1),
+        ("extractor", 0),
+    ]
+    assert [verdict.earlier_page_index for verdict in verdicts] == [0, 1]
+    pages = pydelity.load("out").pages
+    assert [page.inputs.context.neighbor_pages for page in pages] == [1, 1, 1]
+    assert pages[0].fingerprint == first[0].fingerprint
+
+
 def test_a_page_with_no_content_items_and_turning_on_the_step_s_verifier(
     blank_pdf: Callable[..., Path],
     log_messages: list[tuple[str, str]],

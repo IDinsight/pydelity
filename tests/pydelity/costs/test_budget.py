@@ -578,6 +578,80 @@ def test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_
         assert without.max_usd < with_verifier.max_usd
 
 
+@pytest.mark.parametrize(("neighbor_pages", "images"), [(0, 5), (2, 19)])
+def test_the_extraction_estimate_before_the_survey_counts_the_neighbor_pages_setting(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    blank_pdf: Callable[..., Path],
+    images: int,
+    mock_providers: Callable[..., MockProviders],
+    monkeypatch: pytest.MonkeyPatch,
+    neighbor_pages: int,
+    survey_answer: Callable[..., dict],
+) -> None:
+    """Before the survey, each page's requests are priced with the setting's images.
+
+    At the prices set, an image costs $1 of input. Of five pages, at 0 each page's
+    requests carry only its own image, 5 in all, and at 2 they carry 3, 4, 5, 4 and
+    3, 19 in all. The estimate of a run through page extraction prices those images
+    for the extractor and the verifier, expected and for each attempt at most. A run
+    whose ``max_cost`` is too low stops before the survey with the same projection
+    as the estimate. Nothing is sent.
+    """
+
+    pdf = blank_pdf(5)
+    mock = mock_providers(answers=[survey_answer()])
+    config: dict[str, object] = {
+        "advanced": {
+            "extraction": {"neighbor_pages": neighbor_pages},
+            "models": {
+                "anthropic:claude-opus-5-5": {
+                    "input_usd_per_mtok": "1",
+                    "output_usd_per_mtok": "1",
+                }
+            },
+        }
+    }
+
+    steps = []
+    estimate = None
+    for image_tokens in (0, 1_000_000):
+        monkeypatch.setitem(
+            PROFILES,
+            "anthropic",
+            dataclasses.replace(PROFILES["anthropic"], image_tokens=image_tokens),
+        )
+        estimate = pydelity.estimate(
+            pdf, config=config, output_dir="out", pause=False, verify=True
+        )
+        steps.append(next(step for step in estimate.steps if step.name == "extraction"))
+    with (
+        pytest.raises(BudgetExceededError),
+        pytest.warns(PydelityWarning, match="could go over max_cost"),
+    ):
+        pydelity.run(
+            pdf,
+            config=config,
+            max_cost="0.0001",
+            output_dir="out",
+            pause=False,
+            verify=True,
+        )
+
+    assert mock.requests == []
+    without, with_images = steps
+    assert without.expected_usd is not None
+    assert without.max_usd is not None
+    assert with_images.expected_usd is not None
+    assert with_images.max_usd is not None
+    attempts = 3
+    assert with_images.expected_usd - without.expected_usd == 2 * images
+    assert with_images.max_usd - without.max_usd == 2 * attempts * images
+    record = pydelity.load("out").record
+    assert record is not None
+    (warning,) = record.warnings
+    assert estimate is not None
+    assert Decimal(str(warning.details["projected_usd"])) == estimate.expected_usd
+
+
 @pytest.mark.parametrize(
     ("surveyed", "pages", "images"),
     [(False, "1-3", 7), (True, "2", 3)],

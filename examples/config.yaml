@@ -22,6 +22,10 @@ advanced:
     # The model for page extraction, as <provider>:<model-id>; model, or else page
     # extraction's default (anthropic:claude-opus-5-5), if null.
     model: null
+    # How many pages before and after each page its requests show for context, from
+    # 0 to 2. At 0 a request shows only its own page. Changing it makes page
+    # extraction extract the pages again.
+    neighbor_pages: 1
     # How many seconds to wait for one model request before it counts as failed.
     request_timeout_seconds: 600
     # Whether a verifier reviews each page's extraction, at extra cost; verify if

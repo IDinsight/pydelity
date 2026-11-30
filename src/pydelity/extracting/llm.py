@@ -1,12 +1,13 @@
 """Asking the models about one page: the requests, the runs and their errors.
 
-Each request carries page images and no PDF, in page order: the page before, with a
-short label, where the PDF has one; one text part about the page and its upright
-image; the page after, with a short label, where the PDF has one; and a cache point
-after them all, so retries read them from the provider's prompt cache. The
-neighboring pages are for context only. Anthropic requests also cache the
-instructions, which are the same for every page of a run; OpenAI caches such prefixes
-itself.
+Each request carries page images and no PDF, in page order: the pages before, each
+with a short label, where the PDF has them; one text part about the page and its
+upright image; the pages after, each with a short label, where the PDF has them; and
+a cache point after them all, so retries read them from the provider's prompt cache.
+``advanced.extraction.neighbor_pages`` sets how many pages before and after the page
+a request shows, and the neighboring pages are for context only. Anthropic requests
+also cache the instructions, which are the same for every page of a run; OpenAI
+caches such prefixes itself.
 """
 
 # Standard Library
@@ -62,9 +63,8 @@ def _content(*, choice: ModelChoice, page: "PageInput", text: str) -> list[UserC
     Returns
     -------
     list[UserContent]
-        The page before's label and image, when there is one; the text and the
-        page's image; the page after's label and image, when there is one; and a
-        cache point.
+        Each page before's label and image, in page order; the text and the page's
+        image; each page after's label and image, in page order; and a cache point.
     """
 
     before: list[UserContent] = []
@@ -254,7 +254,7 @@ class PageInput:
     image
         The upright page image.
     neighbors
-        The images of the page before and the page after, where the PDF has them,
+        The images of the pages before and after the page that its requests show,
         in page order. They are for context only.
     page_text
         The page's text layer.

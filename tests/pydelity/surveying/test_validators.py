@@ -1,4 +1,4 @@
-"""Tests for the survey's checks C1 to C7 on a model answer.
+"""Tests for the survey's checks C1 to C8 on a model answer.
 
 Each check must find every problem of its kind, one failure per affected page where
 a page applies, and none in a well-formed answer. The facts come from the 8-page
@@ -124,6 +124,7 @@ def test_a_well_formed_answer_passes_every_check(
         "artifacts",
         "writing_direction",
         "languages",
+        "artifact_label",
     ]
     assert all(found == [] for found in failures.values())
 

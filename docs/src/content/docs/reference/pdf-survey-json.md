@@ -14,7 +14,7 @@ The contents of `pdf_survey.json`: the checked survey of one PDF.
 The contents of `pdf_survey.json`: the checked survey of one PDF.
 
 - `checks` (list of objects ([`checks[]`](#checks)); required): The result of
-  each check on the kept answer, C1 to C7 in order: the survey's answer, or the
+  each check on the kept answer, C1 to C8 in order: the survey's answer, or the
   verifier's correction when it was kept.
 - `facts` (object ([`facts`](#facts)); required): A copy of the measured facts
   the survey used.
@@ -48,7 +48,7 @@ The result of one check on the accepted answer.
 - `failures` (list of objects ([`checks[].failures[]`](#checksfailures));
   required): The problems the check found in the accepted answer.
 - `name` (one of `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
-  `writing_direction`, `languages`; required): The check.
+  `writing_direction`, `languages`, `artifact_label`; required): The check.
 - `passed` (boolean; required): Whether the accepted answer passed: `failures`
   is empty.
 
@@ -116,10 +116,10 @@ A problem a person should review.
   `containers`, `captions` or one of `reading_order`, `artifacts`,
   `form_fields`, `text_dropped`, `text_added` or `no_matching_label` or one of
   `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
-  `writing_direction`, `languages` or one of `rotation_differs`,
-  `page_number_differs` or `verifier`; required): What found the problem: a
-  check, a hint or another source. `step` says whose, since two steps can have
-  checks and hints of the same name.
+  `writing_direction`, `languages`, `artifact_label` or one of
+  `rotation_differs`, `page_number_differs` or `verifier`; required): What found
+  the problem: a check, a hint or another source. `step` says whose, since two
+  steps can have checks and hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a

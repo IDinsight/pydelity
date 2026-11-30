@@ -1,6 +1,7 @@
 # pydelity: inputs for assembly (step 4)
 
-Three pipeline steps are built, in four STANDARDS cycles:
+Three pipeline steps are built, in four STANDARDS cycles, and a fifth cycle
+changed the survey and page extraction:
 
 - The survey (step 1), released as 0.1.0 and 0.1.1. Cycle
   `build-the-pydelity-pipeline-and-its-20261117T153947Z-a967fe4c`, with its
@@ -10,10 +11,16 @@ Three pipeline steps are built, in four STANDARDS cycles:
   `build-step-2-page-extraction-of-the-20261119T174118Z-0419318a` and
   `add-opt-in-verifiers-to-the-survey-and-20261121T021844Z-c829eada`, with their
   records in commit `af1b2d1` (`git fetch origin pull/14/head`).
-- Page-break verification (step 3), for release as 0.3.0. Cycle
+- Page-break verification (step 3), released as 0.3.0 through pull requests 21
+  and 22. Cycle
   `build-step-3-page-break-verification-of-20261122T170208Z-00fe2896`, with its
-  records in the last commit of branch `tz6/pipeline-step-3` before STANDARDS
-  was uninstalled.
+  records in commit `5dd1686` (`git fetch origin pull/21/head`).
+- The survey check `artifact_label`, a label sentence in page extraction's
+  instructions and the `advanced.extraction.neighbor_pages` setting, for release
+  as 0.4.0. Cycle
+  `survey-artifact-role-check-layout-rule-20261130T162335Z-06d56ab8`, with its
+  records in the last commit of branch `tz6/step4` before STANDARDS is
+  uninstalled.
 
 STANDARDS is uninstalled before each merge to `main`, so cycle records live only
 in git history, under `.standards/docs/` at those commits.
@@ -50,14 +57,14 @@ Acceptance and reviews:
   fillable form, a slide deck or image-heavy PDF, and CAPS. Cost is reported
   with no pass/fail target, and there is no parity target with KGForEdGlobal.
   The survey and page extraction were accepted on Anthropic and OpenAI runs.
-  Page-break verification was accepted on Anthropic runs only, with mocked tests
-  showing that every request works with OpenAI. Ask the user which providers
-  step 4's runs use.
+  Page-break verification, and 0.4.0's changes (the user's choice, 2026-11-30),
+  are accepted on Anthropic runs only, with mocked tests showing that every
+  request works with OpenAI. Ask the user which providers step 4's runs use.
 - Reviews raise only major issues: on input the release targets, a finding must
   make the delivered output wrong, lose money, fail a run, or break a function
   the acceptance review relies on. Smaller problems are recorded as limitations.
-  Page extraction's and page-break verification's reviews kept this bar. Ask the
-  user whether step 4's reviews keep it.
+  Page extraction's, page-break verification's and 0.4.0's reviews kept this
+  bar. Ask the user whether step 4's reviews keep it.
 
 Design rules:
 
@@ -82,7 +89,10 @@ Design rules:
     profile and, for a verdict, the two page files) and hard limits (the page
     count, each page's area). They may send an answer back within the step's
     `check_retries`, and a final answer still failing one is kept and listed
-    while the run goes on.
+    while the run goes on. The survey's `artifact_label` check (C8), which needs
+    a label with role `artifact` when the answer lists page furniture, is a
+    check like C1–C7, though it guards page extraction (the user's choice,
+    2026-11-30).
 
   A run stops only on an unusable answer (none in the answer format within the
   retries, a refusal, or output tokens used up) or a provider error after the
@@ -129,8 +139,16 @@ Design rules:
   deprecation warnings, migrations or defaults kept for old files.
   `PROBE_VERSION`, each `PROMPT_VERSION` and every output `schema_version` stay
   at their first value, so real runs after a prompt change use new output
-  folders or `--overwrite`. When to raise them, and when to start keeping
-  backwards compatibility, is open, likely once pydelity has public users.
+  folders or `--overwrite`. 0.4.0 changed the survey's and page extraction's
+  instructions and kept them all at 1 (the user's choice, 2026-11-30). When to
+  raise them, and when to start keeping backwards compatibility, is open, likely
+  once pydelity has public users.
+- `advanced.extraction.neighbor_pages` sets how many pages before and after its
+  own page each page extraction request shows: a whole number from 0 to 2,
+  default 1, one number for both sides, with 0 turning the neighboring pages
+  off, set from Python or the config file with no CLI option (the user's
+  choices, 2026-11-30). Each page file records it in
+  `inputs.context.neighbor_pages`, which is in the page's fingerprint.
 
 Names and interface:
 
@@ -196,7 +214,7 @@ later steps** settle the others.
 
 ## What step 4 builds on
 
-The code and the docs site's reference pages describe 0.3.0 in full. What step 4
+The code and the docs site's reference pages describe 0.4.0 in full. What step 4
 most needs to know:
 
 - **Inputs are not guaranteed to follow their rules.** Step 4 reads
@@ -206,9 +224,11 @@ most needs to know:
   In a page file, `container` and `caption_of` are `null` when the model's ref
   matched nothing, and `column_order` can disagree with the writing direction.
   Read each file's `checks`, `hints` and `issues` rather than assume the shape.
-  The survey's profile can have overlapping ranges, ranges past the PDF, and an
-  artifact mapping that misses, repeats or invents IDs. `page_context` in
-  `extracting/extraction.py` resolves these for a page.
+  The survey's profile can have overlapping ranges, ranges past the PDF, an
+  artifact mapping that misses, repeats or invents IDs, and page furniture with
+  no label of role `artifact` (`artifact_label` failed in `pdf_survey.json`'s
+  `checks`). `page_context` in `extracting/extraction.py` resolves the ranges
+  and the mapping for a page.
 - **What a verdict holds.** `verdict` (`BreakVerdict`) gives `continues`, the
   `pieces` that carry on (end and start items or list entries, `join`,
   `text_join`, `cell_joins`, `repeated_header_rows`, `repeated_items` and
@@ -246,9 +266,11 @@ most needs to know:
   OpenAI server that routes answers by request text: `Page index <i> (` for a
   page, `Page break between page indexes <i> and` for a break, and
   `The extraction to review:` or `The survey answer to review:` for a verifier.
-  A break's judge and verifier send the same request, so they take that break's
-  answers in turn. Only `irs_form_1040a_1965_scan` has canned answer files, so
-  step 4 needs answers for the PDFs it tests. Content continues across breaks in
+  The texts that name a neighboring page keep "page index" in lower case, so the
+  page route never matches them. A break's judge and verifier send the same
+  request, so they take that break's answers in turn. Only
+  `irs_form_1040a_1965_scan` has canned answer files, so step 4 needs answers
+  for the PDFs it tests. Content continues across breaks in
   `irs_w9_instructions.pdf` (sentences cross PDF pages 2–3, 4–5 and 6–7) and in
   the CAPS excerpt's tables.
 - **Real-run costs.** In 0.2.0's acceptance runs (5 PDFs, 18 pages), the surveys
@@ -347,7 +369,10 @@ Scoped before the pipeline was split into one cycle per step.
   non-Latin text, and request bounds price input at the plain rate though
   Anthropic bills cache writes at 1.25 times. Before the survey exists, page
   extraction's estimate uses fixed request sizes that count about 100 tokens a
-  request too few for a profile with many labels (12 on GPF reading). Spend
+  request too few for a profile with many labels (12 on GPF reading). Those
+  sizes allow text for one neighboring page on each side, so at `neighbor_pages`
+  2 they count up to about 350 characters a request too few, and at 0 a few
+  hundred too many. It counts each request's images at the setting. Spend
   control measures each real request, so `max_cost` still holds.
 - Prompted output on Anthropic has no grammar behind it, so an answer that is
   not valid JSON costs a retry and, on the last attempt, stops the run. A dense
@@ -366,22 +391,37 @@ Scoped before the pipeline was split into one cycle per step.
 - Page extraction's rules that a one-column bordered or shaded box is a
   container, and that a box or table carrying on across pages takes one form on
   every page, are in its instructions only, and no check enforces them. Each
-  request shows the neighboring pages, but each page is still extracted alone,
-  so a box can come out as a table on one page and a container on the next.
-  Page-break verification lists such a box (`box_forms_differ`) only when a
-  verdict records it in `mismatched_boxes`, and a box no verdict records stays
-  in two parts. The box rule can also turn a one-column data grid into a
-  container, and a model can copy items from a neighboring page, which the
-  `text_added` hint catches only in part. Page extraction's `PROMPT_VERSION`
-  stayed 1 when 0.3.0 added the rules and the neighboring pages, so older page
-  files are reused without them, and a neighbor's rotation is not in a page's
-  fingerprint.
+  request shows the neighboring pages (one on each side by default, none at
+  `neighbor_pages` 0), but each page is still extracted alone, so a box can come
+  out as a table on one page and a container on the next. Page-break
+  verification lists such a box (`box_forms_differ`) only when a verdict records
+  it in `mismatched_boxes`, and a box no verdict records stays in two parts. The
+  box rule can also turn a one-column data grid into a container, and a model
+  can copy items from a neighboring page, which the `text_added` hint catches
+  only in part. Page extraction's `PROMPT_VERSION` stayed 1 when 0.3.0 added the
+  rules and the neighboring pages, and when 0.4.0 added the label sentence and
+  `neighbor_pages`. Page files written before 0.4.0 have no
+  `inputs.context.neighbor_pages`, so they fail to load, are warned
+  `damaged_output` and are extracted again, and `load_run` on a folder holding
+  them raises `OutputError`. A later prompt change at version 1 would reuse
+  0.4.0's page files. The survey's `PROMPT_VERSION` also stayed 1, so a
+  `pdf_survey.json` from 0.3.0 is reused without the furniture-label rule and
+  with no `artifact_label` result in its `checks`. The neighbors' rotations (up
+  to four at `neighbor_pages` 2) are not in a page's fingerprint.
 - The neighboring pages, sent at full size, raise page extraction's cost. In the
-  0.3.0 runs it cost 69% more on the whole CAPS PDF without verifiers ($18.76
-  against $11.08) and 86% more with them ($33.07 against $17.78), against the
-  design's estimate of about 60% and three quarters, and 39% more on the five
-  PDFs of the acceptance runs. The estimate before each run counts every image a
-  request carries.
+  0.3.0 runs, at one page on each side, it cost 69% more on the whole CAPS PDF
+  without verifiers ($18.76 against $11.08) and 86% more with them ($33.07
+  against $17.78), against the design's estimate of about 60% and three
+  quarters, and 39% more on the five PDFs of the acceptance runs. Since 0.4.0,
+  `neighbor_pages` 0 turns them off and 2 shows two on each side. By the page
+  extraction design's figure of about 4,700 input tokens for one full-size page
+  image on Anthropic, each step of the setting adds about 9,600 input tokens to
+  every extractor and extraction verifier request, and 0.3.0's real runs cost
+  more than that figure predicted. A request at 2 carries up to 5 images, and
+  pydelity checks no per-model image limit. Each page is rendered again for
+  every request that shows it, up to five times at 2. Smaller neighboring page
+  images, which would cut the cost, are not built. The estimate before each run
+  counts every image a request carries.
 - One changed word in a long line stays within the text hints' tolerance, so
   such misreadings don't reach the review list. The 2026-11-22 runs had a few in
   Arabic and Japanese.
@@ -461,7 +501,20 @@ From the user's real runs:
 - The survey can leave out the page furniture label, so page extraction labels
   furniture `other` with `no_matching_label` issues. The one-page Japanese
   gazette's survey did once, and so did the survey's verifier in one whole-CAPS
-  run with verifiers (140 issues), though it kept the label in a later run.
+  run with verifiers in 0.3.0 (140 issues), though it kept the label in a later
+  run. Since 0.4.0 the survey's instructions, the surveyor's and its verifier's,
+  say that an answer listing page furniture gives a label the role `artifact`,
+  and the `artifact_label` check (C8) enforces it. A failing answer or verifier
+  correction goes back within the survey's check retries, a correction that
+  still fails is not kept, and a kept answer that still fails goes on the review
+  list. The check applies only when the answer lists page furniture. A label
+  with role `artifact` that the profile then drops (an empty name, a name an
+  earlier label uses, or a model-made `other`) passes it without reaching page
+  extraction. C1 reports the first two. Code can't check label descriptions
+  against page extraction's rules without the page images. Seeing that "per-term
+  requirement tables" contradicts the one-column box rule takes knowing the
+  boxes are one column, and matching words would work only in English and would
+  also flag real ruled tables.
 - The Japanese gazette's 0.6 x 0.8 pt `Signature1` widget gives a `form_fields`
   review issue without a verifier, though no model made up a field for it.
 - Not exercised by real runs: a filled or handwritten form value, a page that is
@@ -494,15 +547,23 @@ From the user's real runs:
 - On the whole CAPS PDF, the neighboring pages and the one-form rule cut the
   breaks where a box is a table on one page and a container on the other from 8
   to none without verifiers and from 13 to 3 with them (0065-0066, 0085-0086 and
-  0097-0098). The extraction verifier corrected none of the 3, which the run
-  without verifiers gives one form. Each is recorded in `mismatched_boxes` and
-  listed.
+  0097-0098), in 0.3.0 with one page on each side. The extraction verifier
+  corrected none of the 3, which the run without verifiers gives one form. Each
+  is recorded in `mismatched_boxes` and listed.
+- The surveys of the latest whole-CAPS runs, with and without verifiers,
+  described the one-column requirement boxes as tables, and page extraction gets
+  each label's description. In the run with verifiers, the descriptions may have
+  pushed the 3 boxes above toward tables. Since 0.4.0 page extraction's label
+  instructions, the extractor's and its verifier's, say "An item's kind follows
+  the rules above, never a label's description." before the labels. The change
+  adds no model call. One pair of runs can't separate its effect from run-to-run
+  variation, so whether it cuts boxes in two forms is not known.
 
 ## Loose ends
 
-- After the merge, check that release-please opens the 0.3.0 release pull
-  request (tag `v0.3.0`) from the `0.2.0` manifest, and that merging it
-  publishes 0.3.0 to PyPI and the docs site.
+- After the merge, check that release-please opens the 0.4.0 release pull
+  request (tag `v0.4.0`) from the `0.3.0` manifest, and that merging it
+  publishes 0.4.0 to PyPI and the docs site, as it did for 0.3.0.
 - Node `24.22.3` is kept by hand in two hooks in `.pre-commit-config.yaml` and
   in `docs.yml`. `docs/package.json`'s `engines.node` follows the locked Astro's
   minimum.
@@ -592,27 +653,6 @@ whenever work is moved out of the current step.
   covered only the first column), and does not say whether a field's box
   includes its printed label (OpenAI's W-9 boxes covered only the input area,
   Anthropic's took in the label). The user accepted both for 0.2.0.
-- **Layout rules before label descriptions (page extraction, not yet
-  scheduled).** Page extraction gets each label's description with the labels,
-  and the surveys of the latest whole-CAPS runs, with and without verifiers,
-  described the one-column requirement boxes as tables. A sentence in the label
-  instructions (`_LABELS_HEADING` in `src/pydelity/extracting/prompts.py`), such
-  as "An item's kind follows the rules above, never a label's description.",
-  would keep the model from taking an item's kind from a description. In the run
-  with verifiers, 3 boxes are a table on one page and a container on the other,
-  and the descriptions may have pushed them toward tables, though one pair of
-  runs can't separate that from run-to-run variation. The change adds no model
-  call.
-- **A check of the survey's profile in code (the survey, not yet scheduled).**
-  When the survey found page furniture (`proposal.artifacts` in
-  `pdf_survey.json` is not empty), at least one profile label must have the role
-  `artifact`. This catches a survey or survey verifier that leaves out the page
-  furniture label, as in the Japanese gazette and the whole-CAPS run with
-  verifiers (140 `no_matching_label` issues). Code can't check label
-  descriptions against page extraction's rules without the page images. Seeing
-  that "per-term requirement tables" contradicts the one-column box rule takes
-  knowing the boxes are one column, and matching words would work only in
-  English and would also flag real ruled tables.
 - **A stage that fixes review issues after each step (not yet scheduled).** A
   model reads the step's review list, decides which issues are worth fixing, and
   fixes them. Its guards would check each fix again, keep the original when the

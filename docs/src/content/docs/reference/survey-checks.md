@@ -9,7 +9,7 @@ sidebar:
 
 <!-- Generated from pydelity's code by scripts/generate_reference_docs.py. Run `just docs-reference` instead of editing this file. -->
 
-Each survey answer goes through checks C1 to C7 and is compared with the hints.
+Each survey answer goes through checks C1 to C8 and is compared with the hints.
 While retries remain (`advanced.survey.check_retries`), an answer that fails a
 check is sent back to the model with every failure listed, and the last answer
 is kept as it is. When the survey's verifier is on (`advanced.survey.verify`, or
@@ -56,6 +56,14 @@ The answer lists at least one language, as valid BCP-47 tags.
 
 A tag is valid when `langcodes` finds every part of it in the IANA language
 subtag registry; special tags such as `zxx` are valid.
+
+### C8
+
+An answer that lists page furniture has a label for it.
+
+An answer that lists at least one artifact gives at least one label the role
+`artifact`. The `other` label that pydelity adds to every profile is not part of
+the answer and never counts.
 
 ## Hints
 

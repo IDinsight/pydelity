@@ -43,16 +43,16 @@ Page-break verification cost estimate: about $0.14, at most $2.49 (1 break, up t
   allowed. Most runs cost far less.
 
 The survey's estimate counts the PDF's pages and the text sent with it. Page
-extraction's counts each page's image, the images of the page before and the
-page after it, and the text sent with each page, for the pages that will be
-extracted: the selected pages without a saved page file that still fits, or
-every selected page with `overwrite`. Page-break verification's counts two page
-images and both pages' items for each break that will be judged: the breaks
-without a saved verdict that still fits, or every break with `overwrite`. With
-the verifier on, a break whose saved verdict has no second judgment counts only
-the verifier's request. A break where a page has no content items needs no
-request and costs nothing. Each estimate is a rough guide, and real costs can
-differ.
+extraction's counts each page's image, the images of the neighboring pages its
+requests show (`advanced.extraction.neighbor_pages`), and the text sent with
+each page, for the pages that will be extracted: the selected pages without a
+saved page file that still fits, or every selected page with `overwrite`.
+Page-break verification's counts two page images and both pages' items for each
+break that will be judged: the breaks without a saved verdict that still fits,
+or every break with `overwrite`. With the verifier on, a break whose saved
+verdict has no second judgment counts only the verifier's request. A break where
+a page has no content items needs no request and costs nothing. Each estimate is
+a rough guide, and real costs can differ.
 
 The estimate covers only the steps the run will reach. A run that pauses after
 the survey shows only the survey's estimate, and a run that pauses after page
@@ -217,6 +217,10 @@ uses it. A cache price of `0` counts as free.
   costs less and can make the answer less reliable.
 - Lower `check_retries` to send fewer answers back to the model. Problems left
   in the last answer go on the review list instead.
+- Show fewer neighboring pages. Each one adds a full-size image to every page
+  extraction request, its verifier's included. For a PDF whose pages stand
+  alone, set `advanced.extraction.neighbor_pages` to `0`. See
+  [Choose the neighboring pages](../page-extraction/#choose-the-neighboring-pages).
 - Leave the verifiers off, which is the default, or turn on only the one you
   need with `advanced.survey.verify`, `advanced.extraction.verify` or
   `advanced.page_breaks.verify`. The survey's verifier sends the whole PDF

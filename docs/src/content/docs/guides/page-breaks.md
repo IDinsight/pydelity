@@ -293,12 +293,13 @@ The verdict file's `hints` keeps every difference either way.
 
 Page extraction's instructions tell its model to give a box or table that runs
 across pages the same form on every page, and each request shows the neighboring
-pages to help. See [What you get](../page-extraction/#what-you-get) in the page
-extraction guide. But each page is still read in its own request, and the model
-can still misjudge how a box's body runs, so a box can come out as a table on
-one page and as a container of headings, paragraphs and lists on the next. No
-join links a table's rows to the items inside a container, so such a box can't
-be recorded as content that continues.
+pages to help, unless `advanced.extraction.neighbor_pages` is `0`. See
+[What you get](../page-extraction/#what-you-get) in the page extraction guide.
+But each page is still read in its own request, and the model can still misjudge
+how a box's body runs, so a box can come out as a table on one page and as a
+container of headings, paragraphs and lists on the next. No join links a table's
+rows to the items inside a container, so such a box can't be recorded as content
+that continues.
 
 pydelity's instructions tell the model to record each such box in
 `mismatched_boxes` instead, with the table's item ID on its page and the

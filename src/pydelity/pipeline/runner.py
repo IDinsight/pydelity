@@ -1926,7 +1926,9 @@ async def _survey(
                     estimate_extraction(
                         config=config,
                         pages=request_sizes_before_survey(
-                            facts=run.facts.facts, page_indexes=run.selected
+                            facts=run.facts.facts,
+                            neighbor_pages=config.advanced.extraction.neighbor_pages,
+                            page_indexes=run.selected,
                         ),
                     )
                 )
@@ -2169,7 +2171,9 @@ async def run_estimate(*, config: Config) -> CostEstimate:
             estimate_extraction(
                 config=config,
                 pages=request_sizes_before_survey(
-                    facts=facts.facts, page_indexes=selected
+                    facts=facts.facts,
+                    neighbor_pages=config.advanced.extraction.neighbor_pages,
+                    page_indexes=selected,
                 ),
             )
         )

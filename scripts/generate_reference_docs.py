@@ -1295,7 +1295,7 @@ def python_api_page() -> _Page:
 
 
 def survey_checks_page() -> _Page:
-    """Describe the survey's checks C1 to C7, its hints and its verifier issue.
+    """Describe the survey's checks C1 to C8, its hints and its verifier issue.
 
     Returns
     -------
@@ -1322,7 +1322,7 @@ def survey_checks_page() -> _Page:
     body = "\n\n".join(
         [
             _prose(
-                "Each survey answer goes through checks C1 to C7 and is compared with "
+                "Each survey answer goes through checks C1 to C8 and is compared with "
                 "the hints. While retries remain (``advanced.survey.check_retries``), "
                 "an answer that fails a check is sent back to the model with every "
                 "failure listed, and the last answer is kept as it is. When the "

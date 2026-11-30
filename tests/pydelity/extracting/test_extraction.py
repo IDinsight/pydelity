@@ -48,6 +48,55 @@ _HEADER = "Quarterly Notice Header"
 # How the text about the page to extract names its image.
 _IMAGES_LINE = "The image right after this text is the page to extract."
 
+# How the user message ends on each page of a 5-page PDF, after the sentence naming
+# the page's own image, by how many neighboring pages each request shows and the page.
+_IMAGES_ENDINGS = {
+    **{(0, index): "" for index in range(5)},
+    (2, 0): " The last two images show the two pages after it, for context only.",
+    (2, 1): (
+        " The image before this text shows the page before it, and the last two "
+        "images the two pages after it, all for context only."
+    ),
+    (2, 2): (
+        " The two images before this text show the two pages before it, and the last "
+        "two images the two pages after it, all for context only."
+    ),
+    (2, 3): (
+        " The two images before this text show the two pages before it, and the last "
+        "image the page after it, all for context only."
+    ),
+    (2, 4): (
+        " The two images before this text show the two pages before it, for context "
+        "only."
+    ),
+}
+
+# The sentence that tells both page extraction models what decides an item's kind.
+_KIND_RULE = "An item's kind follows the rules above, never a label's description."
+
+# The rest of the paragraph on neighboring pages, after its first sentence.
+_NEIGHBORING_PAGES_REST = (
+    "The text right before each image says which page it shows, and each image is "
+    "turned upright. The neighboring pages are for context only. They show how a box, "
+    "table, list or paragraph that runs across the page's edge carries on. Give only "
+    "the content of the page to extract, with no item, text, ref or box from a "
+    "neighboring page."
+)
+
+# The paragraph on neighboring pages when each request shows one page on each side.
+_NEIGHBORING_PAGES_ONE = (
+    "Neighboring pages. The image of the page to extract comes between images of the "
+    "page before it and the page after it, where the PDF has them. "
+    f"{_NEIGHBORING_PAGES_REST}"
+)
+
+# The paragraph on neighboring pages when each request shows two pages on each side.
+_NEIGHBORING_PAGES_TWO = (
+    "Neighboring pages. The image of the page to extract comes between images of up "
+    "to two pages before it and up to two pages after it, where the PDF has them, in "
+    f"page order. {_NEIGHBORING_PAGES_REST}"
+)
+
 # The verdict of a verifier that finds nothing wrong.
 _PASSED = {"corrected": None, "passed": True, "problems": []}
 
@@ -125,6 +174,35 @@ def _blank_pdf(*, pages: int) -> Path:
     with pymupdf.open() as document:
         for _ in range(pages):
             document.new_page(height=792, width=612)
+        document.save(path)
+    return path
+
+
+def _boxes_pdf(*, pages: int) -> Path:
+    """Write a PDF whose pages each show one black box at a height of their own.
+
+    The pages have no text layer, so their text is not compared, and no two pages
+    render the same image.
+
+    Parameters
+    ----------
+    pages
+        How many pages, at most 5.
+
+    Returns
+    -------
+    Path
+        The PDF, ``boxes.pdf`` in the current folder.
+    """
+
+    path = Path("boxes.pdf")
+    with pymupdf.open() as document:
+        for index in range(pages):
+            page = document.new_page(height=792, width=612)
+            top = 72 + 130 * index
+            page.draw_rect(
+                pymupdf.Rect(72, top, 540, top + 60), color=(0, 0, 0), fill=(0, 0, 0)
+            )
         document.save(path)
     return path
 
@@ -493,6 +571,31 @@ def test_a_model_that_never_answers_in_the_format_fails_its_page(
     )
     assert _page_requests(mock)[1:] == [(0, "extractor")] * 3
     assert not Path("out/pages/0000.json").exists()
+
+
+@pytest.mark.parametrize("neighbor_pages", [0, 2])
+def test_a_one_page_pdf_s_prompts_name_only_its_own_image_at_any_count(
+    neighbor_pages: int, page_context: Callable[..., PageContext]
+) -> None:
+    """On a one-page PDF, both page prompts name the page's own image and no other.
+
+    The instructions still describe the neighboring pages a request would show,
+    since they are the same for every page of a run: none at 0, two on each side
+    at 2.
+    """
+
+    context = page_context(neighbor_pages=neighbor_pages)
+    empty = PageAnswer(column_order=None, containers=[], items=[])
+
+    extractor = extract_page(context)
+    verifier = verify_page(context, answer=empty, differences={}, failures={})
+
+    for prompts in (extractor, verifier):
+        assert prompts.user_message.endswith(f"\n\n{_IMAGES_LINE}")
+        assert "for context only" not in prompts.user_message
+        assert ("Neighboring pages." in prompts.system_message) is bool(neighbor_pages)
+    if neighbor_pages:
+        assert _NEIGHBORING_PAGES_TWO in extractor.system_message
 
 
 def test_a_one_page_pdf_s_requests_carry_only_its_page(
@@ -887,6 +990,32 @@ def test_an_inconsistent_survey_still_gives_every_page_a_context(
         ]
 
 
+def test_both_page_prompts_say_an_item_s_kind_follows_the_rules_not_a_label(
+    page_context: Callable[..., PageContext],
+) -> None:
+    """Both page prompts say the rules, not a label's description, decide the kind.
+
+    The sentence comes once in each prompt's instructions, after every rule and at
+    the end of the labels heading, right before the first label line.
+    """
+
+    context = page_context()
+    empty = PageAnswer(column_order=None, containers=[], items=[])
+
+    extractor = extract_page(context)
+    verifier = verify_page(context, answer=empty, differences={}, failures={})
+
+    for prompts in (extractor, verifier):
+        system = prompts.system_message
+        assert system.count(_KIND_RULE) == 1
+        rules, labels = system.split(_KIND_RULE)
+        assert "Labels. Give each item a label" in rules.rsplit("\n\n", 1)[1]
+        for rule in ("Items. ", "Text. ", "Containers. ", "Languages. "):
+            assert rule in rules
+        assert labels.startswith('\n- "Body" (role body; kinds ')
+        assert '\n- "' not in rules
+
+
 @pytest.mark.parametrize("provider", ["anthropic", "openai"])
 def test_each_page_request_sends_its_page_between_its_neighbors_and_own_instructions(
     answer_item: Callable[..., AnswerItem],
@@ -1025,6 +1154,112 @@ def test_each_page_request_sends_its_page_between_its_neighbors_and_own_instruct
             )
     if provider == "openai":
         assert json.dumps(extractor.body).count('"detail": "original"') == 3
+
+
+@pytest.mark.parametrize(
+    ("neighbor_pages", "provider"), [(0, "openai"), (2, "anthropic")]
+)
+def test_each_request_shows_the_neighboring_pages_the_setting_asks_for(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    neighbor_pages: int,
+    profile_labels: list[dict[str, object]],
+    provider: Literal["anthropic", "openai"],
+) -> None:
+    """Each request shows up to ``neighbor_pages`` pages on each side of its page.
+
+    All five pages of a PDF are extracted with the verifier on, and the survey
+    turns the last page by 90 degrees. Each extractor and verifier request sends,
+    in page order, a label and the image of each page before it that the setting
+    and the PDF allow, the text about the page and its image, then the same for the
+    pages after it. Each image is upright as page extraction renders that page, and
+    each label names its page and whether it is next to the page or two away. The
+    text ends by naming the images the request carries. At 2 the instructions say
+    that up to two pages on each side are shown. At 0 they have no paragraph on
+    neighboring pages and are otherwise the instructions at 1. Each page file
+    records the count and holds only its own page's answer.
+    """
+
+    model = {"anthropic": "anthropic:claude-opus-5-5", "openai": "openai:gpt-6.2-astra"}
+    pdf = _boxes_pdf(pages=5)
+    turned = [{"degrees": 90, "first_page_index": 4, "last_page_index": 4}]
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels, artifacts=[], rotation=turned)],
+        page_answers={
+            index: {"extractor": _figure_page(answer_item), "verifier": _PASSED}
+            for index in range(5)
+        },
+    )
+
+    pages = pydelity.extract(
+        pdf,
+        advanced={"extraction": {"neighbor_pages": neighbor_pages, "verify": True}},
+        model=model[provider],
+        output_dir="out",
+    )
+
+    images = _page_images(pdf, rotations=[0, 0, 0, 0, 90])
+    assert len(set(images)) == 5
+    assert [page.page_index for page in pages] == [0, 1, 2, 3, 4]
+    for page in pages:
+        assert page.inputs.context.neighbor_pages == neighbor_pages
+        assert [item.kind for item in page.items] == ["figure"]
+    requests = [r for r in mock.requests if r.agent in ("extractor", "verifier")]
+    assert sorted((r.page_index, str(r.agent)) for r in requests) == [
+        (index, agent) for index in range(5) for agent in ("extractor", "verifier")
+    ]
+    for request in requests:
+        index = request.page_index
+        assert index is not None
+        before = range(max(0, index - neighbor_pages), index)
+        after = range(index + 1, min(5, index + neighbor_pages + 1))
+        parts = _parts(request, provider=provider)
+        text = parts[2 * len(before)]
+        assert isinstance(text, str)
+        assert text.startswith(f"Page index {index} (page {index + 1} of 5)\n")
+        assert text.endswith(
+            f"\n\n{_IMAGES_LINE}{_IMAGES_ENDINGS[neighbor_pages, index]}"
+        )
+        assert parts[1::2] == [images[other] for other in [*before, index, *after]]
+        labels = [*parts[: 2 * len(before) : 2], *parts[2 * len(before) + 2 :: 2]]
+        expected = []
+        for other in [*before, *after]:
+            side = "before" if other < index else "after"
+            which = "The page" if abs(other - index) == 1 else "Two pages"
+            turn = (
+                "The image was turned 90 degrees clockwise to show the page upright."
+                if other == 4
+                else "The image shows the page as it is displayed."
+            )
+            expected.append(
+                f"{which} {side} the page to extract: page {other + 1} of 5, at page "
+                f"index {other}. {turn} {_CONTEXT_ONLY}"
+            )
+        assert labels == expected
+        sent = json.dumps(request.body, ensure_ascii=False)
+        assert re.findall(r"Page index \d+ \(", sent) == [f"Page index {index} ("]
+        if provider == "openai":
+            assert sent.count('"detail": "original"') == 1 + len(before) + len(after)
+        instructions = _instructions(request, provider=provider)
+        assert "When a box or table carries on from or onto a neighboring page" in (
+            instructions
+        )
+        if neighbor_pages == 2:
+            assert _NEIGHBORING_PAGES_TWO in instructions
+            assert _NEIGHBORING_PAGES_ONE not in instructions
+        else:
+            context = pages[index].inputs.context.model_copy(
+                update={"neighbor_pages": 1}
+            )
+            empty = PageAnswer(column_order=None, containers=[], items=[])
+            at_one = (
+                extract_page(context)
+                if request.agent == "extractor"
+                else verify_page(context, answer=empty, differences={}, failures={})
+            ).system_message
+            assert _NEIGHBORING_PAGES_ONE in at_one
+            assert "Neighboring pages." not in instructions
+            assert instructions == at_one.replace(f"{_NEIGHBORING_PAGES_ONE}\n\n", "")
 
 
 def test_no_more_pages_run_at_once_than_the_limit(

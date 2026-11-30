@@ -109,8 +109,8 @@ wrong. It looks for:
 It may correct any part of the survey's answer. The measured facts never change,
 and the languages you set with `languages` stay first in the profile.
 
-**Page extraction's verifier** gets the page image with the images of the page
-before and the page after, the extraction, the
+**Page extraction's verifier** gets the page image with the same neighboring
+page images as page extraction's request, the extraction, the
 [page extraction checks](../../reference/extraction-checks/) it still fails and
 its differences from the page's hints, quoting the stored lines a text
 difference is about. It looks for a missed or merged item, a misread word, a
@@ -205,7 +205,7 @@ Page extraction's estimate for both pages was about $0.27, at most $4.94, and
 with its verifier:
 
 ```text
-Extraction with its verifier cost estimate: about $0.54, at most $10.66 (2 pages, up to 12 requests to anthropic:claude-opus-5-5)
+Extraction with its verifier cost estimate: about $0.54, at most $10.67 (2 pages, up to 12 requests to anthropic:claude-opus-5-5)
 ```
 
 Page-break verification's estimate for the form's one break was about $0.14, at

@@ -119,6 +119,18 @@ accounted for. It sends a failing answer back to the model, up to
 goes on the list. The [Survey checks](../../reference/survey-checks/) reference
 lists every check.
 
+The `artifact_label` check matters for page extraction. When the survey's answer
+lists page furniture, such as a running header or a stamp, in its `artifacts`,
+at least one of its labels must have the role `artifact`. The `other` label that
+pydelity adds to every profile doesn't count. Without such a label, page
+extraction gives running headers, footers and page numbers the label `other` and
+lists `no_matching_label` issues for them. An answer that fails `artifact_label`
+goes back to the model with the other failures. With the survey's verifier on, a
+correction that fails it goes back to the verifier, and pydelity doesn't keep a
+correction that still fails it. When the kept answer still fails it, the list
+gets an `artifact_label` issue whose `details` give how many artifacts the
+answer lists and the roles its labels have.
+
 **Places where the survey and the measurements disagree.** pydelity gives the
 survey's model what it measured as hints and keeps the model's reading, because
 the model sees the pages and is usually the better judge. It never sends an

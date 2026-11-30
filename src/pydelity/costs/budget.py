@@ -220,8 +220,8 @@ class PageRequestSize:
         pages' labels and the answer format, in characters, without the images.
     images
         How many page images each of the page's requests carries: the page's own
-        and those of the page before and the page after, where the PDF has them, 1
-        to 3.
+        and those of up to ``advanced.extraction.neighbor_pages`` pages before it
+        and as many after it, where the PDF has them, 1 to 5.
     text_chars
         The page's measured text-layer characters, which an answer's text roughly
         matches.

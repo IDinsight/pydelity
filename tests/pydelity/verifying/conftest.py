@@ -98,6 +98,7 @@ def page_file() -> Callable[..., PageFile]:
                 }
             ],
             "languages": ["ar", "en", "ja", "zh-Hans"],
+            "neighbor_pages": 1,
             "page_count": 8,
             "page_index": page_index,
             "repeated_lines": [],

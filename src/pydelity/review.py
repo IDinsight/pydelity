@@ -84,7 +84,7 @@ type IssueName = (
 # The steps whose problems go on the review list.
 type StepName = Literal["survey", "extraction", "page_breaks"]
 
-# The survey's checks, C1 to C7 in order.
+# The survey's checks, C1 to C8 in order.
 type SurveyCheckName = Literal[
     "labels",
     "regions",
@@ -93,6 +93,7 @@ type SurveyCheckName = Literal[
     "artifacts",
     "writing_direction",
     "languages",
+    "artifact_label",
 ]
 
 # The survey's hints, the comparisons of each answer with what the probe measured, in

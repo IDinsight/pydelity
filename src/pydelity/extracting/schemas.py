@@ -411,6 +411,10 @@ class PageContext(_Output):
     languages: list[str]
     """The profile's languages, as BCP-47 tags in standard form."""
 
+    neighbor_pages: int
+    """The most pages before and the most pages after the page that its requests show,
+    from ``advanced.extraction.neighbor_pages``."""
+
     page_count: int
     """The PDF's number of pages."""
 

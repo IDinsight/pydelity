@@ -21,6 +21,7 @@ import pydelity
 
 from pydelity.config.loading import resolve_config
 from pydelity.errors import ExitCode, SurveyError
+from pydelity.extracting.extraction import page_context
 from pydelity.surveying.prompts import survey_pdf, verify_survey
 from pydelity.surveying.schemas import (
     Facts,
@@ -71,6 +72,20 @@ _DOMAIN_WORDS = (
     "teacher",
     "term",
     "textbook",
+)
+
+# A label for page furniture, as a survey answer gives it.
+_FURNITURE = {
+    "description": "Running headers, footers and page numbers.",
+    "kinds": ["text"],
+    "name": "Furniture",
+    "role": "artifact",
+}
+
+# The rule in the survey's instructions for an answer that lists page furniture.
+_FURNITURE_RULE = (
+    "When you list at least one artifact, give at least one label the role "
+    "artifact, for the page furniture."
 )
 
 # What PydanticAI puts around a retry message in the request that follows it.
@@ -134,6 +149,49 @@ def _field_names(schema: dict) -> set[str]:
     for definition in [schema, *schema.get("$defs", {}).values()]:
         names.update(definition.get("properties", {}))
     return names
+
+
+def _furniture_answer(
+    facts: Facts,
+    survey_answer: Callable[..., dict],
+    *,
+    artifacts: int,
+    labels: list[dict],
+) -> dict:
+    """Write a CAPS answer whose first repeated lines are page furniture.
+
+    Parameters
+    ----------
+    facts
+        The CAPS excerpt's facts.
+    survey_answer
+        The fixture that writes well-formed answers.
+    artifacts
+        How many repeated lines, from the first, are each listed as one artifact.
+    labels
+        The answer's labels.
+
+    Returns
+    -------
+    dict
+        The answer, with the other repeated lines listed as content.
+    """
+
+    answer = _caps_answer(facts, survey_answer, labels=labels)
+    lines = answer["non_artifact_lines"]
+    return dict(
+        answer,
+        artifacts=[
+            {
+                "description": "A line that repeats at the top of the page.",
+                "id": f"A{number}",
+                "position": "top",
+                "repeated_line_ids": [line["repeated_line_id"]],
+            }
+            for number, line in enumerate(lines[:artifacts], start=1)
+        ],
+        non_artifact_lines=lines[artifacts:],
+    )
 
 
 def _model_requests(mock: MockProviders) -> list[str]:
@@ -216,6 +274,74 @@ def test_a_failed_verifier_request_stops_the_run_and_leaves_the_saved_survey(
     assert [line.agent for line in loaded.ledger] == ["surveyor", "surveyor"]
 
 
+def test_a_verifier_correction_dropping_the_furniture_label_is_not_kept(  # noqa: PLR0913, PLR0917 - fixtures
+    facts_of: Callable[[str], Facts],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    survey_answer: Callable[..., dict],
+    survey_verdict: Callable[..., dict],
+    tmp_path: Path,
+) -> None:
+    """A correction that lists furniture with no label for it is sent back, then left.
+
+    The survey's answer lists one artifact and has a label with role artifact. The
+    verifier's correction drops that label on both allowed attempts, so it is sent
+    back once with the artifact_label failure and is not kept. The survey's answer
+    builds the profile, its furniture label reaches each page's context for page
+    extraction, and the verifier's problem is listed for review.
+    """
+
+    facts = facts_of(_CAPS)
+    body = survey_answer()["labels"][0]
+    answer = _furniture_answer(
+        facts, survey_answer, artifacts=1, labels=[body, _FURNITURE]
+    )
+    dropped = dict(answer, labels=[body])
+    problem = ("labels", "The header label is not needed.", None)
+    mock = mock_providers(
+        answers=[answer], survey_verdicts=[survey_verdict(problem, corrected=dropped)]
+    )
+    advanced = {"survey": {"check_retries": 1}}
+
+    survey = pydelity.survey(
+        pdf_path(_CAPS), advanced=advanced, output_dir=tmp_path, verify=True
+    )
+
+    requests = [r for r in mock.requests if r.route == "model"]
+    assert [request.agent for request in requests] == [
+        "surveyor",
+        "verifier",
+        "verifier",
+    ]
+    (feedback,) = _RETRY_FEEDBACK.findall(_model_requests(mock)[2])
+    assert "Your corrected survey does not pass every check." in feedback
+    assert (
+        "artifact_label: the answer lists 1 artifact, but no label has role "
+        "artifact; give the page furniture a label with role artifact"
+    ) in feedback
+    verification = survey.verification
+    assert verification is not None
+    assert verification.correction_applied is False
+    assert [
+        (check.name, check.passed, check.attempts)
+        for check in verification.correction_failures
+    ] == [("artifact_label", False, 2)]
+    assert all(check.passed for check in survey.checks)
+    assert [(label.name, label.role) for label in survey.profile.labels] == [
+        ("Body", ItemRole.BODY),
+        ("Furniture", ItemRole.ARTIFACT),
+        ("other", ItemRole.BODY),
+    ]
+    config = resolve_config(
+        pdf=pdf_path(_CAPS), settings={"advanced": advanced, "output_dir": tmp_path}
+    )
+    context = page_context(config=config, page_index=0, survey=survey)
+    assert "Furniture" in [label.name for label in context.labels]
+    assert [(issue.check, issue.message) for issue in survey.issues] == [
+        ("verifier", "verifier: The header label is not needed.")
+    ]
+
+
 def test_a_verifier_that_gives_no_usable_verdict_fails_the_survey(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
@@ -239,6 +365,120 @@ def test_a_verifier_that_gives_no_usable_verdict_fails_the_survey(
 
     agents = [request.agent for request in mock.requests if request.route == "model"]
     assert agents == ["surveyor", "verifier"]
+
+
+@pytest.mark.parametrize("model", ["anthropic:claude-opus-5-5", "openai:gpt-6.2-astra"])
+def test_an_answer_listing_furniture_without_its_label_is_sent_back_then_kept(
+    facts_of: Callable[[str], Facts],
+    mock_providers: Callable[..., MockProviders],
+    model: str,
+    pdf_path: Callable[[str], Path],
+    survey_answer: Callable[..., dict],
+) -> None:
+    """An answer listing an artifact but no label for it is sent back, then fixed.
+
+    Both requests carry the survey's rule for page furniture. The second answer adds
+    a label with role artifact and is kept: every check passed on 2 attempts, the
+    furniture label is in the profile and nothing is listed for review.
+    """
+
+    facts = facts_of(_CAPS)
+    body = survey_answer()["labels"][0]
+    labeled = _furniture_answer(
+        facts, survey_answer, artifacts=1, labels=[body, _FURNITURE]
+    )
+    unlabeled = dict(labeled, labels=[body])
+    mock = mock_providers(answers=[unlabeled, labeled])
+
+    survey = pydelity.survey(pdf_path(_CAPS), model=model, output_dir="out")
+
+    requests = _model_requests(mock)
+    assert len(requests) == 2
+    assert all(_FURNITURE_RULE in request for request in requests)
+    assert _RETRY_FEEDBACK.findall(requests[0]) == []
+    (feedback,) = _RETRY_FEEDBACK.findall(requests[1])
+    assert (
+        "artifact_label: the answer lists 1 artifact, but no label has role "
+        "artifact; give the page furniture a label with role artifact"
+    ) in feedback
+    assert [(check.name, check.passed, check.attempts) for check in survey.checks][
+        -1
+    ] == ("artifact_label", True, 2)
+    assert all(check.passed for check in survey.checks)
+    assert ("Furniture", ItemRole.ARTIFACT) in [
+        (label.name, label.role) for label in survey.profile.labels
+    ]
+    assert survey.issues == []
+
+
+def test_an_answer_still_listing_furniture_without_its_label_is_kept_and_listed(
+    facts_of: Callable[[str], Facts],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    survey_answer: Callable[..., dict],
+) -> None:
+    """After the retries, an answer still failing C8 is kept and its failure listed.
+
+    The answer lists two artifacts and labels with roles body and heading only, on
+    both allowed attempts. The run goes on to its pause. ``pdf_survey.json`` records
+    the artifact_label check as failed with the artifact count and the roles given,
+    after the seven other checks, and the failure is the one review issue, which
+    ``run.json`` and the report name.
+    """
+
+    facts = facts_of(_CAPS)
+    heading = {
+        "description": "Titles.",
+        "kinds": ["text"],
+        "name": "Heading",
+        "role": "heading",
+    }
+    labels = [survey_answer()["labels"][0], heading]
+    answer = _furniture_answer(facts, survey_answer, artifacts=2, labels=labels)
+    mock = mock_providers(answers=[answer])
+
+    pydelity.run(
+        pdf_path(_CAPS), advanced={"survey": {"check_retries": 1}}, output_dir="out"
+    )
+
+    assert len(_model_requests(mock)) == 2
+    loaded = pydelity.load("out")
+    survey = loaded.survey
+    record = loaded.record
+    assert survey is not None
+    assert record is not None
+    assert record.status == "paused"
+    assert [check.name for check in survey.checks] == [
+        "labels",
+        "regions",
+        "rotation",
+        "page_numbering",
+        "artifacts",
+        "writing_direction",
+        "languages",
+        "artifact_label",
+    ]
+    *others, artifact_label = survey.checks
+    assert all(check.passed for check in others)
+    assert (artifact_label.passed, artifact_label.attempts) == (False, 2)
+    (failure,) = artifact_label.failures
+    message = (
+        "artifact_label: the answer lists 2 artifacts, but no label has role "
+        "artifact; give the page furniture a label with role artifact"
+    )
+    assert (failure.page_index, failure.details, failure.message) == (
+        None,
+        {"artifacts": 2, "proposed": ["body", "heading"]},
+        message,
+    )
+    assert [
+        (issue.step, issue.check, issue.page_index, issue.message)
+        for issue in survey.issues
+    ] == [("survey", "artifact_label", None, message)]
+    assert record.review == survey.issues
+    run_json = json.loads(Path("out/run.json").read_text(encoding="utf-8"))
+    assert [issue["check"] for issue in run_json["review"]] == ["artifact_label"]
+    assert "artifact_label" in Path("out/report.html").read_text(encoding="utf-8")
 
 
 def test_an_answer_that_fails_a_check_is_sent_back_with_each_failure(
@@ -377,6 +617,35 @@ def test_answers_that_differ_from_the_facts_are_kept_and_listed_by_page(
         for hint in survey.hints
         for difference in hint.differences
     ]
+
+
+def test_both_survey_prompts_state_the_furniture_label_rule(
+    survey_answer: Callable[..., dict],
+) -> None:
+    """The survey's and its verifier's instructions each give the furniture rule once.
+
+    The rule names no document, label or language.
+    """
+
+    prompts = survey_pdf(
+        facts_summary=["2 pages (indexes 0-1); page indexes start at 0."],
+        instructions=None,
+        languages=[],
+        page_count=2,
+        repeated_lines=[],
+    )
+    verifier = verify_survey(
+        answer=SurveyAnswer.model_validate(survey_answer()),
+        differences={},
+        failures={},
+        instructions=None,
+        survey_message=prompts.user_message,
+    )
+
+    assert prompts.system_message.count(_FURNITURE_RULE) == 1
+    assert verifier.system_message.count(_FURNITURE_RULE) == 1
+    assert _FURNITURE_RULE not in prompts.user_message
+    assert _FURNITURE_RULE not in verifier.user_message
 
 
 def test_checks_still_failing_after_the_retries_are_listed_for_review(  # noqa: PLR0913, PLR0917 - fixtures

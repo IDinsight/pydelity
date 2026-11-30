@@ -7,12 +7,12 @@ warning and the page is extracted again.
 
 Pages to extract run several at a time, at most
 ``advanced.extraction.concurrent_pages`` at once. For each page, the extraction model
-reads the page, shown between images of the page before and the page after for
-context. When page extraction's verifier is on, a second request to the same model,
-with the same images, reviews the reading. Python then assigns item IDs, maps boxes
-to points, and writes the figure crops and then the page file. When one page fails,
-the others are canceled and the first error ends the step; page files already
-written stay valid.
+reads the page, shown between images of the pages before and after it for context,
+up to ``advanced.extraction.neighbor_pages`` on each side. When page extraction's
+verifier is on, a second request to the same model, with the same images, reviews the
+reading. Python then assigns item IDs, maps boxes to points, and writes the figure
+crops and then the page file. When one page fails, the others are canceled and the
+first error ends the step; page files already written stay valid.
 """
 
 # Standard Library
@@ -99,8 +99,9 @@ from pydelity.utils.fingerprints import fingerprint
 
 # The size of a page's extractor and verifier requests before the survey has made the
 # profile they are built from, in characters: the instructions, the profile's labels,
-# the page's details, the labels of the page before and the page after, and the answer
-# or verdict format. Rounded up from the measured requests with a small profile.
+# the page's details, the labels of one page before and one page after (the default
+# neighbor_pages), and the answer or verdict format. Rounded up from the measured
+# requests with a small profile. They stay the same whatever neighbor_pages is.
 _EXTRACTOR_ALLOWANCE_CHARS = 20_000
 _VERIFIER_ALLOWANCE_CHARS = 24_000
 
@@ -493,11 +494,15 @@ def _kept_answer(*, extracted: ModelPage, verified: ModelVerdict | None) -> _Kep
     )
 
 
-def _neighbor_indexes(*, page_count: int, page_index: int) -> list[int]:
-    """List the pages next to a page that the PDF has.
+def _neighbor_indexes(
+    *, neighbor_pages: int, page_count: int, page_index: int
+) -> list[int]:
+    """List the pages near a page that its requests show, where the PDF has them.
 
     Parameters
     ----------
+    neighbor_pages
+        The most pages before and the most pages after the page to list.
     page_count
         How many pages the PDF has.
     page_index
@@ -506,44 +511,54 @@ def _neighbor_indexes(*, page_count: int, page_index: int) -> list[int]:
     Returns
     -------
     list[int]
-        The page before and the page after, where the PDF has them, in page order.
+        Up to ``neighbor_pages`` pages before the page and up to ``neighbor_pages``
+        after it, where the PDF has them, in page order.
 
     Examples
     --------
-    >>> _neighbor_indexes(page_count=5, page_index=2)
+    >>> _neighbor_indexes(neighbor_pages=1, page_count=5, page_index=2)
     [1, 3]
-    >>> _neighbor_indexes(page_count=5, page_index=0)
+    >>> _neighbor_indexes(neighbor_pages=1, page_count=5, page_index=0)
     [1]
-    >>> _neighbor_indexes(page_count=1, page_index=0)
+    >>> _neighbor_indexes(neighbor_pages=2, page_count=5, page_index=2)
+    [0, 1, 3, 4]
+    >>> _neighbor_indexes(neighbor_pages=2, page_count=5, page_index=4)
+    [2, 3]
+    >>> _neighbor_indexes(neighbor_pages=0, page_count=5, page_index=2)
+    []
+    >>> _neighbor_indexes(neighbor_pages=2, page_count=1, page_index=0)
     []
     """
 
-    return [
-        other for other in (page_index - 1, page_index + 1) if 0 <= other < page_count
-    ]
+    first = max(0, page_index - neighbor_pages)
+    last = min(page_count - 1, page_index + neighbor_pages)
+    return [other for other in range(first, last + 1) if other != page_index]
 
 
-def _neighbors(*, page_index: int, survey: PdfSurvey) -> list[Neighbor]:
+def _neighbors(*, context: PageContext, survey: PdfSurvey) -> list[Neighbor]:
     """Find the pages a page's requests show for context, with their rotations.
 
     Parameters
     ----------
-    page_index
-        The page (0-based).
+    context
+        The page's context, for its index, the PDF's page count and how many
+        neighboring pages its requests show.
     survey
-        The survey, for the PDF's page count and each page's rotation.
+        The survey, for each page's rotation.
 
     Returns
     -------
     list[Neighbor]
-        The page before and the page after, where the PDF has them, in page order,
-        whether or not they are selected.
+        Up to ``context.neighbor_pages`` pages before the page and as many after it,
+        where the PDF has them, in page order, whether or not they are selected.
     """
 
     return [
         Neighbor(page_index=other, rotation=_rotation(page_index=other, survey=survey))
         for other in _neighbor_indexes(
-            page_count=len(survey.facts.pages), page_index=page_index
+            neighbor_pages=context.neighbor_pages,
+            page_count=context.page_count,
+            page_index=context.page_index,
         )
     ]
 
@@ -927,9 +942,11 @@ class PlannedPage:
     inputs
         What the page's extraction depends on, its context included.
     neighbors
-        The page before and the page after, where the PDF has them, in page order,
-        which the page's requests show for context. They are not part of ``inputs``,
-        so they do not change the fingerprint.
+        Up to the context's ``neighbor_pages`` pages before the page and as many
+        after it, where the PDF has them, in page order, which the page's requests
+        show for context. Their count is part of ``inputs`` through the context, but
+        their rotations are not, so a neighbor's rotation does not change the
+        fingerprint.
     saved
         The page file to reuse, or ``None`` when the page is to be extracted.
     """
@@ -1052,7 +1069,8 @@ def page_context(*, config: Config, page_index: int, survey: PdfSurvey) -> PageC
     Parameters
     ----------
     config
-        The run's settings, for page extraction's instructions.
+        The run's settings, for page extraction's instructions and how many
+        neighboring pages its requests show.
     page_index
         The page (0-based), which must be in the PDF.
     survey
@@ -1097,6 +1115,7 @@ def page_context(*, config: Config, page_index: int, survey: PdfSurvey) -> PageC
         instructions=config.advanced.extraction.instructions,
         labels=profile.labels,
         languages=profile.languages,
+        neighbor_pages=config.advanced.extraction.neighbor_pages,
         page_count=page_count,
         page_index=page_index,
         repeated_lines=repeated_lines,
@@ -1198,8 +1217,9 @@ def plan_pages(
     A page file is reused when it is valid, its fingerprint matches the page's
     inputs, ``overwrite`` is not set, and it holds a verifier's review or page
     extraction's verifier is off. A damaged page file gives a warning, and the plan
-    is logged. Each planned page also names the page before and the page after,
-    where the PDF has them, which its requests show for context.
+    is logged. Each planned page also names the pages before and after it that its
+    requests show for context, up to ``advanced.extraction.neighbor_pages`` on each
+    side, where the PDF has them.
 
     Parameters
     ----------
@@ -1232,7 +1252,7 @@ def plan_pages(
             PlannedPage(
                 fingerprint=expected,
                 inputs=inputs,
-                neighbors=_neighbors(page_index=page_index, survey=survey),
+                neighbors=_neighbors(context=inputs.context, survey=survey),
                 saved=reusable,
             )
         )
@@ -1300,18 +1320,21 @@ def request_sizes(
 
 
 def request_sizes_before_survey(
-    *, facts: Facts, page_indexes: Sequence[int]
+    *, facts: Facts, neighbor_pages: int, page_indexes: Sequence[int]
 ) -> list[PageRequestSize]:
     """Size the selected pages' requests before the survey has run.
 
-    The requests are built from the survey's profile, so their size is an
-    allowance. Each page's images are its own and those of the page before and the
-    page after, where the PDF has them.
+    The requests are built from the survey's profile, so their text size is an
+    allowance. Each page's images are its own and those of up to ``neighbor_pages``
+    pages before it and as many after it, where the PDF has them.
 
     Parameters
     ----------
     facts
         The measured facts.
+    neighbor_pages
+        How many pages before and after each page its requests show, from
+        ``advanced.extraction.neighbor_pages``.
     page_indexes
         The selected pages (0-based).
 
@@ -1326,7 +1349,13 @@ def request_sizes_before_survey(
         PageRequestSize(
             extractor_chars=_EXTRACTOR_ALLOWANCE_CHARS,
             images=1
-            + len(_neighbor_indexes(page_count=page_count, page_index=page_index)),
+            + len(
+                _neighbor_indexes(
+                    neighbor_pages=neighbor_pages,
+                    page_count=page_count,
+                    page_index=page_index,
+                )
+            ),
             text_chars=facts.pages[page_index].text.chars,
             verifier_chars=_VERIFIER_ALLOWANCE_CHARS,
         )
