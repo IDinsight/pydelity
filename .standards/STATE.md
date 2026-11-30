@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `SYNCHRONIZING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -30,19 +30,12 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
-`Documentation for the twelfth rework passed its full gate: in artifacts/next_cycle_inputs.md the survey profile check is narrowed to the page furniture label and a new page extraction entry proposes a label-description sentence (AC-049). The final review's seventh pass relied on the old file, so frame 1 keeps RerunThrough REVIEWING_FINAL and final review reruns before synchronization resumes.`
+`Kind`: `RESUME` `From`: `REVIEWING_FINAL` `FailureType`: `NONE` `Reason`:
+`Final review passed its eighth pass with no finding: the twelfth rework's two entries in artifacts/next_cycle_inputs.md hold against the code and runs, and no code, test or user doc changed. Frame 1's rerun boundary is reached, so it is popped and synchronization resumes.`
 
 ## Recovery
 
-`Active`: `true`
-
-### Frame 1
-
-`From`: `SYNCHRONIZING` `Owner`: `DOCUMENTING` `FailureType`: `DOCUMENTATION`
-`Reason`:
-`The user's twelfth rework (2026-11-30) narrows the survey profile check under "Pushed to later steps" in artifacts/next_cycle_inputs.md to the page furniture label and adds an entry for a label-description sentence in page extraction's label instructions.`
-`ResumeAt`: `SYNCHRONIZING` `RerunThrough`: `REVIEWING_FINAL`
+`Active`: `false`
 
 ## Outstanding Obligations
 
