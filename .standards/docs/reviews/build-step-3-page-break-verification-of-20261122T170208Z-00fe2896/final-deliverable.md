@@ -7,22 +7,105 @@ ReviewKind: FINAL_DELIVERABLE
 # Review Report
 
 `Cycle`: `build-step-3-page-break-verification-of-20261122T170208Z-00fe2896`
-`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `IN_PROGRESS` `User Style`: `tony`
+`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `COMPLETE` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
 
-This is the fifth pass of final review. The fourth pass passed on 2026-11-28 and
+This is the sixth pass of final review. The fourth pass passed on 2026-11-28 and
 handed off to Synchronizer. During synchronization the user ran the whole CAPS
 PDF and asked for the fourth rework (`AC-065` to `AC-068`), which pushed
 recovery frame 1 (`From: SYNCHRONIZING`, `Owner: SCOPING`,
-`ResumeAt: SYNCHRONIZING`, `RerunThrough: REVIEWING_FINAL`). Documenter handed
-off here on 2026-11-29, so this review is the frame's rerun boundary. **Fifth
-pass** below lists what changed and what was rechecked. The fourth, third and
+`ResumeAt: SYNCHRONIZING`, `RerunThrough: REVIEWING_FINAL`). The fifth pass read
+the user's runs on those prompts, and the user raised R-7 and asked for the
+fifth rework (`AC-069` to `AC-074`), which pushed frame 2
+(`From: REVIEWING_FINAL`, `Owner: SCOPING`, `ResumeAt: REVIEWING_FINAL`,
+`RerunThrough: DOCUMENTING`). Documenter popped frame 2 and resumed this review
+on 2026-11-29, so this review is again frame 1's rerun boundary. **Sixth pass**
+below lists what changed and what was rechecked. The fifth, fourth, third and
 second passes are kept beneath it, and their conclusions hold except where a
 later pass says otherwise. The first pass (2026-11-22 to 2026-11-28, scope
 `c0f8b54a9851b32c`, HEAD `1a0cae1`) is superseded. Its full text is in git as
 `bef0daacb0a35a8b` (committed in `53e978d`), and **Progress and Conclusion**
 says what carries over.
+
+**Sixth pass** (2026-11-29, HEAD `63272a8`, clean tree, equal to
+`origin/tz6/pipeline-step-3` and to draft pull request 20's head):
+
+- Current acceptance set: the fifth pass's set plus `AC-069` to `AC-074`, so
+  `AC-001` to `AC-024`, `AC-027`, `AC-028`, `AC-031` to `AC-035`, `AC-037` to
+  `AC-049` and `AC-052` to `AC-074`. No ID retired. Scope item 9 is rewritten,
+  item 7 now depends on it, and a non-goal sends the repair pass to "Pushed to
+  later steps".
+- Records, by the first 16 hex digits of their SHA-256. Each matches what the
+  documentation record and the implementation review list:
+  - scope `83f6b2494421460e`
+  - design `bcaef8618a72118a` (decisions 17 and 18, decisions 3, 5, 7 and 14
+    touched, **Verdict contract**, **Judge request**, **Checks and hints**,
+    **Review issues**, **HTML report**, **Page extraction**, both steps'
+    estimate sizes, **Build Plan**)
+  - plan `47aa02e052e7c726` (`COMPLETE`, DEV-021 and DEV-022 `DONE`)
+  - context `0e940ffe605aecff` (unchanged)
+  - verification report `56ac42dcaf03ed31` (`REVERIFY`, `COMPLETE`, `FULL`,
+    `NONE`, Execution Evidence 18)
+  - implementation review `f24f7d0b1d35272c` (`COMPLETE`, no findings, L17 to
+    L19 new, `AC-061` and `AC-062` left to the user's real runs, `AC-042`'s CI
+    and the docs left to later phases)
+  - documentation record `8268e004d0acedcc` (`COMPLETE`, as committed in
+    `63272a8`)
+- Change since `c0eb10f`, the fifth pass's resume HEAD: seven commits, `7363470`
+  to `63272a8`. Outside `.standards/` they change:
+  - `cafa54b` (DEV-021, DEV-022): `src/pydelity/extracting/prompts.py`
+    `df861836dd8094d3`, `extracting/llm.py` `892627a0b675c3bc`,
+    `extracting/extraction.py` `c79c4f1ead6ea53a`, `costs/budget.py`
+    `0fd62b199314089c`, `verifying/schemas.py` `3c3adb0400fcbf34`,
+    `verifying/prompts.py` `2bb16ac075c5f02b`, `verifying/validators.py`
+    `f7ae77d67fab4e9f`, `verifying/verification.py` `f4407f42c562311f` (the
+    instructions allowance 17,000 to 19,000), `review.py` `cb8197b4a49c30c6`,
+    `report/html.py` `1a84013a99d5ae17`, `scripts/generate_reference_docs.py`
+    `97eb7da19ea137b9`, five generated reference pages and the canned break
+    answer `tests/fixtures/break_answers/irs_form_1040a_1965_scan.json`
+  - `9ea00a5` (Tester): `tests/pydelity/verifying/test_validators.py`
+    `ebe711528d5cab0f`, `verifying/test_verification.py` `95b9edf1e52692fa`,
+    `extracting/test_extraction.py` `b6a1bbe45362e702`, `costs/test_budget.py`
+    `f209dc0e35cf5039`, `report/test_html.py` `ab452fd2244d412e`
+  - `63272a8` (Documenter): `guides/page-extraction.md` `414470215731519c`,
+    `guides/models-and-providers.md` `e410d4a56a74547b`, `guides/page-breaks.md`
+    `422eebf82b899274`, `guides/outputs.md` `9ba7aaa81f9fc607`,
+    `guides/verifiers.md` `47452f1fd5543b7d`, `guides/costs.md`
+    `32a4cbd807c7c2b0`, `start/first-survey.md` `98398b4854229874`, `faq.md`
+    `7718eca6725f2d5d` and `artifacts/next_cycle_inputs.md` `52606ab0676af0cd`.
+    `README.md` is unchanged at `619edeafa74b140c`.
+  - Nothing under `src/`, `scripts/` or `tests/fixtures/` changed after
+    `cafa54b`. No example, dependency, CI or release file changed. All three
+    `PROMPT_VERSION`s are still 1 and `BREAK_SCHEMA_VERSION` is `"1.0"`.
+- Source read: the whole `src`, `scripts` and `tests/fixtures` diff
+  `c0eb10f..HEAD` (page extraction's neighbors, labels, rules and image count;
+  `MismatchedBox`, the "Boxes in two forms" rule, `_box_form`,
+  `_box_duplicates`, `_mismatched_box_problems`, `_box_issue`, `_box_issues`,
+  `review_issues` and both of its callers; the report card), and around it
+  `_saved_break`, which warns on a damaged verdict file and judges the break
+  again.
+- Docs read: the whole diff `c0eb10f..HEAD` of the guides, start page, FAQ and
+  `next_cycle_inputs.md`, and every quoted estimate line in the docs.
+- Project references: `NONE`.
+- Session: this conversation was opened fresh for this pass and holds no
+  authoring history for any record or file under review. The client gives no
+  metadata on the models that wrote them.
+- Real runs: none on the changed requests. No file under `pydelity-output/` is
+  newer than `src/pydelity/extracting/llm.py` (written 20:02 UTC). The newest
+  folders are C53's and C54's (`real-0.3.0-box/`, `caps-0.3.0-box/`,
+  `caps-0.3.0-box-verify/`, by 18:27 UTC), made before `cafa54b`.
+- Real runs, on resume the same day: the user ran G-2's runs on HEAD `63272a8`
+  with the tree unchanged (only this report and `STATE.md` modified). They are
+  `pydelity-output/real-0.3.0-nbr/anthropic/{default,verify}/` (21:38 to 21:47
+  UTC), `pydelity-output/caps-0.3.0-nbr/` (21:47 to 21:56 UTC) and
+  `pydelity-output/caps-0.3.0-nbr-verify/` (21:56 to 22:10 UTC), read in C64 to
+  C66. The user accepted them on 2026-11-29, closing G-2.
+- Pull requests: 19 is closed at `cafa54b` with no CI run. Draft pull request 20
+  (`tz6/pipeline-step-3` into `main`) was open at `63272a8` when its CI passed
+  (C59). The user closed it at 22:03 UTC, as with 16 to 19, and its head is
+  still `63272a8`, equal to HEAD and `origin/tz6/pipeline-step-3` when this pass
+  closed.
 
 **Fifth pass** (2026-11-29, HEAD `9176e86`, clean tree, equal to
 `origin/tz6/pipeline-step-3`):
@@ -253,53 +336,321 @@ changed. The fifth pass rechecked every row against the fourth rework. It
 changes one check (`newline` now passes in `cell_joins`), two docstrings, the
 page-break and page extraction instructions, and the docs. No request shape,
 schema version, fixture or setting changed, so rows it does not reach keep their
-evidence, rerun in C45 to C47.
+evidence, rerun in C45 to C47. The sixth pass rechecked every row against the
+fifth rework. It changes what each page extraction request sends (the
+neighboring pages' labels and images), page extraction's rules and estimate, the
+page-break verdict format (`mismatched_boxes`), two checks (`ids`,
+`duplicates`), the review list (`box_forms_differ`), the page-break
+instructions, the report card and the docs. No setting, run flow, reuse rule,
+comparison, join or schema version changed, so rows it does not reach keep their
+evidence, rerun in C56 to C58. Rows marked "Sixth pass" say what it rechecked.
 
-| Obligation                     | Assessed evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Current disposition                                            |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
-| AC-001, AC-002, AC-003, AC-004 | Verification report and implementation review, unchanged code. Docs: `page-breaks.md` ("Check the page files first", "Every page needs a page file"), `command-line.md`, `first-survey.md`, unchanged by the rework. C18 shows the pause after each step and the next run going on.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Supported                                                      |
-| AC-005, AC-006, AC-007, AC-008 | As above. Docs: `python.md`, `outputs.md`, `page-breaks.md` model section, which now says the verifier judges a second time.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Supported                                                      |
-| AC-009, AC-010                 | As above. `examples/config.yaml` comments describe the second judgment. The example-config test passes (C13).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Supported                                                      |
-| AC-011, AC-012, AC-013, AC-014 | As above. Docs: `page-breaks.md` "What you get", `outputs.md` "Verdict files". Join values match `ContinuingPiece` and the reference page. Fifth pass: `newline` in `text_join` still joins only code, and the `continue_text` and `continue_entry` checks that reject it are unchanged (Tester, Execution Evidence 17).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Supported                                                      |
-| AC-052                         | As above. `page-breaks.md` says `new_entry` can end in a text item when page extraction read the list's earlier part as text, and `continue_entry` covers a text item carrying on in a list entry.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Supported                                                      |
-| AC-053                         | As above. `page-breaks.md` lists `repeat` and `null` for `cell_joins`, as `ContinuingPiece.cell_joins` says. The checks list includes the `repeat` cell check.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Supported                                                      |
-| AC-065                         | Read here: `_cell_join_problems` checks only the number of cell joins, so `newline` passes in `cell_joins`, and `_cell_join_values` compares cell joins by position whatever their value. The `cell_joins` docstring, which the model reads in the verdict format and the reference page shows, names `newline`. V19 passes, and fails on the code before the rework (Tester, Execution Evidence 17). The implementation review's one-off check agrees. The report prints the value as given. `page-breaks.md` "What you get" lists `newline` for cells in the same terms, and `next_cycle_inputs.md` pushes keeping the line break to assembly.                                                                                                                                                                                                                         | Supported                                                      |
-| AC-054                         | Prompt rule read by the implementation review and here. The paragraph-end cue sits between its second and third sentences and leaves them as they were. The finished-row cue is in the "Tables" rule and does not touch this one. `page-breaks.md` "How a break is judged" states it and says code cannot check it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Supported (prompt rule, as designed)                           |
-| AC-063                         | Read here in `prompts.py`: a sentence ending on a line that stops short, with room left for the next word or character, ends its paragraph, so nothing carries on, judged against the same text's other lines on the earlier page. Every judge and verifier request holds it. Tester's cue check with its negative control (Execution Evidence 15, passed again in 16). `page-breaks.md` states the cue in the same terms. C35 shows it fixing R-5.                                                                                                                                                                                                                                                                                                                                                                                                                      | Supported (prompt rule, as designed)                           |
-| AC-064                         | Read here in `prompts.py`: the "Tables" rule ends with the cue. A row ending on the earlier page with blank space after it, before that page runs out of room for the table, is finished, so when the table carries on, the later page's first row after the repeated header rows is a new row (`append_rows`, not `merge_split_row`), even when its label carries a continuation marker. Blank space is room for more rows in the direction the rows follow, not the margin or page furniture. The cue leaves whether the table carries on, and its repeated items and markers, as they were, and names no language, script, document type or direction. Every judge and verifier request holds it. Tester's cue check with its negative control (Execution Evidence 16). `page-breaks.md` states it in the same terms. Whether it fixes R-6 without moving R-3 is G-2. | Supported (prompt rule, as designed)                           |
-| AC-066                         | Read here in `prompts.py`: the "Text joins" rule's `newline` entry now says it serves code in `text_join` and cells in `cell_joins` only, and its `cell_joins` sentence ends with the cue: a cell's join is `newline`, not `space`, when its text before the break ends with a finished line and its text after the break starts a new line, such as a new bullet or sub-heading. The paragraph-end and finished-row cues are unchanged. Every judge and verifier request holds it. Tester's check with its negative control (Execution Evidence 17). `page-breaks.md` "How a break is judged" states it, adds that a line running across the break joins as text does, and says code can't tell a bullet or sub-heading apart. Whether it gives `newline` on real split cells is G-2.                                                                                   | Supported (prompt rule, as designed)                           |
-| AC-015, AC-016, AC-017, AC-018 | As above, unchanged by the rework.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Supported                                                      |
-| AC-019, AC-020, AC-021, AC-022 | As above, unchanged by the rework. Fifth pass: the `newline` entry, the new-line cell cue, the `cell_joins` docstring and the hints heading name no language, script, direction, document or label, and add no pattern or word list (read here, and Tester's and the implementation review's scans). Their "bullet" and "sub-heading" are the scope's own examples, and no code acts on them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Supported                                                      |
-| AC-023, AC-024                 | As above. `page-breaks.md` "How a verdict is checked".                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Supported                                                      |
-| AC-055, AC-056                 | As above. `page-breaks.md`, `outputs.md` and `verifiers.md` say `start_markers` skips `append_rows` pieces and pieces with a continuation marker at their start, and that a hint difference stays off the list only when the verifier ran and its verdict matches. This matches `check_start_markers` and `review_issues`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Supported                                                      |
-| AC-067                         | Read here: `_hints` opens with the scope's heading word for word, ending "Their page numbers are page indexes, which start at 0." and a newline, right before the continuation notes. The survey's prompt tells its model that page indexes start at 0, and each break's user content names the break by page index and page number. Tester's check with its negative control (Execution Evidence 17). `page-breaks.md` says the survey names pages by page index from 0 and that pydelity tells the model so. The implementation review's L16 notes a survey model that writes a printed page number.                                                                                                                                                                                                                                                                   | Supported (prompt text, as designed)                           |
-| AC-027, AC-028                 | As above. C18: with the verifier off the break line ends `no verifier`. `configuration.md` and `config/schemas.py` describe `advanced.page_breaks.verify`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Supported                                                      |
-| AC-057, AC-058, AC-059         | As above. "Judge each break twice" in `page-breaks.md`, `verifiers.md`, `outputs.md` and `models-and-providers.md` match `_judge_break`, `compare_verdicts` and `BreakVerification`. C18: `verifier agrees`, `its verdict matches`, a `continues` difference listed as `verdicts_differ`, the first verdict kept, and the second verdict's failed `joins` check saved in `verification.checks` and not listed.                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Supported                                                      |
-| AC-031                         | As above. C18 shows the `verdicts_differ` issue in the CLI summary with the step, both pages and the item.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Supported                                                      |
-| AC-032, AC-033, AC-034, AC-035 | As above. `costs.md` and `verifiers.md` quote estimates that C29 and C38 reproduce exactly on each cue's code: $0.24 / $2.53 for the survey, $0.23 / $4.81 for extraction, $0.14 / $2.49 for one break, $0.28 / $4.98 with the verifier (was $4.97 before the cues). The instructions allowance, 17,000 characters, covers the longest measured with both cues, 16,273 (Execution Evidence 16). `cost.jsonl` agents are `judge` and `verifier` (C18). Fifth pass: the allowance still covers the longest measured with the new cue, docstring and heading, 16,741 (Tester, Execution Evidence 17), and C46 reproduces every quoted estimate.                                                                                                                                                                                                                             | Supported                                                      |
-| AC-060                         | As above. C18: turning the page-break verifier on over a saved folder logs the "judges it now" line, estimates only the verifier's request, makes 1 request and keeps the judge's verdict. The next run makes none. `reruns.md`, `verifiers.md`, `costs.md` and the FAQ say so.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Supported                                                      |
-| AC-037, AC-038, AC-039         | As above. `models-and-providers.md` and `page-breaks.md` say a failed verifier request leaves the first verdict saved. C18 shows the report's verifier lines.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Supported                                                      |
-| AC-040                         | Tester's scenario allocation, read by the implementation review. C45: 263 passed on `9176e86`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Supported                                                      |
-| AC-041                         | `.github/` unchanged from `main`. Tester ran Python 3.14 on the fourth rework's code (Execution Evidence 17). `Test (Python 3.14)` last ran in CI on pull request 18 at `ce12105`, with the code before the rework (C48).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Supported                                                      |
-| AC-042                         | Pull request 19, a draft to `main` at `c0eb10f`, whose content outside `.standards/` equals `9176e86`'s: `Wheel install` passes on `ubuntu-latest`, `windows-latest` and `macos-latest`, with lint, both test jobs and the docs build (C52). Tester's macOS smoke run on `210b40b` passes (Execution Evidence 17). The fourth pass's C40 and C48's empty check list are history.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Supported                                                      |
-| AC-043                         | Tester rebuilt the wheel and sdist on `210b40b` and ran `twine check --strict` (passed) and the clean-install smoke test on macOS (Execution Evidence 17). Only the test, docs and records changed since.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Supported                                                      |
-| AC-044                         | `pyproject.toml` description and classifiers (Tester). The README names the three steps and each step's verifier, with the page-break verifier as a second judgment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Supported                                                      |
-| AC-045                         | Release config and the `0.2.0` manifest unchanged from `main`. The scope limits in-cycle evidence to release readiness.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Supported for release readiness. The release PR follows merge. |
-| AC-046                         | The guides cover running the step, the every-page rule, verdict files, the second judgment and its differences, the review list, the report, model, instructions (with the paragraph-end, finished-row and new-line cell cues, and the hints' page indexes), verifier, spend (with the prompt cache), resume and rerun, and page extraction's rule for boxed one-column layouts. `python.md` leads with async functions. C14, C15, C30, C39 and C47.                                                                                                                                                                                                                                                                                                                                                                                                                     | Supported                                                      |
-| AC-047                         | C47: the generator rewrites all 13 reference pages on `9176e86`, and after formatting they are byte-identical to HEAD, including `newline` in `cell_joins` and the `joins` rule.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Supported                                                      |
-| AC-048                         | C46 for every quoted estimate on the current code, including page extraction's `at most $4.82` (the rule added about 270 characters to each page request) and, with its verifier, `at most $10.42`. C18 for the other CLI lines (that code is unchanged). Documenter's run of the `averify_breaks` example. The README quick start matches the CLI.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Supported                                                      |
-| AC-049                         | `next_cycle_inputs.md` "Pushed to later steps" holds the `repeat` cell, the `newline` cell (new) and the differing-verdicts entries for assembly. "Risks" adds that the boxed one-column rule is in the instructions only and that page files from before it are reused. The KGForEdGlobal note now says page extraction gives CAPS's requirement boxes as containers, which the adapter turns into one-column tables. "Observations left for later" holds L7's GPF math shapes next to R-2.                                                                                                                                                                                                                                                                                                                                                                             | Supported. See L4 for the stale title.                         |
-| AC-061, AC-062                 | The user's runs on the changed prompts, with page files extracted again: the five PDFs with the page-break verifier off and on (C53) and the whole CAPS PDF without and with verifiers (C54). Every run completed. The five PDFs pass every check with no difference between the two judgments, and split cells that start a new bullet join with `newline`. On the whole CAPS PDF the boxed rule gives one form on most pages but not all, and about 8 breaks without verifiers and 13 with them still meet a table on one side and a container on the other (R-7). The user has not yet accepted the runs.                                                                                                                                                                                                                                                             | Gap G-2: runs read, R-7 raised for rework                      |
-| AC-068                         | Read here in `extracting/prompts.py`: `_RULES`, which the extractor's and the extraction verifier's instructions both carry, ends its "Containers" paragraph with the scope's two sentences word for word, once. `_REVIEW` item 5 names a table given as a container and a container given as a table, as the design says. Neither names a document, label or language, and page extraction's `PROMPT_VERSION` is 1. Tester's check with its negative control and the allowance measurement (Execution Evidence 17). The estimates the docs quote match (C46). `page-extraction.md` and `verifiers.md` state the rule and the review item. Whether the rule gives one form on real pages is G-2.                                                                                                                                                                         | Supported (prompt rule, as designed)                           |
+| Obligation                     | Assessed evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Current disposition                                            |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| AC-001, AC-002, AC-003, AC-004 | Verification report and implementation review, unchanged code. Docs: `page-breaks.md` ("Check the page files first", "Every page needs a page file"), `command-line.md`, `first-survey.md`, unchanged by the rework. C18 shows the pause after each step and the next run going on.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Supported                                                      |
+| AC-005, AC-006, AC-007, AC-008 | As above. Docs: `python.md`, `outputs.md`, `page-breaks.md` model section, which now says the verifier judges a second time.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Supported                                                      |
+| AC-009, AC-010                 | As above. `examples/config.yaml` comments describe the second judgment. The example-config test passes (C13).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Supported                                                      |
+| AC-011, AC-012, AC-013, AC-014 | As above. Docs: `page-breaks.md` "What you get", `outputs.md` "Verdict files". Join values match `ContinuingPiece` and the reference page. Fifth pass: `newline` in `text_join` still joins only code, and the `continue_text` and `continue_entry` checks that reject it are unchanged (Tester, Execution Evidence 17).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Supported                                                      |
+| AC-052                         | As above. `page-breaks.md` says `new_entry` can end in a text item when page extraction read the list's earlier part as text, and `continue_entry` covers a text item carrying on in a list entry.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Supported                                                      |
+| AC-053                         | As above. `page-breaks.md` lists `repeat` and `null` for `cell_joins`, as `ContinuingPiece.cell_joins` says. The checks list includes the `repeat` cell check.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Supported                                                      |
+| AC-065                         | Read here: `_cell_join_problems` checks only the number of cell joins, so `newline` passes in `cell_joins`, and `_cell_join_values` compares cell joins by position whatever their value. The `cell_joins` docstring, which the model reads in the verdict format and the reference page shows, names `newline`. V19 passes, and fails on the code before the rework (Tester, Execution Evidence 17). The implementation review's one-off check agrees. The report prints the value as given. `page-breaks.md` "What you get" lists `newline` for cells in the same terms, and `next_cycle_inputs.md` pushes keeping the line break to assembly.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Supported                                                      |
+| AC-054                         | Prompt rule read by the implementation review and here. The paragraph-end cue sits between its second and third sentences and leaves them as they were. The finished-row cue is in the "Tables" rule and does not touch this one. `page-breaks.md` "How a break is judged" states it and says code cannot check it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Supported (prompt rule, as designed)                           |
+| AC-063                         | Read here in `prompts.py`: a sentence ending on a line that stops short, with room left for the next word or character, ends its paragraph, so nothing carries on, judged against the same text's other lines on the earlier page. Every judge and verifier request holds it. Tester's cue check with its negative control (Execution Evidence 15, passed again in 16). `page-breaks.md` states the cue in the same terms. C35 shows it fixing R-5.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Supported (prompt rule, as designed)                           |
+| AC-064                         | Read here in `prompts.py`: the "Tables" rule ends with the cue. A row ending on the earlier page with blank space after it, before that page runs out of room for the table, is finished, so when the table carries on, the later page's first row after the repeated header rows is a new row (`append_rows`, not `merge_split_row`), even when its label carries a continuation marker. Blank space is room for more rows in the direction the rows follow, not the margin or page furniture. The cue leaves whether the table carries on, and its repeated items and markers, as they were, and names no language, script, document type or direction. Every judge and verifier request holds it. Tester's cue check with its negative control (Execution Evidence 16). `page-breaks.md` states it in the same terms. Whether it fixes R-6 without moving R-3 is G-2.                                                                                                                                                                                                                                                                           | Supported (prompt rule, as designed)                           |
+| AC-066                         | Read here in `prompts.py`: the "Text joins" rule's `newline` entry now says it serves code in `text_join` and cells in `cell_joins` only, and its `cell_joins` sentence ends with the cue: a cell's join is `newline`, not `space`, when its text before the break ends with a finished line and its text after the break starts a new line, such as a new bullet or sub-heading. The paragraph-end and finished-row cues are unchanged. Every judge and verifier request holds it. Tester's check with its negative control (Execution Evidence 17). `page-breaks.md` "How a break is judged" states it, adds that a line running across the break joins as text does, and says code can't tell a bullet or sub-heading apart. Whether it gives `newline` on real split cells is G-2.                                                                                                                                                                                                                                                                                                                                                             | Supported (prompt rule, as designed)                           |
+| AC-015, AC-016, AC-017, AC-018 | As above, unchanged by the rework. Sixth pass: `containers` is unchanged, and the new rule says a box that is a container on both pages still goes there.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Supported                                                      |
+| AC-069                         | Read here: `BreakVerdict.mismatched_boxes` is required, and its docstring, which the model reads in the verdict format and the reference page shows, names the table's item ID on its page and the container's ID on the other and says no piece joins its content. The judge's rules gain "Boxes in two forms" right after "Containers", sent in both agents' requests. `ids` fails an entry whose ID is not a table item or container on its page, or whose two IDs are both tables or both containers. `duplicates` fails an ID named twice on one page across `containers` and `mismatched_boxes`. `continues` stays about pieces only. Tester's B1 to B6 and I1 with negative controls (Execution Evidence 18), and the implementation review's one-off checks. `page-breaks.md` ("What you get", "How a verdict is checked", "A box in two forms") and `outputs.md` describe it. Whether the judge records the real boxes is G-2. On resume, C65: both judgments record each of the 3 such boxes in the whole-CAPS run with verifiers, and each is listed as `box_forms_differ`.                                                             | Supported (prompt rule and checks, as designed)                |
+| AC-019, AC-020, AC-021, AC-022 | As above, unchanged by the rework. Fifth pass: the `newline` entry, the new-line cell cue, the `cell_joins` docstring and the hints heading name no language, script, direction, document or label, and add no pattern or word list (read here, and Tester's and the implementation review's scans). Their "bullet" and "sub-heading" are the scope's own examples, and no code acts on them. Sixth pass: the "Boxes in two forms" rule, page extraction's neighboring-pages paragraph and one-form rule, the closing image line and the neighbor labels name no language, script, direction, document or label, and add no pattern or word list (read here, C60).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Supported                                                      |
+| AC-023, AC-024                 | As above. `page-breaks.md` "How a verdict is checked".                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Supported                                                      |
+| AC-055, AC-056                 | As above. `page-breaks.md`, `outputs.md` and `verifiers.md` say `start_markers` skips `append_rows` pieces and pieces with a continuation marker at their start, and that a hint difference stays off the list only when the verifier ran and its verdict matches. This matches `check_start_markers` and `review_issues`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Supported                                                      |
+| AC-067                         | Read here: `_hints` opens with the scope's heading word for word, ending "Their page numbers are page indexes, which start at 0." and a newline, right before the continuation notes. The survey's prompt tells its model that page indexes start at 0, and each break's user content names the break by page index and page number. Tester's check with its negative control (Execution Evidence 17). `page-breaks.md` says the survey names pages by page index from 0 and that pydelity tells the model so. The implementation review's L16 notes a survey model that writes a printed page number.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Supported (prompt text, as designed)                           |
+| AC-027, AC-028                 | As above. C18: with the verifier off the break line ends `no verifier`. `configuration.md` and `config/schemas.py` describe `advanced.page_breaks.verify`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Supported                                                      |
+| AC-057, AC-058, AC-059         | As above. "Judge each break twice" in `page-breaks.md`, `verifiers.md`, `outputs.md` and `models-and-providers.md` match `_judge_break`, `compare_verdicts` and `BreakVerification`. C18: `verifier agrees`, `its verdict matches`, a `continues` difference listed as `verdicts_differ`, the first verdict kept, and the second verdict's failed `joins` check saved in `verification.checks` and not listed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Supported                                                      |
+| AC-031                         | As above. C18 shows the `verdicts_differ` issue in the CLI summary with the step, both pages and the item. Sixth pass: a `box_forms_differ` issue has `step: page_breaks`, the break's earlier page, both pages and the table and container in its message, and the table as `item_id`, and it reaches `run.json` and the summary through the break's `issues` like every other (`_box_issue`, Tester's I1).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Supported                                                      |
+| AC-070                         | Read here: `review_issues` takes the kept verdict and lists one `box_forms_differ` issue per kept entry, then one per verifier entry whose pair the kept verdict lacks (`_box_issues`), after the failing checks and hint differences and before `verdicts_differ`. It does so whether or not the judgments match and whatever the checks and hints found. Neither `run_checks` nor `retry_message` sees it, so it sends no verdict back and sets no status. Both callers in `verification.py` pass the judge's verdict, so a verifier-only run over a saved verdict (`AC-060`) lists the verifier's extra boxes too. Tester's B7, B8 and I1 (Execution Evidence 18). `page-breaks.md`, `outputs.md`, `verifiers.md` and the generated checks page say the same.                                                                                                                                                                                                                                                                                                                                                                                   | Supported                                                      |
+| AC-032, AC-033, AC-034, AC-035 | As above. `costs.md` and `verifiers.md` quote estimates that C29 and C38 reproduce exactly on each cue's code: $0.24 / $2.53 for the survey, $0.23 / $4.81 for extraction, $0.14 / $2.49 for one break, $0.28 / $4.98 with the verifier (was $4.97 before the cues). The instructions allowance, 17,000 characters, covers the longest measured with both cues, 16,273 (Execution Evidence 16). `cost.jsonl` agents are `judge` and `verifier` (C18). Fifth pass: the allowance still covers the longest measured with the new cue, docstring and heading, 16,741 (Tester, Execution Evidence 17), and C46 reproduces every quoted estimate. Sixth pass: C57 reproduces every estimate the docs now quote, and page-break verification's without the verifier is unchanged. The instructions allowance, now 19,000, covers the largest measured with the boxes rule and the `mismatched_boxes` field, 18,053 (Tester, Execution Evidence 18).                                                                                                                                                                                                      | Supported                                                      |
+| AC-060                         | As above. C18: turning the page-break verifier on over a saved folder logs the "judges it now" line, estimates only the verifier's request, makes 1 request and keeps the judge's verdict. The next run makes none. `reruns.md`, `verifiers.md`, `costs.md` and the FAQ say so.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Supported                                                      |
+| AC-037, AC-038, AC-039         | As above. `models-and-providers.md` and `page-breaks.md` say a failed verifier request leaves the first verdict saved. C18 shows the report's verifier lines. Sixth pass: the card lists boxes in two forms under their own heading, draws their table and container with `two forms <n>` labels and counts them in its caption (`_break_card`, `_break_labels`, Tester's report test). `outputs.md` says so.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Supported                                                      |
+| AC-040                         | Tester's scenario allocation, read by the implementation review. C45: 263 passed on `9176e86`. Sixth pass: C56, 276 passed on `63272a8`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Supported                                                      |
+| AC-041                         | `.github/` unchanged from `main`. Pull request 20 at `63272a8`, HEAD: `Test (Python 3.14)` passes (C59). Tester also ran Python 3.14 locally (Execution Evidence 18).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Supported                                                      |
+| AC-042                         | Draft pull request 20 to `main` at `63272a8`, which is HEAD: `Wheel install` passes on `ubuntu-latest`, `windows-latest` and `macos-latest`, with `Lint and test`, both test jobs, the docs build and the secret scan (C59). Tester's macOS smoke run on `cafa54b` passes (Execution Evidence 18). C52 and the implementation review's reuse of `6188dfc`'s runs are history.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Supported                                                      |
+| AC-043                         | Tester rebuilt the wheel and sdist on `210b40b` and ran `twine check --strict` (passed) and the clean-install smoke test on macOS (Execution Evidence 17). Only the test, docs and records changed since. Sixth pass: Tester rebuilt and checked the wheel on `cafa54b` (Execution Evidence 18), and nothing under `src/`, `scripts/` or `pyproject.toml` changed after it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Supported                                                      |
+| AC-044                         | `pyproject.toml` description and classifiers (Tester). The README names the three steps and each step's verifier, with the page-break verifier as a second judgment. Sixth pass: the README is unchanged and names no image count, join value or box handling that the fifth rework changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Supported                                                      |
+| AC-045                         | Release config and the `0.2.0` manifest unchanged from `main`. The scope limits in-cycle evidence to release readiness.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Supported for release readiness. The release PR follows merge. |
+| AC-046                         | The guides cover running the step, the every-page rule, verdict files, the second judgment and its differences, the review list, the report, model, instructions (with the paragraph-end, finished-row and new-line cell cues, and the hints' page indexes), verifier, spend (with the prompt cache), resume and rerun, page extraction's rules for boxed one-column layouts and for a box that carries on across pages, the neighboring pages each page request shows, and how a box in two forms is recorded and listed. `python.md` leads with async functions. C14, C15, C30, C39, C47 and C58. L18 notes two loose phrases.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Supported                                                      |
+| AC-047                         | C58: the generator rewrites all 13 reference pages on `63272a8`, and after formatting they are byte-identical to HEAD, including `mismatched_boxes`, `MismatchedBox`, the `ids` and `duplicates` wording and the `box_forms_differ` section.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Supported                                                      |
+| AC-048                         | C57 for every quoted estimate on the current code: page extraction `about $0.27, at most $4.94` (the neighbor image and label on the form's two pages), with its verifier `about $0.54, at most $10.66`, page-break verification with its verifier `about $0.29, at most $4.99`, and the survey and page-break lines unchanged. C18 for the other CLI lines (that code is unchanged). Documenter's run of the `averify_breaks` example still applies, since its functions and fields are unchanged. The README quick start matches the CLI.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Supported                                                      |
+| AC-049                         | `next_cycle_inputs.md` "Pushed to later steps" holds the `repeat` cell, the `newline` cell and the differing-verdicts entries for assembly, and now "Extracting a box's pages again", the repair pass the scope's non-goals send there. "Risks" covers both page extraction rules, the neighbors, a box listed only when a verdict records it, copying from a neighbor, a neighbor's rotation outside the fingerprint, and the neighbors' cost. "Observations left for later" adds the implementation review's L17 and L18 beside L7's GPF math shapes and R-2.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Supported. See L4 for the stale title.                         |
+| AC-061, AC-062                 | The user's runs on the changed requests, read in C64 to C66. The five PDFs with default settings and with page-break verification's verifier on, and the whole CAPS PDF without and with verifiers, all `completed` with no failing check, no hint difference and no difference between the two judgments. Each whole-CAPS run carries on at every break its fifth-pass counterpart carried on, and at 9 and 14 more. The breaks where a box is a table on one page and a container on the other fall from 8 to none and from 13 to 3 (C65), and those 3 are recorded and listed. The fifth pass's runs (C53, C54) are history. L19 notes what the runs leave. The user accepted the runs on 2026-11-29 ("ship 0.3.0 and record the step 4 direction"), closing G-2.                                                                                                                                                                                                                                                                                                                                                                               | Supported (the user accepted the runs, G-2 closed)             |
+| AC-068                         | Read here in `extracting/prompts.py`: `_RULES`, which the extractor's and the extraction verifier's instructions both carry, ends its "Containers" paragraph with the scope's two sentences word for word, once. `_REVIEW` item 5 names a table given as a container and a container given as a table, as the design says. Neither names a document, label or language, and page extraction's `PROMPT_VERSION` is 1. Tester's check with its negative control and the allowance measurement (Execution Evidence 17). The estimates the docs quote match (C46). `page-extraction.md` and `verifiers.md` state the rule and the review item. Whether the rule gives one form on real pages is G-2. Sixth pass: unchanged, and `AC-072`'s rule now follows it in the same paragraph.                                                                                                                                                                                                                                                                                                                                                                  | Supported (prompt rule, as designed)                           |
+| AC-071                         | Read here: `plan_pages` gives each planned page the page before and the page after the PDF has, from the survey's page count and whatever `pages` selects, each with its own rotation from the profile (`_neighbors`, `_rotation`). `_extract_page` renders each with the same `PdfWorker.page_image` call as the page, and `_content` sends, for both agents, the page before's label and image, the page's text and image, the page after's label and image, then the cache point. The rules' "Neighboring pages." paragraph and each user message's closing line say the neighbors are context only and the answer is this page's content. A one-page PDF's request carries one image. Neighbors are outside `PageInputs`, so fingerprints and page files are unchanged. Tester's N1a, N1b, N2 and N3, the rotation mutation and the fingerprint recheck on 3,623 saved page files (Execution Evidence 18). `page-extraction.md` ("How a page is read"), `models-and-providers.md`, `verifiers.md` and the FAQ describe it. Whether models keep to their own page is G-2. On resume, C66: no run's page files hold text copied from a neighbor. | Supported (as designed)                                        |
+| AC-072                         | Read here and probed (C60): `_RULES`, which both extraction prompts carry, ends "Containers" with the scope's sentence word for word, once, after `AC-068`'s. It names no document, label or language. Page extraction's `PROMPT_VERSION` stays 1, the scope's constraint. Tester's rule check with its negative control (Execution Evidence 18). `page-extraction.md` states it. Whether it gives one form on real pages is G-2. On resume, C65: whole-CAPS breaks with a box in two forms fall from 8 to none and from 13 to 3, and L19 notes the 3.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Supported (prompt rule, as designed)                           |
+| AC-073                         | Read here: `PageRequestSize.images` (1 to 3) comes from the planned neighbors after the survey and from the PDF's page count before it, and `estimate_extraction` adds `images * image_tokens` to both agents' input, expected and maximum. The labels count in `extractor_chars` and `verifier_chars`. Spend control already reserves every image a request carries (`LedgerModel`). Tester's E2, E3 and ledger check (2, 3 and 2 images on a three-page run). C57 reproduces the docs' figures. The implementation review's L18 (the pre-survey allowance on a large profile) leaves `max_cost` holding.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Supported                                                      |
+| AC-074                         | C58 and the docs read here: `page-extraction.md` says each request shows the page before and the page after for context, in page order, even when `pages` does not select them, and that a box or table that runs across pages gets one form, decided by how its body runs. `page-breaks.md` "A box in two forms" says how the verdict records such a box, that the model decides whether the two are one box, that every recorded box is listed from either verdict, and that a box neither records is not listed. `outputs.md`, `verifiers.md`, `models-and-providers.md`, `costs.md` and the FAQ match the code. L18 notes two loose phrases.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Supported                                                      |
 
-The implementation review's later dependencies for the fourth rework stand as
-follows: AC-044, AC-046, AC-047, AC-048 and AC-049 are resolved by the
-documentation above. AC-042's CI on the reviewed head passes on pull request 19
-(C52, G-1 closed). AC-061 and AC-062 have the user's real runs on the changed
-prompts (C53, C54) but not yet the user's acceptance (G-2). The fourth pass's
-resolutions (C40, C42, C43) are kept below as history.
+The implementation review's later dependencies for the fifth rework stand as
+follows: AC-044, AC-046, AC-047, AC-048, AC-049 and AC-074 are resolved by the
+documentation above. AC-042's CI on the reviewed head passes on pull request 20
+(C59). AC-061 and AC-062 have the user's runs, read in C64 to C66 and accepted
+by the user (G-2 closed). The fourth rework's resolutions (C52) and the fourth
+pass's (C40, C42, C43) are kept below as history.
 
 ## Checks and Results
+
+Sixth pass, from the repository root on 2026-11-29, macOS arm64, Python 3.13.9
+in `.venv`, on HEAD `63272a8` with a clean tree. The tree was clean after every
+check. The scratch scripts named below are in this session's scratchpad. They
+are copies of the fifth pass's, plus `table_edit6.py`, which only edits this
+report.
+
+- **C56.** Reconciliation. `node .standards/bin/check.mjs` at the start: passed.
+  The record, source, test and doc hashes under **Sixth pass** match the
+  implementation review and the documentation record.
+  `git diff --stat cafa54b HEAD` lists nothing under `src/`, `scripts/`,
+  `tests/fixtures/`, `examples/`, `.github/`, `pyproject.toml` or `uv.lock`, so
+  the code Tester and the implementation review assessed is the code at HEAD.
+  `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider`: 276
+  passed, exit 0, in 12.5 s. `pytest -q --doctest-modules src`: 42 passed, 1
+  skipped. `ruff check` and `ruff format --check` on `scripts src tests` (101
+  files) and `ty check scripts src tests`: all pass. A bare
+  `ruff format --check` also flags Python blocks in the skill reference files
+  and one block in `guides/verifiers.md` that dates from 0.2.0. Neither the
+  hooks, the `just` recipe nor CI format Markdown with ruff, so that is outside
+  this gate.
+- **C57.** `estimates_check5.py` (C46's script) against the stand-in, with no
+  real key: survey about $0.24, at most $2.53; extraction about $0.27, at most
+  $4.94; extraction with its verifier about $0.54, at most $10.66; page breaks
+  about $0.14, at most $2.49; with the page-break verifier about $0.29, at most
+  $4.99. Each matches `costs.md`, `verifiers.md` and `first-survey.md` exactly.
+  All eight runs exited 0 with 0 review issues, and the stand-in got 17
+  requests. The survey-with-verifier line (`at most $5.46`) has no stand-in
+  fixture, and the survey's prompt and estimate code are unchanged since C29
+  measured it.
+- **C58.** `scripts/generate_reference_docs.py` ("Wrote 13 reference pages"),
+  then `node scripts/format_markdown.mjs` with the hook's Prettier 3.10.1 and
+  Node 24.22.3 on `PATH` (the sandbox blocks prek's log file): 13 files
+  formatted, `check.mjs` passed, and `git status` clean, so the regenerated
+  pages equal HEAD. The hook's `markdownlint-cli2`: 243 files, 0 issues.
+  `pnpm run build` in `docs/`: 32 pages, exit 0. `pnpm run check-links`: 32 HTML
+  pages checked, exit 0.
+- **C59.** `gh pr list --head tz6/pipeline-step-3 --state all` and
+  `gh pr checks 20`, outside the sandbox for `gh`'s TLS check: pull request 19
+  is closed at `cafa54b`. Draft pull request 20 to `main` is open, created 21:23
+  UTC, head `63272a8`, which is HEAD. `Wheel install` passes on `ubuntu-latest`,
+  `windows-latest` and `macos-latest`. `Lint and test`,
+  `Lint and test (Python 3.13)`, `Test (Python 3.14)`, `Build the docs` and
+  `TruffleHog secret scan` pass. `Publish to GitHub Pages` is skipped, as on
+  every pull request.
+- **C60.** A probe of the built prompts: page extraction's shared rules hold the
+  `AC-072` sentence once and the "Neighboring pages." paragraph once, page-break
+  verification's prompts hold "Boxes in two forms." once, the closing line for a
+  middle page names the image after the text as the page to extract and the
+  others as context only, and `neighbor_label` writes "page index" in lower
+  case, so no label holds the stand-in's `Page index <n> (` prefix. A read of
+  every added prompt line and label finds no language, script, direction,
+  document type, label text or word list.
+- **C61.** Real runs on the changed requests:
+  `find pydelity-output -newer src/pydelity/extracting/llm.py -type f` finds
+  none. `step_costs.py` sums the fifth pass's runs as a planning aid: the five
+  PDFs spent $3.35 on page extraction and $2.49 on the judge with default
+  settings, and the whole CAPS PDF $11.08 on extraction without verifiers and
+  $17.78 with its verifier.
+- **C62.** Reading for the docs' claims against the code. `outputs.md` says a
+  `box_forms_differ` issue's `item_id` is `null` "when the entry doesn't name
+  one table and one container". `_box_issue` sets it to the table's ID whenever
+  exactly one ID is a table item, so an entry pairing a table with a missing ID
+  gets the table's ID. That entry also fails `ids`. `page-breaks.md` says the
+  checks find a table or container "named twice on one page". `duplicates`
+  counts names across `containers` and `mismatched_boxes` only.
+  `probe/probe_box_piece.py`, run with `python -I` on the test helpers, gives a
+  verdict whose table `p0005-002` both ends an `append_rows` piece and is a box
+  in two forms: every check passes. The box is still listed, so a person sees
+  the break. Both are L18.
+- **C63.** `node .standards/bin/check.mjs`: passed after this report and
+  `STATE.md` were written.
+
+On resume the same day, with HEAD `63272a8` and only this report and `STATE.md`
+modified, the user's runs were read with the scratch scripts named below, kept
+outside the repository. Each reads output folders only.
+
+- **C64.** The five PDFs, in `pydelity-output/real-0.3.0-nbr/anthropic/`
+  `{default,verify}/`, read with `runs_summary.py` against C53's
+  `real-0.3.0-box/`.
+  - All ten `completed`. The default runs spent $7.98 (C53: $6.63), and the
+    verifier copies $0.28 more, since each ran right after its default run and
+    read the prompt cache.
+  - At every break the kept verdict has the same pieces and joins as in C53.
+    Slides: nothing at any of the 15 breaks. W-9: `continue_text` at 0000-0001
+    and `new_entry` at 0002-0003. Arabic and Chinese: nothing. CAPS excerpt:
+    `append_rows` at 0000-0001, 0002-0003, 0004-0005 (R-6's row, with its
+    "(contd)" marker), 0005-0006 and 0006-0007, and `merge_split_row` at
+    0001-0002 (R-3's `repeat` and a `newline` cell) and 0003-0004 (a `newline`
+    cell).
+  - No failing check, no hint difference, and the second judgment matches the
+    first at every break. No verdict records a box in two forms, and none of
+    these PDFs has one.
+  - One change: at CAPS excerpt 0000-0001 the verdict counts 0 repeated header
+    rows where C53 counted 1. Page 0's table now gives the "LISTENING AND
+    SPEAKING" label one cell spanning the header row and the first body row. The
+    PDF draws it that way: one shaded band from the header row's top to the
+    table's foot, with no border at the header line, where page 1 has one. So
+    page 1's header row, whose first cell is empty, does not match page 0's as
+    extracted, and both judgments say so in their reason. L19.
+  - Page extraction's review issues: as in C53 for the slides (4 `text_dropped`,
+    1 `reading_order`) and Arabic (12 and 10). W-9 has 6 `text_added` (C53: 5).
+    The new one is "Sign Here", printed on page 0 itself and in no page's text
+    layer. Chinese has none (C53: 1 `text_added` and 2 `no_matching_label`).
+- **C65.** The whole CAPS PDF, in `pydelity-output/caps-0.3.0-nbr/` (no
+  verifier) and `pydelity-output/caps-0.3.0-nbr-verify/` (all verifiers), read
+  with `folder_summary.py`, `forms.py`, `mismatch.py`, the new `box_starts.py`,
+  reads of single breaks and pages, and the PDF's drawings, against C54's runs.
+  - Both `completed`, 142 pages. Without verifiers $31.52 (survey $1.81,
+    extraction $18.76, page breaks $10.95). With them $49.20 (survey $3.58,
+    extraction $33.07, page breaks $12.55).
+  - No failing check on a kept or a verifier verdict, no hint difference, and no
+    difference between the two judgments at any break.
+  - Pieces: 13 `new_entry`, 5 `append_rows`, 3 `continue_text` and 2
+    `merge_split_row` without verifiers, and 12, 5, 3 and 2 with them. A
+    continuing container is recorded at 48 and 45 breaks (C54: 38 and 33). Each
+    run carries something on (a piece, a continuing container or a box in two
+    forms) at every break where its C54 counterpart did, and at 9 and 14 more
+    breaks. The two runs agree on every break.
+  - Split cells: 0028-0029 joins the PHONICS label with `repeat` and a new
+    bullet with `newline`, and 0030-0031 a new bullet with `newline`, in both
+    runs.
+  - One form: the ASSESSMENT band is in a table cell on 1 page and a heading in
+    a box on 47 without verifiers, 4 and 44 with them (C54: 9 and 39, 13 and
+    35). `mismatch.py` counts 1 break without verifiers and 4 with them (C54: 8
+    and 13). The one without verifiers, 0026-0027, is in both runs and is a
+    false hit: page 26 ends with the daily programme's callout boxes and page 27
+    opens the overview table, and both judgments rightly say nothing continues.
+  - The other 3, with verifiers only, are 0065-0066, 0085-0086 and 0097-0098.
+    The extractor gave pages 85 and 97 each as one table holding a box's title,
+    heading row and body, and page 66 the rest of a box as a table of one cell,
+    while the other side is a container. The extraction verifier changed none of
+    the three. The run without verifiers gives all three boxes as containers on
+    both sides. Both judgments record each box in `mismatched_boxes` with the
+    same pair, and `run.json` lists each as `box_forms_differ` with the table as
+    `item_id`, so none passes silently. L19.
+  - R-7's spots. Page indexes 39, 56 and 58 are containers in both runs. Of the
+    36 pages where a box starts (a table with a "SUGGESTED CONTACT TIME" cell),
+    `box_starts.py` finds the table holding more than the heading rows on 4
+    without verifiers and 10 with them, against 15 and 25 in C54 by the same
+    count. C54's 13 and 20 came from a stricter reading. At 0115-0116 and
+    0129-0130 both runs now carry the bullet list on, as a continuing container
+    with a `new_entry` piece. In C54, 0115-0116 failed `joins` and 0129-0130
+    recorded nothing. 0065-0066 is the same without verifiers and the listed box
+    with them. The other tables that hold a box's body end a box that fits on
+    its page (0059-0060 in both runs, and 0078-0079, 0084-0085 and 0109-0110
+    with verifiers). A new requirements table starts on the next page, and both
+    judgments say nothing continues.
+  - Survey, not this cycle's code: this time the survey's verifier kept the page
+    furniture label, so the run with verifiers lists no `no_matching_label`
+    issue. The run without verifiers lists 6 `page_number_differs` from the
+    survey and 1 `no_matching_label`.
+- **C66.** Copying from a neighbor, and cost.
+  - `copied.py` lists every line of 40 or more characters found on two
+    neighboring pages. Five PDFs: only the CAPS excerpt has any, 8 lines, the
+    same as in C53: the repeated table title and one bullet the PDF prints on
+    both pages. Whole CAPS: 333 lines in each of C54's two runs and these two,
+    the same set in all four, which is the curriculum repeating itself from term
+    to term. No line shows up only once neighbors are sent, and no `text_added`
+    issue points at a neighbor's text.
+  - Page extraction cost $4.66 on the five PDFs against $3.35 in C53 (39% more).
+    On the whole CAPS PDF, $18.76 against $11.08 without verifiers (69% more)
+    and $33.07 against $17.78 with them (86% more), where the extraction
+    verifier's share doubled ($13.88 against $6.76). The design estimated about
+    60% and three quarters. The docs quote no such ratio. All the runs together
+    spent $88.98. L19.
+- **C67.** `node .standards/bin/check.mjs`: passed after this report and
+  `STATE.md` were updated.
+- **C68.** An extra run the user chose, beyond G-2: `data/imnci.pdf` (94 pages,
+  English and Amharic, many framed boxes and tables) in
+  `pydelity-output/imnci-0.3.0-nbr/`, on HEAD `63272a8` (23:00 to 23:09 UTC),
+  read against the earlier run `pydelity-output/imnci/`, which predates the
+  neighboring pages and `mismatched_boxes`. Read with `folder_summary.py`,
+  `mismatch.py`, `copied.py`, reads of single breaks and pages, and page images
+  rendered from the PDF.
+  - `completed`, $22.54 (survey $1.31, extraction $13.50, page breaks $7.74),
+    against $18.11. Page extraction cost 49% more.
+  - No failing check and no hint difference. No verdict records a box in two
+    forms, and none is missed. `mismatch.py` flags 3 seams (the earlier run had
+    2), and all 3 are false hits. At 0072-0073 a self-contained annex ends and a
+    new framed section starts. At 0084-0085 and 0085-0086 a rotated recording
+    form puts its blank ruled area and closing prompts on the next page, split
+    by column, not by row, and the next page then starts a new form. Both runs
+    say nothing continues there, and the verdict format has no join for a table
+    split by column. The earlier run's 2 seams are gone: at 0086-0087 both pages
+    now give a table, joined by `append_rows` as before.
+  - Continuing containers at 7 breaks (earlier 6). The page images bear out
+    0040-0041 losing one (page 41's boxes are closed and page 42 starts another
+    frame) and 0076-0077 and 0077-0078 gaining one (the "TREATMENT INSTRUCTIONS"
+    frame carries on with its title repeated). 0082-0083 loses one where the
+    "OTP MANAGEMENT OF UNCOMPLICATED SAM" frame carries on in the same way, so
+    the judge's calls on these page-wide frames still vary. At 0070-0071 the
+    earlier run linked list entry 4 to entry 5, which resumes after a table and
+    a paragraph, and this run does not. No text is lost at any of these breaks.
+  - Page extraction lists 5 `reading_order` issues, against 11. `copied.py`
+    finds 71 lines on two neighboring pages, against 67. The 5 lines found only
+    in this run are printed on both pages in the PDF's text layer, so none is
+    copied from a neighbor.
+- **C69.** `node .standards/bin/check.mjs`: passed after C68 was written.
+- **C70.** An extra run the user chose, beyond G-2:
+  `data/math_wolof_OA_fixed.pdf` (59 pages, French and Wolof, one data table on
+  most pages) in `pydelity-output/wolof-0.3.0-nbr/`, on HEAD `63272a8` (23:22 to
+  23:25 UTC), read against the earlier run
+  `pydelity-output/math_wolof_OA_fixed/`, which predates the neighboring pages.
+  Read with `folder_summary.py`, `mismatch.py`, `copied.py` and a page-by-page
+  comparison of forms and text.
+  - `completed`, $10.85 (survey $0.82, extraction $6.00, page breaks $4.02),
+    against $8.00. Page extraction cost 79% more.
+  - Every page file was extracted again (59 requests in this run, new
+    timestamps, none byte-identical), and each page's text is the same as
+    before. The forms are the same too: 53 tables and no container in both runs,
+    with the same number and widths of tables on every page, so the boxed-layout
+    rules turned no data table into a container.
+  - No failing check and no hint difference. Every break keeps the same pieces,
+    26 `append_rows` and 32 with nothing, with the same repeated header rows,
+    and all 26 join tables of the same width. No box in two forms is recorded or
+    flagged.
+  - `copied.py` finds the same 53 lines on two neighboring pages in both runs,
+    so nothing is copied from a neighbor. The survey's 16 `page_number_differs`
+    issues are as before.
+- **C71.** `node .standards/bin/check.mjs`: passed after C70 was written.
+- **C72.** An extra run the user chose, beyond G-2: `data/gpf_math.pdf` (120
+  pages, grade tables that run across pages, with small illustrations in their
+  cells) in `pydelity-output/gpf-math-0.3.0-nbr/`, on HEAD `63272a8` (23:28 to
+  23:38 UTC), read against C25's `pydelity-output/gpf-math-0.3.0/default/`,
+  which predates the neighboring pages. Read with `folder_summary.py`,
+  `mismatch.py`, `copied.py`, a page-by-page comparison of tables and figures,
+  and page images rendered from the PDF.
+  - `completed`, $28.34 (survey $1.81, extraction $16.79, page breaks $9.75),
+    against $22.68. Page extraction cost 51% more.
+  - No failing check and no hint difference. The same breaks carry on as before:
+    70 `append_rows`, 1 `continue_text` and 48 with nothing. No container on any
+    page, and no box in two forms recorded or flagged.
+  - Column layouts are no more consistent: 33 of the 70 `append_rows` joins
+    still link tables of different widths (3, 4, 6 or 7 columns).
+  - Grade tables split at their figures or strand headings: pages 72, 82 and 93
+    now give one table each, and page 49 is newly split into three. Pages 56 and
+    64 stay split. So breaks counting 0 repeated header rows, where the next
+    page's printed header would stay a body row, fall from 5 to 3: 0049-0050,
+    0056-0057 and 0064-0065. The 0049-0050 verdict's reason says why.
+  - Page 32 drops its six small illustrations (shapes, nets and views of solids)
+    with no item for them, where the earlier run gave six figures after the
+    table. It is the only page whose figures changed, and no check or review
+    issue notes it. L19.
+  - `text_dropped` lists the same 70 issues on the same 32 pages, and all 70 are
+    false alarms. 65 are lines that run across the grade columns, such as "x x x
+    a a" and the header "123456789", which the tables hold in order, one mark
+    per cell. The other 5 are the running footer on page indexes 19, 40, 96, 106
+    and 114, which are full-page divider pages ("TABLE 4…", "Grade 1", "Grade
+    8", "Grade 9", "GLOSSARY"). The footer is in their text layer but covered by
+    the page's maroon or grey background, so it is not printed, and page
+    extraction, which reads text from the image, rightly leaves it out. The user
+    caught this one. `copied.py` finds the same 138 lines on two neighboring
+    pages in both runs, so nothing is copied from a neighbor.
+- **C73.** `node .standards/bin/check.mjs`: passed after C72 was written.
 
 Fifth pass, from the repository root on 2026-11-29, macOS arm64, Python 3.13.9
 in `.venv`, on HEAD `9176e86` with a clean tree. The tree was clean after every
@@ -938,11 +1289,73 @@ No material findings.
 
 ## Questions, Limitations, and Later Dependencies
 
-One gap blocks this gate. No defect is established. The user raised R-7, so
-accepted runs on the reworked code are still needed.
+No gap blocks this gate, and no defect is established. The fifth rework's code,
+tests and docs hold up, CI passes on HEAD, and the user accepted the real runs
+on the changed requests. Before that call, G-2 blocked the gate: first because
+no such run existed, then because the runs waited on the user's acceptance.
 
-- **G-2, `AC-061` and `AC-062`, fifth pass: the runs are read, and the user
-  raised R-7.** The user ran everything G-2 asked for below (C53, C54).
+- **G-2, `AC-061` and `AC-062`, sixth pass on resume: closed, the user accepted
+  the runs.** The user ran everything listed below on HEAD `63272a8`. C64 to C66
+  read them as the next check below asks.
+  - Reviewer finds nothing to raise. Every run completes with no failing check,
+    no hint difference and no difference between the judgments. The five PDFs
+    keep C53's verdicts. On the whole CAPS PDF, breaks with a box in two forms
+    fall from 8 to none without verifiers and from 13 to 3 with them, and those
+    3 are recorded and listed. R-7's spots carry on or are containers, nothing
+    that carried on before stops, and no text is copied from a neighbor. L19
+    notes three things the runs show that need no fix in this cycle, and a
+    fourth from the extra GPF math run.
+  - The user's call (2026-11-29, after C72): "ship 0.3.0 and record the step 4
+    direction". The runs are accepted and G-2 is closed. The step 4 direction is
+    recorded below, after L19.
+- G-2 as it stood in the sixth pass before the runs: no run on the changed
+  requests. Every page extraction request now carries the neighboring pages and
+  the one-form rule, and every page-break request the boxes rule and
+  `mismatched_boxes`, so none of C53 and C54 can stand for these ACs (C56, C61).
+  - Owner: the user. An issue they raise goes to its owner first.
+  - Needed: page files extracted again on the changed requests, in new output
+    folders or with `--overwrite`, since page extraction's `PROMPT_VERSION` and
+    fingerprints are unchanged and saved page files would be reused as they are.
+    - `AC-061`: the five PDFs the AC names (slides, W-9, CAPS excerpt, Arabic,
+      Chinese) with default settings.
+    - `AC-062`: the same five with page-break verification's verifier on.
+    - The whole CAPS PDF without and with verifiers, where the user raised R-7,
+      since `AC-061` and `AC-062` accept the runs only with every raised issue
+      resolved. The run with verifiers is the only one that exercises the
+      extraction verifier with the neighbors.
+    - Optional: GPF reading, for R-5 at pages 107–108, whose page files change
+      with the neighbors though the page-break cue does not, and GPF math, the
+      widest test of tables across pages.
+  - Next check, once the runs exist. On the whole CAPS PDF: count with
+    `mismatch.py` the breaks where a table meets a container, against 8 and 13
+    in C54. Check that each one the verdict sees is recorded in
+    `mismatched_boxes` and listed as `box_forms_differ`, and read the ones it
+    misses (L19). Read R-7's spots: PDF pages 116 and 130, page indexes 39, 56
+    and 58, and breaks 0065-0066, 0115-0116 and 0129-0130. Count the box-start
+    pages whose table still holds the box's body (13 and 20 in C54). Look for
+    items copied from a neighboring page (`text_added` hints, the same text at
+    the foot of one page and the top of the next). Compare the extraction cost
+    with the design's 60% and three quarters. On the five PDFs: check that every
+    table keeps its form (`forms.py`), read every verdict that changed from C53
+    against its pages, and recheck the `newline` split cells, CAPS excerpt
+    breaks 0001-0002 (R-3's `repeat`) and 0004-0005 (R-6's `append_rows`). Then
+    ask the user to accept the runs or raise issues.
+  - Planning note, not a requirement. From C61 and the design's ratios: about $9
+    to $11 for the five PDFs with default settings plus the second judgment,
+    about $30 for the whole CAPS PDF without verifiers and about $47 with all of
+    them. New folders from scratch keep each folder's `cost.jsonl` to its own
+    run. Running each PDF's verifier copy right after its default run lets the
+    verifier read the prompt cache (L6). Copying a folder that holds a survey
+    and deleting `pages/`, `figures/` and `page_breaks/` saves the survey's cost
+    (about $0.80 for the five PDFs and $5.50 for CAPS), but the copied
+    `cost.jsonl` keeps the older spend, and the CAPS survey with verifiers keeps
+    L17's dropped label.
+- **G-1, `AC-042`, sixth pass: closed.** Draft pull request 20 at `63272a8`,
+  which is HEAD, passes `Wheel install` on all three systems (C59). Pull request
+  19 had closed at `cafa54b` with no run, and the implementation review left
+  this check here.
+- **G-2, `AC-061` and `AC-062`, fifth pass, now history: the runs are read, and
+  the user raised R-7.** The user ran everything G-2 asked for below (C53, C54).
   - The five PDFs are clean: every check passes, the two judgments agree at all
     29 breaks, and the two split cells that start a new bullet now join with
     `newline`. Reviewer finds nothing to raise there.
@@ -1222,10 +1635,13 @@ accepted runs on the reworked code are still needed.
   - The user's call (2026-11-28, after C43): the runs are accepted. G-2 is
     closed.
 
-`Active Work.BlockedOn` is `NONE`: the user raised R-7, which routes the cycle
-to Scoper. Before that it held G-2's call (fifth pass, on resume), and before
-the runs G-1's and G-2's user actions. In the fourth pass it was `NONE` once the
-user accepted the runs in C42 and C43.
+`Active Work.BlockedOn` is `NONE` again: the user accepted the runs read in C64
+to C66. Until then (sixth pass, on resume) it held G-2's user action, the
+acceptance of those runs or raised issues, and before the runs it held the runs
+themselves as well. In the fifth pass it was `NONE` once the user raised R-7,
+which routed the cycle to Scoper. Before that it held G-2's call (fifth pass, on
+resume), and before the runs G-1's and G-2's user actions. In the fourth pass it
+was `NONE` once the user accepted the runs in C42 and C43.
 
 Limitations (not findings). Under the scope's major-issues-only bar, none makes
 delivered output wrong, loses money, fails a run or breaks a function the
@@ -1294,7 +1710,81 @@ acceptance review relies on.
   furniture `other` and listed 140 `no_matching_label` issues. Survey and page
   extraction behave as in 0.2.0, and no step 3 verdict depends on the label.
   Synchronizer can carry it to "Observations left for later" in
-  `next_cycle_inputs.md`.
+  `next_cycle_inputs.md`. Sixth pass: that file records a like case, the
+  Japanese gazette's survey making no page furniture label, but not this one
+  made by the survey's verifier. It is still Synchronizer's to carry.
+- The implementation review's L17 (a box issue calls a missing ID "the
+  container"), L18 (the pre-survey extraction allowance on a large profile) and
+  L19 (the neighbors, the one-form rule and the box record rest on the models)
+  are new in the fifth rework. `next_cycle_inputs.md` records L17 and L18 under
+  "Observations left for later" and L19 under "Risks", and G-2's runs are where
+  L19 shows.
+- **L18 (new, from C62): two loose phrases in the docs, and one contradiction no
+  check catches.** `outputs.md` says a `box_forms_differ` issue's `item_id` is
+  `null` when the entry does not name one table and one container, but an entry
+  pairing a table with a missing ID gets the table's ID, as the design and the
+  generated checks page say. Such an entry also fails `ids`. `page-breaks.md`
+  says the checks find a table or container named twice on one page, which holds
+  across `containers` and `mismatched_boxes` but not for a table that ends a
+  piece and is also a box in two forms. That verdict passes every check, against
+  the rule that no piece joins such a box's content. The design asks for no such
+  check, the box is still listed, so a person sees the break, and nothing is
+  lost. A later docs pass could tighten both sentences.
+- **L19 (new, from C64 to C66): what the runs on the fifth rework leave.**
+  - The extractor can still give a box that runs across pages two forms, and the
+    extraction verifier does not always correct it. In the whole-CAPS run with
+    verifiers this happens at 3 breaks, where the run without verifiers gives
+    the same boxes one form. Each is recorded and listed, as the scope asks. The
+    repair pass in "Pushed to later steps" was where such a box would be fixed,
+    and on the user's call step 4 joins it instead (the step 4 direction below).
+    This is the implementation review's L19 showing, at a much lower rate than
+    before.
+  - At CAPS excerpt 0000-0001 the later page's repeated header row is now
+    counted as 0 repeated header rows, because page 0's table faithfully gives
+    the row label a cell spanning the header row, so the two header rows differ
+    as extracted. Assembly would keep page 1's header row ("", GRADE R to
+    GRADE 3) as a row. Nothing is lost, and the judgment follows its rule, which
+    counts rows that repeat the earlier header as extracted.
+  - Page extraction cost 69% more on the whole CAPS PDF without verifiers and
+    86% more with them, against the design's estimate of about 60% and three
+    quarters. The docs quote no ratio, and the estimate before each run counts
+    every image a request carries (`AC-073`).
+  - From the extra GPF math run (C72): page extraction can leave out a page's
+    small illustrations altogether, as on page 32, and no check catches a
+    missing figure, since `text_dropped` covers text only. One page in one run
+    is not enough to tie it to the neighboring pages. It is page extraction's
+    behavior, outside step 3, and a later check that compares the images a PDF
+    places on a page with its figure items could catch it.
+- **The step 4 direction (the user's call, 2026-11-29), for Synchronizer to
+  carry.** With the runs accepted, the user chose to ship 0.3.0 as it stands and
+  to resolve what crosses pages in step 4 with the model, not with a pass that
+  repairs page files before assembly. Reviewer changes no planning file.
+  Synchronizer can carry this to "User decisions that apply to later steps" in
+  `artifacts/next_cycle_inputs.md` and replace the "Extracting a box's pages
+  again (before assembly, step 4)" entry under "Pushed to later steps".
+  - Step 4 gains one model call per chain of pieces that the verdicts join
+    across consecutive breaks. The call gets the chain's page images and items
+    and returns the joined unit. It lines up tables of different widths (33 of
+    70 GPF math joins, L7), drops a header row a later page prints again (L7's
+    split grade tables, L19's CAPS excerpt), joins a box given in two forms from
+    the verdict's `mismatched_boxes` (L19's 3 CAPS breaks), and places figures
+    page extraction put after a table (L7).
+  - Code checks each answer against the page files. Every item of the chain is
+    used once, text and cell text are kept exactly, and nothing is added. A
+    chain that fails a check, or that the model can't join, goes on step 4's
+    review list and stays split.
+  - This departs from `artifacts/design_brief.md` "Step 4 (assembly) design
+    points", which builds chains in code and calls the model only for the
+    outline and the grouping columns. The step 4 cycle's Scoper and Architect
+    revise that.
+  - Two ideas came up in the same discussion and are not scheduled. One is a
+    survey self-check in code (a page furniture label exists when the survey
+    found running headers or footers, as L17 shows, and no label description
+    contradicts page extraction's rules). The other is a stage after each step
+    in which a model reads that step's review list, decides which issues are
+    worth fixing, and fixes them with guards (check the fix again, keep the
+    original when the fix is worse, record each decision, send the fix to the
+    step that owns the output, and run the later steps again).
 
 ## Progress and Conclusion
 
@@ -1333,31 +1823,102 @@ acceptance review relies on.
 - Done on resume: pull request 19's CI read (C52, G-1 closed), and the user's
   runs on the changed prompts read: the five PDFs (C53) and the whole CAPS PDF
   (C54). R-7 and L17 recorded. The user raised R-7 (G-2).
-- The gate does not pass. No material finding is established, and the code,
-  tests and docs for `AC-065` to `AC-068` hold up. `AC-042` now has its CI.
-  `AC-061` and `AC-062` need accepted runs on the reworked code.
-- Status `IN_PROGRESS`. The user's rework moves the cycle to `SCOPING`. Recovery
-  frame 1 stays on the stack, and frame 2 is pushed with
-  `ResumeAt: REVIEWING_FINAL`. When frame 2's reruns return here, this review is
-  again frame 1's rerun boundary.
-- Next, on resume: reconcile every input against the reworked scope, design,
-  plan, verification report, implementation review and documentation record.
-  Rerun the suite and `check.mjs`, read CI on the new head, read the new real
-  runs as G-2 lists, and ask the user to accept them. Then close G-2, mark this
-  report `COMPLETE`, pop frame 1 and resume Synchronizer.
+- Fifth pass, kept as history: the gate did not pass. No material finding was
+  established, and the code, tests and docs for `AC-065` to `AC-068` held up.
+  `AC-061` and `AC-062` needed accepted runs, and the user raised R-7, which
+  moved the cycle to `SCOPING` with frame 2 pushed over frame 1.
+- Done in the sixth pass: every input reconciled against the fifth rework (C56).
+  `AC-069` to `AC-074` added to the table, and the rows the rework touches
+  (`AC-015` to `AC-022`, `AC-031` to `AC-035`, `AC-037` to `AC-049` and
+  `AC-068`) rechecked against the code and docs. Suite, doctests and static
+  checks (C56), every quoted estimate (C57), reference pages, formatting, lint,
+  docs build and link check (C58), and CI on pull request 20 (C59, G-1 closed)
+  rerun. The built prompts probed (C60), real runs looked for (C61), and the
+  docs' claims read against the code, with one probe (C62, L18).
+- Done in the sixth pass on resume: the user's runs on the changed requests read
+  (C64 to C66), with nothing to raise and three observations (L19). An extra run
+  on `data/imnci.pdf` read (C68): no box in two forms, nothing copied from a
+  neighbor, and the judge's calls on page-wide frames still vary. An extra run
+  on `data/math_wolof_OA_fixed.pdf` read (C70): the same forms, text and
+  verdicts as before, so the new rules left its data tables alone. An extra run
+  on `data/gpf_math.pdf` read (C72): the same verdicts, column layouts no more
+  consistent, fewer split grade tables, and one page's illustrations dropped
+  with nothing to note it (L19).
+- Sixth pass before the user's call, kept as history: the gate did not pass yet.
+  Every current AC but `AC-061` and `AC-062` was supported, and those two had
+  their runs and waited on the user's acceptance (G-2), with
+  `Active Work.BlockedOn` set to it.
+- Done on the user's call (2026-11-29): the user accepted the runs ("ship 0.3.0
+  and record the step 4 direction"), so G-2 is closed and `AC-061` and `AC-062`
+  are supported. The step 4 direction is recorded after L19. Before closing,
+  HEAD, `origin/tz6/pipeline-step-3` and pull request 20's head were rechecked
+  and are all still `63272a8`, with only this report and `STATE.md` changed in
+  the tree, so every assessed input still matches.
+- The gate passes. No material finding or assessment gap remains, every current
+  AC and technical criterion has current evidence, and no question or obligation
+  owned by this review is open. Status `COMPLETE`.
+- This review is frame 1's rerun boundary (`RerunThrough: REVIEWING_FINAL`), so
+  frame 1 is popped and the cycle resumes `SYNCHRONIZING` with
+  `Handoff.Kind: RESUME`. The recovery stack is now empty.
+- Next: Synchronizer reconciles the deliverable against this report and carries
+  L17, L19 and the step 4 direction to `artifacts/next_cycle_inputs.md`.
 
-Plain-language summary: the wheel tests pass on Linux, Windows and macOS, and
-the five test PDFs came out clean, with the new line join working on the split
-cells it was meant for. The whole CAPS PDF improved but isn't fixed. The rule
-that a one-column box is a container works on most pages, but when a box opens
-with a two-cell heading row ("LISTENING AND SPEAKING (ORAL)" beside "SUGGESTED
-CONTACT TIME"), page extraction sometimes makes that whole first page a table.
-So about 8 breaks without verifiers and 13 with them still say nothing carries
-on where the box does, down from 25 and 21, and pages 116–117 still fail a
-check. Nothing is wrong with how the code follows the rule as written. The cause
-is that page extraction sees one page at a time. You chose to fix it: page
-extraction will also see the pages on either side, a general rule will say which
-form a box that carries on takes on both pages, and page-break verification will
-flag any break where the forms still differ instead of saying nothing. The cycle
-goes back to Scoper, and final review picks up again after it, with fresh real
-runs for you to accept.
+Plain-language summary of the final call: this review passes. You accepted the
+runs, so nothing is left open. Page-break verification and the fifth rework's
+changes to page extraction are ready to ship as 0.3.0. The cross-page problems
+the runs still show are for step 4 to fix, as you chose. There the model will
+get each chain of joined pieces with its page images and join it, lining up
+columns, dropping a header row printed again, joining a box given in two forms
+and placing figures, and code will check that nothing was lost, changed or
+added. Synchronizer comes next. It checks that this review still matches the
+work and writes your step 4 direction into the notes for the next cycle.
+
+Plain-language summary of the runs on the fifth rework: they came out well. On
+the whole CAPS PDF, boxes that run across pages now keep one form almost
+everywhere. Without verifiers no break is left with a box split between a table
+and a box of headings and lists, down from 8. With verifiers 3 are left, down
+from 13, and all 3 are flagged on the review list. The breaks you pointed to
+last time (PDF pages 116 and 130 and their neighbors) now carry the bullet lists
+on, no break that carried on before stopped, and the model didn't copy text from
+the neighboring pages it was shown. The five test PDFs gave the same verdicts as
+before. Three things to know, none needing a fix now. The extractor still
+sometimes gives a box two forms when verifiers are on. One table in the CAPS
+excerpt keeps its repeated header row as a row, because the PDF draws that
+table's first label cell through the header. And page extraction cost about 70%
+more without verifiers and 85% more with them, a bit above the design's
+estimate. All the runs together cost $88.98.
+
+Plain-language summary of the sixth pass before the runs, kept as history: the
+fifth rework can't be signed off yet, but only because it hasn't been tried on
+real PDFs. Nothing needs fixing first. Page extraction now shows the model the
+page before and the page after as context, tells it to give a box that runs
+across pages the same form on every page, and counts the extra pictures in the
+cost estimate. Page-break verification now records a box that came out as a
+table on one page and a box of headings and lists on the other, and always lists
+that break for you, even when both judgments agree. I read every change against
+the scope and design, reran the tests, lint, type checks, docs build and link
+check, regenerated the reference pages, reproduced every cost figure the docs
+quote, and read CI on pull request 20, which passes on Linux, Windows and macOS.
+Two sentences in the docs are slightly loose about rare cases, which changes
+nothing a run produces. What's left is yours: run the five test PDFs with the
+page-break verifier off and on, and the whole CAPS PDF without and with
+verifiers, in new output folders, for about $90 in all. I'll then check whether
+the CAPS boxes now keep one form, whether the ones that don't get flagged, and
+whether the other PDFs' tables stay as they were, and ask you to accept the
+runs.
+
+Plain-language summary of the fifth pass, kept as history: the wheel tests pass
+on Linux, Windows and macOS, and the five test PDFs came out clean, with the new
+line join working on the split cells it was meant for. The whole CAPS PDF
+improved but isn't fixed. The rule that a one-column box is a container works on
+most pages, but when a box opens with a two-cell heading row ("LISTENING AND
+SPEAKING (ORAL)" beside "SUGGESTED CONTACT TIME"), page extraction sometimes
+makes that whole first page a table. So about 8 breaks without verifiers and 13
+with them still say nothing carries on where the box does, down from 25 and 21,
+and pages 116–117 still fail a check. Nothing is wrong with how the code follows
+the rule as written. The cause is that page extraction sees one page at a time.
+You chose to fix it: page extraction will also see the pages on either side, a
+general rule will say which form a box that carries on takes on both pages, and
+page-break verification will flag any break where the forms still differ instead
+of saying nothing. The cycle goes back to Scoper, and final review picks up
+again after it, with fresh real runs for you to accept.
