@@ -300,7 +300,7 @@ def run_cli(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Result]]:
 def survey_answer() -> Callable[..., dict[str, object]]:
     """Return a function that writes a well-formed survey answer for some facts.
 
-    The answer passes checks C1 to C7: one label, ``en`` as its language, no ranges,
+    The answer passes checks C1 to C8: one label, ``en`` as its language, no ranges,
     and every repeated line of the facts listed once as a content line. Keyword
     arguments replace its top-level keys.
 

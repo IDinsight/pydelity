@@ -77,6 +77,43 @@ def _read_example(path: Path) -> dict:
     return json.loads(text) if path.suffix == ".json" else yaml.safe_load(text)
 
 
+@pytest.mark.parametrize(("source", "value"), [("keyword", -1), ("file", 3)])
+def test_a_neighbor_pages_outside_0_to_2_is_a_settings_error_before_any_request(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    source: str,
+    survey_answer: Callable[..., dict],
+    tmp_path: Path,
+    value: int,
+) -> None:
+    """``advanced.extraction.neighbor_pages`` below 0 or above 2 is a settings error.
+
+    The error names the setting, and nothing is sent or written.
+    """
+
+    mock = mock_providers(answers=[survey_answer()])
+    config_file = tmp_path / "run.yaml"
+    config_file.write_text(
+        f"advanced:\n  extraction:\n    neighbor_pages: {value}\n", encoding="utf-8"
+    )
+    pdf = pdf_path("irs_form_w9.pdf")
+    advanced = {"extraction": {"neighbor_pages": value}}
+    start = {
+        "file": lambda: pydelity.extract(pdf, config=config_file, output_dir="out"),
+        "keyword": lambda: pydelity.extract(pdf, advanced=advanced, output_dir="out"),
+    }[source]
+
+    with pytest.raises(ConfigError) as raised:
+        start()
+
+    lines = str(raised.value).splitlines()
+    assert lines[0] == "1 invalid setting:"
+    assert lines[1].startswith("- advanced.extraction.neighbor_pages: ")
+    assert len(lines) == 2
+    assert mock.requests == []
+    assert not Path("out").exists()
+
+
 def test_config_file_paths_resolve_against_its_folder_and_keywords_win(
     pdf_path: Callable[[str], Path], tmp_path: Path
 ) -> None:
@@ -326,6 +363,44 @@ def test_example_config_holds_every_setting_at_its_default(
     assert resolved.model_dump() == expected.model_dump()
     assert resolved.output_dir is None
     assert data["pdf"] == "document.pdf"
+
+
+def test_neighbor_pages_takes_0_to_2_from_keywords_config_and_files(
+    pdf_path: Callable[[str], Path], tmp_path: Path
+) -> None:
+    """``advanced.extraction.neighbor_pages`` is 1 unless set, and 0 to 2 are accepted.
+
+    Each value can come from a keyword, a ``config`` mapping, a YAML file or a JSON
+    file.
+    """
+
+    pdf = pdf_path("irs_form_w9.pdf")
+    yaml_file = tmp_path / "run.yaml"
+    yaml_file.write_text(
+        "advanced:\n  extraction:\n    neighbor_pages: 0\n", encoding="utf-8"
+    )
+    json_file = tmp_path / "run.json"
+    json_file.write_text(
+        json.dumps({"advanced": {"extraction": {"neighbor_pages": 2}}}),
+        encoding="utf-8",
+    )
+
+    def count(
+        *,
+        config: Path | dict[str, object] | None = None,
+        settings: dict[str, object] | None = None,
+    ) -> int:
+        """Resolve the settings from this source and these keywords, give the count."""
+
+        resolved = resolve_config(config=config, pdf=pdf, settings=settings)
+        return resolved.advanced.extraction.neighbor_pages
+
+    assert ExtractionConfig().neighbor_pages == 1
+    assert count() == 1
+    assert count(settings={"advanced": {"extraction": {"neighbor_pages": 0}}}) == 0
+    assert count(config={"advanced": {"extraction": {"neighbor_pages": 2}}}) == 2
+    assert count(config=yaml_file) == 0
+    assert count(config=json_file) == 2
 
 
 def test_spellings_of_one_language_tag_resolve_to_one_standard_form(

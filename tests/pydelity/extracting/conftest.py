@@ -142,6 +142,7 @@ def page_context() -> Callable[..., PageContext]:
             "instructions": None,
             "labels": _LABELS,
             "languages": ["en"],
+            "neighbor_pages": 1,
             "page_count": 1,
             "page_index": 0,
             "repeated_lines": [],
