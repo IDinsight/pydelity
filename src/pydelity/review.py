@@ -2,9 +2,11 @@
 
 A step's checks find problems in a model's answer, and its hints compare the answer
 with what pydelity measured or the survey found. Checks still failing on the kept
-answer, and hint differences that no verifier accepted, become review issues. Each
-step saves its own issues with its output, and ``run.json`` lists them all. The check
-and hint names are part of the ``run.json`` contract.
+answer, and hint differences that no verifier accepted, become review issues. So do
+the problems the survey's and page extraction's verifiers find when their
+corrections are not kept, and the ways page-break verification's two judgments of a
+break differ. Each step saves its own issues with its output, and ``run.json`` lists
+them all. The check and hint names are part of the ``run.json`` contract.
 """
 
 # Standard Library
@@ -12,6 +14,32 @@ from typing import Literal
 
 # Third Party Library
 from pydantic import BaseModel, ConfigDict
+
+# Page-break verification's checks on each verdict, in the order they run. A failure
+# may send the verdict back.
+type BreakCheckName = Literal[
+    "ids",
+    "continues",
+    "duplicates",
+    "joins",
+    "furniture",
+    "header_rows",
+    "repeats",
+    "markers",
+]
+
+# Page-break verification's comparison of the verifier's verdict for a break with the
+# kept verdict. Each difference between the two is a review issue.
+type BreakComparisonName = Literal["verdicts_differ"]
+
+# Page-break verification's hints, the comparisons of each verdict with what the
+# survey found. A difference never sends the verdict back.
+type BreakHintName = Literal["start_markers"]
+
+# Page-break verification's other review issue, which is listed whatever the checks,
+# hints and comparison found and never sends a verdict back: a box or table that a
+# verdict records as a table on one page and a container on the other.
+type BreakIssueName = Literal["box_forms_differ"]
 
 # Page extraction's checks on each answer, in the order they run. A failure may send
 # the answer back.
@@ -41,7 +69,11 @@ type ExtractionIssueName = Literal["no_matching_label"]
 
 # The name of what found a review issue, in any step.
 type IssueName = (
-    ExtractionCheckName
+    BreakCheckName
+    | BreakComparisonName
+    | BreakHintName
+    | BreakIssueName
+    | ExtractionCheckName
     | ExtractionHintName
     | ExtractionIssueName
     | SurveyCheckName
@@ -50,7 +82,7 @@ type IssueName = (
 )
 
 # The steps whose problems go on the review list.
-type StepName = Literal["survey", "extraction"]
+type StepName = Literal["survey", "extraction", "page_breaks"]
 
 # The survey's checks, C1 to C7 in order.
 type SurveyCheckName = Literal[
@@ -67,7 +99,8 @@ type SurveyCheckName = Literal[
 # the order they run. A difference never sends the answer back.
 type SurveyHintName = Literal["rotation_differs", "page_number_differs"]
 
-# A problem a step's verifier found whose correction was not kept, in either step.
+# A problem the survey's or page extraction's verifier found whose correction was not
+# kept.
 type VerifierIssueName = Literal["verifier"]
 
 
@@ -87,10 +120,19 @@ class CheckFailure(_Output):
     and the profile's, such as ``{"measured": 90, "profile": 0}``. A page extraction
     check or hint gives the ref that the model's answer gave the item or container,
     or ``None`` when no single one applies, such as ``{"item_ref": "t3"}``. That ref
-    comes from the answer, and the page file's items have IDs instead."""
+    comes from the answer, and the page file's items have IDs instead. A page-break
+    verification check or hint gives the IDs of the item, list entry or container it
+    is about, and the row and cell of a table cell, such as ``{"item": "p0004-002"}``
+    or ``{"cell": 1, "item": "p0004-002", "row": 0}``. A difference between two
+    verdicts for the same break gives the ``field`` that differs, each verdict's value
+    as ``kept`` and ``verifier``, the ``item`` and ``entry`` where the piece ends on
+    the earlier page, and the ``cell`` of a cell join, such as
+    ``{"entry": "p0004-002.3", "field": "join", "item": "p0004-002", "kept":
+    "continue_entry", "verifier": "new_entry"}``."""
 
     message: str
-    """What is wrong or differs, starting with the check's or hint's name."""
+    """What is wrong or differs, starting with the name of the check, hint or
+    comparison."""
 
     page_index: int | None
     """The page the problem is on, or ``None`` when no single page applies."""
@@ -111,10 +153,15 @@ class ReviewIssue(_Output):
     details: dict[str, object]
     """The values the problem is about. A survey hint gives values such as
     ``{"measured": 90, "profile": 0}``, and a check gives its failure's ``details``,
-    such as ``{"item_ref": "t3"}`` on a page. A ``no_matching_label`` issue gives the
-    ``kind`` and ``role`` that no label fits, with the items' refs and IDs
-    (``item_refs``, ``item_ids``). A ``verifier`` issue gives the problem's
-    ``category``, and on a page its ``item_ref``."""
+    such as ``{"item_ref": "t3"}`` on a page or ``{"item": "p0004-002"}`` on a page
+    break. A ``no_matching_label`` issue gives the ``kind`` and ``role`` that no
+    label fits, with the items' refs and IDs (``item_refs``, ``item_ids``). A
+    ``verifier`` issue gives the problem's ``category``, with its ``item_ref`` on a
+    page. A ``verdicts_differ`` issue gives the difference's ``details``, with the
+    ``field``, the ``kept`` and ``verifier`` values, and the ``item``, ``entry`` and
+    ``cell`` where they apply. A ``box_forms_differ`` issue gives the box's ID on the
+    page before the break and on the page after it (``earlier``, ``later``), and the
+    ``verdict`` that records it, ``kept`` or ``verifier``."""
 
     item_id: str | None
     """The item the problem is about, or ``None`` when no single item applies."""
@@ -123,7 +170,8 @@ class ReviewIssue(_Output):
     """What is wrong."""
 
     page_index: int | None
-    """The page the problem is on, or ``None`` when no single page applies."""
+    """The page the problem is on, or ``None`` when no single page applies. For
+    page-break verification, it is the page before the break."""
 
     step: StepName
     """The step whose check found the problem."""

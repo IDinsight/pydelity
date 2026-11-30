@@ -34,6 +34,17 @@ Bordered or shaded boxes on the page are recorded as containers. Items inside a
 box keep their own kind and role and name the box they sit in. A caption names
 the item it captions.
 
+A table has cells lined up in two or more columns. A box whose content runs down
+the page in one column as headings, paragraphs and lists is a container, not a
+table, even when lines or shaded bands divide it into sections. A box or table
+that runs across pages gets the same form on every page. How its body runs
+decides the form, not a heading row at its top. To see how a box carries on,
+each request also shows the model the page before and the page after (see
+[How a page is read](#how-a-page-is-read)). Page-break verification can then
+record the box as one box that continues. When the two pages still give a box
+different forms, page-break verification lists the break for review. See
+[A box in two forms](../page-breaks/#a-box-in-two-forms).
+
 A page that is a single picture, such as a slide or a poster, comes back as one
 figure item. That is a valid answer, not a problem to review.
 
@@ -57,7 +68,7 @@ it can come out wrong too, and page extraction costs more than the survey. Open
 same command again. The next run reuses the survey and goes on to page
 extraction.
 
-To run both steps without stopping, turn the pause off:
+To run every step without stopping, turn the pause off:
 
 ```sh
 pydelity document.pdf --no-pause
@@ -74,8 +85,12 @@ import pydelity
 result = await pydelity.arun("document.pdf", pause=False)
 ```
 
-`-np` is the short form of `--no-pause`. A run that reuses a saved survey never
-pauses, because there's nothing new to check. A paused run exits with code 0.
+`-np` is the short form of `--no-pause`. A run that reuses a saved survey
+doesn't pause after it, because there's nothing new to check. The same pause
+comes after page extraction when it writes new page files, before page-break
+verification. See
+[Check the page files first](../page-breaks/#check-the-page-files-first). A
+paused run exits with code 0.
 
 ## Choose the pages
 
@@ -107,6 +122,12 @@ that names `pages`.
 Selecting more pages later extracts only the new ones. Selecting fewer leaves
 the page files of the pages you dropped in `pages/`, but `run.json` and the
 report cover only the pages selected in the latest run.
+
+Page-break verification judges the breaks only when every page of the PDF has a
+current page file, from this run or an earlier one. When `pages` leaves a page
+without one, the run extracts the selected pages and skips page-break
+verification with a warning. See
+[Every page needs a page file](../page-breaks/#every-page-needs-a-page-file).
 
 ## Choose the model
 
@@ -162,26 +183,32 @@ doesn't redo the survey.
 
 For each page, pydelity:
 
-1. Draws the page as an image and turns it upright, using the rotation the
-   survey gave for that page. Sideways tables and rotated pages are read the
-   right way up. The image is as large as both providers accept without
-   shrinking it, and never more than 300 DPI: about 2,200 pixels on the long
-   edge for a Letter or A4 page.
-2. Sends that one image to the model, with the survey's labels and some hints
-   about the page: the writing direction the survey found, the page's repeated
-   lines with their stored text and what the survey found each one to be, and
-   any fillable form fields on the page with their stored values. The hints come
-   from the survey and the PDF's stored data, which can be wrong, so the model
-   gives what the image shows where the two disagree. The model reads all of the
-   page's text from the image. pydelity doesn't send the rest of the text stored
-   in the PDF, because that text can be wrong, for example with letters out of
-   order in Arabic or broken ligatures.
+1. Draws the page, and the pages before and after it, as images, and turns each
+   one upright, using the rotation the survey gave for each page. Sideways
+   tables and rotated pages are read the right way up. Each image is as large as
+   both providers accept without shrinking it, and never more than 300 DPI:
+   about 2,200 pixels on the long edge for a Letter or A4 page.
+2. Sends the images to the model in page order: the page before, the page to
+   extract, then the page after. A short text before each image says which page
+   it shows. The first and last pages have one neighboring page, and a PDF with
+   one page has none. The neighboring pages are shown even when `pages` doesn't
+   select them. They are for context only, to show how a box, table, list or
+   paragraph that runs across the page's edge carries on, and the answer holds
+   only the page's own content. The request also carries the survey's labels and
+   some hints about the page: the writing direction the survey found, the page's
+   repeated lines with their stored text and what the survey found each one to
+   be, and any fillable form fields on the page with their stored values. The
+   hints come from the survey and the PDF's stored data, which can be wrong, so
+   the model gives what the image shows where the two disagree. The model reads
+   all of the page's text from its image. pydelity doesn't send the rest of the
+   text stored in the PDF, because that text can be wrong, for example with
+   letters out of order in Arabic or broken ligatures.
 3. Checks the answer in code, and sends it back to the model with the failed
    checks listed, up to `advanced.extraction.check_retries` times (2 by
    default). Differences from the hints are never sent back.
-4. With the verifier on, sends the image, the answer, the checks it still fails
-   and its differences from the hints to the verifier, a second request to the
-   same model, which reviews the page against the image.
+4. With the verifier on, sends the same images, the answer, the checks it still
+   fails and its differences from the hints to the verifier, a second request to
+   the same model, which reviews the page against its image.
 5. Turns each box back into points on the page as displayed, cuts out each
    figure as an image and writes the page file.
 

@@ -1,0 +1,346 @@
+"""Page-break verification's data: the verdicts and the verdict file.
+
+`BreakVerdict` is what page-break verification's model answers for the break between
+two consecutive pages, as the judge and, when it is on, as the verifier, which judges
+the break a second time without seeing the judge's verdict. Like the other steps'
+answers, it uses only strings, integers, booleans, enums, lists and objects, with no
+patterns or bounds, so it fits both providers' structured output. Every piece has
+the same fields, with the fields its join does not use set to null.
+`pydelity.verifying.validators` checks which fields go with which join, and what else
+code can decide about a verdict.
+
+A verdict names items, list entries and containers by the IDs in the two pages' page
+files. A box or table that page extraction gave as a table on one page and as a
+container on the other is recorded apart from the pieces, since no join links a
+table's content to a container's. The verdict file
+(``page_breaks/<NNNN>-<NNNN>.json``, `BreakFile`) keeps the judge's verdict with its
+checks, hints, review issues and what it was made from, and the verifier's verdict
+with how it differs from the judge's.
+
+Output models accept fields they do not know, so a file written by a newer pydelity
+with the same major ``schema_version`` still loads.
+"""
+
+# Standard Library
+from datetime import datetime
+from typing import Literal
+
+# Third Party Library
+from pydantic import BaseModel, ConfigDict
+
+# Package Library
+from pydelity.extracting.schemas import RenderingSettings
+from pydelity.providers.profiles import Effort
+from pydelity.review import BreakCheckName, BreakHintName, CheckFailure, ReviewIssue
+from pydelity.surveying.schemas import StartMarker
+
+# How a continuing piece joins the later page's content to the earlier page's.
+# ``continue_text`` joins a text item to a text item, or a code item to a code item.
+# ``continue_entry`` joins text where at least one end is a list entry. ``new_entry``
+# continues a list with a new entry, from the list on the earlier page, or from a text
+# item when page extraction read the list's part on that page as text.
+# ``append_rows`` continues a table with new rows. ``merge_split_row`` merges the row
+# the break cuts with the later page's first row after any repeated header rows.
+type Join = Literal[
+    "continue_text",
+    "continue_entry",
+    "new_entry",
+    "append_rows",
+    "merge_split_row",
+]
+
+# How a verdict was made: by a model, or without a request because a page of the
+# break has no content items, so nothing can continue.
+type Judgment = Literal["model", "no_content"]
+
+# How two pieces of text join across the break: with a space, with nothing between
+# them, by removing the hyphen at the end of the earlier piece, or with a line break,
+# for code and for the cells of a split row. ``repeat`` is only for the cells of a
+# split row: the later cell only repeats the text of the cell above it, so the text
+# is kept once.
+type TextJoin = Literal["space", "no_space", "dehyphenate", "newline", "repeat"]
+
+
+class _Output(BaseModel):
+    """Base for the models the model answers and the files pydelity writes."""
+
+    model_config = ConfigDict(use_attribute_docstrings=True)
+
+
+class BreakCheckResult(_Output):
+    """The result of one check on a verdict for the break."""
+
+    attempts: int
+    """How many verdicts were checked: 1 plus the retries used."""
+
+    failures: list[CheckFailure]
+    """The problems the check found in the verdict. A review issue made from a
+    failure on the kept verdict names its item by ID in ``item_id``."""
+
+    name: BreakCheckName
+    """The check."""
+
+    passed: bool
+    """Whether the verdict passed: ``failures`` is empty."""
+
+
+class BreakContext(_Output):
+    """What a break's requests are made from besides its two pages."""
+
+    continuation_notes: list[str]
+    """The survey's notes on how content continues from one page to the next."""
+
+    instructions: str | None
+    """The user's page-break verification instructions, if any."""
+
+    page_count: int
+    """The PDF's number of pages."""
+
+    start_markers: list[StartMarker]
+    """The survey's start markers: text that marks where a new unit of content
+    starts."""
+
+
+class BreakHintResult(_Output):
+    """How the break's kept verdict compares with one hint."""
+
+    differences: list[CheckFailure]
+    """Where the kept verdict differs from what the survey found; empty when it
+    agrees. A review issue made from a difference names its item by ID in
+    ``item_id``."""
+
+    name: BreakHintName
+    """The hint."""
+
+
+class BreakPage(_Output):
+    """One page of a break and the page file the verdict was made from."""
+
+    page_file_sha256: str
+    """``sha256:`` digest of the page file's bytes, as written."""
+
+    page_index: int
+    """The page (0-based)."""
+
+
+class BreakSettings(_Output):
+    """The page-break verification settings a verdict depends on."""
+
+    check_retries: int
+    """How many times a model could answer again after failing the checks."""
+
+    effort: Effort
+    """How hard the models thought before answering."""
+
+    max_output_tokens: int
+    """The most tokens one model answer could contain, thinking included."""
+
+
+class BreakInputs(_Output):
+    """What a break's verdict depends on, which its fingerprint covers."""
+
+    context: BreakContext
+    """What the break's requests are made from besides its two pages."""
+
+    earlier: BreakPage
+    """The page before the break and its page file."""
+
+    later: BreakPage
+    """The page after the break and its page file."""
+
+    model: str
+    """The model, as ``<provider>:<model-id>``."""
+
+    pdf_sha256: str
+    """The PDF's SHA-256 hex digest."""
+
+    prompt_version: int
+    """The version of page-break verification's prompts."""
+
+    rendering: RenderingSettings
+    """How the page images were made."""
+
+    settings: BreakSettings
+    """The page-break verification settings used."""
+
+
+class ContinuationMarker(_Output):
+    """Words or symbols on the continued unit that say it continues."""
+
+    cell: int | None
+    """When a table cell carries the marker, the cell's position in its row, from 0;
+    null otherwise."""
+
+    item: str
+    """The ID of the item on the later page that carries the marker."""
+
+    row: int | None
+    """When a table cell carries the marker, the row's position among the table's
+    rows, from 0; null otherwise."""
+
+    text: str
+    """The marker, as printed."""
+
+
+class ContinuingContainer(_Output):
+    """A bordered or shaded box that continues across the break."""
+
+    earlier: str
+    """The box's container ID on the earlier page."""
+
+    later: str
+    """The box's container ID on the later page."""
+
+
+class ContinuingPiece(_Output):
+    """A piece of content that carries on from the earlier page to the later page."""
+
+    cell_joins: list[TextJoin | None] | None
+    """For ``merge_split_row``, one value per cell of the later page's merged row
+    (its first row after the repeated header rows), in the row's cell order: how that
+    cell's text joins the text of the cell above it on the earlier page (``space``,
+    ``no_space`` or ``dehyphenate``), ``newline`` when the earlier cell's text ends
+    with a finished line and the later cell's text starts a new line, such as a new
+    bullet or sub-heading, ``repeat`` when the later cell only repeats the earlier
+    cell's text, such as a row label printed again, so that the text is kept once, or
+    null when either cell has no text. Null for every other join."""
+
+    earlier_entry: str | None
+    """When the piece ends in a list entry on the earlier page, that entry's ID; null
+    otherwise."""
+
+    earlier_item: str
+    """The ID of the item where the piece ends on the earlier page."""
+
+    join: Join
+    """How the piece joins across the break."""
+
+    later_entry: str | None
+    """When the piece starts in a list entry on the later page, that entry's ID; null
+    otherwise."""
+
+    later_item: str
+    """The ID of the item where the piece starts on the later page."""
+
+    markers: list[ContinuationMarker]
+    """Words or symbols on the continued unit on the later page that say it
+    continues; empty when there are none."""
+
+    repeated_header_rows: int | None
+    """For ``append_rows`` and ``merge_split_row``, how many rows at the top of the
+    later page's table repeat the earlier table's header, 0 when none do; null for
+    every other join."""
+
+    repeated_items: list[str]
+    """The IDs of items on the later page, before the continued unit, that repeat
+    what the earlier page printed for it, such as a repeated title; empty when there
+    are none."""
+
+    text_join: TextJoin | None
+    """For ``continue_text`` and ``continue_entry``, how the two pieces of text join:
+    ``space``, ``no_space`` or ``dehyphenate``, or ``newline`` between code items.
+    Null for every other join."""
+
+
+class MismatchedBox(_Output):
+    """A box that is a table on one page of a break and a container on the other."""
+
+    earlier: str
+    """On the earlier page, the table's item ID or the box's container ID."""
+
+    later: str
+    """On the later page, the table's item ID or the box's container ID."""
+
+
+class BreakVerdict(_Output):
+    """A verdict on one break: whether content continues across it, and how."""
+
+    containers: list[ContinuingContainer]
+    """Each bordered or shaded box that continues across the break, also when the
+    content inside it starts a new unit on the later page; empty when none does."""
+
+    continues: bool
+    """Whether any content carries on from the earlier page to the later page."""
+
+    mismatched_boxes: list[MismatchedBox]
+    """Each box or table that carries on across the break as a table item on one page
+    and a container on the other, named by the table's item ID on its page and the
+    container's ID on the other. No piece joins such a box's content. Empty when there
+    is none."""
+
+    pieces: list[ContinuingPiece]
+    """Each piece of content that carries on across the break; empty when nothing
+    continues."""
+
+    reason: str
+    """Why, in a sentence or two, quoting the text that decides it."""
+
+
+class BreakVerification(_Output):
+    """The verifier's second judgment of the break, compared with the kept verdict."""
+
+    attempts: int
+    """How many verdicts the verifier gave: 1 plus the retries used."""
+
+    checks: list[BreakCheckResult]
+    """The result of each check on the verifier's verdict, in the order the checks
+    run. Its failures are not review issues."""
+
+    differences: list[CheckFailure]
+    """Each way the verifier's verdict differs from the kept verdict, each a
+    ``verdicts_differ`` review issue; empty when the two verdicts match."""
+
+    verdict: BreakVerdict
+    """The verifier's verdict, as accepted."""
+
+
+class BreakFile(_Output):
+    """The contents of ``page_breaks/<NNNN>-<NNNN>.json``: one break's verdict."""
+
+    checks: list[BreakCheckResult]
+    """The result of each check on the kept verdict, in the order the checks run."""
+
+    earlier_page_index: int
+    """The page before the break (0-based)."""
+
+    fingerprint: str
+    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+
+    hints: list[BreakHintResult]
+    """Each hint's differences on the kept verdict, in the order the hints run,
+    whether or not the review list shows them."""
+
+    inputs: BreakInputs
+    """What the verdict depends on."""
+
+    issues: list[ReviewIssue]
+    """The break's review issues, in this order: checks still failing on the kept
+    verdict, hint differences, each box in two forms that either verdict records,
+    and each way the verifier's verdict differs from the kept verdict. Hint
+    differences are listed unless the verifier's verdict matches the kept verdict, so
+    on a break no verifier judged every one is listed. The ``hints`` list keeps them
+    either way. Boxes in two forms are always listed."""
+
+    judged_at: datetime
+    """When the verdict file was written (UTC)."""
+
+    judgment: Judgment
+    """How the verdict was made: ``model`` when a model judged the break, or
+    ``no_content`` when a page of the break has no content items, so nothing can
+    continue and no request was made."""
+
+    later_page_index: int
+    """The page after the break (0-based): ``earlier_page_index`` plus 1."""
+
+    pydelity_version: str
+    """The pydelity version that wrote the file."""
+
+    schema_version: str
+    """The version of this file's schema, ``"MAJOR.MINOR"``."""
+
+    verdict: BreakVerdict
+    """The kept verdict, always the judge's."""
+
+    verification: BreakVerification | None
+    """The verifier's second judgment of the break; ``None`` when no verifier judged
+    it."""

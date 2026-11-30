@@ -25,14 +25,18 @@ pydelity [OPTIONS] [pdf]
   `pydelity-output/<PDF name>`.
 - `--model`, `-m` `MODEL`: The model for every step, as
   &lt;provider&gt;:&lt;model-id&gt; with provider anthropic or openai. If unset,
-  the survey uses anthropic:claude-opus-5-5 and page extraction uses
-  anthropic:claude-opus-5-5. advanced.extraction.model in the config file
-  overrides it for page extraction.
+  the survey uses anthropic:claude-opus-5-5, page extraction uses
+  anthropic:claude-opus-5-5 and page-break verification uses
+  anthropic:claude-opus-5-5. advanced.extraction.model and
+  advanced.page_breaks.model in the config file override it for page extraction
+  and page-break verification.
 - `--max-cost`, `-mc` `USD`: The most the output folder's model requests may
   cost, in US dollars.
 - `--overwrite`, `-o`: Redo steps whose outputs could be reused.
-- `--no-pause`, `-np`: Run every step without stopping after the survey.
-- `--verify`, `-vf`: Have a verifier review each step's answer, at extra cost.
+- `--no-pause`, `-np`: Run every step without stopping after a step that wrote
+  new output.
+- `--verify`, `-vf`: Have a verifier check each step's answer, at extra cost.
+  Page breaks are judged a second time and the two verdicts compared.
 - `--yes`, `-y`: Go ahead without asking, even over max_cost (after its
   warning).
 - `--verbose`, `-v`: Also show progress and details, such as the settings in
@@ -43,8 +47,8 @@ pydelity [OPTIONS] [pdf]
 ## Exit codes
 
 - `0`: The run completed, with or without review issues.
-- `1`: The run failed: a provider error, a survey or page extraction error, or
-  an unexpected error.
+- `1`: The run failed: a provider error, a survey, page extraction or page-break
+  verification error, or an unexpected error.
 - `2`: A setting, the API key or the PDF is invalid.
 - `3`: The run stopped at the user's answer, or because input is not a terminal
   and `--yes` was not given.

@@ -2,7 +2,7 @@
 title: run.json
 description: Every field of run.json.
 sidebar:
-  order: 7
+  order: 8
 ---
 
 <!-- Generated from pydelity's code by scripts/generate_reference_docs.py. Run `just docs-reference` instead of editing this file. -->
@@ -61,31 +61,44 @@ The PDF a run processed.
 
 A problem a person should review.
 
-- `check` (one of `labels`, `content`, `languages`, `boxes`, `containers`,
-  `captions` or one of `reading_order`, `artifacts`, `form_fields`,
-  `text_dropped`, `text_added` or `no_matching_label` or one of `labels`,
-  `regions`, `rotation`, `page_numbering`, `artifacts`, `writing_direction`,
-  `languages` or one of `rotation_differs`, `page_number_differs` or `verifier`;
-  required): What found the problem: a check, a hint or another source. `step`
-  says whose, since two steps can have checks and hints of the same name.
+- `check` (one of `ids`, `continues`, `duplicates`, `joins`, `furniture`,
+  `header_rows`, `repeats`, `markers` or `verdicts_differ` or `start_markers` or
+  `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
+  `containers`, `captions` or one of `reading_order`, `artifacts`,
+  `form_fields`, `text_dropped`, `text_added` or `no_matching_label` or one of
+  `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
+  `writing_direction`, `languages` or one of `rotation_differs`,
+  `page_number_differs` or `verifier`; required): What found the problem: a
+  check, a hint or another source. `step` says whose, since two steps can have
+  checks and hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
-  page. A `no_matching_label` issue gives the `kind` and `role` that no label
-  fits, with the items' refs and IDs (`item_refs`, `item_ids`). A `verifier`
-  issue gives the problem's `category`, and on a page its `item_ref`.
+  page or `{"item": "p0004-002"}` on a page break. A `no_matching_label` issue
+  gives the `kind` and `role` that no label fits, with the items' refs and IDs
+  (`item_refs`, `item_ids`). A `verifier` issue gives the problem's `category`,
+  with its `item_ref` on a page. A `verdicts_differ` issue gives the
+  difference's `details`, with the `field`, the `kept` and `verifier` values,
+  and the `item`, `entry` and `cell` where they apply. A `box_forms_differ`
+  issue gives the box's ID on the page before the break and on the page after it
+  (`earlier`, `later`), and the `verdict` that records it, `kept` or `verifier`.
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
 - `message` (string; required): What is wrong.
 - `page_index` (integer or null; required): The page the problem is on, or
-  `None` when no single page applies.
-- `step` (one of `survey`, `extraction`; required): The step whose check found
-  the problem.
+  `None` when no single page applies. For page-break verification, it is the
+  page before the break.
+- `step` (one of `survey`, `extraction`, `page_breaks`; required): The step
+  whose check found the problem.
 
 ## `steps[]`
 
 What one step of a run did.
 
+- `breaks` (object ([`steps[].breaks`](#stepsbreaks)) or null; required): How
+  many breaks the step judged and reused; `None` for a step other than
+  page-break verification, and for a page-break verification step that was
+  skipped.
 - `cost_usd` (number; required): What the step's priced requests in this run
   cost.
 - `ended_at` (date and time (ISO 8601) or null; required): When the step ended
@@ -95,9 +108,8 @@ What one step of a run did.
 - `outputs` (list of strings; required): The files the step wrote or reused, by
   name.
 - `pages` (object ([`steps[].pages`](#stepspages)) or null; required): How many
-  pages the step selected, extracted and reused; `None` for a step that reads
-  the whole PDF at once, such as the survey, and for a page extraction step that
-  was skipped.
+  pages the step selected, extracted and reused; `None` for a step other than
+  page extraction, and for a page extraction step that was skipped.
 - `pdf_transport` (one of `upload`, `request` or null; required): How the PDF
   went to the model: `upload` or `request`; `None` when no request carried it.
 - `requests` (integer; required): How many model requests the step made in this
@@ -111,14 +123,23 @@ What one step of a run did.
 
 A user-facing warning the run issued.
 
-- `code` (one of `damaged_output`, `max_cost_exceeded`, `other_pdf_in_folder`,
-  `probe_unavailable`, `unpriced_model`, `upload_fallback`; required): The kind
-  of warning.
+- `code` (one of `damaged_output`, `max_cost_exceeded`, `missing_page_files`,
+  `other_pdf_in_folder`, `probe_unavailable`, `unpriced_model`,
+  `upload_fallback`; required): The kind of warning.
 - `details` (map of string to any value; required): The values the warning is
   about.
 - `message` (string; required): The warning's text.
 - `step` (string or null; required): The step that issued it, or `None` when no
   step was running.
+
+## `steps[].breaks`
+
+How many breaks between pages page-break verification judged and reused.
+
+- `judged` (integer; required): The breaks whose verdict file this run wrote,
+  with or without a request.
+- `reused` (integer; required): The breaks whose saved verdict file was reused.
+- `total` (integer; required): The breaks in the PDF, one fewer than its pages.
 
 ## `steps[].pages`
 

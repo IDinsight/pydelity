@@ -45,6 +45,10 @@ PROMPT_CHARS_PER_TOKEN = 4
 # item's fields around it.
 TEXT_CHARS_PER_OUTPUT_TOKEN = 2
 
+# The output tokens of a typical page-break verdict, thinking included, for the
+# estimate. The judge's and the verifier's verdicts are alike.
+TYPICAL_BREAK_OUTPUT_TOKENS = 4_000
+
 # The output tokens of a typical survey answer, thinking included, for the estimate.
 TYPICAL_OUTPUT_TOKENS = 8_000
 
@@ -187,23 +191,48 @@ def _unpriced_message(model: str) -> str:
 
 
 @dataclass(frozen=True)
+class BreakRequestSize:
+    """How large one break's request is, for the page-break verification estimate.
+
+    Attributes
+    ----------
+    chars
+        The request's instructions, both pages' details and the verdict format, in
+        characters, without the images. The judge and the verifier send the same
+        request.
+    judge
+        Whether the break needs the judge's request. ``False`` when its verdict file
+        keeps the judge's verdict and only the verifier's request is needed.
+    """
+
+    chars: int
+    judge: bool
+
+
+@dataclass(frozen=True)
 class PageRequestSize:
     """How large one page's requests are, for the page extraction estimate.
 
     Attributes
     ----------
     extractor_chars
-        The extraction model's instructions, the page's details and the answer
-        format, in characters, without the image.
+        The extraction model's instructions, the page's details, the neighboring
+        pages' labels and the answer format, in characters, without the images.
+    images
+        How many page images each of the page's requests carries: the page's own
+        and those of the page before and the page after, where the PDF has them, 1
+        to 3.
     text_chars
         The page's measured text-layer characters, which an answer's text roughly
         matches.
     verifier_chars
-        The verifier's instructions, the page's details and the verdict format, in
-        characters, without the image and the answer it reviews.
+        The verifier's instructions, the page's details, the neighboring pages'
+        labels and the verdict format, in characters, without the images and the
+        answer it reviews.
     """
 
     extractor_chars: int
+    images: int
     text_chars: int
     verifier_chars: int
 
@@ -396,7 +425,8 @@ def estimate_extraction(
     """Estimate what page extraction will cost, before anything is spent.
 
     Each page's input tokens are its request size divided by
-    `PROMPT_CHARS_PER_TOKEN`, plus the provider's tokens per image. The expected cost
+    `PROMPT_CHARS_PER_TOKEN`, plus the provider's tokens per image for each page image
+    its requests carry, the neighboring pages' included. The expected cost
     is one extractor request, whose answer is `TYPICAL_PAGE_OUTPUT_TOKENS` plus the
     page's text-layer characters divided by `TEXT_CHARS_PER_OUTPUT_TOKEN`, and, when
     page extraction's verifier is on, one verifier request, which reads that answer
@@ -430,7 +460,8 @@ def estimate_extraction(
     maximum: list[Decimal | None] = []
     for page in pages:
         extractor_input = (
-            math.ceil(page.extractor_chars / PROMPT_CHARS_PER_TOKEN) + image_tokens
+            math.ceil(page.extractor_chars / PROMPT_CHARS_PER_TOKEN)
+            + page.images * image_tokens
         )
         answer = min(
             longest,
@@ -458,7 +489,8 @@ def estimate_extraction(
             continue
 
         verifier_input = (
-            math.ceil(page.verifier_chars / PROMPT_CHARS_PER_TOKEN) + image_tokens
+            math.ceil(page.verifier_chars / PROMPT_CHARS_PER_TOKEN)
+            + page.images * image_tokens
         )
         expected.append(
             _price(
@@ -483,6 +515,7 @@ def estimate_extraction(
     priced = expected_usd is not None and max_usd is not None
     agents = 2 if verify else 1
     return StepEstimate(
+        breaks=None,
         expected_usd=expected_usd if priced else None,
         max_usd=max_usd if priced else None,
         model=model,
@@ -491,6 +524,86 @@ def estimate_extraction(
         requests_max=agents * attempts * len(pages),
         reused=not pages,
         verifier=verify and bool(pages),
+    )
+
+
+def estimate_page_breaks(
+    *, breaks: Sequence[BreakRequestSize], config: Config
+) -> StepEstimate:
+    """Estimate what page-break verification will cost, before anything is spent.
+
+    Each break's input tokens are its request size divided by
+    `PROMPT_CHARS_PER_TOKEN`, plus the provider's tokens per image for each of its
+    two page images. The expected cost is one judge request for each break that
+    needs the judge and, when page-break verification's verifier is on, one
+    verifier request, the same request sent again, each with
+    `TYPICAL_BREAK_OUTPUT_TOKENS` of output. The maximum is the first request and
+    every check retry of each agent that runs, each with ``max_output_tokens`` of
+    output and the earlier answers added to its input. Both ignore prompt caching,
+    so they overestimate.
+
+    Parameters
+    ----------
+    breaks
+        The size of each break's request, for the breaks the models would judge.
+        A break with a page that has no content items needs no request and is not
+        among them.
+    config
+        The run's settings.
+
+    Returns
+    -------
+    StepEstimate
+        The step's expected and maximum cost; reused when no break is to be judged.
+    """
+
+    choice = config.page_breaks_model
+    model = choice.setting
+    settings = config.advanced.page_breaks
+    longest = settings.max_output_tokens
+    attempts = settings.check_retries + 1
+    image_tokens = 2 * choice.profile.image_tokens
+    verify = config.verify_page_breaks
+
+    expected: list[Decimal | None] = []
+    maximum: list[Decimal | None] = []
+    requests_max = 0
+    for size in breaks:
+        input_tokens = math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN) + image_tokens
+        # Each agent that runs sends the same request, with its own retries. A break
+        # whose verdict file keeps the judge's verdict runs the verifier alone.
+        agents = int(size.judge) + int(verify)
+        requests_max += agents * attempts
+        expected += agents * [
+            _price(
+                config=config,
+                input_tokens=input_tokens,
+                model=model,
+                output_tokens=min(longest, TYPICAL_BREAK_OUTPUT_TOKENS),
+            )
+        ]
+        maximum += agents * [
+            _price(
+                config=config,
+                input_tokens=input_tokens + attempt * longest,
+                model=model,
+                output_tokens=longest,
+            )
+            for attempt in range(attempts)
+        ]
+
+    expected_usd, max_usd = _sum_or_none(expected), _sum_or_none(maximum)
+    priced = expected_usd is not None and max_usd is not None
+    return StepEstimate(
+        breaks=len(breaks),
+        expected_usd=expected_usd if priced else None,
+        max_usd=max_usd if priced else None,
+        model=model,
+        name="page_breaks",
+        pages=None,
+        requests_max=requests_max,
+        reused=not breaks,
+        verifier=verify and bool(breaks),
     )
 
 
@@ -584,6 +697,7 @@ def estimate_survey(
     model = config.survey_model.setting
     if reused:
         return StepEstimate(
+            breaks=None,
             expected_usd=Decimal(0),
             max_usd=Decimal(0),
             model=model,
@@ -642,6 +756,7 @@ def estimate_survey(
     priced = expected_usd is not None and max_usd is not None
     agents = 2 if verify else 1
     return StepEstimate(
+        breaks=None,
         expected_usd=expected_usd if priced else None,
         max_usd=max_usd if priced else None,
         model=model,
