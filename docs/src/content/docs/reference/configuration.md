@@ -87,6 +87,10 @@ Settings for page extraction.
   one model answer may contain, thinking included.
 - `model` (string or null; default `null`): The model for page extraction, as
   `<provider>:<model-id>`; `model`, or else page extraction's default, if unset.
+- `neighbor_pages` (integer; at least 0; at most 2; default `1`): How many pages
+  before the page and how many after it each page extraction request shows for
+  context, from 0 to 2. At 0 a request shows only its own page. Changing it
+  makes page extraction extract the pages again.
 - `request_timeout_seconds` (number; more than 0; default `600`): How long to
   wait for one model request before it counts as failed.
 - `verify` (boolean or null; default `null`): Whether a verifier reviews each

@@ -238,6 +238,9 @@ What one page's requests are made from and its answers are checked against.
   required): The profile's labels.
 - `languages` (list of strings; required): The profile's languages, as BCP-47
   tags in standard form.
+- `neighbor_pages` (integer; required): The most pages before and the most pages
+  after the page that its requests show, from
+  `advanced.extraction.neighbor_pages`.
 - `page_count` (integer; required): The PDF's number of pages.
 - `page_index` (integer; required): The page (0-based).
 - `repeated_lines` (list of objects

@@ -172,7 +172,7 @@ the repository root outside the sandbox.
 
 ### DEV-003 — `neighbor_pages` reaches each page's context and requests
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`:
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`:
 `AC-006, AC-007, AC-009, AC-011`
 
 **Goal**
@@ -216,11 +216,54 @@ call `_neighbor_indexes` without the count; listed here, none fixed); a scratch
 script loading both example files and the out-of-range values, and printing
 `PlannedPage.neighbors` and the fingerprint at each count on a stand-in survey.
 
+**Self-Check Evidence**
+
+Assessed content: `e7c9d17` plus the uncommitted DEV-003 changes to
+`examples/config.{json,yaml}`, `src/pydelity/config/schemas.py`,
+`src/pydelity/extracting/{extraction,llm,schemas}.py` and the regenerated
+`reference/configuration.md` and `reference/page-json.md`. Commands ran from the
+repository root outside the sandbox.
+
+- `just lint`: passed (ruff, `ty check` on `scripts src tests`, interrogate
+  100%, markdownlint, zizmor).
+- `uv run --locked pytest --doctest-modules src`: 42 passed, 1 skipped,
+  including `_neighbor_indexes` at 0, 1 and 2 at the first, middle and last
+  pages and on a one-page PDF.
+- `uv run --locked pytest tests --numprocesses auto`: 223 passed, 53 failed, all
+  expected and left for Tester. 52 fail because test helpers build a
+  `PageContext` without `neighbor_pages`
+  (`tests/pydelity/extracting/conftest.py:155`, `page_context` fixture: 24 in
+  `extracting/test_validators.py`, 1 each in `extracting/test_extraction.py` and
+  `extracting/test_text_layer.py`) or a `PageFile` whose context lacks it
+  (`tests/pydelity/verifying/conftest.py:151`: 25 in
+  `verifying/test_validators.py`, 1 in `verifying/test_prompts.py`). The 53rd is
+  DEV-001's
+  `surveying/test_validators.py::test_a_well_formed_answer_passes_every_check`.
+  The stand-in neighbor tests in `test_extraction.py` pass at the default.
+- Scratch `dev003_check.py` (session scratchpad):
+  - Loading: both example files and the default give 1; a YAML file gives 0; a
+    `config` mapping gives 2; keywords 0, 1 and 2 load; -1, 3, 1.5 and "two"
+    each raise `ConfigError` naming `advanced.extraction.neighbor_pages`.
+  - Planning on the 8-page CAPS excerpt (stand-in survey) for pages 0, 1, 3, 6
+    and 7: N=0 gives no neighbors; N=1 gives `[1]`, `[0, 2]`, `[2, 4]`,
+    `[5, 7]`, `[6]` (0.3.0's lists); N=2 gives `[1, 2]`, `[0, 2, 3]`,
+    `[1, 2, 4, 5]`, `[4, 5, 7]`, `[5, 6]`. Each context holds the count, and
+    every page's fingerprint differs between the three counts. A one-page PDF
+    has no neighbors at any count.
+  - Page files on the 2-page scan with canned stand-in answers: at N=1 each page
+    request carries 2 images and the page file holds
+    `inputs.context.neighbor_pages` 1; a second run at 1 makes no page request;
+    a run at 0 extracts both pages again with 1 image each and saves 0;
+    `current_pages` then counts both pages current at 0 and neither at 2; a run
+    at 2 extracts both again with 2 images each.
+
 **Implementation Notes**
 
-The user approves the page-file field name `neighbor_pages`
-(`inputs.context.neighbor_pages`) before this step starts. Until DEV-004, the
-instructions at 0 and 2 still describe one page on each side.
+The user approved the page-file field name `neighbor_pages` with the plan. Until
+DEV-005, `request_sizes_before_survey` passes `neighbor_pages=1`, so the
+pre-survey estimate counts 0.3.0's images whatever the setting. Until DEV-004,
+the instructions, images line and neighbor labels describe at most one page on
+each side.
 
 ---
 

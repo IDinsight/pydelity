@@ -245,6 +245,11 @@ class ExtractionConfig(BaseModel):
     """The model for page extraction, as ``<provider>:<model-id>``; ``model``, or else
     page extraction's default, if unset."""
 
+    neighbor_pages: Annotated[int, Field(ge=0, le=2)] = 1
+    """How many pages before the page and how many after it each page extraction
+    request shows for context, from 0 to 2. At 0 a request shows only its own page.
+    Changing it makes page extraction extract the pages again."""
+
     request_timeout_seconds: Annotated[float, Field(gt=0)] = 600
     """How long to wait for one model request before it counts as failed."""
 
