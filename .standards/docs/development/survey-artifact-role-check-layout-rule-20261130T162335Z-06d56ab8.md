@@ -7,8 +7,8 @@ Cycle: survey-artifact-role-check-layout-rule-20261130T162335Z-06d56ab8
 
 `Cycle`: `survey-artifact-role-check-layout-rule-20261130T162335Z-06d56ab8`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -345,7 +345,7 @@ text.
 
 ### DEV-005 — Cost estimate counts the setting's images
 
-`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`: `AC-010`
+`Status`: `DONE` `Depends On`: `DEV-003` `Acceptance`: `AC-010`
 
 **Goal**
 
@@ -377,6 +377,43 @@ estimates at 0, 1 and 2 on a five-page and a one-page PDF; a final repo-wide
 search for "C1 to C7", "1 to 3" images and "at most one page" wording in `src/`,
 `scripts/` and the generated reference pages.
 
+**Self-Check Evidence**
+
+Assessed content: `5d13aac` plus the uncommitted DEV-005 changes to
+`src/pydelity/costs/budget.py`, `src/pydelity/extracting/extraction.py` and
+`src/pydelity/pipeline/runner.py`. Commands ran from the repository root outside
+the sandbox.
+
+- `just lint`: passed; the reference pages did not change.
+- `uv run --locked pytest --doctest-modules src`: 42 passed, 1 skipped.
+- `uv run --locked pytest tests --numprocesses auto`: 223 passed, 53 failed, the
+  same expected failures as after DEV-003 and DEV-004. No test calls
+  `request_sizes_before_survey` directly.
+- Search of `src/`, `scripts/` and `docs/src/content/docs/reference/` for "C1 to
+  C7", "1 to 3", "page before and the page after", "at most one page" and "one
+  page on each side": no match outside the 0.3.0 wording `_NEIGHBORS_SHOWN[1]`
+  and `_IMAGES_*[1]` keep on purpose.
+- Scratch `dev005_check.py` (session scratchpad):
+  - Before the survey, on the 8-page CAPS excerpt, images per page are `[1]*8`
+    at 0, `[2, 3, 3, 3, 3, 3, 3, 2]` at 1 and `[3, 4, 5, 5, 5, 5, 4, 3]` at 2,
+    equal to `1 + min(N, i) + min(N, P − 1 − i)`; a one-page PDF gives `[1]` at
+    every count.
+  - `estimate_extraction` before the survey on CAPS: expected $1.11, $1.38 and
+    $1.61 at 0, 1 and 2 with the verifier off, $2.09, $2.63 and $3.09 with it
+    on; `pydelity.estimate` on a fresh folder (`pause=False`, the runner's
+    pre-survey path) gives the same expected costs as the direct call.
+  - After a stand-in survey, `request_sizes` gives the same image lists, each
+    equal to `1 + len(page.neighbors)`.
+
+**Implementation Notes**
+
+The fixed allowances `_EXTRACTOR_ALLOWANCE_CHARS` and
+`_VERIFIER_ALLOWANCE_CHARS` stay as they are, as the design decides; their
+comment now says they size one neighbor on each side. The runner's other
+pre-survey call site (inside `run`, when page extraction follows a survey that
+is about to run) passes the same setting; the scratch script reached only the
+`estimate` path.
+
 ---
 
 ## Plan Notes
@@ -395,3 +432,33 @@ search for "C1 to C7", "1 to 3" images and "at most one page" wording in `src/`,
 - `PROMPT_VERSION`, `PROBE_VERSION` and every `schema_version` stay as they are.
 - Project references loaded: `NONE` (`.standards/project-references/developer/`
   does not exist).
+
+### Handoff to Tester
+
+- Implementation: `f5932e8` (DEV-001), `e7c9d17` (DEV-002), `6864664` (DEV-003),
+  `5d13aac` (DEV-004) and DEV-005, uncommitted at handoff for the user to
+  commit. All five steps are `DONE`; each step's Self-Check Evidence records its
+  commands and results.
+- Claims: `AC-001`–`AC-004` and `AC-022` (DEV-001), `AC-005` (DEV-002),
+  `AC-006`, `AC-007`, `AC-009`, `AC-011` (DEV-003), `AC-007`, `AC-008` (DEV-004)
+  and `AC-010` (DEV-005) are implemented as the design's interfaces give them.
+  `AC-012`–`AC-021` belong to Tester, Documenter, release and the user's real
+  runs; Developer changed only docstrings and the generated reference pages for
+  `AC-014`–`AC-016`.
+- Tests left for Tester (Developer edits no tests): 53 tests fail at handoff.
+  `tests/pydelity/surveying/test_validators.py::test_a_well_formed_answer_passes_every_check`
+  expects the seven 0.3.0 check names. 26 tests fail where the `page_context`
+  fixture (`tests/pydelity/extracting/conftest.py:155`) builds a `PageContext`
+  without `neighbor_pages`, and 26 where
+  `tests/pydelity/verifying/conftest.py:151` builds a `PageFile` whose context
+  lacks it. The `survey_answer` fixture's docstring in `tests/conftest.py` still
+  says "C1 to C7". The stand-in tests that fix the 0.3.0 neighbor wording
+  (`_IMAGES_LINE` in `extracting/test_extraction.py`) pass at the default.
+- Known effects the design lists under Risks: page files from 0.3.0 lack
+  `inputs.context.neighbor_pages` and are warned `damaged_output` and extracted
+  again; a 0.3.0 `pdf_survey.json` is still reused, without an `artifact_label`
+  result; at 2 the pre-survey text allowance counts about 350 characters too few
+  per request and at 0 slightly too many.
+- No real model call was made. Scratch scripts in the session scratchpad
+  (`dev001_check.py` to `dev005_check.py`) used the stand-in provider from
+  `tests/fixtures/mock_providers.py`; they are not part of the repository.

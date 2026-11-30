@@ -99,8 +99,9 @@ from pydelity.utils.fingerprints import fingerprint
 
 # The size of a page's extractor and verifier requests before the survey has made the
 # profile they are built from, in characters: the instructions, the profile's labels,
-# the page's details, the labels of the page before and the page after, and the answer
-# or verdict format. Rounded up from the measured requests with a small profile.
+# the page's details, the labels of one page before and one page after (the default
+# neighbor_pages), and the answer or verdict format. Rounded up from the measured
+# requests with a small profile. They stay the same whatever neighbor_pages is.
 _EXTRACTOR_ALLOWANCE_CHARS = 20_000
 _VERIFIER_ALLOWANCE_CHARS = 24_000
 
@@ -1319,18 +1320,21 @@ def request_sizes(
 
 
 def request_sizes_before_survey(
-    *, facts: Facts, page_indexes: Sequence[int]
+    *, facts: Facts, neighbor_pages: int, page_indexes: Sequence[int]
 ) -> list[PageRequestSize]:
     """Size the selected pages' requests before the survey has run.
 
-    The requests are built from the survey's profile, so their size is an
-    allowance. Each page's images are its own and those of the page before and the
-    page after, where the PDF has them.
+    The requests are built from the survey's profile, so their text size is an
+    allowance. Each page's images are its own and those of up to ``neighbor_pages``
+    pages before it and as many after it, where the PDF has them.
 
     Parameters
     ----------
     facts
         The measured facts.
+    neighbor_pages
+        How many pages before and after each page its requests show, from
+        ``advanced.extraction.neighbor_pages``.
     page_indexes
         The selected pages (0-based).
 
@@ -1347,7 +1351,9 @@ def request_sizes_before_survey(
             images=1
             + len(
                 _neighbor_indexes(
-                    neighbor_pages=1, page_count=page_count, page_index=page_index
+                    neighbor_pages=neighbor_pages,
+                    page_count=page_count,
+                    page_index=page_index,
                 )
             ),
             text_chars=facts.pages[page_index].text.chars,
