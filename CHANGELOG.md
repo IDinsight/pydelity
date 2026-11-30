@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/IDinsight/pydelity/compare/v0.3.0...v0.4.0) (2026-11-30)
+
+
+### Features
+
+* add the survey's furniture-label check and the neighbor_pages setting ([#24](https://github.com/IDinsight/pydelity/issues/24)) ([9fc81bd](https://github.com/IDinsight/pydelity/commit/9fc81bd8e26ba0a8b283d544a975707481a878d6))
+
 ## [0.3.0](https://github.com/IDinsight/pydelity/compare/v0.2.0...v0.3.0) (2026-11-30)
 
 
