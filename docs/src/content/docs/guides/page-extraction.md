@@ -39,11 +39,12 @@ the page in one column as headings, paragraphs and lists is a container, not a
 table, even when lines or shaded bands divide it into sections. A box or table
 that runs across pages gets the same form on every page. How its body runs
 decides the form, not a heading row at its top. To see how a box carries on,
-each request also shows the model the page before and the page after (see
-[How a page is read](#how-a-page-is-read)). Page-break verification can then
-record the box as one box that continues. When the two pages still give a box
-different forms, page-break verification lists the break for review. See
-[A box in two forms](../page-breaks/#a-box-in-two-forms).
+each request also shows the model the neighboring pages, by default the page
+before and the page after (see
+[Choose the neighboring pages](#choose-the-neighboring-pages)). Page-break
+verification can then record the box as one box that continues. When the two
+pages still give a box different forms, page-break verification lists the break
+for review. See [A box in two forms](../page-breaks/#a-box-in-two-forms).
 
 A page that is a single picture, such as a slide or a poster, comes back as one
 figure item. That is a valid answer, not a problem to review.
@@ -67,6 +68,12 @@ it can come out wrong too, and page extraction costs more than the survey. Open
 `report.html`, check the survey's results and its review issues, then run the
 same command again. The next run reuses the survey and goes on to page
 extraction.
+
+For example, an `artifact_label` issue means the survey found page furniture but
+gave no label with role `artifact` for it. Page extraction would then give the
+running headers, footers and page numbers the label `other` and list
+`no_matching_label` issues for them. See
+[The review list](../outputs/#the-review-list).
 
 To run every step without stopping, turn the pause off:
 
@@ -179,23 +186,64 @@ result = await pydelity.arun(
 Changing page extraction's instructions extracts every selected page again. It
 doesn't redo the survey.
 
+## Choose the neighboring pages
+
+Each page extraction request also shows the model images of the pages next to
+the page it extracts. They show how a box, table, list or paragraph that runs
+across the page's edge carries on. `advanced.extraction.neighbor_pages` sets how
+many pages before the page and how many after it each request shows:
+
+- `0`: none. Each request shows only the page it extracts.
+- `1`, the default: the page before and the page after.
+- `2`: the two pages before and the two pages after.
+
+A request shows only the neighboring pages the PDF has, so at `1` the first page
+shows only the page after it, and a PDF with one page shows none at any value.
+The neighboring pages are shown even when `pages` doesn't select them. Page
+extraction's verifier, when it is on, gets the same images.
+
+Every neighboring page adds a full-size image to each request, so page
+extraction costs more at `2` and less at `0`. A request carries up to three page
+images at `1` and up to five at `2`. Try `0` for a PDF whose pages stand alone,
+such as a slide deck, and compare the estimates first. See
+[The estimate](../costs/#the-estimate).
+
+Set it in a config file or from Python. It has no command-line option:
+
+```yaml
+advanced:
+  extraction:
+    neighbor_pages: 0
+```
+
+```python
+import pydelity
+
+result = await pydelity.arun(
+    "document.pdf", advanced={"extraction": {"neighbor_pages": 0}}
+)
+```
+
+A value other than `0`, `1` or `2` stops the run before anything is sent, with
+an error that names `advanced.extraction.neighbor_pages`. Each page file records
+the value it was made with, so changing it extracts every selected page again.
+It doesn't redo the survey.
+
 ## How a page is read
 
 For each page, pydelity:
 
-1. Draws the page, and the pages before and after it, as images, and turns each
-   one upright, using the rotation the survey gave for each page. Sideways
-   tables and rotated pages are read the right way up. Each image is as large as
-   both providers accept without shrinking it, and never more than 300 DPI:
-   about 2,200 pixels on the long edge for a Letter or A4 page.
-2. Sends the images to the model in page order: the page before, the page to
-   extract, then the page after. A short text before each image says which page
-   it shows. The first and last pages have one neighboring page, and a PDF with
-   one page has none. The neighboring pages are shown even when `pages` doesn't
-   select them. They are for context only, to show how a box, table, list or
-   paragraph that runs across the page's edge carries on, and the answer holds
-   only the page's own content. The request also carries the survey's labels and
-   some hints about the page: the writing direction the survey found, the page's
+1. Draws the page and its neighboring pages as images, and turns each one
+   upright, using the rotation the survey gave for each page. Sideways tables
+   and rotated pages are read the right way up. Each image is as large as both
+   providers accept without shrinking it, and never more than 300 DPI: about
+   2,200 pixels on the long edge for a Letter or A4 page.
+2. Sends the images to the model in page order: the pages before, the page to
+   extract, then the pages after. A short text before each image says which page
+   it shows. The neighboring pages are for context only, to show how content
+   that runs across the page's edge carries on, and the answer holds only the
+   page's own content. The request also carries the survey's labels and some
+   hints about the page: the writing direction the survey found, the page's
    repeated lines with their stored text and what the survey found each one to
    be, and any fillable form fields on the page with their stored values. The
    hints come from the survey and the PDF's stored data, which can be wrong, so
