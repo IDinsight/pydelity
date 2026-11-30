@@ -12,8 +12,11 @@
 `.standards/docs/scope/survey-artifact-role-check-layout-rule-20261130T162335Z-06d56ab8.md`
 `Architecture`:
 `.standards/docs/specs/survey-artifact-role-check-layout-rule-20261130T162335Z-06d56ab8.md`
-`Development`: `NONE` `PromotionReason`: `NONE` `AuditTarget`: `NONE`
-`BlockedOn`: `NONE` `PendingVerificationCadence`: `NONE`
+`Development`:
+`.standards/docs/development/survey-artifact-role-check-layout-rule-20261130T162335Z-06d56ab8.md`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Continue with DEV-002 (label sentence in page extraction's instructions)?`
+`PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
 

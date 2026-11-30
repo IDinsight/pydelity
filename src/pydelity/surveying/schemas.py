@@ -813,7 +813,7 @@ class PdfSurvey(_Output):
     """The contents of ``pdf_survey.json``: the checked survey of one PDF."""
 
     checks: list[CheckResult]
-    """The result of each check on the kept answer, C1 to C7 in order: the survey's
+    """The result of each check on the kept answer, C1 to C8 in order: the survey's
     answer, or the verifier's correction when it was kept."""
 
     facts: Facts

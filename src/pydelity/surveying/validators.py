@@ -1,12 +1,13 @@
 """The survey's checks and hints on the model's answer.
 
-Pydantic checks the answer's shape. Checks C1 to C7 test that the answer is well
+Pydantic checks the answer's shape. Checks C1 to C8 test that the answer is well
 formed and complete: labels and regions fit together, page ranges lie inside the PDF
-without overlapping, every repeated line is accounted for and every language tag is
-valid. They use the facts only for the page count and the repeated-line IDs. While
-retries remain, an answer that fails a check is sent back to the model. Each check
-returns every failure it finds, one per affected page, so one retry message can name
-every problem and the last attempt can record them all.
+without overlapping, every repeated line is accounted for, every language tag is
+valid and an answer that lists page furniture has a label for it. They use the facts
+only for the page count and the repeated-line IDs. While retries remain, an answer
+that fails a check is sent back to the model. Each check returns every failure it
+finds, one per affected page, so one retry message can name every problem and the
+last attempt can record them all.
 
 The hints compare the answer with what the probe measured: each page's rotation by
 its text angle, and each page's printed number. These measurements can be wrong, and
@@ -28,6 +29,7 @@ from pydelity.surveying.schemas import (
     CheckResult,
     Facts,
     HintResult,
+    ItemRole,
     PageNumberingRange,
     RotationRange,
     SurveyAnswer,
@@ -315,6 +317,45 @@ HINTS: dict[SurveyHintName, Check] = {
 }
 
 
+def check_artifact_label(answer: SurveyAnswer, facts: Facts) -> list[CheckFailure]:
+    """C8: an answer that lists page furniture has a label for it.
+
+    An answer that lists at least one artifact gives at least one label the role
+    ``artifact``. The ``other`` label that pydelity adds to every profile is not part
+    of the answer and never counts.
+
+    Parameters
+    ----------
+    answer
+        The model's answer.
+    facts
+        The measured facts (not used).
+
+    Returns
+    -------
+    list[CheckFailure]
+        One failure when the answer lists artifacts and no label has role
+        ``artifact``, otherwise none.
+    """
+
+    count = len(answer.artifacts)
+    roles = {str(label.role) for label in answer.labels}
+    if not count or ItemRole.ARTIFACT in roles:
+        return []
+
+    noun = "artifact" if count == 1 else "artifacts"
+    return [
+        _failure(
+            "artifact_label",
+            f"the answer lists {count} {noun}, but no label has role "
+            f"{ItemRole.ARTIFACT}; give the page furniture a label with role "
+            f"{ItemRole.ARTIFACT}",
+            details={"artifacts": count, "proposed": sorted(roles)},
+            page_index=None,
+        )
+    ]
+
+
 def check_artifacts(answer: SurveyAnswer, facts: Facts) -> list[CheckFailure]:
     """C5: every repeated line is accounted for exactly once.
 
@@ -552,7 +593,7 @@ def check_regions(answer: SurveyAnswer, facts: Facts) -> list[CheckFailure]:
 def check_results(
     failures: dict[SurveyCheckName, list[CheckFailure]], *, attempts: int
 ) -> list[CheckResult]:
-    """Record each check's result on the accepted answer, C1 to C7 in order.
+    """Record each check's result on the accepted answer, C1 to C8 in order.
 
     Parameters
     ----------
@@ -618,7 +659,7 @@ def check_writing_direction(answer: SurveyAnswer, facts: Facts) -> list[CheckFai
     )
 
 
-# The checks, C1 to C7 in order.
+# The checks, C1 to C8 in order.
 CHECKS: dict[SurveyCheckName, Check] = {
     "labels": check_labels,
     "regions": check_regions,
@@ -627,6 +668,7 @@ CHECKS: dict[SurveyCheckName, Check] = {
     "artifacts": check_artifacts,
     "writing_direction": check_writing_direction,
     "languages": check_languages,
+    "artifact_label": check_artifact_label,
 }
 
 
@@ -772,7 +814,7 @@ def review_issues(results: list[CheckResult]) -> list[ReviewIssue]:
     Returns
     -------
     list[ReviewIssue]
-        One issue per failure, C1 to C7 in order.
+        One issue per failure, C1 to C8 in order.
     """
 
     return [
@@ -785,7 +827,7 @@ def review_issues(results: list[CheckResult]) -> list[ReviewIssue]:
 def run_checks(
     answer: SurveyAnswer, facts: Facts
 ) -> dict[SurveyCheckName, list[CheckFailure]]:
-    """Run checks C1 to C7 on an answer.
+    """Run checks C1 to C8 on an answer.
 
     Parameters
     ----------
@@ -797,7 +839,7 @@ def run_checks(
     Returns
     -------
     dict[SurveyCheckName, list[CheckFailure]]
-        Each check's failures, C1 to C7 in order; an empty list when it passed.
+        Each check's failures, C1 to C8 in order; an empty list when it passed.
     """
 
     return {name: check(answer, facts) for name, check in CHECKS.items()}

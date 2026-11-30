@@ -91,7 +91,8 @@ lists every line that repeats across pages, with its ID (R1, R2 and so on), its 
 how many pages it is on and the band of the page it usually sits in. Account for \
 every repeated line ID exactly once: in an artifact's repeated_line_ids, or in \
 non_artifact_lines with the reason it is content. An artifact may have no repeated \
-lines, such as a logo or a stamp.
+lines, such as a logo or a stamp. When you list at least one artifact, give at least \
+one label the role {ItemRole.ARTIFACT.value}, for the page furniture.
 
 Continuation notes. Say how content continues across page breaks, such as text, \
 lists or tables that run onto the next page.

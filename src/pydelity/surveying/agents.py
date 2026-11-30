@@ -1,6 +1,6 @@
 """The survey's agents: the survey model and its verifier.
 
-Each agent's output validator runs checks C1 to C7 on each answer, or on the
+Each agent's output validator runs checks C1 to C8 on each answer, or on the
 verifier's correction. While retries remain, an answer that fails a check is sent back
 with a message listing every failure. The answer to the last allowed attempt is
 accepted as it is, and the caller records the checks it still fails.
@@ -22,7 +22,7 @@ def create_survey_agent(
 ) -> Agent[None, SurveyAnswer]:
     """Create the agent that surveys one PDF.
 
-    Its output validator runs checks C1 to C7 on each answer. While retries remain, an
+    Its output validator runs checks C1 to C8 on each answer. While retries remain, an
     answer that fails a check is sent back with a message listing every failure. The
     answer to the last allowed attempt is accepted as it is, and the caller records
     the checks it still fails as review issues.
@@ -108,7 +108,7 @@ def create_verifier_agent(
 ) -> Agent[None, SurveyVerdict]:
     """Create the agent that reviews the survey of one PDF.
 
-    Its output validator runs checks C1 to C7 on a verdict's correction, when it has
+    Its output validator runs checks C1 to C8 on a verdict's correction, when it has
     one. A verdict whose correction still fails on the last attempt is accepted as it
     is; the caller then keeps the survey's answer.
 
