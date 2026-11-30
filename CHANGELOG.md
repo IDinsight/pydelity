@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/IDinsight/pydelity/compare/v0.2.0...v0.3.0) (2026-11-30)
+
+
+### Features
+
+* add page-break verification and show neighboring pages in page extraction ([#21](https://github.com/IDinsight/pydelity/issues/21)) ([4910257](https://github.com/IDinsight/pydelity/commit/49102574d58b3ba9040875940f5e0ac744fb2c90))
+
 ## [0.2.0](https://github.com/IDinsight/pydelity/compare/v0.1.1...v0.2.0) (2026-11-22)
 
 
