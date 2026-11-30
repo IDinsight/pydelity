@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `SYNCHRONIZING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `SCOPING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -30,12 +30,18 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `RESUME` `From`: `REVIEWING_FINAL` `FailureType`: `NONE` `Reason`:
-`Final review passed after the user accepted the runs on the fifth rework's requests (G-2 closed) and chose to resolve cross-page joins in step 4. Frame 1's rerun boundary is reached, so it is popped and synchronization resumes.`
+`Kind`: `FAILURE` `From`: `SYNCHRONIZING` `FailureType`: `SCOPING` `Reason`:
+`The scope still sends the repair pass to "Pushed to later steps", but the user's step 4 direction of 2026-11-29 (final review) drops that pass, and artifacts/next_cycle_inputs.md records neither (synchronization record D-001).`
 
 ## Recovery
 
-`Active`: `false`
+`Active`: `true`
+
+### Frame 1
+
+`From`: `SYNCHRONIZING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
+`The scope still sends the repair pass to "Pushed to later steps", but the user's step 4 direction of 2026-11-29 (final review) drops that pass, and artifacts/next_cycle_inputs.md records neither (synchronization record D-001).`
+`ResumeAt`: `SYNCHRONIZING` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 
