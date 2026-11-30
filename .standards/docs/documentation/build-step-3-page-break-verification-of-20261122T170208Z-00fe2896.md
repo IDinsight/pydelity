@@ -23,15 +23,27 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
   user asked for the fifth rework (R-7). The fifth rerun (2026-11-29, committed
   as `63272a8`) covered the neighboring pages, the one-form rule and boxes in
   two forms (`AC-069` to `AC-074`).
-- This pass is the user's eleventh rework, under a new recovery frame 2 with the
-  same fields as the five before it (`From` `REVIEWING_FINAL`, `Owner`
-  `DOCUMENTING`, `FailureType` `DOCUMENTATION`, `ResumeAt` `REVIEWING_FINAL`,
-  `RerunThrough` `NONE`), with frame 1 below it. On 2026-11-30, right after the
-  tenth rework returned to final review, and before any review ran, the user
-  asked in this conversation, in the same words, for
-  `artifacts/next_cycle_inputs.md` to be reviewed again for correctness, major
-  errors only. The inputs are the tenth rework's, with the same record hashes
-  listed below, plus `next_cycle_inputs.md` at `038750a1b068b14e`.
+- This pass is the user's twelfth rework. After the eleventh rework, the eleven
+  reworks' changes were committed (`9ceb461`), final review's seventh pass
+  passed (`084d311`, C74 to C77), frame 1 was popped and synchronization
+  resumed. Before any reconciliation ran, the user asked on 2026-11-30 for two
+  entries under "Pushed to later steps" in `artifacts/next_cycle_inputs.md` to
+  change, and to record them only, with no code or prompt change. Synchronizer
+  routed it here (`59f5027`) with a new frame 1 (`From` `SYNCHRONIZING`, `Owner`
+  `DOCUMENTING`, `FailureType` `DOCUMENTATION`, `ResumeAt` `SYNCHRONIZING`,
+  `RerunThrough` `NONE`), the only frame. The request is the last part of
+  `Active Work.Request`. It also replaces the final review's wording of the
+  survey self-check ("The step 4 direction", under **Questions, Limitations, and
+  Later Dependencies**). HEAD `59f5027`, clean tree at entry,
+  `next_cycle_inputs.md` at `038750a1b068b14e`.
+- The eleventh rework ran under an earlier frame 2 (`From` `REVIEWING_FINAL`,
+  `Owner` `DOCUMENTING`, `FailureType` `DOCUMENTATION`, `ResumeAt`
+  `REVIEWING_FINAL`, `RerunThrough` `NONE`), popped when it passed, with the old
+  frame 1 below it. On 2026-11-30, right after the tenth rework returned to
+  final review, and before any review ran, the user asked in this conversation,
+  in the same words, for `artifacts/next_cycle_inputs.md` to be reviewed again
+  for correctness, major errors only. The inputs were the tenth rework's, plus
+  `next_cycle_inputs.md` at `038750a1b068b14e`.
 - The tenth rework ran under the earlier frame 2 with those fields, popped when
   it passed. Its fields matched the four before it (`From` `REVIEWING_FINAL`,
   `Owner` `DOCUMENTING`, `FailureType` `DOCUMENTATION`, `ResumeAt`
@@ -99,20 +111,30 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
   `pydelity-output/gpf-math-0.3.0-nbr/pages/0032.json` (0 figures) and
   `pydelity-output/gpf-math-0.3.0/default/pages/0032.json` (6), both local and
   untracked.
-- Records, by the first 16 hex digits of their SHA-256, unchanged from the start
-  of the sixth rerun to the end of the eleventh rework:
+- Records, by the first 16 hex digits of their SHA-256, at the twelfth rework.
+  The first six were unchanged from the start of the sixth rerun:
   - scope `.standards/docs/scope/<cycle>.md` `3565b27a97c30f79`
   - design `.standards/docs/specs/<cycle>.md` `ff19a44dd8149caa`
   - plan `.standards/docs/development/<cycle>.md` `47aa02e052e7c726`
   - verification `.standards/docs/verification/<cycle>.md` `56ac42dcaf03ed31`
   - implementation review `.standards/docs/reviews/<cycle>/implementation.md`
     `f24f7d0b1d35272c`
-  - final-deliverable review
-    `.standards/docs/reviews/<cycle>/final-deliverable.md` `b77b382d9f34d42c`
-    (`COMPLETE`, before this rerun)
-  - synchronization record `.standards/docs/synchronization/<cycle>.md`
-    `f058118259c689fa` (`IN_PROGRESS`, the finding open)
   - context `.standards/CONTEXT.md` `0e940ffe605aecff`
+  - final-deliverable review
+    `.standards/docs/reviews/<cycle>/final-deliverable.md` `294cee3d56a86f8a`
+    (`COMPLETE`, seventh pass). It was `b77b382d9f34d42c` from the sixth rerun
+    to the end of the eleventh rework.
+  - synchronization record `.standards/docs/synchronization/<cycle>.md`
+    `214a218672851ea3` (`IN_PROGRESS`,
+    `.standards/docs/synchronization/<cycle>.md#D-001` still open, its
+    2026-11-30 note routing this rework). It was `f058118259c689fa` through the
+    eleventh rework.
+- Behavior sources read for the twelfth rework, unchanged since the fifth rerun:
+  `src/pydelity/extracting/prompts.py` `df861836dd8094d3` (`_LABELS_HEADING`,
+  `_labels`, which sends each label's role, kinds and description, and both
+  prompts, which put `_RULES` before the labels) and
+  `src/pydelity/surveying/schemas.py` `6ece5e586653be70` (`ItemRole.ARTIFACT`,
+  `Label`, `Proposal.artifacts`).
 - Fifth rerun's records, kept as history: started on HEAD `0883e38`, with these
   hashes unchanged through that pass:
   - scope `.standards/docs/scope/<cycle>.md` `83f6b2494421460e`
@@ -149,9 +171,9 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
   example, package or release config was changed.
 - Collaboration, target and user style are reused from this record. User style
   `tony` (`.standards/user-styles/documenter/tony.md` `e93537bf4a93ad0c`),
-  selected again by the user for this pass. Technology style: Python, for the
-  code examples in earlier passes. This pass changed no code example, so it
-  loaded no technology style.
+  selected by the user in earlier passes and reloaded for this one. Technology
+  style: Python, for the code examples in earlier passes. This pass changed no
+  code example, so it loaded no technology style.
 - Project references: `NONE` (`.standards/project-references/documenter/` does
   not exist).
 
@@ -161,6 +183,51 @@ Audiences: users who run pydelity from the command line or Python, and, for
 `artifacts/next_cycle_inputs.md`, the next cycle's roles and the user. Each
 surface below was edited, saved, formatted and read back. Hashes are the final
 content.
+
+### Twelfth rework: two entries under "Pushed to later steps"
+
+- `artifacts/next_cycle_inputs.md` `9f6277b1ca2e7559` (620 lines and 6,172
+  words). AC: `AC-049`, which asks the file to hold what is pushed to later
+  steps.
+- New entry "Layout rules before label descriptions (page extraction, not yet
+  scheduled)", placed after "Two box rules for the page prompt", as the user
+  asked. It proposes a sentence for `_LABELS_HEADING` saying an item's kind
+  follows the layout rules, never a label's description, with the example
+  wording "An item's kind follows the rules above, never a label's
+  description.". "Above" holds because both prompts put `_RULES` before the
+  labels. Evidence read for it:
+  - `_labels` sends each label's description with its role and kinds, in both
+    page extraction prompts.
+  - The surveys of `pydelity-output/caps-0.3.0-nbr` and `caps-0.3.0-nbr-verify`
+    (the latest whole-CAPS runs, without and with verifiers) describe the boxes
+    as "the boxed per-term requirement and assessment tables" and "the per-term
+    requirement tables with their CONTENT/CONCEPTS/SKILLS and ASSESSMENT parts".
+    The four earlier whole-CAPS surveys also call them tables.
+  - At breaks 0065-0066, 0085-0086 and 0097-0098 of the run with verifiers, one
+    page gives the box as a table and the other as a container, and each break
+    records it in `mismatched_boxes`. In the run without verifiers, page indexes
+    66, 86 and 98 hold no table, pages 65, 85 and 97 give the box's body as text
+    items and containers, and no break records a box in two forms. The entry
+    keeps the user's caution that one pair of runs can't separate this from
+    run-to-run variation.
+- Changed entry "A check of the survey's profile in code (the survey, not yet
+  scheduled)", narrowed to the page furniture check. The label-description part
+  is replaced by one sentence on why code can't check it, with the user's
+  reasons. Evidence read for it:
+  - `Proposal.artifacts` holds the page furniture the survey found, and
+    `ItemRole.ARTIFACT` is the page furniture role.
+  - `pydelity-output/caps-0.3.0-box-verify`: `proposal.artifacts` has 4 entries,
+    no label has the role `artifact`, and the page files hold 140
+    `no_matching_label` issues. The check would catch it.
+  - `pydelity-output/real/anthropic/japan_official_gazette_2019_extra_9`:
+    `proposal.artifacts` has 4 entries, no `artifact` label, and 3
+    `no_matching_label` issues. The check would catch it too. In the gazette
+    runs that kept a furniture label, the one `no_matching_label` issue left is
+    about a field item with role body, which this check doesn't cover and the
+    entry doesn't claim.
+- Nothing else in the file names the description idea, and the observation on a
+  missing furniture label and the **Risks** entry on the box rules still agree
+  with both entries. No other line changed.
 
 ### Eleventh rework: no major error found
 
@@ -736,6 +803,28 @@ criteria.
 
 ## Checks and Applicability
 
+### Twelfth rework
+
+All commands ran from the repository root on macOS on 2026-11-30, against HEAD
+`59f5027` plus this pass's unstaged changes.
+
+1. `node .standards/bin/check.mjs` at entry: "STANDARDS check passed.", exit 0.
+2. Claims. Read here, not by subagents: the code named under **Assessed Inputs
+   and Boundary**, and the run folders' `pdf_survey.json` and page files through
+   short read-only Python and `grep` scripts, with the results stated under
+   "Twelfth rework" above. Every `no_matching_label` issue appears twice in a
+   page file, as its `check` and in its `message`, so the 280 matches in
+   `caps-0.3.0-box-verify` are 140 issues.
+3. `node scripts/format_markdown.mjs artifacts/next_cycle_inputs.md` left the
+   file as written (`9f6277b1ca2e7559`). The same script formatted this record
+   and `STATE.md`, and its own check run passed.
+   `markdownlint-cli2 "**/*.md" "#node_modules" "#docs/node_modules"`: 244
+   files, 0 issues, exit 0.
+4. `node .standards/bin/check.mjs` after this record was completed and the state
+   moved to `REVIEWING_FINAL`: "STANDARDS check passed.", exit 0. The input
+   hashes listed above were taken again at that point and all match, with the
+   notes at `9f6277b1ca2e7559`.
+
 ### Eleventh rework
 
 All commands ran from the repository root on macOS on 2026-11-30, against HEAD
@@ -1010,11 +1099,15 @@ Limits:
 `NONE` for documentation. No `DOC-NNN` entry is open. Dependencies outside this
 role, none of which blocks this gate:
 
-- Final review reruns on the sixth rerun's and the five reworks' changes, which
-  frame 2's `ResumeAt` and frame 1's `RerunThrough` both reach, then frame 1
-  returns to synchronization, which rechecks the finding against the scope, the
-  design and `artifacts/next_cycle_inputs.md`. The finding stays open in the
-  synchronization record for Synchronizer to close.
+- Final review reruns on the twelfth rework's change to
+  `artifacts/next_cycle_inputs.md`, which its seventh pass read at
+  `038750a1b068b14e` (C75) for `AC-049`. Its "The step 4 direction" still words
+  the survey self-check the old way. That report is Reviewer's, and this record
+  doesn't change it. Then frame 1 returns to synchronization, which reconciles
+  the changed file and the review and rechecks
+  `.standards/docs/synchronization/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md#D-001`.
+  The finding stays open in the synchronization record for Synchronizer to
+  close.
 - `AC-042` passed on pull request 20 at `63272a8` (final review C59), and HEAD's
   content outside `.standards/` and `artifacts/` still equals it. `AC-045` (the
   0.3.0 release pull request) happens after merge, as the scope says.
@@ -1028,14 +1121,16 @@ role, none of which blocks this gate:
 
 ## Resume and Conclusion
 
-- Next: this pass owns frame 2, whose `RerunThrough` is `NONE`. The gate passes,
-  so frame 2 is popped and the cycle resumes `REVIEWING_FINAL` (kind
-  `FINAL_DELIVERABLE`). Frame 1 stays, with final review as its rerun boundary,
-  and returns to `SYNCHRONIZING`. On a further rework, compare the hashes above
-  with the current files first.
-- Sixth to tenth reworks, kept as history: each owned an earlier frame 2, popped
-  it and resumed `REVIEWING_FINAL`, and the next rework came before any review
-  ran.
+- Next: this pass owns frame 1, whose `ResumeAt` is `SYNCHRONIZING`. The gate
+  passes. The final review's seventh pass relied on the file this pass changed,
+  so final review must rerun before synchronization. Frame 1 keeps
+  `RerunThrough: REVIEWING_FINAL`, and the cycle moves forward to
+  `REVIEWING_FINAL` (kind `FINAL_DELIVERABLE`). Final review is the boundary.
+  When it passes, it pops frame 1 and resumes `SYNCHRONIZING`. On a further
+  rework, compare the hashes above with the current files first.
+- Sixth to eleventh reworks, kept as history: each owned an earlier frame 2,
+  popped it and resumed `REVIEWING_FINAL`, and the next rework came before any
+  review ran, until final review's seventh pass passed after the eleventh.
 - Sixth rerun, kept as history: it ran inside frame 1 and took the forward
   handoff to `REVIEWING_FINAL`. The user's sixth rework came before any review
   ran.

@@ -592,10 +592,27 @@ whenever work is moved out of the current step.
   covered only the first column), and does not say whether a field's box
   includes its printed label (OpenAI's W-9 boxes covered only the input area,
   Anthropic's took in the label). The user accepted both for 0.2.0.
+- **Layout rules before label descriptions (page extraction, not yet
+  scheduled).** Page extraction gets each label's description with the labels,
+  and the surveys of the latest whole-CAPS runs, with and without verifiers,
+  described the one-column requirement boxes as tables. A sentence in the label
+  instructions (`_LABELS_HEADING` in `src/pydelity/extracting/prompts.py`), such
+  as "An item's kind follows the rules above, never a label's description.",
+  would keep the model from taking an item's kind from a description. In the run
+  with verifiers, 3 boxes are a table on one page and a container on the other,
+  and the descriptions may have pushed them toward tables, though one pair of
+  runs can't separate that from run-to-run variation. The change adds no model
+  call.
 - **A check of the survey's profile in code (the survey, not yet scheduled).**
-  Code could check that the profile has a page furniture label when the survey
-  found running headers or footers, and that no label's description contradicts
-  page extraction's rules.
+  When the survey found page furniture (`proposal.artifacts` in
+  `pdf_survey.json` is not empty), at least one profile label must have the role
+  `artifact`. This catches a survey or survey verifier that leaves out the page
+  furniture label, as in the Japanese gazette and the whole-CAPS run with
+  verifiers (140 `no_matching_label` issues). Code can't check label
+  descriptions against page extraction's rules without the page images. Seeing
+  that "per-term requirement tables" contradicts the one-column box rule takes
+  knowing the boxes are one column, and matching words would work only in
+  English and would also flag real ruled tables.
 - **A stage that fixes review issues after each step (not yet scheduled).** A
   model reads the step's review list, decides which issues are worth fixing, and
   fixes them. Its guards would check each fix again, keep the original when the
