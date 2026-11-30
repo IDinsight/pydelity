@@ -302,8 +302,8 @@ Scoped before the pipeline was split into one cycle per step.
   crosses pages join into one container. An outline tree of headings, with
   `section_path` as outline ancestors outermost first. Contents-page mismatches
   and cross-page role or kind inconsistencies go on the review list. Each list
-  item gets an ID, and table grids mark spans as spans, plus a filled-down view
-  for grouped tables unless `fill_down` is off.
+  item gets an ID, and table grids mark spans as spans. Filled-down views of
+  grouped tables moved to a later step (see "Pushed to later steps").
 - Domain schema (step 5): without a user schema, `schema_proposed.json` (`x-key`
   on every array of objects with required key fields, `x-verbatim` only on
   strings, a place for content that is not a main record) and `schema_notes.md`
@@ -597,17 +597,19 @@ whenever work is moved out of the current step.
   - A `newline` cell join, where the later cell starts a new bullet or
     sub-heading, joins the two texts on a new line.
   - A `no_content` break has a blank page, or one with only page furniture, on
-    one side. Whether a unit that continues around that page is joined across it
-    is open.
+    one side. A unit that continues around that page stays split in assembly
+    (the user's choice, 2026-11-30). Joining it is content that continues
+    between pages that do not follow each other (below).
   - At a break whose two verdicts differ (`verdicts_differ`), whether assembly
     joins by the kept verdict, waits for a person, or does something else is
     open.
   - Content that continues between pages that do not follow each other, such as
     text that jumps to a later page or a table interrupted by a full-page
-    figure, gets no verdict (assembly or later).
-  - The verdict does not name a "continued on the next page" note on page N, so
-    assembly would keep it in the joined text (assembly or page-break
-    verification, not yet scheduled).
+    figure, gets no verdict (after assembly, not yet scheduled).
+  - The verdict does not name a "continued on the next page" note on page N, and
+    assembly keeps it where page extraction put it. The user chose on 2026-11-30
+    to keep such notes as printed, since the PDF shows them, so no step is to
+    remove them.
 - **Translation (after assembly, step 4 or later).** An optional step that
   translates extracted text into a target language the user sets, worth having
   for other uses though KGForEdGlobal does not translate. A run for
@@ -658,3 +660,11 @@ whenever work is moved out of the current step.
   fixes them. Its guards would check each fix again, keep the original when the
   fix is worse, record each decision, send the fix to the step that owns the
   output, and run the later steps again.
+- **Filled-down views of grouped tables (a later step or an adapter, not yet
+  scheduled).** Where a row label such as "PHONICS" covers the blank cells below
+  it, a copy of the table with the label repeated into each row lets a program
+  read each row on its own. Assembly leaves it out (the user's choice,
+  2026-11-30): only a consumer that reads a table one row at a time needs it,
+  steps 5 and 6 send the model whole boxes or sections, and on CAPS
+  KGForEdGlobal's fill-down changed 0 of 52 tables (the brief's E11). Whoever
+  picks it up has the model decide the grouping.
