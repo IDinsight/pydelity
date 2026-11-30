@@ -172,3 +172,12 @@ On return: recompute every hash above and reconcile each change. Check D-001
 against the corrected scope, the updated `next_cycle_inputs.md` and the final
 review's recheck. Recheck every current AC if Scoper changed the acceptance set.
 Then apply the full gate.
+
+2026-11-30: synchronization resumed from `REVIEWING_FINAL` at `084d311`, and
+before any reconciliation ran the user asked for a twelfth rework of two "Pushed
+to later steps" entries in `next_cycle_inputs.md` (see `Active Work.Request`).
+Neither entry already said it. The scope and design name neither idea, so the
+rework goes to `DOCUMENTING` as a `DOCUMENTATION` rework, with a recovery frame
+whose `ResumeAt` is `SYNCHRONIZING`. Nothing above was reconciled again; on
+return, do it as the paragraph above says, against the reworked file and any
+review rerun Documenter plans.
