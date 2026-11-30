@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -30,8 +30,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
-`The scope's repair-pass non-goal now follows the user's step 4 direction (D-001), and the acceptance set is unchanged. Reruns: Architect drops the repair pass from the Build Plan note and the Risks line, then RESUME to DOCUMENTING for artifacts/next_cycle_inputs.md (AC-049), then final review. Development, verification and implementation review are unaffected, as no AC, behavior, technical decision, code or test changes.`
+`Kind`: `RESUME` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
+`The design now follows the user's step 4 direction in place of the repair pass (Build Plan note, two Risks entries and one Alternatives line); no technical decision, AC coverage, code or test changes. Reruns: Documenter updates artifacts/next_cycle_inputs.md (AC-049, D-001), then final review, then a return to SYNCHRONIZING.`
 
 ## Recovery
 

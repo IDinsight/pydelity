@@ -1557,8 +1557,9 @@ be built in either order:
 New code follows the user styles' module order and keyword-argument order. Tests
 are Tester's; the guides (how page extraction shows neighboring pages and gives
 a box one form, and how page-break verification records and lists a box in two
-forms), README and `artifacts/next_cycle_inputs.md` (the repair pass under
-"Pushed to later steps") are Documenter's.
+forms), README and `artifacts/next_cycle_inputs.md` (the user's step 4
+direction, with step 4's chain joins under "Pushed to later steps" in place of a
+pass that extracts pages again) are Documenter's.
 
 ## Risks and Follow-up
 
@@ -1609,8 +1610,11 @@ forms), README and `artifacts/next_cycle_inputs.md` (the repair pass under
   box the same way. Code cannot find it alone: a table ending page N and a
   container starting page N+1 can be two boxes. A judgment can also record two
   separate boxes as one, which only adds a review line. The listing loses no
-  content and joins nothing, so assembly leaves such a box in two parts until a
-  later repair pass extracts the pages again.
+  content and joins nothing. Under the user's step 4 direction of 2026-11-29,
+  assembly joins each chain of pieces that the verdicts join with one model
+  call, checked by code, and a box in `mismatched_boxes` is joined in its chain
+  there. No pass extracts the pages again, so a box that no judgment records
+  stays in two parts.
 - The neighboring pages cost money on every page. On the whole CAPS PDF, the
   page's own image is about 4,700 of an extractor request's 10,600 input tokens
   (C54's ledger, whose lines fit about $5 per million tokens written to the
@@ -1687,9 +1691,11 @@ forms), README and `artifacts/next_cycle_inputs.md` (the repair pass under
   A); whether a `no_content` page breaks a unit that continues around it; how
   assembly keeps a `repeat` cell's text once and drops its continuation marker;
   that assembly joins a `newline` cell with a line break, as it joins code; what
-  assembly does at a break whose two verdicts differ; and a pass that extracts
-  the pages of a box in two forms again (the user's choice), which assembly
-  would need before it can join such a box.
+  assembly does at a break whose two verdicts differ; and the user's step 4
+  direction of 2026-11-29, under which step 4 makes one model call per chain of
+  pieces that the verdicts join across consecutive breaks, checked by code,
+  joins a box that `mismatched_boxes` records in that call, and runs no pass
+  that extracts pages again before assembly.
 - Verdict files from the earlier 0.3.0 builds, such as the user's real-run
   folders, are not migrated. `PROMPT_VERSION` and `BREAK_SCHEMA_VERSION` stay at
   1 and `"1.0"`, as the scope says. A file whose verifier ran has the old
@@ -1769,8 +1775,9 @@ forms), README and `artifacts/next_cycle_inputs.md` (the repair pass under
   rejected. Telling a bullet or sub-heading from wrapped text needs marker and
   language rules (`AC-022`).
 - A join between a table on one page and a container on the other: rejected. The
-  scope fixes the layout in page extraction instead, and assembly would have to
-  turn table rows into headings and lists.
+  scope fixes the layout in page extraction instead and makes such a join a
+  non-goal. A box still in two forms is recorded in `mismatched_boxes`, and step
+  4's model call for its chain joins it.
 - Recording a box in two forms in `containers`, with a table's item ID on one
   side: rejected. `containers` would no longer always pair two container IDs, so
   assembly and the `ids` check would have to tell the cases apart, and the
