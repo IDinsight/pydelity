@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/survey-artifact-role-check-layout-rule-20261130T162335Z-06d56ab8.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-002 (label sentence in page extraction's instructions)?`
+`Continue with DEV-003 (neighbor_pages reaches each page's context and requests)?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

@@ -42,7 +42,8 @@ _DIRECTIONS = {
 _LABELS_HEADING = """\
 Labels. Give each item a label from this PDF's labels, below. Use a label whose role \
 is the item's role and whose kinds include the item's kind; use "other" only when no \
-other label fits. Give each container the label that fits it best."""
+other label fits. Give each container the label that fits it best. An item's kind \
+follows the rules above, never a label's description."""
 
 # The verifier's review list.
 _REVIEW = """\

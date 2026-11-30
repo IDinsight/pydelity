@@ -126,7 +126,7 @@ The user approved the name `artifact_label` with the plan.
 
 ### DEV-002 — Label sentence in page extraction's instructions
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-005`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-005`
 
 **Goal**
 
@@ -150,6 +150,23 @@ hold it once, after the rules and before the first label line.
 `uv run --locked pytest tests/pydelity/extracting` (failures expected only where
 a test fixes the old heading text); a scratch script printing the labels part of
 both system messages.
+
+**Self-Check Evidence**
+
+Assessed content: the DEV-001 commit plus the uncommitted change to
+`src/pydelity/extracting/prompts.py` (`_LABELS_HEADING` only). Commands ran from
+the repository root outside the sandbox.
+
+- `just lint`: passed; the reference pages did not change.
+- `uv run --locked pytest --doctest-modules src`: 42 passed, 1 skipped.
+- `uv run --locked pytest tests --numprocesses auto`: 275 passed, 1 failed, the
+  same expected DEV-001 failure
+  (`test_validators.py::test_a_well_formed_answer_passes_every_check`). No
+  extraction test fixes the old heading text.
+- Scratch `dev002_check.py` (session scratchpad): with the extraction tests'
+  labels, `extract_page(...).system_message` and
+  `verify_page(...).system_message` each hold the sentence once, after the
+  rules' last paragraph and before the first label line.
 
 ---
 
