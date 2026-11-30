@@ -20,23 +20,101 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
   (2026-11-29, committed as `9176e86`) covered the new-line cell join, the
   page-index hints heading and the boxed one-column rule (`AC-065` to `AC-068`).
   Final review then reread the user's whole-CAPS runs on those prompts and the
-  user asked for the fifth rework (R-7).
-- This pass is the fifth rerun, under recovery frame 2 (`From`
-  `REVIEWING_FINAL`, `Owner` `SCOPING`, `RerunThrough` `DOCUMENTING`), with
-  frame 1 still below it. It covers page extraction showing the neighboring
-  pages (`AC-071`), the one-form rule (`AC-072`), counting their images in the
-  estimate (`AC-073`), page-break verification recording a box in two forms
-  (`AC-069`) and listing it (`AC-070`), and the docs requirement for all three
-  (`AC-074`). Every conclusion below was rechecked against the current inputs.
-- Started 2026-11-29 on `tz6/pipeline-step-3`, HEAD `0883e38`, clean tree. The
-  comparison is HEAD against the working tree. The behavior change under
-  documentation is `9176e86..0883e38`: `cafa54b` (neighboring pages, the
-  one-form rule, image counting, `mismatched_boxes`, `box_forms_differ` and the
-  regenerated reference pages), `9ea00a5` (tests), and the Scoper, Architect,
-  Developer, Tester and implementation Reviewer records. This pass's
-  documentation changes are unstaged on top of `0883e38`.
+  user asked for the fifth rework (R-7). The fifth rerun (2026-11-29, committed
+  as `63272a8`) covered the neighboring pages, the one-form rule and boxes in
+  two forms (`AC-069` to `AC-074`).
+- This pass is the user's eleventh rework, under a new recovery frame 2 with the
+  same fields as the five before it (`From` `REVIEWING_FINAL`, `Owner`
+  `DOCUMENTING`, `FailureType` `DOCUMENTATION`, `ResumeAt` `REVIEWING_FINAL`,
+  `RerunThrough` `NONE`), with frame 1 below it. On 2026-11-30, right after the
+  tenth rework returned to final review, and before any review ran, the user
+  asked in this conversation, in the same words, for
+  `artifacts/next_cycle_inputs.md` to be reviewed again for correctness, major
+  errors only. The inputs are the tenth rework's, with the same record hashes
+  listed below, plus `next_cycle_inputs.md` at `038750a1b068b14e`.
+- The tenth rework ran under the earlier frame 2 with those fields, popped when
+  it passed. Its fields matched the four before it (`From` `REVIEWING_FINAL`,
+  `Owner` `DOCUMENTING`, `FailureType` `DOCUMENTATION`, `ResumeAt`
+  `REVIEWING_FINAL`, `RerunThrough` `NONE`), with frame 1 below it. On
+  2026-11-30, right after the ninth rework returned to final review, and before
+  any review ran, the user asked in this conversation for
+  `artifacts/next_cycle_inputs.md` to be reviewed again for correctness, looking
+  for major errors only, not nitpicks, nice-to-haves or minor issues. The inputs
+  were the ninth rework's, plus `next_cycle_inputs.md` at `c6d34f212cf9918e`.
+- The ninth rework ran under the earlier frame 2 with those fields, popped when
+  it passed. Its fields matched the three before it (`From` `REVIEWING_FINAL`,
+  `Owner` `DOCUMENTING`, `FailureType` `DOCUMENTATION`, `ResumeAt`
+  `REVIEWING_FINAL`, `RerunThrough` `NONE`), with frame 1 below it. Right after
+  the eighth rework returned to final review, and before any review ran, the
+  user asked in this conversation, in the same words, for
+  `artifacts/next_cycle_inputs.md` to be reviewed again for correctness. The
+  inputs were the eighth rework's, plus `next_cycle_inputs.md` at
+  `df712640ac5f088b`.
+- The eighth rework ran under the earlier frame 2 with those fields, popped when
+  it passed. Right after the seventh rework returned to final review, and before
+  any review ran, the user asked in this conversation for
+  `artifacts/next_cycle_inputs.md` to be reviewed again for correctness. The
+  inputs were the seventh rework's, plus `next_cycle_inputs.md` at
+  `f272ac818c142f7e`.
+- The seventh rework ran under the earlier frame 2 with those fields, popped
+  when it passed. Right after the sixth rework returned to final review, and
+  before any review ran, the user asked in this conversation, in the same words,
+  for `artifacts/next_cycle_inputs.md` to be reviewed again for correctness and
+  kept short. The request is in `Active Work.Request`. The inputs are the sixth
+  rework's, with the same record hashes listed below, plus
+  `next_cycle_inputs.md` at `c3d35389c181fe00`.
+- The sixth rework ran under the earlier frame 2 with those fields, popped when
+  it passed. Right after the sixth rerun below handed off to final review, and
+  before any review ran, the user asked in this conversation for
+  `artifacts/next_cycle_inputs.md` to be reviewed again for correctness and made
+  short, concise and to the point, with repetition and redundancy removed. The
+  request is in `Active Work.Request`. The inputs are the sixth rerun's, with
+  the same record hashes listed below, plus `next_cycle_inputs.md` at
+  `46f85f202d76abc7` and the code at HEAD `3c1d536`, unchanged.
+- The sixth rerun ran under recovery frame 1 (`From` `SYNCHRONIZING`, `Owner`
+  `SCOPING`, `FailureType` `SCOPING`, `ResumeAt` `SYNCHRONIZING`, `RerunThrough`
+  `REVIEWING_FINAL`), the only frame then. It answers the synchronization
+  finding
+  `.standards/docs/synchronization/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md#D-001`.
+  After the real runs, the user chose on 2026-11-29 that step 4 joins what
+  crosses pages with one model call per chain, checked by code, and that no pass
+  extracts pages again before assembly. Scoper changed the repair-pass non-goal
+  to match (`1b6ba74`, no AC changed), and Architect the design's Build Plan
+  note, two Risks entries and one Alternatives line (`3c1d536`). That pass
+  carried the direction into `artifacts/next_cycle_inputs.md` (`AC-049`).
+- Started 2026-11-29 on `tz6/pipeline-step-3`, HEAD `3c1d536`, clean tree. The
+  comparison is HEAD against the working tree. `git diff --stat 63272a8 HEAD`
+  changes only `.standards/` records (the final review, the synchronization
+  record, the scope, the design and `STATE.md`). Nothing under `src/`, `tests/`,
+  `scripts/`, `docs/`, `examples/`, `.github/`, `README.md`, `pyproject.toml` or
+  `uv.lock` changed after the fifth rerun, so no behavior changed. This pass's
+  one change is unstaged on top of `3c1d536`.
+- Sources for the direction, read in this pass: the final review's "The step 4
+  direction", L17 and L19 under **Questions, Limitations, and Later
+  Dependencies**, with C54, C64 to C66 and C72 for the run figures, the
+  finding's required correction and its two non-blocking notes, the scope's
+  changed non-goal, the design's changed lines, and `artifacts/design_brief.md`
+  "Step 4 (assembly) design points" (`46de720d7a0f4d25`). The GPF math page
+  index 32 figure count was read from
+  `pydelity-output/gpf-math-0.3.0-nbr/pages/0032.json` (0 figures) and
+  `pydelity-output/gpf-math-0.3.0/default/pages/0032.json` (6), both local and
+  untracked.
 - Records, by the first 16 hex digits of their SHA-256, unchanged from the start
-  of this pass to its end:
+  of the sixth rerun to the end of the eleventh rework:
+  - scope `.standards/docs/scope/<cycle>.md` `3565b27a97c30f79`
+  - design `.standards/docs/specs/<cycle>.md` `ff19a44dd8149caa`
+  - plan `.standards/docs/development/<cycle>.md` `47aa02e052e7c726`
+  - verification `.standards/docs/verification/<cycle>.md` `56ac42dcaf03ed31`
+  - implementation review `.standards/docs/reviews/<cycle>/implementation.md`
+    `f24f7d0b1d35272c`
+  - final-deliverable review
+    `.standards/docs/reviews/<cycle>/final-deliverable.md` `b77b382d9f34d42c`
+    (`COMPLETE`, before this rerun)
+  - synchronization record `.standards/docs/synchronization/<cycle>.md`
+    `f058118259c689fa` (`IN_PROGRESS`, the finding open)
+  - context `.standards/CONTEXT.md` `0e940ffe605aecff`
+- Fifth rerun's records, kept as history: started on HEAD `0883e38`, with these
+  hashes unchanged through that pass:
   - scope `.standards/docs/scope/<cycle>.md` `83f6b2494421460e`
   - design `.standards/docs/specs/<cycle>.md` `bcaef8618a72118a`
   - plan `.standards/docs/development/<cycle>.md` `47aa02e052e7c726`
@@ -46,7 +124,8 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
   - final-deliverable review (interrupted, `IN_PROGRESS`)
     `.standards/docs/reviews/<cycle>/final-deliverable.md` `031e1199e8dbcde5`
   - context `.standards/CONTEXT.md` `0e940ffe605aecff`
-- Behavior sources inspected in this pass, in `cafa54b` and at HEAD:
+- Behavior sources inspected in the fifth rerun, in `cafa54b` and at `0883e38`,
+  unchanged since:
   - `src/pydelity/extracting/prompts.py`: the "Neighboring pages." paragraph and
     the one-form sentence in `_RULES`, `_images_line` (the closing line of both
     user messages), `neighbor_label`, `_turn` and `Neighbor`.
@@ -71,14 +150,395 @@ Cycle: build-step-3-page-break-verification-of-20261122T170208Z-00fe2896
 - Collaboration, target and user style are reused from this record. User style
   `tony` (`.standards/user-styles/documenter/tony.md` `e93537bf4a93ad0c`),
   selected again by the user for this pass. Technology style: Python, for the
-  code examples.
+  code examples in earlier passes. This pass changed no code example, so it
+  loaded no technology style.
 - Project references: `NONE` (`.standards/project-references/documenter/` does
   not exist).
 
 ## Documentation Work and Evidence
 
-Audiences: users who run pydelity from the command line or Python. Each surface
-below was edited, saved, formatted and read back. Hashes are the final content.
+Audiences: users who run pydelity from the command line or Python, and, for
+`artifacts/next_cycle_inputs.md`, the next cycle's roles and the user. Each
+surface below was edited, saved, formatted and read back. Hashes are the final
+content.
+
+### Eleventh rework: no major error found
+
+- `artifacts/next_cycle_inputs.md` `038750a1b068b14e`, unchanged by this pass.
+  AC: `AC-049`.
+- Method. Two subagents checked the whole file read-only, split this time by
+  kind of claim rather than by line. One traced every claim about code behavior
+  through the function bodies under `src/pydelity/` (file shapes, IDs,
+  fingerprints and reuse, checks, hints, the verifier comparison and the review
+  list, settings, CLI options, output modes, cost and spend, the test stand-in,
+  threading, and the limits under **Risks** and **Observations left for
+  later**). The other checked every claim about decisions, history and evidence
+  against the brief, this cycle's records, the earlier cycles' records in
+  `83743ef` and `af1b2d1`, git history, release config, KGForEdGlobal and the
+  local run folders. Both were given the major-error bar and not the earlier
+  passes' conclusions.
+- Result. Neither found a claim that is false and would lead step 4 to a wrong
+  decision, wrong code or a wrong assumption, so the file is unchanged.
+- Raised by the checkers as below the bar, and left as written:
+  - "The survey and page extraction were accepted on Anthropic and OpenAI runs"
+    is true of 0.2.0. Page extraction's 0.3.0 changes (the neighboring pages and
+    the one-form rule) ran on Anthropic only. The same section already asks the
+    user which providers step 4's runs use.
+  - "Spend control measures each real request, so `max_cost` still holds": the
+    per-request bound in `LedgerModel._upper_bound` uses the same 4 characters a
+    token and plain input rate as the estimate, so a request of mostly non-Latin
+    text could in principle go slightly over. The bound prices the whole output
+    allowance at the output rate, which leaves room in practice, and the same
+    bullet already names both approximations.
+  - A `no_content` break has no verifier judgment, so its `verification` is
+    `null` with the verifier on. The file already says such a break is written
+    with no request.
+
+### Tenth rework: major errors only
+
+- `artifacts/next_cycle_inputs.md` `038750a1b068b14e` (603 lines and 5,987
+  words). AC: `AC-049`, unchanged in substance.
+- Method. As in the ninth rework, two subagents each took half of the file
+  (lines 1–260 and 261–603) with the evidence sources but not the earlier
+  passes' conclusions, and checked it read-only. Each was told to report only
+  claims that are false and would lead step 4 to a wrong decision, wrong code or
+  a wrong assumption, and to leave out wording, precision and small counts.
+- The one error found, confirmed here before the edit: the `repeats` bullet
+  under "From page-break verification's reviews" said a wrongly named repeated
+  item is dropped "with no review line when no verifier runs", which implies a
+  verifier would list it. The comparison of two verdicts leaves out repeated
+  items (`compare_verdicts` docstring and the module docstring in
+  `verifying/validators.py`, and `_pair_differences`, which compares only the
+  end, start, join, text join, cell joins and repeated header rows), and
+  `review_issues` does not list the checks the verifier's verdict fails. So the
+  item gets no review line either way. The bullet now says so.
+- No major error in the first half. The checker confirmed the releases and
+  commits, the step 4 direction and its departure from the brief, the provider
+  and review-bar decisions, the hint and check rules, the output-mode rule, the
+  input shapes, ID rules, reuse rules, test stand-in routing and the cost
+  figures. It could not settle the W-9 page pairs from the stored text and
+  judged that no decision depends on them.
+- AC: `AC-049`.
+
+### Ninth rework: two independent checks
+
+- `artifacts/next_cycle_inputs.md` `c6d34f212cf9918e` (602 lines and 5,977
+  words). AC: `AC-049`, unchanged in substance.
+- Method. Two subagents, each given the file's half and the evidence sources but
+  not the earlier passes' conclusions, checked every claim read-only and
+  reported only what was wrong. Each finding below was then confirmed here
+  against the code or record named beside it before the file changed.
+- Errors fixed in the first half:
+  - The brief has design points for steps 1, 2, 4, 5 and 6, and only "options to
+    consider; not decided" for step 3 (`design_brief.md` heading at line 334).
+    The opening now says so.
+  - "The user styles for each role": `artifacts/user-styles/` holds seven roles,
+    with none for Auditor or Synchronizer. "For each role" is cut.
+  - The step 4 direction said the brief's "Step 4 (assembly) design points" join
+    pieces in code. That section covers the outline, `section_path`, the
+    consistency check, the table grid and grouping. The code joins are in the
+    brief's step table under "Agreed design directions" (row 4, "Chains from
+    verdicts only, text/table joins"). The line now names both. The final
+    review's "The step 4 direction" carries the same attribution, which is
+    Reviewer's to correct if it chooses, and no AC depends on it.
+  - Hints go on the review list "unless that step's verifier passed the answer
+    or its correction was kept". Page-break verification lists them unless the
+    second judgment matches the kept verdict (`review_issues` in
+    `verifying/validators.py`,
+    `if verification is None or verification.differences`). Added.
+  - Checks test consistency "against itself and the survey's profile". A verdict
+    is also checked against the two page files (`check_ids`, and the scope's
+    wording). Added.
+  - "Page extraction sends no stored text beyond the page's repeated lines and
+    form field values". Its verifier's request also quotes the stored lines a
+    text difference is about (`extracting/text_layer.py` and
+    `extracting/prompts.py` module docstrings). Added.
+  - "Native output on OpenAI": `output_mode` in `providers/factory.py` gives
+    prompted output to an OpenAI model whose profile lacks
+    `supports_json_schema_output`. The rule now reads per model, with that
+    fallback.
+  - "A fingerprint covers only what an output is made from, so a changed input
+    reruns its own outputs": a neighboring page's rotation and the provider
+    image limits are inputs outside the fingerprint, as the file's own Risks and
+    Observations say. The bullet now points to those.
+  - The comparison form keeps only letters, marks and digits, so punctuation and
+    line breaks drop out as well as spaces (`comparison_form` in
+    `extracting/text_layer.py`). Fixed.
+  - The W-9 sentence breaks are now labelled PDF pages, since break files use
+    page indexes.
+- Errors fixed in the second half:
+  - Per-step settings listed "a pause after the step" as something page-break
+    verification has. A run pauses only after a new survey or new page files
+    (`pipeline/runner.py` module docstring), so page-break verification, the
+    last step, has no pause after it. The lead-in now names page extraction
+    only, and the pause bullet says page-break verification has none yet.
+  - "Page extraction gives them as containers" (the CAPS requirement boxes):
+    where a box starts, page extraction gives its title and heading row as a
+    table, sometimes with the body (final review C65 and R-7, 36 box-start
+    pages). The adapter sentence now says it builds the one-column table from
+    those parts.
+  - `repeats`: `_repeat_matches` accepts containment either way against whole
+    printed texts (item text, list entry, joined row cells), so a word inside a
+    longer line does not match, while a text contained in a longer one does. The
+    bullet now says that.
+  - "Single-word misreadings never reach the review list" held only for long
+    lines (`_unmatched` flags a short line with most trigrams missing). It now
+    says "such misreadings".
+  - "Nothing beyond the checks catches … a wrong reading order": `reading_order`
+    and `text_dropped` are page extraction hints, listed without verifiers. It
+    now says "the checks and hints".
+  - The Japanese gazette's 8 and 7 issues include its `Signature1` issue (0.2.0
+    final review in `af1b2d1`), so the text differences are 6–7, and the line
+    says so.
+  - The field-use counts are counts of matching lines, as the record already
+    said. The file now says lines.
+  - The GPF math pages 57, 65, 73, 83, 94 and 50, 57, 65 are PDF pages (L7 and
+    C72, where C72 gives page indexes 49, 56 and 64). Now labelled.
+- Raised and kept as recorded:
+  - "33 of the 70 `append_rows` verdicts … with and without the neighboring
+    pages": the checker found 32 or 33 in the later run, depending on whether
+    width counts spanned columns. C72 gives 33, so the line keeps it.
+  - "From 8 to none … from 13 to 3": the final review's own figures (its AC
+    table and C65), after it set aside one false hit of its `mismatch.py`.
+  - "Nine breaks" with illustrations after a table: C24's count, which a rough
+    script cannot separate from other figures.
+  - Page 1 of the W-9 instructions ends with a lead-in ("…if:") to page 2's
+    numbered list. The note names sentences that cross pages, and that one ends
+    in a colon, so it is left out.
+- Not checkable from the repository, and left as recorded: as in the eighth
+  rework, plus "Server-side refusal fallbacks are off", which no code under
+  `src/` names, in the notes since `c63d891`, and whether pull requests 4 and 14
+  hold `83743ef` and `af1b2d1` (no network in the checker's sandbox, and the
+  eighth rework found both commits locally).
+- AC: `AC-049`.
+
+### Eighth rework: every claim checked
+
+- `artifacts/next_cycle_inputs.md` `df712640ac5f088b` (594 lines and 5,860
+  words). AC: `AC-049`, unchanged in substance.
+- Errors fixed:
+  - The merged message limit from the seventh rework said a `box_forms_differ`
+    issue can call "a table's missing ID" the container. `_box_issue` in
+    `verifying/validators.py` calls the other ID "the container" when one ID is
+    a table and the other is not, as when it is missing from its page. The
+    bullet now says that, as the line before the seventh rework did, and opens
+    "Some messages are loose", since it lists four.
+  - The per-step settings entry tied effort `high` to the default model
+    constant. Effort is its own setting, `advanced.<step>.effort`, default
+    `high` (`config/schemas.py`), and the model constant is in
+    `providers/profiles.py`.
+  - "`pdf_facts.json`'s structure summary holds only counts": `StructureFacts`
+    in `surveying/schemas.py` also holds flags (`tagged`, `marked`, `truncated`)
+    and a quality rating. It now says "counts and flags but no tags".
+  - The W-9 instructions were said to carry "a sentence from page 2 to page 3".
+    Read with PyMuPDF, sentences cross pages 2–3, 4–5 and 6–7, and the note now
+    names all three.
+- Checked and found right, beyond the seventh rework's list:
+  - Opening: tags `v0.1.0`, `v0.1.1` and `v0.2.0`, the cycle records in the
+    trees of `83743ef` and `af1b2d1`, `artifacts/user-styles/`, the MIT license.
+  - User decisions: the scope's retired `AC-050` and `AC-051` (Anthropic runs
+    only) and its review bar, `check_retries`, what the extraction prompt sends
+    (`extracting/prompts.py` module docstring), `PromptedOutput` and
+    `NativeOutput` in `providers/factory.py`, `max_cost` with no default,
+    `allow_over_max_cost`, `BudgetExceededError`, `--yes`/`-y`, every CLI
+    option's short form (including `-V` and `-h`), the PyMuPDF issue numbers
+    (from the survey cycle's notes in `c63d891`), CI's Python 3.13 and 3.14
+    jobs, fixture PDFs under 500 KB (largest 386,617 bytes), the brief's
+    questions 1 and 8.
+  - What step 4 builds on: `PageFile` and `BreakVerdict` fields, null
+    `container` and `caption_of` on an unmatched ref (`extraction.py`), item,
+    entry and container ID formats, boxes in points with origin top left,
+    `IssueName` and `StepName`, the four agent names, CI's check for stale
+    reference pages (`ci.yml` after `just lint`), and that page-break
+    verification needs a current page file for every page (guide
+    `page-breaks.md`).
+  - KGForEdGlobal: pydantic-ai 1.63.0 and PyMuPDF 1.26.7 in its `uv.lock`,
+    `DocumentIR` on a `BaseSchema` with `extra="forbid"`, `TextUnit.language`,
+    and the field-use counts, which reproduce from `kgs/` and `evals/` as
+    substring line counts (223, 72, 53, 31) and whole-word line counts (38, 23,
+    46, 19).
+  - Risks and observations: `genai-prices`, `advanced.models`, `detail`
+    `"original"`, `LedgerModel.request_stream` with no test, `asyncio.to_thread`
+    in the report and the probe, `PROMPT_CHARS_PER_TOKEN = 4`, no cache-write
+    pricing in `costs/budget.py`, `max_output_tokens` 32,000,
+    `REPEATED_MAX_LINES = 1000`, `STRUCTURE_ELEMENT_CAP = 20_000`, no neighbor
+    in `PageContext` (so not in the fingerprint), `_MATCH_DICE = 0.8`, the issue
+    and check names, Dependabot's setuptools ignore, uv's `required-version`,
+    Node `24.22.3`, `engines.node` equal to Astro's, and the `0.2.0` manifest.
+- Not checkable from the repository, and left as recorded: the 0.2.0 cost
+  figures (in the 0.2.0 notes at `0c7e5ce`, not in that cycle's records), the
+  release types release-please treats as releasable (its defaults, with no
+  override in `release-please-config.json`), Anthropic's 90-day upload expiry,
+  and the required checks on `main`. The "unless `fill_down` is off" wording has
+  been in the notes since `cb48b8d`, and the brief's settings column
+  ("keep_headers_footers, fill_down: off") does not settle the default.
+- AC: `AC-049`.
+
+### Seventh rework: a second check and further cuts
+
+- `artifacts/next_cycle_inputs.md` `f272ac818c142f7e` (593 lines and 5,844
+  words, against 604 and 5,931 after the sixth rework). AC: `AC-049`, unchanged
+  in substance.
+- Errors fixed, each checked against the code:
+  - "While a step's verifier is on, an output no verifier reviewed is made
+    again" is not true of page-break verification. `_needs_verifier` in
+    `verifying/verification.py` keeps the judge's verdict and runs only the
+    verifier. The bullet now says so. The survey (`saved_survey` in `survey.py`)
+    and page extraction (`_reusable_page` in `extraction.py`) do run again.
+  - "A break's judge and verifier get the same answers" misread the stand-in
+    server. They send the same request, so they take that break's answers in
+    turn (`tests/fixtures/mock_providers.py`, module docstring).
+  - A `newline` cell join was said to join "with a line break, as for code".
+    Code is the `newline` text join. The cell join puts the later text on a new
+    line (reference page `page-break-json.md`, `cell_joins`).
+  - A `no_content` break is now described by its `judgment` field, since the
+    verdict itself is not called `no_content`.
+  - The risk that `docs/pnpm-lock.yaml` may approach the large-file hook's 500
+    KB limit is removed. The file is 109,702 bytes.
+- Cut or merged:
+  - The record paths pattern in the opening is now "under `.standards/docs/` at
+    those commits".
+  - The opening's "the code and the docs site's reference pages describe what
+    was built" repeated the first line of "What step 4 builds on" and is gone.
+  - The release rule no longer repeats that STANDARDS is uninstalled before a
+    merge, which the opening says.
+  - The Arabic and Japanese misreading examples are gone, with the count kept.
+  - Three page-break message limits (`joins`, `item_id` and `box_forms_differ`,
+    `ProviderError`) are one bullet.
+  - The `Signature1` widget observation is one sentence.
+- Checked and kept as they are: every version constant (`PROMPT_VERSION` 1 in
+  the three prompt modules, `PROBE_VERSION` 1, every `*_SCHEMA_VERSION` "1.0" in
+  `schema_versions.py`), the step folders and their modules, Python and PyMuPDF
+  bounds in `pyproject.toml`, the `onnxruntime` lock entry, the exported async
+  functions and sync `load`, the CLI's `-np` and `-vf`, the
+  `Config.verify_<step>` properties, the default model constants,
+  `page_context`, `PdfWorker.page_image` and `crop`, `GRID = 1000`, the text
+  layer's NFKC, case-folding and trigrams, the stand-in server's patterns and
+  the one PDF with canned answers, `_walk_structure`, Node `24.22.3` in two
+  hooks and `docs.yml`, the KGForEdGlobal source paths, and evidence up to E23
+  in the brief.
+- AC: `AC-049`.
+
+### Sixth rework: the next-cycle notes checked and condensed
+
+- `artifacts/next_cycle_inputs.md` `c3d35389c181fe00` (604 lines and 5,931
+  words, against 641 and 6,414 at HEAD, before the sixth rerun added to it). AC:
+  `AC-049`, which still holds: "Pushed to later steps" lists the chain join and
+  the other work moved to later steps, and no step 3 entry.
+- Errors fixed, each checked against the code or the records:
+  - The title and opening said the file holds inputs for page-break verification
+    and that two steps are built. It now holds inputs for assembly (step 4), and
+    the opening lists this cycle with where its records will be. The final
+    review's L4 had left this to the next cycle's start, and the user's request
+    to check correctness brings it forward.
+  - "Each step gets one folder ... `verifying/`, `assembling/`, ... come next":
+    `verifying/` exists (`src/pydelity/verifying/`), so the list starts at
+    `assembling/`. Step nouns add `page_breaks` (`StepName` in `review.py`).
+  - Agents in `cost.jsonl` add `judge` (`verifying/llm.py` `JUDGE`).
+  - The stand-in server does not read a page request's first text line. It
+    searches for `Page index N (` (`_PAGE_LINE.search` in
+    `tests/fixtures/mock_providers.py`), which matters now that neighbor labels
+    come first, and it routes break requests by
+    `Page break between page indexes N and`.
+  - PyMuPDF calls run on `PdfWorker` in page-break verification too
+    (`verifying/verification.py` imports and opens it).
+  - Rate limits name `concurrent_breaks` beside `concurrent_pages`
+    (`config/schemas.py`).
+  - The verifier rule now says page-break verification's verifier judges again
+    and code compares, where only the survey's and page extraction's verifiers
+    return a correction.
+  - The risk that the hint rule "was not tried on the GPF reading and math PDFs"
+    is removed. 0.3.0's runs on both used it, and on GPF math the tables hold
+    the grade columns' marks one per cell (final review C72: "the header
+    '123456789', which the tables hold in order, one mark per cell").
+  - The whole-CAPS drop from 8 and 13 to none and 3 is attributed to the
+    neighboring pages and the one-form rule together, since both came in the
+    same rework, and the GPF split-table counts name their two runs.
+- Repetition and step 3 leftovers removed or merged:
+  - Removed as settled by this cycle: "Open for step 3's Scoper and Architect",
+    the step 3 bullet of the pipeline outcomes (its assembly parts, dropping
+    repeated header rows and items and folding markers, moved to the assembly
+    bullet), the step 3 KGForEdGlobal source, the brief's step 3 terms, the
+    survey-continuation inputs and option B notes, and the answers to the
+    brief's questions 3, 7, 9 and 12, which the built steps settle.
+  - "What step 3 builds on" became "What step 4 builds on", with the verdict
+    files beside the page files and a short "What a verdict holds" from
+    `BreakFile` and `BreakVerdict` (reference page `page-break-json.md`).
+  - The step 4 direction is stated once in "User decisions" and once in the
+    chain-join entry. The pointers to it from "Risks" and four observations are
+    gone.
+  - Merged: the four per-step settings entries into one; the version rule, the
+    "new output folders or `--overwrite`" line and the "Raising internal
+    versions again" entry into the backwards-compatibility rule; PyMuPDF's hang
+    fixes into the PyMuPDF rule; the two page furniture label observations; the
+    three header-row observations under one lead; the two GPF math
+    column-and-figure observations; the two lists of page-break check limits;
+    the box issue wording note into the `item_id` note; and the pre-survey
+    estimate note into the estimate risk. The assembly items (`repeat`,
+    `newline`, `no_content`, differing verdicts, pages that do not follow each
+    other, "continued on the next page" notes) are one "Applying the verdicts"
+    entry.
+  - Dropped as detail no later step needs: sign-off dates, the `git show`
+    example, the 2026-11-20 per-page costs, the survey verifier's output-token
+    range, the list of KGForEdGlobal parts page extraction did not port, and the
+    Japanese gazette test note.
+- Kept as they were, apart from wording: the design rules, platform and release
+  rules, constraints and non-goals, the other risks, the observations from page
+  extraction's and the verifier cycle's reviews, the loose ends, and the
+  not-yet-scheduled entries.
+- AC: `AC-049`.
+
+### Sixth rerun: the step 4 direction
+
+- `artifacts/next_cycle_inputs.md` (`46f85f202d76abc7` after that pass, final
+  content in the sixth rework above), answering the finding's three items:
+  - "User decisions that apply to later steps" gains an "Assembly (step 4)"
+    group with the direction: one model call per chain of pieces the verdicts
+    join, checked by code; no pass extracts pages again before assembly, a box
+    in two forms included; 0.3.0 ships as it stands; and the departure from the
+    brief's "Step 4 (assembly) design points", which step 4's Scoper and
+    Architect revise.
+  - "Pushed to later steps": "Joining each chain of pieces with one model call
+    (assembly, step 4)" replaces "Extracting a box's pages again (before
+    assembly, step 4)". It names the four jobs (tables of different widths, a
+    header row printed again, a box from `mismatched_boxes`, figures after a
+    table), the code checks on each answer, and that a failing chain goes on
+    assembly's review list and stays split. It says it replaces the dropped
+    pass.
+  - "Risks": the neighbors' cost bullet now gives the measured cost (69% more on
+    the whole CAPS PDF without verifiers, 86% with them, 39% on the five PDFs of
+    the acceptance runs) against the design's estimate, in place of "about 60%
+    ... The first real runs with them report the actual cost". The box rule
+    bullet adds that assembly's chain join joins a box a verdict records and a
+    box no verdict records stays in two parts.
+  - "Observations left for later", "From the user's real runs": the final
+    review's L17 (the survey's verifier dropping the page furniture label in one
+    whole-CAPS run, 140 `no_matching_label` issues, kept in a later run), and
+    L19's three run observations (the 3 breaks with a box in two forms with
+    verifiers and none without, the CAPS excerpt 0000-0001 header row counted as
+    0, and GPF math page index 32 losing its six illustrations with nothing to
+    note it). The GPF math entry points to the chain join and adds the later
+    run's counts (three split tables, the same 33 width mismatches). L19's cost
+    item is under "Risks" above.
+  - "Pushed to later steps" also gains, as not yet scheduled, the two ideas the
+    final review records from the same discussion: a check of the survey's
+    profile in code, and a stage that fixes review issues after each step.
+  - The finding's non-blocking notes: "Acceptance and reviews" now says the
+    survey and page extraction were accepted on Anthropic and OpenAI runs and
+    page-break verification on Anthropic runs only, that step 3's reviews kept
+    the major-issues bar, and asks the user about both for step 4. The title
+    still says the file holds inputs for step 3. The final review's L4 leaves
+    it, with "What step 3 builds on" and "Open for step 3's Scoper and
+    Architect", to the next cycle's start, and retitling alone would leave those
+    sections mismatched.
+  - AC: `AC-049`.
+- User docs, checked and left unchanged. The docs site and README describe a box
+  in two forms as recorded and listed, and name no repair pass or step 4 plan
+  (`grep -rn -i -E "repair|extract.{0,20}again|two forms|later step"` over
+  `README.md` and `docs/src/content/docs` outside `reference/`). Every guide,
+  start page, FAQ, README and `astro.config.mjs` hash listed below for the fifth
+  rerun matches the current file, rechecked in this pass. Their evidence still
+  applies, since no behavior, code example, setting or output changed after it.
 
 ### Fifth rerun: neighboring pages, one form per box, and boxes in two forms
 
@@ -136,7 +596,8 @@ below was edited, saved, formatted and read back. Hashes are the final content.
 - `faq.md` `7718eca6725f2d5d`: "What does pydelity send to the provider?" adds
   the neighbors' images for context, and "How much does a run cost?" says each
   page request carries up to three page images. ACs: `AC-071`, `AC-048`.
-- `artifacts/next_cycle_inputs.md` `52606ab0676af0cd`:
+- `artifacts/next_cycle_inputs.md` (`52606ab0676af0cd` after the fifth rerun,
+  final content in the sixth rerun above):
   - "Risks": the boxed-rule bullet now covers both rules, the neighbors, that
     `box_forms_differ` lists a box only when a verdict records it, copying from
     a neighbor, and that a neighbor's rotation is not in a page's fingerprint. A
@@ -146,8 +607,8 @@ below was edited, saved, formatted and read back. Hashes are the final content.
     calls a missing ID "the container") and L18 (the pre-survey allowance on a
     large profile).
   - "Pushed to later steps": "Extracting a box's pages again (before assembly,
-    step 4)", the repair pass the scope's non-goals send here. This answers the
-    implementation review's note.
+    step 4)", the repair pass the scope's non-goals then sent here. This
+    answered the implementation review's note. The sixth rerun replaced it.
   - AC: `AC-049`.
 - Checked and left unchanged:
   - `README.md` `619edeafa74b140c` and `index.md` `df6c9af2751bcb2b`: they name
@@ -275,9 +736,200 @@ criteria.
 
 ## Checks and Applicability
 
+### Eleventh rework
+
+All commands ran from the repository root on macOS on 2026-11-30, against HEAD
+`3c1d536` plus the sixth rerun's and the five reworks' changes, all unstaged.
+
+1. `node .standards/bin/check.mjs` at entry: "STANDARDS check passed.", exit 0.
+   `artifacts/next_cycle_inputs.md` was at `038750a1b068b14e`, as the tenth
+   rework left it.
+2. Claims. The two read-only subagent checks described under "Eleventh rework"
+   above. The one below-bar point that touched code was read here in
+   `providers/ledger_model.py` (`_input_tokens`, `_upper_bound`).
+3. No edit to `artifacts/next_cycle_inputs.md`, so no format or lint rerun was
+   needed for it. This record was formatted with
+   `node scripts/format_markdown.mjs` and linted with `markdownlint-cli2`, see
+   the result below.
+4. `node .standards/bin/check.mjs` after this record was completed and the state
+   moved to `REVIEWING_FINAL`: "STANDARDS check passed.", exit 0. The input
+   hashes listed above were taken again at that point and all match, with the
+   notes still at `038750a1b068b14e`.
+
+### Tenth rework
+
+All commands ran from the repository root on macOS on 2026-11-30, against HEAD
+`3c1d536` plus the sixth rerun's and the five reworks' changes, all unstaged.
+
+1. `node .standards/bin/check.mjs` at entry: "STANDARDS check passed.", exit 0.
+   `artifacts/next_cycle_inputs.md` was at `c6d34f212cf9918e`, as the ninth
+   rework left it.
+2. Claims. Two read-only subagents checked lines 1–260 and 261–603 against the
+   code, tests, config, the brief, this cycle's records, the earlier cycles'
+   records in `83743ef` and `af1b2d1`, the local real-run folders and
+   KGForEdGlobal, reporting major errors only. The one finding was confirmed
+   with `sed` on `verifying/validators.py` before the edit.
+3. Formatting. `node scripts/format_markdown.mjs` from the cached prek hook env:
+   "1 file(s) formatted", then "STANDARDS check passed.", exit 0.
+4. Lint. `markdownlint-cli2` v0.24.1: 244 files, 0 issues, exit 0.
+5. Unchanged surfaces. Only `artifacts/next_cycle_inputs.md` changed outside
+   `.standards/`, so the sixth rerun's check 6 still applies.
+6. `node .standards/bin/check.mjs` after this record was completed and the state
+   moved to `REVIEWING_FINAL`: "STANDARDS check passed.", exit 0. The input
+   hashes listed above were taken again at that point and all match, with the
+   notes at `038750a1b068b14e`.
+
+### Ninth rework
+
+All commands ran from the repository root on macOS on 2026-11-29, against HEAD
+`3c1d536` plus the sixth rerun's and the four reworks' changes, all unstaged.
+
+1. `node .standards/bin/check.mjs` at entry: "STANDARDS check passed.", exit 0.
+   Every input hash listed above matched before any edit.
+2. Claims. Two read-only subagents checked lines 1–262 and 264–594 against the
+   code, tests, config, the brief, this cycle's records, the earlier cycles'
+   records in `83743ef` and `af1b2d1`, the local real-run folders and
+   KGForEdGlobal. Each finding listed under "Ninth rework" above was confirmed
+   with `sed` and `grep` on the named file before the edit.
+3. Formatting. `node scripts/format_markdown.mjs` from the cached prek hook env:
+   "1 file(s) formatted" (`artifacts/next_cycle_inputs.md`), then "STANDARDS
+   check passed.", exit 0.
+4. Lint. `markdownlint-cli2` v0.24.1: 244 files, 0 issues, exit 0.
+5. Style. The same scan as the seventh rework, with the same kept hits only.
+6. Unchanged surfaces. Only `artifacts/next_cycle_inputs.md` changed outside
+   `.standards/`, so the sixth rerun's check 6 still applies.
+7. `node .standards/bin/check.mjs` after this record was completed and the state
+   moved to `REVIEWING_FINAL`: "STANDARDS check passed.", exit 0. The input
+   hashes listed above were taken again at that point and all match, with the
+   notes at `c6d34f212cf9918e`.
+
+### Eighth rework
+
+All commands ran from the repository root on macOS on 2026-11-29, against HEAD
+`3c1d536` plus the sixth rerun's and the three reworks' changes, all unstaged.
+
+1. `node .standards/bin/check.mjs` at entry: "STANDARDS check passed.", exit 0.
+2. Claims. `grep`, `sed`, `stat` and `git grep` against the files and commits
+   named under "Eighth rework" above. The W-9 page text was read with the
+   project's `.venv` Python and PyMuPDF, and the KGForEdGlobal counts with a
+   short Python script over `backend/src/kgfeg/kgs` and `evals`, read-only.
+3. Formatting. `node scripts/format_markdown.mjs` from the cached prek hook env:
+   "1 file(s) formatted" (`artifacts/next_cycle_inputs.md`), then "STANDARDS
+   check passed.", exit 0.
+4. Lint. `markdownlint-cli2` v0.24.1: 0 issues, exit 0.
+5. Style. The same scan as the seventh rework, with the same kept hits only.
+6. Unchanged surfaces. Only `artifacts/next_cycle_inputs.md` changed outside
+   `.standards/`, so the sixth rerun's check 6 still applies.
+7. `node .standards/bin/check.mjs` after this record was completed and the state
+   moved to `REVIEWING_FINAL`: "STANDARDS check passed.", exit 0. The input
+   hashes listed above were taken again at that point and all match, with the
+   notes at `df712640ac5f088b`.
+
+### Seventh rework
+
+All commands ran from the repository root on macOS on 2026-11-29, against HEAD
+`3c1d536` plus the sixth rerun's, the sixth rework's and this pass's changes,
+all unstaged.
+
+1. `node .standards/bin/check.mjs` at entry: "STANDARDS check passed.", exit 0.
+2. Claims. `grep`, `sed` and `stat` against the files named under "Seventh
+   rework" above. The four errors listed there were the only ones found.
+3. Formatting. `node scripts/format_markdown.mjs` from the cached prek hook env,
+   as before: "1 file(s) formatted" (`artifacts/next_cycle_inputs.md`), then
+   "STANDARDS check passed.", exit 0.
+4. Lint. `markdownlint-cli2` v0.24.1: 244 files, 0 issues, exit 0.
+5. Style. Scanned for semicolons and the filler words "exactly", "simply",
+   "just" and "ever". The hits are the same kept lines as in the sixth rework:
+   `just` twice as the command runner, "exactly once" as a count, and the
+   semicolons that separate the non-goals.
+6. Unchanged surfaces. Only `artifacts/next_cycle_inputs.md` changed outside
+   `.standards/`, so the sixth rerun's check 6 still applies.
+7. `node .standards/bin/check.mjs` after this record was completed and the state
+   moved to `REVIEWING_FINAL`: "STANDARDS check passed.", exit 0. The input
+   hashes listed above were taken again at that point and all match, with the
+   notes at `f272ac818c142f7e`.
+
+### Sixth rework
+
+All commands ran from the repository root on macOS on 2026-11-29, against HEAD
+`3c1d536` plus the sixth rerun's and this pass's changes, all unstaged.
+
+1. Claims. Each claim the rewrite keeps or changes about the code was read
+   against the source named beside it under "Sixth rework" above: `StepName`,
+   the agent names, `concurrent_breaks`, `PdfWorker` in `verifying/`, the
+   stand-in server's routing patterns, `BreakFile` and `BreakVerdict`, and
+   `PROMPT_VERSION`. Run figures were checked against the final review (C54, C64
+   to C66, C72), as in the sixth rerun's check 4.
+2. Formatting. `node scripts/format_markdown.mjs` from the cached prek hook env,
+   as in the sixth rerun. It reflowed `artifacts/next_cycle_inputs.md` and then
+   ran `check.mjs`: "STANDARDS check passed.", exit 0. The notes' hash
+   `c3d35389c181fe00` was taken after the last run and again after this record
+   was completed.
+3. Lint. `markdownlint-cli2` v0.24.1 from the cached hook env: 0 issues, exit 0.
+4. Saved content. The rewritten file was read in full after formatting, and
+   `git diff HEAD -- artifacts/next_cycle_inputs.md` was read to confirm that
+   every removed line is either restated once elsewhere, settled by this cycle,
+   or named under "Dropped as detail" above.
+5. Style. The file was scanned for semicolons, British spellings and the filler
+   words "exactly", "simply", "just" and "ever". The only hits are lines this
+   pass kept as they were: `just` twice as the name of the command runner, one
+   "exactly once" that states a count, and the semicolons that separate the
+   non-goals.
+6. Unchanged surfaces. No file under `docs/`, `src/`, `scripts/`, `tests/` or
+   `examples/` changed, and `README.md` is unchanged, so the sixth rerun's check
+   6 still applies.
+7. `node .standards/bin/check.mjs` after this record was completed and the state
+   moved to `REVIEWING_FINAL`: "STANDARDS check passed.", exit 0. The input
+   hashes listed above were taken again at that point and all match, with the
+   notes at `c3d35389c181fe00`.
+
+### Sixth rerun
+
+All commands ran from the repository root on macOS on 2026-11-29, against HEAD
+`3c1d536` plus this pass's one change.
+
+1. `node .standards/bin/check.mjs` at entry: "STANDARDS check passed.", exit 0.
+2. Formatting. `node scripts/format_markdown.mjs` with Prettier 3.10.1 and Node
+   24.22.3 from the cached prek hook envs
+   (`PATH=~/.cache/prek/hooks/node-pej5…/bin:~/.cache/prek/tools/node/24.22.3-Krypton/bin:$PATH`),
+   as in the fifth rerun. Two runs, each "1 file(s) formatted"
+   (`artifacts/next_cycle_inputs.md`), each followed by "STANDARDS check
+   passed.", exit 0. The hash above was taken after the second run. Later runs
+   after this record's edits formatted only this record, and the notes' hash
+   stayed `46f85f202d76abc7`.
+3. Lint. `markdownlint-cli2` v0.24.1 from the cached hook env: 244 files, 0
+   issues, exit 0, after each formatting run.
+4. Saved content. `git diff artifacts/next_cycle_inputs.md` read in full after
+   formatting. Every run figure was checked against the final review: C66 for
+   the costs, C65 for the 8-to-none and 13-to-3 counts and the three breaks, C64
+   for CAPS excerpt 0000-0001, C54 for L17's 140 issues, and C72 for the GPF
+   math counts. GPF math page index 32 was checked in the two page files named
+   above (0 figures against 6). The GPF math pages named for split tables (50,
+   57 and 65) are page indexes 49, 56 and 64 plus one, matching the entry's use
+   of PDF page numbers.
+5. Style. The added lines (`git diff -U0`) were scanned for semicolons, British
+   spellings and the filler words "exactly", "simply" and "ever". One hit, "kept
+   exactly", was reworded to "kept word for word". The added paragraphs were
+   read against the `tony` style. Colons only open lists. Step numbers, dates
+   and "the user" notes are kept, since the file numbers steps and dates
+   decisions throughout and ships nowhere.
+6. Unchanged surfaces. `shasum -a 256` of every guide, start page, FAQ,
+   `README.md`, `index.md` and `docs/astro.config.mjs` listed for the fifth
+   rerun: all equal to that pass's hashes. No docs build, link check, reference
+   regeneration, estimate run or example run was repeated, because no file under
+   `docs/`, `src/`, `scripts/` or `examples/` changed after the fifth rerun's
+   runs of them, and `artifacts/` is not part of the docs site.
+7. `node .standards/bin/check.mjs` after this record was completed and the state
+   moved to `REVIEWING_FINAL`. The first run found one problem in this record, a
+   finding ID written without its record's path, fixed by naming the path. The
+   next run: "STANDARDS check passed.", exit 0. The input hashes listed above
+   were taken again at that point and all match.
+
+### Fifth rerun
+
 All commands ran from the repository root on macOS with the project's `.venv`
-unless noted. Every check below was run in this pass against HEAD `0883e38` plus
-this pass's edits.
+unless noted. Every check below was run in that pass against HEAD `0883e38` plus
+that pass's edits.
 
 1. Formatting. `node scripts/format_markdown.mjs` with Prettier 3.10.1, the
    version `.pre-commit-config.yaml` pins, from the cached prek hook env
@@ -355,27 +1007,40 @@ Limits:
 
 ## Discrepancies, Dependencies, and Remaining Work
 
-`NONE` for documentation. Dependencies outside this role, none of which blocks
-this gate:
+`NONE` for documentation. No `DOC-NNN` entry is open. Dependencies outside this
+role, none of which blocks this gate:
 
-- `AC-042` (CI on Linux, macOS and Windows) and `AC-045` (the 0.3.0 release pull
-  request) happen after merge, as the scope says. CI has not run on `cafa54b`.
-- `AC-061` and `AC-062` are the user's real runs on the changed requests, in new
-  output folders or with `--overwrite`. Any issue they raise may need doc
-  changes in a later rework.
-- Final review resumes with frame 2 popped and must recheck this record and the
-  documentation against the scope with `AC-069` to `AC-074`. Frame 1 then
-  returns to synchronization.
-- The re-review's L4 (the title of `next_cycle_inputs.md`) stays for the next
-  cycle's start, as that review says.
+- Final review reruns on the sixth rerun's and the five reworks' changes, which
+  frame 2's `ResumeAt` and frame 1's `RerunThrough` both reach, then frame 1
+  returns to synchronization, which rechecks the finding against the scope, the
+  design and `artifacts/next_cycle_inputs.md`. The finding stays open in the
+  synchronization record for Synchronizer to close.
+- `AC-042` passed on pull request 20 at `63272a8` (final review C59), and HEAD's
+  content outside `.standards/` and `artifacts/` still equals it. `AC-045` (the
+  0.3.0 release pull request) happens after merge, as the scope says.
+- `AC-061` and `AC-062` are closed by the user's acceptance of the runs (final
+  review G-2).
+- The final review's L4 (the title of `next_cycle_inputs.md`) is done in the
+  sixth rework, which the user's request for correctness brought forward. L18
+  (two loose phrases in `outputs.md` and `page-breaks.md`) is a limitation the
+  final review leaves to a later docs pass and no AC requires, so this pass,
+  which the frame scopes to `next_cycle_inputs.md`, leaves it.
 
 ## Resume and Conclusion
 
-- Next: frame 2's rerun boundary is `DOCUMENTING`, so this gate pops frame 2 and
-  resumes `REVIEWING_FINAL` (kind `FINAL_DELIVERABLE`) with
-  `Handoff.Kind: RESUME`. Frame 1 (`RerunThrough` `REVIEWING_FINAL`, `ResumeAt`
-  `SYNCHRONIZING`) stays. On a further rework, compare the hashes above with the
-  current files first.
+- Next: this pass owns frame 2, whose `RerunThrough` is `NONE`. The gate passes,
+  so frame 2 is popped and the cycle resumes `REVIEWING_FINAL` (kind
+  `FINAL_DELIVERABLE`). Frame 1 stays, with final review as its rerun boundary,
+  and returns to `SYNCHRONIZING`. On a further rework, compare the hashes above
+  with the current files first.
+- Sixth to tenth reworks, kept as history: each owned an earlier frame 2, popped
+  it and resumed `REVIEWING_FINAL`, and the next rework came before any review
+  ran.
+- Sixth rerun, kept as history: it ran inside frame 1 and took the forward
+  handoff to `REVIEWING_FINAL`. The user's sixth rework came before any review
+  ran.
+- Fifth rerun, kept as history: frame 2's boundary was `DOCUMENTING`, so that
+  gate popped frame 2 and resumed `REVIEWING_FINAL`.
 - Blocking question: `NONE`.
 - The selected target and the full Documenter gate are both complete. Full
   documentation completion is not cycle completion or sign-off. See

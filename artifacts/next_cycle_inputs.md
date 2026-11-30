@@ -1,50 +1,63 @@
-# pydelity: inputs for page-break verification (step 3)
+# pydelity: inputs for assembly (step 4)
 
-Two pipeline steps are built, in three STANDARDS cycles:
+Three pipeline steps are built, in four STANDARDS cycles:
 
 - The survey (step 1), released as 0.1.0 and 0.1.1. Cycle
   `build-the-pydelity-pipeline-and-its-20261117T153947Z-a967fe4c`, with its
-  records in commit `83743ef` (`git fetch origin pull/4/head` if a clone lacks
-  it).
-- Page extraction (step 2) and the verifier cycle after it, on one branch,
-  shipped together as 0.2.0 through pull request `14`. Cycles
-  `build-step-2-page-extraction-of-the-20261119T174118Z-0419318a` (signed off
-  2026-11-20) and
-  `add-opt-in-verifiers-to-the-survey-and-20261121T021844Z-c829eada` (signed off
-  2026-11-22), with both cycles' records in commit `af1b2d1`
-  (`git fetch origin pull/14/head` if a clone lacks it).
+  records in commit `83743ef` (`git fetch origin pull/4/head`).
+- Page extraction (step 2) and opt-in verifiers, released together as 0.2.0
+  through pull request 14. Cycles
+  `build-step-2-page-extraction-of-the-20261119T174118Z-0419318a` and
+  `add-opt-in-verifiers-to-the-survey-and-20261121T021844Z-c829eada`, with their
+  records in commit `af1b2d1` (`git fetch origin pull/14/head`).
+- Page-break verification (step 3), for release as 0.3.0. Cycle
+  `build-step-3-page-break-verification-of-20261122T170208Z-00fe2896`, with its
+  records in the last commit of branch `tz6/pipeline-step-3` before STANDARDS
+  was uninstalled.
 
 STANDARDS is uninstalled before each merge to `main`, so cycle records live only
-in git history, at
-`.standards/docs/<scope|specs|development|verification|documentation|synchronization>/<cycle id>.md`
-and `.standards/docs/reviews/<cycle id>/<implementation|final-deliverable>.md`.
-For example,
-`git show af1b2d1:.standards/docs/specs/add-opt-in-verifiers-to-the-survey-and-20261121T021844Z-c829eada.md`
-prints the verifier cycle's design.
+in git history, under `.standards/docs/` at those commits.
 
 `artifacts/design_brief.md` holds the full request, the design directions, each
-step's design points (including step 3's options), known defects in the source
+step's design points (options only for step 3), known defects in the source
 code, evidence E1–E23 and the KGForEdGlobal consumer contract. Where the brief
-and this file disagree, this file is newer. The user styles for each role, which
-hold the code conventions, are in `artifacts/user-styles/`. Nothing here is an
-acceptance condition, and old AC numbers are retired.
+and this file disagree, this file is newer, and the brief's points for steps 1
+to 3 are history. The user styles, which hold the code conventions, are in
+`artifacts/user-styles/`. Nothing here is an acceptance condition.
 
 ## User decisions that apply to later steps
 
 A rule marked as a design choice was an Architect's rather than the user's, and
 a later Architect may revisit it.
 
+Assembly (step 4), the user's direction after page-break verification's real
+runs (2026-11-29):
+
+- Assembly joins what crosses pages with the model, in one call for each chain
+  of pieces that the verdicts join across consecutive breaks, and code checks
+  each answer against the page files. See **Pushed to later steps**.
+- No pass extracts pages again before assembly, a box that a verdict records in
+  two forms included.
+- This departs from the brief, whose step table ("Agreed design directions")
+  joins pieces in code and whose "Step 4 (assembly) design points" call the
+  model only for the outline and the grouping columns. Step 4's Scoper and
+  Architect revise both.
+
 Acceptance and reviews:
 
-- Each step is accepted on the user's review of real runs with Anthropic and
-  OpenAI models on PDFs of their choice, covering two-column right-to-left,
-  Chinese or Japanese, a tax or fillable form, a slide deck or image-heavy PDF,
-  and CAPS. There is no parity target with KGForEdGlobal, and cost is reported
-  with no pass/fail target.
+- Each step is accepted on the user's review of real runs on PDFs of their
+  choice, covering two-column right-to-left, Chinese or Japanese, a tax or
+  fillable form, a slide deck or image-heavy PDF, and CAPS. Cost is reported
+  with no pass/fail target, and there is no parity target with KGForEdGlobal.
+  The survey and page extraction were accepted on Anthropic and OpenAI runs.
+  Page-break verification was accepted on Anthropic runs only, with mocked tests
+  showing that every request works with OpenAI. Ask the user which providers
+  step 4's runs use.
 - Reviews raise only major issues: on input the release targets, a finding must
   make the delivered output wrong, lose money, fail a run, or break a function
   the acceptance review relies on. Smaller problems are recorded as limitations.
-  Ask the user whether step 3's reviews keep this bar.
+  Page extraction's and page-break verification's reviews kept this bar. Ask the
+  user whether step 4's reviews keep it.
 
 Design rules:
 
@@ -57,43 +70,45 @@ Design rules:
   profile and each step's instructions.
 - Code's measurements of the PDF are hints, in every step that calls a model.
   Code measures facts such as stored text, page labels, rotation, repeated lines
-  and form fields, and gives them to the model with the survey's findings as
-  hints. The model's own reading decides the answer, and no message asks it to
-  match a hint. A step sorts its comparisons into two groups:
+  and form fields, and gives them to the model with the survey's findings. The
+  model's own reading decides the answer, and no message asks it to match a
+  hint. A step sorts its comparisons into two groups:
   - Hints compare the answer with what code measured or the survey found. A
     difference never sends an answer back and never fails a page, a step or a
     run. It goes on the review list unless that step's verifier passed the
-    answer or its correction was kept, and the output's `hints` keeps it either
-    way.
-  - Checks test the answer's own consistency (against itself and the survey's
-    profile) and hard limits (the page count, each page's area). They may send
-    an answer back within the step's `check_retries`, and a final answer still
-    failing one is kept and listed while the run goes on.
+    answer, its correction was kept, or its second judgment of a break matched
+    the kept verdict, and the output's `hints` keeps it either way.
+  - Checks test the answer's own consistency (against itself, the survey's
+    profile and, for a verdict, the two page files) and hard limits (the page
+    count, each page's area). They may send an answer back within the step's
+    `check_retries`, and a final answer still failing one is kept and listed
+    while the run goes on.
 
   A run stops only on an unusable answer (none in the answer format within the
   retries, a refusal, or output tokens used up) or a provider error after the
   provider retries. Stored text can be wrong (broken Arabic letter forms,
   ligatures, private-use characters), so it is evidence, never the answer. Page
   extraction sends no stored text beyond the page's repeated lines and form
-  field values, and the models read the rest from the page image.
+  field values, and its verifier's request quotes the stored lines a text
+  difference is about.
 
 - Each check sits where it can be enforced: Pydantic classes for shape,
   `<step>/validators.py` for what code can decide, and the step's verifier for
   what code cannot judge. A verifier is a second request to the step's own model
   with that step's instructions only. It runs on all of the step's work or none
-  of it, and may return a full correction, kept when it passes every check. Its
-  settings are under **Pushed to later steps**. The brief's terms differ: there
-  the "verifier" makes step 3's main judgment on each break, and a "validator"
-  is a second model that reviews it, the role page extraction's verifier plays.
-- One structured-output mode per provider for every request: prompted output on
-  Anthropic and native output on OpenAI. Anthropic compiles native output into a
-  grammar whose limits page extraction's answer exceeded, and those limits can
-  change, so no step depends on them.
-- pydelity keeps no per-model limits and checks none before a model call, which
-  drops the brief's per-model PDF limits. The provider enforces its own, the CLI
-  shows its error, and Python raises `ProviderError`. Page extraction keeps each
-  provider's documented image limits in `providers/profiles.py` to size its
-  images.
+  of it. The survey's and page extraction's verifiers may return a full
+  correction, kept when it passes every check. Page-break verification's
+  verifier judges each break again without seeing the first verdict, and code
+  compares the two.
+- One structured-output mode per model for every request: prompted output on
+  Anthropic, and native output on OpenAI for models that support it (prompted
+  otherwise). Anthropic compiles native output into a grammar whose limits page
+  extraction's answer exceeded, and those limits can change, so no step depends
+  on them.
+- pydelity keeps no per-model limits and checks none before a model call. The
+  provider enforces its own, the CLI shows its error, and Python raises
+  `ProviderError`. Each provider's documented image limits, which size page
+  images, are in `providers/profiles.py`.
 - The CLI shows an estimate and asks once before spending (`--yes` answers yes),
   and Python never asks. There is no default `max_cost`. When a run could go
   over it, the CLI asks (at most once per run, a design choice), and Python
@@ -105,28 +120,32 @@ Design rules:
 - Every Python function that measures, estimates or runs has an async version
   named with an `a` prefix. `load` stays sync (a design choice). The docs lead
   with the async functions.
-- PyMuPDF 2.x is the PDF library, and the user accepted its AGPL-3.0 license
-  (pydelity stays MIT). PyMuPDF is not safe across threads, so page extraction
-  runs its PyMuPDF calls on one worker thread per run (`PdfWorker`).
+- PyMuPDF 2.x is the PDF library, chosen for fixes that include `get_pixmap`
+  hangs (#5082, and #5125 on heavily tagged pages), and the user accepted its
+  AGPL-3.0 license (pydelity stays MIT). PyMuPDF is not safe across threads, so
+  page extraction and page-break verification make their PyMuPDF calls on a
+  worker thread (`PdfWorker`).
 - No backwards compatibility while pydelity has no public users: no aliases,
   deprecation warnings, migrations or defaults kept for old files.
   `PROBE_VERSION`, each `PROMPT_VERSION` and every output `schema_version` stay
-  at their first value for now (see **Pushed to later steps**).
+  at their first value, so real runs after a prompt change use new output
+  folders or `--overwrite`. When to raise them, and when to start keeping
+  backwards compatibility, is open, likely once pydelity has public users.
 
 Names and interface:
 
 - Names of settings, CLI options, files and folders are the user's to approve
   before the build step that creates them. Each step gets one folder under
-  `src/pydelity/` named with an "-ing" word: `verifying/`, `assembling/`,
-  `proposing/` and `projecting/` come next. Inside it, `agents.py`, `llm.py`,
-  `prompts.py`, `validators.py` and `schemas.py` sit beside the step's own
-  module. Outputs, logs and estimates name a step with a noun (`survey`,
-  `extraction`).
+  `src/pydelity/` named with an "-ing" word, and `assembling/`, `proposing/` and
+  `projecting/` come next. Inside it, `agents.py`, `llm.py`, `prompts.py`,
+  `validators.py` and `schemas.py` sit beside the step's own module. Outputs,
+  logs and estimates name a step with a noun (`survey`, `extraction`,
+  `page_breaks`).
 - Every CLI option has a short form, and there is no `--quiet`.
 - Shipped code, config, docstrings and docs never mention the development
   process: no dates, DEV or AC IDs, cycles, STANDARDS roles, KGForEdGlobal, or
-  numbered steps such as "step 3". Name the step instead ("page-break
-  verification", "later steps").
+  numbered steps such as "step 4". Name the step instead ("assembly", "later
+  steps").
 
 Platform, release and repo:
 
@@ -139,8 +158,7 @@ Platform, release and repo:
   minor release, `fix:`, `perf:`, `revert:`, `docs:` and `deps:` a patch, and
   `chore:`, `test:`, `ci:`, `build(deps):` and `ci(deps):` none. A breaking
   change below 1.0.0 would propose 1.0.0. Each cycle decides its own release,
-  and its work merges to `main` only after sign-off and after STANDARDS is
-  uninstalled on the branch.
+  and its work merges to `main` after sign-off.
 - Commit messages carry no `Co-Authored-By` trailer or other AI attribution.
 - A new runtime dependency's minimum version is its latest stable release on the
   day it is added.
@@ -163,139 +181,107 @@ Working with the user:
 - Self-checks use the stand-in provider and PydanticAI test models. Real runs
   use the user's keys, only with their go-ahead, and record the spend. Failure
   paths a provider cannot produce on demand use fault injection in scratch
-  scripts, never in pydelity code. While `PROMPT_VERSION` is not raised, real
-  runs after a prompt change use new output folders or `--overwrite`.
-
-The brief's survey design points for its checks are history, and so are three of
-its page extraction design points: text-layer hints with pre-matched artifact
-lines (see the hints rule above), a validator only on failed or hard pages plus
-a sample (a verifier runs on all of a step's work or none), and a DPI chosen
-from the page size (images are sized from the providers' limits).
+  scripts, never in pydelity code.
 
 ## Answers to the brief's open questions
 
 The numbers follow **Open questions for Scoper to settle with the user** in the
-brief. Questions 2, 4, 5, 6, 10 and 11 are settled by the rules above, the
-pipeline outcomes and **Pushed to later steps**.
+brief. The built steps, the rules above, the pipeline outcomes and **Pushed to
+later steps** settle the others.
 
 - **1.** A default run goes through all six steps, with a setting to stop after
   `document.json`.
-- **3.** The review list in `run.json`, a CLI summary at the end of a run, and
-  an HTML report.
-- **7.** Both CLI and config file, and a PDF path given on the CLI is used over
-  the file's.
 - **8.** A user-supplied domain schema does not seed page-profile labels, so
   changing it reruns only steps 5–6.
-- **9.** The item lists stay: kind `text`, `list`, `table`, `figure`, `field`,
-  `formula`, `code`, and role `heading`, `body`, `caption`, `footnote`,
-  `artifact`, `navigation`, `aside`. `code` keeps its whitespace exactly, and a
-  cross-page join of code is a newline with no dehyphenation (a design choice).
-- **12.** Step 3's Architect picks its design, with no measured comparison
-  first. The brief's options A–D, which can be combined, are inputs, not a
-  closed list.
 
-## What step 3 builds on
+## What step 4 builds on
 
-The code and the docs site's reference pages describe 0.2.0 in full. What step 3
+The code and the docs site's reference pages describe 0.3.0 in full. What step 4
 most needs to know:
 
-- **Page files are not guaranteed to follow their rules.** `pages/<NNNN>.json`
-  (`PageFile` in `extracting/schemas.py`) is step 3's main input. When check
-  retries run out, the last answer is kept with its failures, `container` and
-  `caption_of` are `null` when the model's ref matched nothing, and a page can
-  keep a `column_order` that does not fit its writing direction (the
-  `reading_order` hint). Step 3 should read each page's `checks`, `hints` and
-  `issues` rather than assume the shape. The survey's profile is not guaranteed
-  either: its ranges can overlap or run past the PDF, and its artifact mapping
-  can miss, repeat or invent IDs. `page_context` in `extracting/extraction.py`
-  already resolves these for a page.
+- **Inputs are not guaranteed to follow their rules.** Step 4 reads
+  `pages/<NNNN>.json` (`PageFile` in `extracting/schemas.py`) and
+  `page_breaks/<NNNN>-<NNNN>.json` (`BreakFile` in `verifying/schemas.py`). When
+  check retries run out, the last answer or verdict is kept with its failures.
+  In a page file, `container` and `caption_of` are `null` when the model's ref
+  matched nothing, and `column_order` can disagree with the writing direction.
+  Read each file's `checks`, `hints` and `issues` rather than assume the shape.
+  The survey's profile can have overlapping ranges, ranges past the PDF, and an
+  artifact mapping that misses, repeats or invents IDs. `page_context` in
+  `extracting/extraction.py` resolves these for a page.
+- **What a verdict holds.** `verdict` (`BreakVerdict`) gives `continues`, the
+  `pieces` that carry on (end and start items or list entries, `join`,
+  `text_join`, `cell_joins`, `repeated_header_rows`, `repeated_items` and
+  continuation `markers`), the `containers` that carry on, `mismatched_boxes`
+  and a `reason`. A break where a page has no content items is written with no
+  request and `judgment` `no_content`. With the verifier on, `verification`
+  holds a second judgment, and the first is kept even when the two differ.
+  Breaks are judged only between consecutive pages, and only when every page has
+  a current page file.
 - **Item IDs can change.** IDs follow reading-order position (`p0003-007`, list
-  entries `<item id>.<k>`, containers `p<NNNN>-c<nn>`). The same answer gives
-  the same IDs, but a page extracted again can number its items differently, so
-  an output that cites item IDs must depend on the page files it read.
-- **No continuity marks.** Page extraction judges no continuity, and items and
-  containers carry no continuation mark or open-top or open-bottom hint, so the
-  brief's step 3 option E is out. Page furniture is extracted as items with role
+  entries `<item id>.<k>`, containers `p<NNNN>-c<nn>`). A page extracted again
+  can number its items differently, and both breaks next to it are judged again,
+  so an output that cites item IDs must depend on the files it read.
+- **Positions and roles.** Page furniture is extracted as items with role
   `artifact` where a reader meets them, and captions name what they caption in
   `caption_of`. Boxes are `[x0, y0, x1, y1]` in points on the displayed page,
   origin top left.
-- **Reuse.** A fingerprint covers only what an output is made from, so a changed
-  input reruns its own outputs and everything downstream, and nothing else. No
-  verifier switch is in a fingerprint, and while a step's verifier is on, an
-  output no verifier reviewed is made again. Step 3 continues this.
-- **Continuation inputs.** `pdf_survey.json` `profile.continuation_notes[]` and
-  `profile.start_markers[]` are the brief's survey-supplied continuation rules
-  for step 3. `pdf_facts.json`'s structure summary holds only counts, whether
-  the PDF is tagged and one quality rating. Option A needs the tag tree linked
-  to page content, and `_walk_structure` in `surveying/probe.py` is a starting
-  point.
-- **Images and text.** Option B's seam images can build on
-  `PdfWorker.page_image` and `PdfWorker.crop` and on the 0–1000 grid mapping in
-  `extracting/rendering.py`. `extracting/text_layer.py` normalizes stored text
-  for comparison (NFKC, case-folded, character trigrams that ignore spaces).
+- **Reuse.** A fingerprint covers what an output is made from and nothing more,
+  so a changed input reruns its own outputs and everything downstream, and
+  nothing else. **Risks** and **Observations left for later** name inputs it
+  leaves out, such as a neighboring page's rotation. No verifier switch is in a
+  fingerprint. While a step's verifier is on, an output no verifier reviewed is
+  made again, except that page-break verification keeps the judge's verdict and
+  adds only the second judgment.
+- **Images and text.** `PdfWorker.page_image` and `PdfWorker.crop` draw page
+  images, with the 0–1000 grid mapping in `extracting/rendering.py`.
+  `extracting/text_layer.py` normalizes stored text for comparison (NFKC,
+  case-folded, only letters, marks and digits, compared as character trigrams).
 - **Extending the pipeline.** A new step adds its name to `StepName` and its
   check and hint names to `IssueName` in `review.py`, names its agents in
-  `cost.jsonl` (today `surveyor`, `extractor` and `verifier`), and adds its
-  estimate to `costs/budget.py`, its settings under `advanced.<step>`, its guide
-  and its generated reference pages (CI fails on stale ones).
+  `cost.jsonl` (today `surveyor`, `extractor`, `judge` and `verifier`), and adds
+  its estimate to `costs/budget.py`, its settings under `advanced.<step>`, its
+  guide and its generated reference pages (CI fails on stale ones).
 - **Tests.** `tests/fixtures/mock_providers.py` is a stand-in Anthropic and
-  OpenAI server that routes answers by request content: each page request's
-  first text line is `Page index <i> (page <i+1> of <n>)`, and verifier requests
-  are told apart by `The extraction to review:` or
-  `The survey answer to review:`. Only `irs_form_1040a_1965_scan` has canned
-  answer files, so step 3 needs canned page and break answers for the PDFs it
-  tests. Content already continues across breaks in `irs_w9_instructions.pdf` (a
-  sentence from page 2 to page 3) and in CAPS's tables. The Japanese gazette is
-  one page, so a Chinese or Japanese break needs the two-page Chinese
-  Publication 1 or another PDF.
-- **Real-run costs.** On 2026-11-20 (7 PDFs, 22 pages, verifier on every page)
-  page extraction cost about $0.24 a page on Anthropic and $0.41 on OpenAI
-  (`gpt-6.2-astra`). On 2026-11-22 (5 PDFs, 18 pages, the acceptance runs for
-  0.2.0) it cost $2.09 without verifiers and $3.39 with them on Anthropic, and
-  $3.00 and $4.16 on OpenAI. The five surveys cost $0.79 without the verifier
-  and $1.58 with it on Anthropic, and $1.78 and $2.03 on OpenAI. The survey's
-  verifier wrote 90 to 4,075 output tokens, under the estimate's 6,000.
+  OpenAI server that routes answers by request text: `Page index <i> (` for a
+  page, `Page break between page indexes <i> and` for a break, and
+  `The extraction to review:` or `The survey answer to review:` for a verifier.
+  A break's judge and verifier send the same request, so they take that break's
+  answers in turn. Only `irs_form_1040a_1965_scan` has canned answer files, so
+  step 4 needs answers for the PDFs it tests. Content continues across breaks in
+  `irs_w9_instructions.pdf` (sentences cross PDF pages 2–3, 4–5 and 6–7) and in
+  the CAPS excerpt's tables.
+- **Real-run costs.** In 0.2.0's acceptance runs (5 PDFs, 18 pages), the surveys
+  and page extraction cost $0.79 and $2.09 on Anthropic without verifiers and
+  $1.58 and $3.39 with them, and $1.78 and $3.00 on OpenAI without verifiers and
+  $2.03 and $4.16 with them. In 0.3.0, the 120-page GPF math PDF cost $28.34 on
+  Anthropic without verifiers ($1.81 survey, $16.79 page extraction, $9.75
+  page-break verification).
 
 ## KGForEdGlobal sources
 
 KGForEdGlobal (`/Users/tzz/Projects/private/idi/KGForEdGlobal`) is read-only.
-Paths are under `backend/src/kgfeg/`. Step 3's source is `page_ir_verification/`
-and `entries/verify_page_ir_continuity.py`, and the brief's step 3 section and
-evidence E1–E10 describe it and its costs. Assembly's is `document_ir/` (such as
-`stitch_segments.py`) and `entries/stitch_document_ir.py`.
+Assembly's source is `backend/src/kgfeg/document_ir/` (such as
+`stitch_segments.py`) and `backend/src/kgfeg/entries/stitch_document_ir.py`. It
+targets pydantic-ai 1.63.0 and PyMuPDF 1.26.7, so ported code needs updating for
+PydanticAI 2.69 or later (output retries are `Agent(retries={"output": n})`) and
+PyMuPDF 2.1 or later.
 
-KGForEdGlobal targets pydantic-ai 1.63.0 and PyMuPDF 1.26.7, so ported code
-needs updating for PydanticAI 2.69 or later (output retries are
-`Agent(retries={"output": n})`) and PyMuPDF 2.1 or later. Keep PyMuPDF 2.x: the
-user chose it for fixes that include `get_pixmap` hangs (#5082, and #5125 on
-heavily tagged pages). Page extraction did not port text-layer hints,
-left-to-right rules, English word lists, boundary and continuity marks,
-file-existence resume or non-atomic writes.
-
-## Pipeline outcomes for steps 3–6
+## Pipeline outcomes for steps 4–6
 
 Scoped before the pipeline was split into one cycle per step.
 
-- Page-break verification (step 3): each break gets a verdict on whether content
-  continues, which items connect, the join rule for their kind (text: space, no
-  space or dehyphenate; code: newline, no dehyphenation; list: continue the item
-  or start a new one; table: append rows or merge a split row), how many
-  repeated header rows to drop, and which repeated items above the continued
-  unit to drop. The verdict also names any continuation marker on the continued
-  unit, such as a row label or heading that says it continues ("(contd)",
-  "continued", the brief's E9), which assembly folds into the original label.
-  Code cannot find these markers, since no language-specific patterns are
-  allowed. The verdict also says which containers continue across the break,
-  even when the content inside starts a new unit.
 - Assembly (step 4): `document.json` with a `schema_version`, every item
   accounted for exactly once, joins only where verdicts say so, per-item
   provenance kept, and artifacts out of the reading flow unless
-  `keep_headers_footers` is set. An outline tree of headings, with
+  `keep_headers_footers` is set. It drops the repeated header rows and repeated
+  items a verdict names and folds its continuation markers ("(contd)",
+  "continued", the brief's E9) into the original label. The pieces of a box that
+  crosses pages join into one container. An outline tree of headings, with
   `section_path` as outline ancestors outermost first. Contents-page mismatches
-  and cross-page role or kind inconsistencies go on the review list. The pieces
-  of a box that crosses pages join into one container, using step 3's verdicts.
-  Each list item gets an ID, and table grids mark spans as spans, plus a
-  filled-down view for grouped tables unless `fill_down` is off.
+  and cross-page role or kind inconsistencies go on the review list. Each list
+  item gets an ID, and table grids mark spans as spans, plus a filled-down view
+  for grouped tables unless `fill_down` is off.
 - Domain schema (step 5): without a user schema, `schema_proposed.json` (`x-key`
   on every array of objects with required key fields, `x-verbatim` only on
   strings, a place for content that is not a main record) and `schema_notes.md`
@@ -311,35 +297,19 @@ Scoped before the pipeline was split into one cycle per step.
   included. `document.json` holds the data an adapter needs for each KG field in
   use today and for CAPS requirement boxes, with a written mapping of where each
   comes from. KGForEdGlobal reads those boxes as one-column tables, while page
-  extraction gives them as containers of headings, paragraphs and lists, so the
-  adapter has to build the one-column table from the container. Each
-  KGForEdGlobal `TextUnit` needs a BCP-47 `language`, which page items with text
-  already carry. KGForEdGlobal's KG stage loads `stitching/document_ir.json`
-  with `extra="forbid"` models, so even a top-level `schema_version` fails
-  there, and reading pydelity's output needs KGForEdGlobal-side changes outside
-  pydelity's cycles. The brief's field-use counts are substring matches.
-  Whole-word counts are lower for `segment_id` (38, not 223), `section_path`
-  (23, not 72), `grid_sources` (46, not 53) and `columns_signature` (19, not
-  31).
+  extraction gives a box's title and heading row as a table where the box starts
+  and its body mostly as a container, so the adapter builds the one-column table
+  from those parts. Each KGForEdGlobal `TextUnit` needs a BCP-47 `language`,
+  which page items with text already carry. KGForEdGlobal's KG stage loads
+  `stitching/document_ir.json` with `extra="forbid"` models, so even a top-level
+  `schema_version` fails there, and reading pydelity's output needs
+  KGForEdGlobal-side changes outside pydelity's cycles. The brief's field-use
+  counts are lines matching a substring. Lines matching the whole word are fewer
+  for `segment_id` (38, not 223), `section_path` (23, not 72), `grid_sources`
+  (46, not 53) and `columns_signature` (19, not 31).
 - Each later step extends the cross-cutting outcomes (configuration, CLI and
   library use, cost and spend controls, resume, providers and tests, the review
   list and HTML report, user docs) to its own outputs.
-
-## Open for step 3's Scoper and Architect
-
-- Which of the brief's options A–D step 3 uses, alone or combined, and whether a
-  validator reviews every break, some (option D) or none.
-- Which breaks a run checks when `pages` selects only some pages, for example
-  only breaks between two selected pages that follow each other.
-- Step 3's other settings and output files (the brief proposes
-  `page_breaks/NNNN-NNNN.json`), and how its fingerprint covers the two page
-  files each break reads. The default run includes step 3, and the entries under
-  **Pushed to later steps** for step 3 and for each later step apply.
-- How text joins inside a list entry or table cell that continues across the
-  break. The brief's join rules cover only text items, today's KGForEdGlobal
-  join always inserts a space and knows only Latin sentence ends, and code
-  cannot choose without language rules, so the verdict likely has to give it.
-- Which release the cycle ships, such as 0.3.0.
 
 ## Constraints and non-goals still in force
 
@@ -364,8 +334,8 @@ Scoped before the pipeline was split into one cycle per step.
   without `detail: "original"`, fail with the provider's error.
 - A request that times out or is canceled on pydelity's side may still be billed
   at the provider, with no ledger line, and concurrent requests multiply it.
-- Eight concurrent page requests can hit low provider rate limits. Lowering
-  `concurrent_pages` is the remedy.
+- Eight concurrent requests (`concurrent_pages`, `concurrent_breaks`) can hit
+  low provider rate limits. Lowering them is the remedy.
 - A step that streams should add a test of `LedgerModel` on streamed requests,
   which nothing covers yet. Non-streaming requests with a large
   `max_output_tokens` need an explicit request timeout.
@@ -375,7 +345,10 @@ Scoped before the pipeline was split into one cycle per step.
 - The cost estimate is a heuristic. Maximums assume every retry with the longest
   answer, prompt text is counted at 4 characters a token, which undercounts
   non-Latin text, and request bounds price input at the plain rate though
-  Anthropic bills cache writes at 1.25 times.
+  Anthropic bills cache writes at 1.25 times. Before the survey exists, page
+  extraction's estimate uses fixed request sizes that count about 100 tokens a
+  request too few for a profile with many labels (12 on GPF reading). Spend
+  control measures each real request, so `max_cost` still holds.
 - Prompted output on Anthropic has no grammar behind it, so an answer that is
   not valid JSON costs a retry and, on the last attempt, stops the run. A dense
   page can exceed 32,000 output tokens at effort `high` and stop the run with
@@ -388,33 +361,30 @@ Scoped before the pipeline was split into one cycle per step.
 - The review list is the only signal when the model is wrong. A verifier that
   wrongly passes, or a kept correction that drops or adds a line, keeps that
   difference off the list, visible only in the output's `hints`. Without
-  verifiers, which is the default, nothing beyond the checks catches missed or
-  merged items, a wrong reading order or boxes on the wrong content.
+  verifiers, which is the default, nothing beyond the checks and hints catches
+  missed or merged items, a wrong reading order or boxes on the wrong content.
 - Page extraction's rules that a one-column bordered or shaded box is a
-  container, not a table, and that a box or table carrying on across pages takes
-  one form on every page, decided by how its body runs, are in its instructions
-  only, and no check enforces them. Each request shows the page before and the
-  page after for context, but the two pages of a break are still extracted by
-  separate requests, so a box can still come out as a table on one page and a
-  container on the next, which no verdict joins. Page-break verification lists
-  such a box (`box_forms_differ`) only when a verdict records it in
-  `mismatched_boxes`, and both judgments can miss it the same way. The box rule
-  can also turn a one-column data grid into a container, and a model can copy
-  items from a neighboring page, which the `text_added` hint catches only in
-  part. Page extraction's `PROMPT_VERSION` stayed 1 when 0.3.0 added the rules
-  and the neighboring pages, so page files extracted before them are reused
-  without them, and a neighbor's rotation is not in a page's fingerprint.
-- The neighboring pages, sent at full size, add about 60% to page extraction's
-  cost without its verifier and about three quarters with it, going by the
-  whole-CAPS runs' ledger. The first real runs with them report the actual cost.
+  container, and that a box or table carrying on across pages takes one form on
+  every page, are in its instructions only, and no check enforces them. Each
+  request shows the neighboring pages, but each page is still extracted alone,
+  so a box can come out as a table on one page and a container on the next.
+  Page-break verification lists such a box (`box_forms_differ`) only when a
+  verdict records it in `mismatched_boxes`, and a box no verdict records stays
+  in two parts. The box rule can also turn a one-column data grid into a
+  container, and a model can copy items from a neighboring page, which the
+  `text_added` hint catches only in part. Page extraction's `PROMPT_VERSION`
+  stayed 1 when 0.3.0 added the rules and the neighboring pages, so older page
+  files are reused without them, and a neighbor's rotation is not in a page's
+  fingerprint.
+- The neighboring pages, sent at full size, raise page extraction's cost. In the
+  0.3.0 runs it cost 69% more on the whole CAPS PDF without verifiers ($18.76
+  against $11.08) and 86% more with them ($33.07 against $17.78), against the
+  design's estimate of about 60% and three quarters, and 39% more on the five
+  PDFs of the acceptance runs. The estimate before each run counts every image a
+  request carries.
 - One changed word in a long line stays within the text hints' tolerance, so
-  single-word misreadings never reach the review list. The 2026-11-22 runs had a
-  few in Arabic (such as `بشأن` for the printed `بشان`) and Japanese (such as
-  `明治三十五年` for `明治二十五年`), at the earlier runs' rate.
-- The hint rule was not tried on the GPF reading and math PDFs, where the
-  earlier text check's retries made models merge each grade grid's nine grade
-  cells into one. The cause is gone, but whether models keep those cells apart
-  is not shown.
+  such misreadings don't reach the review list. The 2026-11-22 runs had a few in
+  Arabic and Japanese.
 - Probe mistakes, such as numbers in table cells or page labels on pages that
   print no number, reach the review list as `page_number_differs`. Keeping page
   labels apart from printed text would cut that noise and changes the facts
@@ -428,12 +398,10 @@ Scoped before the pipeline was split into one cycle per step.
 - One run per output folder at a time, which is not detected. On Windows,
   `os.replace` fails while another program holds the target open. Large PDFs
   make large reports.
-- `docs/pnpm-lock.yaml` may approach the large-file hook's 500 KB limit. If it
-  goes over, exclude that one path with a comment.
 
 ## Observations left for later
 
-Still open from page extraction's implementation review:
+From page extraction's implementation review:
 
 - An interrupted `overwrite` can leave an old page file naming a crop the new
   answer overwrote, since crops are named by item position and written first.
@@ -456,14 +424,19 @@ From the verifier cycle's reviews:
 - The CLI reference's exit code `0` leaves out a paused run, and a run stopped
   at the spending question lists `pages/` and `figures/` before they exist.
 
-From page-break verification's implementation review (limitations of the checks,
-none of which makes a verdict wrong unless the model has already erred):
+From page-break verification's reviews (limits of the checks, none of which
+makes a verdict wrong unless the model has already erred):
 
-- `repeats` accepts containment of any length, so a wrongly named repeated item
-  passes when its text contains a page number or a word printed anywhere on page
-  N, and assembly would drop it with no review line when no verifier runs.
+- `repeats` accepts containment either way and of any length, so a wrongly named
+  repeated item passes when its text contains a short text printed on page N,
+  such as a page number, or is contained in a longer one, and assembly would
+  drop it with no review line. A verifier doesn't help, since the comparison of
+  two verdicts leaves out repeated items.
 - `repeats` skips repeated items with no text, such as a table or list named as
   repeated.
+- `repeats` matches a `repeat` cell against any cell of the split row on page N,
+  so it can pass a wrong `repeat` when another cell of that row has similar
+  text, and assembly would drop that cell's text.
 - `duplicates` is per item. When page N's last list entry carries on as a text
   item and the list goes on as a separate list item on page N+1, the correct
   verdict needs two pieces ending in the same list item and fails `duplicates`.
@@ -472,28 +445,12 @@ none of which makes a verdict wrong unless the model has already erred):
   count.
 - A marker made only of symbols, such as "→", always passes `markers`, because
   its comparison form is empty.
-- `repeats` matches a `repeat` cell against any cell of the split row on page N,
-  so it can pass a wrong `repeat` when another cell of that row has similar
-  text, and assembly would drop that cell's text.
-- A `joins` failure message can leave out a second reason, such as `repeat` in a
-  `text_join` whose end item is also missing. The verdict is still sent back or
-  listed.
-- A page-break review issue's `item_id` can hold a container ID when the problem
-  is about a container.
-- A `ProviderError` from a break names the step and the earlier page
-  (`page_breaks, page 4 (index 3), judge`), not both pages as a `PageBreakError`
-  does.
-
-From the implementation review of the neighboring pages and boxes in two forms:
-
-- A `box_forms_differ` issue for an entry that names a table and an ID missing
-  from the other page still calls that ID "the container". The same entry fails
-  `ids`, whose issue names the missing ID.
-- Before the survey exists, page extraction's estimate uses fixed request sizes
-  that cover a small profile with two neighbors' labels. A profile with many
-  labels (12 on GPF reading) makes requests about 400 characters longer, so that
-  estimate counts about 100 tokens too few per request. Spend control measures
-  each real request, so `max_cost` still holds.
+- Some messages are loose. A `joins` failure can leave out a second reason,
+  though the verdict is still sent back or listed. A review issue's `item_id`
+  can hold a container ID. A `box_forms_differ` issue whose two IDs are a table
+  and an ID missing from its page calls the missing one "the container", though
+  the `ids` issue names it as missing. A `ProviderError` from a break names only
+  the earlier page, where a `PageBreakError` names both.
 
 From the user's real runs:
 
@@ -501,36 +458,45 @@ From the user's real runs:
   Chinese page in one list where Anthropic gave 20 heading and body items, and
   marks more containers). Both fit the rules, so later steps must not assume one
   provider's structure.
-- In one run, the one-page Japanese gazette's survey made no label for page
-  furniture, so its furniture items got the label `other` with
-  `no_matching_label` issues.
-- Under the hint rule, no model made up a field for the Japanese gazette's 0.6 x
-  0.8 pt `Signature1` widget. It is a `form_fields` review issue without a
-  verifier, and both verifiers accepted the page.
+- The survey can leave out the page furniture label, so page extraction labels
+  furniture `other` with `no_matching_label` issues. The one-page Japanese
+  gazette's survey did once, and so did the survey's verifier in one whole-CAPS
+  run with verifiers (140 issues), though it kept the label in a later run.
+- The Japanese gazette's 0.6 x 0.8 pt `Signature1` widget gives a `form_fields`
+  review issue without a verifier, though no model made up a field for it.
 - Not exercised by real runs: a filled or handwritten form value, a page that is
   one picture, and Ctrl+C at a CLI question on Windows.
-- In the 0.3.0 Anthropic runs, a CAPS page file from 0.2.0 put a strand label in
-  the overview table's header row and gave the body row one cell too few. The
-  next page repeats the grade header, but `header_rows` rightly rejected a count
-  of one against that page file, so the kept verdict counts none and assembly
-  would print the header again mid-table. The fault is page extraction's, and
-  the same page extracted again in another folder was right.
-- In the 0.3.0 Anthropic runs on the GPF math framework, page files had three
-  shapes that assembly has to handle. All three come from page extraction, and
-  the verdicts were right.
-  - On five pages (57, 65, 73, 83 and 94), page extraction split one grade table
-    into two to four tables at the figures or strand headings inside it, and
-    only the first part keeps the header row. The verdict ends at the page's
-    last part, which has no header rows, so it counts 0 repeated header rows.
-    The P/M/E header row the next page prints again then stays a body row of the
-    later table, and assembly would print it again mid-table. The verdict format
-    can't name a header row of another table.
-  - Pages of one table were extracted with different column layouts (3, 4, 6 or
-    7 columns, with the descriptor codes in their own cells or inside the text),
-    so 33 of the 70 `append_rows` verdicts join tables of different widths.
-  - Illustrations inside table cells were extracted as figures after the table
-    (nine breaks). The verdicts end at the table, and assembly decides where the
-    figures go.
+- A header row that a later page prints again can stay a body row where the
+  verdict counts 0 repeated header rows. Seen three ways:
+  - A CAPS page file from 0.2.0 put a strand label in the overview table's
+    header row and gave the body row one cell too few. The same page extracted
+    again was right.
+  - In GPF math, page extraction split a grade table into two to four tables at
+    the figures or strand headings inside it, and only the first part keeps the
+    header row. The verdict ends at the last part and can't name a header row of
+    another table. This was on five PDF pages (57, 65, 73, 83 and 94) in one
+    run, and on three (50, 57 and 65) in a later run with the neighboring pages.
+  - At CAPS excerpt break 0000-0001, page 0's table gives the row label one cell
+    spanning the header row and the first body row, as the PDF draws it, so page
+    1's header row, whose first cell is empty, doesn't match.
+- In GPF math, pages of one table were extracted with different column layouts
+  (3, 4, 6 or 7 columns, with the descriptor codes in their own cells or inside
+  the text), so 33 of the 70 `append_rows` verdicts join tables of different
+  widths, with and without the neighboring pages. Illustrations inside table
+  cells were extracted as figures after the table (nine breaks), and the
+  verdicts end at the table.
+- In the GPF math run with the neighboring pages, page extraction left out the
+  six small illustrations on page index 32 (PDF page 33), which an earlier run
+  gave as figures, and nothing noted it, since `text_dropped` covers text only.
+  One page in one run does not tie it to the neighboring pages. A check that
+  compares the images a PDF places on a page with its figure items could catch
+  it.
+- On the whole CAPS PDF, the neighboring pages and the one-form rule cut the
+  breaks where a box is a table on one page and a container on the other from 8
+  to none without verifiers and from 13 to 3 with them (0065-0066, 0085-0086 and
+  0097-0098). The extraction verifier corrected none of the 3, which the run
+  without verifiers gives one form. Each is recorded in `mismatched_boxes` and
+  listed.
 
 ## Loose ends
 
@@ -552,73 +518,61 @@ From the user's real runs:
 Work moved out of a step, naming the step that picks it up. Add to this list
 whenever work is moved out of the current step.
 
+- **Joining each chain of pieces with one model call (assembly, step 4).** The
+  verdicts of consecutive breaks link pieces into chains, such as a grade table
+  that runs across several pages. Assembly sends each chain's page images and
+  items to the model in one call, and the model returns the joined unit. It
+  lines up tables of different widths, drops a header row that a later page
+  prints again, joins a box recorded in `mismatched_boxes`, and places figures
+  that page extraction put after a table. **Observations left for later** has
+  examples of each. Code checks each answer against the page files. Every item
+  of the chain must be used once, text and cell text must be kept word for word,
+  and nothing may be added. A chain that fails a check, or that the model can't
+  join, goes on assembly's review list and stays split.
+- **Applying the verdicts (assembly, step 4).**
+  - A `repeat` cell join, such as a row label printed again as "PHONICS
+    (contd)", keeps the earlier cell's text once and drops the later cell's text
+    with its marker.
+  - A `newline` cell join, where the later cell starts a new bullet or
+    sub-heading, joins the two texts on a new line.
+  - A `no_content` break has a blank page, or one with only page furniture, on
+    one side. Whether a unit that continues around that page is joined across it
+    is open.
+  - At a break whose two verdicts differ (`verdicts_differ`), whether assembly
+    joins by the kept verdict, waits for a person, or does something else is
+    open.
+  - Content that continues between pages that do not follow each other, such as
+    text that jumps to a later page or a table interrupted by a full-page
+    figure, gets no verdict (assembly or later).
+  - The verdict does not name a "continued on the next page" note on page N, so
+    assembly would keep it in the joined text (assembly or page-break
+    verification, not yet scheduled).
 - **Translation (after assembly, step 4 or later).** An optional step that
   translates extracted text into a target language the user sets, worth having
   for other uses though KGForEdGlobal does not translate. A run for
   KGForEdGlobal leaves it off. Translating after assembly keeps text continued
   across a break as one unit.
-- **Pauses between steps (each later step).** A run stops after a step that
-  wrote new output, so the user can check it before paying for the next, and the
-  next run continues. `pause` (`--no-pause`/`-np`) turns every pause off. Each
-  later step adds its own pause under the same setting.
-- **Model per step (each later step).** The global `model` chooses every step's
-  model, and each later step gets an optional `advanced.<step>.model`, as page
-  extraction has (the survey has none). With neither set, every step defaults to
-  `anthropic:claude-opus-5-5` at effort `high`, from its own default constant in
-  `providers/profiles.py`.
-- **Verifier per step (each later step).** Every step's verifier is off by
-  default. `verify` (`--verify`/`-vf`, `verify=True`) turns on every step's
-  verifier, and each step has an optional `advanced.<step>.verify` (`true`,
-  `false`, or `null` to follow `verify`), with no CLI option. Each later step
-  adds that override, a `Config.verify_<step>` property, `verification: null` in
-  its outputs when no verifier ran, and an estimate that prices the verifier
-  only when it runs.
-- **Instructions per step (each later step).** Each step's instructions live in
-  `advanced.<step>.instructions`, set in the config file or from Python with no
-  CLI option, and go only to that step's models.
-- **Raising internal versions again (not yet decided).** When to raise
-  `PROBE_VERSION`, a `PROMPT_VERSION` or an output `schema_version` for changed
-  outputs again, and when pydelity starts keeping backwards compatibility, is
-  open, likely once it has public users.
-- **Continuation between pages that do not follow each other (assembly, step 4,
-  or later).** Page-break verification judges only page N against page N+1, so
-  text that jumps to a later page, or a table interrupted by an inserted
-  full-page figure, gets no verdict that joins it.
-- **A page with no content items between two pages (assembly, step 4).** A break
-  where either page has no content item (a blank page, or one with only page
-  furniture) gets a `no_content` verdict that nothing continues, with no
-  request. Whether a unit that continues around such a page should be joined
-  across it is open.
-- **Keeping a `repeat` cell's text once (assembly, step 4).** When a split table
-  row's later cell only repeats the earlier cell's text, such as a row label
-  printed again as "PHONICS (contd)", the verdict's cell join is `repeat`.
-  Assembly keeps the earlier cell's text once and drops the later cell's text
-  with its continuation marker.
-- **Keeping a `newline` cell's line break (assembly, step 4).** When a split
-  table row's earlier cell ends with a finished line and the later cell starts a
-  new line, such as a new bullet or sub-heading, the verdict's cell join is
-  `newline`. Assembly joins the two texts with a line break, as it joins code.
-- **A break whose two verdicts differ (assembly, step 4).** With page-break
-  verification's verifier on, a break where the second judgment differs from the
-  first gets `verdicts_differ` review issues, and the verdict file keeps the
-  first judgment as the kept verdict. Whether assembly joins such a break by the
-  kept verdict, waits for a person, or treats it another way is open.
-- **Extracting a box's pages again (before assembly, step 4).** A break whose
-  verdict records a box or table given as a table on one page and as a container
-  on the other (`mismatched_boxes`) gets a `box_forms_differ` review issue, and
-  no piece joins the box's content. Page-break verification changes no page
-  file. A pass that extracts the pages of such a box again, so that both give it
-  one form, is needed before assembly can join the box. Before page extraction
-  showed the neighboring pages, the whole CAPS PDF had about 8 such breaks
-  without verifiers and 13 with them.
-- **"Continued on the next page" notes on the earlier page (page-break
-  verification or assembly, not yet scheduled).** The verdict names markers on
-  the continued unit on page N+1 and repeated items above it, but not a note on
-  page N that says the content continues, so assembly would keep such a note in
-  the joined text.
+- **Per-step settings (each later step).** As page extraction has:
+  - a pause after the step when it wrote new output, so the user can check it
+    before paying for the next, under the one `pause` setting
+    (`--no-pause`/`-np` turns every pause off). Page-break verification, the
+    last step so far, has no pause after it yet.
+  - an optional `advanced.<step>.model`, else the global `model`, else the
+    step's own default constant in `providers/profiles.py`
+    (`anthropic:claude-opus-5-5`), with `advanced.<step>.effort` defaulting to
+    `high`
+  - a verifier, off by default, turned on by `verify` (`--verify`/`-vf`) or by
+    `advanced.<step>.verify` (`null` follows `verify`, no CLI option), with a
+    `Config.verify_<step>` property, `verification: null` in the step's outputs
+    when no verifier ran, and an estimate that prices the verifier only when it
+    runs
+  - `advanced.<step>.instructions`, from the config file or Python with no CLI
+    option, sent only to that step's models
 - **Structure tags as evidence (page-break verification, not yet scheduled).**
-  The brief's option A. Tags exist on some PDFs only, and nothing links them to
-  page extraction's items yet, so that link is new probe work.
+  The brief's option A. Tags exist on some PDFs only, `pdf_facts.json`'s
+  structure summary holds counts and flags but no tags, and nothing links tags
+  to page extraction's items yet. `_walk_structure` in `surveying/probe.py` is a
+  starting point for that probe work.
 - **Snapping boxes to measured text (page extraction, not yet scheduled).** A
   few boxes sit off their text, such as a Chinese footer's box about 7 pt below
   its line and a vertical Japanese line's about 9 pt to its left. Moving a box
@@ -628,14 +582,22 @@ whenever work is moved out of the current step.
   text hints skip a page with no text layer, a garbled one, and one where fewer
   than half of the answer's trigrams are in the text layer. Pages whose stored
   text is wrong in part still list differences the model is right about, such as
-  22–23 issues for the two Arabic test pages and 7–8 for the Japanese gazette
-  without verifiers in the 2026-11-22 runs. Comparing the stored text with the
-  model's reading first, and skipping the hints when the stored text is wrong,
-  would cut that noise.
+  22–23 issues for the two Arabic test pages and 6–7 for the Japanese gazette
+  (besides its `Signature1` issue) without verifiers in the 2026-11-22 runs.
+  Comparing the stored text with the model's reading first, and skipping the
+  hints when it is wrong, would cut that noise.
 - **Two box rules for the page prompt (page extraction, not yet scheduled).**
   The prompt has no rule for a paragraph that continues at the top of the next
   column (two Chinese items' text held the continuation while their boxes
   covered only the first column), and does not say whether a field's box
   includes its printed label (OpenAI's W-9 boxes covered only the input area,
-  Anthropic's took in the label). The user accepted both for 0.2.0. Changing the
-  prompt raises the question of versions above.
+  Anthropic's took in the label). The user accepted both for 0.2.0.
+- **A check of the survey's profile in code (the survey, not yet scheduled).**
+  Code could check that the profile has a page furniture label when the survey
+  found running headers or footers, and that no label's description contradicts
+  page extraction's rules.
+- **A stage that fixes review issues after each step (not yet scheduled).** A
+  model reads the step's review list, decides which issues are worth fixing, and
+  fixes them. Its guards would check each fix again, keep the original when the
+  fix is worse, record each decision, send the fix to the step that owns the
+  output, and run the later steps again.
