@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `SYNCHRONIZING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -30,18 +30,12 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `RESUME` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
-`Documentation for the eleventh rework passed its full gate: two independent checks of artifacts/next_cycle_inputs.md, one tracing code behavior and one checking decisions and evidence, found no major error, so the file is unchanged (AC-049). Frame 2 has no rerun boundary, so it is popped and final review resumes on the sixth rerun's and the five reworks' changes; frame 1 then returns to synchronization.`
+`Kind`: `RESUME` `From`: `REVIEWING_FINAL` `FailureType`: `NONE` `Reason`:
+`Final review passed its seventh pass with no finding: the step 4 direction, L17, L19 and the cost are in the scope, design and artifacts/next_cycle_inputs.md, and no code, test or user doc changed. Frame 1's rerun boundary is reached, so it is popped and synchronization resumes.`
 
 ## Recovery
 
-`Active`: `true`
-
-### Frame 1
-
-`From`: `SYNCHRONIZING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
-`The scope still sends the repair pass to "Pushed to later steps", but the user's step 4 direction of 2026-11-29 (final review) drops that pass, and artifacts/next_cycle_inputs.md records neither (synchronization record D-001).`
-`ResumeAt`: `SYNCHRONIZING` `RerunThrough`: `REVIEWING_FINAL`
+`Active`: `false`
 
 ## Outstanding Obligations
 

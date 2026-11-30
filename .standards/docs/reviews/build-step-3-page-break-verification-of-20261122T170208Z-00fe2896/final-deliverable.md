@@ -11,9 +11,22 @@ ReviewKind: FINAL_DELIVERABLE
 
 ## Assessed Inputs and Scope
 
-This is the sixth pass of final review. The fourth pass passed on 2026-11-28 and
-handed off to Synchronizer. During synchronization the user ran the whole CAPS
-PDF and asked for the fourth rework (`AC-065` to `AC-068`), which pushed
+This is the seventh pass of final review. The sixth pass passed on 2026-11-29
+and resumed synchronization. Synchronizer found that the user's step 4 direction
+was in neither the scope nor `artifacts/next_cycle_inputs.md`
+(`.standards/docs/synchronization/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md#D-001`)
+and pushed a new frame 1 (`From: SYNCHRONIZING`, `Owner: SCOPING`,
+`ResumeAt: SYNCHRONIZING`, `RerunThrough: REVIEWING_FINAL`). Scoper, Architect
+and Documenter followed the direction, and the user then asked for six more
+checks of `next_cycle_inputs.md` (the sixth to eleventh reworks), each under a
+frame 2 from this state to `DOCUMENTING` and popped when it passed. Documenter
+resumed this review on 2026-11-30, so it is frame 1's rerun boundary. **Seventh
+pass** below lists what changed and what was rechecked. The earlier text of this
+paragraph, for the passes before it, follows.
+
+This was the sixth pass of final review. The fourth pass passed on 2026-11-28
+and handed off to Synchronizer. During synchronization the user ran the whole
+CAPS PDF and asked for the fourth rework (`AC-065` to `AC-068`), which pushed
 recovery frame 1 (`From: SYNCHRONIZING`, `Owner: SCOPING`,
 `ResumeAt: SYNCHRONIZING`, `RerunThrough: REVIEWING_FINAL`). The fifth pass read
 the user's runs on those prompts, and the user raised R-7 and asked for the
@@ -27,6 +40,50 @@ later pass says otherwise. The first pass (2026-11-22 to 2026-11-28, scope
 `c0f8b54a9851b32c`, HEAD `1a0cae1`) is superseded. Its full text is in git as
 `bef0daacb0a35a8b` (committed in `53e978d`), and **Progress and Conclusion**
 says what carries over.
+
+**Seventh pass** (2026-11-30, HEAD `9ceb461`, clean tree, equal to
+`origin/tz6/pipeline-step-3`):
+
+- Current acceptance set: unchanged, `AC-001` to `AC-024`, `AC-027`, `AC-028`,
+  `AC-031` to `AC-035`, `AC-037` to `AC-049` and `AC-052` to `AC-074`. No ID
+  added or retired. Scoper changed only the repair-pass non-goal (`1b6ba74`): no
+  such pass will be built, and step 4 joins each chain of pieces with one model
+  call, a box in `mismatched_boxes` included.
+- Change since `992865f`, where the sixth pass closed: `aa260b8` (the
+  synchronization record and `STATE.md`), `1b6ba74` (scope), `3c1d536` (design:
+  the Build Plan note, two Risks entries and one Alternatives line, no decision
+  changed) and `9ceb461` (documentation record and
+  `artifacts/next_cycle_inputs.md`). `git diff --stat 63272a8 HEAD` lists only
+  `.standards/` records and `artifacts/next_cycle_inputs.md`. Nothing under
+  `src/`, `scripts/`, `tests/`, `docs/`, `examples/`, `.github/`, `README.md`,
+  `pyproject.toml` or `uv.lock` changed, so the code, tests and user docs are
+  the content the sixth pass assessed.
+- Records, by the first 16 hex digits of their SHA-256. Each matches the
+  documentation record's list for the sixth rerun to the eleventh rework:
+  - scope `3565b27a97c30f79`
+  - design `ff19a44dd8149caa`
+  - plan `47aa02e052e7c726` (unchanged, `COMPLETE`)
+  - verification report `56ac42dcaf03ed31` (unchanged, `COMPLETE`, `FULL`)
+  - implementation review `f24f7d0b1d35272c` (unchanged, `COMPLETE`)
+  - context `0e940ffe605aecff` (unchanged)
+  - documentation record `102891eb49239cd8` (`COMPLETE`, as committed in
+    `9ceb461`)
+  - synchronization record `f058118259c689fa` (`IN_PROGRESS`, its one
+    discrepancy open)
+  - this report before this pass `b77b382d9f34d42c`
+  - `artifacts/next_cycle_inputs.md` `038750a1b068b14e`, the file the eleventh
+    rework checked and left unchanged
+  - `artifacts/design_brief.md` `46de720d7a0f4d25`, `README.md`
+    `619edeafa74b140c` (both unchanged)
+- Read in full: `next_cycle_inputs.md` at HEAD, its word diff against `63272a8`,
+  the scope and design diffs, the synchronization record, and the documentation
+  record's sixth rerun and sixth to eleventh reworks.
+- Project references: `NONE`.
+- Session: this conversation was opened for this pass and holds no authoring
+  history for any record or file under review. The client gives no metadata on
+  the models that wrote them.
+- Not checked: pull request state. `gh` could not reach GitHub from the sandbox.
+  CI's evidence still applies (C77).
 
 **Sixth pass** (2026-11-29, HEAD `63272a8`, clean tree, equal to
 `origin/tz6/pipeline-step-3` and to draft pull request 20's head):
@@ -344,6 +401,10 @@ page-break verdict format (`mismatched_boxes`), two checks (`ids`,
 instructions, the report card and the docs. No setting, run flow, reuse rule,
 comparison, join or schema version changed, so rows it does not reach keep their
 evidence, rerun in C56 to C58. Rows marked "Sixth pass" say what it rechecked.
+The seventh pass changes only `AC-042` and `AC-049`. Since the sixth pass, the
+only content outside `.standards/` that changed is `next_cycle_inputs.md`, and
+the scope's acceptance set and design decisions are unchanged, so every other
+row keeps its evidence (C74).
 
 | Obligation                     | Assessed evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Current disposition                                            |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
@@ -373,14 +434,14 @@ evidence, rerun in C56 to C58. Rows marked "Sixth pass" say what it rechecked.
 | AC-037, AC-038, AC-039         | As above. `models-and-providers.md` and `page-breaks.md` say a failed verifier request leaves the first verdict saved. C18 shows the report's verifier lines. Sixth pass: the card lists boxes in two forms under their own heading, draws their table and container with `two forms <n>` labels and counts them in its caption (`_break_card`, `_break_labels`, Tester's report test). `outputs.md` says so.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Supported                                                      |
 | AC-040                         | Tester's scenario allocation, read by the implementation review. C45: 263 passed on `9176e86`. Sixth pass: C56, 276 passed on `63272a8`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Supported                                                      |
 | AC-041                         | `.github/` unchanged from `main`. Pull request 20 at `63272a8`, HEAD: `Test (Python 3.14)` passes (C59). Tester also ran Python 3.14 locally (Execution Evidence 18).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Supported                                                      |
-| AC-042                         | Draft pull request 20 to `main` at `63272a8`, which is HEAD: `Wheel install` passes on `ubuntu-latest`, `windows-latest` and `macos-latest`, with `Lint and test`, both test jobs, the docs build and the secret scan (C59). Tester's macOS smoke run on `cafa54b` passes (Execution Evidence 18). C52 and the implementation review's reuse of `6188dfc`'s runs are history.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Supported                                                      |
+| AC-042                         | Draft pull request 20 to `main` at `63272a8`, which is HEAD: `Wheel install` passes on `ubuntu-latest`, `windows-latest` and `macos-latest`, with `Lint and test`, both test jobs, the docs build and the secret scan (C59). Tester's macOS smoke run on `cafa54b` passes (Execution Evidence 18). C52 and the implementation review's reuse of `6188dfc`'s runs are history. Seventh pass: HEAD `9ceb461` differs from `63272a8` outside `.standards/` only in `artifacts/next_cycle_inputs.md`, which passes the Markdown format and lint hooks CI runs (C77), so C59 still applies.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Supported                                                      |
 | AC-043                         | Tester rebuilt the wheel and sdist on `210b40b` and ran `twine check --strict` (passed) and the clean-install smoke test on macOS (Execution Evidence 17). Only the test, docs and records changed since. Sixth pass: Tester rebuilt and checked the wheel on `cafa54b` (Execution Evidence 18), and nothing under `src/`, `scripts/` or `pyproject.toml` changed after it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Supported                                                      |
 | AC-044                         | `pyproject.toml` description and classifiers (Tester). The README names the three steps and each step's verifier, with the page-break verifier as a second judgment. Sixth pass: the README is unchanged and names no image count, join value or box handling that the fifth rework changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Supported                                                      |
 | AC-045                         | Release config and the `0.2.0` manifest unchanged from `main`. The scope limits in-cycle evidence to release readiness.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Supported for release readiness. The release PR follows merge. |
 | AC-046                         | The guides cover running the step, the every-page rule, verdict files, the second judgment and its differences, the review list, the report, model, instructions (with the paragraph-end, finished-row and new-line cell cues, and the hints' page indexes), verifier, spend (with the prompt cache), resume and rerun, page extraction's rules for boxed one-column layouts and for a box that carries on across pages, the neighboring pages each page request shows, and how a box in two forms is recorded and listed. `python.md` leads with async functions. C14, C15, C30, C39, C47 and C58. L18 notes two loose phrases.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Supported                                                      |
 | AC-047                         | C58: the generator rewrites all 13 reference pages on `63272a8`, and after formatting they are byte-identical to HEAD, including `mismatched_boxes`, `MismatchedBox`, the `ids` and `duplicates` wording and the `box_forms_differ` section.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Supported                                                      |
 | AC-048                         | C57 for every quoted estimate on the current code: page extraction `about $0.27, at most $4.94` (the neighbor image and label on the form's two pages), with its verifier `about $0.54, at most $10.66`, page-break verification with its verifier `about $0.29, at most $4.99`, and the survey and page-break lines unchanged. C18 for the other CLI lines (that code is unchanged). Documenter's run of the `averify_breaks` example still applies, since its functions and fields are unchanged. The README quick start matches the CLI.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Supported                                                      |
-| AC-049                         | `next_cycle_inputs.md` "Pushed to later steps" holds the `repeat` cell, the `newline` cell and the differing-verdicts entries for assembly, and now "Extracting a box's pages again", the repair pass the scope's non-goals send there. "Risks" covers both page extraction rules, the neighbors, a box listed only when a verdict records it, copying from a neighbor, a neighbor's rotation outside the fingerprint, and the neighbors' cost. "Observations left for later" adds the implementation review's L17 and L18 beside L7's GPF math shapes and R-2.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Supported. See L4 for the stale title.                         |
+| AC-049                         | Seventh pass: `next_cycle_inputs.md` `038750a1b068b14e`. "Pushed to later steps" replaces the repair pass with step 4's chain joins (one model call per chain, lining up tables of different widths, dropping a reprinted header row, joining a box in `mismatched_boxes`, placing figures after a table, code checking every item used once, text kept word for word, nothing added), as the user's direction and the scope's changed non-goal say. It keeps every entry the sixth pass found (the `repeat` and `newline` cells, `no_content` breaks, differing verdicts, pages that do not follow each other, "continued" notes, translation, per-step settings, structure tags and the page extraction items), and adds the two ideas the user left unscheduled. No completed step 3 entry is still listed as open. "User decisions" holds the direction and how it departs from the brief. "Observations left for later" and "Risks" hold L17, L19 and the measured cost. Every claim checked against the code, the scope, the brief and this report's runs (C75).                                                                             | Supported                                                      |
 | AC-061, AC-062                 | The user's runs on the changed requests, read in C64 to C66. The five PDFs with default settings and with page-break verification's verifier on, and the whole CAPS PDF without and with verifiers, all `completed` with no failing check, no hint difference and no difference between the two judgments. Each whole-CAPS run carries on at every break its fifth-pass counterpart carried on, and at 9 and 14 more. The breaks where a box is a table on one page and a container on the other fall from 8 to none and from 13 to 3 (C65), and those 3 are recorded and listed. The fifth pass's runs (C53, C54) are history. L19 notes what the runs leave. The user accepted the runs on 2026-11-29 ("ship 0.3.0 and record the step 4 direction"), closing G-2.                                                                                                                                                                                                                                                                                                                                                                               | Supported (the user accepted the runs, G-2 closed)             |
 | AC-068                         | Read here in `extracting/prompts.py`: `_RULES`, which the extractor's and the extraction verifier's instructions both carry, ends its "Containers" paragraph with the scope's two sentences word for word, once. `_REVIEW` item 5 names a table given as a container and a container given as a table, as the design says. Neither names a document, label or language, and page extraction's `PROMPT_VERSION` is 1. Tester's check with its negative control and the allowance measurement (Execution Evidence 17). The estimates the docs quote match (C46). `page-extraction.md` and `verifiers.md` state the rule and the review item. Whether the rule gives one form on real pages is G-2. Sixth pass: unchanged, and `AC-072`'s rule now follows it in the same paragraph.                                                                                                                                                                                                                                                                                                                                                                  | Supported (prompt rule, as designed)                           |
 | AC-071                         | Read here: `plan_pages` gives each planned page the page before and the page after the PDF has, from the survey's page count and whatever `pages` selects, each with its own rotation from the profile (`_neighbors`, `_rotation`). `_extract_page` renders each with the same `PdfWorker.page_image` call as the page, and `_content` sends, for both agents, the page before's label and image, the page's text and image, the page after's label and image, then the cache point. The rules' "Neighboring pages." paragraph and each user message's closing line say the neighbors are context only and the answer is this page's content. A one-page PDF's request carries one image. Neighbors are outside `PageInputs`, so fingerprints and page files are unchanged. Tester's N1a, N1b, N2 and N3, the rotation mutation and the fingerprint recheck on 3,623 saved page files (Execution Evidence 18). `page-extraction.md` ("How a page is read"), `models-and-providers.md`, `verifiers.md` and the FAQ describe it. Whether models keep to their own page is G-2. On resume, C66: no run's page files hold text copied from a neighbor. | Supported (as designed)                                        |
@@ -396,6 +457,71 @@ by the user (G-2 closed). The fourth rework's resolutions (C52) and the fourth
 pass's (C40, C42, C43) are kept below as history.
 
 ## Checks and Results
+
+Seventh pass, from the repository root on 2026-11-30, macOS arm64, Python 3.13.9
+in `.venv`, on HEAD `9ceb461` with a clean tree before this report.
+
+- **C74.** Reconciliation. `node .standards/bin/check.mjs` at the start:
+  "STANDARDS check passed.", exit 0. `shasum -a 256` of every file under
+  **Seventh pass**: all match the documentation record. `git diff --stat`
+  `63272a8 HEAD` and `992865f HEAD`: only `.standards/` records and
+  `artifacts/next_cycle_inputs.md`. The scope diff changes one non-goal and no
+  AC. The design diff changes the Build Plan note, two Risks entries and one
+  Alternatives line, and no decision, criterion or coverage line.
+- **C75.** `next_cycle_inputs.md` against its sources, major errors only, as the
+  scope's review bar asks. Read in full, with its word diff against `63272a8` to
+  find each new or changed claim. Each was traced:
+  - Code, by reading the source: the verdict's fields (`BreakVerdict`,
+    `ContinuingPiece`, `MismatchedBox`), `no_content`, reuse while a verifier is
+    on (`_needs_verifier` keeps the judge's verdict and adds the second
+    judgment, page extraction's reuse check extracts the page again), break
+    fingerprints covering both page files (`BreakInputs`), item and container ID
+    formats, `StepName` and `IssueName`, the agent names, `text_layer.py`'s
+    normalization, when hint differences reach the review list in all three
+    steps, what stored text page extraction sends, output modes per model,
+    `PdfWorker` in both later steps, the `repeats` cell check, the 32,000-token
+    default, concurrency defaults of 8, the pause flow, per-step settings and
+    their defaults, `-np`, `-vf`, `-y`, `allow_over_max_cost`, `_walk_structure`
+    and `StructureFacts`, and the mock server's routing lines and canned answers
+    (only `irs_form_1040a_1965_scan`). All hold.
+  - `irs_w9_instructions.pdf`, read with PyMuPDF: sentences cross PDF pages 2–3,
+    4–5 and 6–7, as the file says.
+  - Run figures, against this report: GPF math $28.34 ($1.81, $16.79, $9.75) and
+    the split grade tables at PDF pages 50, 57 and 65 (C72, indexes 49, 56 and
+    64), page index 32's dropped illustrations (C72), the CAPS box breaks
+    0065-0066, 0085-0086 and 0097-0098 and the kept furniture label (C65), the
+    cost rises of 39%, 69% and 86% (C66), the pre-survey allowance on 12 labels
+    (implementation review L18, about 100 tokens). 0.2.0's costs are restated
+    from the `63272a8` text unchanged.
+  - Decisions: the step 4 direction matches this report's record of the user's
+    call and the scope's non-goal. The acceptance and review-bar lines match the
+    scope's constraints. The brief's step table, step 4 design points, E9,
+    E1–E23 and open questions 1 and 8 read as the file says.
+  - KGForEdGlobal, read-only: `backend/src/kgfeg/document_ir/`
+    (`stitch_segments.py`) and `entries/stitch_document_ir.py` exist, and its
+    lock file pins `pydantic-ai` 1.63.0 with `PyMuPDF>=1.26.7`. pydelity
+    requires `pydantic-ai-slim>=2.69.0` and uses `retries={"output": n}`.
+  - Nothing lost: every entry under "Pushed to later steps" at `63272a8` is
+    still listed, merged (the four per-step settings), moved (raising internal
+    versions, now under the design rules) or replaced by the user's direction
+    (the repair pass). The removed "Open for step 3's Scoper and Architect" and
+    step 3 outcome were settled by this cycle, and the step 3 outcome's marker
+    and repeated-row handling now sits in step 4's outcome.
+  - No major error found. The lines on release-please and Node are unchanged
+    from the text the sixth pass accepted.
+- **C76.** The synchronization record's non-blocking notes: the title now says
+  the file holds inputs for assembly (step 4), the acceptance line says
+  page-break verification was accepted on Anthropic runs only, and the
+  review-bar line asks about step 4. L4 is resolved.
+- **C77.** Markdown hooks on `artifacts/next_cycle_inputs.md` with the pinned
+  versions from the prek cache (`prek` itself could not write its log in the
+  sandbox): `prettier --check` (3.10.1) "All matched files use Prettier code
+  style!", exit 0; `markdownlint-cli2` (v0.24.1, the repo's globs, 244 files) "0
+  issues in 0 files". So CI's lint step, which runs these hooks, passes on the
+  one changed file outside `.standards/`.
+- **C78.** `node .standards/bin/check.mjs` after this report and `STATE.md`:
+  "STANDARDS check passed.", exit 0. Prettier 3.10.1 and markdownlint-cli2
+  v0.24.1 pass on both files.
 
 Sixth pass, from the repository root on 2026-11-29, macOS arm64, Python 3.13.9
 in `.venv`, on HEAD `63272a8` with a clean tree. The tree was clean after every
@@ -1289,10 +1415,18 @@ No material findings.
 
 ## Questions, Limitations, and Later Dependencies
 
-No gap blocks this gate, and no defect is established. The fifth rework's code,
-tests and docs hold up, CI passes on HEAD, and the user accepted the real runs
-on the changed requests. Before that call, G-2 blocked the gate: first because
-no such run existed, then because the runs waited on the user's acceptance.
+Seventh pass: no gap blocks this gate, and no defect is established. Every item
+the sixth pass left for Synchronizer to carry into `next_cycle_inputs.md` is
+there (C75, C76): the step 4 direction, L17, L19 and the measured cost, and L4's
+title. Pull request state was not rechecked (`gh` could not reach GitHub from
+the sandbox). That does not affect this gate, because `AC-042`'s CI evidence
+still applies to the content (C77). `Active Work.BlockedOn` is `NONE`.
+
+Sixth pass, kept as history: no gap blocks this gate, and no defect is
+established. The fifth rework's code, tests and docs hold up, CI passes on HEAD,
+and the user accepted the real runs on the changed requests. Before that call,
+G-2 blocked the gate: first because no such run existed, then because the runs
+waited on the user's acceptance.
 
 - **G-2, `AC-061` and `AC-062`, sixth pass on resume: closed, the user accepted
   the runs.** The user ran everything listed below on HEAD `63272a8`. C64 to C66
@@ -1651,10 +1785,11 @@ acceptance review relies on.
   markers) and L3 (`python.md` on which error names the break): resolved.
   `page-breaks.md`, `faq.md` and `python.md` now say it right (read in this
   pass).
-- **L4, partly resolved.** The `next_cycle_inputs.md` loose end now asks to
-  check the 0.3.0 release pull request from the `0.2.0` manifest. The file's
-  title still says it holds inputs for step 3. `AC-049` covers only "Pushed to
-  later steps", and the next cycle's start should refresh the title.
+- **L4, resolved in the seventh pass.** The title now names assembly (step 4)
+  (C76). As recorded: the `next_cycle_inputs.md` loose end now asks to check the
+  0.3.0 release pull request from the `0.2.0` manifest. The file's title still
+  says it holds inputs for step 3. `AC-049` covers only "Pushed to later steps",
+  and the next cycle's start should refresh the title.
 - **L5, resolved in the third pass.** `outputs.md` now says that each differing
   cell of a split row with the same number of cell joins is its own issue, with
   `details.cell` its position from 0, which matches `_cell_join_values`. As
@@ -1712,7 +1847,9 @@ acceptance review relies on.
   Synchronizer can carry it to "Observations left for later" in
   `next_cycle_inputs.md`. Sixth pass: that file records a like case, the
   Japanese gazette's survey making no page furniture label, but not this one
-  made by the survey's verifier. It is still Synchronizer's to carry.
+  made by the survey's verifier. It is still Synchronizer's to carry. Seventh
+  pass: carried, under "Observations left for later", with C65's later run that
+  kept the label (C75).
 - The implementation review's L17 (a box issue calls a missing ID "the
   container"), L18 (the pre-survey extraction allowance on a large profile) and
   L19 (the neighbors, the one-form rule and the box record rest on the models)
@@ -1756,10 +1893,15 @@ acceptance review relies on.
     behavior, outside step 3, and a later check that compares the images a PDF
     places on a page with its figure items could catch it.
 - **The step 4 direction (the user's call, 2026-11-29), for Synchronizer to
-  carry.** With the runs accepted, the user chose to ship 0.3.0 as it stands and
-  to resolve what crosses pages in step 4 with the model, not with a pass that
-  repairs page files before assembly. Reviewer changes no planning file.
-  Synchronizer can carry this to "User decisions that apply to later steps" in
+  carry.** Seventh pass: carried by Scoper, Architect and Documenter after
+  synchronization's
+  `.standards/docs/synchronization/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md#D-001`.
+  It is in the scope's non-goal, the design's Build Plan and Risks, and
+  `next_cycle_inputs.md` (C75), along with L19's items. As recorded: with the
+  runs accepted, the user chose to ship 0.3.0 as it stands and to resolve what
+  crosses pages in step 4 with the model, not with a pass that repairs page
+  files before assembly. Reviewer changes no planning file. Synchronizer can
+  carry this to "User decisions that apply to later steps" in
   `artifacts/next_cycle_inputs.md` and replace the "Extracting a box's pages
   again (before assembly, step 4)" entry under "Pushed to later steps".
   - Step 4 gains one model call per chain of pieces that the verdicts join
@@ -1854,24 +1996,53 @@ acceptance review relies on.
   HEAD, `origin/tz6/pipeline-step-3` and pull request 20's head were rechecked
   and are all still `63272a8`, with only this report and `STATE.md` changed in
   the tree, so every assessed input still matches.
+- Sixth pass, kept as history: the gate passed with status `COMPLETE`, frame 1
+  was popped, and the cycle resumed `SYNCHRONIZING`. Synchronizer then found
+  `.standards/docs/synchronization/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md#D-001`,
+  which led to this pass.
+- Done in the seventh pass: every input reconciled (C74). The scope's changed
+  non-goal, the design's changed notes and the documentation record read.
+  `next_cycle_inputs.md` read in full and every new or changed claim traced to
+  the code, the PDF, the scope, the brief, KGForEdGlobal or this report's runs,
+  with nothing dropped from "Pushed to later steps" (C75). The synchronization
+  record's notes checked (C76). The Markdown hooks rerun on the changed file
+  (C77). `AC-042` and `AC-049` rechecked. Every other row keeps its evidence,
+  since nothing it rests on changed.
+- Before closing: HEAD and `origin/tz6/pipeline-step-3` are still `9ceb461`, and
+  only this report changed in the tree, so every assessed input still matches.
 - The gate passes. No material finding or assessment gap remains, every current
   AC and technical criterion has current evidence, and no question or obligation
   owned by this review is open. Status `COMPLETE`.
 - This review is frame 1's rerun boundary (`RerunThrough: REVIEWING_FINAL`), so
   frame 1 is popped and the cycle resumes `SYNCHRONIZING` with
   `Handoff.Kind: RESUME`. The recovery stack is now empty.
-- Next: Synchronizer reconciles the deliverable against this report and carries
-  L17, L19 and the step 4 direction to `artifacts/next_cycle_inputs.md`.
+- Next: Synchronizer rechecks
+  `.standards/docs/synchronization/build-step-3-page-break-verification-of-20261122T170208Z-00fe2896.md#D-001`
+  against the changed scope, design and `next_cycle_inputs.md` and this report,
+  then applies its full gate.
 
-Plain-language summary of the final call: this review passes. You accepted the
-runs, so nothing is left open. Page-break verification and the fifth rework's
-changes to page extraction are ready to ship as 0.3.0. The cross-page problems
-the runs still show are for step 4 to fix, as you chose. There the model will
-get each chain of joined pieces with its page images and join it, lining up
-columns, dropping a header row printed again, joining a box given in two forms
-and placing figures, and code will check that nothing was lost, changed or
-added. Synchronizer comes next. It checks that this review still matches the
-work and writes your step 4 direction into the notes for the next cycle.
+Plain-language summary of the seventh pass: this review passes again. The only
+change since the last pass is to the planning notes for the next step and to the
+workflow records. No code, test or user doc changed. I read the rewritten notes
+for step 4 in full and checked each new or changed statement against the code,
+the test PDFs, the scope, the design brief and the run results. I found no major
+error. Your step 4 direction is recorded as you gave it: one model call per
+chain of joined pieces, checked by code, and no pass that extracts pages again.
+Nothing the old notes pushed to later steps was lost. The notes still pass the
+repo's Markdown checks, so CI's result still holds. I couldn't check the pull
+request's state from here. Synchronizer comes next. It confirms that its earlier
+finding is fixed and that everything still lines up before sign-off.
+
+Plain-language summary of the sixth pass's final call, kept as history: this
+review passes. You accepted the runs, so nothing is left open. Page-break
+verification and the fifth rework's changes to page extraction are ready to ship
+as 0.3.0. The cross-page problems the runs still show are for step 4 to fix, as
+you chose. There the model will get each chain of joined pieces with its page
+images and join it, lining up columns, dropping a header row printed again,
+joining a box given in two forms and placing figures, and code will check that
+nothing was lost, changed or added. Synchronizer comes next. It checks that this
+review still matches the work and writes your step 4 direction into the notes
+for the next cycle.
 
 Plain-language summary of the runs on the fifth rework: they came out well. On
 the whole CAPS PDF, boxes that run across pages now keep one form almost
