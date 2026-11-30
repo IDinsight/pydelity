@@ -12,8 +12,9 @@ the image. The verifier's request also lists the extraction's differences from t
 hints, quoting the stored lines a text difference is about. No message asks a model
 to change its answer to match a hint.
 
-Each request also shows the page before and the page after, where the PDF has them,
-for context only. A short label before each of their images says which page it is.
+Each request also shows up to ``advanced.extraction.neighbor_pages`` pages before the
+page and as many after it, where the PDF has them, for context only. A short label
+before each of their images says which page it is.
 
 No prompt names a document type, a language or a writing direction as a default.
 """
@@ -38,12 +39,41 @@ _DIRECTIONS = {
     "ttb": "The survey found the page written top to bottom, in vertical columns.",
 }
 
+# How the images line names the pages after the page to extract, by their number, when
+# no page before it is shown.
+_IMAGES_AFTER = {
+    1: "The last image shows the page after it",
+    2: "The last two images show the two pages after it",
+}
+
+# How the images line names the pages after the page to extract, by their number,
+# following the pages before it.
+_IMAGES_AFTER_JOINED = {
+    1: "and the last image the page after it",
+    2: "and the last two images the two pages after it",
+}
+
+# How the images line names the pages before the page to extract, by their number.
+_IMAGES_BEFORE = {
+    1: "The image before this text shows the page before it",
+    2: "The two images before this text show the two pages before it",
+}
+
 # The heading of the labels list, shared by both prompts.
 _LABELS_HEADING = """\
 Labels. Give each item a label from this PDF's labels, below. Use a label whose role \
 is the item's role and whose kinds include the item's kind; use "other" only when no \
 other label fits. Give each container the label that fits it best. An item's kind \
 follows the rules above, never a label's description."""
+
+# Which pages the images around the page to extract show, by how many pages before and
+# after the page each request shows. It starts the paragraph on neighboring pages.
+_NEIGHBORS_SHOWN = {
+    1: "The image of the page to extract comes between images of the page before it "
+    "and the page after it, where the PDF has them.",
+    2: "The image of the page to extract comes between images of up to two pages "
+    "before it and up to two pages after it, where the PDF has them, in page order.",
+}
 
 # The verifier's review list.
 _REVIEW = """\
@@ -66,8 +96,9 @@ spans or header rows, blank cells filled in.
 9. Figures without a description or without the text inside them; form fields with \
 the wrong value or mark; containers or captions that point at the wrong items."""
 
-# The rules an extraction follows, which both models get.
-_RULES = f"""\
+# The rules an extraction follows, which both models get, up to the paragraph on
+# neighboring pages.
+_RULES_FIRST = f"""\
 Items. Every piece of content on the page is one item: a paragraph, a heading, a \
 list, a table, a figure, a formula, a block of code, a form field, a line of page \
 furniture. Give each item a short ref of your own, unique on the page, such as t1 or \
@@ -107,15 +138,11 @@ captions, footnotes and page furniture where a reader meets them.
 Hints. What comes with the page image is taken from the PDF's stored data and from \
 the survey: the page's writing direction, its repeated lines and its fillable form \
 fields. It can be wrong, so the image decides. Where a hint and the image disagree, \
-give what the image shows.
+give what the image shows."""
 
-Neighboring pages. The image of the page to extract comes between images of the page \
-before it and the page after it, where the PDF has them. The text right before each \
-image says which page it shows, and each image is turned upright. The neighboring \
-pages are for context only. They show how a box, table, list or paragraph that runs \
-across the page's edge carries on. Give only the content of the page to extract, with \
-no item, text, ref or box from a neighboring page.
-
+# The rules an extraction follows, which both models get, after the paragraph on
+# neighboring pages.
+_RULES_LAST = f"""\
 Text. Transcribe text exactly as printed, in its own script: keep its spelling, \
 mistakes, punctuation, numbers and dot leaders. Do not translate, correct, sum up or \
 complete text, including text cut off at the edge of the page, and add no text that \
@@ -255,31 +282,34 @@ def _images_line(context: PageContext) -> str:
     Parameters
     ----------
     context
-        The page's context, for its index and the PDF's page count.
+        The page's context, for its index, the PDF's page count and how many pages
+        before and after the page its requests show.
 
     Returns
     -------
     str
         A line naming the image after the text as the page to extract and, where the
-        PDF has them, the images of the page before and the page after as context.
+        request shows them, the images of the pages before and after it as context.
     """
 
     line = "The image right after this text is the page to extract."
-    has_before = context.page_index > 0
-    has_after = context.page_index < context.page_count - 1
-    if has_before and has_after:
-        return (
-            f"{line} The image before this text shows the page before it, and the last "
-            "image the page after it, both for context only."
-        )
-    if has_before:
-        return (
-            f"{line} The image before this text shows the page before it, for context "
-            "only."
-        )
-    if has_after:
-        return f"{line} The last image shows the page after it, for context only."
-    return line
+    before = min(context.neighbor_pages, context.page_index)
+    after = min(context.neighbor_pages, context.page_count - 1 - context.page_index)
+    if not before and not after:
+        return line
+
+    parts = []
+    if before:
+        parts.append(_IMAGES_BEFORE[before])
+    if after:
+        parts.append(_IMAGES_AFTER_JOINED[after] if before else _IMAGES_AFTER[after])
+    if not before or not after:
+        parts.append("for context only.")
+    elif before == after == 1:
+        parts.append("both for context only.")
+    else:
+        parts.append("all for context only.")
+    return f"{line} {', '.join(parts)}"
 
 
 def _labels(labels: Sequence[Label]) -> str:
@@ -367,6 +397,35 @@ def _page_text(context: PageContext) -> list[str]:
     return sections
 
 
+def _rules(neighbor_pages: int) -> str:
+    """Write the rules an extraction follows, which both models get.
+
+    Parameters
+    ----------
+    neighbor_pages
+        How many pages before and after the page each request shows. At 0 the rules
+        have no paragraph on neighboring pages.
+
+    Returns
+    -------
+    str
+        The rules, the same for every page of a run.
+    """
+
+    if not neighbor_pages:
+        return f"{_RULES_FIRST}\n\n{_RULES_LAST}"
+
+    neighboring = (
+        f"Neighboring pages. {_NEIGHBORS_SHOWN[neighbor_pages]} The text right before "
+        "each image says which page it shows, and each image is turned upright. The "
+        "neighboring pages are for context only. They show how a box, table, list or "
+        "paragraph that runs across the page's edge carries on. Give only the content "
+        "of the page to extract, with no item, text, ref or box from a neighboring "
+        "page."
+    )
+    return f"{_RULES_FIRST}\n\n{neighboring}\n\n{_RULES_LAST}"
+
+
 def _turn(rotation: Angle) -> str:
     """Say how a page's image was turned to show the page upright.
 
@@ -424,12 +483,13 @@ def _with_user_instructions(system_message: str, instructions: str | None) -> st
 
 @dataclass(frozen=True)
 class Neighbor:
-    """A page next to the page to extract, which its requests show for context only.
+    """A page near the page to extract, which its requests show for context only.
 
     Attributes
     ----------
     page_index
-        The neighboring page (0-based).
+        The neighboring page (0-based), one or two pages before or after the page to
+        extract.
     rotation
         The clockwise rotation that makes the neighboring page's content upright.
     """
@@ -457,7 +517,7 @@ def extract_page(context: PageContext) -> PromptPair:
         "You read one page of a PDF from an image of it and give everything on the "
         "page as items in reading order. The image is the source of truth: give "
         "exactly what is on the page.\n\n"
-        f"{_RULES}\n\n{_labels(context.labels)}\n\n"
+        f"{_rules(context.neighbor_pages)}\n\n{_labels(context.labels)}\n\n"
         "Your answer is checked by code for form and consistency, and you will be "
         "told what to fix if a check fails."
     )
@@ -473,20 +533,22 @@ def neighbor_label(neighbor: Neighbor, *, context: PageContext) -> str:
     Parameters
     ----------
     neighbor
-        The page before or the page after the page to extract.
+        A page one or two pages before or after the page to extract.
     context
         The context of the page to extract.
 
     Returns
     -------
     str
-        Which side of the page to extract the neighbor is on, its page number and
-        index, how its image was turned, and that it is for context only.
+        Which side of the page to extract the neighbor is on and how far, its page
+        number and index, how its image was turned, and that it is for context only.
     """
 
     side = "before" if neighbor.page_index < context.page_index else "after"
+    gap = abs(neighbor.page_index - context.page_index)
+    which = {1: "The page", 2: "Two pages"}[gap]
     return (
-        f"The page {side} the page to extract: page {neighbor.page_index + 1} of "
+        f"{which} {side} the page to extract: page {neighbor.page_index + 1} of "
         f"{context.page_count}, at page index {neighbor.page_index}. "
         f"{_turn(neighbor.rotation)} It is for context only, and nothing from it goes "
         "in the answer."
@@ -530,7 +592,7 @@ def verify_page(
         "someone else's work and correcting it where it is wrong.\n\n"
         f"{_REVIEW}\n\n{_VERDICT}\n\n"
         f"The rules the extraction follows, which a correction follows too:\n\n"
-        f"{_RULES}\n\n{_labels(context.labels)}"
+        f"{_rules(context.neighbor_pages)}\n\n{_labels(context.labels)}"
     )
     sections = [
         *_page_text(context),

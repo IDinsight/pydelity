@@ -269,8 +269,7 @@ each side.
 
 ### DEV-004 — Page extraction's texts follow the count
 
-`Status`: `PENDING` `Depends On`: `DEV-002, DEV-003` `Acceptance`:
-`AC-007, AC-008`
+`Status`: `DONE` `Depends On`: `DEV-002, DEV-003` `Acceptance`: `AC-007, AC-008`
 
 **Goal**
 
@@ -301,6 +300,46 @@ against the new ones and prints the instructions, images lines and labels at 0
 and 2 for the first, middle and last pages of a five-page PDF and a one-page
 PDF; a stand-in-provider page extraction run at 0 and 2 checking each request's
 images against its images line.
+
+**Self-Check Evidence**
+
+Assessed content: `6864664` plus the uncommitted change to
+`src/pydelity/extracting/prompts.py`. Commands ran from the repository root
+outside the sandbox.
+
+- `just lint`: passed; the reference pages did not change.
+- `uv run --locked pytest --doctest-modules src`: 42 passed, 1 skipped.
+- `uv run --locked pytest tests --numprocesses auto`: 223 passed, 53 failed, the
+  same expected failures as after DEV-003 (52 from test helpers without
+  `neighbor_pages`, 1 from DEV-001). The stand-in neighbor tests in
+  `extracting/test_extraction.py`, whose `_IMAGES_LINE` helper fixes the 0.3.0
+  wording, pass at the default.
+- Scratch `dev004_check.py` (session scratchpad):
+  - At count 1, both prompts' system and user messages and the neighbor labels
+    equal those of the committed module (`git show HEAD:...prompts.py`) for
+    every page of 1-, 2- and 5-page PDFs.
+  - At 0 the instructions have no "Neighboring pages." paragraph, keep the
+    Containers one-form rule, and the images line is only its first sentence on
+    every page. At 2 the paragraph opens with the design's two-page sentence,
+    the verifier's instructions hold the same rules, the images lines on pages 0
+    to 4 of a 5-page PDF read as the design gives them (for example, page 1:
+    "The image before this text shows the page before it, and the last two
+    images the two pages after it, all for context only."), and pages two away
+    are labeled "Two pages before/after the page to extract:" with "page index"
+    in lower case. A one-page PDF gets the first sentence alone.
+  - Stand-in page extraction on the 8-page CAPS excerpt at 0 and 2, for
+    `anthropic:claude-opus-5-5` and `openai:gpt-6.2-astra`: in all 32 page
+    requests, the page's image follows its text, the images before and after
+    match `min(N, i)` and `min(N, 7 − i)`, the labels name the expected pages in
+    page order, and the images line matches.
+
+**Implementation Notes**
+
+`_RULES` is split into `_RULES_FIRST` and `_RULES_LAST`, and `_rules(count)`
+puts the neighboring-pages paragraph between them. `_NEIGHBORS_SHOWN`,
+`_IMAGES_BEFORE`, `_IMAGES_AFTER` and `_IMAGES_AFTER_JOINED` hold the wording by
+count, so a count outside 1 and 2 raises `KeyError` rather than producing wrong
+text.
 
 ---
 

@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/survey-artifact-role-check-layout-rule-20261130T162335Z-06d56ab8.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-004 (page extraction's texts follow the count)?`
+`Continue with DEV-005 (cost estimate counts the setting's images)?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
