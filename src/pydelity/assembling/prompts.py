@@ -1,4 +1,4 @@
-"""Assembly's prompts: the requests that decide a break and that join a chain.
+"""Assembly's prompts: the requests that decide a break, join a chain and outline.
 
 A decision request is made at a break whose verifier ran and whose two judgments
 differ. Its instructions are page-break verification's rules for a verdict, then a
@@ -19,6 +19,11 @@ text gives each break's verdict as it concerns the chain: its pieces, its boxes 
 two forms, the content it leaves out as repeats and its continuation markers. The
 request carries no other item, no text layer and no other step's instructions.
 
+The outline request carries the whole PDF and one text, which lists the document's
+heading units with their pages, boxes and text, its contents-page units with their
+entries, rows and text, the PDF's bookmarks and the survey's profile, under a heading
+that calls them hints. The answer puts the heading units in a tree by their IDs.
+
 No prompt names a language, a document type or a writing direction as a default.
 """
 
@@ -26,8 +31,9 @@ No prompt names a language, a document type or a writing direction as a default.
 from dataclasses import dataclass
 
 # Package Library
-from pydelity.assembling.chains import ChainContext
-from pydelity.extracting.rendering import GRID
+from pydelity.assembling.chains import ChainContext, OutlineContext
+from pydelity.assembling.schemas import Unit
+from pydelity.extracting.rendering import GRID, points_box_to_grid
 from pydelity.extracting.schemas import PageFile
 from pydelity.surveying.schemas import ItemKind
 from pydelity.verifying.prompts import (
@@ -49,6 +55,33 @@ the same two pages without seeing the other judgment. Both are evidence, and eit
 can be wrong, in part or in whole. Decide from the pages what carries on across the \
 break and how, and answer with the break's verdict in the format the judgments use. \
 Your verdict can follow either judgment, take parts of both, or differ from both."""
+
+# The rules the outline's answer follows.
+_OUTLINE_RULES = f"""\
+What you get. The PDF comes first. The text after it lists the document's heading \
+units, its contents-page units and the PDF's bookmarks, one per line as JSON, and the \
+survey's profile of the PDF. A heading unit comes with its ID, page index, page \
+number, box and text. A contents-page unit comes with its ID, kind, page index, page \
+number and its text, list entries or table rows. Boxes are [x0, y0, x1, y1] on a grid \
+of {GRID} units across and {GRID} down the upright page, from its top-left corner. \
+Page indexes start at 0. All of the text is hints: it comes from other steps and can \
+be wrong, and the PDF overrides it.
+
+Nodes. List in nodes each heading unit that heads a section of the document, in \
+reading order, with the ID of the heading it sits under as its parent, or null for a \
+heading at the top level. A parent is a heading in nodes that comes before its \
+children in reading order. Decide the levels from the PDF: how the headings look, how \
+they are numbered, and what the contents pages and the bookmarks show.
+
+Left out. List in left_out, with a reason, each heading unit that heads no section of \
+the document, such as the title of a box, a table or a figure. Every heading unit \
+goes in nodes or in left_out, once.
+
+Unmatched. List in unmatched, with a reason, each entry of the contents pages and \
+each bookmark that matches no heading in nodes. Name a contents-page unit by its ID, \
+a list entry by its ID, a table row as <unit id>/r<row>, and a bookmark as \
+bookmark-<n>, as the text lists them. Leave out what matches a heading in nodes, and \
+contents-page text that is no entry, such as the page's title."""
 
 # The rules a chain's answer follows.
 _RULES = f"""\
@@ -216,6 +249,88 @@ def _break_text(context: ChainContext, *, earlier_page_index: int) -> str:
     )
 
 
+def _heading_line(unit: Unit, *, page: PageFile) -> str:
+    """Write one heading unit as a line of JSON for the outline request.
+
+    Parameters
+    ----------
+    unit
+        The heading unit.
+    page
+        The page file of its first page.
+
+    Returns
+    -------
+    str
+        Its ID, page index, page number, the box of its first item on the grid of
+        the upright page, and its text.
+    """
+
+    piece = unit.pieces[0]
+    return json_line(
+        {
+            "unit": unit.id,
+            "page_index": page.page_index,
+            "page": page.page_number,
+            "box": points_box_to_grid(
+                piece.bbox,
+                height_pt=page.height_pt,
+                rotation=page.rotation,
+                width_pt=page.width_pt,
+            ),
+            "text": None if unit.text is None else unit.text.text,
+        }
+    )
+
+
+def _navigation_line(unit: Unit, *, page: PageFile) -> str:
+    """Write one contents-page unit as a line of JSON for the outline request.
+
+    Parameters
+    ----------
+    unit
+        The contents-page unit.
+    page
+        The page file of its first page.
+
+    Returns
+    -------
+    str
+        Its ID, kind, page index and page number, then its text, its list entries
+        with their IDs, or its table rows numbered from 0 with their cells' text.
+    """
+
+    line: dict[str, object] = {
+        "unit": unit.id,
+        "kind": unit.kind.value,
+        "page_index": page.page_index,
+        "page": page.page_number,
+    }
+    if unit.entries is not None:
+        line["entries"] = [
+            {
+                "id": entry.id,
+                "level": entry.level,
+                "marker": entry.marker,
+                "text": entry.text.text,
+            }
+            for entry in unit.entries
+        ]
+    elif unit.table is not None:
+        line["rows"] = [
+            {
+                "row": number,
+                "cells": [
+                    None if cell.text is None else cell.text.text for cell in row
+                ],
+            }
+            for number, row in enumerate(unit.table.rows)
+        ]
+    else:
+        line["text"] = None if unit.text is None else unit.text.text
+    return json_line(line)
+
+
 def _page_text(context: ChainContext, *, page: PageFile) -> str:
     """Write what is sent about one page of the chain before its image.
 
@@ -308,6 +423,22 @@ class DecisionPrompts:
     judgments_text: str
     later_text: str
     system_message: str
+
+
+@dataclass(frozen=True)
+class OutlinePrompts:
+    """The instructions and text part of the outline's request.
+
+    Attributes
+    ----------
+    system_message
+        The instructions.
+    text
+        The text sent after the PDF. Its first line names the request.
+    """
+
+    system_message: str
+    text: str
 
 
 def arbiter_instructions(instructions: str | None) -> str:
@@ -451,6 +582,88 @@ def joiner_instructions(instructions: str | None) -> str:
         "items itself. It knows no language, so your answer must say everything it "
         "needs.\n\n"
         f"{_RULES}\n\n"
+        "Your answer is checked by code for consistency, and you will be told what "
+        "to fix if a check fails."
+    )
+    return with_user_instructions(system_message, instructions, subject="assembly")
+
+
+def outline_request(
+    context: OutlineContext, *, instructions: str | None
+) -> OutlinePrompts:
+    """Write the messages of the outline's request.
+
+    Parameters
+    ----------
+    context
+        The outline's context.
+    instructions
+        The user's assembly instructions, or ``None``.
+
+    Returns
+    -------
+    OutlinePrompts
+        The instructions and the text sent after the PDF.
+    """
+
+    pages = context.pages
+    headings = [
+        _heading_line(unit, page=pages[unit.pages[0]]) for unit in context.headings
+    ]
+    navigation = [
+        _navigation_line(unit, page=pages[unit.pages[0]]) for unit in context.navigation
+    ]
+    if context.bookmarks is None:
+        bookmarks = "they could not be read"
+    else:
+        bookmarks = "\n".join(
+            json_line(
+                {
+                    "bookmark": f"bookmark-{number}",
+                    "level": bookmark.level,
+                    "page_index": bookmark.page_index,
+                    "title": bookmark.title,
+                }
+            )
+            for number, bookmark in enumerate(context.bookmarks)
+        )
+    text = (
+        "Outline of the document's headings.\n\n"
+        "Hints from other steps, which can be wrong. The PDF overrides them.\n"
+        "Heading units in reading order, one per line:\n"
+        + ("\n".join(headings) or "none")
+        + "\nContents-page units in reading order, one per line:\n"
+        + ("\n".join(navigation) or "none")
+        + "\nThe PDF's bookmarks, one per line:\n"
+        + (bookmarks or "none")
+        + "\nThe survey's profile of the PDF, as one line of JSON:\n"
+        + json_line(context.profile.model_dump(mode="json"))
+    )
+    return OutlinePrompts(system_message=outliner_instructions(instructions), text=text)
+
+
+def outliner_instructions(instructions: str | None) -> str:
+    """Write the outline request's instructions.
+
+    Parameters
+    ----------
+    instructions
+        The user's assembly instructions, or ``None``.
+
+    Returns
+    -------
+    str
+        The task, the rules, and the user's instructions when set.
+    """
+
+    system_message = (
+        "You make the outline of a PDF: its headings as a tree. Another model "
+        "extracted each page by itself as items, and a program joined them into the "
+        "document's units. Say which heading units head sections of the document and "
+        "which heading each sits under. A program builds the outline from your "
+        "answer by the units' IDs. It knows no language, so your answer must say "
+        "everything it needs.\n\n"
+        f"{_OUTLINE_RULES}\n\n"
         "Your answer is checked by code for consistency, and you will be told what "
         "to fix if a check fails."
     )

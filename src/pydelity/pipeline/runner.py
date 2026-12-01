@@ -60,6 +60,8 @@ from pydelity.assembling.assembly import (
     chain_request_sizes_before_verdicts,
     decision_request_sizes,
     decision_request_sizes_before_verdicts,
+    outline_request_size,
+    outline_request_size_before_verdicts,
     plan_assembly,
 )
 from pydelity.assembling.llm import StepModel as AssemblyStepModel
@@ -304,6 +306,9 @@ class _Run:
         The pages page extraction wrote a page file for in this run.
     facts
         The facts, once measured or reused.
+    outline_asked
+        Whether assembly asked the model for the outline, once it assembled the
+        document.
     pages
         The selected pages' page files by page index, reused or written so far.
     selected
@@ -328,6 +333,7 @@ class _Run:
     estimated: bool = False
     extracted: set[int] = field(default_factory=set)
     facts: PdfFacts | None = None
+    outline_asked: bool = False
     pages: dict[int, PageFile] = field(default_factory=dict)
     selected: list[int] = field(default_factory=list)
     steps: list[_Step] = field(default_factory=list)
@@ -408,8 +414,8 @@ async def _assembly(run: _Run, *, confirm: SpendConfirmation | None) -> None:
         is set.
     confirm
         Called with the cost estimate, when no earlier step of the run made one and
-        a break is to be decided or a chain asked about; returns whether to
-        continue. ``None`` continues without asking.
+        a break is to be decided, a chain asked about or the outline asked for;
+        returns whether to continue. ``None`` continues without asking.
     """
 
     config, survey = run.config, run.survey
@@ -427,6 +433,7 @@ async def _assembly(run: _Run, *, confirm: SpendConfirmation | None) -> None:
         if (
             plan.chains
             or plan.decisions
+            or plan.outline is not None
             or (saved is not None and saved.assembly.answers)
         ):
             step.outputs.append(f"{ASSEMBLY_FOLDER_NAME}/")
@@ -435,15 +442,22 @@ async def _assembly(run: _Run, *, confirm: SpendConfirmation | None) -> None:
             run.document = saved
             step.end("reused")
             return
-        if plan.to_ask or plan.decisions_to_ask:
-            result = await _ask_assembly_model(plan, confirm=confirm, run=run)
+        if plan.to_ask or plan.decisions_to_ask or plan.outline_to_ask:
+            result = await _ask_assembly_model(
+                plan, confirm=confirm, run=run, step=step
+            )
         else:
             result = await assemble_document(
-                plan, config=config, model=None, pdf_path=run.pdf.path
+                plan,
+                config=config,
+                model=None,
+                on_attached=step.record_transport,
+                pdf=run.pdf,
             )
         run.document = result.document
         run.chains_asked = result.chains_asked
         run.decisions_asked = result.decisions_asked
+        run.outline_asked = result.outline_asked
     step.end("completed")
 
 
@@ -460,19 +474,16 @@ def _assembly_ahead(*, config: Config, facts: PdfFacts) -> list[StepEstimate]:
     Returns
     -------
     list[StepEstimate]
-        The step's estimate before the verdicts exist, or nothing for a PDF of one
-        page, which has no chain.
+        The step's estimate before the verdicts exist.
 
     Raises
     ------
     MissingApiKeyError
-        If the model would join a chain or decide a break and the API key of the
-        step's provider is not set.
+        If the API key of the step's provider is not set.
     """
 
     estimates = _assembly_before_verdicts(config=config, facts=facts)
-    if estimates:
-        read_api_key(config.assembly_model.provider)
+    read_api_key(config.assembly_model.provider)
     return estimates
 
 
@@ -489,18 +500,24 @@ def _assembly_before_verdicts(*, config: Config, facts: PdfFacts) -> list[StepEs
     Returns
     -------
     list[StepEstimate]
-        The step's estimate, one chain across each break's two pages and, when
-        page-break verification's verifier is on, a decision at each break in the
-        maximum, or nothing for a PDF of one page.
+        The step's estimate: one chain across each break's two pages, the outline
+        and, when page-break verification's verifier is on, a decision at each break
+        in the maximum.
     """
 
-    chains = chain_request_sizes_before_verdicts(config=config, facts=facts.facts)
-    if not chains:
-        return []
-    possible = decision_request_sizes_before_verdicts(config=config, facts=facts.facts)
     return [
         estimate_assembly(
-            chains=chains, config=config, decisions=[], possible_decisions=possible
+            chains=chain_request_sizes_before_verdicts(
+                config=config, facts=facts.facts
+            ),
+            config=config,
+            decisions=[],
+            outline=outline_request_size_before_verdicts(
+                config=config, facts=facts.facts
+            ),
+            possible_decisions=decision_request_sizes_before_verdicts(
+                config=config, facts=facts.facts
+            ),
         )
     ]
 
@@ -555,9 +572,9 @@ def _assembly_estimate(
 
 
 async def _ask_assembly_model(
-    plan: AssemblyPlan, *, confirm: SpendConfirmation | None, run: _Run
+    plan: AssemblyPlan, *, confirm: SpendConfirmation | None, run: _Run, step: _Step
 ) -> AssemblyResult:
-    """Ask the model to decide breaks and join chains, then build the document.
+    """Ask the model about breaks, chains and the outline, then build the document.
 
     When no earlier step of the run made the cost estimate, it is made here, before
     the first request.
@@ -565,25 +582,30 @@ async def _ask_assembly_model(
     Parameters
     ----------
     plan
-        Assembly's plan, with at least one break to decide or chain to ask about.
+        Assembly's plan, with at least one break to decide, chain to ask about or
+        outline to ask for.
     confirm
         Called with the cost estimate; returns whether to continue. ``None``
         continues without asking.
     run
         The run.
+    step
+        Assembly's step, which records how the outline's request carries the PDF.
 
     Returns
     -------
     AssemblyResult
-        The document, written, and how many decisions and chains were asked about.
+        The document, written, how many decisions and chains were asked about, and
+        whether the outline was asked for.
     """
 
     config = run.config
     settings = config.advanced.assembly
-    # Decision and chain requests carry page images, never the PDF.
+    # The outline's request carries the PDF. Decision and chain requests carry page
+    # images.
     async with _step_model(
         choice=config.assembly_model,
-        pdf=None,
+        pdf=run.pdf,
         run=run,
         step=_ASSEMBLY_STEP,
         step_settings=settings,
@@ -599,7 +621,8 @@ async def _ask_assembly_model(
             model=AssemblyStepModel(
                 choice=config.assembly_model, model=model, settings=settings
             ),
-            pdf_path=run.pdf.path,
+            on_attached=step.record_transport,
+            pdf=run.pdf,
         )
 
 
@@ -1035,7 +1058,8 @@ async def _extraction(
                         to_extract={page.page_index for page in to_extract},
                     )
                     steps += breaks
-                    if assembly_follows and breaks:
+                    # A PDF of one page has no breaks and goes on to assembly.
+                    if assembly_follows and (breaks or facts.pdf.page_count == 1):
                         steps += _assembly_ahead(config=config, facts=facts)
                 cost = _estimate_cost(config=config, steps=steps)
                 await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
@@ -1851,7 +1875,7 @@ def _pages_text(count: int) -> str:
 
 
 def _planned_estimate(plan: AssemblyPlan, *, config: Config) -> StepEstimate:
-    """Estimate assembly from its plan: the decisions to make and chains to ask about.
+    """Estimate assembly from its plan: the decisions, chains and outline to ask for.
 
     Parameters
     ----------
@@ -1870,6 +1894,7 @@ def _planned_estimate(plan: AssemblyPlan, *, config: Config) -> StepEstimate:
         chains=chain_request_sizes(plan),
         config=config,
         decisions=decision_request_sizes(plan),
+        outline=outline_request_size(plan),
         possible_decisions=[],
     )
 
@@ -2217,8 +2242,8 @@ def _step_summary(step: StepRecord, *, run: _Run) -> str:
         Such as ``survey reused``, ``extraction completed (8 pages selected: 6
         extracted, 2 reused)``, ``page_breaks completed (7 breaks: 5 judged, 2
         reused)`` or ``assembly completed (40 units in the reading flow, 6 outside
-        it; 1 decision: 1 made, 0 reused; 3 chains: 2 joined, 1 split, 1
-        reused)``.
+        it; 1 decision: 1 made, 0 reused; 3 chains: 2 joined, 1 split, 1 reused;
+        outline of 12 headings, made)``.
     """
 
     text = f"{step.name} {step.status}"
@@ -2244,6 +2269,13 @@ def _step_summary(step: StepRecord, *, run: _Run) -> str:
             text += (
                 f"; {chains} chain{'' if chains == 1 else 's'}: {chains - split} "
                 f"joined, {split} split, {reused} reused"
+            )
+        if any(answer.kind == "outline" for answer in answers):
+            headings = len(document.outline.nodes)
+            made = run.outline_asked and step.status != "reused"
+            text += (
+                f"; outline of {headings} heading{'' if headings == 1 else 's'}, "
+                f"{'made' if made else 'reused'}"
             )
         text += ")"
     if step.pages is not None:
@@ -2419,7 +2451,8 @@ async def _survey(
                     config=config, facts=run.facts, survey=None, to_extract=run.selected
                 )
                 steps += breaks
-                if assembly_follows and breaks:
+                # A PDF of one page has no breaks and goes on to assembly.
+                if assembly_follows and (breaks or run.facts.pdf.page_count == 1):
                     steps += _assembly_ahead(config=config, facts=run.facts)
             estimate = _estimate_cost(config=config, steps=steps)
             await _ask_before_spending(confirm=confirm, estimate=estimate, run=run)
@@ -2736,7 +2769,8 @@ async def run_estimate(*, config: Config) -> CostEstimate:
             config=config, facts=facts, survey=None, to_extract=selected
         )
         steps += breaks
-        if breaks:
+        # A PDF of one page has no breaks and goes on to assembly.
+        if breaks or facts.pdf.page_count == 1:
             steps += _assembly_before_verdicts(config=config, facts=facts)
     return _estimate_cost(config=config, steps=steps)
 

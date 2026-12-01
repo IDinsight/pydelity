@@ -1,17 +1,25 @@
-"""Assembly's checks on a chain's answer.
+"""Assembly's checks on a chain's answer and on the outline.
 
-Pydantic checks only the answer's shape. The checks test it against the chain: every
-reference names the chain's content in a place its kind allows and nothing the
-verdicts leave out (``references``), each unit fills the field its kind uses
-(``kinds``), every piece of the chain's content that is not left out is in exactly
-one unit (``coverage``), and the units keep what each piece of the verdicts says
-(``verdict_joins``). While retries remain, an answer that fails a check is sent back
-to the model. An answer that still fails one is not used, and the chain stays split.
+Pydantic checks only an answer's shape. The checks on a chain's answer test it
+against the chain: every reference names the chain's content in a place its kind
+allows and nothing the verdicts leave out (``references``), each unit fills the field
+its kind uses (``kinds``), every piece of the chain's content that is not left out is
+in exactly one unit (``coverage``), and the units keep what each piece of the verdicts
+says (``verdict_joins``). An answer that still fails one when the retries run out is
+not used, and the chain stays split.
 
-Nothing is compared with the survey, the contents pages or the bookmarks. Each check
-returns every failure it finds, so one retry message can name them all. A failure
-gives the reference or unit it is about in ``details``, and the page it is on in
-``page_index`` when one applies.
+The checks on the outline test it against the heading and contents-page units: each
+parent is a node and no parents loop (``tree``), each parent comes before its
+children in reading order (``order``), every heading unit is a node or left out, once
+(``headings``), and each unmatched ref names a contents-page unit, entry or row, or a
+bookmark (``navigation``). An outline that still fails one is used, and its failures
+are listed.
+
+While retries remain, an answer that fails a check is sent back to the model. Nothing
+is compared with the survey, and no text is compared with the contents pages or the
+bookmarks. Each check returns every failure it finds, so one retry message can name
+them all. A failure gives the reference or unit it is about in ``details``, and the
+page it is on in ``page_index`` when one applies.
 """
 
 # Standard Library
@@ -22,11 +30,12 @@ from itertools import pairwise
 from typing import Literal
 
 # Package Library
-from pydelity.assembling.chains import ChainContext, Reference
+from pydelity.assembling.chains import ChainContext, OutlineContext, Reference
 from pydelity.assembling.schemas import (
     AssemblyCheckResult,
     ChainAnswer,
     ChainUnit,
+    OutlineAnswer,
     RowAnswer,
     Separator,
 )
@@ -58,6 +67,9 @@ type _Place = Literal["text", "entry", "cell", "row", "item", "figure"]
 
 # A check on a chain's answer.
 type Check = Callable[[ChainAnswer, ChainContext], list[CheckFailure]]
+
+# A check on the outline's answer.
+type OutlineCheck = Callable[[OutlineAnswer, OutlineContext], list[CheckFailure]]
 
 
 @dataclass(frozen=True)
@@ -205,6 +217,23 @@ def _first_item(
     return min(items, key=context.places.__getitem__, default=None)
 
 
+def _heading_pages(context: OutlineContext) -> dict[str, int]:
+    """Give each heading unit's first page, by its ID.
+
+    Parameters
+    ----------
+    context
+        The outline's context.
+
+    Returns
+    -------
+    dict[str, int]
+        The first page (0-based) of each heading unit.
+    """
+
+    return {unit.id: unit.pages[0] for unit in context.headings}
+
+
 def _left_out_text(found: Reference, *, context: ChainContext) -> str | None:
     """Say why a reference names content the verdicts leave out, if it does.
 
@@ -237,6 +266,43 @@ def _left_out_text(found: Reference, *, context: ChainContext) -> str | None:
         "which the verdict for the break after page index "
         f"{record.earlier_page_index} leaves out as a {record.reason}"
     )
+
+
+def _loops(parents: Mapping[str, str | None]) -> list[list[str]]:
+    """Find the loops in an outline's parents.
+
+    Parameters
+    ----------
+    parents
+        Each node's parent, by the node's unit ID.
+
+    Returns
+    -------
+    list[list[str]]
+        Each loop once, as its unit IDs in the order the parents lead, starting
+        where a walk up from a node first came back.
+
+    Examples
+    --------
+    >>> _loops({"a": None, "b": "c", "c": "b", "d": "d"})
+    [['b', 'c'], ['d']]
+    """
+
+    loops = []
+    found: set[frozenset[str]] = set()
+    for start in parents:
+        walk: list[str] = []
+        unit: str | None = start
+        while unit is not None and unit in parents and unit not in walk:
+            walk.append(unit)
+            unit = parents[unit]
+        if unit is None or unit not in walk:
+            continue
+        loop = walk[walk.index(unit) :]
+        if frozenset(loop) not in found:
+            found.add(frozenset(loop))
+            loops.append(loop)
+    return loops
 
 
 def _neighbors(sources: Sequence[str], earlier: str, later: str) -> bool:
@@ -747,6 +813,67 @@ def check_coverage(answer: ChainAnswer, context: ChainContext) -> list[CheckFail
     return failures
 
 
+def check_headings(
+    answer: OutlineAnswer, context: OutlineContext
+) -> list[CheckFailure]:
+    """Check that every heading unit is a node or left out, once, and nothing else is.
+
+    Parameters
+    ----------
+    answer
+        The outline's answer.
+    context
+        The outline's context.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A failure for each node or left-out entry that names no heading unit, each
+        heading unit named more than once, and each heading unit named nowhere.
+    """
+
+    pages = _heading_pages(context)
+    named = [(f"nodes[{index}]", node.unit) for index, node in enumerate(answer.nodes)]
+    named += [
+        (f"left_out[{index}]", entry.unit)
+        for index, entry in enumerate(answer.left_out)
+    ]
+    failures = [
+        _failure(
+            "headings",
+            f"{field} names {unit}, which is not a heading unit. Name only the heading "
+            "units listed",
+            details={"field": field, "unit": unit},
+            page_index=None,
+        )
+        for field, unit in named
+        if unit not in pages
+    ]
+    counts = Counter(unit for _, unit in named)
+    for unit, page_index in pages.items():
+        if counts[unit] > 1:
+            failures.append(
+                _failure(
+                    "headings",
+                    f"{unit} is named {counts[unit]} times in nodes and left_out. Name "
+                    "each heading unit once",
+                    details={"unit": unit},
+                    page_index=page_index,
+                )
+            )
+        elif not counts[unit]:
+            failures.append(
+                _failure(
+                    "headings",
+                    f"{unit} is in neither nodes nor left_out. Put each heading unit "
+                    "in one of them",
+                    details={"unit": unit},
+                    page_index=page_index,
+                )
+            )
+    return failures
+
+
 def check_kinds(answer: ChainAnswer, context: ChainContext) -> list[CheckFailure]:
     """Check that each unit fills the field its kind uses and no other.
 
@@ -791,6 +918,78 @@ def check_kinds(answer: ChainAnswer, context: ChainContext) -> list[CheckFailure
             for problem in problems
         ]
     return failures
+
+
+def check_navigation(
+    answer: OutlineAnswer, context: OutlineContext
+) -> list[CheckFailure]:
+    """Check that each unmatched ref names contents-page content or a bookmark.
+
+    Contents-page content is a contents-page unit, one of its entries, or one of its
+    rows.
+
+    Parameters
+    ----------
+    answer
+        The outline's answer.
+    context
+        The outline's context.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A failure for each unmatched entry whose ref names none of them.
+    """
+
+    return [
+        _failure(
+            "navigation",
+            f"unmatched[{index}] names {entry.ref}, which is not a contents-page unit, "
+            "entry or row, or a bookmark. Write each ref as the text lists it",
+            details={"field": f"unmatched[{index}]", "ref": entry.ref},
+            page_index=None,
+        )
+        for index, entry in enumerate(answer.unmatched)
+        if entry.ref not in context.ref_pages
+    ]
+
+
+def check_order(answer: OutlineAnswer, context: OutlineContext) -> list[CheckFailure]:
+    """Check that each node's parent comes before it in reading order.
+
+    Parameters
+    ----------
+    answer
+        The outline's answer.
+    context
+        The outline's context.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A failure for each node whose parent is a heading unit that comes after it.
+        A node that is its own parent fails ``tree`` instead.
+    """
+
+    places = {unit.id: place for place, unit in enumerate(context.headings)}
+    pages = _heading_pages(context)
+    return [
+        _failure(
+            "order",
+            f"nodes[{index}] gives {node.unit} the parent {node.parent}, which comes "
+            "after it in reading order. A parent comes before its children",
+            details={
+                "field": f"nodes[{index}]",
+                "parent": node.parent,
+                "unit": node.unit,
+            },
+            page_index=pages[node.unit],
+        )
+        for index, node in enumerate(answer.nodes)
+        if node.parent in places
+        and node.unit in places
+        and places[node.parent] > places[node.unit]
+    ]
 
 
 def check_references(answer: ChainAnswer, context: ChainContext) -> list[CheckFailure]:
@@ -859,6 +1058,55 @@ def check_results(
         )
         for name in failures
     ]
+
+
+def check_tree(answer: OutlineAnswer, context: OutlineContext) -> list[CheckFailure]:
+    """Check that each node's parent is a node and that no parents loop.
+
+    Parameters
+    ----------
+    answer
+        The outline's answer.
+    context
+        The outline's context.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A failure for each node whose parent is not a node, and one for each loop.
+        When a unit is a node twice, its first node counts.
+    """
+
+    pages = _heading_pages(context)
+    parents: dict[str, str | None] = {}
+    for node in answer.nodes:
+        parents.setdefault(node.unit, node.parent)
+    failures = [
+        _failure(
+            "tree",
+            f"nodes[{index}] gives {node.unit} the parent {node.parent}, which is not "
+            "in nodes. Give a heading in nodes as the parent, or null at the top level",
+            details={
+                "field": f"nodes[{index}]",
+                "parent": node.parent,
+                "unit": node.unit,
+            },
+            page_index=pages.get(node.unit),
+        )
+        for index, node in enumerate(answer.nodes)
+        if node.parent is not None and node.parent not in parents
+    ]
+    failures += [
+        _failure(
+            "tree",
+            f"going up the parents from {loop[0]} comes back to it, through "
+            f"{', '.join(loop)}. Parents must lead up to the top level",
+            details={"units": loop},
+            page_index=pages.get(loop[0]),
+        )
+        for loop in _loops(parents)
+    ]
+    return failures
 
 
 def check_verdict_joins(
@@ -959,6 +1207,15 @@ CHECKS: dict[AssemblyCheckName, Check] = {
 }
 
 
+# Assembly's checks on the outline's answer, in the order they run.
+OUTLINE_CHECKS: dict[AssemblyCheckName, OutlineCheck] = {
+    "tree": check_tree,
+    "order": check_order,
+    "headings": check_headings,
+    "navigation": check_navigation,
+}
+
+
 def run_checks(
     answer: ChainAnswer, context: ChainContext
 ) -> dict[AssemblyCheckName, list[CheckFailure]]:
@@ -979,3 +1236,25 @@ def run_checks(
     """
 
     return {name: check(answer, context) for name, check in CHECKS.items()}
+
+
+def run_outline_checks(
+    answer: OutlineAnswer, context: OutlineContext
+) -> dict[AssemblyCheckName, list[CheckFailure]]:
+    """Run every check on the outline's answer, in order.
+
+    Parameters
+    ----------
+    answer
+        The outline's answer.
+    context
+        The outline's context.
+
+    Returns
+    -------
+    dict[AssemblyCheckName, list[CheckFailure]]
+        Each check's failures, in the order the checks run, with an empty list for
+        a check that passed.
+    """
+
+    return {name: check(answer, context) for name, check in OUTLINE_CHECKS.items()}

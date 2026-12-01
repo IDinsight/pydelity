@@ -716,7 +716,7 @@ other two scripts with `PYTHONPATH=src:.` for the mock providers.
 
 ### DEV-006 — The outline
 
-`Status`: `PENDING` `Depends On`: `DEV-004` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-004` `Acceptance`:
 `AC-017, AC-028, AC-030, AC-031, AC-051, AC-052, AC-059, AC-081, AC-082`
 
 **Goal**
@@ -755,6 +755,139 @@ and are listed); a scratchpad script with `FunctionModel`: an outline with a
 left-out heading and an unmatched contents entry, a looped outline kept and
 listed, a document with no headings, the upload reused, and section paths
 checked by hand.
+
+Ran 2026-12-01 from the repo root on HEAD `1496b0a` plus uncommitted changes:
+`git diff HEAD -- src scripts examples docs` (13 files, 2,038 insertions, 280
+deletions; SHA-256 of that diff
+`56460ba33b1b81ec60dfd8a287077fa0a4dac137819f26fce102e6797eef80d3`). No new
+modules, so no reinstall. `check_dev_006.py` ran with `PYTHONPATH=src`,
+`make_dev_006_folder.py` with `PYTHONPATH=src:.` for the mock providers.
+
+- The lint commands passed; interrogate 100%.
+- pytest: 265 passed, 27 failed, 70 warnings. 20 of the failures are the 20
+  tests that fail on HEAD `1496b0a` (the HEAD tree's `src/` on `PYTHONPATH`,
+  failure lists compared). The other 7 come from the new outline request, which
+  the test mock providers do not know: they answer it with the survey's answer,
+  so `OutlineAnswer` fails to validate, in
+  `test_runner.py::test_no_output_file_holds_the_api_key`,
+  `test_html.py::test_a_break_with_an_empty_page_and_markup_in_a_verdict_show_safely`
+  and `::test_a_page_no_verifier_reviewed_says_so_in_the_report`,
+  `test_survey.py::test_turning_the_survey_s_verifier_on_surveys_again_only_what_no_verifier_reviewed`
+  and `test_api.py::test_async_run_gives_what_run_gives_with_the_same_warnings`;
+  and
+  `test_cli.py::test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate`
+  (both parameters) counts the requests after page-break verification exactly.
+  No test calls `attach_pdf` or `replace_missing_upload` directly, so none fails
+  on their new `choice` argument.
+- Doctests: 45 passed, 1 skipped.
+- `<scratchpad>/check_dev_006.py`: 34 of 34 checks passed, with a
+  `FunctionModel` behind `LedgerModel` on three hand-built page files (a
+  contents line, headings "1 Introduction", "1.1 Background", "2 Methods" and
+  "Figure note", and a paragraph joined across break 0), the 1965 scan as the
+  PDF, and an `uploads.json` written first:
+  - The plan lists 4 heading units and 1 contents-page unit and the outline to
+    ask. The outline's size carries 3 PDF pages and no image; with one chain the
+    estimate is 6 requests at most, and the outline raises the expected cost
+    from $0.13 to $0.39. Before the verdicts, one outline with every page.
+  - The run asked about the chain, then the outline twice: the first answer
+    leaves out "Figure note" from both lists and is sent back with a message
+    naming `u-p0002-003`. The upload `file-stand-in-001` was reused (log line
+    "Reusing upload ... on anthropic, no expiry") and `on_attached` heard
+    `upload`. The outline file `assembly/outline-<16 hex>.json` records 2
+    attempts and the four checks passing; its inputs hold the model, the
+    instructions, the PDF's hash and the text sent. The ledger has 2 `outliner`
+    rows with no page and no target; the answer records list the chain, then the
+    outline with no page and no target.
+  - Section paths match the hand-worked ones, such as `[]` for the contents line
+    and "1 Introduction", `["u-p0000-002"]` for "1.1 Background" and the joined
+    paragraph, `["u-p0000-002", "u-p0001-002"]` for the paragraph under it and
+    `["u-p0002-001"]` for the left-out "Figure note".
+  - Issues: "page 3: heading_left_out: heading unit u-p0002-003 is left out of
+    the outline: ..." with item `p0002-003`, and "page 1: contents_unmatched:
+    u-p0000-001 matches no heading in the outline: ...", both of kind `outline`.
+  - The request: the uploaded file, then the text, then a cache point. The text
+    lists one JSON line per heading unit with its page, box on the 0–1000 grid
+    and text, the contents-page unit, the bookmarks and the survey's profile;
+    the instructions end with the user's assembly instructions.
+  - A rerun reused `document.json` with no request; with it deleted, it was
+    rebuilt from the saved chain and outline with no request. A changed body
+    paragraph on page 1 asked about the chain again and reused the outline.
+  - An outline whose two parents loop is sent back on every attempt, then kept:
+    the loop stays in `document.outline`, its record lists `tree` and `order`
+    failed, both are listed as issues of kind `outline` with the file, and
+    section paths stop where the loop comes back.
+  - The report's document section shows the outline as a nested list linked to
+    the unit cards, the left-out headings and unmatched refs with their reasons,
+    the counts, and "in section" links on each unit card. A looped outline shows
+    each heading once.
+  - With no heading units, nothing is planned or estimated, no request is made,
+    the outline is empty, the log says so and no unit has a section path. With
+    no chain, only the outline is asked; with `overwrite`, `assembly/` is
+    emptied before it is asked again.
+- `<scratchpad>/make_dev_006_folder.py <folder>`: the mock providers answer the
+  survey, page extraction and page-break verification of the 1965 stand-in; the
+  judge joins `p0000-018` to `p0001-010`. Stand-ins replace `ask_joiner` and
+  `ask_outliner` (every heading but the last at the top level, the last left
+  out). The summary reads "assembly completed (30 units in the reading flow, 0
+  outside it; 1 chain: 1 joined, 0 split, 0 reused; outline of 2 headings,
+  made)" and the second run "... 1 reused; outline of 2 headings, reused".
+  Assembly's estimate is 6 requests at most; `run.json` records assembly's
+  `pdf_transport` as `upload` on the first run. `report.html` shows the outline.
+  5 mock requests.
+- A one-page PDF (page 1 of `irs_form_w9.pdf`) now estimates assembly at 3
+  requests at most, the outline's.
+- Reference pages regenerated and formatted: `cost-jsonl.md` gains
+  `TYPICAL_OUTLINE_OUTPUT_TOKENS`.
+- No real model run. The path that uploads the PDF again when the provider no
+  longer has it was not exercised, since it needs a provider error.
+
+**Implementation Notes**
+
+- Names added: `OutlineAnswer`, `OutlineInputs` and `OutlineAnswerFile` in
+  `schemas.py`, where `Outline` now extends `OutlineAnswer`; `OutlineContext`,
+  `outline_context` and `section_paths` in `chains.py`; `OUTLINE_CHECKS`,
+  `check_tree`, `check_order`, `check_headings`, `check_navigation` and
+  `run_outline_checks` in `validators.py`; `OutlinePrompts`, `outline_request`
+  and `outliner_instructions` in `prompts.py`; `OUTLINE_LABEL` and
+  `create_outline_agent` in `agents.py`; `OUTLINER`, `OutlineResult` and
+  `ask_outliner` in `llm.py`; `PlannedOutline`, `AssemblyPlan.outline`,
+  `outline_answers` and `outline_to_ask`, `AssemblyResult.outline_asked`,
+  `outline_request_size` and `outline_request_size_before_verdicts` in
+  `assembly.py`; `TYPICAL_OUTLINE_OUTPUT_TOKENS` and
+  `AssemblyRequestSize.pdf_pages` in `costs/budget.py`.
+- `attach_pdf` and `replace_missing_upload` take `choice`, the step's model, in
+  place of reading the survey's model from the config. The survey passes its
+  own.
+- The outline is planned twice. At plan time it is made from the units the saved
+  chain answers give, a chain with no saved answer counting as split, for the
+  estimate and for whether the model is needed. Once the decisions and chains
+  are asked, it is found again from the joined units and reused when its
+  fingerprint matches. Its inputs hold the text sent, so a change to a body
+  paragraph leaves it reused, and a change to a heading or contents-page unit
+  asks again.
+- The estimate counts the outline when it has no saved answer and also while a
+  decision or chain is still to be asked, since their answers can change the
+  heading units. The estimate can be one outline high when it is reused after
+  all.
+- `assemble_document` takes `on_attached` and `pdf` in place of `pdf_path`, and
+  empties `assembly/` for `overwrite` once, before the first request of any
+  kind. The outline request runs after the chains, so it needs no share of the
+  request limit. The runner builds assembly's model with the PDF, so the
+  ledger's reservation counts its pages, and records the outline's transport as
+  assembly's `pdf_transport`.
+- A PDF of one page has no breaks but can have headings, so the estimates before
+  verdicts now include assembly for it, and assembly's API key is read whenever
+  assembly follows.
+- Issues: each outline check failure is listed with `file` and `kind` `outline`,
+  on the unit's first item when it names a heading unit. A `contents_unmatched`
+  issue names no item, and a left-out unit that is not a heading unit is listed
+  only by the `headings` check.
+- `PROMPT_VERSION` stays 1, and `document.json`'s fingerprint does not cover the
+  outline, so a `document.json` written before this step is reused as it is.
+  Delete it to see the outline.
+- The report's document section adds the outline counts, the nested outline with
+  its left-out headings and unmatched refs, and each unit's section on its card.
+  The summary line adds "outline of N headings, made" or "reused".
 
 ### DEV-007 — Plain versions
 

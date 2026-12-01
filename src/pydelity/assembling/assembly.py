@@ -26,8 +26,16 @@ says it cannot be joined, or still fails a check after every retry, stays split:
 of its items is a unit of its own, as is every item in no chain, and one
 ``chain_split`` issue is listed. Units go in reading order, and page furniture goes
 outside the reading flow unless ``advanced.assembly.keep_page_furniture`` is on.
-Before the file is written, code checks that every piece of page content is in one
-place in the document.
+
+When the units hold heading units, one request asks the model for the outline. It
+carries the whole PDF and lists the heading and contents-page units, the bookmarks and
+the survey's profile. The outline is saved in ``assembly/`` like the other answers,
+reused while what it was made from is unchanged, and kept when it still fails a check,
+with its failures listed. The headings it leaves out and the contents entries and
+bookmarks it matches to no heading are listed too. A document with no heading units
+gets an empty outline without a request. Every unit then gets its section path from
+the outline. Before the file is written, code checks that every piece of page content
+is in one place in the document.
 """
 
 # Standard Library
@@ -36,7 +44,7 @@ import dataclasses
 import hashlib
 import json
 
-from collections.abc import Collection, Coroutine, Mapping, Sequence
+from collections.abc import Callable, Collection, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
@@ -51,6 +59,7 @@ from pydelity.assembling.chains import (
     BreakLinks,
     Chain,
     ChainContext,
+    OutlineContext,
     answer_units,
     apply_verdict,
     chain_context,
@@ -61,15 +70,19 @@ from pydelity.assembling.chains import (
     item_units,
     link_captions,
     merge_containers,
+    outline_context,
     place_markers,
+    section_paths,
 )
-from pydelity.assembling.llm import StepModel, ask_arbiter, ask_joiner
+from pydelity.assembling.llm import StepModel, ask_arbiter, ask_joiner, ask_outliner
 from pydelity.assembling.prompts import (
     PROMPT_VERSION,
     arbiter_instructions,
     decide_break,
     join_chain,
     joiner_instructions,
+    outline_request,
+    outliner_instructions,
 )
 from pydelity.assembling.schemas import (
     AnswerRecord,
@@ -88,14 +101,23 @@ from pydelity.assembling.schemas import (
     DocumentFile,
     LeftOut,
     Outline,
+    OutlineAnswer,
+    OutlineAnswerFile,
+    OutlineInputs,
+    Unit,
 )
-from pydelity.assembling.validators import check_results, run_checks
+from pydelity.assembling.validators import (
+    check_results,
+    run_checks,
+    run_outline_checks,
+)
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import AssemblyRequestSize
 from pydelity.errors import AssemblyError
 from pydelity.extracting.extraction import page_file_path
 from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker
 from pydelity.extracting.schemas import PageFile
+from pydelity.providers.profiles import PdfTransport
 from pydelity.review import ReviewIssue
 from pydelity.schema_versions import (
     ASSEMBLY_ANSWER_SCHEMA_VERSION,
@@ -111,6 +133,7 @@ from pydelity.utils.answers import (
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
 from pydelity.utils.fingerprints import fingerprint
+from pydelity.utils.pdf import PdfInfo
 from pydelity.verifying.schemas import BreakFile, BreakPage, BreakVerdict
 from pydelity.verifying.validators import check_issues
 from pydelity.verifying.validators import check_results as break_check_results
@@ -126,6 +149,18 @@ _DECISION_KIND = "decision"
 # What one judgment of a break adds to a decision request, in characters, for the
 # estimate before the verdicts exist.
 _JUDGMENT_CHARS = 2_000
+
+# The kind of the outline's answer file, the start of its name.
+_OUTLINE_KIND = "outline"
+
+# What the outline request's text holds per page, in characters, besides the survey's
+# profile, for the estimate before the page files exist: a few heading and
+# contents-page lines.
+_OUTLINE_PAGE_CHARS = 500
+
+# What the survey's profile adds to the outline request, in characters, for the
+# estimate before the page files exist.
+_PROFILE_CHARS = 3_000
 
 # What the text sent about one page of a chain or decision holds, in characters,
 # besides twice the page's text-layer characters, for the estimate before the page
@@ -159,6 +194,29 @@ class _CurrentBreak:
     sha256: str
 
 
+@dataclass(frozen=True)
+class _Joined:
+    """Every unit, built from the page files and the chains' answers.
+
+    Attributes
+    ----------
+    issues
+        One ``chain_split`` issue per chain that stays split, in chain order.
+    left_out
+        The content the joined chains' verdicts leave out as repeats, unordered.
+    records
+        The record of each chain answer used, in chain order.
+    units
+        Every unit, page furniture included, in reading order, with captions linked
+        and no section paths yet.
+    """
+
+    issues: list[ReviewIssue]
+    left_out: list[LeftOut]
+    records: list[AnswerRecord]
+    units: list[Unit]
+
+
 def _answer_file(*, fingerprint: str, kind: str) -> str:
     """Name an answer file, relative to the output folder.
 
@@ -167,7 +225,8 @@ def _answer_file(*, fingerprint: str, kind: str) -> str:
     fingerprint
         The answer's fingerprint.
     kind
-        What the answer is about, `_CHAIN_KIND` or `_DECISION_KIND`.
+        What the answer is about, `_CHAIN_KIND`, `_DECISION_KIND` or
+        `_OUTLINE_KIND`.
 
     Returns
     -------
@@ -179,8 +238,8 @@ def _answer_file(*, fingerprint: str, kind: str) -> str:
     return f"{ASSEMBLY_FOLDER_NAME}/{name}"
 
 
-def _answer_fingerprint(inputs: ChainInputs | DecisionInputs) -> str:
-    """Return the fingerprint of what a chain's answer or a decision depends on.
+def _answer_fingerprint(inputs: ChainInputs | DecisionInputs | OutlineInputs) -> str:
+    """Return the fingerprint of what a chain's answer, decision or outline depends on.
 
     Parameters
     ----------
@@ -198,6 +257,135 @@ def _answer_fingerprint(inputs: ChainInputs | DecisionInputs) -> str:
         inputs.model_dump(mode="json")
         | {"schema_version": ASSEMBLY_ANSWER_SCHEMA_VERSION}
     )
+
+
+async def _ask_breaks_and_chains(
+    plan: "AssemblyPlan",
+    *,
+    config: Config,
+    model: StepModel | None,
+    pdf_path: Path,
+) -> tuple["AssemblyPlan", dict[str, DecisionAnswerFile], dict[str, ChainAnswerFile]]:
+    """Make the decisions, find the chains again from them, and join the chains.
+
+    Only the decisions and chains with no saved answer are asked about, at most
+    ``concurrent_requests`` at once.
+
+    Parameters
+    ----------
+    plan
+        The plan, from `plan_assembly`, with no saved document to reuse.
+    config
+        The run's settings.
+    model
+        The step's model and settings, or ``None`` when every decision and chain
+        answer is reused.
+    pdf_path
+        The PDF, for the page images.
+
+    Returns
+    -------
+    tuple[AssemblyPlan, dict[str, DecisionAnswerFile], dict[str, ChainAnswerFile]]
+        The plan with the chains the decisions give, whose chains with no saved
+        answer are the ones asked about, then each decision's and each chain's
+        answer file by fingerprint.
+    """
+
+    for planned in plan.decisions:
+        _log_decision(planned, reused=planned.saved is not None)
+    decision_answers = {
+        planned.fingerprint: planned.saved
+        for planned in plan.decisions
+        if planned.saved is not None
+    }
+    new: dict[str, ChainAnswerFile] = {}
+    if plan.decisions_to_ask or plan.to_ask:
+        if model is None:
+            raise RuntimeError(
+                "assembly needs a model to decide breaks and join chains"
+            )
+        folder = config.output_folder / ASSEMBLY_FOLDER_NAME
+        limit = asyncio.Semaphore(model.settings.concurrent_requests)
+        async with PdfWorker(pdf_path) as worker:
+            if plan.decisions_to_ask:
+                decision_answers |= await _decide_concurrently(
+                    plan.decisions_to_ask,
+                    folder=folder,
+                    limit=limit,
+                    model=model,
+                    pages=plan.pages,
+                    worker=worker,
+                )
+                plan = _with_decisions(
+                    plan, config=config, decision_answers=decision_answers
+                )
+            for planned in plan.chains:
+                _log_chain(planned.context.chain, reused=planned.saved is not None)
+            new = await _join_concurrently(
+                plan.to_ask, folder=folder, limit=limit, model=model, worker=worker
+            )
+    else:
+        for planned in plan.chains:
+            _log_chain(planned.context.chain, reused=True)
+    chain_answers = new | {
+        planned.fingerprint: planned.saved
+        for planned in plan.chains
+        if planned.saved is not None
+    }
+    return plan, decision_answers, chain_answers
+
+
+async def _ask_outline(
+    planned: "PlannedOutline",
+    *,
+    config: Config,
+    model: StepModel,
+    on_attached: Callable[[PdfTransport], None],
+    pdf: PdfInfo,
+) -> "PlannedOutline":
+    """Ask the model for the outline and save its answer file.
+
+    Parameters
+    ----------
+    planned
+        The outline, with no saved answer.
+    config
+        The run's settings.
+    model
+        The step's model and settings.
+    on_attached
+        Called with how the request carries the PDF, each time the PDF is attached.
+    pdf
+        The PDF.
+
+    Returns
+    -------
+    PlannedOutline
+        The outline, with the new answer file as ``saved``.
+    """
+
+    result = await ask_outliner(
+        planned.context, config=config, model=model, on_attached=on_attached, pdf=pdf
+    )
+    attempts = result.attempts
+    answer_file = OutlineAnswerFile(
+        answer=result.answer,
+        answered_at=datetime.now(UTC),
+        attempts=attempts,
+        checks=check_results(result.failures, attempts=attempts),
+        fingerprint=planned.fingerprint,
+        inputs=planned.inputs,
+        kind=_OUTLINE_KIND,
+        pydelity_version=version("pydelity"),
+        schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
+    )
+    name = save_answer(
+        answer_file,
+        folder=config.output_folder / ASSEMBLY_FOLDER_NAME,
+        kind=_OUTLINE_KIND,
+    )
+    logger.info("Assembly: wrote {name}", name=name)
+    return dataclasses.replace(planned, saved=answer_file)
 
 
 def _assembly_inputs(
@@ -253,29 +441,31 @@ def _assembly_inputs(
 def _build(
     plan: "AssemblyPlan",
     *,
-    chain_answers: Mapping[str, ChainAnswerFile],
     config: Config,
     decision_answers: Mapping[str, DecisionAnswerFile],
+    joined: _Joined,
+    outline: "PlannedOutline | None",
 ) -> DocumentFile:
-    """Build the document from the page files, the verdicts and the model's answers.
+    """Build the document from the units, the decisions and the outline.
 
-    The checks run again on each decision and chain answer. A decision's check
-    failures are listed. A chain whose answer joins it and passes every check becomes
-    the answer's units, and the content its verdicts leave out is listed apart. Any
-    other chain stays split, with a ``chain_split`` issue. Every item not in a joined
-    chain becomes a unit of its own.
+    The checks run again on each decision and on the outline, and their failures are
+    listed, with the headings the outline leaves out and the contents entries and
+    bookmarks it matches to no heading. Every unit gets its section path.
 
     Parameters
     ----------
     plan
         The plan, from `plan_assembly`, with no saved document to reuse and its
         chains found from the decisions.
-    chain_answers
-        Each chain's answer file, by the chain's fingerprint.
     config
         The run's settings.
     decision_answers
         Each decision's answer file, by the decision's fingerprint.
+    joined
+        Every unit, built from the chains' answers.
+    outline
+        The outline, with its answer as ``saved``, or ``None`` when the document has
+        no heading units.
 
     Returns
     -------
@@ -289,7 +479,6 @@ def _build(
     """
 
     pages = plan.pages
-    containers = container_ids(plan.containers)
     decisions: list[BreakDecision] = []
     decision_issues: dict[int, list[ReviewIssue]] = {}
     records: list[AnswerRecord] = []
@@ -316,49 +505,38 @@ def _build(
         )
 
     # Each break's issues in break order: its decision's check failures, then the
-    # values of its effective verdict that assembly skips.
+    # values of its effective verdict that assembly skips. The chains' and the
+    # outline's issues follow.
     issues = [
         issue
         for link in plan.links
         for issue in decision_issues.get(link.earlier_page_index, []) + link.issues
     ]
-    joined: set[str] = set()
-    left_out: list[LeftOut] = []
-    units = []
-    for planned in plan.chains:
-        answer_file = chain_answers[planned.fingerprint]
+    issues += joined.issues
+    records += joined.records
+    found = Outline(left_out=[], nodes=[], unmatched=[])
+    if outline is not None and outline.saved is not None:
+        answer_file = outline.saved
+        file = _answer_file(fingerprint=outline.fingerprint, kind=_OUTLINE_KIND)
         checks = check_results(
-            run_checks(answer_file.answer, planned.context),
+            run_outline_checks(answer_file.answer, outline.context),
             attempts=answer_file.attempts,
         )
-        file = _answer_file(fingerprint=planned.fingerprint, kind=_CHAIN_KIND)
-        chain = planned.context.chain
         records.append(
             AnswerRecord(
                 checks=checks,
                 file=file,
-                kind=_CHAIN_KIND,
-                page_index=chain.pages[0],
-                target=chain.unit_id,
+                kind=_OUTLINE_KIND,
+                page_index=None,
+                target=None,
             )
         )
-        if answer_file.answer.joined and all(check.passed for check in checks):
-            units += answer_units(
-                answer_file.answer, containers=containers, context=planned.context
-            )
-            joined.update(chain.items)
-            left_out += planned.context.left_out
-        else:
-            issues.append(
-                _split_issue(chain, answer=answer_file.answer, checks=checks, file=file)
-            )
+        issues += _outline_issues(
+            answer_file.answer, checks=checks, context=outline.context, file=file
+        )
+        found = Outline.model_validate(answer_file.answer.model_dump())
 
-    units += [
-        unit
-        for unit in item_units(containers=containers, pages=pages)
-        if unit.pieces[0].item not in joined
-    ]
-    units = link_captions(in_reading_order(units, pages=pages), pages=pages)
+    units = section_paths(joined.units, outline=found)
     keep_furniture = config.advanced.assembly.keep_page_furniture
     flow = [unit for unit in units if keep_furniture or unit.role != ItemRole.ARTIFACT]
     furniture = (
@@ -366,17 +544,19 @@ def _build(
         if keep_furniture
         else [unit for unit in units if unit.role == ItemRole.ARTIFACT]
     )
-    left_out = _in_page_order(left_out, pages=pages)
+    left_out = _in_page_order(joined.left_out, pages=pages)
     check_atoms(furniture=furniture, left_out=left_out, pages=pages, units=flow)
 
     split = sum(issue.check == "chain_split" for issue in issues)
     skipped = sum(issue.check == "verdict_not_applied" for issue in issues)
     logger.info(
         "Assembly: {units} in the reading flow, {furniture} outside it, {decisions}, "
-        "{chains} ({split} split), {left} left out as repeats, {skipped} not applied",
+        "{chains} ({split} split), {headings} in the outline, {left} left out as "
+        "repeats, {skipped} not applied",
         chains=_count(len(plan.chains), "chain"),
         decisions=_count(len(decisions), "decision"),
         furniture=_count(len(furniture), "page-furniture unit"),
+        headings=_count(len(found.nodes), "heading"),
         left=_count(len(left_out), "piece"),
         skipped=_count(skipped, "verdict value"),
         split=split,
@@ -399,7 +579,7 @@ def _build(
         issues=issues,
         left_out=left_out,
         markers=place_markers(plan.links, units=units),
-        outline=Outline(left_out=[], nodes=[], unmatched=[]),
+        outline=found,
         page_count=len(pages),
         pdf_sha256=inputs.pdf_sha256,
         pydelity_version=version("pydelity"),
@@ -732,6 +912,87 @@ def _in_page_order(
     )
 
 
+def _join_units(
+    chains: Sequence["PlannedChain"],
+    *,
+    chain_answers: Mapping[str, ChainAnswerFile],
+    containers: Sequence[DocumentContainer],
+    pages: Sequence[PageFile],
+) -> _Joined:
+    """Build every unit from the page files and the chains' answers.
+
+    The checks run again on each chain's answer. A chain whose answer joins it and
+    passes every check becomes the answer's units, and the content its verdicts leave
+    out is listed apart. Any other chain stays split, with a ``chain_split`` issue. A
+    chain with no answer yet, which happens only while planning, stays split with no
+    issue. Every item not in a joined chain becomes a unit of its own.
+
+    Parameters
+    ----------
+    chains
+        The chains, in reading order of their first item.
+    chain_answers
+        The chains' answer files, by fingerprint.
+    containers
+        The document containers.
+    pages
+        Every page's page file, in page order.
+
+    Returns
+    -------
+    _Joined
+        The units in reading order, with the chain answers used and what they found.
+    """
+
+    ids = container_ids(containers)
+    issues: list[ReviewIssue] = []
+    joined: set[str] = set()
+    left_out: list[LeftOut] = []
+    records: list[AnswerRecord] = []
+    units: list[Unit] = []
+    for planned in chains:
+        answer_file = chain_answers.get(planned.fingerprint)
+        if answer_file is None:
+            continue
+        checks = check_results(
+            run_checks(answer_file.answer, planned.context),
+            attempts=answer_file.attempts,
+        )
+        file = _answer_file(fingerprint=planned.fingerprint, kind=_CHAIN_KIND)
+        chain = planned.context.chain
+        records.append(
+            AnswerRecord(
+                checks=checks,
+                file=file,
+                kind=_CHAIN_KIND,
+                page_index=chain.pages[0],
+                target=chain.unit_id,
+            )
+        )
+        if answer_file.answer.joined and all(check.passed for check in checks):
+            units += answer_units(
+                answer_file.answer, containers=ids, context=planned.context
+            )
+            joined.update(chain.items)
+            left_out += planned.context.left_out
+        else:
+            issues.append(
+                _split_issue(chain, answer=answer_file.answer, checks=checks, file=file)
+            )
+
+    units += [
+        unit
+        for unit in item_units(containers=ids, pages=pages)
+        if unit.pieces[0].item not in joined
+    ]
+    return _Joined(
+        issues=issues,
+        left_out=left_out,
+        records=records,
+        units=link_captions(in_reading_order(units, pages=pages), pages=pages),
+    )
+
+
 async def _join_concurrently(
     chains: Sequence["PlannedChain"],
     *,
@@ -865,6 +1126,139 @@ def _log_decision(planned: "PlannedDecision", *, reused: bool) -> None:
     )
 
 
+def _log_outline(planned: "PlannedOutline | None") -> None:
+    """Log how many heading units the outline is made from, and whether it is reused.
+
+    Parameters
+    ----------
+    planned
+        The outline, or ``None`` when the document has no heading units.
+    """
+
+    if planned is None:
+        logger.info("Assembly: no heading units, so the outline is empty")
+        return
+    logger.info(
+        "Assembly: outline of {headings}; {outcome}",
+        headings=_count(len(planned.context.headings), "heading unit"),
+        outcome="answer reused" if planned.saved is not None else "asking the model",
+    )
+
+
+def _on_page(page_index: int | None, message: str) -> str:
+    """Start an issue's message with its page, when it has one.
+
+    Parameters
+    ----------
+    page_index
+        The page (0-based), or ``None``.
+    message
+        What is wrong, starting with the check or issue name.
+
+    Returns
+    -------
+    str
+        Such as ``page 3: heading_left_out: ...``, or the message as it is.
+    """
+
+    return message if page_index is None else f"page {page_index + 1}: {message}"
+
+
+def _outline_issues(
+    answer: OutlineAnswer,
+    *,
+    checks: Sequence[AssemblyCheckResult],
+    context: OutlineContext,
+    file: str,
+) -> list[ReviewIssue]:
+    """List the outline's check failures, left-out headings and unmatched refs.
+
+    Parameters
+    ----------
+    answer
+        The outline's answer.
+    checks
+        Each check's result on the answer.
+    context
+        What the answer is checked against.
+    file
+        The answer file, relative to the output folder.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        The check failures in the order the checks run, then one
+        ``heading_left_out`` issue per heading unit left out, then one
+        ``contents_unmatched`` issue per ref that matches no heading, each in the
+        answer's order. A left-out unit that is not a heading unit is listed only by
+        the ``headings`` check.
+    """
+
+    headings = {unit.id: unit for unit in context.headings}
+    first_items = {unit_id: unit.pieces[0].item for unit_id, unit in headings.items()}
+    issues = []
+    for result in checks:
+        for failure in result.failures:
+            unit = failure.details.get("unit")
+            issues.append(
+                ReviewIssue(
+                    check=result.name,
+                    details=failure.details | {"file": file, "kind": _OUTLINE_KIND},
+                    item_id=first_items.get(unit) if isinstance(unit, str) else None,
+                    message=_on_page(failure.page_index, failure.message),
+                    page_index=failure.page_index,
+                    step="assembly",
+                )
+            )
+    for left_out in answer.left_out:
+        heading = headings.get(left_out.unit)
+        if heading is None:
+            continue
+        page = heading.pages[0]
+        issues.append(
+            ReviewIssue(
+                check="heading_left_out",
+                details={
+                    "file": file,
+                    "kind": _OUTLINE_KIND,
+                    "pages": heading.pages,
+                    "reason": left_out.reason,
+                    "unit": heading.id,
+                },
+                item_id=first_items[heading.id],
+                message=_on_page(
+                    page,
+                    f"heading_left_out: heading unit {heading.id} is left out of the "
+                    f"outline: {left_out.reason}",
+                ),
+                page_index=page,
+                step="assembly",
+            )
+        )
+    for unmatched in answer.unmatched:
+        page = context.ref_pages.get(unmatched.ref)
+        issues.append(
+            ReviewIssue(
+                check="contents_unmatched",
+                details={
+                    "file": file,
+                    "kind": _OUTLINE_KIND,
+                    "reason": unmatched.reason,
+                    "ref": unmatched.ref,
+                },
+                item_id=None,
+                message=_on_page(
+                    page,
+                    f"contents_unmatched: {unmatched.ref} matches no heading in the "
+                    f"outline: {unmatched.reason}",
+                ),
+                page_index=page,
+                step="assembly",
+            )
+        )
+    return issues
+
+
 def _plan_chains(  # noqa: PLR0913 - the verdicts, the pages and the saved answers
     *,
     answers: Mapping[str, ChainAnswerFile],
@@ -989,6 +1383,59 @@ def _plan_decisions(
             )
         )
     return planned
+
+
+def _plan_outline(
+    units: Sequence[Unit],
+    *,
+    answers: Mapping[str, OutlineAnswerFile],
+    config: Config,
+    inputs: AssemblyInputs,
+    pages: Sequence[PageFile],
+) -> "PlannedOutline | None":
+    """Find the outline's request, with its saved answer.
+
+    Parameters
+    ----------
+    units
+        Every unit, in reading order.
+    answers
+        The saved outline answer files, by fingerprint.
+    config
+        The run's settings.
+    inputs
+        What ``document.json`` depends on, for the bookmarks, the profile and the
+        PDF's SHA-256.
+    pages
+        Every page's page file, in page order.
+
+    Returns
+    -------
+    PlannedOutline | None
+        The outline, or ``None`` when no unit is a heading unit.
+    """
+
+    context = outline_context(
+        units, bookmarks=inputs.bookmarks, pages=pages, profile=inputs.profile
+    )
+    if not context.headings:
+        return None
+    instructions = config.advanced.assembly.instructions
+    outline_inputs = OutlineInputs(
+        instructions=instructions,
+        model=config.assembly_model.setting,
+        pdf_sha256=inputs.pdf_sha256,
+        prompt_version=PROMPT_VERSION,
+        settings=_settings(config),
+        text=outline_request(context, instructions=instructions).text,
+    )
+    expected = _answer_fingerprint(outline_inputs)
+    return PlannedOutline(
+        context=context,
+        fingerprint=expected,
+        inputs=outline_inputs,
+        saved=answers.get(expected),
+    )
 
 
 def _read_breaks(
@@ -1155,6 +1602,7 @@ def _sizes_before_verdicts(fixed: int, *, facts: Facts) -> list[AssemblyRequestS
                 for page_index in (index, index + 1)
             ),
             images=2,
+            pdf_pages=0,
         )
         for index in range(len(facts.pages) - 1)
     ]
@@ -1278,12 +1726,19 @@ class AssemblyPlan:
         What ``document.json`` depends on.
     links
         Each break's values that apply, in break order, found as the chains are.
+    outline
+        The outline, made from the units the saved chain answers give, or ``None``
+        when they hold no heading unit. A chain with no saved answer counts as split.
+        The outline is found again once the chains are joined.
+    outline_answers
+        The saved outline answer files, by fingerprint; empty with ``overwrite``.
     pages
         Every page's page file, in page order.
     saved
         The saved ``document.json`` to reuse, or ``None``. When it is set,
-        ``chain_answers``, ``chains``, ``containers``, ``decisions`` and ``links``
-        are empty, since nothing else is planned.
+        ``chain_answers``, ``chains``, ``containers``, ``decisions``, ``links`` and
+        ``outline_answers`` are empty and ``outline`` is ``None``, since nothing else
+        is planned.
     """
 
     break_files: list[BreakFile]
@@ -1294,6 +1749,8 @@ class AssemblyPlan:
     hashes: dict[int, str]
     inputs: AssemblyInputs
     links: list[BreakLinks]
+    outline: "PlannedOutline | None"
+    outline_answers: dict[str, OutlineAnswerFile]
     pages: list[PageFile]
     saved: DocumentFile | None
 
@@ -1302,6 +1759,13 @@ class AssemblyPlan:
         """The decisions with no saved answer to reuse, in break order."""
 
         return [planned for planned in self.decisions if planned.saved is None]
+
+    @property
+    def outline_to_ask(self) -> "PlannedOutline | None":
+        """The outline, when it has no saved answer to reuse."""
+
+        outline = self.outline
+        return outline if outline is not None and outline.saved is None else None
 
     @property
     def to_ask(self) -> list["PlannedChain"]:
@@ -1322,11 +1786,14 @@ class AssemblyResult:
         How many breaks the model was asked to decide.
     document
         The document.
+    outline_asked
+        Whether the model was asked for the outline.
     """
 
     chains_asked: int
     decisions_asked: int
     document: DocumentFile
+    outline_asked: bool
 
 
 @dataclass(frozen=True)
@@ -1381,16 +1848,46 @@ class PlannedDecision:
         return self.break_file.earlier_page_index
 
 
+@dataclass(frozen=True)
+class PlannedOutline:
+    """The outline's request, with its saved answer when one can be reused.
+
+    Attributes
+    ----------
+    context
+        What the outline's request shows and its answer is checked against, with at
+        least one heading unit.
+    fingerprint
+        The ``sha256:`` fingerprint of ``inputs``.
+    inputs
+        What the outline depends on.
+    saved
+        The saved answer file whose fingerprint matches, or ``None`` when the model
+        is to be asked.
+    """
+
+    context: OutlineContext
+    fingerprint: str
+    inputs: OutlineInputs
+    saved: OutlineAnswerFile | None
+
+
 async def assemble_document(
-    plan: AssemblyPlan, *, config: Config, model: StepModel | None, pdf_path: Path
+    plan: AssemblyPlan,
+    *,
+    config: Config,
+    model: StepModel | None,
+    on_attached: Callable[[PdfTransport], None],
+    pdf: PdfInfo,
 ) -> AssemblyResult:
-    """Make the decisions and join the chains with no saved answer, then write.
+    """Ask for the decisions, chains and outline with no saved answer, then write.
 
     The decisions come first. Once they are made, the chains are found again from
-    them, and the chains with no saved answer are asked about. With ``overwrite``
-    set, ``assembly/`` is emptied before the first request. A request that fails
-    stops the step before ``document.json`` is written, and the answers already
-    saved are kept.
+    them, and the chains with no saved answer are asked about. The outline is found
+    again from the joined units and asked for when it has no saved answer. With
+    ``overwrite`` set, ``assembly/`` is emptied before the first request. A request
+    that fails stops the step before ``document.json`` is written, and the answers
+    already saved are kept.
 
     Parameters
     ----------
@@ -1400,84 +1897,76 @@ async def assemble_document(
     config
         The run's settings.
     model
-        The step's model and settings, or ``None`` when every decision and chain
-        answer is reused.
-    pdf_path
-        The PDF, for the page images.
+        The step's model and settings, or ``None`` when the plan has nothing to ask.
+    on_attached
+        Called with how the outline's request carries the PDF, each time the PDF is
+        attached.
+    pdf
+        The PDF, for the page images and the outline's request.
 
     Returns
     -------
     AssemblyResult
-        The document and how many decisions and chains the model was asked about.
+        The document, how many decisions and chains the model was asked about, and
+        whether it was asked for the outline.
 
     Raises
     ------
     AssemblyError
         If the model refuses, runs out of output tokens, or never gives a usable
-        answer for a decision or a chain, or the built document does not hold every
-        piece of page content once.
+        answer, or the built document does not hold every piece of page content
+        once.
     ProviderError
-        If a request fails after the provider retries.
+        If a request or the PDF's upload fails after the provider retries.
     """
 
     if plan.saved is not None:
-        return AssemblyResult(chains_asked=0, decisions_asked=0, document=plan.saved)
-    decision_answers = {
-        planned.fingerprint: planned.saved
-        for planned in plan.decisions
-        if planned.saved is not None
-    }
-    for planned in plan.decisions:
-        _log_decision(planned, reused=planned.saved is not None)
-    to_decide = plan.decisions_to_ask
-    chains_asked = 0
-    if to_decide or plan.to_ask:
+        return AssemblyResult(
+            chains_asked=0, decisions_asked=0, document=plan.saved, outline_asked=False
+        )
+    if config.overwrite and (
+        plan.decisions_to_ask or plan.to_ask or plan.outline_to_ask
+    ):
+        for path in clear_answers(config.output_folder / ASSEMBLY_FOLDER_NAME):
+            logger.debug("Removed {path}, for overwrite", path=path)
+    plan, decision_answers, chain_answers = await _ask_breaks_and_chains(
+        plan, config=config, model=model, pdf_path=pdf.path
+    )
+    joined = _join_units(
+        plan.chains,
+        chain_answers=chain_answers,
+        containers=plan.containers,
+        pages=plan.pages,
+    )
+    outline = _plan_outline(
+        joined.units,
+        answers=plan.outline_answers,
+        config=config,
+        inputs=plan.inputs,
+        pages=plan.pages,
+    )
+    _log_outline(outline)
+    outline_asked = outline is not None and outline.saved is None
+    if outline is not None and outline.saved is None:
         if model is None:
-            raise RuntimeError("assembly needs a model to ask about breaks and chains")
-        folder = config.output_folder / ASSEMBLY_FOLDER_NAME
-        if config.overwrite:
-            for path in clear_answers(folder):
-                logger.debug("Removed {path}, for overwrite", path=path)
-        limit = asyncio.Semaphore(model.settings.concurrent_requests)
-        async with PdfWorker(pdf_path) as worker:
-            if to_decide:
-                decision_answers |= await _decide_concurrently(
-                    to_decide,
-                    folder=folder,
-                    limit=limit,
-                    model=model,
-                    pages=plan.pages,
-                    worker=worker,
-                )
-                plan = _with_decisions(
-                    plan, config=config, decision_answers=decision_answers
-                )
-            for planned in plan.chains:
-                _log_chain(planned.context.chain, reused=planned.saved is not None)
-            chains_asked = len(plan.to_ask)
-            chain_answers = await _join_concurrently(
-                plan.to_ask, folder=folder, limit=limit, model=model, worker=worker
-            )
-    else:
-        for planned in plan.chains:
-            _log_chain(planned.context.chain, reused=True)
-        chain_answers = {}
-
-    chain_answers |= {
-        planned.fingerprint: planned.saved
-        for planned in plan.chains
-        if planned.saved is not None
-    }
+            raise RuntimeError("assembly needs a model to make the outline")
+        outline = await _ask_outline(
+            outline, config=config, model=model, on_attached=on_attached, pdf=pdf
+        )
     document = _build(
         plan,
-        chain_answers=chain_answers,
         config=config,
         decision_answers=decision_answers,
+        joined=joined,
+        outline=outline,
     )
     write_model_atomic(model=document, path=config.output_folder / DOCUMENT_FILE_NAME)
     logger.info("Assembly: wrote {name}", name=DOCUMENT_FILE_NAME)
     return AssemblyResult(
-        chains_asked=chains_asked, decisions_asked=len(to_decide), document=document
+        chains_asked=len(plan.to_ask),
+        decisions_asked=len(plan.decisions_to_ask),
+        document=document,
+        outline_asked=outline_asked,
     )
 
 
@@ -1509,6 +1998,7 @@ def chain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
                 + len(prompts.links_text)
                 + answer_format,
                 images=len(planned.context.pages),
+                pdf_pages=0,
             )
         )
     return sizes
@@ -1575,6 +2065,7 @@ def decision_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
                 + len(prompts.judgments_text)
                 + answer_format,
                 images=2,
+                pdf_pages=0,
             )
         )
     return sizes
@@ -1614,6 +2105,73 @@ def decision_request_sizes_before_verdicts(
     return _sizes_before_verdicts(fixed, facts=facts)
 
 
+def outline_request_size(plan: AssemblyPlan) -> AssemblyRequestSize | None:
+    """Measure the outline's request, for the cost estimate.
+
+    The outline counts when it has no saved answer, and also while a decision or
+    chain is still to be asked about, since their answers can change the heading
+    and contents-page units.
+
+    Parameters
+    ----------
+    plan
+        The plan, from `plan_assembly`.
+
+    Returns
+    -------
+    AssemblyRequestSize | None
+        The request's size, with every page of the PDF, or ``None`` when no outline
+        request is expected.
+    """
+
+    planned = plan.outline
+    if planned is None or (
+        planned.saved is not None and not plan.to_ask and not plan.decisions_to_ask
+    ):
+        return None
+    prompts = outline_request(planned.context, instructions=planned.inputs.instructions)
+    return AssemblyRequestSize(
+        chars=len(prompts.system_message)
+        + len(prompts.text)
+        + len(json.dumps(OutlineAnswer.model_json_schema())),
+        images=0,
+        pdf_pages=len(plan.pages),
+    )
+
+
+def outline_request_size_before_verdicts(
+    *, config: Config, facts: Facts
+) -> AssemblyRequestSize:
+    """Size the outline's request before the page files exist.
+
+    The estimate assumes the document has heading units. Each page adds an allowance
+    for its heading and contents-page lines to the instructions, the answer format
+    and the survey's profile.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    facts
+        The measured facts, for the page count.
+
+    Returns
+    -------
+    AssemblyRequestSize
+        The request's size, with every page of the PDF.
+    """
+
+    count = len(facts.pages)
+    return AssemblyRequestSize(
+        chars=len(outliner_instructions(config.advanced.assembly.instructions))
+        + len(json.dumps(OutlineAnswer.model_json_schema()))
+        + count * _OUTLINE_PAGE_CHARS
+        + _PROFILE_CHARS,
+        images=0,
+        pdf_pages=count,
+    )
+
+
 def plan_assembly(
     *,
     config: Config,
@@ -1621,15 +2179,16 @@ def plan_assembly(
     quiet: bool = False,
     survey: PdfSurvey,
 ) -> AssemblyPlan:
-    """Plan assembly: reuse ``document.json``, or find the decisions and chains.
+    """Plan assembly: reuse ``document.json``, or find what to ask the model.
 
     The saved ``document.json`` is reused when it is valid, its fingerprint matches,
     ``overwrite`` is not set, and assembly's verifier is off or reviewed it.
     Otherwise each break whose verifier ran and found differences needs a decision,
-    and the chains are found from the effective verdicts. Each decision and chain
-    comes with its saved answer when its fingerprint matches and ``overwrite`` is not
-    set. A break whose decision is still to be made counts with its kept verdict
-    until then.
+    and the chains are found from the effective verdicts. The outline is found from
+    the units the saved chain answers give. Each decision, chain and outline comes
+    with its saved answer when its fingerprint matches and ``overwrite`` is not set.
+    A break whose decision is still to be made counts with its kept verdict until
+    then.
 
     Parameters
     ----------
@@ -1678,6 +2237,8 @@ def plan_assembly(
             hashes=hashes,
             inputs=inputs,
             links=[],
+            outline=None,
+            outline_answers={},
             pages=page_files,
             saved=saved,
         )
@@ -1709,6 +2270,17 @@ def plan_assembly(
             schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
         )
     )
+    outline_answers = (
+        {}
+        if config.overwrite
+        else load_answers(
+            answers_folder,
+            kind=_OUTLINE_KIND,
+            model_type=OutlineAnswerFile,
+            quiet=quiet,
+            schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
+        )
+    )
     undecided = [
         planned.earlier_page_index for planned in decisions if planned.saved is None
     ]
@@ -1726,6 +2298,16 @@ def plan_assembly(
         pdf_sha256=inputs.pdf_sha256,
         undecided=undecided,
     )
+    joined = _join_units(
+        chains,
+        chain_answers={
+            planned.fingerprint: planned.saved
+            for planned in chains
+            if planned.saved is not None
+        },
+        containers=containers,
+        pages=page_files,
+    )
     plan = AssemblyPlan(
         break_files=break_files,
         chain_answers=chain_answers,
@@ -1735,6 +2317,14 @@ def plan_assembly(
         hashes=hashes,
         inputs=inputs,
         links=links,
+        outline=_plan_outline(
+            joined.units,
+            answers=outline_answers,
+            config=config,
+            inputs=inputs,
+            pages=page_files,
+        ),
+        outline_answers=outline_answers,
         pages=page_files,
         saved=None,
     )

@@ -5,7 +5,8 @@ it can apply and lists each other one as a ``verdict_not_applied`` review issue.
 merges the page containers a verdict links into document containers, groups the items
 the verdicts link into chains, copies items into units, records the continuation
 markers and the content the verdicts leave out as repeats, and checks that every atom
-of page content is in one place in the document.
+of page content is in one place in the document. Once the outline is made, it gives
+each unit its section path.
 
 An atom is the smallest piece of page content assembly accounts for: a list entry of
 a list item, a cell of a table item, and every other item whole. A list with no
@@ -36,6 +37,7 @@ from pydelity.assembling.schemas import (
     LeftOut,
     LeftOutReason,
     MarkerRecord,
+    Outline,
     Separator,
     Slot,
     Source,
@@ -59,7 +61,7 @@ from pydelity.extracting.schemas import (
     TableCell,
 )
 from pydelity.review import ReviewIssue
-from pydelity.surveying.schemas import ItemKind, ItemRole
+from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
 from pydelity.verifying.schemas import (
     BreakVerdict,
     ContinuationMarker,
@@ -1130,6 +1132,42 @@ def _optional_text(text: str | None, *, language: str | None) -> Text | None:
     return None if text is None else _text(text, language=language)
 
 
+def _outline_ancestors(unit_id: str, *, parents: Mapping[str, str | None]) -> list[str]:
+    """List the outline nodes a node sits under, outermost first.
+
+    Walking up the parents stops at the top level, at a parent that is not a node,
+    or at a node seen before, so an outline whose parents loop still gives a path.
+
+    Parameters
+    ----------
+    unit_id
+        The node's unit ID.
+    parents
+        Each node's parent, by the node's unit ID.
+
+    Returns
+    -------
+    list[str]
+        The unit IDs of the node's ancestors, outermost first, without the node.
+
+    Examples
+    --------
+    >>> _outline_ancestors("c", parents={"a": None, "b": "a", "c": "b"})
+    ['a', 'b']
+    >>> _outline_ancestors("a", parents={"a": "b", "b": "a"})
+    ['b']
+    """
+
+    ancestors: list[str] = []
+    seen = {unit_id}
+    parent = parents[unit_id]
+    while parent is not None and parent in parents and parent not in seen:
+        ancestors.append(parent)
+        seen.add(parent)
+        parent = parents[parent]
+    return ancestors[::-1]
+
+
 def _piece_problem(
     piece: ContinuingPiece, *, pages: _BreakPages, position: int
 ) -> ReviewIssue | None:
@@ -1971,6 +2009,60 @@ class ChainContext:
         return item.text
 
 
+@dataclass(frozen=True)
+class OutlineContext:
+    """What the outline's request shows and its answer is checked against.
+
+    Attributes
+    ----------
+    bookmarks
+        The PDF's bookmarks, from the survey's facts, or ``None`` when they could not
+        be read.
+    headings
+        The heading units of the reading flow, in reading order.
+    navigation
+        The contents-page units of the reading flow, in reading order.
+    pages
+        Every page's page file, in page order, for the units' boxes.
+    profile
+        The survey's profile of the PDF.
+    """
+
+    bookmarks: list[Bookmark] | None
+    headings: list[Unit]
+    navigation: list[Unit]
+    pages: list[PageFile]
+    profile: Profile
+
+    @cached_property
+    def ref_pages(self) -> dict[str, int | None]:
+        """Each ref an unmatched entry can name, with the page it is on.
+
+        The refs are each contents-page unit's ID, its entries' IDs, its rows as
+        ``<unit id>/r<row>``, and each bookmark as ``bookmark-<n>``, numbered from 0.
+        A unit is on its first page, an entry and a row on the page of their first
+        source, and a bookmark on the page it points to, or ``None``.
+        """
+
+        pages: dict[str, int | None] = {}
+        for unit in self.navigation:
+            first = unit.pages[0]
+            pages[unit.id] = first
+            for entry in unit.entries or []:
+                pages[entry.id] = (
+                    entry.sources[0].page_index if entry.sources else first
+                )
+            rows = [] if unit.table is None else unit.table.rows
+            for number, row in enumerate(rows):
+                sources = [source for cell in row for source in cell.sources]
+                pages[f"{unit.id}/r{number}"] = (
+                    sources[0].page_index if sources else first
+                )
+        for number, bookmark in enumerate(self.bookmarks or []):
+            pages[f"bookmark-{number}"] = bookmark.page_index
+        return pages
+
+
 def answer_units(
     answer: ChainAnswer, *, containers: Mapping[str, str], context: ChainContext
 ) -> list[Unit]:
@@ -2408,6 +2500,43 @@ def merge_containers(
     return merged
 
 
+def outline_context(
+    units: Iterable[Unit],
+    *,
+    bookmarks: list[Bookmark] | None,
+    pages: Sequence[PageFile],
+    profile: Profile,
+) -> OutlineContext:
+    """Collect what the outline's request shows from the reading flow.
+
+    Parameters
+    ----------
+    units
+        The units of the reading flow, in reading order.
+    bookmarks
+        The PDF's bookmarks, or ``None`` when they could not be read.
+    pages
+        Every page's page file, in page order.
+    profile
+        The survey's profile of the PDF.
+
+    Returns
+    -------
+    OutlineContext
+        The context, with the units whose role is ``heading`` and those whose role
+        is ``navigation``.
+    """
+
+    flow = list(units)
+    return OutlineContext(
+        bookmarks=bookmarks,
+        headings=[unit for unit in flow if unit.role == ItemRole.HEADING],
+        navigation=[unit for unit in flow if unit.role == ItemRole.NAVIGATION],
+        pages=list(pages),
+        profile=profile,
+    )
+
+
 def place_markers(
     links: Sequence[BreakLinks], *, units: Sequence[Unit]
 ) -> list[MarkerRecord]:
@@ -2433,3 +2562,40 @@ def place_markers(
         for link in links
         for marker in link.markers
     ]
+
+
+def section_paths(units: Sequence[Unit], *, outline: Outline) -> list[Unit]:
+    """Give each unit the IDs of the outline headings it sits under.
+
+    An outline node sits under its ancestors. Any other unit sits under the last
+    outline node before it in reading order and that node's ancestors, or under
+    nothing when no node comes before it. Walking up the parents stops at the top
+    level, at a parent that is not a node, or at a node seen before, so an outline
+    that failed its checks still gives every unit a path.
+
+    Parameters
+    ----------
+    units
+        Every unit, page furniture included, in reading order.
+    outline
+        The outline. When it names a unit twice, its first node counts.
+
+    Returns
+    -------
+    list[Unit]
+        The units, each with ``section_path`` set, outermost heading first.
+    """
+
+    parents: dict[str, str | None] = {}
+    for node in outline.nodes:
+        parents.setdefault(node.unit, node.parent)
+    placed = []
+    current: list[str] = []
+    for unit in units:
+        if unit.id in parents:
+            path = _outline_ancestors(unit.id, parents=parents)
+            current = [*path, unit.id]
+        else:
+            path = list(current)
+        placed.append(unit.model_copy(update={"section_path": path}))
+    return placed

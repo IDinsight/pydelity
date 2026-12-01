@@ -1,16 +1,18 @@
-"""Asking the model to decide a break or join a chain: the requests, runs and errors.
+"""Asking the model to decide a break, join a chain or outline: requests, runs, errors.
 
-Each request carries page images and no PDF. A decision request carries the break's
-two pages, each a text part and its upright image, then a text part with both
-judgments and the survey's hints. A chain request carries, for each of the chain's
-pages, a text part about it and its upright image, then a text part with what the
-verdicts say about the chain. Both end with a cache point, so retries read all of it
-from the provider's prompt cache. Anthropic requests also cache the instructions,
-which are the same for every request of one kind in a run. OpenAI caches such
-prefixes itself.
+A decision request carries the break's two pages, each a text part and its upright
+image, then a text part with both judgments and the survey's hints. A chain request
+carries, for each of the chain's pages, a text part about it and its upright image,
+then a text part with what the verdicts say about the chain. The outline request
+carries the whole PDF, attached as the survey attaches it, then a text part with the
+heading and contents-page units, the bookmarks and the survey's profile. Every request
+ends with a cache point, so retries read all of it from the provider's prompt cache.
+Anthropic requests also cache the instructions, which are the same for every request
+of one kind in a run. OpenAI caches such prefixes itself.
 """
 
 # Standard Library
+from collections.abc import Callable
 from dataclasses import dataclass
 
 # Third Party Library
@@ -25,27 +27,46 @@ from pydantic_ai.models.anthropic import AnthropicModelSettings
 from pydantic_ai.settings import ModelSettings
 
 # Package Library
-from pydelity.assembling.agents import chain_label, create_chain_agent
-from pydelity.assembling.chains import ChainContext
-from pydelity.assembling.prompts import ChainPrompts, decide_break, join_chain
-from pydelity.assembling.schemas import ChainAnswer
-from pydelity.assembling.validators import run_checks
-from pydelity.config.schemas import AssemblyConfig
-from pydelity.errors import AssemblyError
+from pydelity.assembling.agents import (
+    OUTLINE_LABEL,
+    chain_label,
+    create_chain_agent,
+    create_outline_agent,
+)
+from pydelity.assembling.chains import ChainContext, OutlineContext
+from pydelity.assembling.prompts import (
+    ChainPrompts,
+    decide_break,
+    join_chain,
+    outline_request,
+)
+from pydelity.assembling.schemas import ChainAnswer, OutlineAnswer
+from pydelity.assembling.validators import run_checks, run_outline_checks
+from pydelity.config.schemas import AssemblyConfig, Config
+from pydelity.errors import AssemblyError, ProviderError
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageFile
 from pydelity.providers.ledger_model import LedgerModel
-from pydelity.providers.profiles import ModelChoice
+from pydelity.providers.profiles import ModelChoice, PdfTransport
+from pydelity.providers.uploads import (
+    PdfAttachment,
+    attach_pdf,
+    is_missing_file,
+    replace_missing_upload,
+    with_upload_error,
+)
 from pydelity.review import AssemblyCheckName, CheckFailure
+from pydelity.utils.pdf import PdfInfo
 from pydelity.verifying.agents import create_break_agent
 from pydelity.verifying.llm import BreakAnswer
 from pydelity.verifying.schemas import BreakFile
 from pydelity.verifying.validators import run_checks as run_break_checks
 
-# The names of assembly's agents that decide a break and that join a chain, in the
-# ledger and in errors.
+# The names of assembly's agents that decide a break, join a chain and make the
+# outline, in the ledger and in errors.
 ARBITER = "arbiter"
 JOINER = "joiner"
+OUTLINER = "outliner"
 
 
 def _chain_content(
@@ -124,6 +145,7 @@ async def _run[OutputT](
     *,
     content: list[UserContent],
     model: "StepModel",
+    upload_error: str | None = None,
     where: str,
 ) -> AgentRunResult[OutputT]:
     """Run an agent once, turning a failed answer into an `AssemblyError`.
@@ -131,11 +153,13 @@ async def _run[OutputT](
     Parameters
     ----------
     agent
-        The arbiter's or the joiner's agent.
+        The arbiter's, the joiner's or the outliner's agent.
     content
         The request's content.
     model
         The step's model and settings.
+    upload_error
+        Why the PDF's upload failed, when the request carries the PDF inside it.
     where
         What the request is about and the agent, for the error message, such as
         ``Chain u-p0003-007 across pages 4 to 6, joiner``.
@@ -151,11 +175,16 @@ async def _run[OutputT](
         If the model refuses, runs out of output tokens, or never gives an answer
         that matches the answer format. The message starts with ``where``.
     ProviderError
-        If a request fails after the provider retries.
+        If a request fails after the provider retries. With ``upload_error`` set,
+        the error also gives the upload error.
     """
 
     try:
         return await agent.run(content, model_settings=_model_settings(model.choice))
+    except ProviderError as error:
+        if upload_error is None:
+            raise
+        raise with_upload_error(error, upload_error) from error.__cause__
     except ContentFilterError as error:
         raise AssemblyError(f"{where}: the model refused. {error.message}") from error
     except OutputTokenLimitExceeded as error:
@@ -168,6 +197,41 @@ async def _run[OutputT](
         raise AssemblyError(
             f"{where}: the model gave no usable answer: {error.message}"
         ) from error
+
+
+async def _run_outliner(
+    agent: Agent[None, OutlineAnswer],
+    *,
+    attachment: PdfAttachment,
+    model: "StepModel",
+    text: str,
+) -> AgentRunResult[OutlineAnswer]:
+    """Run the outliner's agent once, with the PDF, the text and a cache point.
+
+    Parameters
+    ----------
+    agent
+        The outliner's agent.
+    attachment
+        How the request carries the PDF.
+    model
+        The step's model and settings.
+    text
+        The text sent after the PDF.
+
+    Returns
+    -------
+    AgentRunResult[OutlineAnswer]
+        The run's result, whose output is the accepted answer.
+    """
+
+    return await _run(
+        agent,
+        content=[attachment.content, text, CachePoint()],
+        model=model,
+        upload_error=attachment.upload_error,
+        where=f"{OUTLINE_LABEL}, {OUTLINER}",
+    )
 
 
 @dataclass(frozen=True)
@@ -185,6 +249,25 @@ class ChainResult:
     """
 
     answer: ChainAnswer
+    attempts: int
+    failures: dict[AssemblyCheckName, list[CheckFailure]]
+
+
+@dataclass(frozen=True)
+class OutlineResult:
+    """The outliner's accepted answer.
+
+    Attributes
+    ----------
+    answer
+        The accepted answer.
+    attempts
+        How many answers the model gave: 1 plus the retries used.
+    failures
+        Each check's failures on the accepted answer, in the order the checks run.
+    """
+
+    answer: OutlineAnswer
     attempts: int
     failures: dict[AssemblyCheckName, list[CheckFailure]]
 
@@ -336,4 +419,89 @@ async def ask_joiner(
         answer=result.output,
         attempts=result.usage.requests,
         failures=run_checks(result.output, context),
+    )
+
+
+async def ask_outliner(
+    context: OutlineContext,
+    *,
+    config: Config,
+    model: StepModel,
+    on_attached: Callable[[PdfTransport], None],
+    pdf: PdfInfo,
+) -> OutlineResult:
+    """Attach the PDF and ask the model for the outline, with the checks enforced.
+
+    The PDF's upload on the step's provider is reused or made, or the PDF goes inside
+    the request when the upload fails. If the provider answers that it no longer has
+    the uploaded file, the PDF is uploaded again once and the request starts over.
+
+    Parameters
+    ----------
+    context
+        The outline's context, with at least one heading unit.
+    config
+        The run's settings, for the upload and the output folder.
+    model
+        The step's model and settings. Requests are recorded for the outliner, with
+        no page and no target.
+    on_attached
+        Called with how the request carries the PDF, each time the PDF is attached,
+        before the request is sent.
+    pdf
+        The PDF.
+
+    Returns
+    -------
+    OutlineResult
+        The accepted answer, the number of answers and the checks it still fails.
+
+    Raises
+    ------
+    AssemblyError
+        If the model refuses, runs out of output tokens, or never gives an answer
+        that matches the answer format.
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large,
+        or a request fails after the provider retries.
+    """
+
+    prompts = outline_request(context, instructions=model.settings.instructions)
+    created = create_outline_agent(
+        check_retries=model.settings.check_retries,
+        context=context,
+        instructions=prompts.system_message,
+        model=model.model.for_agent(agent=OUTLINER),
+    )
+    attachment = await attach_pdf(
+        choice=model.choice,
+        config=config,
+        model=model.model,
+        output_folder=config.output_folder,
+        pdf=pdf,
+    )
+    on_attached(attachment.transport)
+    try:
+        result = await _run_outliner(
+            created, attachment=attachment, model=model, text=prompts.text
+        )
+    except ProviderError as error:
+        if not is_missing_file(error, attachment):
+            raise
+        attachment = await replace_missing_upload(
+            attachment=attachment,
+            choice=model.choice,
+            config=config,
+            model=model.model,
+            output_folder=config.output_folder,
+            pdf=pdf,
+        )
+        on_attached(attachment.transport)
+        result = await _run_outliner(
+            created, attachment=attachment, model=model, text=prompts.text
+        )
+    return OutlineResult(
+        answer=result.output,
+        attempts=result.usage.requests,
+        failures=run_outline_checks(result.output, context),
     )

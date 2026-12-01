@@ -14,9 +14,10 @@ A chain's answer (`ChainAnswer`) names page content by reference and holds none 
 its text: code copies the text from the page files. Like the other steps' answers, it
 uses only strings, integers, booleans, enums, lists and objects, with no patterns or
 bounds, so it fits both providers' structured output. A decision at a break whose two
-judgments differ is a page-break verdict (`BreakVerdict`). Each accepted answer is
-saved in ``assembly/`` as an answer file, such as `ChainAnswerFile` or
-`DecisionAnswerFile`.
+judgments differ is a page-break verdict (`BreakVerdict`). The outline's answer
+(`OutlineAnswer`) puts the heading units in a tree by their IDs. Each accepted answer
+is saved in ``assembly/`` as an answer file, such as `ChainAnswerFile`,
+`DecisionAnswerFile` or `OutlineAnswerFile`.
 
 Output models accept fields they do not know, so a file written by a newer pydelity
 with the same major ``schema_version`` still loads.
@@ -524,7 +525,7 @@ class OutlineNode(_Output):
     """A heading in the outline."""
 
     parent: str | None
-    """The ID of the heading unit it sits under, or ``None`` at the top level."""
+    """The ID of the heading unit it sits under, or null at the top level."""
 
     unit: str
     """The heading unit's ID."""
@@ -537,21 +538,85 @@ class Unmatched(_Output):
     """Why it matches none."""
 
     ref: str
-    """A contents-page unit's ID, an entry's ID, a row as ``<unit id>/r<row>``, or a
-    bookmark as ``bookmark-<n>``, numbered from 0."""
+    """A contents-page unit's ID, an entry's ID, a row as <unit id>/r<row>, or a
+    bookmark as bookmark-<n>, numbered from 0."""
 
 
-class Outline(_Output):
-    """The document's headings as a tree."""
+class OutlineAnswer(_Output):
+    """The document's headings as a tree, with what the tree leaves out."""
 
     left_out: list[OutlineLeftOut]
-    """The heading units left out of the outline, with why."""
+    """The heading units left out of the outline, each with why."""
 
     nodes: list[OutlineNode]
     """The heading units in the outline, in reading order, each with its parent."""
 
     unmatched: list[Unmatched]
-    """The contents-page entries and bookmarks that match no heading, with why."""
+    """The contents-page units, entries and rows and the bookmarks that match no
+    heading in the outline, each with why."""
+
+
+class Outline(OutlineAnswer):
+    """The document's headings as a tree.
+
+    It is the outline's answer, or an empty outline when the document has no heading
+    units.
+    """
+
+
+class OutlineInputs(_Output):
+    """What the outline's answer depends on, which its fingerprint covers."""
+
+    instructions: str | None
+    """The user's assembly instructions, if any."""
+
+    model: str
+    """The assembly model, as ``<provider>:<model-id>``."""
+
+    pdf_sha256: str
+    """The PDF's SHA-256 hex digest."""
+
+    prompt_version: int
+    """The version of assembly's prompts."""
+
+    settings: AssemblySettings
+    """The assembly settings used."""
+
+    text: str
+    """The text sent with the PDF: the heading units, the contents-page units, the
+    bookmarks and the survey's profile."""
+
+
+class OutlineAnswerFile(_Output):
+    """The contents of ``assembly/outline-<16 hex digits>.json``: the outline."""
+
+    answer: OutlineAnswer
+    """The model's accepted answer."""
+
+    answered_at: datetime
+    """When the answer was accepted and the file written (UTC)."""
+
+    attempts: int
+    """How many answers the model gave: 1 plus the retries used."""
+
+    checks: list[AssemblyCheckResult]
+    """The result of each check on the answer, in the order the checks run. An answer
+    that still fails one is used and its failures are listed."""
+
+    fingerprint: str
+    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+
+    inputs: OutlineInputs
+    """What the answer depends on."""
+
+    kind: Literal["outline"]
+    """What the answer is about."""
+
+    pydelity_version: str
+    """The pydelity version that wrote the file."""
+
+    schema_version: str
+    """The version of this file's schema, ``"MAJOR.MINOR"``."""
 
 
 class Source(_Output):

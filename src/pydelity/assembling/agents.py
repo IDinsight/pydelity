@@ -1,21 +1,91 @@
-"""Assembly's agent that joins one chain of items across pages.
+"""Assembly's agents that join one chain of items across pages and make the outline.
 
-The agent's output validator runs every check on each answer. While retries remain,
+Each agent's output validator runs every check on each answer. While retries remain,
 an answer that fails a check is sent back with a message listing every failure. The
-answer given at the last allowed attempt is accepted as it is, and the caller keeps
-the chain split when it still fails a check.
+answer given at the last allowed attempt is accepted as it is. The caller keeps a
+chain split when its answer still fails a check, and keeps an outline that still
+fails one with its failures listed.
 """
+
+# Standard Library
+from collections.abc import Mapping
 
 # Third Party Library
 from loguru import logger
 from pydantic_ai import Agent, ModelRetry, RunContext
 
 # Package Library
-from pydelity.assembling.chains import ChainContext
-from pydelity.assembling.schemas import ChainAnswer
-from pydelity.assembling.validators import retry_message, run_checks
+from pydelity.assembling.chains import ChainContext, OutlineContext
+from pydelity.assembling.schemas import ChainAnswer, OutlineAnswer
+from pydelity.assembling.validators import (
+    retry_message,
+    run_checks,
+    run_outline_checks,
+)
 from pydelity.providers.factory import structured_output
 from pydelity.providers.ledger_model import LedgerModel
+from pydelity.review import AssemblyCheckName, CheckFailure
+
+# What the outline's requests are called in log lines and errors.
+OUTLINE_LABEL = "Outline"
+
+
+def _check(
+    failures: Mapping[AssemblyCheckName, list[CheckFailure]],
+    *,
+    kept: str,
+    label: str,
+    run: RunContext[None],
+) -> None:
+    """Log an answer's check failures, and ask for a corrected one while retries remain.
+
+    Parameters
+    ----------
+    failures
+        Each check's failures on the answer.
+    kept
+        What happens to an answer that still fails a check when no retries are left,
+        for the log, such as ``the chain stays split``.
+    label
+        What the request is about and the agent, for the log.
+    run
+        The run's context, for the retry count.
+
+    Raises
+    ------
+    ModelRetry
+        If the answer fails a check and retries remain.
+    """
+
+    count = sum(len(found) for found in failures.values())
+    number = run.retry + 1
+    if not count:
+        logger.info(
+            "{label}: answer {number} passed the checks", label=label, number=number
+        )
+        return
+
+    for found in failures.values():
+        for failure in found:
+            logger.debug("  {message}", message=failure.message)
+    if run.last_attempt:
+        logger.info(
+            "{label}: answer {number} has {count} check failures and no retries are "
+            "left; {kept}",
+            count=count,
+            kept=kept,
+            label=label,
+            number=number,
+        )
+        return
+    logger.info(
+        "{label}: answer {number} has {count} check failures; asking the model to fix "
+        "them",
+        count=count,
+        label=label,
+        number=number,
+    )
+    raise ModelRetry(retry_message(failures))
 
 
 def chain_label(context: ChainContext) -> str:
@@ -89,43 +159,76 @@ def create_chain_agent(
         -------
         ChainAnswer
             The answer, when it passes every check or no retries are left.
-
-        Raises
-        ------
-        ModelRetry
-            If the answer fails a check and retries remain.
         """
 
-        failures = run_checks(answer, context)
-        count = sum(len(found) for found in failures.values())
-        number = run.retry + 1
-        if not count:
-            logger.info(
-                "{label}: answer {number} passed the checks",
-                label=label,
-                number=number,
-            )
-            return answer
-
-        for found in failures.values():
-            for failure in found:
-                logger.debug("  {message}", message=failure.message)
-        if run.last_attempt:
-            logger.info(
-                "{label}: answer {number} has {count} check failures and no retries "
-                "are left; the chain stays split",
-                count=count,
-                label=label,
-                number=number,
-            )
-            return answer
-        logger.info(
-            "{label}: answer {number} has {count} check failures; asking the model "
-            "to fix them",
-            count=count,
+        _check(
+            run_checks(answer, context),
+            kept="the chain stays split",
             label=label,
-            number=number,
+            run=run,
         )
-        raise ModelRetry(retry_message(failures))
+        return answer
+
+    return created
+
+
+def create_outline_agent(
+    *,
+    check_retries: int,
+    context: OutlineContext,
+    instructions: str,
+    model: LedgerModel,
+) -> Agent[None, OutlineAnswer]:
+    """Create the agent that makes the outline.
+
+    Parameters
+    ----------
+    check_retries
+        How many times the model may answer again. An answer that does not match
+        `OutlineAnswer` also uses one.
+    context
+        The outline's context, which answers are checked against.
+    instructions
+        The request's instructions.
+    model
+        The model, wrapped for the outliner.
+
+    Returns
+    -------
+    Agent[None, OutlineAnswer]
+        The agent, to be run once.
+    """
+
+    created: Agent[None, OutlineAnswer] = Agent(
+        model,
+        instructions=instructions,
+        output_type=structured_output(model, OutlineAnswer),
+        retries={"output": check_retries},
+    )
+
+    @created.output_validator
+    def check_answer(run: RunContext[None], answer: OutlineAnswer) -> OutlineAnswer:
+        """Run the checks on an answer and ask for a corrected one if it fails any.
+
+        Parameters
+        ----------
+        run
+            The run's context, for the retry count.
+        answer
+            The model's answer.
+
+        Returns
+        -------
+        OutlineAnswer
+            The answer, when it passes every check or no retries are left.
+        """
+
+        _check(
+            run_outline_checks(answer, context),
+            kept="the outline is kept and its failures are listed",
+            label=f"{OUTLINE_LABEL}, outliner",
+            run=run,
+        )
+        return answer
 
     return created

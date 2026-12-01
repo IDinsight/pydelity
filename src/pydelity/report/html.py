@@ -30,6 +30,7 @@ from pydelity.assembling.schemas import (
     DocumentFile,
     LeftOut,
     MarkerRecord,
+    Outline,
     Text,
     Unit,
     UnitCell,
@@ -707,7 +708,7 @@ def _document_section(
     item_units: dict[str, str],
     review: list[ReviewIssue],
 ) -> str:
-    """Show the document: its counts, units, furniture and what assembly found.
+    """Show the document: its counts, outline, units, furniture and what assembly found.
 
     Parameters
     ----------
@@ -748,11 +749,18 @@ def _document_section(
     )
     chains = sum(answer.kind == "chain" for answer in document.assembly.answers)
     split = sum(issue.check == "chain_split" for issue in document.issues)
+    outline = document.outline
     counts = [
         ("Units in the reading flow", str(len(document.units))),
         ("Units joined across pages", str(sum(unit.joined for unit in document.units))),
         ("Decisions at breaks whose judgments differ", str(len(document.decisions))),
         ("Chains", f"{chains}: {chains - split} joined, {split} split"),
+        (
+            "Outline",
+            f"{len(outline.nodes)} headings, {len(outline.left_out)} heading units "
+            f"left out, {len(outline.unmatched)} contents entries or bookmarks "
+            "unmatched",
+        ),
         ("Page furniture", furniture),
         ("Containers", str(len(document.containers))),
         ("Continuation markers", str(len(document.markers))),
@@ -761,6 +769,11 @@ def _document_section(
     ]
     parts = [
         _definitions(counts),
+        "<h3>Outline</h3>",
+        _outline_part(
+            outline,
+            units={unit.id: unit for unit in document.units + document.furniture},
+        ),
         "<h3>Units in reading order</h3>",
         cards(document.units),
     ]
@@ -1375,6 +1388,67 @@ def _markers_table(markers: list[MarkerRecord], *, boxed: set[int]) -> str:
         headers=["Marker", "Page", "Item", "Unit", "Break between pages"],
         rows=rows,
     )
+
+
+def _outline_part(outline: Outline, *, units: dict[str, Unit]) -> str:
+    """Show the outline as a nested list, with what it leaves out or cannot match.
+
+    Parameters
+    ----------
+    outline
+        The outline.
+    units
+        Every unit in the document, by ID, for each heading's text.
+
+    Returns
+    -------
+    str
+        The nested list, each heading linked to its unit's card, then the heading
+        units left out and the refs that match no heading, each with its reason.
+    """
+
+    nodes = {node.unit for node in outline.nodes}
+    children: defaultdict[str | None, list[str]] = defaultdict(list)
+    for node in outline.nodes:
+        parent = node.parent if node.parent in nodes else None
+        children[parent].append(node.unit)
+    shown: set[str] = set()
+
+    def branch(unit_ids: list[str]) -> str:
+        """List headings not shown yet, each with the headings under it."""
+
+        items = []
+        for unit_id in unit_ids:
+            if unit_id in shown:
+                continue
+            shown.add(unit_id)
+            unit = units.get(unit_id)
+            text = "" if unit is None or unit.text is None else unit.text.text
+            items.append(
+                f"<li>{_unit_link(unit_id)} {_escape(text)}"
+                f"{branch(children[unit_id])}</li>"
+            )
+        return f"<ol>{''.join(items)}</ol>" if items else ""
+
+    # A heading whose parents loop is under no top-level heading, so it is listed
+    # after them.
+    parts = [
+        branch(children[None])
+        + branch([node.unit for node in outline.nodes if node.unit not in shown])
+        or "<p>None.</p>"
+    ]
+    if outline.left_out:
+        rows = "".join(
+            f"<li>{_unit_link(left.unit)}: {_escape(left.reason)}</li>"
+            for left in outline.left_out
+        )
+        parts.append(f"<p>Heading units left out:</p><ul>{rows}</ul>")
+    if outline.unmatched:
+        parts.append(
+            "<p>Contents entries and bookmarks that match no heading:</p>"
+            + _list([f"{ref.ref}: {ref.reason}" for ref in outline.unmatched])
+        )
+    return "".join(parts)
 
 
 def _page_card(
@@ -2008,6 +2082,8 @@ def _unit_card(unit: Unit, *, boxed: set[int], issues: list[ReviewIssue]) -> str
         meta += f", in container {_container_link(unit.container)}"
     if unit.caption_of is not None:
         meta += f", caption of {_unit_link(unit.caption_of)}"
+    if unit.section_path:
+        meta += ", in section " + " / ".join(map(_unit_link, unit.section_path))
     pieces = ", ".join(
         _page_item_link(piece.item, boxed=boxed, page_index=piece.page_index)
         for piece in unit.pieces

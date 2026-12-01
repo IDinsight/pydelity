@@ -59,6 +59,11 @@ TYPICAL_CHAIN_OUTPUT_TOKENS = 4_000
 # set to the same value as one.
 TYPICAL_DECISION_OUTPUT_TOKENS = 4_000
 
+# The output tokens of a typical outline, thinking included, for the estimate. It is
+# not measured yet. The model reads the whole PDF before answering, as for the survey,
+# so it is set to the same value as a survey answer.
+TYPICAL_OUTLINE_OUTPUT_TOKENS = 8_000
+
 # The output tokens of a typical survey answer, thinking included, for the estimate.
 TYPICAL_OUTPUT_TOKENS = 8_000
 
@@ -202,21 +207,24 @@ def _unpriced_message(model: str) -> str:
 
 @dataclass(frozen=True)
 class AssemblyRequestSize:
-    """How large one decision's or chain's request is, for the assembly estimate.
+    """How large one of assembly's requests is, for the assembly estimate.
 
     Attributes
     ----------
     chars
-        The request's instructions, its pages' details, the judgments or what the
-        verdicts say about the chain, and the answer format, in characters, without
-        the images.
+        The request's instructions, text parts and answer format, in characters,
+        without the images and the PDF.
     images
         How many page images the request carries: two for a decision, one per page
-        for a chain.
+        for a chain, none for the outline.
+    pdf_pages
+        How many pages of the PDF the request carries: every page for the outline,
+        none for a decision or a chain.
     """
 
     chars: int
     images: int
+    pdf_pages: int
 
 
 @dataclass(frozen=True)
@@ -453,17 +461,21 @@ def estimate_assembly(
     chains: Sequence[AssemblyRequestSize],
     config: Config,
     decisions: Sequence[AssemblyRequestSize],
+    outline: AssemblyRequestSize | None,
     possible_decisions: Sequence[AssemblyRequestSize],
 ) -> StepEstimate:
     """Estimate what assembly will cost, before anything is spent.
 
     Each request's input tokens are its size divided by `PROMPT_CHARS_PER_TOKEN`,
-    plus the provider's tokens per image for each of its page images. The expected
-    cost is one arbiter request per decision with `TYPICAL_DECISION_OUTPUT_TOKENS`
-    of output and one joiner request per chain with `TYPICAL_CHAIN_OUTPUT_TOKENS`.
-    The maximum is the first request and every check retry of each, possible
-    decisions included, each with ``max_output_tokens`` of output and the earlier
-    answers added to its input. Both ignore prompt caching, so they overestimate.
+    plus the provider's tokens per image for each of its page images and per PDF
+    page for each page of the PDF it carries, as the survey's estimate counts them.
+    The expected cost is one arbiter request per decision with
+    `TYPICAL_DECISION_OUTPUT_TOKENS` of output, one joiner request per chain with
+    `TYPICAL_CHAIN_OUTPUT_TOKENS`, and one outliner request with
+    `TYPICAL_OUTLINE_OUTPUT_TOKENS`. The maximum is the first request and every check
+    retry of each, possible decisions included, each with ``max_output_tokens`` of
+    output and the earlier answers added to its input. Both ignore prompt caching, so
+    they overestimate.
 
     Parameters
     ----------
@@ -474,6 +486,9 @@ def estimate_assembly(
     decisions
         The size of each decision's request, for the breaks whose two judgments
         differ and whose decision has no answer to reuse.
+    outline
+        The size of the outline's request, or ``None`` when no outline is to be
+        asked for.
     possible_decisions
         The size of each decision request that could be made, counted in the
         maximum only: before the verdicts exist, one per break when page-break
@@ -482,8 +497,8 @@ def estimate_assembly(
     Returns
     -------
     StepEstimate
-        The step's expected and maximum cost; reused when no decision is to be made
-        and no chain is to be asked about.
+        The step's expected and maximum cost; reused when no decision, chain or
+        outline is to be asked for.
     """
 
     choice = config.assembly_model
@@ -493,12 +508,15 @@ def estimate_assembly(
     attempts = settings.check_retries + 1
 
     def input_tokens(size: AssemblyRequestSize) -> int:
-        """Count a request's input tokens: its text and its page images."""
+        """Count a request's input tokens: its text, page images and PDF pages."""
 
         return (
             math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN)
             + size.images * choice.profile.image_tokens
+            + size.pdf_pages * choice.profile.pdf_tokens_per_page
         )
+
+    outlines = [] if outline is None else [outline]
 
     expected: list[Decimal | None] = [
         _price(
@@ -510,10 +528,11 @@ def estimate_assembly(
         for sizes, typical in (
             (decisions, TYPICAL_DECISION_OUTPUT_TOKENS),
             (chains, TYPICAL_CHAIN_OUTPUT_TOKENS),
+            (outlines, TYPICAL_OUTLINE_OUTPUT_TOKENS),
         )
         for size in sizes
     ]
-    every = [*decisions, *possible_decisions, *chains]
+    every = [*decisions, *possible_decisions, *chains, *outlines]
     maximum: list[Decimal | None] = [
         _price(
             config=config,
@@ -535,7 +554,7 @@ def estimate_assembly(
         name="assembly",
         pages=None,
         requests_max=len(every) * attempts,
-        reused=not decisions and not chains,
+        reused=not decisions and not chains and outline is None,
         verifier=False,
     )
 
