@@ -168,8 +168,9 @@ async def aassemble(
     Raises
     ------
     AssemblyError
-        If a verdict file is missing, damaged or out of date, or the assembled
-        document does not hold every piece of page content once.
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
     BudgetExceededError
         If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
     ConfigError
@@ -396,8 +397,9 @@ async def arun(
     Raises
     ------
     AssemblyError
-        If a verdict file is missing, damaged or out of date, or the assembled
-        document does not hold every piece of page content once.
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
     BudgetExceededError
         If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
     ConfigError
@@ -468,8 +470,9 @@ async def arun_with_questions(
     Raises
     ------
     AssemblyError
-        If a verdict file is missing, damaged or out of date, or the assembled
-        document does not hold every piece of page content once.
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
     BudgetExceededError
         If the run could go over ``max_cost`` and the decision is no.
     ConfigError
@@ -659,8 +662,9 @@ def assemble(
     Raises
     ------
     AssemblyError
-        If a verdict file is missing, damaged or out of date, or the assembled
-        document does not hold every piece of page content once.
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
     BudgetExceededError
         If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
     ConfigError
@@ -902,8 +906,9 @@ def run(
     Raises
     ------
     AssemblyError
-        If a verdict file is missing, damaged or out of date, or the assembled
-        document does not hold every piece of page content once.
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
     BudgetExceededError
         If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
     ConfigError

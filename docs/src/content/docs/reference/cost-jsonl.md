@@ -107,6 +107,10 @@ The figures the cost estimate and the `max_cost` checks use.
 - `TYPICAL_BREAK_OUTPUT_TOKENS` = `4000`: The output tokens of a typical
   page-break verdict, thinking included, for the estimate. The judge's and the
   verifier's verdicts are alike.
+- `TYPICAL_CHAIN_OUTPUT_TOKENS` = `4000`: The output tokens of a typical chain
+  answer, thinking included, for the estimate. It is not measured yet. A chain
+  answer names content by reference rather than copying it, so it is set to the
+  same value as a page-break verdict.
 - `TYPICAL_OUTPUT_TOKENS` = `8000`: The output tokens of a typical survey
   answer, thinking included, for the estimate.
 - `TYPICAL_PAGE_OUTPUT_TOKENS` = `4000`: The output tokens of a typical page

@@ -49,6 +49,11 @@ TEXT_CHARS_PER_OUTPUT_TOKEN = 2
 # estimate. The judge's and the verifier's verdicts are alike.
 TYPICAL_BREAK_OUTPUT_TOKENS = 4_000
 
+# The output tokens of a typical chain answer, thinking included, for the estimate.
+# It is not measured yet. A chain answer names content by reference rather than
+# copying it, so it is set to the same value as a page-break verdict.
+TYPICAL_CHAIN_OUTPUT_TOKENS = 4_000
+
 # The output tokens of a typical survey answer, thinking included, for the estimate.
 TYPICAL_OUTPUT_TOKENS = 8_000
 
@@ -188,6 +193,23 @@ def _unpriced_message(model: str) -> str:
         f"No price is known for {model}, so its cost will not be recorded; set its "
         f'prices under advanced.models."{model}" to track it'
     )
+
+
+@dataclass(frozen=True)
+class AssemblyRequestSize:
+    """How large one chain's request is, for the assembly estimate.
+
+    Attributes
+    ----------
+    chars
+        The request's instructions, the chain's pages' details, what the verdicts
+        say about it and the answer format, in characters, without the images.
+    images
+        How many page images the request carries: one per page of the chain.
+    """
+
+    chars: int
+    images: int
 
 
 @dataclass(frozen=True)
@@ -417,6 +439,78 @@ class SpendGuard:
             yield
         finally:
             self._reserved -= held
+
+
+def estimate_assembly(
+    *, chains: Sequence[AssemblyRequestSize], config: Config
+) -> StepEstimate:
+    """Estimate what assembly will cost, before anything is spent.
+
+    Each chain's input tokens are its request size divided by
+    `PROMPT_CHARS_PER_TOKEN`, plus the provider's tokens per image for each of its
+    page images. The expected cost is one joiner request per chain with
+    `TYPICAL_CHAIN_OUTPUT_TOKENS` of output. The maximum is the first request and
+    every check retry, each with ``max_output_tokens`` of output and the earlier
+    answers added to its input. Both ignore prompt caching, so they overestimate.
+
+    Parameters
+    ----------
+    chains
+        The size of each chain's request, for the chains with no answer to reuse.
+    config
+        The run's settings.
+
+    Returns
+    -------
+    StepEstimate
+        The step's expected and maximum cost; reused when no chain is to be asked
+        about.
+    """
+
+    choice = config.assembly_model
+    model = choice.setting
+    settings = config.advanced.assembly
+    longest = settings.max_output_tokens
+    attempts = settings.check_retries + 1
+
+    expected: list[Decimal | None] = []
+    maximum: list[Decimal | None] = []
+    for size in chains:
+        input_tokens = (
+            math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN)
+            + size.images * choice.profile.image_tokens
+        )
+        expected.append(
+            _price(
+                config=config,
+                input_tokens=input_tokens,
+                model=model,
+                output_tokens=min(longest, TYPICAL_CHAIN_OUTPUT_TOKENS),
+            )
+        )
+        maximum += [
+            _price(
+                config=config,
+                input_tokens=input_tokens + attempt * longest,
+                model=model,
+                output_tokens=longest,
+            )
+            for attempt in range(attempts)
+        ]
+
+    expected_usd, max_usd = _sum_or_none(expected), _sum_or_none(maximum)
+    priced = expected_usd is not None and max_usd is not None
+    return StepEstimate(
+        breaks=None,
+        expected_usd=expected_usd if priced else None,
+        max_usd=max_usd if priced else None,
+        model=model,
+        name="assembly",
+        pages=None,
+        requests_max=len(chains) * attempts,
+        reused=not chains,
+        verifier=False,
+    )
 
 
 def estimate_extraction(

@@ -376,7 +376,7 @@ deletions; SHA-256 of that diff
 
 ### DEV-004 — Joining chains with the model
 
-`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-003` `Acceptance`:
 `AC-009, AC-017, AC-019, AC-021, AC-022, AC-024, AC-026, AC-050, AC-051, AC-052, AC-053, AC-054, AC-057, AC-058, AC-059, AC-078, AC-080, AC-095`
 
 **Goal**
@@ -429,6 +429,145 @@ used twice, a chain that fails its checks and stays split, a rerun with no
 request, a rerun after one page file changes, a run interrupted after one saved
 answer, and the captured request's first line, images and instructions on both
 providers' settings.
+
+Ran 2026-11-30 from the repo root on HEAD `488c4e6` plus uncommitted changes:
+`git diff HEAD -- src scripts examples docs` (10 files, 2,639 insertions, 375
+deletions; SHA-256 of that diff
+`4627ac8b2c66aa3fbf6c2d44353c833039844bdc6013303115b4de87859090d9`) and five new
+files, `assembling/agents.py`, `llm.py`, `prompts.py`, `validators.py` and
+`utils/answers.py` (1,858 lines; SHA-256 of the five concatenated in that order
+`3628db9e97f04e7090b2a8e31e2424ace06f3929fd440b6f36c954827dac3ccd`). The scratch
+scripts ran with `PYTHONPATH=src`. After the user's go-ahead,
+`uv sync --locked --reinstall-package pydelity` reinstalled the editable package
+outside the sandbox, and the new modules load from the installed tree.
+
+- The lint commands passed; interrogate 100%.
+- pytest, after the reinstall: 272 passed, 20 failed, 70 warnings. DEV-003's 10
+  still fail. The 10 new failures wait for Tester:
+  - the stand-in has no route for chain requests, so a run whose verdicts link
+    items now fails in assembly with `AssemblyError` ("the model gave no usable
+    answer"): `tests/pydelity/report/test_html.py`:
+    `test_a_break_card_shows_its_pieces_beside_both_pages_with_links_from_issues`;
+    `tests/pydelity/verifying/test_verification.py`:
+    `test_the_verifier_judges_the_break_again_unseen_and_lists_each_difference[agrees]`,
+    `[differs]`,
+    `test_a_verifier_verdict_that_fails_a_check_is_sent_back_then_compared_as_it_is`,
+    `test_a_box_in_two_forms_both_judgments_record_is_listed_once_and_drawn`,
+    `test_a_refused_verifier_request_keeps_the_judge_s_verdict_for_the_next_run`,
+    `test_a_page_with_no_content_items_and_turning_on_the_step_s_verifier`,
+    `test_extracting_one_page_again_judges_only_the_two_breaks_beside_it`;
+  - the estimate now lists assembly as a step the run reaches:
+    `tests/pydelity/costs/test_budget.py`:
+    `test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_run`,
+    `test_estimate_writes_nothing_and_a_reusable_survey_costs_nothing`. The
+    three `test_package.py` tests pass on the installed tree, including
+    `test_import_reads_no_settings_opens_no_connection_and_prints_nothing`,
+    which failed on HEAD `488c4e6` before the reinstall.
+- Doctests: 43 passed, 1 skipped.
+- `<scratchpad>/check_dev_004.py`: 43 of 43 checks passed, with a
+  `FunctionModel` behind `LedgerModel` on three hand-built page files and two
+  verdicts, page images from `irs_form_1040_1950.pdf`:
+  - Six chains, one per join kind and one two-form box. A dehyphenated
+    `continue_text` reads "The quick brown fox jumped over the dog."; a
+    `continue_entry` gives "Beta goes on."; `new_entry` keeps two entries;
+    `append_rows` copies three rows and leaves out the repeated header row; a
+    `merge_split_row` joins one cell by its `space` join, one by a `null` join
+    (a space), leaves out the `repeat` cell, and lists a row whose first cell
+    shows the offered figure and whose second spans two columns; the box's
+    container text joins the table as a row spanning two columns.
+  - Left out: the repeated item, the header row and the `repeat` cell, in page
+    order. No `verdict_not_applied`.
+  - A reference that names nothing is sent back once with a message naming it;
+    the second answer is kept, with 2 attempts in its file. A reference used
+    twice fails `coverage` and `verdict_joins` three times: the chain stays
+    split, its items are units of their own, and its `chain_split` issue reads
+    "pages 1 to 2: chain_split: chain u-p0000-004 stays split, each of its 2
+    items a unit of its own, and nothing is left out; its answer still fails the
+    coverage, verdict_joins checks after every retry". An answer with `joined`
+    false gives `chain_split` with the model's reason and keeps the header row.
+  - 9 requests (6 chains, 1 + 2 retries), 6 answer files, one `AnswerRecord` per
+    chain. A rerun reused `document.json` with no request; with `document.json`
+    deleted it was rebuilt from the answers with no request; a changed page 3
+    asked again only about the chain on pages 2 and 3; a request that fails with
+    one request at a time left one answer file and no `document.json`, and the
+    next run asked about the other five; `overwrite` asked about all six and
+    removed a stray file in `assembly/`.
+  - The request: first line "Chain u-p0000-002 across page indexes 0 to 1.",
+    each page's text then its JPEG image, no "Page index 0 (" or "Page break
+    between page indexes", and the user's assembly instructions after the rules
+    with no other step's. Anthropic settings carry
+    `anthropic_cache_instructions` and images with no detail; OpenAI settings
+    carry none and images with detail `original`.
+  - The estimate counts 6 chains and 18 requests at most; before verdicts, one
+    two-page chain per break.
+- `<scratchpad>/check_dev_004_runner.py`: 12 of 12 checks passed, on a copy of
+  the 0.4.0 stand-in folder whose verdict links `p0000-018` to `p0001-010`, with
+  a stub joiner and the stand-in for the other steps:
+  - `estimate` lists assembly with 3 requests at most and writes nothing.
+  - A run: the assembly step makes the estimate and asks once ("Assembly cost
+    estimate: about $0.13, at most $2.46 (up to 3 requests to
+    anthropic:claude-opus-5-5)"), joins the chain, writes `assembly/` and
+    `document.json`; the summary reads "assembly completed (30 units in the
+    reading flow, 0 outside it; 1 chain: 1 joined, 0 split, 0 reused)";
+    `run.json` records outputs `assembly/` and `document.json`; `report.html`
+    shows the chain counts and the joined unit. A rerun reused it all, "1 chain:
+    1 joined, 0 split, 1 reused".
+  - With the verdict file removed, page-break verification's estimate covers
+    assembly before verdicts (3 requests); `estimate` with `overwrite` lists the
+    survey, page extraction, page-break verification and assembly.
+- Reference pages regenerated and formatted: `cost-jsonl.md` gains
+  `TYPICAL_CHAIN_OUTPUT_TOKENS`; `python-api.md` updates the `AssemblyError`
+  text.
+- No real model run.
+
+**Implementation Notes**
+
+- Names added: `Reference` (was the private atom tuple), `ChainContext`,
+  `chain_context`, `answer_units`, `in_reading_order` and `BreakLinks.drops` in
+  `chains.py`; `AnswerKind`, `Separator`, `AssemblyCheckResult`, `AnswerRecord`,
+  `AssemblyInputs.prompt_version`, `AssemblyRecord.answers`, `ChainPage` and the
+  answer models in `schemas.py`; `ChainPrompts`, `join_chain`,
+  `joiner_instructions` and `PROMPT_VERSION` in `prompts.py`; `CHECKS`,
+  `check_results`, `retry_message` and `run_checks` in `validators.py`;
+  `chain_label` and `create_chain_agent` in `agents.py`; `JOINER`,
+  `ChainResult`, `StepModel` and `ask_joiner` in `llm.py`; `answer_file_name`,
+  `clear_answers`, `load_answers` and `save_answer` in `utils/answers.py`;
+  `ASSEMBLY_FOLDER_NAME`, `AssemblyPlan`, `PlannedChain`, `plan_assembly`,
+  `request_sizes` and `request_sizes_before_verdicts` in `assembly.py`.
+  `container_line`, `item_line`, `json_line`, `page_about` and
+  `with_user_instructions` in `verifying/prompts.py` became public; the
+  page-break prompts are unchanged, compared field by field.
+- `assemble_document` is now async and takes a plan from `plan_assembly`, so the
+  runner can make the estimate between them. `AnswerVerification` and the answer
+  file's `verification` come with assembly's verifier in DEV-008;
+  `document.json`'s `verified` is true only when the verifier is on and no
+  answer was used, so with the verifier on, `document.json` is built again each
+  run (from the saved answers, with no request) until DEV-008.
+- Checks run again on reused answers. An answer that fails a check, or says
+  `joined` false, is saved too, so a rerun does not ask again; it gives
+  `chain_split`. Coverage also rejects two units that start with the same item,
+  since they would get the same unit ID.
+- A unit's text slot takes no table cells, since `Unit.text` has no sources to
+  say where each part came from; list entries and cells take them.
+- A `null` cell join with text on both sides uses the slot's separator, or a
+  space when there is none.
+- The verdicts' drops become `verdict_not_applied` issues whatever the chain's
+  outcome; `left_out` records are kept only for joined chains.
+- The runner keeps `estimated` on the run: the step that asks the spend question
+  sets it, and each later step makes no estimate. This replaces the per-step
+  `estimate` flags. Before the verdicts exist, the survey, page extraction or
+  page-break verification adds assembly to its estimate (one two-page chain per
+  break, as the design says) and checks assembly's API key, when assembly
+  follows without a pause.
+- `run_estimate` covers assembly: precisely, from the saved files, when nothing
+  earlier would be written again, else one two-page chain per break unless the
+  run would pause first.
+- The report's document section adds the chain counts, the count of pieces left
+  out and a table of them; joined units already show "joined across pages" with
+  their pages, and a `chain_split` issue shows on the unit of the chain's first
+  item.
+- DEV-008 adds `verification` to the chain answer file, so answer files made
+  before it will no longer load then and their chains will be asked about again.
 
 ### DEV-005 — Decisions at breaks whose judgments differ
 

@@ -1,4 +1,4 @@
-"""Assembly's data: ``document.json`` and what it is made from.
+"""Assembly's data: ``document.json``, the model answers and what they are made from.
 
 `DocumentFile` is the whole PDF as one document. Its units hold the page files' items
 in reading order, each with the pages, items, list entries and boxes it was copied
@@ -9,6 +9,12 @@ Page content is counted in atoms: a list entry of a list item, a cell of a table
 item, and every other item whole. A list with no entries and a table with no cells
 count as one atom each. Each atom is in one place in ``document.json``: a unit in the
 reading flow, a page-furniture unit, or a ``left_out`` record.
+
+A chain's answer (`ChainAnswer`) names page content by reference and holds none of
+its text: code copies the text from the page files. Like the other steps' answers, it
+uses only strings, integers, booleans, enums, lists and objects, with no patterns or
+bounds, so it fits both providers' structured output. Each accepted answer is saved
+in ``assembly/`` as an answer file, such as `ChainAnswerFile`.
 
 Output models accept fields they do not know, so a file written by a newer pydelity
 with the same major ``schema_version`` still loads.
@@ -24,20 +30,66 @@ from pydantic import BaseModel, ConfigDict
 # Package Library
 from pydelity.extracting.schemas import FieldItemType, RenderingSettings
 from pydelity.providers.profiles import Effort
-from pydelity.review import ReviewIssue
+from pydelity.review import AssemblyCheckName, CheckFailure, ReviewIssue
 from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
 from pydelity.verifying.schemas import BreakCheckResult, BreakVerdict
+
+# What a model answer assembly saves is about: a chain of items joined across pages, a
+# decision at a break whose two judgments differ, the outline, or a batch of plain
+# versions.
+type AnswerKind = Literal["chain", "decision", "outline", "plain"]
 
 # Why a piece of page content is left out of the document: it is an item that
 # repeats what the earlier page printed, a table row that repeats the earlier
 # table's header, or a cell of a split row that repeats the cell above it.
 type LeftOutReason = Literal["repeated_item", "repeated_header_row", "repeat_cell"]
 
+# What goes between two neighboring texts of a slot that no verdict joins: a space,
+# nothing, or a line break.
+type Separator = Literal["space", "no_space", "newline"]
+
 
 class _Output(BaseModel):
     """Base for the models stored in output files."""
 
     model_config = ConfigDict(use_attribute_docstrings=True)
+
+
+class AssemblyCheckResult(_Output):
+    """The result of one of assembly's checks on a model answer."""
+
+    attempts: int
+    """How many answers were checked: 1 plus the retries used."""
+
+    failures: list[CheckFailure]
+    """The problems the check found in the answer."""
+
+    name: AssemblyCheckName
+    """The check."""
+
+    passed: bool
+    """Whether the answer passed: ``failures`` is empty."""
+
+
+class AnswerRecord(_Output):
+    """A model answer ``document.json`` was built from."""
+
+    checks: list[AssemblyCheckResult]
+    """The result of each check on the answer, in the order the checks run."""
+
+    file: str
+    """The answer file, relative to the output folder, such as
+    ``assembly/chain-3f2a9c41d07b8e65.json``."""
+
+    kind: AnswerKind
+    """What the answer is about."""
+
+    page_index: int | None
+    """The first page the answer is about (0-based): a chain's first page, or
+    ``None`` when no single page applies."""
+
+    target: str | None
+    """What the answer is about besides its page: a chain's unit ID, or ``None``."""
 
 
 class AssemblySettings(_Output):
@@ -83,6 +135,9 @@ class AssemblyInputs(_Output):
     profile: Profile
     """The survey's profile of the PDF."""
 
+    prompt_version: int
+    """The version of assembly's prompts."""
+
     rendering: RenderingSettings
     """How the page images were made."""
 
@@ -92,6 +147,10 @@ class AssemblyInputs(_Output):
 
 class AssemblyRecord(_Output):
     """How ``document.json`` was assembled."""
+
+    answers: list[AnswerRecord]
+    """The model answers the document was built from, in the order they were
+    planned; empty when no model answer was needed."""
 
     assembled_at: datetime
     """When ``document.json`` was assembled (UTC)."""
@@ -121,6 +180,176 @@ class BreakDecision(_Output):
 
     verdict: BreakVerdict
     """The decision, with its reason."""
+
+
+class Slot(_Output):
+    """Text that joins the text of one or more pieces of page content, in order."""
+
+    separator: Separator | None
+    """What goes between two neighboring sources that no piece of the verdicts
+    joins: space, no_space (nothing) or newline (a line break). Null when the slot has
+    one source, or when a piece joins every neighboring pair."""
+
+    sources: list[str]
+    """References to the page content whose text the slot joins, in reading order:
+    the ID of a text or code item, the ID of a list entry, or a table cell as
+    <item>/r<row>/c<cell>."""
+
+
+class CellAnswer(_Output):
+    """One cell of a joined table, built from references."""
+
+    col_span: int
+    """How many columns the cell spans: 1 for one column."""
+
+    figures: list[str]
+    """The IDs of figure items shown in the cell, from the figures offered to the
+    chain or the chain's own figure items; empty when it shows none."""
+
+    row_span: int
+    """How many rows the cell spans: 1 for one row."""
+
+    separator: Separator | None
+    """What goes between two neighboring sources that no piece of the verdicts
+    joins: space, no_space or newline. Null when the cell has at most one source, or
+    when a piece joins every neighboring pair."""
+
+    sources: list[str]
+    """References to the page content whose text the cell joins, in reading order,
+    usually table cells as <item>/r<row>/c<cell>; empty for an empty cell."""
+
+
+class RowAnswer(_Output):
+    """One row of a joined table: a page row copied whole, or its cells."""
+
+    cells: list[CellAnswer] | None
+    """The row's cells in reading order when the row is built cell by cell; null when
+    source copies a row."""
+
+    source: str | None
+    """A table row copied whole, cells and spans as extracted, as <item>/r<row>;
+    null when cells lists the row's cells."""
+
+
+class TableAnswer(_Output):
+    """A joined table: its header row count and its rows."""
+
+    header_rows: int
+    """How many rows at the top of the joined table are header rows."""
+
+    rows: list[RowAnswer]
+    """The joined table's rows, from top to bottom."""
+
+
+class ChainUnit(_Output):
+    """One unit of a joined chain, which fills the field its kind uses."""
+
+    entries: list[Slot] | None
+    """For a list, its entries in order, each a slot; null for other kinds."""
+
+    item: str | None
+    """For a figure, form field or formula, the ID of the item, kept whole; null for
+    other kinds."""
+
+    kind: ItemKind
+    """The kind of content the unit holds."""
+
+    table: TableAnswer | None
+    """For a table, the joined table; null for other kinds."""
+
+    text: Slot | None
+    """For text and code, the slot that holds the text; null for other kinds."""
+
+
+class ChainAnswer(_Output):
+    """How a chain's items join into units across pages."""
+
+    joined: bool
+    """Whether the chain's items could be joined into units; false when they cannot,
+    with no units."""
+
+    reason: str
+    """How the items were joined, or why they could not be, in a sentence or two."""
+
+    units: list[ChainUnit]
+    """The units the chain's items join into, in reading order; empty when joined is
+    false."""
+
+
+class ChainPage(_Output):
+    """One page of a chain and the page file its answer was made from."""
+
+    page_file_sha256: str
+    """``sha256:`` digest of the page file's bytes, as written."""
+
+    page_index: int
+    """The page (0-based)."""
+
+
+class ChainInputs(_Output):
+    """What a chain's answer depends on, which its fingerprint covers."""
+
+    instructions: str | None
+    """The user's assembly instructions, if any."""
+
+    items: list[str]
+    """The IDs of the chain's items, in reading order."""
+
+    model: str
+    """The assembly model, as ``<provider>:<model-id>``."""
+
+    offered: list[str]
+    """The IDs of the figures offered to the chain, in reading order."""
+
+    pages: list[ChainPage]
+    """The chain's pages and their page files, in page order."""
+
+    pdf_sha256: str
+    """The PDF's SHA-256 hex digest."""
+
+    prompt_version: int
+    """The version of assembly's prompts."""
+
+    rendering: RenderingSettings
+    """How the page images were made."""
+
+    settings: AssemblySettings
+    """The assembly settings used."""
+
+    verdicts: list[BreakVerdict]
+    """The effective verdict of each break the chain crosses, in page order."""
+
+
+class ChainAnswerFile(_Output):
+    """The contents of ``assembly/chain-<16 hex digits>.json``: one chain's answer."""
+
+    answer: ChainAnswer
+    """The model's accepted answer."""
+
+    answered_at: datetime
+    """When the answer was accepted and the file written (UTC)."""
+
+    attempts: int
+    """How many answers the model gave: 1 plus the retries used."""
+
+    checks: list[AssemblyCheckResult]
+    """The result of each check on the answer, in the order the checks run. An answer
+    that still fails one is not used, and the chain stays split."""
+
+    fingerprint: str
+    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+
+    inputs: ChainInputs
+    """What the answer depends on."""
+
+    kind: Literal["chain"]
+    """What the answer is about."""
+
+    pydelity_version: str
+    """The pydelity version that wrote the file."""
+
+    schema_version: str
+    """The version of this file's schema, ``"MAJOR.MINOR"``."""
 
 
 class ContainerPiece(_Output):

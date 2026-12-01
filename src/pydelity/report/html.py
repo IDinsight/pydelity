@@ -5,10 +5,12 @@ page breaks and the document. Each extracted page shows its items and containers
 drawn over the page image, beside a list of its items. Other pages show the survey's
 regions and the form fields. Each page break shows its two pages with the items and
 containers its verdict names drawn over them, and the verdict below. The document
-shows its units in reading order, its page furniture, containers and continuation
-markers, with each assembly issue on its unit. It is static HTML with its
-stylesheet inlined, so it runs no JavaScript and loads nothing from elsewhere. Every
-string taken from the PDF, the settings or the model is HTML-escaped.
+shows its units in reading order, each joined unit with the pages it spans, its page
+furniture, containers, continuation markers and the content left out as repeats,
+with each assembly issue, such as a chain that stays split, on its unit. It is static
+HTML with its stylesheet inlined, so it runs no JavaScript and loads nothing from
+elsewhere. Every string taken from the PDF, the settings or the model is
+HTML-escaped.
 """
 
 # Standard Library
@@ -25,6 +27,7 @@ from pathlib import Path
 from pydelity.assembling.schemas import (
     DocumentContainer,
     DocumentFile,
+    LeftOut,
     MarkerRecord,
     Text,
     Unit,
@@ -648,7 +651,7 @@ def _document_section(
     item_units: dict[str, str],
     review: list[ReviewIssue],
 ) -> str:
-    """Show the document: its counts, units, page furniture, containers and markers.
+    """Show the document: its counts, units, furniture, containers, markers, repeats.
 
     Parameters
     ----------
@@ -687,12 +690,16 @@ def _document_section(
         if document.assembly.inputs.keep_page_furniture
         else f"{len(document.furniture)} units outside the reading flow"
     )
+    chains = sum(answer.kind == "chain" for answer in document.assembly.answers)
+    split = sum(issue.check == "chain_split" for issue in document.issues)
     counts = [
         ("Units in the reading flow", str(len(document.units))),
         ("Units joined across pages", str(sum(unit.joined for unit in document.units))),
+        ("Chains", f"{chains}: {chains - split} joined, {split} split"),
         ("Page furniture", furniture),
         ("Containers", str(len(document.containers))),
         ("Continuation markers", str(len(document.markers))),
+        ("Left out as repeats", str(len(document.left_out))),
         ("Assembled", f"{document.assembly.assembled_at:%Y-%m-%d %H:%M:%S} UTC"),
     ]
     parts = [
@@ -711,6 +718,11 @@ def _document_section(
         parts += [
             "<h3>Continuation markers</h3>",
             _markers_table(document.markers, boxed=boxed),
+        ]
+    if document.left_out:
+        parts += [
+            "<h3>Left out as repeats</h3>",
+            _left_out_table(document.left_out, boxed=boxed),
         ]
     return _section("document", "Document", "".join(parts))
 
@@ -1168,6 +1180,48 @@ def _item_table(table: Table, *, attributes: str) -> str:
     ]
     return (
         f'<table class="item-table"{attributes}><tbody>{"".join(rows)}</tbody></table>'
+    )
+
+
+def _left_out_table(left_out: list[LeftOut], *, boxed: set[int]) -> str:
+    """List the content the verdicts leave out as repeats, each with its break.
+
+    Parameters
+    ----------
+    left_out
+        The left-out content, in page order.
+    boxed
+        The pages whose boxes the report draws, which links can go to.
+
+    Returns
+    -------
+    str
+        A ``table`` element.
+    """
+
+    rows = []
+    for record in left_out:
+        place = _page_item_link(record.item, boxed=boxed, page_index=record.page_index)
+        if record.row is not None:
+            place += f", row {record.row}"
+        if record.cell is not None:
+            place += f", cell {record.cell}"
+        earlier = record.earlier_page_index
+        rows.append(
+            [
+                str(record.page_index + 1),
+                _Html(place),
+                record.reason.replace("_", " "),
+                _Html(
+                    f'<a class="ref" href="#{_break_anchor(earlier)}">{earlier + 1} '
+                    f"and {earlier + 2}</a>"
+                ),
+            ]
+        )
+    return _table(
+        caption=None,
+        headers=["Page", "Item", "Why", "Break between pages"],
+        rows=rows,
     )
 
 

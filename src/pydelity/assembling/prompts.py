@@ -1,0 +1,329 @@
+"""Assembly's prompts: the request that joins one chain of items across pages.
+
+The instructions (the system message) are the same for every chain of a run, so
+providers can cache them: the task, the rules a chain's answer follows and, last, the
+user's assembly instructions. The text sent before each page image says which page it
+is and lists the chain's items on it, the containers that hold them and the figures
+offered to the chain, as page-break verification lists items: JSON lines with boxes
+on the upright image's grid and numbered table rows and cells. After the pages, one
+text gives each break's verdict as it concerns the chain: its pieces, its boxes in
+two forms, the content it leaves out as repeats and its continuation markers. The
+request carries no other item, no text layer and no other step's instructions.
+
+No prompt names a language, a document type or a writing direction as a default.
+"""
+
+# Standard Library
+from dataclasses import dataclass
+
+# Package Library
+from pydelity.assembling.chains import ChainContext
+from pydelity.extracting.rendering import GRID
+from pydelity.extracting.schemas import PageFile
+from pydelity.surveying.schemas import ItemKind
+from pydelity.verifying.prompts import (
+    container_line,
+    item_line,
+    json_line,
+    page_about,
+    with_user_instructions,
+)
+
+# The rules a chain's answer follows.
+_RULES = f"""\
+What you get. Each page of the chain comes as an upright image, after a text that \
+lists the chain's items on that page in reading order, each with its ID, the \
+containers that hold them, and any figures offered to the chain. Boxes are [x0, y0, \
+x1, y1] on a grid of {GRID} units across and {GRID} down the page image, from its \
+top-left corner. Table rows and the cells in each row are numbered from 0. After the \
+pages, a text gives what each page-break verdict says about the chain: its pieces, \
+its boxes in two forms, the content it leaves out as repeats, and its continuation \
+markers. The items help you name the content, and the images show how it reads.
+
+References. Your answer names page content only by reference and holds none of its \
+text:
+- an item's ID, such as p0003-007;
+- a list entry's ID, such as p0003-007.2;
+- a table row, as <item>/r<row>, such as p0003-007/r2;
+- a table cell, as <item>/r<row>/c<cell>, such as p0003-007/r2/c1.
+Name only the chain's items and the figures offered to it, and never name content \
+that a verdict leaves out.
+
+Units. List the units the chain's items join into, in reading order. Each unit has a \
+kind, fills the one field its kind uses, and sets the others to null:
+- {ItemKind.TEXT.value} and {ItemKind.CODE.value}: text, one slot.
+- {ItemKind.LIST.value}: entries, one slot per entry, in order.
+- {ItemKind.TABLE.value}: table, with header_rows and rows. Each row either copies a \
+page row whole in source, as <item>/r<row>, with its cells and spans as extracted, or \
+lists its cells, each with its sources, separator, col_span, row_span and figures. \
+Set the other of the two to null.
+- {ItemKind.FIGURE.value}, {ItemKind.FIELD.value} and {ItemKind.FORMULA.value}: item, \
+the ID of the item, which is kept whole.
+Every piece of the chain's content that is not left out goes in exactly one unit: \
+each text and code item, each list entry, each table cell (a copied row counts its \
+cells), and each figure, field and formula item. No two units start with the same \
+item.
+
+Slots. A slot lists in sources the references whose text it joins, in reading order. \
+A unit's text takes text and code items and list entries. A list entry and a table \
+cell also take table cells. A list entry's first source gives its nesting level and \
+marker. A cell with no sources is an empty cell.
+
+Joins. A program copies the text of each source and joins neighboring sources. It \
+joins two neighbors as the verdicts say when a piece joins them: the two ends of a \
+continue_text or continue_entry piece by its text_join, and a cell of the earlier \
+table's last row with a cell of the later table's merged row by that later cell's \
+value in cell_joins. It joins any other neighbors with the slot's separator: space, \
+no_space (nothing) or newline (a line break). Give a separator whenever a slot has \
+such neighbors, and null otherwise.
+
+The verdicts' pieces. A piece's end on each page is the list entry named with it; \
+or else, when its item is a list, the list's last entry on the earlier page and its \
+first entry on the later page; or else its item. Keep what each piece says:
+- continue_text and continue_entry: the piece's earlier end and later end are \
+neighbors in one slot, in that order.
+- new_entry: the earlier end is the last source of one entry of a list unit, and the \
+later end is the first source of the next entry.
+- append_rows: one table unit holds the earlier table's rows and then the later \
+table's rows, and no row holds cells of both.
+- merge_split_row: one table unit holds both tables' rows, and exactly one row holds \
+cells of both: the row the break splits, whose cells join the earlier table's last \
+row with the later table's merged row.
+Line up the columns of tables whose rows have different numbers of cells with \
+col_span and row_span.
+
+Boxes in two forms. A box that is a table on one page and a container on the other \
+carries on across the break: join the content inside the container into the table, \
+as rows or cells, so that the box reads as one table.
+
+Offered figures. A figure that directly follows one of the chain's tables on its page \
+is offered to the chain. When the image shows it inside a cell of the table, such as \
+a picture in a row, give its ID in that cell's figures. An offered figure stays a \
+unit of its own, so name it nowhere else. A cell can also show one of the chain's own \
+figure items, which are units of their own too.
+
+When the chain cannot be joined. If the pages show that the verdicts link content \
+that does not read as one, set joined to false, give no units, and say why in reason. \
+Otherwise set joined to true, and say in reason how you joined the items, in a \
+sentence or two."""
+
+# The version of the prompts. Increase it whenever the text of the instructions or of
+# the content sent changes, so a saved answer made with the older prompts is asked for
+# again.
+PROMPT_VERSION = 1
+
+
+def _break_text(context: ChainContext, *, earlier_page_index: int) -> str:
+    """Write what one break's verdict says about the chain.
+
+    Parameters
+    ----------
+    context
+        The chain's context.
+    earlier_page_index
+        The page before the break (0-based).
+
+    Returns
+    -------
+    str
+        The break's pieces that join the chain's items, its boxes in two forms whose
+        table is one of them, the chain's content it leaves out as repeats and its
+        markers on the chain's items, one per line, each list being ``none`` when it
+        has nothing.
+    """
+
+    link = next(
+        link for link in context.links if link.earlier_page_index == earlier_page_index
+    )
+    pieces = [
+        json_line(
+            {
+                "join": piece.join,
+                "earlier_item": piece.earlier_item,
+                "earlier_entry": piece.earlier_entry,
+                "later_item": piece.later_item,
+                "later_entry": piece.later_entry,
+                "text_join": piece.text_join,
+                "cell_joins": piece.cell_joins,
+                "repeated_header_rows": piece.repeated_header_rows,
+            }
+        )
+        for index, _, piece in context.pieces
+        if index == earlier_page_index
+    ]
+    boxes = [
+        json_line({"table": table, "container": container})
+        for table, container in link.boxes
+        if table in context.chain.items
+    ]
+    later = earlier_page_index + 1
+    left_out = [
+        json_line(
+            {
+                "item": record.item,
+                "row": record.row,
+                "cell": record.cell,
+                "reason": record.reason,
+            }
+        )
+        for record in context.left_out
+        if record.page_index == later
+    ]
+    markers = [
+        json_line(
+            {
+                "item": marker.item,
+                "row": marker.row,
+                "cell": marker.cell,
+                "text": marker.text,
+            }
+        )
+        for marker in context.markers
+        if marker.page_index == later
+    ]
+    return (
+        f"The break after page index {earlier_page_index}.\n"
+        "Pieces that join the chain's items, one per line:\n"
+        + ("\n".join(pieces) or "none")
+        + "\nBoxes in two forms, each a table on one page and a container on the "
+        "other, one per line:\n"
+        + ("\n".join(boxes) or "none")
+        + "\nContent left out as repeats, one per line:\n"
+        + ("\n".join(left_out) or "none")
+        + "\nContinuation markers, one per line:\n"
+        + ("\n".join(markers) or "none")
+    )
+
+
+def _page_text(context: ChainContext, *, page: PageFile) -> str:
+    """Write what is sent about one page of the chain before its image.
+
+    Parameters
+    ----------
+    context
+        The chain's context.
+    page
+        One of the chain's pages.
+
+    Returns
+    -------
+    str
+        The page's index and number, the turn applied to its image, the writing
+        direction the survey found, its column order when set, the containers that
+        hold the chain's items on it, those items and the figures offered there, one
+        per line.
+    """
+
+    parents = {container.id: container.container for container in page.containers}
+    holding: set[str] = set()
+    items = [item for item in page.items if item.id in context.chain.items]
+    for item in items:
+        container = item.container
+        # Every container around an item holds it, nested ones included.
+        while container is not None and container not in holding:
+            holding.add(container)
+            container = parents.get(container)
+    containers = [
+        container_line(container, page)
+        for container in page.containers
+        if container.id in holding
+    ]
+    offered = [
+        item_line(item, page) for item in page.items if item.id in context.offered
+    ]
+    return (
+        f"The chain on page index {page.page_index}, page {page.page_number}. Its "
+        "image follows this text.\n"
+        + page_about(page)
+        + "\nContainers that hold the chain's items, one per line:\n"
+        + ("\n".join(containers) or "none")
+        + "\nThe chain's items on this page in reading order, one per line:\n"
+        + ("\n".join(item_line(item, page) for item in items) or "none")
+        + "\nFigures offered to the chain on this page, one per line:\n"
+        + ("\n".join(offered) or "none")
+    )
+
+
+@dataclass(frozen=True)
+class ChainPrompts:
+    """The instructions and text parts of one chain's request.
+
+    Attributes
+    ----------
+    links_text
+        The text sent after the last page's image: what each break's verdict says
+        about the chain.
+    page_texts
+        The text sent before each page's image, in page order. The first one's first
+        line names the chain.
+    system_message
+        The instructions, the same for every chain of a run.
+    """
+
+    links_text: str
+    page_texts: list[str]
+    system_message: str
+
+
+def join_chain(context: ChainContext, *, instructions: str | None) -> ChainPrompts:
+    """Write the messages of one chain's request.
+
+    Parameters
+    ----------
+    context
+        The chain's context.
+    instructions
+        The user's assembly instructions, or ``None``.
+
+    Returns
+    -------
+    ChainPrompts
+        The instructions, the same for every chain of a run, the text sent before
+        each page image and the text sent after them.
+    """
+
+    chain = context.chain
+    first = (
+        f"Chain {chain.unit_id} across page indexes {chain.pages[0]} to "
+        f"{chain.pages[-1]}.\n\n"
+    )
+    page_texts = [_page_text(context, page=page) for page in context.pages]
+    page_texts[0] = first + page_texts[0]
+    return ChainPrompts(
+        links_text="What the page-break verdicts say about the chain.\n\n"
+        + "\n\n".join(
+            _break_text(context, earlier_page_index=index)
+            for index in range(chain.pages[0], chain.pages[-1])
+        ),
+        page_texts=page_texts,
+        system_message=joiner_instructions(instructions),
+    )
+
+
+def joiner_instructions(instructions: str | None) -> str:
+    """Write the chain requests' instructions, the same for every chain of a run.
+
+    Parameters
+    ----------
+    instructions
+        The user's assembly instructions, or ``None``.
+
+    Returns
+    -------
+    str
+        The task, the rules, and the user's instructions when set.
+    """
+
+    system_message = (
+        "You join one chain of content that runs across consecutive pages of a PDF. "
+        "Another model extracted each page by itself as items, and a verdict on each "
+        "page break says which items carry on across it. The chain is a group of "
+        "items those verdicts link. Say how its items join into units. A program "
+        "builds the document from your answer and copies every text from the pages' "
+        "items itself. It knows no language, so your answer must say everything it "
+        "needs.\n\n"
+        f"{_RULES}\n\n"
+        "Your answer is checked by code for consistency, and you will be told what "
+        "to fix if a check fails."
+    )
+    return with_user_instructions(system_message, instructions, subject="assembly")

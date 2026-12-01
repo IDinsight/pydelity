@@ -43,8 +43,10 @@ Assemble a PDF as one document (the sync version of `aassemble`).
 
 **Raises**
 
-- `AssemblyError`: If a verdict file is missing, damaged or out of date, or the
-  assembled document does not hold every piece of page content once.
+- `AssemblyError`: If a verdict file is missing, damaged or out of date, the
+  model refuses, runs out of output tokens, or never gives a usable answer for a
+  chain, or the assembled document does not hold every piece of page content
+  once.
 - `BudgetExceededError`: If the run could go over `max_cost` and
   `allow_over_max_cost` is not set.
 - `ConfigError`: Listing every invalid setting, or naming a config file that
@@ -103,8 +105,10 @@ report, and does not prompt for input.
 
 **Raises**
 
-- `AssemblyError`: If a verdict file is missing, damaged or out of date, or the
-  assembled document does not hold every piece of page content once.
+- `AssemblyError`: If a verdict file is missing, damaged or out of date, the
+  model refuses, runs out of output tokens, or never gives a usable answer for a
+  chain, or the assembled document does not hold every piece of page content
+  once.
 - `BudgetExceededError`: If the run could go over `max_cost` and
   `allow_over_max_cost` is not set.
 - `ConfigError`: Listing every invalid setting, or naming a config file that
@@ -418,8 +422,10 @@ Run pydelity on a PDF (the sync version of `arun`).
 
 **Raises**
 
-- `AssemblyError`: If a verdict file is missing, damaged or out of date, or the
-  assembled document does not hold every piece of page content once.
+- `AssemblyError`: If a verdict file is missing, damaged or out of date, the
+  model refuses, runs out of output tokens, or never gives a usable answer for a
+  chain, or the assembled document does not hold every piece of page content
+  once.
 - `BudgetExceededError`: If the run could go over `max_cost` and
   `allow_over_max_cost` is not set.
 - `ConfigError`: Listing every invalid setting, or naming a config file that
@@ -485,8 +491,10 @@ also when it fails, stops or pauses, and does not prompt for input.
 
 **Raises**
 
-- `AssemblyError`: If a verdict file is missing, damaged or out of date, or the
-  assembled document does not hold every piece of page content once.
+- `AssemblyError`: If a verdict file is missing, damaged or out of date, the
+  model refuses, runs out of output tokens, or never gives a usable answer for a
+  chain, or the assembled document does not hold every piece of page content
+  once.
 - `BudgetExceededError`: If the run could go over `max_cost` and
   `allow_over_max_cost` is not set.
 - `ConfigError`: Listing every invalid setting, or naming a config file that

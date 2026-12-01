@@ -14,7 +14,9 @@ never pause. `load_run` reads a folder back.
 The cost estimate, the question before spending, the ``max_cost`` check on it and the
 API-key checks cover every step the run will reach, once, before its first model
 request: in the survey step when the survey runs, otherwise in page extraction when it
-has pages to extract, otherwise in page-break verification.
+has pages to extract, otherwise in page-break verification when it has breaks to
+judge, otherwise in assembly when it has chains to ask about. Before the verdicts
+exist, assembly is estimated as one chain across each break's two pages.
 
 ``run.json`` is written when the run starts, with status ``running``, and again when
 it ends: ``completed``, ``paused`` (after a new survey, new page files or new verdict
@@ -46,7 +48,16 @@ from loguru import logger
 from pydantic import BaseModel
 
 # Package Library
-from pydelity.assembling.assembly import DOCUMENT_FILE_NAME, assemble_document
+from pydelity.assembling.assembly import (
+    ASSEMBLY_FOLDER_NAME,
+    DOCUMENT_FILE_NAME,
+    AssemblyPlan,
+    assemble_document,
+    plan_assembly,
+    request_sizes_before_verdicts,
+)
+from pydelity.assembling.assembly import request_sizes as chain_request_sizes
+from pydelity.assembling.llm import StepModel as AssemblyStepModel
 from pydelity.assembling.schemas import DocumentFile
 from pydelity.config.loading import read_api_key
 from pydelity.config.schemas import (
@@ -62,6 +73,7 @@ from pydelity.costs.budget import (
     OverMaxCostDecision,
     SpendDeclinedError,
     SpendGuard,
+    estimate_assembly,
     estimate_extraction,
     estimate_page_breaks,
     estimate_run,
@@ -70,7 +82,12 @@ from pydelity.costs.budget import (
 )
 from pydelity.costs.ledger import LEDGER_FILE_NAME, Ledger, read_ledger
 from pydelity.costs.schemas import CostEstimate, StepEstimate
-from pydelity.errors import BudgetExceededError, ConfigError, OutputError
+from pydelity.errors import (
+    AssemblyError,
+    BudgetExceededError,
+    ConfigError,
+    OutputError,
+)
 from pydelity.extracting.extraction import (
     FIGURES_FOLDER_NAME,
     PAGES_FOLDER_NAME,
@@ -162,6 +179,7 @@ _SURVEY_STEP = "survey"
 
 # Each step's title in the cost estimate's lines.
 _TITLES = {
+    _ASSEMBLY_STEP: "Assembly",
     _BREAKS_STEP: "Page-break verification",
     _EXTRACTION_STEP: "Extraction",
     _SURVEY_STEP: "Survey",
@@ -266,8 +284,14 @@ class _Run:
         pages the run did not select.
     breaks
         The verdict files by the page before each break, reused or written so far.
+    chains_asked
+        How many chains assembly asked the model about, once it assembled the
+        document.
     document
         The document, once assembled or reused.
+    estimated
+        Whether a step of the run made the cost estimate, which happens once, before
+        the run's first model request.
     extracted
         The pages page extraction wrote a page file for in this run.
     facts
@@ -290,7 +314,9 @@ class _Run:
     warnings: list[IssuedWarning] = field(default_factory=list)
     break_pages: dict[int, PageFile] = field(default_factory=dict)
     breaks: dict[int, BreakFile] = field(default_factory=dict)
+    chains_asked: int = 0
     document: DocumentFile | None = None
+    estimated: bool = False
     extracted: set[int] = field(default_factory=set)
     facts: PdfFacts | None = None
     pages: dict[int, PageFile] = field(default_factory=dict)
@@ -321,12 +347,13 @@ def _amount_text(step: StepEstimate) -> str:
 
 
 async def _ask_before_spending(
-    *, confirm: SpendConfirmation | None, estimate: CostEstimate, guard: SpendGuard
+    *, confirm: SpendConfirmation | None, estimate: CostEstimate, run: _Run
 ) -> None:
     """Check the estimate against ``max_cost`` and ask whether to continue.
 
     If the expected cost would take the folder over ``max_cost``, only the guard's
     over-``max_cost`` question is asked. Otherwise ``confirm`` is called, if given.
+    The run counts as estimated from here on, so no later step estimates again.
 
     Parameters
     ----------
@@ -334,8 +361,8 @@ async def _ask_before_spending(
         Returns whether to continue. ``None`` continues without asking.
     estimate
         The cost estimate, already logged.
-    guard
-        The run's ``max_cost`` guard.
+    run
+        The run, for its ``max_cost`` guard.
 
     Raises
     ------
@@ -345,8 +372,9 @@ async def _ask_before_spending(
         If ``confirm`` answers no.
     """
 
+    run.estimated = True
     if estimate.over_max_cost:
-        await guard.check(check="plan", upper_bound_usd=estimate.expected_usd)
+        await run.guard.check(check="plan", upper_bound_usd=estimate.expected_usd)
     elif confirm is not None and not await run_in_daemon_thread(
         lambda: confirm(estimate)
     ):
@@ -356,7 +384,7 @@ async def _ask_before_spending(
         )
 
 
-def _assembly(run: _Run) -> None:
+async def _assembly(run: _Run, *, confirm: SpendConfirmation | None) -> None:
     """Run assembly: reuse ``document.json``, or build it and write it.
 
     The step is skipped when page-break verification was skipped because a page has
@@ -369,9 +397,13 @@ def _assembly(run: _Run) -> None:
     run
         The run, which the step updates, after page-break verification. Its survey
         is set.
+    confirm
+        Called with the cost estimate, when no earlier step of the run made one and
+        a chain is to be asked about; returns whether to continue. ``None``
+        continues without asking.
     """
 
-    survey = run.survey
+    config, survey = run.config, run.survey
     if survey is None:
         raise RuntimeError("assembly needs the survey")
     step = _Step(name=_ASSEMBLY_STEP, started_at=datetime.now(UTC))
@@ -381,11 +413,175 @@ def _assembly(run: _Run) -> None:
         if pages is None:
             step.end("skipped")
             return
+        plan = plan_assembly(config=config, pages=pages, survey=survey)
+        saved = plan.saved
+        if plan.chains or (saved is not None and saved.assembly.answers):
+            step.outputs.append(f"{ASSEMBLY_FOLDER_NAME}/")
         step.outputs.append(DOCUMENT_FILE_NAME)
-        run.document, reused = assemble_document(
-            config=run.config, pages=pages, survey=survey
+        if saved is not None:
+            run.document = saved
+            step.end("reused")
+            return
+        if plan.to_ask:
+            run.document = await _ask_about_chains(plan, confirm=confirm, run=run)
+        else:
+            run.document = await assemble_document(
+                plan, config=config, model=None, pdf_path=run.pdf.path
+            )
+        run.chains_asked = len(plan.to_ask)
+    step.end("completed")
+
+
+def _assembly_ahead(*, config: Config, facts: PdfFacts) -> list[StepEstimate]:
+    """Estimate assembly in an earlier step, and check its API key.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    facts
+        The facts.
+
+    Returns
+    -------
+    list[StepEstimate]
+        The step's estimate before the verdicts exist, or nothing for a PDF of one
+        page, which has no chain.
+
+    Raises
+    ------
+    MissingApiKeyError
+        If the model would join a chain and the API key of the step's provider is
+        not set.
+    """
+
+    estimates = _assembly_before_verdicts(config=config, facts=facts)
+    if estimates:
+        read_api_key(config.assembly_model.provider)
+    return estimates
+
+
+def _assembly_before_verdicts(*, config: Config, facts: PdfFacts) -> list[StepEstimate]:
+    """Estimate assembly before the page files and verdicts it will read exist.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    facts
+        The facts, for each page's text-layer characters.
+
+    Returns
+    -------
+    list[StepEstimate]
+        The step's estimate, one chain across each break's two pages, or nothing for
+        a PDF of one page.
+    """
+
+    sizes = request_sizes_before_verdicts(config=config, facts=facts.facts)
+    return [estimate_assembly(chains=sizes, config=config)] if sizes else []
+
+
+def _assembly_estimate(
+    *, config: Config, facts: PdfFacts, new: bool, survey: PdfSurvey
+) -> list[StepEstimate]:
+    """Estimate assembly without running the earlier steps, for `run_estimate`.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    facts
+        The facts.
+    new
+        Whether page extraction or page-break verification would write new files
+        first, so the run would pause before assembly when ``pause`` is on.
+    survey
+        The saved survey.
+
+    Returns
+    -------
+    list[StepEstimate]
+        The step's estimate, or nothing when the run would not reach it or would
+        ask about no chain.
+    """
+
+    if new:
+        return (
+            []
+            if config.pause
+            else _assembly_before_verdicts(config=config, facts=facts)
         )
-    step.end("reused" if reused else "completed")
+    count = facts.pdf.page_count
+    current = current_pages(
+        config=config, extracted=(), output_folder=config.output_folder, survey=survey
+    )
+    if len(current) != count:
+        return []
+    try:
+        plan = plan_assembly(
+            config=config,
+            pages=[current[index] for index in range(count)],
+            quiet=True,
+            survey=survey,
+        )
+    except AssemblyError:
+        # A verdict file that page-break verification would write without a request
+        # is missing, so the chains are not known yet.
+        return _assembly_before_verdicts(config=config, facts=facts)
+    return [estimate_assembly(chains=chain_request_sizes(plan), config=config)]
+
+
+async def _ask_about_chains(
+    plan: AssemblyPlan, *, confirm: SpendConfirmation | None, run: _Run
+) -> DocumentFile:
+    """Ask the model about the chains with no saved answer, then build the document.
+
+    When no earlier step of the run made the cost estimate, it is made here, before
+    the first request.
+
+    Parameters
+    ----------
+    plan
+        Assembly's plan, with at least one chain to ask about.
+    confirm
+        Called with the cost estimate; returns whether to continue. ``None``
+        continues without asking.
+    run
+        The run.
+
+    Returns
+    -------
+    DocumentFile
+        The document, written.
+    """
+
+    config = run.config
+    settings = config.advanced.assembly
+    # Chain requests carry page images, never the PDF.
+    async with _step_model(
+        choice=config.assembly_model,
+        pdf=None,
+        run=run,
+        step=_ASSEMBLY_STEP,
+        step_settings=settings,
+    ) as model:
+        if not run.estimated:
+            cost = _estimate_cost(
+                config=config,
+                steps=[
+                    estimate_assembly(chains=chain_request_sizes(plan), config=config)
+                ],
+            )
+            await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
+        return await assemble_document(
+            plan,
+            config=config,
+            model=AssemblyStepModel(
+                choice=config.assembly_model, model=model, settings=settings
+            ),
+            pdf_path=run.pdf.path,
+        )
 
 
 def _assembly_pages(run: _Run, *, survey: PdfSurvey) -> list[CurrentPage] | None:
@@ -734,9 +930,9 @@ def _estimate_cost(*, config: Config, steps: list[StepEstimate]) -> CostEstimate
 async def _extraction(
     run: _Run,
     *,
+    assembly_follows: bool,
     breaks_follow: bool,
     confirm: SpendConfirmation | None,
-    estimate: bool,
 ) -> None:
     """Run page extraction: reuse page files, or extract the selected pages.
 
@@ -748,16 +944,18 @@ async def _extraction(
     Parameters
     ----------
     run
-        The run, which the step updates. Its facts and survey are set.
+        The run, which the step updates. Its facts and survey are set. The cost
+        estimate, the question and the ``max_cost`` check happen here when the run
+        has not made them, because the survey was reused.
+    assembly_follows
+        Whether assembly follows in this run without a pause, so an estimate made
+        here covers it and checks its API key.
     breaks_follow
         Whether page-break verification follows in this run without a pause, so an
         estimate made here covers it and checks its API key.
     confirm
         Called with the cost estimate; returns whether to continue. ``None``
         continues without asking.
-    estimate
-        Whether the cost estimate, the question and the ``max_cost`` check happen
-        here, because the survey was reused; otherwise the survey step made them.
     """
 
     config, facts, survey = run.config, run.facts, run.survey
@@ -804,23 +1002,24 @@ async def _extraction(
             step=_EXTRACTION_STEP,
             step_settings=settings,
         ) as model:
-            if estimate:
+            if not run.estimated:
                 steps = [
                     estimate_extraction(
                         config=config, pages=request_sizes(to_extract, survey=survey)
                     )
                 ]
                 if breaks_follow:
-                    steps += _breaks_ahead(
+                    breaks = _breaks_ahead(
                         config=config,
                         facts=facts,
                         survey=survey,
                         to_extract={page.page_index for page in to_extract},
                     )
+                    steps += breaks
+                    if assembly_follows and breaks:
+                        steps += _assembly_ahead(config=config, facts=facts)
                 cost = _estimate_cost(config=config, steps=steps)
-                await _ask_before_spending(
-                    confirm=confirm, estimate=cost, guard=run.guard
-                )
+                await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
             await extract_pages(
                 model=StepModel(
                     choice=config.extraction_model,
@@ -947,9 +1146,9 @@ def _issue_place(issue: ReviewIssue) -> str:
 async def _judge_breaks(
     planned: Sequence[PlannedBreak],
     *,
+    assembly_follows: bool,
     confirm: SpendConfirmation | None,
     counts: BreakCounts,
-    estimate: bool,
     run: _Run,
 ) -> None:
     """Judge the breaks that have no verdict file to reuse.
@@ -958,19 +1157,23 @@ async def _judge_breaks(
     ----------
     planned
         Every break, from `plan_breaks`.
+    assembly_follows
+        Whether assembly follows in this run without a pause, so an estimate made
+        here covers it and checks its API key.
     confirm
         Called with the cost estimate; returns whether to continue. ``None``
         continues without asking.
     counts
         The step's break counts, which follow each verdict file written.
-    estimate
-        Whether the cost estimate, the question and the ``max_cost`` check happen
-        here, because no earlier step of the run made a request.
     run
-        The run, whose verdict files follow each one written.
+        The run, whose verdict files follow each one written. The cost estimate,
+        the question and the ``max_cost`` check happen here when the run has not
+        made them, because no earlier step made a request.
     """
 
-    config = run.config
+    config, facts = run.config, run.facts
+    if facts is None:
+        raise RuntimeError("page-break verification needs the facts")
 
     def written(break_file: BreakFile) -> None:
         """Count a verdict file once it is written."""
@@ -988,13 +1191,13 @@ async def _judge_breaks(
         step_settings=settings,
     ) as model:
         to_judge = [one for one in planned if one.saved is None]
-        sizes = break_request_sizes(to_judge) if estimate else []
+        sizes = [] if run.estimated else break_request_sizes(to_judge)
         if sizes:
-            cost = _estimate_cost(
-                config=config,
-                steps=[estimate_page_breaks(breaks=sizes, config=config)],
-            )
-            await _ask_before_spending(confirm=confirm, estimate=cost, guard=run.guard)
+            steps = [estimate_page_breaks(breaks=sizes, config=config)]
+            if assembly_follows:
+                steps += _assembly_ahead(config=config, facts=facts)
+            cost = _estimate_cost(config=config, steps=steps)
+            await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
         await verify_breaks(
             breaks=planned,
             model=BreakStepModel(
@@ -1353,9 +1556,7 @@ def _log_summary(record: RunRecord, *, report: Path | None, run: _Run) -> None:
 
     summary = logger.bind(**{SUMMARY_LOG_KEY: True})
     cost = record.cost
-    steps = ", ".join(
-        _step_summary(step, document=run.document) for step in record.steps
-    )
+    steps = ", ".join(_step_summary(step, run=run) for step in record.steps)
     by_step = ", ".join(
         f"{name} {format_usd(usd)}" for name, usd in cost.by_step.items()
     )
@@ -1508,7 +1709,11 @@ async def _open_run(
 
 
 async def _page_breaks(
-    run: _Run, *, confirm: SpendConfirmation | None, estimate: bool, pause: bool
+    run: _Run,
+    *,
+    assembly_follows: bool,
+    confirm: SpendConfirmation | None,
+    pause: bool,
 ) -> RunStatus:
     """Run page-break verification: reuse verdict files, or judge the breaks.
 
@@ -1523,12 +1728,12 @@ async def _page_breaks(
     ----------
     run
         The run, which the step updates. Its survey is set.
+    assembly_follows
+        Whether assembly follows in this run without a pause, so an estimate made
+        here covers it and checks its API key.
     confirm
         Called with the cost estimate; returns whether to continue. ``None``
         continues without asking.
-    estimate
-        Whether the cost estimate, the question and the ``max_cost`` check happen
-        here, because no earlier step of the run made a request.
     pause
         Whether the run pauses before judging, because page extraction wrote new
         page files and ``pause`` is on.
@@ -1569,7 +1774,11 @@ async def _page_breaks(
             step.end("reused")
             return "completed"
         await _judge_breaks(
-            planned, confirm=confirm, counts=counts, estimate=estimate, run=run
+            planned,
+            assembly_follows=assembly_follows,
+            confirm=confirm,
+            counts=counts,
+            run=run,
         )
     step.end("completed")
     return "completed"
@@ -1948,15 +2157,16 @@ async def _step_model(
         yield model
 
 
-def _step_summary(step: StepRecord, *, document: DocumentFile | None) -> str:
+def _step_summary(step: StepRecord, *, run: _Run) -> str:
     """Describe how a step ended, for the summary.
 
     Parameters
     ----------
     step
         The step's record.
-    document
-        The document the run assembled or reused, for assembly's counts.
+    run
+        The run, for the document it assembled or reused and the chains it asked
+        about.
 
     Returns
     -------
@@ -1964,16 +2174,26 @@ def _step_summary(step: StepRecord, *, document: DocumentFile | None) -> str:
         Such as ``survey reused``, ``extraction completed (8 pages selected: 6
         extracted, 2 reused)``, ``page_breaks completed (7 breaks: 5 judged, 2
         reused)`` or ``assembly completed (40 units in the reading flow, 6 outside
-        it)``.
+        it; 3 chains: 2 joined, 1 split, 1 reused)``.
     """
 
     text = f"{step.name} {step.status}"
+    document = run.document
     if step.name == _ASSEMBLY_STEP and document is not None:
         count = len(document.units)
         text += (
             f" ({count} unit{'' if count == 1 else 's'} in the reading flow, "
-            f"{len(document.furniture)} outside it)"
+            f"{len(document.furniture)} outside it"
         )
+        chains = sum(answer.kind == "chain" for answer in document.assembly.answers)
+        if chains:
+            split = sum(issue.check == "chain_split" for issue in document.issues)
+            reused = chains if step.status == "reused" else chains - run.chains_asked
+            text += (
+                f"; {chains} chain{'' if chains == 1 else 's'}: {chains - split} "
+                f"joined, {split} split, {reused} reused"
+            )
+        text += ")"
     if step.pages is not None:
         pages = step.pages
         text += (
@@ -1996,8 +2216,9 @@ async def _steps(
 
     The step that makes the run's first request makes the cost estimate first: the
     survey when it runs, otherwise page extraction when it has pages to extract,
-    otherwise page-break verification. Each step up to ``last`` that the run does not
-    reach after a pause is recorded as skipped.
+    otherwise page-break verification when it has breaks to judge, otherwise assembly.
+    Each step up to ``last`` that the run does not reach after a pause is recorded as
+    skipped.
 
     Parameters
     ----------
@@ -2023,9 +2244,11 @@ async def _steps(
         _BREAKS_STEP: [_EXTRACTION_STEP, _BREAKS_STEP],
         _ASSEMBLY_STEP: [_EXTRACTION_STEP, _BREAKS_STEP, _ASSEMBLY_STEP],
     }[last]
+    assembly_follows = last == _ASSEMBLY_STEP and not pause
     breaks_follow = _BREAKS_STEP in later and not pause
     await _survey(
         run,
+        assembly_follows=assembly_follows,
         breaks_follow=breaks_follow,
         confirm=confirm,
         extraction_follows=not pause,
@@ -2035,15 +2258,18 @@ async def _steps(
         _skip_steps(run, later)
         return "paused"
     await _extraction(
-        run, breaks_follow=breaks_follow, confirm=confirm, estimate=not new_survey
+        run,
+        assembly_follows=assembly_follows,
+        breaks_follow=breaks_follow,
+        confirm=confirm,
     )
     if last == _EXTRACTION_STEP:
         return "completed"
     new_pages = run.steps[-1].status == "completed"
     status = await _page_breaks(
         run,
+        assembly_follows=assembly_follows,
         confirm=confirm,
-        estimate=not (new_survey or new_pages),
         pause=pause and new_pages,
     )
     if last == _BREAKS_STEP:
@@ -2055,13 +2281,14 @@ async def _steps(
     if status == "paused" or (pause and wrote):
         _skip_steps(run, [_ASSEMBLY_STEP])
         return "paused"
-    _assembly(run)
+    await _assembly(run, confirm=confirm)
     return "completed"
 
 
 async def _survey(
     run: _Run,
     *,
+    assembly_follows: bool,
     breaks_follow: bool,
     confirm: SpendConfirmation | None,
     extraction_follows: bool,
@@ -2077,6 +2304,10 @@ async def _survey(
     ----------
     run
         The run, which the step updates.
+    assembly_follows
+        Whether assembly runs after a new survey in this run without a pause, so the
+        estimate covers its chain requests, before the verdicts exist, and the
+        step's API key is checked before the survey spends anything.
     breaks_follow
         Whether page-break verification runs after a new survey in this run without
         a pause, so the estimate covers the breaks the run would judge and the step's
@@ -2132,13 +2363,14 @@ async def _survey(
                     )
                 )
             if breaks_follow:
-                steps += _breaks_ahead(
+                breaks = _breaks_ahead(
                     config=config, facts=run.facts, survey=None, to_extract=run.selected
                 )
+                steps += breaks
+                if assembly_follows and breaks:
+                    steps += _assembly_ahead(config=config, facts=run.facts)
             estimate = _estimate_cost(config=config, steps=steps)
-            await _ask_before_spending(
-                confirm=confirm, estimate=estimate, guard=run.guard
-            )
+            await _ask_before_spending(confirm=confirm, estimate=estimate, run=run)
             run.survey, step.transport = await run_survey(
                 config=config,
                 facts=run.facts,
@@ -2333,8 +2565,9 @@ async def run_assembly_step(
     Raises
     ------
     AssemblyError
-        If a verdict file is missing, damaged or out of date, or the assembled
-        document does not hold every piece of page content once.
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
     BudgetExceededError
         If the run could go over ``max_cost`` and the decision is no.
     ConfigError
@@ -2371,7 +2604,10 @@ async def run_estimate(*, config: Config) -> CostEstimate:
     reused. When it would run, it covers every selected page and every break too,
     unless the run would pause after it. Page-break verification is left out when
     the run would not reach it, because the PDF has one page, the run would pause
-    before it, or a page would have no current page file.
+    before it, or a page would have no current page file. Assembly is left out when
+    the run would not reach it. It covers the chains with no saved answer when the
+    page files and verdicts it reads would all be reused, and otherwise one chain
+    across each break's two pages.
 
     Parameters
     ----------
@@ -2418,12 +2654,21 @@ async def run_estimate(*, config: Config) -> CostEstimate:
             )
         )
         if not (config.pause and to_extract):
-            steps += _breaks_estimate(
+            breaks = _breaks_estimate(
                 config=config,
                 facts=facts,
                 survey=survey,
                 to_extract={page.page_index for page in to_extract},
             )
+            steps += breaks
+            # A PDF of one page has no breaks and goes on to assembly.
+            if breaks or facts.pdf.page_count == 1:
+                steps += _assembly_estimate(
+                    config=config,
+                    facts=facts,
+                    new=bool(to_extract) or any(step.breaks for step in breaks),
+                    survey=survey,
+                )
     elif not config.pause:
         steps.append(
             estimate_extraction(
@@ -2435,9 +2680,12 @@ async def run_estimate(*, config: Config) -> CostEstimate:
                 ),
             )
         )
-        steps += _breaks_estimate(
+        breaks = _breaks_estimate(
             config=config, facts=facts, survey=None, to_extract=selected
         )
+        steps += breaks
+        if breaks:
+            steps += _assembly_before_verdicts(config=config, facts=facts)
     return _estimate_cost(config=config, steps=steps)
 
 
@@ -2582,9 +2830,10 @@ async def run_pipeline(
     The PDF is opened, and ``pages`` checked against it, before anything is written.
     Then the output folder is prepared: created, cleared of temporary files left by
     interrupted writes, and checked for results of another PDF. The survey runs,
-    then page extraction, then page-break verification, then assembly. With ``pause``
-    on, the run ends ``paused`` after a new survey, after page extraction wrote new
-    page files, or after page-break verification wrote new verdict files.
+    then page extraction, then page-break verification, then assembly, which asks
+    the model how each chain of items the verdicts link joins. With ``pause`` on, the
+    run ends ``paused`` after a new survey, after page extraction wrote new page
+    files, or after page-break verification wrote new verdict files.
 
     Parameters
     ----------
@@ -2606,8 +2855,9 @@ async def run_pipeline(
     Raises
     ------
     AssemblyError
-        If a verdict file is missing, damaged or out of date, or the assembled
-        document does not hold every piece of page content once.
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
     BudgetExceededError
         If the run could go over ``max_cost`` and the decision is no.
     ConfigError
@@ -2721,5 +2971,9 @@ async def run_survey_step(
         config=config, decide_over_max_cost=decide_over_max_cost, pdf=pdf, selected=[]
     )
     return await _survey(
-        run, breaks_follow=False, confirm=None, extraction_follows=False
+        run,
+        assembly_follows=False,
+        breaks_follow=False,
+        confirm=None,
+        extraction_follows=False,
     )

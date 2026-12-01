@@ -193,32 +193,6 @@ def _box(bbox: Sequence[float], page: PageFile) -> list[int]:
     )
 
 
-def _container_line(container: Container, page: PageFile) -> str:
-    """Write one container as a line of JSON.
-
-    Parameters
-    ----------
-    container
-        The container.
-    page
-        Its page file.
-
-    Returns
-    -------
-    str
-        Its ID, label, outer container and box on the grid.
-    """
-
-    return _json(
-        {
-            "id": container.id,
-            "label": container.label,
-            "container": container.container,
-            "box": _box(container.bbox, page),
-        }
-    )
-
-
 def _entry(entry: Entry) -> dict[str, object]:
     """Write one list entry for an item's line.
 
@@ -258,7 +232,7 @@ def _hints(context: BreakContext) -> str:
 
     notes = [f"- {note}" for note in context.continuation_notes]
     markers = [
-        f"- {_json(marker.text)}: {marker.description}"
+        f"- {json_line(marker.text)}: {marker.description}"
         for marker in context.start_markers
     ]
     return (
@@ -272,7 +246,113 @@ def _hints(context: BreakContext) -> str:
     )
 
 
-def _item_line(item: Item, page: PageFile) -> str:
+def _page_text(page: PageFile, *, side: str) -> str:
+    """Write what is sent about one page of the break before its image.
+
+    Parameters
+    ----------
+    page
+        The page file.
+    side
+        ``before`` or ``after``, the page's side of the break.
+
+    Returns
+    -------
+    str
+        The page's index and number, the turn applied to its image, the writing
+        direction the survey found, its column order when set, and its containers
+        and items, one per line.
+    """
+
+    containers = [container_line(container, page) for container in page.containers]
+    items = [item_line(item, page) for item in page.items]
+    return (
+        f"The page {side} the break: page index {page.page_index}, page "
+        f"{page.page_number}. Its image follows this text.\n"
+        + page_about(page)
+        + "\nContainers, one per line:\n"
+        + ("\n".join(containers) or "none")
+        + "\nItems in reading order, one per line:\n"
+        + ("\n".join(items) or "none")
+    )
+
+
+def _table(table: Table) -> dict[str, object]:
+    """Write a table for an item's line, with its rows and cells numbered.
+
+    Parameters
+    ----------
+    table
+        The table.
+
+    Returns
+    -------
+    dict[str, object]
+        Its header row count and its rows, each with its number and its cells, each
+        cell with its number, its text and any span other than 1.
+    """
+
+    rows = []
+    for row_number, cells in enumerate(table.rows):
+        listed = []
+        for cell_number, cell in enumerate(cells):
+            entry: dict[str, object] = {"cell": cell_number, "text": cell.text}
+            if cell.col_span != 1:
+                entry["col_span"] = cell.col_span
+            if cell.row_span != 1:
+                entry["row_span"] = cell.row_span
+            listed.append(entry)
+        rows.append({"row": row_number, "cells": listed})
+    return {"header_rows": table.header_rows, "rows": rows}
+
+
+@dataclass(frozen=True)
+class BreakPrompts:
+    """The instructions and text parts of one page-break request.
+
+    Attributes
+    ----------
+    earlier_text
+        The text sent before the earlier page's image. Its first line names the
+        break.
+    later_text
+        The text sent before the later page's image.
+    system_message
+        The instructions, the same for every break of a run.
+    """
+
+    earlier_text: str
+    later_text: str
+    system_message: str
+
+
+def container_line(container: Container, page: PageFile) -> str:
+    """Write one container as a line of JSON.
+
+    Parameters
+    ----------
+    container
+        The container.
+    page
+        Its page file.
+
+    Returns
+    -------
+    str
+        Its ID, label, outer container and box on the grid.
+    """
+
+    return json_line(
+        {
+            "id": container.id,
+            "label": container.label,
+            "container": container.container,
+            "box": _box(container.bbox, page),
+        }
+    )
+
+
+def item_line(item: Item, page: PageFile) -> str:
     """Write one item as a line of JSON.
 
     Parameters
@@ -315,10 +395,10 @@ def _item_line(item: Item, page: PageFile) -> str:
     for name, value in content.items():
         if value is not None or name in kind_fields:
             line[name] = value
-    return _json(line)
+    return json_line(line)
 
 
-def _json(value: object) -> str:
+def json_line(value: object) -> str:
     """Write a value as one line of JSON, keeping every script as it is.
 
     Parameters
@@ -333,121 +413,6 @@ def _json(value: object) -> str:
     """
 
     return json.dumps(value, ensure_ascii=False)
-
-
-def _page_text(page: PageFile, *, side: str) -> str:
-    """Write what is sent about one page of the break before its image.
-
-    Parameters
-    ----------
-    page
-        The page file.
-    side
-        ``before`` or ``after``, the page's side of the break.
-
-    Returns
-    -------
-    str
-        The page's index and number, the turn applied to its image, the writing
-        direction the survey found, its column order when set, and its containers
-        and items, one per line.
-    """
-
-    rotation = (
-        f"The image was turned {page.rotation} degrees clockwise to show the page "
-        "upright."
-        if page.rotation
-        else "The image shows the page as it is displayed."
-    )
-    about = [rotation, _DIRECTIONS[page.inputs.context.writing_direction]]
-    if page.column_order is not None:
-        about.append(_COLUMN_ORDERS[page.column_order])
-    containers = [_container_line(container, page) for container in page.containers]
-    items = [_item_line(item, page) for item in page.items]
-    return (
-        f"The page {side} the break: page index {page.page_index}, page "
-        f"{page.page_number}. Its image follows this text.\n"
-        + " ".join(about)
-        + "\nContainers, one per line:\n"
-        + ("\n".join(containers) or "none")
-        + "\nItems in reading order, one per line:\n"
-        + ("\n".join(items) or "none")
-    )
-
-
-def _table(table: Table) -> dict[str, object]:
-    """Write a table for an item's line, with its rows and cells numbered.
-
-    Parameters
-    ----------
-    table
-        The table.
-
-    Returns
-    -------
-    dict[str, object]
-        Its header row count and its rows, each with its number and its cells, each
-        cell with its number, its text and any span other than 1.
-    """
-
-    rows = []
-    for row_number, cells in enumerate(table.rows):
-        listed = []
-        for cell_number, cell in enumerate(cells):
-            entry: dict[str, object] = {"cell": cell_number, "text": cell.text}
-            if cell.col_span != 1:
-                entry["col_span"] = cell.col_span
-            if cell.row_span != 1:
-                entry["row_span"] = cell.row_span
-            listed.append(entry)
-        rows.append({"row": row_number, "cells": listed})
-    return {"header_rows": table.header_rows, "rows": rows}
-
-
-def _with_user_instructions(system_message: str, instructions: str | None) -> str:
-    """Add the user's instructions at the end of a system message, when there are any.
-
-    Parameters
-    ----------
-    system_message
-        pydelity's instructions.
-    instructions
-        The user's page-break verification instructions, or ``None``.
-
-    Returns
-    -------
-    str
-        The system message, ending with the user's instructions under a heading
-        that says they add to pydelity's rules.
-    """
-
-    if not instructions:
-        return system_message
-    return (
-        system_message
-        + "\n\nThe user's instructions for this PDF's page breaks follow. They add to "
-        f"the rules above and do not replace them.\n{instructions}"
-    )
-
-
-@dataclass(frozen=True)
-class BreakPrompts:
-    """The instructions and text parts of one page-break request.
-
-    Attributes
-    ----------
-    earlier_text
-        The text sent before the earlier page's image. Its first line names the
-        break.
-    later_text
-        The text sent before the later page's image.
-    system_message
-        The instructions, the same for every break of a run.
-    """
-
-    earlier_text: str
-    later_text: str
-    system_message: str
 
 
 def judge_break(
@@ -508,4 +473,64 @@ def judge_instructions(context: BreakContext) -> str:
         "to fix if a check fails.\n\n"
         f"{_hints(context)}"
     )
-    return _with_user_instructions(system_message, context.instructions)
+    return with_user_instructions(
+        system_message, context.instructions, subject="page breaks"
+    )
+
+
+def page_about(page: PageFile) -> str:
+    """Say how a page's image was turned and how the page is read.
+
+    Parameters
+    ----------
+    page
+        The page file.
+
+    Returns
+    -------
+    str
+        The turn applied to its image, the writing direction the survey found and its
+        column order when set, as sentences.
+    """
+
+    rotation = (
+        f"The image was turned {page.rotation} degrees clockwise to show the page "
+        "upright."
+        if page.rotation
+        else "The image shows the page as it is displayed."
+    )
+    about = [rotation, _DIRECTIONS[page.inputs.context.writing_direction]]
+    if page.column_order is not None:
+        about.append(_COLUMN_ORDERS[page.column_order])
+    return " ".join(about)
+
+
+def with_user_instructions(
+    system_message: str, instructions: str | None, *, subject: str
+) -> str:
+    """Add the user's instructions at the end of a system message, when there are any.
+
+    Parameters
+    ----------
+    system_message
+        pydelity's instructions.
+    instructions
+        The user's instructions for the step, or ``None``.
+    subject
+        What the step does to the PDF, such as ``page breaks`` or ``assembly``, for
+        the heading.
+
+    Returns
+    -------
+    str
+        The system message, ending with the user's instructions under a heading
+        that says they add to pydelity's rules.
+    """
+
+    if not instructions:
+        return system_message
+    return (
+        system_message
+        + f"\n\nThe user's instructions for this PDF's {subject} follow. They add to "
+        f"the rules above and do not replace them.\n{instructions}"
+    )
