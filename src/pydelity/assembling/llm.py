@@ -6,14 +6,16 @@ carries, for each of the chain's pages, a text part about it and its upright ima
 then a text part with what the verdicts say about the chain. The outline request
 carries the whole PDF, attached as the survey attaches it, then a text part with the
 heading and contents-page units, the bookmarks and the survey's profile. A
-plain-version request carries one text part with a batch of texts. Every request
-ends with a cache point, so retries read all of it from the provider's prompt cache.
-Anthropic requests also cache the instructions, which are the same for every request
-of one kind in a run. OpenAI caches such prefixes itself.
+plain-version request carries one text part with a batch of texts. A verifier
+request carries the request of the answer it reviews, then a text part with that
+answer and the checks it still fails. Every request ends with a cache point, so
+retries read all of it from the provider's prompt cache. Anthropic requests also
+cache the instructions, which are the same for every request of one kind in a run.
+OpenAI caches such prefixes itself.
 """
 
 # Standard Library
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 # Third Party Library
@@ -34,19 +36,38 @@ from pydelity.assembling.agents import (
     create_chain_agent,
     create_outline_agent,
     create_plain_agent,
+    create_verifier_agent,
     plain_label,
 )
 from pydelity.assembling.chains import ChainContext, OutlineContext
 from pydelity.assembling.prompts import (
     ChainPrompts,
+    DecisionPrompts,
     PlainBatch,
+    arbiter_instructions,
     decide_break,
     join_chain,
+    joiner_instructions,
     outline_request,
+    outliner_instructions,
     plain_request,
+    review_text,
+    simplifier_instructions,
+    verifier_instructions,
 )
-from pydelity.assembling.schemas import ChainAnswer, OutlineAnswer, PlainAnswer
+from pydelity.assembling.schemas import (
+    AnswerVerification,
+    AssemblyCheckResult,
+    ChainAnswer,
+    ChainVerifierVerdict,
+    DecisionVerifierVerdict,
+    OutlineAnswer,
+    OutlineVerifierVerdict,
+    PlainAnswer,
+    PlainVerifierVerdict,
+)
 from pydelity.assembling.validators import (
+    check_results,
     run_checks,
     run_outline_checks,
     run_plain_checks,
@@ -58,31 +79,50 @@ from pydelity.extracting.schemas import PageFile
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import ModelChoice, PdfTransport
 from pydelity.providers.uploads import (
-    PdfAttachment,
     attach_pdf,
     is_missing_file,
     replace_missing_upload,
     with_upload_error,
 )
-from pydelity.review import AssemblyCheckName, CheckFailure
+from pydelity.review import AssemblyCheckName, BreakCheckName, CheckFailure
 from pydelity.utils.pdf import PdfInfo
 from pydelity.verifying.agents import create_break_agent
 from pydelity.verifying.llm import BreakAnswer
-from pydelity.verifying.schemas import BreakFile
+from pydelity.verifying.schemas import BreakCheckResult, BreakFile, BreakVerdict
+from pydelity.verifying.validators import check_results as break_check_results
 from pydelity.verifying.validators import run_checks as run_break_checks
 
-# The names of assembly's agents that decide a break, join a chain, make the outline
-# and write plain versions, in the ledger and in errors.
+# The names of assembly's agents that decide a break, join a chain, make the outline,
+# write plain versions and review an answer, in the ledger and in errors.
 ARBITER = "arbiter"
 JOINER = "joiner"
 OUTLINER = "outliner"
 SIMPLIFIER = "simplifier"
+VERIFIER = "verifier"
+
+
+def _break_label(earlier: PageFile) -> str:
+    """Name a break for errors.
+
+    Parameters
+    ----------
+    earlier
+        The page file of the page before the break.
+
+    Returns
+    -------
+    str
+        Such as ``Break after page 3 (pages 3 and 4)``.
+    """
+
+    number = earlier.page_index + 1
+    return f"Break after page {number} (pages {number} and {number + 1})"
 
 
 def _chain_content(
     *, choice: ModelChoice, images: list[UprightImage], prompts: ChainPrompts
 ) -> list[UserContent]:
-    """Put together a chain request's content: each page's text and image, the links.
+    """Put together a chain request's parts: each page's text and image, the links.
 
     Parameters
     ----------
@@ -96,14 +136,45 @@ def _chain_content(
     Returns
     -------
     list[UserContent]
-        Each page's text and image, the text about the verdicts, and a cache point.
-        Each image carries the provider's detail value, if it takes one.
+        Each page's text and image, then the text about the verdicts. Each image
+        carries the provider's detail value, if it takes one.
     """
 
     content: list[UserContent] = []
     for text, image in zip(prompts.page_texts, images, strict=True):
         content += [text, _image(choice=choice, image=image)]
-    return [*content, prompts.links_text, CachePoint()]
+    return [*content, prompts.links_text]
+
+
+def _decision_content(
+    *, choice: ModelChoice, images: list[UprightImage], prompts: DecisionPrompts
+) -> list[UserContent]:
+    """Put together a decision request's parts: both pages, then the judgments.
+
+    Parameters
+    ----------
+    choice
+        The step's model, whose provider decides the images' detail value.
+    images
+        The upright images of the page before the break and the page after it.
+    prompts
+        The request's prompts, for its text parts.
+
+    Returns
+    -------
+    list[UserContent]
+        The text and image of the page before the break, the same for the page after
+        it, then the text with both judgments and the survey's hints.
+    """
+
+    earlier_image, later_image = images
+    return [
+        prompts.earlier_text,
+        _image(choice=choice, image=earlier_image),
+        prompts.later_text,
+        _image(choice=choice, image=later_image),
+        prompts.judgments_text,
+    ]
 
 
 def _image(*, choice: ModelChoice, image: UprightImage) -> BinaryContent:
@@ -209,38 +280,131 @@ async def _run[OutputT](
         ) from error
 
 
-async def _run_outliner(
-    agent: Agent[None, OutlineAnswer],
+async def _run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the PDF
+    agent: Agent[None, OutputT],
     *,
-    attachment: PdfAttachment,
+    config: Config,
     model: "StepModel",
-    text: str,
-) -> AgentRunResult[OutlineAnswer]:
-    """Run the outliner's agent once, with the PDF, the text and a cache point.
+    on_attached: Callable[[PdfTransport], None],
+    pdf: PdfInfo,
+    texts: Sequence[str],
+    where: str,
+) -> AgentRunResult[OutputT]:
+    """Attach the PDF and run an agent once, with the PDF, the texts and a cache point.
+
+    The PDF's upload on the step's provider is reused or made, or the PDF goes inside
+    the request when the upload fails. If the provider answers that it no longer has
+    the uploaded file, the PDF is uploaded again once and the request starts over.
 
     Parameters
     ----------
     agent
-        The outliner's agent.
-    attachment
-        How the request carries the PDF.
+        The outliner's agent, or the verifier's for the outline.
+    config
+        The run's settings, for the upload and the output folder.
     model
         The step's model and settings.
-    text
-        The text sent after the PDF.
+    on_attached
+        Called with how the request carries the PDF, each time the PDF is attached,
+        before the request is sent.
+    pdf
+        The PDF.
+    texts
+        The text parts sent after the PDF.
+    where
+        What the request is about and the agent, for the error message.
 
     Returns
     -------
-    AgentRunResult[OutlineAnswer]
+    AgentRunResult[OutputT]
         The run's result, whose output is the accepted answer.
+
+    Raises
+    ------
+    AssemblyError
+        If the model refuses, runs out of output tokens, or never gives an answer
+        that matches the answer format.
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large,
+        or a request fails after the provider retries.
     """
 
+    attachment = await attach_pdf(
+        choice=model.choice,
+        config=config,
+        model=model.model,
+        output_folder=config.output_folder,
+        pdf=pdf,
+    )
+    on_attached(attachment.transport)
+    try:
+        return await _run(
+            agent,
+            content=[attachment.content, *texts, CachePoint()],
+            model=model,
+            upload_error=attachment.upload_error,
+            where=where,
+        )
+    except ProviderError as error:
+        if not is_missing_file(error, attachment):
+            raise
+    attachment = await replace_missing_upload(
+        attachment=attachment,
+        choice=model.choice,
+        config=config,
+        model=model.model,
+        output_folder=config.output_folder,
+        pdf=pdf,
+    )
+    on_attached(attachment.transport)
     return await _run(
         agent,
-        content=[attachment.content, text, CachePoint()],
+        content=[attachment.content, *texts, CachePoint()],
         model=model,
         upload_error=attachment.upload_error,
-        where=f"{OUTLINE_LABEL}, {OUTLINER}",
+        where=where,
+    )
+
+
+def _verification[
+    VerdictT: ChainVerifierVerdict
+    | DecisionVerifierVerdict
+    | OutlineVerifierVerdict
+    | PlainVerifierVerdict
+](
+    verdict: VerdictT,
+    *,
+    attempts: int,
+    checks: Sequence[AssemblyCheckResult | BreakCheckResult],
+    verification_type: type[AnswerVerification[VerdictT]],
+) -> AnswerVerification[VerdictT]:
+    """Record the verifier's review, using its correction when it passes every check.
+
+    Parameters
+    ----------
+    verdict
+        The verdict the verifier gave.
+    attempts
+        How many verdicts the verifier gave.
+    checks
+        Each check's result on the verdict's correction, empty when it has none.
+    verification_type
+        The review's model for the kind of answer reviewed.
+
+    Returns
+    -------
+    AnswerVerification[VerdictT]
+        The review, with the checks a correction that is not used still fails.
+    """
+
+    applied = verdict.corrected is not None and all(check.passed for check in checks)
+    return verification_type(
+        attempts=attempts,
+        correction_applied=applied,
+        correction_failures=[]
+        if applied
+        else [check for check in checks if not check.passed],
+        verdict=verdict,
     )
 
 
@@ -377,20 +541,14 @@ async def ask_arbiter(
         later=later,
         model=model.model.for_page(agent=ARBITER, page_index=earlier.page_index),
     )
-    earlier_image, later_image = images
-    number = earlier.page_index + 1
     result = await _run(
         created,
         content=[
-            prompts.earlier_text,
-            _image(choice=model.choice, image=earlier_image),
-            prompts.later_text,
-            _image(choice=model.choice, image=later_image),
-            prompts.judgments_text,
+            *_decision_content(choice=model.choice, images=images, prompts=prompts),
             CachePoint(),
         ],
         model=model,
-        where=f"Break after page {number} (pages {number} and {number + 1}), {ARBITER}",
+        where=f"{_break_label(earlier)}, {ARBITER}",
     )
     return BreakAnswer(
         attempts=result.usage.requests,
@@ -440,7 +598,10 @@ async def ask_joiner(
     )
     result = await _run(
         created,
-        content=_chain_content(choice=model.choice, images=images, prompts=prompts),
+        content=[
+            *_chain_content(choice=model.choice, images=images, prompts=prompts),
+            CachePoint(),
+        ],
         model=model,
         where=f"{chain_label(context)}, {JOINER}",
     )
@@ -502,33 +663,15 @@ async def ask_outliner(
         instructions=prompts.system_message,
         model=model.model.for_agent(agent=OUTLINER),
     )
-    attachment = await attach_pdf(
-        choice=model.choice,
+    result = await _run_with_pdf(
+        created,
         config=config,
-        model=model.model,
-        output_folder=config.output_folder,
+        model=model,
+        on_attached=on_attached,
         pdf=pdf,
+        texts=[prompts.text],
+        where=f"{OUTLINE_LABEL}, {OUTLINER}",
     )
-    on_attached(attachment.transport)
-    try:
-        result = await _run_outliner(
-            created, attachment=attachment, model=model, text=prompts.text
-        )
-    except ProviderError as error:
-        if not is_missing_file(error, attachment):
-            raise
-        attachment = await replace_missing_upload(
-            attachment=attachment,
-            choice=model.choice,
-            config=config,
-            model=model.model,
-            output_folder=config.output_folder,
-            pdf=pdf,
-        )
-        on_attached(attachment.transport)
-        result = await _run_outliner(
-            created, attachment=attachment, model=model, text=prompts.text
-        )
     return OutlineResult(
         answer=result.output,
         attempts=result.usage.requests,
@@ -580,4 +723,321 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
         answer=result.output,
         attempts=result.usage.requests,
         failures=run_plain_checks(result.output, batch.texts),
+    )
+
+
+async def verify_chain(
+    context: ChainContext,
+    *,
+    answer: ChainAnswer,
+    images: list[UprightImage],
+    model: StepModel,
+) -> AnswerVerification[ChainVerifierVerdict]:
+    """Ask the verifier to review a chain's answer, with the checks enforced.
+
+    The verifier's correction is checked, and sent back while retries remain when it
+    fails a check.
+
+    Parameters
+    ----------
+    context
+        The chain's context.
+    answer
+        The joiner's accepted answer.
+    images
+        The upright image of each of the chain's pages, in page order.
+    model
+        The step's model and settings. Requests are recorded for the chain's first
+        page, the verifier and the chain's unit ID.
+
+    Returns
+    -------
+    AnswerVerification[ChainVerifierVerdict]
+        The review, with whether its correction is used.
+
+    Raises
+    ------
+    AssemblyError
+        If the verifier refuses, runs out of output tokens, or never gives a verdict
+        that matches the verdict format.
+    ProviderError
+        If a request fails after the provider retries.
+    """
+
+    def check_correction(
+        verdict: ChainVerifierVerdict,
+    ) -> dict[AssemblyCheckName, list[CheckFailure]]:
+        """Run the checks on the verdict's correction, if it has one."""
+
+        corrected = verdict.corrected
+        return {} if corrected is None else run_checks(corrected, context)
+
+    chain = context.chain
+    label = f"{chain_label(context)}, {VERIFIER}"
+    prompts = join_chain(context, instructions=None)
+    created = create_verifier_agent(
+        check_retries=model.settings.check_retries,
+        correction_failures=check_correction,
+        instructions=verifier_instructions(
+            joiner_instructions(None), instructions=model.settings.instructions
+        ),
+        label=label,
+        model=model.model.for_target(
+            agent=VERIFIER, page_index=chain.pages[0], target=chain.unit_id
+        ),
+        verdict_type=ChainVerifierVerdict,
+    )
+    result = await _run(
+        created,
+        content=[
+            *_chain_content(choice=model.choice, images=images, prompts=prompts),
+            review_text(answer, failures=run_checks(answer, context)),
+            CachePoint(),
+        ],
+        model=model,
+        where=label,
+    )
+    attempts = result.usage.requests
+    return _verification(
+        result.output,
+        attempts=attempts,
+        checks=check_results(check_correction(result.output), attempts=attempts),
+        verification_type=AnswerVerification[ChainVerifierVerdict],
+    )
+
+
+async def verify_decision(  # noqa: PLR0913 - the break's pages and verdict file
+    break_file: BreakFile,
+    *,
+    answer: BreakVerdict,
+    earlier: PageFile,
+    images: list[UprightImage],
+    later: PageFile,
+    model: StepModel,
+) -> AnswerVerification[DecisionVerifierVerdict]:
+    """Ask the verifier to review a decision on a break, with the checks enforced.
+
+    The verifier's correction is checked with page-break verification's checks, and
+    sent back while retries remain when it fails one.
+
+    Parameters
+    ----------
+    break_file
+        The break's verdict file, with both judgments and the survey's hints.
+    answer
+        The arbiter's accepted decision.
+    earlier
+        The page file of the page before the break.
+    images
+        The upright images of the page before the break and the page after it.
+    later
+        The page file of the page after the break.
+    model
+        The step's model and settings. Requests are recorded for the page before the
+        break and the verifier.
+
+    Returns
+    -------
+    AnswerVerification[DecisionVerifierVerdict]
+        The review, with whether its correction is used.
+
+    Raises
+    ------
+    AssemblyError
+        If the verifier refuses, runs out of output tokens, or never gives a verdict
+        that matches the verdict format.
+    ProviderError
+        If a request fails after the provider retries.
+    """
+
+    def check_correction(
+        verdict: DecisionVerifierVerdict,
+    ) -> dict[BreakCheckName, list[CheckFailure]]:
+        """Run page-break verification's checks on the verdict's correction."""
+
+        corrected = verdict.corrected
+        return {} if corrected is None else run_break_checks(corrected, earlier, later)
+
+    label = f"{_break_label(earlier)}, {VERIFIER}"
+    prompts = decide_break(break_file, earlier=earlier, instructions=None, later=later)
+    created = create_verifier_agent(
+        check_retries=model.settings.check_retries,
+        correction_failures=check_correction,
+        instructions=verifier_instructions(
+            arbiter_instructions(None), instructions=model.settings.instructions
+        ),
+        label=label,
+        model=model.model.for_page(agent=VERIFIER, page_index=earlier.page_index),
+        verdict_type=DecisionVerifierVerdict,
+    )
+    result = await _run(
+        created,
+        content=[
+            *_decision_content(choice=model.choice, images=images, prompts=prompts),
+            review_text(answer, failures=run_break_checks(answer, earlier, later)),
+            CachePoint(),
+        ],
+        model=model,
+        where=label,
+    )
+    attempts = result.usage.requests
+    return _verification(
+        result.output,
+        attempts=attempts,
+        checks=break_check_results(check_correction(result.output), attempts=attempts),
+        verification_type=AnswerVerification[DecisionVerifierVerdict],
+    )
+
+
+async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
+    context: OutlineContext,
+    *,
+    answer: OutlineAnswer,
+    config: Config,
+    model: StepModel,
+    on_attached: Callable[[PdfTransport], None],
+    pdf: PdfInfo,
+) -> AnswerVerification[OutlineVerifierVerdict]:
+    """Attach the PDF and ask the verifier to review the outline, checks enforced.
+
+    The PDF is attached as for the outline's request.
+
+    Parameters
+    ----------
+    context
+        The outline's context.
+    answer
+        The outliner's accepted answer.
+    config
+        The run's settings, for the upload and the output folder.
+    model
+        The step's model and settings. Requests are recorded for the verifier, with
+        no page and no target.
+    on_attached
+        Called with how the request carries the PDF, each time the PDF is attached,
+        before the request is sent.
+    pdf
+        The PDF.
+
+    Returns
+    -------
+    AnswerVerification[OutlineVerifierVerdict]
+        The review, with whether its correction is used.
+
+    Raises
+    ------
+    AssemblyError
+        If the verifier refuses, runs out of output tokens, or never gives a verdict
+        that matches the verdict format.
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large,
+        or a request fails after the provider retries.
+    """
+
+    def check_correction(
+        verdict: OutlineVerifierVerdict,
+    ) -> dict[AssemblyCheckName, list[CheckFailure]]:
+        """Run the checks on the verdict's correction, if it has one."""
+
+        corrected = verdict.corrected
+        return {} if corrected is None else run_outline_checks(corrected, context)
+
+    label = f"{OUTLINE_LABEL}, {VERIFIER}"
+    created = create_verifier_agent(
+        check_retries=model.settings.check_retries,
+        correction_failures=check_correction,
+        instructions=verifier_instructions(
+            outliner_instructions(None), instructions=model.settings.instructions
+        ),
+        label=label,
+        model=model.model.for_agent(agent=VERIFIER),
+        verdict_type=OutlineVerifierVerdict,
+    )
+    result = await _run_with_pdf(
+        created,
+        config=config,
+        model=model,
+        on_attached=on_attached,
+        pdf=pdf,
+        texts=[
+            outline_request(context, instructions=None).text,
+            review_text(answer, failures=run_outline_checks(answer, context)),
+        ],
+        where=label,
+    )
+    attempts = result.usage.requests
+    return _verification(
+        result.output,
+        attempts=attempts,
+        checks=check_results(check_correction(result.output), attempts=attempts),
+        verification_type=AnswerVerification[OutlineVerifierVerdict],
+    )
+
+
+async def verify_plain(
+    batch: PlainBatch, *, answer: PlainAnswer, model: StepModel
+) -> AnswerVerification[PlainVerifierVerdict]:
+    """Ask the verifier to review a batch's plain versions, with the check enforced.
+
+    Parameters
+    ----------
+    batch
+        The texts sent.
+    answer
+        The simplifier's accepted answer.
+    model
+        The step's model and settings. Requests are recorded for the verifier with
+        no page and the target ``batch <n>``.
+
+    Returns
+    -------
+    AnswerVerification[PlainVerifierVerdict]
+        The review, with whether its correction is used.
+
+    Raises
+    ------
+    AssemblyError
+        If the verifier refuses, runs out of output tokens, or never gives a verdict
+        that matches the verdict format.
+    ProviderError
+        If a request fails after the provider retries.
+    """
+
+    def check_correction(
+        verdict: PlainVerifierVerdict,
+    ) -> dict[AssemblyCheckName, list[CheckFailure]]:
+        """Run the check on the verdict's correction, if it has one."""
+
+        corrected = verdict.corrected
+        return {} if corrected is None else run_plain_checks(corrected, batch.texts)
+
+    label = f"{plain_label(batch)}, {VERIFIER}"
+    created = create_verifier_agent(
+        check_retries=model.settings.check_retries,
+        correction_failures=check_correction,
+        instructions=verifier_instructions(
+            simplifier_instructions(None), instructions=model.settings.instructions
+        ),
+        label=label,
+        model=model.model.for_target(
+            agent=VERIFIER, page_index=None, target=f"batch {batch.number}"
+        ),
+        verdict_type=PlainVerifierVerdict,
+    )
+    result = await _run(
+        created,
+        content=[
+            plain_request(batch, instructions=None).text,
+            review_text(answer, failures=run_plain_checks(answer, batch.texts)),
+            CachePoint(),
+        ],
+        model=model,
+        where=label,
+    )
+    attempts = result.usage.requests
+    return _verification(
+        result.output,
+        attempts=attempts,
+        checks=check_results(check_correction(result.output), attempts=attempts),
+        verification_type=AnswerVerification[PlainVerifierVerdict],
     )

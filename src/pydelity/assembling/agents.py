@@ -1,14 +1,18 @@
-"""Assembly's agents that join a chain, make the outline and write plain versions.
+"""Assembly's agents that join, outline, write plain versions and review answers.
 
 Each agent's output validator runs every check on each answer. While retries remain,
 an answer that fails a check is sent back with a message listing every failure. The
 answer given at the last allowed attempt is accepted as it is. The caller keeps a
 chain split when its answer still fails a check, and keeps an outline or a batch of
 plain versions that still fails one with its failures listed.
+
+The verifier's agent runs the checks on a verdict's correction, when it has one, and
+sends the verdict back while retries remain. A verdict whose correction still fails a
+check on the last attempt is accepted as it is, and the caller keeps the answer.
 """
 
 # Standard Library
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 
 # Third Party Library
 from loguru import logger
@@ -17,7 +21,15 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 # Package Library
 from pydelity.assembling.chains import ChainContext, OutlineContext
 from pydelity.assembling.prompts import PlainBatch
-from pydelity.assembling.schemas import ChainAnswer, OutlineAnswer, PlainAnswer
+from pydelity.assembling.schemas import (
+    ChainAnswer,
+    ChainVerifierVerdict,
+    DecisionVerifierVerdict,
+    OutlineAnswer,
+    OutlineVerifierVerdict,
+    PlainAnswer,
+    PlainVerifierVerdict,
+)
 from pydelity.assembling.validators import (
     retry_message,
     run_checks,
@@ -295,6 +307,117 @@ def create_plain_agent(
             run=run,
         )
         return answer
+
+    return created
+
+
+def create_verifier_agent[  # noqa: PLR0913 - the request's parts and checks
+    VerdictT: ChainVerifierVerdict
+    | DecisionVerifierVerdict
+    | OutlineVerifierVerdict
+    | PlainVerifierVerdict,
+    NameT: str,
+](
+    *,
+    check_retries: int,
+    correction_failures: Callable[[VerdictT], Mapping[NameT, Sequence[CheckFailure]]],
+    instructions: str,
+    label: str,
+    model: LedgerModel,
+    verdict_type: type[VerdictT],
+) -> Agent[None, VerdictT]:
+    """Create the agent that reviews one of assembly's answers.
+
+    Its output validator runs every check on a verdict's correction, when it has one.
+    While retries remain, a correction that fails a check is sent back.
+
+    Parameters
+    ----------
+    check_retries
+        How many times the verifier may answer again. A verdict that does not match
+        ``verdict_type`` also uses one.
+    correction_failures
+        Each check's failures on a verdict's correction, empty when it has none.
+    instructions
+        The verifier's instructions.
+    label
+        What the request is about and the agent, for the log, such as ``Chain
+        u-p0003-007 across pages 4 to 6, verifier``.
+    model
+        The model, wrapped for the answer's page and target and the verifier.
+    verdict_type
+        The verdict's model for the kind of answer reviewed.
+
+    Returns
+    -------
+    Agent[None, VerdictT]
+        The agent, to be run once.
+    """
+
+    created: Agent[None, VerdictT] = Agent(
+        model,
+        instructions=instructions,
+        output_type=structured_output(model, verdict_type),
+        retries={"output": check_retries},
+    )
+
+    @created.output_validator
+    def check_verdict(run: RunContext[None], verdict: VerdictT) -> VerdictT:
+        """Run the checks on a verdict's correction and ask again if it fails any.
+
+        Parameters
+        ----------
+        run
+            The run's context, for the retry count.
+        verdict
+            The verifier's verdict.
+
+        Returns
+        -------
+        VerdictT
+            The verdict, when it has no correction, its correction passes every
+            check, or no retries are left.
+
+        Raises
+        ------
+        ModelRetry
+            If the correction fails a check and retries remain.
+        """
+
+        if verdict.corrected is None:
+            logger.info(
+                "{label}: {outcome}",
+                label=label,
+                outcome="passed the answer"
+                if verdict.passed
+                else f"found {len(verdict.problems)} problems and gave no correction",
+            )
+            return verdict
+
+        failures = correction_failures(verdict)
+        lines = [
+            f"- {failure.message}" for found in failures.values() for failure in found
+        ]
+        if not lines or run.last_attempt:
+            logger.info(
+                "{label}: found {problems} problems; its correction {outcome}",
+                label=label,
+                outcome="passed the checks"
+                if not lines
+                else f"still has {len(lines)} check failures and no retries are left",
+                problems=len(verdict.problems),
+            )
+            return verdict
+        logger.info(
+            "{label}: the correction has {count} check failures; asking the verifier "
+            "to fix them",
+            count=len(lines),
+            label=label,
+        )
+        raise ModelRetry(
+            "Your correction does not pass every check. Give the whole verdict again, "
+            "with the correction fixed:\n" + "\n".join(lines)
+        )
 
     return created
 

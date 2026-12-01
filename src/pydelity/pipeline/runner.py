@@ -316,6 +316,9 @@ class _Run:
     plain_asked
         How many texts assembly sent for their plain versions, once it assembled
         the document.
+    reviewed
+        How many answers assembly's verifier reviewed, once it assembled the
+        document.
     selected
         The selected pages' indexes, in order.
     steps
@@ -341,6 +344,7 @@ class _Run:
     outline_asked: bool = False
     pages: dict[int, PageFile] = field(default_factory=dict)
     plain_asked: int = 0
+    reviewed: int = 0
     selected: list[int] = field(default_factory=list)
     steps: list[_Step] = field(default_factory=list)
     survey: PdfSurvey | None = None
@@ -420,9 +424,9 @@ async def _assembly(run: _Run, *, confirm: SpendConfirmation | None) -> None:
         is set.
     confirm
         Called with the cost estimate, when no earlier step of the run made one and
-        a break is to be decided, a chain asked about, the outline asked for or a
-        text sent for its plain version; returns whether to continue. ``None``
-        continues without asking.
+        a break is to be decided, a chain asked about, the outline asked for, a text
+        sent for its plain version or an answer reviewed; returns whether to
+        continue. ``None`` continues without asking.
     """
 
     config, survey = run.config, run.survey
@@ -451,12 +455,7 @@ async def _assembly(run: _Run, *, confirm: SpendConfirmation | None) -> None:
             run.document = saved
             step.end("reused")
             return
-        if (
-            plan.to_ask
-            or plan.decisions_to_ask
-            or plan.outline_to_ask
-            or plan.plain_batches
-        ):
+        if plan.asks_model:
             result = await _ask_assembly_model(
                 plan, confirm=confirm, run=run, step=step
             )
@@ -473,6 +472,7 @@ async def _assembly(run: _Run, *, confirm: SpendConfirmation | None) -> None:
         run.decisions_asked = result.decisions_asked
         run.outline_asked = result.outline_asked
         run.plain_asked = result.plain_asked
+        run.reviewed = result.reviewed
     step.end("completed")
 
 
@@ -2299,6 +2299,12 @@ def _step_summary(step: StepRecord, *, run: _Run) -> str:
         if any(answer.kind == "plain" for answer in answers):
             plain = 0 if step.status == "reused" else run.plain_asked
             text += f"; {plain} plain version{'' if plain == 1 else 's'} made"
+        reviewed = 0 if step.status == "reused" else run.reviewed
+        if reviewed:
+            text += (
+                f"; {reviewed} answer{'' if reviewed == 1 else 's'} reviewed by the "
+                "verifier"
+            )
         text += ")"
     if step.pages is not None:
         pages = step.pages

@@ -20,16 +20,22 @@ plain versions (`PlainAnswer`) gives each text sent its plain version by a local
 Each accepted answer is saved in ``assembly/`` as an answer file, such as
 `ChainAnswerFile`, `DecisionAnswerFile`, `OutlineAnswerFile` or `PlainAnswerFile`.
 
+With assembly's verifier on, a second request reviews each answer. Its verdict, such
+as `ChainVerifierVerdict`, passes the answer or lists its problems and may give the
+whole answer again with them fixed. The answer file keeps the verdict in its
+``verification`` (`AnswerVerification`), and the correction is used in place of the
+answer only when it passes every check.
+
 Output models accept fields they do not know, so a file written by a newer pydelity
 with the same major ``schema_version`` still loads.
 """
 
 # Standard Library
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Self
 
 # Third Party Library
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 # Package Library
 from pydelity.extracting.schemas import FieldItemType, RenderingSettings
@@ -59,6 +65,53 @@ class _Output(BaseModel):
     model_config = ConfigDict(use_attribute_docstrings=True)
 
 
+class AnswerProblem(_Output):
+    """A problem the verifier found in a model answer."""
+
+    description: str
+    """What is wrong and where, so that a person can find it."""
+
+    ref: str | None
+    """The item, list entry, row, cell, unit or text ID the problem is about, as the
+    request names it; null when it is about none in particular."""
+
+
+class _VerifierVerdict(_Output):
+    """Base for the verifier's verdicts: whether the answer passed, and its problems.
+
+    Each kind of answer has its own verdict, which adds the corrected answer.
+    """
+
+    passed: bool
+    """Whether the answer is right, with nothing to fix."""
+
+    problems: list[AnswerProblem]
+    """The problems found; empty when the answer passed."""
+
+    @model_validator(mode="after")
+    def _agree(self) -> Self:
+        """Check that ``passed`` agrees with the problems and the correction.
+
+        Returns
+        -------
+        Self
+            The verdict.
+
+        Raises
+        ------
+        ValueError
+            If a passed verdict lists problems or a correction, or a failed verdict
+            lists no problem.
+        """
+
+        corrected = getattr(self, "corrected", None)
+        if self.passed and (self.problems or corrected is not None):
+            raise ValueError("a verdict that passed has no problems and no correction")
+        if not self.passed and not self.problems:
+            raise ValueError("a verdict that did not pass names at least one problem")
+        return self
+
+
 class AssemblyCheckResult(_Output):
     """The result of one of assembly's checks on a model answer."""
 
@@ -75,12 +128,52 @@ class AssemblyCheckResult(_Output):
     """Whether the answer passed: ``failures`` is empty."""
 
 
+class AnswerVerification[VerdictT: _VerifierVerdict](_Output):
+    """The verifier's review of a model answer."""
+
+    attempts: int
+    """How many verdicts the verifier gave: 1 plus the retries its correction used."""
+
+    correction_applied: bool
+    """Whether the verifier's correction is used in place of the answer. A correction
+    is used when it passes every check."""
+
+    correction_failures: list[AssemblyCheckResult | BreakCheckResult]
+    """The checks a correction that is not used still failed; empty when it is used or
+    there is none."""
+
+    verdict: VerdictT
+    """The verdict as the verifier gave it."""
+
+
+class VerifierOutcome(_Output):
+    """What the verifier made of a model answer ``document.json`` was built from."""
+
+    attempts: int
+    """How many verdicts the verifier gave: 1 plus the retries its correction used."""
+
+    correction_applied: bool
+    """Whether the verifier's correction is used in place of the answer."""
+
+    correction_failures: list[AssemblyCheckResult | BreakCheckResult]
+    """The checks a correction that is not used still failed; empty when it is used or
+    there is none."""
+
+    passed: bool
+    """Whether the verifier passed the answer."""
+
+    problems: list[AnswerProblem]
+    """The problems the verifier found; empty when it passed the answer. Those its
+    correction did not fix are review issues."""
+
+
 class AnswerRecord(_Output):
     """A model answer ``document.json`` was built from."""
 
     checks: list[AssemblyCheckResult | BreakCheckResult]
-    """The result of each check on the answer, in the order the checks run. A
-    decision is checked with page-break verification's checks."""
+    """The result of each check on the answer used, the verifier's correction when it
+    is used, in the order the checks run. A decision is checked with page-break
+    verification's checks."""
 
     file: str
     """The answer file, relative to the output folder, such as
@@ -96,6 +189,10 @@ class AnswerRecord(_Output):
     target: str | None
     """What the answer is about besides its page: a chain's unit ID, or ``None``,
     as for a batch of plain versions."""
+
+    verification: VerifierOutcome | None
+    """What assembly's verifier made of the answer, or ``None`` when no verifier
+    reviewed it."""
 
 
 class AssemblySettings(_Output):
@@ -326,6 +423,14 @@ class ChainInputs(_Output):
     """The effective verdict of each break the chain crosses, in page order."""
 
 
+class ChainVerifierVerdict(_VerifierVerdict):
+    """The verifier's verdict on a chain's answer."""
+
+    corrected: ChainAnswer | None
+    """The chain's whole answer again with every problem fixed; null when the answer
+    passed or cannot be corrected."""
+
+
 class ChainAnswerFile(_Output):
     """The contents of ``assembly/chain-<16 hex digits>.json``: one chain's answer."""
 
@@ -333,7 +438,7 @@ class ChainAnswerFile(_Output):
     """The model's accepted answer."""
 
     answered_at: datetime
-    """When the answer was accepted and the file written (UTC)."""
+    """When the answer was accepted (UTC)."""
 
     attempts: int
     """How many answers the model gave: 1 plus the retries used."""
@@ -356,6 +461,19 @@ class ChainAnswerFile(_Output):
 
     schema_version: str
     """The version of this file's schema, ``"MAJOR.MINOR"``."""
+
+    verification: AnswerVerification[ChainVerifierVerdict] | None
+    """The verifier's review of the answer, or ``None`` when no verifier reviewed
+    it."""
+
+    @property
+    def kept(self) -> ChainAnswer:
+        """The verifier's correction when it is used, else the answer."""
+
+        verification = self.verification
+        if verification is None or not verification.correction_applied:
+            return self.answer
+        return verification.verdict.corrected or self.answer
 
 
 class ContainerPiece(_Output):
@@ -403,6 +521,14 @@ class DecisionInputs(_Output):
     """The assembly settings used."""
 
 
+class DecisionVerifierVerdict(_VerifierVerdict):
+    """The verifier's verdict on a decision at a break whose two judgments differ."""
+
+    corrected: BreakVerdict | None
+    """The whole decision again with every problem fixed; null when the decision
+    passed or cannot be corrected."""
+
+
 class DecisionAnswerFile(_Output):
     """The contents of ``assembly/decision-<16 hex digits>.json``: one decision.
 
@@ -414,7 +540,7 @@ class DecisionAnswerFile(_Output):
     """The model's accepted decision, with its reason."""
 
     answered_at: datetime
-    """When the decision was accepted and the file written (UTC)."""
+    """When the decision was accepted (UTC)."""
 
     attempts: int
     """How many answers the model gave: 1 plus the retries used."""
@@ -437,6 +563,19 @@ class DecisionAnswerFile(_Output):
 
     schema_version: str
     """The version of this file's schema, ``"MAJOR.MINOR"``."""
+
+    verification: AnswerVerification[DecisionVerifierVerdict] | None
+    """The verifier's review of the answer, or ``None`` when no verifier reviewed
+    it."""
+
+    @property
+    def kept(self) -> BreakVerdict:
+        """The verifier's correction when it is used, else the answer."""
+
+        verification = self.verification
+        if verification is None or not verification.correction_applied:
+            return self.answer
+        return verification.verdict.corrected or self.answer
 
 
 class DocumentContainer(_Output):
@@ -589,6 +728,14 @@ class OutlineInputs(_Output):
     bookmarks and the survey's profile."""
 
 
+class OutlineVerifierVerdict(_VerifierVerdict):
+    """The verifier's verdict on the outline's answer."""
+
+    corrected: OutlineAnswer | None
+    """The whole outline again with every problem fixed; null when the outline passed
+    or cannot be corrected."""
+
+
 class OutlineAnswerFile(_Output):
     """The contents of ``assembly/outline-<16 hex digits>.json``: the outline."""
 
@@ -596,7 +743,7 @@ class OutlineAnswerFile(_Output):
     """The model's accepted answer."""
 
     answered_at: datetime
-    """When the answer was accepted and the file written (UTC)."""
+    """When the answer was accepted (UTC)."""
 
     attempts: int
     """How many answers the model gave: 1 plus the retries used."""
@@ -619,6 +766,19 @@ class OutlineAnswerFile(_Output):
 
     schema_version: str
     """The version of this file's schema, ``"MAJOR.MINOR"``."""
+
+    verification: AnswerVerification[OutlineVerifierVerdict] | None
+    """The verifier's review of the answer, or ``None`` when no verifier reviewed
+    it."""
+
+    @property
+    def kept(self) -> OutlineAnswer:
+        """The verifier's correction when it is used, else the answer."""
+
+        verification = self.verification
+        if verification is None or not verification.correction_applied:
+            return self.answer
+        return verification.verdict.corrected or self.answer
 
 
 class PlainText(_Output):
@@ -679,6 +839,14 @@ class PlainInputs(_Output):
     """The texts sent, in the order the request lists them."""
 
 
+class PlainVerifierVerdict(_VerifierVerdict):
+    """The verifier's verdict on a batch of plain versions."""
+
+    corrected: PlainAnswer | None
+    """Every text's plain version again with every problem fixed; null when the
+    answer passed or cannot be corrected."""
+
+
 class PlainAnswerFile(_Output):
     """The contents of ``assembly/plain-<16 hex digits>.json``: plain versions."""
 
@@ -686,7 +854,7 @@ class PlainAnswerFile(_Output):
     """The model's accepted answer."""
 
     answered_at: datetime
-    """When the answer was accepted and the file written (UTC)."""
+    """When the answer was accepted (UTC)."""
 
     attempts: int
     """How many answers the model gave: 1 plus the retries used."""
@@ -710,6 +878,19 @@ class PlainAnswerFile(_Output):
 
     schema_version: str
     """The version of this file's schema, ``"MAJOR.MINOR"``."""
+
+    verification: AnswerVerification[PlainVerifierVerdict] | None
+    """The verifier's review of the answer, or ``None`` when no verifier reviewed
+    it."""
+
+    @property
+    def kept(self) -> PlainAnswer:
+        """The verifier's correction when it is used, else the answer."""
+
+        verification = self.verification
+        if verification is None or not verification.correction_applied:
+            return self.answer
+        return verification.verdict.corrected or self.answer
 
 
 class Source(_Output):

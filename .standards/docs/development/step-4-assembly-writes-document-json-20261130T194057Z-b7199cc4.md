@@ -1050,7 +1050,7 @@ modules, so no reinstall. `check_dev_007.py` ran with `PYTHONPATH=src`,
 
 ### DEV-008 — Assembly's verifier
 
-`Status`: `PENDING` `Depends On`: `DEV-005, DEV-006, DEV-007` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-005, DEV-006, DEV-007` `Acceptance`:
 `AC-045, AC-046, AC-047, AC-052, AC-056, AC-059`
 
 **Goal**
@@ -1085,6 +1085,118 @@ The lint commands; pytest and doctests; a scratchpad script with `FunctionModel`
 giving each outcome (pass, problems without a correction, a passing correction,
 a failing correction) for each answer kind, and a rerun with the verifier turned
 on after a run without it.
+
+Ran 2026-12-01 from the repo root on HEAD `95e6151` plus uncommitted changes:
+`git diff HEAD -- src` (9 files, 1,654 insertions, 327 deletions; SHA-256 of
+that diff `961702424d6e778d3964f5ece18964010dae7b70eb427dc64779708d59e0e6ca`).
+No new modules, so no reinstall. `check_dev_008.py` ran with `PYTHONPATH=src:.`
+for the mock providers.
+
+- The lint commands passed; interrogate 100%.
+- pytest: 259 passed, 33 failed, 70 warnings. The 33 are the same tests that
+  failed after DEV-013 (compared by ID with that run's list). No test builds an
+  answer file, `AnswerRecord`, `AssemblyRequestSize` or `PlannedBatch`, so none
+  fails for the new fields yet.
+- Doctests: 45 passed, 1 skipped.
+- `<scratchpad>/check_dev_008.py <folder>`: 39 of 39 checks passed.
+  - Part A, the 1965 stand-in with the mock providers for the earlier steps,
+    page-break verification's verifier on (the judge and verifier differ at the
+    one break, so one decision is made) and stand-ins for assembly's requests.
+    The first run, assembly's verifier off, asked the arbiter, joiner, outliner
+    and simplifier; the 4 answer files had `verification: null` and
+    `document.json` had `verified: false`.
+  - The estimate with `advanced.assembly.verify` on, before the rerun: verifier
+    on, not reused, 12 requests at most (4 reviews with their retries), $0.67
+    expected and $11.32 at most on `anthropic:claude-opus-5-5`. With it off:
+    reused, $0.
+  - The rerun with it on made only the four verifier stand-in calls (decision
+    first) and no mock request. The same 4 answer files were written again, each
+    with its review and its answer unchanged. `document.json` had
+    `verified: true` and every answer record had its outcome. The decision
+    passed. The chain's problem with no correction became the issue "page 1:
+    verifier: The join drops a space." on item `p0000-018` with the file, kind
+    and ref in its details. The outline's correction failed `headings` 3 times,
+    so the answer was used, its checks passed and the problem was listed on the
+    heading's item and page. The plain-version correction passed and its text
+    reached `document.json`. The summary added "4 answers reviewed by the
+    verifier". `report.html` shows the verifier line and the "Model answers"
+    table with "listed for review" and "its correction was kept".
+  - A third run reused `document.json` with no call.
+  - On a copy without `document.json` and with the decision's review removed,
+    the stand-in verifier corrected the decision's reason. The order of calls
+    was the decision's review, then the joiner (the chain's inputs hold the
+    verdict, so it was asked again), then the chain's review. The outline and
+    plain versions were reused, and `document.json` holds the corrected verdict.
+  - Part B called `verify_chain`, `verify_decision`, `verify_outline` and
+    `verify_plain` with a `FunctionModel` and five outcomes each: passed;
+    problems with no correction; a passing correction (used, 1 attempt); a
+    correction that always fails (3 attempts, not used, its failures recorded:
+    `coverage` and `verdict_joins`, `ids`, `headings`, `plain_versions`); one
+    that fails then passes (2 attempts, used). Each request's instructions start
+    with the verifier's task, its text has "The answer to review:" and the
+    checks the answer still fails, a retry carries "Your correction does not
+    pass every check", and the ledger wrapper is the answer's: chain `target`
+    with page 0 and its unit ID, decision `page` 0, outline agent only, plain
+    `target` "batch 1".
+  - The self-check found one bug, fixed before the final run: `_plain_index`
+    read the model's answer, so a used plain-version correction did not reach
+    `document.json`.
+- Reference pages regenerated and formatted: `configuration.md` gains the
+  assembly sentence of `verify`.
+- No real model run.
+
+**Implementation Notes**
+
+- Names added: `AnswerProblem`, `VerifierOutcome`, `ChainVerifierVerdict`,
+  `DecisionVerifierVerdict`, `OutlineVerifierVerdict`, `PlainVerifierVerdict`,
+  `AnswerVerification` (now generic over the verdict), each answer file's
+  `verification` and `kept`, and `AnswerRecord.verification` in `schemas.py`;
+  `review_text` and `verifier_instructions` in `prompts.py`;
+  `create_verifier_agent` in `agents.py`; `VERIFIER`, `verify_chain`,
+  `verify_decision`, `verify_outline` and `verify_plain` in `llm.py`;
+  `AssemblyPlan.verify`, `asks_model`, `chains_to_send`, `decisions_to_send` and
+  `outline_to_send`, `AssemblyResult.reviewed` and `PlannedBatch.saved` in
+  `assembly.py`; `AssemblyRequestSize.answered` in `costs/budget.py`.
+  `VerifierOutcome` is a Developer's proposal not yet approved: `document.json`
+  records the outcome (passed, problems, attempts, whether the correction is
+  used and the checks it failed) without a second copy of the correction, which
+  stays in the answer file.
+- An answer file keeps the model's `answer` and `checks`. `kept` gives the
+  verifier's correction when it is used, and every use (chains, decisions,
+  outline, plain versions, the checks run again and the records) reads `kept`.
+- The verifier request is the answer's request without its cache point, then
+  `review_text` (the answer as one JSON line and the checks it still fails),
+  then a cache point. Its instructions are the answer's instructions without the
+  user's, then how to review, then the user's assembly instructions. The
+  outline's review attaches the PDF as its request does, through the same upload
+  and missing-file retry.
+- Each review runs in the same request slot as the answer it reviews, so the
+  page images are rendered once. The answer file is written when the answer is
+  accepted and again with the review.
+- A saved answer with no review is reviewed only. Saved plain-version files that
+  the document's texts use become batches after the new ones, numbered on from
+  them, since a file does not keep its batch number. Their review request says
+  "batch N of M" with the new numbers.
+- Decisions are reviewed before the chains are found again. A decision still to
+  be reviewed counts as decided in the plan, so when its correction changes the
+  verdict, the chains asked about again are not in the estimate.
+- `document.json`'s `verified` is true when the verifier is on and every answer
+  used has a review. A verifier issue is listed for each problem when the
+  correction is not used, on the item and page its ref names (an item for chains
+  and decisions, a heading unit for the outline, a text ID for plain versions),
+  else on the answer's page.
+- The estimate adds one verifier request per answer to send while the verifier
+  is on, its input the request plus a typical answer and its maximum the request
+  plus one longest answer per attempt. A size with `answered` counts only its
+  review. `verifier` is on when the verifier is on and the step is not reused.
+- Outside the affected area: `pipeline/runner.py` (the plan's `asks_model`, the
+  run's `reviewed` count and "N answers reviewed by the verifier" in the
+  summary) and `config/schemas.py` (`Config.verify` names assembly). The
+  `--verify` help already says "each step's answer", so it is unchanged.
+- `PROMPT_VERSION` stays 1, so answers made before this step are not asked again
+  for the prompt. Answer files made before this step have no `verification`
+  field, so they no longer load: each gives a `damaged_output` warning and is
+  asked again, as DEV-004's notes say.
 
 ### DEV-009 — Translation from Python
 
@@ -1355,7 +1467,8 @@ Ran 2026-12-01 from the repo root on HEAD `65dfd85` plus uncommitted changes:
     `TYPICAL_PLAIN_OUTPUT_TOKENS`.
   - DEV-008: agent `verifier`, `AnswerProblem`. Developer's proposal:
     `ChainVerifierVerdict`, `DecisionVerifierVerdict`, `OutlineVerifierVerdict`,
-    `PlainVerifierVerdict`.
+    `PlainVerifierVerdict`; added while building it, for the user's approval:
+    `VerifierOutcome`.
   - DEV-009: package `translating/` with `translation.py`, folder
     `translation/`, files `translation-`, agent `translator`,
     `TranslationAnswer`, `TranslatedText`, `run_translation_step`. Developer's

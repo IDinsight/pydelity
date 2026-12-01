@@ -26,6 +26,7 @@ from pathlib import Path
 # Package Library
 from pydelity.assembling.chains import unit_texts
 from pydelity.assembling.schemas import (
+    AnswerRecord,
     BreakDecision,
     DocumentContainer,
     DocumentFile,
@@ -39,6 +40,7 @@ from pydelity.assembling.schemas import (
     UnitField,
     UnitFigure,
     UnitTable,
+    VerifierOutcome,
 )
 from pydelity.costs.budget import format_usd
 from pydelity.extracting.schemas import (
@@ -103,6 +105,66 @@ class _Html(str):
     """Markup built in this module, which `_table` puts in a cell as it is."""
 
     __slots__ = ()
+
+
+def _answer_verifier_text(outcome: VerifierOutcome | None) -> str:
+    """Say what assembly's verifier made of a model answer.
+
+    Parameters
+    ----------
+    outcome
+        The verifier's outcome on the answer, or ``None`` when no verifier ran.
+
+    Returns
+    -------
+    str
+        ``passed``, the problems it found and whether its correction was kept, or
+        ``no verifier ran``.
+    """
+
+    if outcome is None:
+        return "no verifier ran"
+    if outcome.passed:
+        return "passed"
+    count = len(outcome.problems)
+    problems = f"{count} problem{'' if count == 1 else 's'}"
+    if outcome.correction_applied:
+        return f"found {problems} and its correction was kept"
+    return f"found {problems}, listed for review"
+
+
+def _answers_table(answers: list[AnswerRecord]) -> str:
+    """List the model answers the document was built from, with the verifier's outcome.
+
+    Parameters
+    ----------
+    answers
+        The answers, in the order ``document.json`` lists them.
+
+    Returns
+    -------
+    str
+        A ``table`` element.
+    """
+
+    rows = []
+    for answer in answers:
+        failed = [str(result.name) for result in answer.checks if not result.passed]
+        rows.append(
+            [
+                answer.kind,
+                "" if answer.page_index is None else str(answer.page_index + 1),
+                answer.target or "",
+                "failed: " + ", ".join(failed) if failed else "passed",
+                _answer_verifier_text(answer.verification),
+                answer.file,
+            ]
+        )
+    return _table(
+        caption=None,
+        headers=["Kind", "First page", "About", "Checks", "Verifier", "Answer file"],
+        rows=rows,
+    )
 
 
 def _box(*, bbox: Sequence[float], kind: str, label: str, page: PageFacts) -> str:
@@ -758,6 +820,19 @@ def _document_section(
     ]
     held = [text for text in texts if text.plain is not None]
     changed = sum(text.plain != text.text for text in held)
+    answers = document.assembly.answers
+    outcomes = [
+        answer.verification for answer in answers if answer.verification is not None
+    ]
+    corrected = sum(outcome.correction_applied for outcome in outcomes)
+    passed = sum(outcome.passed for outcome in outcomes)
+    verifier = (
+        f"{len(outcomes)} of {len(answers)} answers reviewed: {passed} passed, "
+        f"{corrected} corrected, {len(outcomes) - passed - corrected} listed for "
+        "review"
+        if outcomes
+        else "no verifier ran"
+    )
     counts = [
         ("Units in the reading flow", str(len(document.units))),
         ("Units joined across pages", str(sum(unit.joined for unit in document.units))),
@@ -777,6 +852,7 @@ def _document_section(
         ("Containers", str(len(document.containers))),
         ("Continuation markers", str(len(document.markers))),
         ("Left out as repeats", str(len(document.left_out))),
+        ("Verifier", verifier),
         ("Assembled", f"{document.assembly.assembled_at:%Y-%m-%d %H:%M:%S} UTC"),
     ]
     parts = [
@@ -811,6 +887,8 @@ def _document_section(
             "<h3>Left out as repeats</h3>",
             _left_out_table(document.left_out, boxed=boxed),
         ]
+    if answers:
+        parts += ["<h3>Model answers</h3>", _answers_table(answers)]
     return _section("document", "Document", "".join(parts))
 
 

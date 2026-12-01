@@ -216,6 +216,8 @@ class AssemblyRequestSize:
 
     Attributes
     ----------
+    answered
+        Whether the answer is saved, so only the verifier's request is needed.
     chars
         The request's instructions, text parts and answer format, in characters,
         without the images and the PDF.
@@ -227,6 +229,7 @@ class AssemblyRequestSize:
         none for the other requests.
     """
 
+    answered: bool
     chars: int
     images: int
     pdf_pages: int
@@ -479,25 +482,30 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     `TYPICAL_DECISION_OUTPUT_TOKENS` of output, one joiner request per chain with
     `TYPICAL_CHAIN_OUTPUT_TOKENS`, one outliner request with
     `TYPICAL_OUTLINE_OUTPUT_TOKENS`, and one simplifier request per batch of plain
-    versions with `TYPICAL_PLAIN_OUTPUT_TOKENS`. The maximum is the first request and
-    every check retry of each, possible decisions included, each with
-    ``max_output_tokens`` of output and the earlier answers added to its input. Both
-    ignore prompt caching, so they overestimate.
+    versions with `TYPICAL_PLAIN_OUTPUT_TOKENS`, leaving out the requests whose
+    answer is saved. While assembly's verifier is on, each request also has one
+    verifier request, which sends the same request with the answer added and gives
+    a verdict as long as the answer. The maximum is the first request and every
+    check retry of each, possible decisions included, each with
+    ``max_output_tokens`` of output and the earlier answers added to its input. A
+    verifier request's input also holds the answer, at most ``max_output_tokens``.
+    Both ignore prompt caching, so they overestimate.
 
     Parameters
     ----------
     chains
-        The size of each chain's request, for the chains with no answer to reuse.
+        The size of each chain's request, for the chains with no answer to reuse
+        or one to review.
     config
         The run's settings.
     decisions
         The size of each decision's request, for the breaks whose two judgments
-        differ and whose decision has no answer to reuse.
+        differ and whose decision has no answer to reuse or one to review.
     outline
         The size of the outline's request, or ``None`` when no outline is to be
-        asked for.
+        asked for or reviewed.
     plain
-        The size of each batch of plain versions to ask for, none while
+        The size of each batch of plain versions to ask for or review, none while
         ``plain_text`` is off.
     possible_decisions
         The size of each decision request that could be made, counted in the
@@ -508,7 +516,7 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     -------
     StepEstimate
         The step's expected and maximum cost; reused when no decision, chain,
-        outline or plain version is to be asked for.
+        outline or plain version is to be asked for or reviewed.
     """
 
     choice = config.assembly_model
@@ -516,6 +524,7 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     settings = config.advanced.assembly
     longest = settings.max_output_tokens
     attempts = settings.check_retries + 1
+    verify = config.verify_assembly
 
     def input_tokens(size: AssemblyRequestSize) -> int:
         """Count a request's input tokens: its text, page images and PDF pages."""
@@ -528,22 +537,36 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
 
     outlines = [] if outline is None else [outline]
 
-    expected: list[Decimal | None] = [
-        _price(
-            config=config,
-            input_tokens=input_tokens(size),
-            model=model,
-            output_tokens=min(longest, typical),
-        )
-        for sizes, typical in (
-            (decisions, TYPICAL_DECISION_OUTPUT_TOKENS),
-            (chains, TYPICAL_CHAIN_OUTPUT_TOKENS),
-            (outlines, TYPICAL_OUTLINE_OUTPUT_TOKENS),
-            (plain, TYPICAL_PLAIN_OUTPUT_TOKENS),
-        )
-        for size in sizes
-    ]
+    expected: list[Decimal | None] = []
+    for sizes, typical in (
+        (decisions, TYPICAL_DECISION_OUTPUT_TOKENS),
+        (chains, TYPICAL_CHAIN_OUTPUT_TOKENS),
+        (outlines, TYPICAL_OUTLINE_OUTPUT_TOKENS),
+        (plain, TYPICAL_PLAIN_OUTPUT_TOKENS),
+    ):
+        answer = min(longest, typical)
+        for size in sizes:
+            if not size.answered:
+                expected.append(
+                    _price(
+                        config=config,
+                        input_tokens=input_tokens(size),
+                        model=model,
+                        output_tokens=answer,
+                    )
+                )
+            if verify:
+                expected.append(
+                    _price(
+                        config=config,
+                        input_tokens=input_tokens(size) + answer,
+                        model=model,
+                        output_tokens=answer,
+                    )
+                )
     every = [*decisions, *possible_decisions, *chains, *outlines, *plain]
+    asked = [size for size in every if not size.answered]
+    reviewed = every if verify else []
     maximum: list[Decimal | None] = [
         _price(
             config=config,
@@ -551,12 +574,24 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
             model=model,
             output_tokens=longest,
         )
-        for size in every
+        for size in asked
+        for attempt in range(attempts)
+    ]
+    # The verifier also reads the answer, at most one longest answer.
+    maximum += [
+        _price(
+            config=config,
+            input_tokens=input_tokens(size) + (attempt + 1) * longest,
+            model=model,
+            output_tokens=longest,
+        )
+        for size in reviewed
         for attempt in range(attempts)
     ]
 
     expected_usd, max_usd = _sum_or_none(expected), _sum_or_none(maximum)
     priced = expected_usd is not None and max_usd is not None
+    reused = not decisions and not chains and outline is None and not plain
     return StepEstimate(
         breaks=None,
         expected_usd=expected_usd if priced else None,
@@ -564,9 +599,9 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
         model=model,
         name="assembly",
         pages=None,
-        requests_max=len(every) * attempts,
-        reused=not decisions and not chains and outline is None and not plain,
-        verifier=False,
+        requests_max=(len(asked) + len(reviewed)) * attempts,
+        reused=reused,
+        verifier=verify and not reused,
     )
 
 

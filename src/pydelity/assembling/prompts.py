@@ -30,18 +30,28 @@ aim in general terms, the text as plain words without the marks and notation tha
 annotate them, and name no particular mark and no example. The answer gives each ID
 its plain version, or null when the text needs no change.
 
+A verifier request is the request of the answer it reviews, with one more text part:
+"The answer to review:", the answer as JSON and the checks it still fails. Its
+instructions are the instructions the answer was given, then how to review it, then
+the user's assembly instructions. The verdict passes the answer or lists its problems,
+with the whole answer again with them fixed when it can.
+
 No prompt names a language, a document type or a writing direction as a default.
 """
 
 # Standard Library
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+
+# Third Party Library
+from pydantic import BaseModel
 
 # Package Library
 from pydelity.assembling.chains import ChainContext, OutlineContext
 from pydelity.assembling.schemas import PlainSent, Text, Unit
 from pydelity.extracting.rendering import GRID, points_box_to_grid
 from pydelity.extracting.schemas import PageFile
+from pydelity.review import CheckFailure
 from pydelity.surveying.schemas import ItemKind
 from pydelity.verifying.prompts import (
     VERDICT_RULES,
@@ -89,6 +99,23 @@ each bookmark that matches no heading in nodes. Name a contents-page unit by its
 a list entry by its ID, a table row as <unit id>/r<row>, and a bookmark as \
 bookmark-<n>, as the text lists them. Leave out what matches a heading in nodes, and \
 contents-page text that is no entry, such as the page's title."""
+
+# How a verifier reviews an answer, after the instructions the answer was given.
+_REVIEW = """\
+How to review. Check the answer to review against what the request shows and the \
+instructions above. When it follows them and nothing material is wrong, set passed \
+to true, with no problems and corrected null. Otherwise set passed to false and list \
+each problem: in ref, the item, list entry, row, cell, unit or text ID it is about, \
+as the request names it, or null when it is about none in particular; and a \
+description that says what is wrong and where, so that a person can find it. Then \
+set corrected to the whole answer again with every problem fixed, in the answer's \
+format and following the same instructions. Start from the answer, fix what is wrong \
+and keep what is right. List only problems that change what the answer says, not \
+matters of taste. Set corrected to null only when you cannot correct the answer.
+
+The checks the answer still fails come after it. Code runs them to test the answer's \
+form and consistency, and a correction must pass them. Your correction is checked by \
+code too, and you will be told what to fix if a check fails."""
 
 # The rules a chain's answer follows.
 _RULES = f"""\
@@ -794,6 +821,35 @@ def plain_request(batch: PlainBatch, *, instructions: str | None) -> PlainPrompt
     )
 
 
+def review_text[NameT: str](
+    answer: BaseModel, *, failures: Mapping[NameT, Sequence[CheckFailure]]
+) -> str:
+    """Write the text a verifier request adds after the request of the answer.
+
+    Parameters
+    ----------
+    answer
+        The answer to review.
+    failures
+        Each check's failures on the answer.
+
+    Returns
+    -------
+    str
+        ``The answer to review:``, the answer as one line of JSON, and each check
+        failure on a line of its own, or ``none``.
+    """
+
+    listed = "\n".join(
+        f"- {failure.message}" for found in failures.values() for failure in found
+    )
+    return (
+        f"The answer to review:\n{json_line(answer.model_dump(mode='json'))}\n\n"
+        "Checks the answer still fails, which a correction must pass:\n"
+        + (listed or "none")
+    )
+
+
 def simplifier_instructions(instructions: str | None) -> str:
     """Write the plain-version requests' instructions, the same for every batch.
 
@@ -820,5 +876,33 @@ def simplifier_instructions(instructions: str | None) -> str:
         "null when the text needs no change. Add no other ID.\n\n"
         "Your answer is checked by code for consistency, and you will be told what "
         "to fix if a check fails."
+    )
+    return with_user_instructions(system_message, instructions, subject="assembly")
+
+
+def verifier_instructions(rules: str, *, instructions: str | None) -> str:
+    """Write a verifier request's instructions.
+
+    Parameters
+    ----------
+    rules
+        The instructions the answer to review was given, without the user's
+        instructions, such as ``joiner_instructions(None)``.
+    instructions
+        The user's assembly instructions, or ``None``.
+
+    Returns
+    -------
+    str
+        The task, the answer's instructions, how to review, and the user's
+        instructions when set.
+    """
+
+    system_message = (
+        "You review an answer that another model gave to the request that follows, "
+        "and correct it where it is wrong. You check that model's work and do not "
+        "answer from scratch.\n\n"
+        "The instructions the other model was given, which a correction follows "
+        f"too:\n\n{rules}\n\n{_REVIEW}"
     )
     return with_user_instructions(system_message, instructions, subject="assembly")
