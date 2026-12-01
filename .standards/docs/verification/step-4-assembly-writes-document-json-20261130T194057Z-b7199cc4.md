@@ -6,29 +6,36 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 # Verification Report
 
 `Cycle`: `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`
-`Mode`: `VERIFY` `Status`: `BLOCKED` `User Style`: `tony`
+`Mode`: `REVERIFY` `Status`: `COMPLETE` `User Style`: `tony`
 `Assessment Purpose`: `FULL` `Assessment Target`: `NONE`
 
 ## Assessed Inputs
 
 - Scope `.standards/docs/scope/<id>.md` (SHA-256 `41773f28d32f413a`), design
   `.standards/docs/specs/<id>.md` (`25b312a5ef078cbf`), plan
-  `.standards/docs/development/<id>.md` (`159f6241b5b0269b`, `COMPLETE`,
-  `AFTER_IMPLEMENTATION`, `Current Increment: NONE`, DEV-001 to DEV-013 `DONE`),
-  context `.standards/CONTEXT.md` (`9556cdc82e3ca38a`). Current acceptance set:
+  `.standards/docs/development/<id>.md` (`722a68c702570160`, `COMPLETE`,
+  `AFTER_IMPLEMENTATION`, `Current Increment: NONE`, DEV-001 to DEV-013 `DONE`,
+  DEV-012 with its correction for recovery frame 1), context
+  `.standards/CONTEXT.md` (`9556cdc82e3ca38a`). Scope, design and context are
+  unchanged since the first pass, so the acceptance set is too. Current acceptance set:
   `AC-001`–`AC-015`, `AC-017`–`AC-022`, `AC-024`–`AC-028`, `AC-030`, `AC-031`,
   `AC-039`–`AC-054`, `AC-056`–`AC-059`, `AC-064`–`AC-082`, `AC-085`, `AC-087`,
   `AC-089`, `AC-091`–`AC-097`, less the retired IDs the scope lists.
-- Implementation: `5e2cb18`..`990f502` on `tz6/step4`. `src/`, `scripts/`,
-  `examples/`, `docs/`, `pyproject.toml` and `uv.lock` are unchanged from
-  `990f502`. The dirty tree holds only Tester work under `tests/`: SHA-256
-  `5eaaeca14f7899b3` of `git diff HEAD -- tests` followed by the untracked test
-  files in sorted order (`tests/fixtures/assembly_answers/`,
+- Implementation: `5e2cb18`..`af82b79` on `tz6/step4`, clean working tree.
+  `src/`, `examples/`, `docs/`, `pyproject.toml`, `uv.lock` and `.github/` are
+  unchanged from `990f502`. `af82b79` changes only
+  `scripts/smoke_installed_wheel.py` (and Developer's plan and `STATE.md`).
+  Tests are Tester's commit `d7b2957`, unchanged at `af82b79`: SHA-256
+  `5eaaeca14f7899b3` of the modified tracked test files' diff from `990f502`
+  followed by the new test files in sorted order (`tests/fixtures/assembly_answers/`,
   `tests/pydelity/assembling/` with `conftest.py`, `test_assembly.py`,
-  `test_chains.py` and `test_reruns.py`, and `tests/pydelity/translating/`).
+  `test_chains.py` and `test_reruns.py`, and `tests/pydelity/translating/`), the
+  same identity the first pass assessed.
 - Environment: macOS arm64; `.venv` CPython 3.13; CPython 3.14.10 in
   `$TMPDIR/venv-py314` from `uv.lock`.
-- Reason: initial full verification after Developer's `FORWARD` handoff.
+- Reason: initial full verification after Developer's `FORWARD` handoff, then
+  `REVERIFY` after Developer's `RESUME` from recovery frame 1, which corrected
+  the smoke script (`AC-066`). Suspended Assignment 1 is restored below.
 - Session: this Tester conversation holds no Developer implementation history.
   The client gives no session metadata, so freshness is not machine-certified.
 - Purpose `FULL`, target `NONE`.
@@ -106,14 +113,18 @@ Scenario IDs refer to Scenario Budget. "EE n" refers to Execution Evidence.
 | AC-059 | H01, H02, H03, `report/test_html.py` no-verifier test | Verified. |
 | AC-064 | every scenario above | Verified for every case it names, with the targeted increase in Scenario Budget. |
 | AC-065 | EE 2, EE 3, inspection of `.github/workflows/ci.yml` | Verified locally on 3.13 and 3.14, and CI runs both. That the two checks still gate merges to `main` is a branch-protection setting this checkout cannot show; Reviewer to confirm on the pull request. |
-| AC-066 | EE 7 | Failed: `scripts/smoke_installed_wheel.py` passes 3 of 13 checks. Routed to Developer as `IMPLEMENTATION`; see Open Findings. |
+| AC-066 | EE 7 | Verified: on the wheel built from `af82b79`, `scripts/smoke_installed_wheel.py` passes 13 of 13 checks, running the CLI and the Python API through assembly and translation with both providers against the stand-in. Linux and Windows runs are CI's wheel smoke job. |
 | AC-067 | EE 7, EE 8 | Verified: the wheel installs into a fresh environment and imports (EE 7's first checks), and `twine check` passes the wheel and sdist. |
 | AC-068 | inspection of `pyproject.toml` | Verified for the package description. README part pending Documenter. |
 | AC-069 | inspection of `.release-please-manifest.json` (`0.4.0`) and `pyproject.toml` (`0.4.0`) | Verified by inspection as for 0.4.0. Pending release after sign-off and merge. |
 | AC-070 | none | Pending Documenter. |
 | AC-071 | EE 4 | Verified for the generated reference pages (current after regeneration and formatting). Guide coverage pending Documenter. |
-| AC-072–AC-074 | none | Pending Documenter. |
-| AC-075–AC-077 | none | Pending User: real runs reviewed and accepted. |
+| AC-072 | none | Pending Documenter: README quick start and examples. |
+| AC-073 | none | Pending Documenter: the 0.4.0 entry in `artifacts/next_cycle_inputs.md`. |
+| AC-074 | none | Pending Documenter: this cycle's entry in `artifacts/next_cycle_inputs.md`. |
+| AC-075 | none | Pending User: real run through assembly with default settings, reviewed and accepted. |
+| AC-076 | none | Pending User: real run with verifiers on, reviewed and accepted. |
+| AC-077 | none | Pending User: real translation runs with its verifier off and on, reviewed and accepted. |
 
 ## Scenario Budget
 
@@ -226,8 +237,9 @@ Test paths below are under `tests/pydelity/`. "…" repeats the file above.
 
 ## Execution Evidence
 
-All commands ran from `/Users/tzz/Projects/private/idi/pydelity` on 2026-12-01
-against the inputs in Assessed Inputs.
+All commands ran from `/Users/tzz/Projects/private/idi/pydelity` on 2026-12-01.
+EE 1–6 and 9 ran on `990f502` with the Tester test tree; EE 2 (Python 3.13),
+EE 4, EE 7 and EE 8 ran again on `af82b79`.
 
 1. Baseline at `990f502`, before any test change:
    `.venv/bin/pytest --numprocesses auto -p no:cacheprovider -q` gave 259
@@ -245,11 +257,15 @@ against the inputs in Assessed Inputs.
    passed, 0 failed, 0 skipped. Doctests:
    `.venv/bin/pytest -p no:cacheprovider -q --doctest-modules src` gave 46
    passed, 1 skipped. Supersedes the earlier 337-test run, which predated T15
-   and the scenarios under the user's increase.
+   and the scenarios under the user's increase. Run again on `af82b79`: 359
+   passed; doctests 46 passed, 1 skipped.
 3. Python 3.14.10 on the same tree: `UV_PROJECT_ENVIRONMENT=$TMPDIR/venv-py314
    uv run --locked --python 3.14 pytest --numprocesses auto -p no:cacheprovider
-   -q` gave 359 passed (exit 0); doctests 46 passed, 1 skipped.
-4. Lint on the same tree: `.venv/bin/ruff check scripts src tests`,
+   -q` gave 359 passed (exit 0); doctests 46 passed, 1 skipped. Still valid at
+   `af82b79`: `src/`, `tests/`, `uv.lock` and `pyproject.toml` are unchanged,
+   and no test imports or runs anything under `scripts/`.
+4. Lint on the same tree, and again on `af82b79`:
+   `.venv/bin/ruff check scripts src tests`,
    `.venv/bin/ruff format --check scripts src tests` (124 files formatted),
    `.venv/bin/ty check scripts src tests` and
    `.venv/bin/interrogate scripts src tests` (100%) all pass. Earlier this
@@ -295,15 +311,22 @@ against the inputs in Assessed Inputs.
    - The translation scenarios' controls (scratch plugin in this session's
      scratchpad, `CONTROL` variable) fail T02, T03, T05, T06, T07, T08, T10 and
      T11.
-7. Wheel smoke test: `uv build --out-dir $TMPDIR/smoke-dist`, then
-   `.venv/bin/python scripts/smoke_installed_wheel.py --wheel
-   $TMPDIR/smoke-dist/pydelity-0.4.0-py3-none-any.whl`: exit 1, "3 of 13 checks
-   passed". The wheel installs and imports; every run then fails on
-   `No outliner answer for outline (mock provider)` (HTTP 400), because the
-   script gives the stand-in no outline answer and still expects 0.4.0's four
-   model requests (`EXPECTED_REQUESTS = [("upload", 200)] + [("model", 200)] * 4`).
-   `scripts/` and `src/` are unchanged since, so this result stands.
-8. `uvx --from twine twine check` on the built wheel and sdist: passed.
+7. Wheel smoke test on `af82b79`: `uv build --out-dir $TMPDIR/smoke-dist`,
+   then `.venv/bin/python scripts/smoke_installed_wheel.py --wheel
+   $TMPDIR/smoke-dist/pydelity-0.4.0-py3-none-any.whl` (outside the sandbox, so
+   the script's own `pip install` could download dependencies from PyPI): exit
+   0, "13 of 13 checks passed". For each of anthropic and openai, the CLI run
+   with `--translate-to fr` exits 0, its output folder loads with every step
+   completed and every text of `document.json` translated, the Python API run
+   completes and matches `load()`, pydelity is the installed copy, and each run
+   sends one upload and 8 model requests, all to the stand-in. Supersedes the
+   first pass's result on `990f502` (exit 1, 3 of 13 checks: the script gave
+   the stand-in no outline answer and expected four model requests), which
+   Developer corrected in `af82b79`. Developer's self-check also showed
+   `_LOAD_CHECK` rejecting a folder with no translation and one checked for
+   another language.
+8. `uvx --from twine twine check` on the wheel and sdist built from `af82b79`:
+   passed (exit 0).
 9. Inspection: `assembling/` and `translating/` prompts, defaults and code name
    no document type or domain, hold no language word lists, and assume no
    writing direction (`AC-019`); `simplifier_instructions` states the aim
@@ -316,20 +339,10 @@ against the inputs in Assessed Inputs.
 
 ## Open Findings and Dependencies
 
-- `IMPLEMENTATION` (Developer), `AC-066`, routed 2026-12-01:
-  `scripts/smoke_installed_wheel.py` runs only through page-break verification
-  and expects four model requests (EE 7). DEV-012 records this as a known
-  limitation waiting on the stand-in's routes; those routes and the 1965 scan's
-  canned answers now exist. Required correction: run every step through
-  assembly and translation with the stand-in (`--translate-to` on the CLI run,
-  `translate_to` in the Python run); give the stand-in the outline answer from
-  `tests/fixtures/assembly_answers/irs_form_1040a_1965_scan.json`, read with
-  `read_assembly_answers` from `tests/fixtures/mock_providers.py` (plain
-  versions and translations are answered by default, as that module's
-  docstring describes); check in `_LOAD_CHECK` that `document.json` loads with
-  units and translations; and list the new requests in `EXPECTED_REQUESTS`.
-  Reproducer: EE 7. If the stand-in or its answer files lack something the
-  script needs, that is Tester's to add.
+- Resolved: the `IMPLEMENTATION` finding on `AC-066` routed to Developer under
+  recovery frame 1 (smoke script ran only through page-break verification and
+  expected four model requests) is corrected in `af82b79` and verified by EE 7.
+  No defect remains open.
 - `AC-065`: Reviewer to confirm that "Lint and test" and "TruffleHog secret
   scan" still gate merges to `main`.
 - Pending Documenter: `AC-068` (README), `AC-070`, `AC-071` (guides),
@@ -338,11 +351,25 @@ against the inputs in Assessed Inputs.
 
 ## Resume or Handoff
 
-Every current AC except `AC-066` has its Testing evidence or a recorded
-later-role dependency. The full gate waits only on the smoke-script correction,
-routed to Developer.
+Testing is complete for the full assessment (`FULL`, target `NONE`) of
+`af82b79`. Every current AC has current Testing evidence, or a recorded
+later-role dependency with its owner: `AC-065` branch protection (Reviewer, on
+the pull request), `AC-068` README, `AC-070`–`AC-074` (Documenter),
+`AC-075`–`AC-077` real runs (User), and `AC-069` release (after sign-off and
+merge). Developer's `COMPLETE` plan and its DEV-012 correction were checked
+against the repository and EE 7. No check is unrun, failed or flaky, and no
+blocking question remains.
+
+Handoff: Reviewer, review kind `IMPLEMENTATION`, in a session separate from
+the conversations that produced the scope, design, implementation, tests and
+this report. Evidence: Acceptance Evidence and Execution Evidence above; test
+paths in Scenario Budget; negative-control plugins in EE 6 are scratch files
+outside the repository and are described there.
 
 ### Suspended Assignment 1
+
+Restored on Developer's `RESUME` (recovery frame 1 closed) and completed by the
+`REVERIFY` pass above; kept as history.
 
 `Recovery Frame`: `1` `Recovery Reason`: `scripts/smoke_installed_wheel.py passes 3 of 13 checks on the built wheel: it gives the stand-in no outline answer and still expects 0.4.0's four model requests, so the installed-wheel smoke test does not run assembly and translation (AC-066).`
 `Purpose`: `FULL` `Target`: `NONE`
