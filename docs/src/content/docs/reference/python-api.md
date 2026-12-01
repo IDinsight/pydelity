@@ -176,7 +176,10 @@ costs nothing. The estimate covers page extraction whenever the run would
 extract pages: the selected pages without a page file to reuse, or every
 selected page when the survey runs first and the run would not pause. It covers
 page-break verification whenever the run would reach it, with the breaks whose
-verdict would not be reused. No API key is needed.
+verdict would not be reused, and assembly whenever the run would reach it. While
+`translate_to` is set, it covers translation whenever the run would reach it,
+from the saved `document.json` when assembly would reuse it, and otherwise from
+every page's stored text. No API key is needed.
 
 **Parameters**
 
@@ -442,6 +445,8 @@ Run pydelity on a PDF (the sync version of `arun`).
   async code. Use `await pydelity.arun(...)` there instead.
 - `SurveyError`: If the model refuses, runs out of output tokens, or never gives
   an answer that matches the survey's answer format.
+- `TranslationError`: If the model refuses, runs out of output tokens, or never
+  gives a usable answer for a batch of texts or translations.
 
 ### `arun`
 
@@ -467,11 +472,15 @@ saves `pdf_survey.json`. Page extraction then reuses or writes a page file in
 file, page-break verification then reuses or writes a verdict file in
 `page_breaks/` for each break between two pages, and assembly reuses or writes
 `document.json`, the whole PDF as one document in reading order. A PDF of one
-page has no breaks and is assembled. With `pause` on, the default, a run that
-made a new survey or wrote new page files or verdict files ends there with
-status `paused`, so that output can be checked before the next step is paid for,
-and the next run goes on. The run is recorded in `run.json` and `report.html`,
-also when it fails, stops or pauses, and does not prompt for input.
+page has no breaks and is assembled. While `translate_to` is set, translation
+then adds each text's translation to `document.json`, or reuses the saved
+translations. With `pause` on, the default, a run that made a new survey or
+wrote new page files or verdict files ends there with status `paused`, so that
+output can be checked before the next step is paid for, and the next run goes
+on. A run that would translate also pauses before translation when assembly
+asked the model for a decision, a chain or the outline. The run is recorded in
+`run.json` and `report.html`, also when it fails, stops or pauses, and does not
+prompt for input.
 
 **Parameters**
 
@@ -509,6 +518,8 @@ also when it fails, stops or pauses, and does not prompt for input.
   as too large, or a request fails after the provider retries.
 - `SurveyError`: If the model refuses, runs out of output tokens, or never gives
   an answer that matches the survey's answer format.
+- `TranslationError`: If the model refuses, runs out of output tokens, or never
+  gives a usable answer for a batch of texts or translations.
 
 ### `survey`
 

@@ -81,12 +81,17 @@ _ASSEMBLY_STEP = "assembly"
 # Page-break verification's name in the review issues.
 _BREAKS_STEP = "page_breaks"
 
+# Translation's name in the review issues. It comes before `_STEP_TITLES` and
+# `_UNIT_STEPS`, which use it.
+_TRANSLATION_STEP = "translation"
+
 # Each step's heading in the review section, by the step's name in the review issues.
 _STEP_TITLES = {
     _ASSEMBLY_STEP: "Assembly",
     _BREAKS_STEP: "Page-break verification",
     "extraction": "Page extraction",
     "survey": "Survey",
+    _TRANSLATION_STEP: "Translation",
 }
 
 # What a page file's text comparison status means, for the page's findings.
@@ -96,6 +101,10 @@ _TEXT_COMPARISON = {
     "no_text_layer": "no, the page has no stored text",
     "text_layer_mismatch": "no, the stored text shares too little with the items' text",
 }
+
+# The steps whose review issues are about the document's units, by their names in
+# the review issues.
+_UNIT_STEPS = frozenset({_ASSEMBLY_STEP, _TRANSLATION_STEP})
 
 # The report's file name in the output folder.
 REPORT_FILE_NAME = "report.html"
@@ -764,6 +773,30 @@ def _definitions(items: list[tuple[str, str]]) -> str:
     return f"<dl>{body}</dl>"
 
 
+def _document_answers(document: DocumentFile) -> list[str]:
+    """Show the model answers assembly and translation used, a table for each step.
+
+    Parameters
+    ----------
+    document
+        The document.
+
+    Returns
+    -------
+    list[str]
+        A heading and table for assembly's answers, then for translation's, each
+        left out when the step used no answer.
+    """
+
+    parts = []
+    if document.assembly.answers:
+        parts += ["<h3>Model answers</h3>", _answers_table(document.assembly.answers)]
+    translation = document.translation
+    if translation is not None and translation.answers:
+        parts += ["<h3>Translation answers</h3>", _answers_table(translation.answers)]
+    return parts
+
+
 def _document_section(
     document: DocumentFile,
     *,
@@ -771,7 +804,7 @@ def _document_section(
     item_units: dict[str, str],
     review: list[ReviewIssue],
 ) -> str:
-    """Show the document: its counts, outline, units, furniture and what assembly found.
+    """Show the document, its units and what assembly and translation found.
 
     Parameters
     ----------
@@ -782,7 +815,8 @@ def _document_section(
     item_units
         The ID of the unit that holds each page item, by the item's ID.
     review
-        The run's review issues. An assembly issue goes on its unit's card.
+        The run's review issues. An assembly or translation issue goes on its unit's
+        card.
 
     Returns
     -------
@@ -790,6 +824,8 @@ def _document_section(
         The section's HTML.
     """
 
+    translation = document.translation
+    language = None if translation is None else translation.language
     by_unit: defaultdict[str, list[ReviewIssue]] = defaultdict(list)
     for issue in review:
         unit_id = _issue_unit(issue, item_units=item_units)
@@ -800,7 +836,9 @@ def _document_section(
         """List units as cards, in order."""
 
         entries = "".join(
-            _unit_card(unit, boxed=boxed, issues=by_unit.get(unit.id, []))
+            _unit_card(
+                unit, boxed=boxed, issues=by_unit.get(unit.id, []), language=language
+            )
             for unit in units
         )
         return f'<ol class="items">{entries}</ol>' if entries else "<p>None.</p>"
@@ -848,6 +886,7 @@ def _document_section(
             "Plain versions",
             f"{len(held)} of {len(texts)} texts, {changed} different from the text",
         ),
+        *_translation_counts(document, texts=texts),
         ("Page furniture", furniture),
         ("Containers", str(len(document.containers))),
         ("Continuation markers", str(len(document.markers))),
@@ -887,8 +926,7 @@ def _document_section(
             "<h3>Left out as repeats</h3>",
             _left_out_table(document.left_out, boxed=boxed),
         ]
-    if answers:
-        parts += ["<h3>Model answers</h3>", _answers_table(answers)]
+    parts += _document_answers(document)
     return _section("document", "Document", "".join(parts))
 
 
@@ -1157,7 +1195,7 @@ def _issue_list(issues: list[ReviewIssue]) -> str:
 
 
 def _issue_unit(issue: ReviewIssue, *, item_units: dict[str, str]) -> str | None:
-    """Find the unit an assembly issue is about.
+    """Find the unit an assembly or translation issue is about.
 
     Parameters
     ----------
@@ -1173,7 +1211,7 @@ def _issue_unit(issue: ReviewIssue, *, item_units: dict[str, str]) -> str | None
         names; ``None`` for an issue of another step, and when no unit applies.
     """
 
-    if issue.step != _ASSEMBLY_STEP:
+    if issue.step not in _UNIT_STEPS:
         return None
     unit_id = issue.details.get("unit")
     if isinstance(unit_id, str):
@@ -1921,9 +1959,9 @@ def _repeated_lines_table(facts: Facts, *, survey: PdfSurvey | None) -> str:
 def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
     """Write a review issue's row in the review section, linked to where it is.
 
-    A break's issue links to the break's card, and an assembly issue to its page and
-    to its unit's card when a unit applies. Any other issue links to its page and to
-    the box it names.
+    A break's issue links to the break's card, and an assembly or translation issue
+    to its page and to its unit's card when a unit applies. Any other issue links to
+    its page and to the box it names.
 
     Parameters
     ----------
@@ -1950,7 +1988,7 @@ def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
         if index is None
         else f'<a class="ref" href="#page-{index}">{index + 1} (index {index})</a>'
     )
-    if issue.step == _ASSEMBLY_STEP:
+    if issue.step in _UNIT_STEPS:
         unit_id = _issue_unit(issue, item_units=item_units)
         unit = _Html("-" if unit_id is None else _unit_link(unit_id))
         return [issue.check, page, unit, issue.message]
@@ -1986,7 +2024,7 @@ def _review_section(review: list[ReviewIssue], *, item_units: dict[str, str]) ->
             key=lambda issue: -1 if issue.page_index is None else issue.page_index,
         )
         place = "Pages" if step == _BREAKS_STEP else "Page"
-        part = "Unit" if step == _ASSEMBLY_STEP else "Item"
+        part = "Unit" if step in _UNIT_STEPS else "Item"
         parts.append(
             f"<h3>{_escape(_STEP_TITLES.get(step, step))}</h3>"
             + _table(
@@ -2143,7 +2181,43 @@ def _text_attributes(text: Text) -> str:
     return f' dir="auto"{language}'
 
 
-def _unit_card(unit: Unit, *, boxed: set[int], issues: list[ReviewIssue]) -> str:
+def _translation_counts(
+    document: DocumentFile, *, texts: list[Text]
+) -> list[tuple[str, str]]:
+    """Count the document's translations, for the document's counts.
+
+    Parameters
+    ----------
+    document
+        The document.
+    texts
+        Every text of the document.
+
+    Returns
+    -------
+    list[tuple[str, str]]
+        The translations' term and value, such as ``34 of 35 texts into fr, 30 with
+        a plain version``; empty when the document has no translations.
+    """
+
+    translation = document.translation
+    if translation is None:
+        return []
+    held = sum(text.translation is not None for text in texts)
+    plain = sum(text.translation_plain is not None for text in texts)
+    made = f"{translation.translated_at:%Y-%m-%d %H:%M:%S} UTC"
+    return [
+        (
+            "Translations",
+            f"{held} of {len(texts)} texts into {translation.language}, {plain} with "
+            f"a plain version, made {made}",
+        )
+    ]
+
+
+def _unit_card(
+    unit: Unit, *, boxed: set[int], issues: list[ReviewIssue], language: str | None
+) -> str:
     """Show one unit: its ID, kind, role, label and pages, its content and its pieces.
 
     Parameters
@@ -2153,7 +2227,10 @@ def _unit_card(unit: Unit, *, boxed: set[int], issues: list[ReviewIssue]) -> str
     boxed
         The pages whose boxes the report draws, which links can go to.
     issues
-        The assembly issues about the unit.
+        The assembly and translation issues about the unit.
+    language
+        The language of the document's translations, as a BCP-47 tag; ``None`` when
+        the document has none.
 
     Returns
     -------
@@ -2188,6 +2265,7 @@ def _unit_card(unit: Unit, *, boxed: set[int], issues: list[ReviewIssue]) -> str
     return (
         f'<li class="item" id="unit-{unit_id}"><p class="item-meta">{meta}</p>'
         f"{_unit_content(unit)}{_unit_plain(unit)}"
+        f"{_unit_translation(unit, language=language)}"
         f'<p class="item-meta">From {pieces}</p>{flags}</li>'
     )
 
@@ -2398,6 +2476,47 @@ def _unit_table(table: UnitTable) -> str:
         for number, row in enumerate(table.rows)
     ]
     return f'<table class="item-table"><tbody>{"".join(rows)}</tbody></table>'
+
+
+def _unit_translation(unit: Unit, *, language: str | None) -> str:
+    """Show the translations of a unit's texts, each with its plain version.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+    language
+        The language of the translations, as a BCP-47 tag; ``None`` when the
+        document has none.
+
+    Returns
+    -------
+    str
+        Each translation, once each, in the unit's order, followed by its plain
+        version when that differs, or nothing when the unit holds no translation.
+    """
+
+    if language is None:
+        return ""
+    rows = "".join(
+        dict.fromkeys(
+            f'<li dir="auto" lang="{_escape(language)}">{_escape(text.translation)}'
+            + (
+                f" &rarr; {_escape(text.translation_plain)}"
+                if text.translation_plain not in {None, text.translation}
+                else ""
+            )
+            + "</li>"
+            for text in unit_texts(unit)
+            if text.translation is not None
+        )
+    )
+    return (
+        f'<div class="item-translation"><p>Translation into {_escape(language)}:</p>'
+        f"<ul>{rows}</ul></div>"
+        if rows
+        else ""
+    )
 
 
 def _verifier_text(verification: PageVerification | SurveyVerification | None) -> str:

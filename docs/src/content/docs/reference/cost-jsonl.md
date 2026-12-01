@@ -131,6 +131,10 @@ The figures the cost estimate and the `max_cost` checks use.
 - `TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS` = `6000`: The output tokens of a
   typical verdict on the survey, thinking included, for the estimate: three
   quarters of a typical survey answer, as for a page.
+- `TYPICAL_TRANSLATION_OUTPUT_TOKENS` = `8000`: The output tokens of a typical
+  batch of translations, thinking included, for the estimate. It is not measured
+  yet. A batch's answer gives each of its texts again in the other language, so
+  it is set to the same value as a survey answer.
 - `TYPICAL_VERDICT_OUTPUT_TOKENS` = `3000`: The output tokens of a typical
   verdict on a page, thinking included, for the estimate.
 

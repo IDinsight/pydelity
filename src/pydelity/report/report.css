@@ -289,12 +289,14 @@ figcaption {
   margin-block: 0.25rem 0;
 }
 
-.item-plain {
+.item-plain,
+.item-translation {
   border-inline-start: 3px solid var(--border);
   padding-inline-start: 0.5rem;
 }
 
-.item-plain p {
+.item-plain p,
+.item-translation p {
   font-weight: 600;
   margin-block: 0.25rem 0;
 }

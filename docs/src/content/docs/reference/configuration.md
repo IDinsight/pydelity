@@ -41,7 +41,9 @@ All the settings for a pydelity run.
   from this run or an earlier one.
 
 - `pause` (boolean; default `true`): Whether to stop after a step that wrote new
-  output, so it can be checked before the next step is paid for.
+  output, so it can be checked before the next step is paid for. After assembly,
+  only a new decision, chain or outline stops the run before translation, not
+  new plain versions or reviews alone.
 - `pdf` (path; required): The PDF to process.
 - `plain_text` (boolean; default `true`): Whether each text in `document.json`
   gets a plain version beside it: its words without the marks and notation that

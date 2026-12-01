@@ -516,7 +516,8 @@ class Config(BaseModel):
 
     pause: bool = True
     """Whether to stop after a step that wrote new output, so it can be checked before
-    the next step is paid for."""
+    the next step is paid for. After assembly, only a new decision, chain or outline
+    stops the run before translation, not new plain versions or reviews alone."""
 
     pdf: Annotated[Path, AfterValidator(_check_pdf)]
     """The PDF to process."""

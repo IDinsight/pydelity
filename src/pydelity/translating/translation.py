@@ -26,6 +26,8 @@ issues after assembly's.
 
 # Standard Library
 import asyncio
+import json
+import math
 import textwrap
 
 from collections.abc import Callable, Coroutine, Iterable, Mapping, Sequence
@@ -43,13 +45,20 @@ from loguru import logger
 from pydelity.assembling.assembly import DOCUMENT_FILE_NAME, PlannedBatch
 from pydelity.assembling.chains import map_texts, unit_texts
 from pydelity.assembling.llm import StepModel, ask_simplifier
+from pydelity.assembling.prompts import (
+    PLAIN_BATCH_CHARS,
+    PlainBatch,
+    plain_batches,
+    plain_request,
+    simplifier_instructions,
+)
 from pydelity.assembling.prompts import PROMPT_VERSION as PLAIN_PROMPT_VERSION
-from pydelity.assembling.prompts import PlainBatch, plain_batches
 from pydelity.assembling.schemas import (
     AnswerKind,
     AnswerRecord,
     AssemblyCheckResult,
     DocumentFile,
+    PlainAnswer,
     PlainAnswerFile,
     PlainInputs,
     PlainSent,
@@ -63,14 +72,24 @@ from pydelity.assembling.schemas import (
 from pydelity.assembling.validators import check_results as plain_check_results
 from pydelity.assembling.validators import run_plain_checks
 from pydelity.config.schemas import Config
+from pydelity.costs.budget import AssemblyRequestSize
 from pydelity.review import ReviewIssue
 from pydelity.schema_versions import (
     DOCUMENT_SCHEMA_VERSION,
     TRANSLATION_ANSWER_SCHEMA_VERSION,
 )
+from pydelity.surveying.schemas import Facts
 from pydelity.translating.llm import ask_translator
-from pydelity.translating.prompts import PROMPT_VERSION
-from pydelity.translating.schemas import TranslationAnswerFile, TranslationBatchInputs
+from pydelity.translating.prompts import (
+    PROMPT_VERSION,
+    translation_request,
+    translator_instructions,
+)
+from pydelity.translating.schemas import (
+    TranslationAnswer,
+    TranslationAnswerFile,
+    TranslationBatchInputs,
+)
 from pydelity.translating.validators import check_results, run_checks
 from pydelity.utils.answers import (
     answer_file_name,
@@ -80,6 +99,11 @@ from pydelity.utils.answers import (
 )
 from pydelity.utils.files import write_model_atomic
 from pydelity.utils.fingerprints import fingerprint
+
+# What one page adds to the translation requests, in characters, besides its
+# text-layer characters, for the estimate before the page files exist: the ID,
+# language and JSON of each of its texts.
+_PAGE_CHARS = 2_000
 
 # The kind of the answer file of a batch of translations' plain versions, the start of
 # its name.
@@ -1013,6 +1037,33 @@ def _settings(config: Config) -> TranslationSettings:
     )
 
 
+def _sizes_before_document(*, facts: Facts, fixed: int) -> list[AssemblyRequestSize]:
+    """Size requests that carry the PDF's text, before the page files exist.
+
+    Each page adds an allowance plus its text-layer characters to what is sent.
+    That is split into requests of about `PLAIN_BATCH_CHARS` characters each.
+
+    Parameters
+    ----------
+    facts
+        The measured facts, for each page's text-layer characters.
+    fixed
+        What every request carries besides its texts, in characters: the
+        instructions and the answer format.
+
+    Returns
+    -------
+    list[AssemblyRequestSize]
+        One request size per expected batch, or nothing when the PDF has no pages.
+    """
+
+    if not facts.pages:
+        return []
+    sent = sum(_PAGE_CHARS + page.text.chars for page in facts.pages)
+    count = math.ceil(sent / PLAIN_BATCH_CHARS)
+    return [_text_size(fixed + sent // count) for _ in range(count)]
+
+
 def _target_text(translation: str, *, translate_to: str) -> Text:
     """Make a translation a text in the language it is in, for its plain version.
 
@@ -1036,6 +1087,23 @@ def _target_text(translation: str, *, translate_to: str) -> Text:
         translation=None,
         translation_plain=None,
     )
+
+
+def _text_size(chars: int) -> AssemblyRequestSize:
+    """Size a request that carries text only, with no image or PDF.
+
+    Parameters
+    ----------
+    chars
+        The request's instructions, text and answer format, in characters.
+
+    Returns
+    -------
+    AssemblyRequestSize
+        The size, with no saved answer.
+    """
+
+    return AssemblyRequestSize(answered=False, chars=chars, images=0, pdf_pages=0)
 
 
 def _texts(document: DocumentFile) -> list[Text]:
@@ -1228,6 +1296,9 @@ class TranslationResult:
 
     Attributes
     ----------
+    copied
+        How many texts were copied as their translations, already in the language;
+        0 when the document is reused.
     document
         The document.
     plain_asked
@@ -1236,6 +1307,7 @@ class TranslationResult:
         How many texts were sent for their translations.
     """
 
+    copied: int
     document: DocumentFile
     plain_asked: int
     translations_asked: int
@@ -1379,7 +1451,7 @@ async def translate_document(
 
     if plan.reused:
         return TranslationResult(
-            document=plan.document, plain_asked=0, translations_asked=0
+            copied=0, document=plan.document, plain_asked=0, translations_asked=0
         )
     if config.overwrite and plan.asks_model:
         for path in clear_answers(config.output_folder / TRANSLATION_FOLDER_NAME):
@@ -1420,10 +1492,152 @@ async def translate_document(
     )
     write_model_atomic(model=document, path=config.output_folder / DOCUMENT_FILE_NAME)
     logger.info("Translation: wrote {name}", name=DOCUMENT_FILE_NAME)
+    translate_to = plan.inputs.translate_to
     return TranslationResult(
+        copied=sum(
+            _in_language(text, translate_to=translate_to)
+            for text in _texts(plan.document)
+        ),
         document=document,
         plain_asked=sum(len(planned.batch.texts) for planned in batches),
         translations_asked=sum(
             len(planned.batch.texts) for planned in plan.translation_batches
         ),
+    )
+
+
+def translation_plain_request_sizes(
+    plan: TranslationPlan, *, config: Config
+) -> list[AssemblyRequestSize]:
+    """Measure the plain-version requests of translations, for the cost estimate.
+
+    The batches of translations known now are measured as they are. Each batch of
+    texts still to translate adds one plain-version request of its texts, since a
+    translation is about as long as its text.
+
+    Parameters
+    ----------
+    plan
+        The plan, from `plan_translation`.
+    config
+        The run's settings.
+
+    Returns
+    -------
+    list[AssemblyRequestSize]
+        The request size of each batch, or nothing while ``plain_text`` is off or
+        when the document is reused.
+    """
+
+    if not config.plain_text:
+        return []
+    answer_format = len(json.dumps(PlainAnswer.model_json_schema()))
+    batches = [planned.batch for planned in plan.plain_batches] + [
+        planned.batch for planned in plan.translation_batches
+    ]
+    sizes = []
+    for batch in batches:
+        prompts = plain_request(
+            batch,
+            instructions=config.advanced.translation.instructions,
+            subject="translation",
+        )
+        sizes.append(
+            _text_size(len(prompts.system_message) + len(prompts.text) + answer_format)
+        )
+    return sizes
+
+
+def translation_plain_request_sizes_before_document(
+    *, config: Config, facts: Facts
+) -> list[AssemblyRequestSize]:
+    """Size the plain-version requests of translations before ``document.json`` exists.
+
+    Every page's text is counted as translated, so a text already in the language,
+    or one with a saved translation, is counted too.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    facts
+        The measured facts, for each page's text-layer characters.
+
+    Returns
+    -------
+    list[AssemblyRequestSize]
+        One request size per expected batch, or nothing while ``translate_to`` is
+        unset or ``plain_text`` is off.
+    """
+
+    if config.translate_to is None or not config.plain_text:
+        return []
+    instructions = simplifier_instructions(
+        config.advanced.translation.instructions, subject="translation"
+    )
+    return _sizes_before_document(
+        facts=facts,
+        fixed=len(instructions) + len(json.dumps(PlainAnswer.model_json_schema())),
+    )
+
+
+def translation_request_sizes(plan: TranslationPlan) -> list[AssemblyRequestSize]:
+    """Measure the translation requests, for the cost estimate.
+
+    Parameters
+    ----------
+    plan
+        The plan, from `plan_translation`.
+
+    Returns
+    -------
+    list[AssemblyRequestSize]
+        The request size of each batch of texts to translate, in batch order.
+    """
+
+    answer_format = len(json.dumps(TranslationAnswer.model_json_schema()))
+    sizes = []
+    for planned in plan.translation_batches:
+        prompts = translation_request(
+            planned.batch,
+            instructions=planned.inputs.instructions,
+            translate_to=planned.inputs.translate_to,
+        )
+        sizes.append(
+            _text_size(len(prompts.system_message) + len(prompts.text) + answer_format)
+        )
+    return sizes
+
+
+def translation_request_sizes_before_document(
+    *, config: Config, facts: Facts
+) -> list[AssemblyRequestSize]:
+    """Size the translation requests before ``document.json`` exists.
+
+    Every page's text is counted as sent, so a text already in the language, or one
+    with a saved translation, is counted too.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    facts
+        The measured facts, for each page's text-layer characters.
+
+    Returns
+    -------
+    list[AssemblyRequestSize]
+        One request size per expected batch, or nothing while ``translate_to`` is
+        unset.
+    """
+
+    if config.translate_to is None:
+        return []
+    instructions = translator_instructions(
+        config.advanced.translation.instructions, translate_to=config.translate_to
+    )
+    return _sizes_before_document(
+        facts=facts,
+        fixed=len(instructions)
+        + len(json.dumps(TranslationAnswer.model_json_schema())),
     )

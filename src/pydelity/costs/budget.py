@@ -80,6 +80,11 @@ TYPICAL_PAGE_OUTPUT_TOKENS = 4_000
 # estimate: three quarters of a typical survey answer, as for a page.
 TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS = 6_000
 
+# The output tokens of a typical batch of translations, thinking included, for the
+# estimate. It is not measured yet. A batch's answer gives each of its texts again in
+# the other language, so it is set to the same value as a survey answer.
+TYPICAL_TRANSLATION_OUTPUT_TOKENS = 8_000
+
 # The output tokens of a typical verdict on a page, thinking included, for the
 # estimate.
 TYPICAL_VERDICT_OUTPUT_TOKENS = 3_000
@@ -212,7 +217,7 @@ def _unpriced_message(model: str) -> str:
 
 @dataclass(frozen=True)
 class AssemblyRequestSize:
-    """How large one of assembly's requests is, for the assembly estimate.
+    """How large one of assembly's or translation's requests is, for their estimates.
 
     Attributes
     ----------
@@ -223,7 +228,8 @@ class AssemblyRequestSize:
         without the images and the PDF.
     images
         How many page images the request carries: two for a decision, one per page
-        for a chain, none for the outline or a batch of plain versions.
+        for a chain, none for the outline or a batch of plain versions or
+        translations.
     pdf_pages
         How many pages of the PDF the request carries: every page for the outline,
         none for the other requests.
@@ -951,6 +957,84 @@ def estimate_survey(
         requests_max=agents * attempts,
         reused=False,
         verifier=verify,
+    )
+
+
+def estimate_translation(
+    *,
+    config: Config,
+    plain: Sequence[AssemblyRequestSize],
+    translations: Sequence[AssemblyRequestSize],
+) -> StepEstimate:
+    """Estimate what translation will cost, before anything is spent.
+
+    Each request's input tokens are its size divided by `PROMPT_CHARS_PER_TOKEN`.
+    The expected cost is one translator request per batch of texts with
+    `TYPICAL_TRANSLATION_OUTPUT_TOKENS` of output, and one simplifier request per
+    batch of translations with `TYPICAL_PLAIN_OUTPUT_TOKENS`. The maximum is the
+    first request and every check retry of each, each with ``max_output_tokens`` of
+    output and the earlier answers added to its input. Both ignore prompt caching, so
+    they overestimate.
+
+    Parameters
+    ----------
+    config
+        The run's settings, with translation's model and settings.
+    plain
+        The size of each batch of translations to send for their plain versions, none
+        while ``plain_text`` is off.
+    translations
+        The size of each batch of texts to send for their translations.
+
+    Returns
+    -------
+    StepEstimate
+        The step's expected and maximum cost; reused when nothing is to be sent.
+    """
+
+    model = config.translation_model.setting
+    settings = config.advanced.translation
+    longest = settings.max_output_tokens
+    attempts = settings.check_retries + 1
+
+    expected = [
+        _price(
+            config=config,
+            input_tokens=math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN),
+            model=model,
+            output_tokens=min(longest, typical),
+        )
+        for sizes, typical in (
+            (translations, TYPICAL_TRANSLATION_OUTPUT_TOKENS),
+            (plain, TYPICAL_PLAIN_OUTPUT_TOKENS),
+        )
+        for size in sizes
+    ]
+    every = [*translations, *plain]
+    maximum = [
+        _price(
+            config=config,
+            input_tokens=math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN)
+            + attempt * longest,
+            model=model,
+            output_tokens=longest,
+        )
+        for size in every
+        for attempt in range(attempts)
+    ]
+
+    expected_usd, max_usd = _sum_or_none(expected), _sum_or_none(maximum)
+    priced = expected_usd is not None and max_usd is not None
+    return StepEstimate(
+        breaks=None,
+        expected_usd=expected_usd if priced else None,
+        max_usd=max_usd if priced else None,
+        model=model,
+        name="translation",
+        pages=None,
+        requests_max=len(every) * attempts,
+        reused=not every,
+        verifier=False,
     )
 
 

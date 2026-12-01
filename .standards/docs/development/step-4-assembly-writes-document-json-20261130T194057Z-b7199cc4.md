@@ -1315,8 +1315,8 @@ user's go-ahead, after `translating/` existed. `check_dev_009.py` ran with
   `assembling/schemas.py`; `StepModel.step` and `run_agent` (was `_run`) in
   `assembling/llm.py`; `run_translation_step` in `pipeline/runner.py`;
   `translate`, `atranslate` and `TranslationError` exported by the package.
-  Developer's proposals added while building, not yet approved:
-  `TranslationCheckResult`, `TranslationPrompts`, `BatchResult`,
+  Developer's proposals added while building, which the user approved on
+  2026-12-01: `TranslationCheckResult`, `TranslationPrompts`, `BatchResult`,
   `PlannedTranslation`, `TranslationPlan`, `TranslationResult`, `run_agent` and
   `TRANSLATION_FOLDER_NAME`.
 - A text's translation is found by a key of the text, its language and
@@ -1355,7 +1355,7 @@ user's go-ahead, after `translating/` existed. `check_dev_009.py` ran with
 
 ### DEV-010 — Translation in runs, the estimate, the CLI and the report
 
-`Status`: `PENDING` `Depends On`: `DEV-009` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-009` `Acceptance`:
 `AC-041, AC-049, AC-051, AC-052, AC-058, AC-059, AC-093`
 
 **Goal**
@@ -1386,6 +1386,89 @@ assembly, the summary), `src/pydelity/costs/budget.py` (`estimate_translation`),
 The lint commands; pytest and doctests; a scratchpad script running
 `run_pipeline` with and without `translate_to`, paused and continued, and the
 estimate with each switch.
+
+Ran 2026-12-01 from the repo root on HEAD `0af536b` plus uncommitted changes:
+`git diff HEAD -- src` (7 files, 980 insertions, 201 deletions; SHA-256 of that
+diff `dc8d3b180fc3cf1dc9daf3269c06ed10eb56ac08e6bb8e5c46540fdef91c6a4b`). No new
+module, so no reinstall. `check_dev_010.py` ran with `PYTHONPATH=src:.` for the
+mock providers.
+
+- The lint commands passed; interrogate 100%.
+- pytest: 259 passed, 33 failed. The 33 are the same tests that failed after
+  DEV-009 (compared by ID with that run's list). No test runs translation in a
+  run yet.
+- Doctests: 46 passed, 1 skipped.
+- `<scratchpad>/check_dev_010.py <folder>`: 28 of 28 checks passed, with the
+  mock providers for the survey, extraction and page-break verification and
+  stand-ins for assembly's and translation's model calls, as in
+  `check_dev_009.py`.
+  - Estimates: with no `translate_to`, the steps end at `assembly`; with
+    `translate_to="fr"` and `pause=False`, `translation` follows `assembly`;
+    with `pause` on, a fresh folder estimates the survey only. `plain_text` off
+    cut translation's estimate from 6 to 3 requests ($4.64 to $2.32 at most).
+    Once `document.json` exists, the estimate reuses assembly and sizes
+    translation from its plan (6 requests).
+  - A paused run with `-t fr`: runs 1 to 3 paused after the survey, extraction
+    and breaks, as before. Run 4 asked the joiner and outliner, made one
+    estimate in assembly with no Translation line, recorded `translation` as
+    skipped and paused with "Paused after assembly wrote a new document. Check
+    document.json and report.html, then run pydelity again to translate the
+    document, ...". Run 5 reused assembly, estimated translation alone ("about
+    $0.25, at most $4.64 (up to 6 requests ...)"), translated, and summed up
+    "translation completed (35 texts into fr: 35 sent, 0 reused, 0 already in
+    it; 35 plain versions made)". Run 6 made no call and said "translation
+    reused (35 texts into fr)".
+  - Assembled first with `plain_text` off, then run with `plain_text` on and
+    `-t fr` and `pause` on: only assembly's simplifier was asked, the run did
+    not pause, and the one estimate, made in assembly, had an Assembly and a
+    Translation line.
+  - `pause=False -t fr` on a fresh folder: every step completed in one run, the
+    survey's estimate covered all five steps once, and the summary said "35
+    sent, ...; 1 without a translation; 34 plain versions made". The report
+    shows each unit's "Translation into fr:" list (`lang="fr"`), a Translations
+    count and a Translation answers table, and lists the missed text's issue
+    under Translation, linked to unit `u-p0001-011`, whose card carries it too.
+  - With no `translate_to`, `run.json` has no translation step, and neither the
+    summary nor the estimate names translation.
+  - With the translation model set to `openai:gpt-6.2-astra` and
+    `OPENAI_API_KEY` unset, the run raised `MissingApiKeyError` naming it before
+    any request.
+- Reference pages regenerated and formatted: `configuration.md` (`pause`),
+  `cost-jsonl.md` (`TYPICAL_TRANSLATION_OUTPUT_TOKENS`) and `python-api.md`
+  (`run`, `estimate` and the run functions' `TranslationError`).
+- No real model run.
+
+**Implementation Notes**
+
+- Names added: `estimate_translation` and `TYPICAL_TRANSLATION_OUTPUT_TOKENS` in
+  `costs/budget.py`; `translation_request_sizes`,
+  `translation_request_sizes_before_document`,
+  `translation_plain_request_sizes`,
+  `translation_plain_request_sizes_before_document` and
+  `TranslationResult.copied` in `translating/translation.py`. Developer's
+  proposals added while building, for the user's approval: the four size
+  functions and `copied`.
+- `run` and the CLI run translation after assembly when `translate_to` is set.
+  The CLI needed no change: `-t` already set `translate_to`, and its error
+  handling already covers `TranslationError` as a `PydelityError`.
+- The first step that makes a request makes the run's one estimate and checks
+  every following step's API key, translation's included. With `pause` on, a
+  step's estimate covers no later step, except that assembly's covers
+  translation when assembly asks for no decision, chain or outline, since the
+  run then goes on to translation.
+- Before `document.json` exists, translation is estimated from every page's text
+  layer, each page counted at its text plus 2,000 characters, so it counts texts
+  already in the language and translations that would be reused. The plain
+  versions of translations are sized from the same text.
+- The summary's translation counts come from counts the runner keeps in memory:
+  texts sent, copied as already in the language, and reused (the rest).
+- The report shows a unit's translations after its plain versions, each
+  translation's plain version after an arrow when it differs.
+- Outside the affected area: `config/schemas.py` (the `pause` docstring),
+  `api.py` (docstrings of `arun`, `arun_with_questions`, `run` and `aestimate`),
+  `report/report.css` (`.item-translation`) and `translating/translation.py`
+  (the size functions and `copied`).
+- Left for DEV-011: translation's verifier; its estimate line says no verifier.
 
 ### DEV-011 — Translation's verifier
 
@@ -1585,12 +1668,17 @@ Ran 2026-12-01 from the repo root on HEAD `65dfd85` plus uncommitted changes:
     `translation/`, files `translation-`, agent `translator`,
     `TranslationAnswer`, `TranslatedText`, `run_translation_step`. Developer's
     proposal: `TranslationAnswerFile`, `TranslationBatchInputs`; added while
-    building it, not yet approved: `TranslationCheckResult`,
-    `TranslationPrompts`, `BatchResult`, `PlannedTranslation`,
-    `TranslationPlan`, `TranslationResult`, `run_agent` and
-    `TRANSLATION_FOLDER_NAME`.
+    building it, which the user approved on 2026-12-01:
+    `TranslationCheckResult`, `TranslationPrompts`, `BatchResult`,
+    `PlannedTranslation`, `TranslationPlan`, `TranslationResult`, `run_agent`
+    and `TRANSLATION_FOLDER_NAME`.
   - DEV-010: `estimate_translation`. Developer's proposal:
-    `TYPICAL_TRANSLATION_OUTPUT_TOKENS`.
+    `TYPICAL_TRANSLATION_OUTPUT_TOKENS`. Developer's proposals added while
+    building it, for the user's approval: `translation_request_sizes`,
+    `translation_request_sizes_before_document`,
+    `translation_plain_request_sizes`,
+    `translation_plain_request_sizes_before_document` and
+    `TranslationResult.copied`.
   - DEV-011: Developer's proposal: `TranslationVerifierVerdict`.
   - DEV-012: Developer's proposal: reference pages `document-json.md`,
     `assembly-checks.md`, `translation-checks.md`, following
