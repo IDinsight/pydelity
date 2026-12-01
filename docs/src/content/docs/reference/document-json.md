@@ -1,0 +1,751 @@
+---
+title: document.json
+description: Every field of document.json.
+sidebar:
+  order: 8
+---
+
+<!-- Generated from pydelity's code by scripts/generate_reference_docs.py. Run `just docs-reference` instead of editing this file. -->
+
+The contents of `document.json`: the whole PDF as one document.
+
+## `document.json`
+
+The contents of `document.json`: the whole PDF as one document.
+
+- `assembly` (object ([`assembly`](#assembly)); required): How the document was
+  assembled.
+- `containers` (list of objects ([`containers[]`](#containers)); required): The
+  document's bordered or shaded boxes, in order of their first page.
+- `decisions` (list of objects ([`decisions[]`](#decisions)); required): The
+  decisions on breaks whose two judgments differ, in break order.
+- `furniture` (list of objects ([`furniture[]`](#furniture)); required): The
+  page furniture, such as running headers, footers and page numbers, in reading
+  order, outside the reading flow; empty with
+  `advanced.assembly.keep_page_furniture`, which places it in `units`.
+- `issues` (list of objects ([`issues[]`](#issues)); required): Assembly's
+  review issues, then translation's.
+- `left_out` (list of objects ([`left_out[]`](#left_out)); required): The pieces
+  of page content left out as repeats, in page order.
+- `markers` (list of objects ([`markers[]`](#markers)); required): The
+  continuation markers, in page order.
+- `outline` (object ([`outline`](#outline)); required): The document's headings
+  as a tree.
+- `page_count` (integer; required): The PDF's number of pages.
+- `pdf_sha256` (string; required): The PDF's SHA-256 hex digest.
+- `pydelity_version` (string; required): The pydelity version that wrote the
+  file.
+- `schema_version` (string; required): The version of this file's schema,
+  `"MAJOR.MINOR"`.
+- `translation` (object ([`translation`](#translation)) or null; required): How
+  the translations were made; `None` when the document holds none.
+- `units` (list of objects ([`furniture[]`](#furniture)); required): The reading
+  flow: the document's units in reading order.
+
+## `assembly`
+
+How `document.json` was assembled.
+
+- `answers` (list of objects ([`assembly.answers[]`](#assemblyanswers));
+  required): The model answers the document was built from, in the order they
+  were planned; empty when no model answer was needed.
+- `assembled_at` (date and time (ISO 8601); required): When `document.json` was
+  assembled (UTC).
+- `fingerprint` (string; required): `sha256:` fingerprint of `inputs`; a
+  matching file is reused.
+- `inputs` (object ([`assembly.inputs`](#assemblyinputs)); required): What
+  `document.json` depends on.
+- `verified` (boolean; required): Whether assembly's verifier was on and
+  reviewed every model answer used.
+
+## `containers[]`
+
+A bordered or shaded box in the document, which can span pages.
+
+- `container` (string or null; required): The ID of the document container this
+  one sits inside, or `None`.
+- `id` (string; required): The container's ID: `c-` and the ID of its first page
+  container, such as `c-p0003-c01`.
+- `label` (string; required): The label of its first page container.
+- `pages` (list of integers; required): The pages it is on (0-based), in order.
+- `pieces` (list of objects ([`containers[].pieces[]`](#containerspieces));
+  required): Its page containers, in page order.
+
+## `decisions[]`
+
+A decision on a break whose judgments differ, used in place of its verdict.
+
+- `checks` (list of objects ([`decisions[].checks[]`](#decisionschecks));
+  required): The result of each page-break check on the decision, in the order
+  the checks run.
+- `earlier_page_index` (integer; required): The page before the break (0-based).
+- `file` (string; required): The answer file that holds the decision, relative
+  to the output folder.
+- `verdict` (object ([`decisions[].verdict`](#decisionsverdict)); required): The
+  decision, with its reason.
+
+## `furniture[]`
+
+One unit of the document: an item, or items joined across pages.
+
+- `caption_of` (string or null; required): For a caption, the ID of the unit
+  that holds the item it captions; `None` for other units, and when that item is
+  left out or does not exist.
+- `container` (string or null; required): The ID of the document container its
+  first piece sits inside, or `None`.
+- `entries` (list of objects ([`furniture[].entries[]`](#furnitureentries)) or
+  null; required): A list's entries in reading order; `None` for other kinds.
+- `field` (object ([`furniture[].field`](#furniturefield)) or null; required): A
+  field's content; `None` for other kinds.
+- `figure` (object ([`furniture[].figure`](#furniturefigure)) or null;
+  required): A figure's content; `None` for other kinds.
+- `id` (string; required): The unit's ID: `u-` and the ID of its earliest item,
+  such as `u-p0003-007`.
+- `joined` (boolean; required): Whether the unit joins items from more than one
+  page.
+- `kind` (one of `code`, `field`, `figure`, `formula`, `list`, `table`, `text`;
+  required): What kind of content the unit holds, from its earliest item.
+- `label` (string; required): The label of its earliest item.
+- `latex` (string or null; required): A formula in LaTeX; `None` for other
+  kinds.
+- `pages` (list of integers; required): The pages it was made from (0-based), in
+  order.
+- `pieces` (list of objects ([`furniture[].pieces[]`](#furniturepieces));
+  required): The page items it was made from, in reading order.
+- `role` (one of `artifact`, `aside`, `body`, `caption`, `footnote`, `heading`,
+  `navigation`; required): The role of its earliest item.
+- `section_path` (list of strings; required): The IDs of the outline headings it
+  sits under, outermost first; empty when it sits under none.
+- `section_path_text` (list of strings; required): The printed text of each
+  heading in `section_path`, in the same order. A heading with no text gives its
+  label, and an ID that names no unit gives an empty string.
+- `table` (object ([`furniture[].table`](#furnituretable)) or null; required): A
+  table's content; `None` for other kinds.
+- `text` (object ([`furniture[].text`](#furnituretext)) or null; required): The
+  text of a text, code or formula unit; `None` for other kinds.
+
+## `issues[]`
+
+A problem a person should review.
+
+- `check` (one of `references`, `kinds`, `coverage`, `verdict_joins`, `tree`,
+  `order`, `headings`, `navigation`, `plain_versions` or one of `chain_split`,
+  `contents_unmatched`, `heading_left_out`, `verdict_not_applied` or one of
+  `ids`, `continues`, `duplicates`, `joins`, `furniture`, `header_rows`,
+  `repeats`, `markers` or `verdicts_differ` or `start_markers` or
+  `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
+  `containers`, `captions` or one of `reading_order`, `artifacts`,
+  `form_fields`, `text_dropped`, `text_added` or `no_matching_label` or one of
+  `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
+  `writing_direction`, `languages`, `artifact_label` or one of
+  `rotation_differs`, `page_number_differs` or one of `translations`,
+  `plain_versions` or `verifier`; required): What found the problem: a check, a
+  hint or another source. `step` says whose, since two steps can have checks and
+  hints of the same name.
+- `details` (map of string to any value; required): The values the problem is
+  about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
+  and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
+  page or `{"item": "p0004-002"}` on a page break. A `no_matching_label` issue
+  gives the `kind` and `role` that no label fits, with the items' refs and IDs
+  (`item_refs`, `item_ids`). A `verifier` issue gives the problem's `category`,
+  with its `item_ref` on a page. A `verdicts_differ` issue gives the
+  difference's `details`, with the `field`, the `kept` and `verifier` values,
+  and the `item`, `entry` and `cell` where they apply. A `box_forms_differ`
+  issue gives the box's ID on the page before the break and on the page after it
+  (`earlier`, `later`), and the `verdict` that records it, `kept` or `verifier`.
+- `item_id` (string or null; required): The item the problem is about, or `None`
+  when no single item applies.
+- `message` (string; required): What is wrong.
+- `page_index` (integer or null; required): The page the problem is on, or
+  `None` when no single page applies. For page-break verification, it is the
+  page before the break.
+- `step` (one of `survey`, `extraction`, `page_breaks`, `assembly`,
+  `translation`; required): The step whose check found the problem.
+
+## `left_out[]`
+
+A piece of page content left out because a page-break verdict names a repeat.
+
+- `cell` (integer or null; required): For a cell, its position in its row, from
+  0; `None` otherwise.
+- `decided` (boolean; required): Whether a decision named it, rather than the
+  break's kept verdict.
+- `earlier_page_index` (integer; required): The page before the break whose
+  verdict names it (0-based).
+- `item` (string; required): The ID of the item it is, or is part of.
+- `page_index` (integer; required): The page it is on (0-based).
+- `reason` (one of `repeated_item`, `repeated_header_row`, `repeat_cell`;
+  required): Why it is left out.
+- `row` (integer or null; required): For a table row or a cell, the row's
+  position in its table, from 0; `None` otherwise.
+
+## `markers[]`
+
+Words or symbols on a page that say content continues from the page before.
+
+- `cell` (integer or null; required): When a table cell carries the marker, the
+  cell's position in its row, from 0; `None` otherwise.
+- `earlier_page_index` (integer; required): The page before the break the marker
+  is about (0-based).
+- `item` (string; required): The ID of the item that carries the marker.
+- `page_index` (integer; required): The page the marker is on (0-based).
+- `row` (integer or null; required): When a table cell carries the marker, the
+  row's position in its table, from 0; `None` otherwise.
+- `text` (string; required): The marker, as printed.
+- `unit` (string or null; required): The ID of the unit that holds the marker's
+  item, or `None` when the item is left out.
+
+## `outline`
+
+The document's headings as a tree.
+
+- `left_out` (list of objects ([`outline.left_out[]`](#outlineleft_out));
+  required): The heading units left out of the outline, each with why.
+- `nodes` (list of objects ([`outline.nodes[]`](#outlinenodes)); required): The
+  heading units in the outline, in reading order, each with its parent.
+- `unmatched` (list of objects ([`outline.unmatched[]`](#outlineunmatched));
+  required): The contents-page units, entries and rows and the bookmarks that
+  match no heading in the outline, each with why.
+
+## `translation`
+
+How the document's translations were made.
+
+- `answers` (list of objects ([`assembly.answers[]`](#assemblyanswers));
+  required): The model answers the translations and their plain versions were
+  taken from, batches of translations first, each in the order of its first
+  text; empty while the translations are held from an earlier run, or when no
+  model answer was needed.
+- `fingerprint` (string or null; required): `sha256:` fingerprint of `inputs`;
+  `None` while the translations are held from an earlier run.
+- `inputs` (object ([`translation.inputs`](#translationinputs)) or null;
+  required): What the translations depend on; `None` while they are held from an
+  earlier run.
+- `language` (string; required): The language of the translations, as a BCP-47
+  tag.
+- `translated_at` (date and time (ISO 8601); required): When the translations
+  were made (UTC).
+- `verified` (boolean; required): Whether translation's verifier was on and
+  reviewed every model answer used.
+
+## `assembly.answers[]`
+
+A model answer `document.json` was built from.
+
+- `checks` (list of (objects
+  ([`assembly.answers[].checks[]`](#assemblyanswerschecks)) or object
+  ([`decisions[].checks[]`](#decisionschecks)) or object
+  ([`assembly.answers[].checks[]` (TranslationCheckResult)](#assemblyanswerschecks-translationcheckresult)));
+  required): The result of each check on the answer used, the verifier's
+  correction when it is used, in the order the checks run. A decision is checked
+  with page-break verification's checks, and a batch of translations with
+  translation's.
+- `file` (string; required): The answer file, relative to the output folder,
+  such as `assembly/chain-3f2a9c41d07b8e65.json` or
+  `translation/translation-5b07e1c93a2d4f68.json`.
+- `kind` (one of `chain`, `decision`, `outline`, `plain`, `translation`;
+  required): What the answer is about.
+- `page_index` (integer or null; required): The first page the answer is about
+  (0-based): a chain's first page or the page before a decision's break, or
+  `None` when no single page applies.
+- `target` (string or null; required): What the answer is about besides its
+  page: a chain's unit ID, or `None`, as for a batch of plain versions.
+- `verification` (object
+  ([`assembly.answers[].verification`](#assemblyanswersverification)) or null;
+  required): What the step's verifier made of the answer, or `None` when no
+  verifier reviewed it.
+
+## `assembly.inputs`
+
+What `document.json` depends on, which its fingerprint covers.
+
+- `bookmarks` (list of objects
+  ([`assembly.inputs.bookmarks[]`](#assemblyinputsbookmarks)) or null;
+  required): The PDF's bookmarks, from the survey's facts; `None` when they
+  could not be read.
+- `files` (map of string to string; required): Each page file and verdict file
+  assembly read, by its path relative to the output folder, such as
+  `pages/0003.json`, with the `sha256:` digest of its bytes.
+- `instructions` (string or null; required): The user's assembly instructions,
+  if any.
+- `keep_page_furniture` (boolean; required): Whether page furniture is placed in
+  the reading flow.
+- `model` (string; required): The assembly model, as `<provider>:<model-id>`.
+- `pdf_sha256` (string; required): The PDF's SHA-256 hex digest.
+- `plain_text` (boolean; required): Whether texts get plain versions.
+- `profile` (object ([`assembly.inputs.profile`](#assemblyinputsprofile));
+  required): The survey's profile of the PDF.
+- `prompt_version` (integer; required): The version of assembly's prompts.
+- `rendering` (object ([`assembly.inputs.rendering`](#assemblyinputsrendering));
+  required): How the page images were made.
+- `settings` (object ([`assembly.inputs.settings`](#assemblyinputssettings));
+  required): The assembly settings used.
+
+## `containers[].pieces[]`
+
+One page's part of a document container.
+
+- `bbox` (list of numbers; required): The container's `[x0, y0, x1, y1]` in
+  points on the displayed page.
+- `container` (string; required): The container's ID in the page file, such as
+  `p0003-c01`.
+- `page_index` (integer; required): The page (0-based).
+
+## `decisions[].checks[]`
+
+The result of one check on a verdict for the break.
+
+- `attempts` (integer; required): How many verdicts were checked: 1 plus the
+  retries used.
+- `failures` (list of objects
+  ([`decisions[].checks[].failures[]`](#decisionschecksfailures)); required):
+  The problems the check found in the verdict. A review issue made from a
+  failure on the kept verdict names its item by ID in `item_id`.
+- `name` (one of `ids`, `continues`, `duplicates`, `joins`, `furniture`,
+  `header_rows`, `repeats`, `markers`; required): The check.
+- `passed` (boolean; required): Whether the verdict passed: `failures` is empty.
+
+## `decisions[].verdict`
+
+A verdict on one break: whether content continues across it, and how.
+
+- `containers` (list of objects
+  ([`decisions[].verdict.containers[]`](#decisionsverdictcontainers));
+  required): Each bordered or shaded box that continues across the break, also
+  when the content inside it starts a new unit on the later page; empty when
+  none does.
+- `continues` (boolean; required): Whether any content carries on from the
+  earlier page to the later page.
+- `mismatched_boxes` (list of objects
+  ([`decisions[].verdict.mismatched_boxes[]`](#decisionsverdictmismatched_boxes));
+  required): Each box or table that carries on across the break as a table item
+  on one page and a container on the other, named by the table's item ID on its
+  page and the container's ID on the other. No piece joins such a box's content.
+  Empty when there is none.
+- `pieces` (list of objects
+  ([`decisions[].verdict.pieces[]`](#decisionsverdictpieces)); required): Each
+  piece of content that carries on across the break; empty when nothing
+  continues.
+- `reason` (string; required): Why, in a sentence or two, quoting the text that
+  decides it.
+
+## `furniture[].entries[]`
+
+One entry of a list unit.
+
+- `id` (string; required): The entry's ID: its unit's ID and its position from
+  1, such as `u-p0003-007.2`.
+- `level` (integer; required): How deeply the entry is nested: 0 for the top
+  level.
+- `marker` (string or null; required): The entry's bullet or number as printed,
+  from its first source, or `None`.
+- `sources` (list of objects
+  ([`furniture[].entries[].sources[]`](#furnitureentriessources)); required):
+  The page entries or text items its text was copied from, in order.
+- `text` (object ([`furniture[].text`](#furnituretext)); required): The entry's
+  text.
+
+## `furniture[].field`
+
+A form field's content.
+
+- `checked` (boolean or null; required): Whether a checkbox or radio button is
+  marked; `None` for other fields.
+- `field_type` (one of `text`, `checkbox`, `radio`, `choice`, `signature`;
+  required): The field's type.
+- `fillable_name` (string or null; required): The name of the PDF's fillable
+  form field this is, or `None`.
+- `options` (list of objects ([`furniture[].text`](#furnituretext)); required):
+  The choices of a choice field; empty for other fields.
+- `prompt` (object ([`furniture[].text`](#furnituretext)) or null; required):
+  The field's printed label or question, or `None`.
+- `value` (object ([`furniture[].text`](#furnituretext)) or null; required): The
+  value filled in or written on the field, or `None` when it is empty.
+
+## `furniture[].figure`
+
+A figure's content.
+
+- `crop` (string; required): The figure's image, cut from the page: its path
+  relative to the output folder, such as `figures/p0003-004.png`.
+- `description` (object ([`furniture[].text`](#furnituretext)); required): What
+  the figure shows.
+- `text` (object ([`furniture[].text`](#furnituretext)) or null; required): Any
+  text inside the figure, or `None`.
+
+## `furniture[].pieces[]`
+
+One page item a unit was made from.
+
+- `bbox` (list of numbers; required): The item's `[x0, y0, x1, y1]` in points on
+  the displayed page.
+- `container` (string or null; required): The ID of the page container the item
+  sits inside, or `None`.
+- `entries` (list of strings or null; required): For a list item, the IDs of its
+  entries the unit holds; `None` for other kinds.
+- `item` (string; required): The item's ID in the page file.
+- `page_index` (integer; required): The page (0-based).
+
+## `furniture[].table`
+
+A table unit's content: rows of cells, with spans as in HTML.
+
+- `header_rows` (integer; required): How many rows at the top are header rows.
+- `rows` (list of list of objects
+  ([`furniture[].table.rows[][]`](#furnituretablerows)); required): The rows
+  from top to bottom, each with its cells in reading order.
+
+## `furniture[].text`
+
+A string of the document's words, with its plain version and translation.
+
+- `language` (string or null; required): The BCP-47 tag of the text's language,
+  from the item it was copied from; `None` when page extraction gave none.
+- `plain` (string or null; required): The text without the marks and notation
+  that annotate it; `None` when no plain version is held.
+- `text` (string; required): The text as printed.
+- `translation` (string or null; required): The text translated into
+  `translation.language`; `None` when no translation is held.
+- `translation_plain` (string or null; required): The translation's plain
+  version; `None` when none is held.
+
+## `outline.left_out[]`
+
+A heading left out of the outline.
+
+- `reason` (string; required): Why it is left out, such as that it titles a box
+  or a table.
+- `unit` (string; required): The heading unit's ID.
+
+## `outline.nodes[]`
+
+A heading in the outline.
+
+- `parent` (string or null; required): The ID of the heading unit it sits under,
+  or null at the top level.
+- `unit` (string; required): The heading unit's ID.
+
+## `outline.unmatched[]`
+
+A contents-page entry or bookmark that matches no heading in the outline.
+
+- `reason` (string; required): Why it matches none.
+- `ref` (string; required): A contents-page unit's ID, an entry's ID, a row as
+  &lt;unit id&gt;/r&lt;row&gt;, or a bookmark as bookmark-&lt;n&gt;, numbered
+  from 0.
+
+## `translation.inputs`
+
+What the translations depend on, which their fingerprint covers.
+
+- `assembly_fingerprint` (string; required): The fingerprint of the assembly the
+  translations were made for.
+- `instructions` (string or null; required): The user's translation
+  instructions, if any.
+- `model` (string; required): The translation model, as `<provider>:<model-id>`.
+- `plain_text` (boolean; required): Whether translations get plain versions.
+- `prompt_version` (integer; required): The version of translation's prompts.
+- `settings` (object
+  ([`translation.inputs.settings`](#translationinputssettings)); required): The
+  translation settings used.
+- `translate_to` (string; required): The language translated into, as a BCP-47
+  tag.
+
+## `assembly.answers[].checks[]`
+
+The result of one of assembly's checks on a model answer.
+
+- `attempts` (integer; required): How many answers were checked: 1 plus the
+  retries used.
+- `failures` (list of objects
+  ([`decisions[].checks[].failures[]`](#decisionschecksfailures)); required):
+  The problems the check found in the answer.
+- `name` (one of `references`, `kinds`, `coverage`, `verdict_joins`, `tree`,
+  `order`, `headings`, `navigation`, `plain_versions`; required): The check.
+- `passed` (boolean; required): Whether the answer passed: `failures` is empty.
+
+## `assembly.answers[].checks[]` (TranslationCheckResult)
+
+The result of one of translation's checks on a model answer.
+
+- `attempts` (integer; required): How many answers were checked: 1 plus the
+  retries used.
+- `failures` (list of objects
+  ([`decisions[].checks[].failures[]`](#decisionschecksfailures)); required):
+  The problems the check found in the answer.
+- `name` (one of `translations`, `plain_versions`; required): The check.
+- `passed` (boolean; required): Whether the answer passed: `failures` is empty.
+
+## `assembly.answers[].verification`
+
+What the verifier made of a model answer `document.json` was built from.
+
+- `attempts` (integer; required): How many verdicts the verifier gave: 1 plus
+  the retries its correction used.
+- `correction_applied` (boolean; required): Whether the verifier's correction is
+  used in place of the answer.
+- `correction_failures` (list of (objects
+  ([`assembly.answers[].checks[]`](#assemblyanswerschecks)) or object
+  ([`decisions[].checks[]`](#decisionschecks)) or object
+  ([`assembly.answers[].checks[]` (TranslationCheckResult)](#assemblyanswerschecks-translationcheckresult)));
+  required): The checks a correction that is not used still failed; empty when
+  it is used or there is none.
+- `passed` (boolean; required): Whether the verifier passed the answer.
+- `problems` (list of objects
+  ([`assembly.answers[].verification.problems[]`](#assemblyanswersverificationproblems));
+  required): The problems the verifier found; empty when it passed the answer.
+  Those its correction did not fix are review issues.
+
+## `assembly.inputs.bookmarks[]`
+
+One entry of the PDF's bookmarks (outline).
+
+- `level` (integer; required): Nesting level, 1 for top-level bookmarks.
+- `page_index` (integer or null; required): The page the bookmark points to, or
+  `None` when it points nowhere.
+- `title` (string; required): The bookmark's title.
+
+## `assembly.inputs.profile`
+
+What later steps depend on: how the PDF's pages are laid out.
+
+- `continuation_notes` (list of strings; required): How content continues from
+  one page to the next.
+- `labels` (list of objects
+  ([`assembly.inputs.profile.labels[]`](#assemblyinputsprofilelabels));
+  required): The labels for this PDF's content; always includes `other`.
+- `languages` (list of strings; required): BCP-47 tags in standard form: the
+  user's languages, then the model's.
+- `page_numbering` (list of objects
+  ([`assembly.inputs.profile.page_numbering[]`](#assemblyinputsprofilepage_numbering));
+  required): How printed page numbers relate to page indexes, by range of pages.
+- `rotation` (list of objects
+  ([`assembly.inputs.profile.rotation[]`](#assemblyinputsprofilerotation));
+  required): The rotation that makes each range of pages upright; other pages
+  need none.
+- `start_markers` (list of objects
+  ([`assembly.inputs.profile.start_markers[]`](#assemblyinputsprofilestart_markers));
+  required): Text that marks where a new unit of content starts.
+- `writing_direction` (object
+  ([`assembly.inputs.profile.writing_direction`](#assemblyinputsprofilewriting_direction));
+  required): The writing direction of the pages.
+
+## `assembly.inputs.rendering`
+
+How page images and figure crops are made.
+
+- `crop_dpi` (integer; required): The resolution of figure crops, in dots per
+  inch.
+- `jpeg_quality` (integer; required): The JPEG quality of page images, from 0
+  to 100.
+- `max_dpi` (integer; required): The highest resolution of a page image, in dots
+  per inch.
+
+## `assembly.inputs.settings`
+
+The assembly settings `document.json` depends on.
+
+- `check_retries` (integer; required): How many times a model could answer again
+  after failing the checks.
+- `effort` (one of `low`, `medium`, `high`; required): How hard the models
+  thought before answering.
+- `max_output_tokens` (integer; required): The most tokens one model answer
+  could contain, thinking included.
+
+## `decisions[].checks[].failures[]`
+
+A problem a check found in a model's answer, or a difference from a hint.
+
+- `details` (map of string to any value; required): The values the problem is
+  about. A survey check gives the proposed value and, where it applies, what it
+  was checked against, such as `{"proposed": 9, "page_count": 6}`, and a survey
+  hint gives the measured value and the profile's, such as
+  `{"measured": 90, "profile": 0}`. A page extraction check or hint gives the
+  ref that the model's answer gave the item or container, or `None` when no
+  single one applies, such as `{"item_ref": "t3"}`. That ref comes from the
+  answer, and the page file's items have IDs instead. A page-break verification
+  check or hint gives the IDs of the item, list entry or container it is about,
+  and the row and cell of a table cell, such as `{"item": "p0004-002"}` or
+  `{"cell": 1, "item": "p0004-002", "row": 0}`. A difference between two
+  verdicts for the same break gives the `field` that differs, each verdict's
+  value as `kept` and `verifier`, the `item` and `entry` where the piece ends on
+  the earlier page, and the `cell` of a cell join, such as
+  `{"entry": "p0004-002.3", "field": "join", "item": "p0004-002", "kept": "continue_entry", "verifier": "new_entry"}`.
+- `message` (string; required): What is wrong or differs, starting with the name
+  of the check, hint or comparison.
+- `page_index` (integer or null; required): The page the problem is on, or
+  `None` when no single page applies.
+
+## `decisions[].verdict.containers[]`
+
+A bordered or shaded box that continues across the break.
+
+- `earlier` (string; required): The box's container ID on the earlier page.
+- `later` (string; required): The box's container ID on the later page.
+
+## `decisions[].verdict.mismatched_boxes[]`
+
+A box that is a table on one page of a break and a container on the other.
+
+- `earlier` (string; required): On the earlier page, the table's item ID or the
+  box's container ID.
+- `later` (string; required): On the later page, the table's item ID or the
+  box's container ID.
+
+## `decisions[].verdict.pieces[]`
+
+A piece of content that carries on from the earlier page to the later page.
+
+- `cell_joins` (list of (one of `space`, `no_space`, `dehyphenate`, `newline`,
+  `repeat` or null) or null; required): For `merge_split_row`, one value per
+  cell of the later page's merged row (its first row after the repeated header
+  rows), in the row's cell order: how that cell's text joins the text of the
+  cell above it on the earlier page (`space`, `no_space` or `dehyphenate`),
+  `newline` when the earlier cell's text ends with a finished line and the later
+  cell's text starts a new line, such as a new bullet or sub-heading, `repeat`
+  when the later cell only repeats the earlier cell's text, such as a row label
+  printed again, so that the text is kept once, or null when either cell has no
+  text. Null for every other join.
+- `earlier_entry` (string or null; required): When the piece ends in a list
+  entry on the earlier page, that entry's ID; null otherwise.
+- `earlier_item` (string; required): The ID of the item where the piece ends on
+  the earlier page.
+- `join` (one of `continue_text`, `continue_entry`, `new_entry`, `append_rows`,
+  `merge_split_row`; required): How the piece joins across the break.
+- `later_entry` (string or null; required): When the piece starts in a list
+  entry on the later page, that entry's ID; null otherwise.
+- `later_item` (string; required): The ID of the item where the piece starts on
+  the later page.
+- `markers` (list of objects
+  ([`decisions[].verdict.pieces[].markers[]`](#decisionsverdictpiecesmarkers));
+  required): Words or symbols on the continued unit on the later page that say
+  it continues; empty when there are none.
+- `repeated_header_rows` (integer or null; required): For `append_rows` and
+  `merge_split_row`, how many rows at the top of the later page's table repeat
+  the earlier table's header, 0 when none do; null for every other join.
+- `repeated_items` (list of strings; required): The IDs of items on the later
+  page, before the continued unit, that repeat what the earlier page printed for
+  it, such as a repeated title; empty when there are none.
+- `text_join` (one of `space`, `no_space`, `dehyphenate`, `newline`, `repeat` or
+  null; required): For `continue_text` and `continue_entry`, how the two pieces
+  of text join: `space`, `no_space` or `dehyphenate`, or `newline` between code
+  items. Null for every other join.
+
+## `furniture[].entries[].sources[]`
+
+The page content a list entry or table cell was copied from.
+
+- `cell` (integer or null; required): For a table cell, its position in its row,
+  from 0; `None` otherwise.
+- `entry` (string or null; required): For a list entry, its ID in the page file,
+  such as `p0003-007.2`; `None` otherwise.
+- `item` (string; required): The item's ID in the page file.
+- `page_index` (integer; required): The page (0-based).
+- `row` (integer or null; required): For a table cell, the row's position in its
+  table, from 0; `None` otherwise.
+
+## `furniture[].table.rows[][]`
+
+One cell of a table unit. A cell covered by another cell's span is left out.
+
+- `col_span` (integer; required): How many columns the cell spans: 1 for one
+  column.
+- `figures` (list of strings; required): The IDs of the figure units shown in
+  the cell.
+- `row_span` (integer; required): How many rows the cell spans: 1 for one row.
+- `sources` (list of objects
+  ([`furniture[].entries[].sources[]`](#furnitureentriessources)); required):
+  The page cells its text was copied from, in order.
+- `text` (object ([`furniture[].text`](#furnituretext)) or null; required): The
+  cell's text; `None` when the cell is empty.
+
+## `translation.inputs.settings`
+
+The translation settings the translations depend on.
+
+- `check_retries` (integer; required): How many times a model could answer again
+  after failing the checks.
+- `effort` (one of `low`, `medium`, `high`; required): How hard the models
+  thought before answering.
+- `max_output_tokens` (integer; required): The most tokens one model answer
+  could contain, thinking included.
+
+## `assembly.answers[].verification.problems[]`
+
+A problem the verifier found in a model answer.
+
+- `description` (string; required): What is wrong and where, so that a person
+  can find it.
+- `ref` (string or null; required): The item, list entry, row, cell, unit or
+  text ID the problem is about, as the request names it; null when it is about
+  none in particular.
+
+## `assembly.inputs.profile.labels[]`
+
+A name for one kind of content in this PDF, with its role and allowed kinds.
+
+- `description` (string; required): What content gets this label.
+- `kinds` (list of one of `code`, `field`, `figure`, `formula`, `list`, `table`,
+  `text`; required): The kinds of item this label may be given to; at least one.
+- `name` (string; required): The label's name, unique in the PDF regardless of
+  case.
+- `role` (one of `artifact`, `aside`, `body`, `caption`, `footnote`, `heading`,
+  `navigation`; required): The role content with this label plays.
+
+## `assembly.inputs.profile.page_numbering[]`
+
+Consecutive pages whose printed numbers follow one style and offset.
+
+- `first_page_index` (integer; required): The first page of the range (0-based).
+- `last_page_index` (integer; required): The last page of the range, inclusive.
+- `offset` (integer or null; required): The printed number minus the page index,
+  or `None` when the pages print no numbers that follow the page index.
+- `style` (one of `arabic`, `roman`, `other`, `none`; required): How the numbers
+  are written.
+
+## `assembly.inputs.profile.rotation[]`
+
+Consecutive pages whose content needs the same rotation to be upright.
+
+- `degrees` (one of `0`, `90`, `180`, `270`; required): The clockwise rotation
+  that makes the displayed page's content upright.
+- `first_page_index` (integer; required): The first page of the range (0-based).
+- `last_page_index` (integer; required): The last page of the range, inclusive.
+
+## `assembly.inputs.profile.start_markers[]`
+
+Text that marks where a new unit of content starts.
+
+- `description` (string; required): What starts where the text appears.
+- `text` (string; required): The text, as printed.
+
+## `assembly.inputs.profile.writing_direction`
+
+The writing direction of the PDF's pages.
+
+- `default` (one of `ltr`, `rtl`, `ttb`; required): The direction of every page
+  no range covers.
+- `ranges` (list of objects
+  ([`assembly.inputs.profile.writing_direction.ranges[]`](#assemblyinputsprofilewriting_directionranges));
+  required): Ranges of pages whose direction differs from `default`.
+
+## `decisions[].verdict.pieces[].markers[]`
+
+Words or symbols on the continued unit that say it continues.
+
+- `cell` (integer or null; required): When a table cell carries the marker, the
+  cell's position in its row, from 0; null otherwise.
+- `item` (string; required): The ID of the item on the later page that carries
+  the marker.
+- `row` (integer or null; required): When a table cell carries the marker, the
+  row's position among the table's rows, from 0; null otherwise.
+- `text` (string; required): The marker, as printed.
+
+## `assembly.inputs.profile.writing_direction.ranges[]`
+
+Consecutive pages written in one direction.
+
+- `direction` (one of `ltr`, `rtl`, `ttb`; required): The writing direction on
+  these pages.
+- `first_page_index` (integer; required): The first page of the range (0-based).
+- `last_page_index` (integer; required): The last page of the range, inclusive.

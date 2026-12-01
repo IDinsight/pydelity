@@ -7,8 +7,8 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 
 `Cycle`: `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -1560,8 +1560,8 @@ mock providers.
   `PlannedTranslation.saved` and `TranslationResult.reviewed` in
   `translating/translation.py`; `AnswerVerdict` in `assembling/schemas.py`, the
   verdicts' base, public now that translation's verdict derives from it (it was
-  `_VerifierVerdict`). Developer's proposals added while building, for the
-  user's approval: `AnswerVerdict`, `TranslationAnswerFile.kept`,
+  `_VerifierVerdict`). Developer's proposals added while building, which the
+  user approved on 2026-12-01: `AnswerVerdict`, `TranslationAnswerFile.kept`,
   `verify_translations`, `PlannedTranslation.saved` and
   `TranslationResult.reviewed`.
 - The review follows assembly's: the request is the batch's translation request
@@ -1597,8 +1597,7 @@ mock providers.
 
 ### DEV-012 — Reference pages, smoke script and package description
 
-`Status`: `PENDING` `Depends On`: `DEV-011` `Acceptance`:
-`AC-066, AC-068, AC-071`
+`Status`: `DONE` `Depends On`: `DEV-011` `Acceptance`: `AC-066, AC-068, AC-071`
 
 **Goal**
 
@@ -1627,6 +1626,73 @@ The lint commands; `just lint` (outside the sandbox if prek needs its cache);
 `just build` and the smoke script on the built wheel (it needs Tester's stand-in
 routes for the new requests; if they do not exist yet, the limitation is
 recorded); pytest and doctests.
+
+Ran 2026-12-01 from the repo root on HEAD `53d597c` plus uncommitted changes:
+`git diff HEAD -- scripts pyproject.toml` (2 files; SHA-256 of that diff
+`151145e290db216f8369cf3d2286f1d58c7b043c2b66d1946f3439bc74ba6fb1`), and the
+regenerated pages under `docs/src/content/docs/reference/` (3 new, 7 changed).
+No source module changed, so no reinstall.
+
+- The lint commands passed; interrogate 100%. `just lint` passed (outside the
+  sandbox), with the reference pages regenerated and formatted and markdownlint
+  passing.
+- pytest: 259 passed, 33 failed. The 33 are the same tests that failed after
+  DEV-011 (compared by ID with that run's list).
+- Doctests: 46 passed, 1 skipped.
+- Reference pages: 16 written. New: `document-json.md` (order 8, every field of
+  `DocumentFile` and the models nested in it), `assembly-checks.md` (order 15)
+  and `translation-checks.md` (order 16). `run-json.md` and the later pages
+  moved down one place in the side panel. `python-api.md` now links
+  `DocumentFile` to `document-json`. The new settings, CLI options, functions
+  and `cost.jsonl` `target` were already on `configuration.md`, `cli.md`,
+  `python-api.md` and `cost-jsonl.md`, generated from the code in earlier steps.
+- `just build` passed: the wheel and sdist of 0.4.0 built and
+  `twine check --strict` passed. The wheel's `Summary` is the new description.
+- `scripts/smoke_installed_wheel.py` on that wheel (pip downloaded the
+  dependencies from PyPI, with the user's go-ahead): 3 of 13 checks passed, exit
+  code 1. `pydelity --version` and both "pydelity is the installed copy" checks
+  passed. Each of the 4 runs (command and Python API, Anthropic and OpenAI)
+  stopped with `AssemblyError`: "Outline, outliner: the model gave no usable
+  answer: Exceeded maximum output retries (2)". The stand-in has no route for
+  the outliner, so it answers the outline request with the survey answer, which
+  does not validate as an `OutlineAnswer`. A run in the repo against the
+  stand-in stops the same way with `plain_text` on or off: past page-break
+  verification, the test PDF's first request is the outline's (DEV-006), and
+  with `plain_text` on, 3 simplifier attempts also get the survey answer. See
+  the limitation below.
+
+**Implementation Notes**
+
+- Names added in `scripts/generate_reference_docs.py`: `assembly_checks_page`
+  and `translation_checks_page`, following the other `*_checks_page` functions,
+  and `_code_path`, which writes a model's path as code for its heading and the
+  links to it.
+- The check pages take each check's text from its docstring (`CHECKS`,
+  `OUTLINE_CHECKS`, `check_plain_versions` and `check_translations`). The
+  introductions and the other review issues (`chain_split`,
+  `contents_unmatched`, `heading_left_out`, `verdict_not_applied`, `verifier`)
+  are written in the generator from the modules' docstrings and the code that
+  makes each issue. Decisions are described as going through page-break
+  verification's checks, with a link to that page.
+- `AnswerRecord.checks` holds a union of three check results, and
+  `AssemblyCheckResult` and `TranslationCheckResult` reach the same path,
+  `assembly.answers[].checks[]`, so markdownlint failed on the duplicate
+  heading. The generator now gives a model whose path another model took first
+  its class name after the path, such as
+  `` `assembly.answers[].checks[]` (TranslationCheckResult) ``. No other page
+  changed from this.
+- The package description now names assembly into one document and translation,
+  and what `document.json` holds (the outline, plain versions and translations).
+  README and the docs site's other pages are Documenter's.
+- Limitation: `AC-066` is not met yet, and CI's wheel smoke job fails on this
+  branch until it is. `scripts/smoke_installed_wheel.py` is unchanged. Running
+  the smoke runs through assembly and translation needs the stand-in's routes
+  and canned answers for the outliner and the simplifier (and the translator and
+  its simplifier requests once a run sets `translate_to`), which are Tester's,
+  in `tests/fixtures/mock_providers.py` and its answer fixtures. Once they
+  exist, the script needs a Developer change: `--translate-to` on the command
+  and `translate_to` in the Python API run, checks that `document.json` loads
+  with units and translations, and `EXPECTED_REQUESTS` for the new requests.
 
 ### DEV-013 — Section path texts
 
@@ -1777,12 +1843,13 @@ Ran 2026-12-01 from the repo root on HEAD `65dfd85` plus uncommitted changes:
     `TranslationResult.copied`.
   - DEV-011: Developer's proposal: `TranslationVerifierVerdict`, which the user
     approved on 2026-12-01 with the go-ahead to start DEV-011. Developer's
-    proposals added while building it, for the user's approval: `AnswerVerdict`,
-    `TranslationAnswerFile.kept`, `verify_translations`,
+    proposals added while building it, which the user approved on 2026-12-01:
+    `AnswerVerdict`, `TranslationAnswerFile.kept`, `verify_translations`,
     `PlannedTranslation.saved` and `TranslationResult.reviewed`.
   - DEV-012: Developer's proposal: reference pages `document-json.md`,
     `assembly-checks.md`, `translation-checks.md`, following
-    `page-break-json.md` and `page-break-checks.md`.
+    `page-break-json.md` and `page-break-checks.md`, which the user approved on
+    2026-12-01 with the go-ahead to start DEV-012.
 - Local choice: the summary's assembly and translation counts come from counts
   the runner keeps in memory, since the design adds no count field to
   `run.json`.

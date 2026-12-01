@@ -843,8 +843,8 @@ writes no `run.json` and no report, and does not prompt for input.
 - `ConfigError`: One or more settings are invalid.
 - `CostEstimate`: A run's likely and maximum cost, estimated before it spends
   anything.
-- `DocumentFile`: The contents of `document.json`: the whole PDF as one
-  document.
+- [`DocumentFile`](../document-json/): The contents of `document.json`: the
+  whole PDF as one document.
 - `ExtractionError`: Page extraction could not get a usable answer for a page.
 - `MissingApiKeyError`: The API key for the selected model provider is missing
   or empty.

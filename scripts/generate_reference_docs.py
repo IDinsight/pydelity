@@ -4,12 +4,12 @@
 Run it with ``just docs-reference``; ``just lint`` runs it before formatting Markdown.
 It writes one Markdown page per topic to ``docs/src/content/docs/reference/``: the
 settings, the ``pydelity`` command, the Python API, each output file, and the checks
-of the survey, page extraction and page-break verification. The pages come from the
-Pydantic models and their field docstrings, the Typer command, the public functions
-and their NumPy docstrings, and the constants the probe, the cost estimate and the
-page-break checks use. Prettier formats the pages afterward, and running both again
-gives the same bytes, so CI catches a page the code has outgrown and a new page left
-uncommitted.
+of the survey, page extraction, page-break verification, assembly and translation.
+The pages come from the Pydantic models and their field docstrings, the Typer
+command, the public functions and their NumPy docstrings, the checks' docstrings, and
+the constants the probe, the cost estimate and the page-break checks use. Prettier
+formats the pages afterward, and running both again gives the same bytes, so CI
+catches a page the code has outgrown and a new page left uncommitted.
 """
 
 # Standard Library
@@ -41,6 +41,8 @@ from pydantic.fields import FieldInfo
 import pydelity
 
 from pydelity import cli, errors
+from pydelity.assembling import validators as assembly_checks
+from pydelity.assembling.schemas import DocumentFile
 from pydelity.config.schemas import Config
 from pydelity.costs import budget
 from pydelity.costs.schemas import CostEstimate, LedgerEntry
@@ -52,6 +54,7 @@ from pydelity.providers.profiles import PROFILES
 from pydelity.providers.schemas import Uploads
 from pydelity.surveying import probe, validators
 from pydelity.surveying.schemas import PdfFacts, PdfSurvey
+from pydelity.translating import validators as translation_checks
 from pydelity.verifying import validators as break_checks
 from pydelity.verifying.schemas import BreakFile
 
@@ -79,6 +82,7 @@ _CHECK_REFERENCES = {
 _CLASS_PAGES = {
     "BreakFile": "page-break-json",
     "Config": "configuration",
+    "DocumentFile": "document-json",
     "PageFile": "page-json",
     "PdfFacts": "pdf-facts-json",
     "PdfSurvey": "pdf-survey-json",
@@ -296,6 +300,24 @@ def _choices(values: list[object]) -> str:
     return names[0] if len(names) == 1 else "one of " + ", ".join(names)
 
 
+def _code_path(path: str) -> str:
+    """Write a model's path in the file as code, with any class name after it.
+
+    Parameters
+    ----------
+    path
+        The path, such as ``facts.pages[]`` or ``checks[] (TranslationCheckResult)``.
+
+    Returns
+    -------
+    str
+        Such as ```facts.pages[]``` or ```checks[]` (TranslationCheckResult)``.
+    """
+
+    base, _, class_name = path.partition(" (")
+    return f"`{base}` ({class_name}" if class_name else f"`{path}`"
+
+
 def _constants(module: types.ModuleType) -> list[str]:
     """List a module's public constants with the comment written above each.
 
@@ -482,7 +504,9 @@ def _model_section(path: str, model: type[BaseModel], links: dict[type, str]) ->
     Parameters
     ----------
     path
-        The section's path, such as ``facts.pages[]``.
+        The section's path, such as ``facts.pages[]``, or
+        ``checks[] (TranslationCheckResult)`` for a model whose path another model
+        took first.
     model
         The Pydantic model.
     links
@@ -496,7 +520,9 @@ def _model_section(path: str, model: type[BaseModel], links: dict[type, str]) ->
 
     summary = _docstring_parts(model.__doc__)[0].split("\n\n")[0]
     items = "\n".join(_field_items(model, links))
-    heading = path if " " in path else f"`{path}`"
+    # A top-level label such as ``Cost estimate`` is a heading of words, not code.
+    is_label = " " in path and " (" not in path
+    heading = path if is_label else _code_path(path)
     return f"## {heading}\n\n{_prose(summary)}\n\n{items}"
 
 
@@ -517,7 +543,9 @@ def _models_page_body(
     Returns
     -------
     str
-        The sections, the top level first and then breadth first.
+        The sections, the top level first and then breadth first. A model that a
+        union puts at a path another model took first has its class name after the
+        path, such as ``checks[] (TranslationCheckResult)``.
     """
 
     links: dict[type, str] = {root: label}
@@ -526,12 +554,16 @@ def _models_page_body(
     while queue:
         path, model = queue.popleft()
         ordered.append((path, model))
+        # A nested model's path continues its parent's, without the class name.
+        prefix = "" if model is root else f"{path.partition(' (')[0]}."
         for name, field in model.model_fields.items():
             for child, suffix in _nested_models(field.annotation, key_names.get(name)):
                 if child not in links:
-                    prefix = "" if model is root or " " in path else f"{path}."
-                    links[child] = f"{prefix}{name}{suffix}"
-                    queue.append((links[child], child))
+                    child_path = f"{prefix}{name}{suffix}"
+                    if child_path in links.values():
+                        child_path = f"{child_path} ({child.__name__})"
+                    links[child] = child_path
+                    queue.append((child_path, child))
     return "\n\n".join(_model_section(path, model, links) for path, model in ordered)
 
 
@@ -554,7 +586,7 @@ def _named_type(annotation: object, links: dict[type, str]) -> str:
 
     if annotation in links:
         path = links[annotation]  # ty: ignore[invalid-argument-type]
-        return f"object ([`{path}`](#{_anchor(path)}))"
+        return f"object ([{_code_path(path)}](#{_anchor(path)}))"
     if isinstance(annotation, type) and issubclass(annotation, Enum):
         return _choices([member.value for member in annotation])
     return _SIMPLE_TYPES.get(
@@ -802,6 +834,129 @@ def _unwrap(annotation: object) -> object:
             return annotation
 
 
+def assembly_checks_page() -> _Page:
+    """Describe assembly's checks and its other review issues.
+
+    Returns
+    -------
+    _Page
+        The page.
+    """
+
+    chain_checks = [
+        f"### `{name}`\n\n{_prose(_check_text(check.__doc__))}"
+        for name, check in assembly_checks.CHECKS.items()
+    ]
+    outline_checks = [
+        f"### `{name}`\n\n{_prose(_check_text(check.__doc__))}"
+        for name, check in assembly_checks.OUTLINE_CHECKS.items()
+    ]
+    plain = _prose(_check_text(assembly_checks.check_plain_versions.__doc__))
+    body = "\n\n".join(
+        [
+            _prose(
+                "Assembly asks its model about three kinds of answer: how a chain's "
+                "items join, the outline, and the plain versions of a batch of texts. "
+                "Each answer, from the model or in a verifier's correction, goes "
+                "through the checks for its kind. A check tests the answer against "
+                "what was sent. Nothing is compared with the survey, and no text is "
+                "compared with the contents pages or the bookmarks. While retries "
+                "remain (``advanced.assembly.check_retries``), an answer that fails a "
+                "check is sent back to the model with every failure listed. The last "
+                "answer is accepted as it is."
+            ),
+            _prose(
+                "What happens to an answer that still fails a check depends on its "
+                "kind. A chain's answer is not used, and the chain stays split, with "
+                "one ``chain_split`` issue that names the checks it fails. The "
+                "outline is used, and each failure becomes a review issue. A batch of "
+                "plain versions is used, and each failure about a text the document "
+                "holds becomes a review issue. A text the batch gives no plain "
+                "version keeps none."
+            ),
+            _prose(
+                "At a break whose verifier ran and whose two verdicts differ, "
+                "assembly first asks its model to decide the break. The decision "
+                "goes through page-break verification's checks, described on "
+                "[Page-break checks](../page-break-checks/), and becomes the break's "
+                "verdict even when it still fails one. Each check it still fails "
+                "becomes a review issue under that check's name."
+            ),
+            _prose(
+                "While assembly's verifier is on (``advanced.assembly.verify``, or "
+                "``verify``), it reviews each decision, chain answer, outline and "
+                "batch of plain versions right after the answer is accepted. Its "
+                "correction is used in place of the answer when it passes every "
+                "check. Otherwise the answer is used."
+            ),
+            _prose(
+                "Every review issue of assembly has ``assembly`` as its ``step`` and "
+                "is listed in ``document.json``'s ``issues``, before translation's. "
+                "Its ``details`` name the answer file in ``assembly/`` as ``file`` "
+                "and the answer's ``kind``: ``chain``, ``decision``, ``outline`` or "
+                "``plain``."
+            ),
+            "## Checks on a chain's answer",
+            *chain_checks,
+            "## Checks on the outline",
+            *outline_checks,
+            "## Check on plain versions",
+            f"### `plain_versions`\n\n{plain}",
+            _prose(
+                "Nothing checks what a plain version says. The plain versions of "
+                "translations get this check too, as translation's."
+            ),
+            "## Other review issues",
+            _prose("These never send an answer back."),
+            "### `chain_split`",
+            _prose(
+                "A chain that stays split, because the model says its items cannot "
+                "be joined or its answer still fails a check after every retry. Each "
+                "of its items is a unit of its own, and nothing is left out. The "
+                "issue is on the chain's first page and item, and its ``details`` "
+                "hold the chain's ``items``, its ``pages`` and the ``unit`` it would "
+                "have made."
+            ),
+            "### `contents_unmatched`",
+            _prose(
+                "A contents-page unit, entry or row, or a bookmark, that the outline "
+                "matches to no heading, with the model's ``reason``. Its ``details`` "
+                "hold the ``ref`` the outline's request gave it."
+            ),
+            "### `heading_left_out`",
+            _prose(
+                "A heading unit the outline leaves out, with the model's ``reason``. "
+                "Its ``details`` hold the ``unit`` and its ``pages``."
+            ),
+            "### `verdict_not_applied`",
+            _prose(
+                "A value in a break's verdict that assembly cannot apply, such as a "
+                "piece that ends in an item not on its page, so assembly skips it. "
+                "The issue is on the page before the break, and its ``details`` hold "
+                "the break's ``pages``, the ``verdict`` the value is in, ``kept`` or "
+                "``decision``, its ``field`` and the IDs it names."
+            ),
+            "### `verifier`",
+            _prose(
+                "A problem assembly's verifier found in an answer whose correction "
+                "is not used, because it gave none or its correction failed a check. "
+                "The issue is on the item and page of the ``ref`` the problem names, "
+                "when it names one."
+            ),
+        ]
+    )
+    return _Page(
+        body=body,
+        description=(
+            "The checks every assembly answer goes through and the other review "
+            "issues assembly records."
+        ),
+        name="assembly-checks",
+        order=15,
+        title="Assembly checks",
+    )
+
+
 def cli_page() -> _Page:
     """Describe the ``pydelity`` command: its argument, options and exit codes.
 
@@ -913,7 +1068,7 @@ def cost_page() -> _Page:
             "estimate uses."
         ),
         name="cost-jsonl",
-        order=9,
+        order=10,
         title="cost.jsonl",
     )
 
@@ -986,7 +1141,7 @@ def extraction_checks_page() -> _Page:
             "with, and the other review issues page extraction records."
         ),
         name="extraction-checks",
-        order=12,
+        order=13,
         title="Page extraction checks",
     )
 
@@ -1008,6 +1163,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     del argv
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     pages = [
+        assembly_checks_page(),
         cli_page(),
         configuration_page(),
         cost_page(),
@@ -1045,24 +1201,33 @@ def main(argv: Sequence[str] | None = None) -> int:
             order=7,
             title="page_breaks/<NNNN>-<NNNN>.json",
         ),
+        model_file_page(
+            description="Every field of document.json.",
+            extra=[],
+            model=DocumentFile,
+            name="document-json",
+            order=8,
+            title="document.json",
+        ),
         python_api_page(),
         model_file_page(
             description="Every field of run.json.",
             extra=[],
             model=RunRecord,
             name="run-json",
-            order=8,
+            order=9,
             title="run.json",
         ),
         survey_checks_page(),
         extraction_checks_page(),
         page_break_checks_page(),
+        translation_checks_page(),
         model_file_page(
             description="Every field of uploads.json.",
             extra=[],
             model=Uploads,
             name="uploads-json",
-            order=10,
+            order=11,
             title="uploads.json",
         ),
     ]
@@ -1226,7 +1391,7 @@ def page_break_checks_page() -> _Page:
             "judge's, and how a box in two forms is listed."
         ),
         name="page-break-checks",
-        order=13,
+        order=14,
         title="Page-break checks",
     )
 
@@ -1362,8 +1527,81 @@ def survey_checks_page() -> _Page:
             "with, and the survey verifier's review issues."
         ),
         name="survey-checks",
-        order=11,
+        order=12,
         title="Survey checks",
+    )
+
+
+def translation_checks_page() -> _Page:
+    """Describe translation's checks and its other review issue.
+
+    Returns
+    -------
+    _Page
+        The page.
+    """
+
+    translations = _prose(_check_text(translation_checks.check_translations.__doc__))
+    body = "\n\n".join(
+        [
+            _prose(
+                "Translation asks its model about two kinds of answer: the "
+                "translations of a batch of texts and, while ``plain_text`` is on, "
+                "the plain versions of a batch of translations. Each answer, from "
+                "the model or in a verifier's correction, goes through the check for "
+                "its kind. While retries remain "
+                "(``advanced.translation.check_retries``), an answer that fails the "
+                "check is sent back to the model with every failure listed. The last "
+                "answer is used as it is, and each failure about a text the document "
+                "holds becomes a review issue. A text the batch gives no translation "
+                "or plain version keeps none."
+            ),
+            _prose(
+                "While translation's verifier is on (``advanced.translation.verify``, "
+                "or ``verify``), it reviews every answer used right after the answer "
+                "is accepted. Its correction is used in place of the answer when it "
+                "passes the check. Otherwise the answer is used."
+            ),
+            _prose(
+                "Every review issue of translation has ``translation`` as its "
+                "``step`` and is listed in ``document.json``'s ``issues``, after "
+                "assembly's. Its ``details`` name the answer file in ``translation/`` "
+                "as ``file`` and the answer's ``kind``: ``translation`` or "
+                "``plain``."
+            ),
+            "## Checks",
+            f"### `translations`\n\n{translations}",
+            _prose(
+                "Nothing checks what a translation says. Each list entry and table "
+                "cell is a text of its own, so a list or table keeps its entries and "
+                "cells."
+            ),
+            "### `plain_versions`",
+            _prose(
+                "Assembly's check, described on "
+                "[Assembly checks](../assembly-checks/#plain_versions), on the plain "
+                "versions of a batch of translations."
+            ),
+            "## Other review issue",
+            "### `verifier`",
+            _prose(
+                "A problem translation's verifier found in an answer whose "
+                "correction is not used, because it gave none or its correction "
+                "failed the check. The issue is on the first unit that holds the "
+                "text the problem's ``ref`` names, and on no page when it names no "
+                "text sent."
+            ),
+        ]
+    )
+    return _Page(
+        body=body,
+        description=(
+            "The checks every translation answer goes through and the other review "
+            "issue translation records."
+        ),
+        name="translation-checks",
+        order=16,
+        title="Translation checks",
     )
 
 

@@ -5,7 +5,7 @@ description:
   with, how the verifier's verdict is compared with the judge's, and how a box
   in two forms is listed.
 sidebar:
-  order: 13
+  order: 14
 ---
 
 <!-- Generated from pydelity's code by scripts/generate_reference_docs.py. Run `just docs-reference` instead of editing this file. -->
