@@ -6,7 +6,7 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 # Verification Report
 
 `Cycle`: `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`
-`Mode`: `REVERIFY` `Status`: `BLOCKED` `User Style`: `tony`
+`Mode`: `REVERIFY` `Status`: `COMPLETE` `User Style`: `tony`
 `Assessment Purpose`: `FULL` `Assessment Target`: `NONE`
 
 ## Assessed Inputs
@@ -24,10 +24,12 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
   `assembling/chains.py`, `assembling/validators.py`, `assembling/prompts.py`,
   `pipeline/runner.py` and `docs/.../reference/assembly-checks.md`; `tests/`,
   `scripts/`, `pyproject.toml`, `uv.lock`, `.github/` and `examples/` are
-  unchanged. Tests: `3196c3f` plus Tester's uncommitted additions to
+  unchanged. Tests: `3196c3f` plus Tester's additions to
   `tests/pydelity/assembling/test_chains.py` and `test_assembly.py` (SHA-256
-  `67acfd8ca54afa25` of `git diff HEAD -- tests`, 406 lines added, nothing
-  else changed). Environment as below; Python 3.14.10 now in
+  `67acfd8ca54afa25` of `git diff 3196c3f -- tests`, 406 lines added, nothing
+  else changed), committed by the user as `beef245` (= `origin/tz6/step4`,
+  head of draft pull request 30; it changes only those tests and `.standards/`
+  from `3196c3f`; clean working tree). Environment as below; Python 3.14.10 now in
   `/tmp/claude-501/venv-py314`. Acceptance Evidence and Execution Evidence below
   are reconciled to `3196c3f`; the bullet that follows is the first
   reverification's inputs, kept as history.
@@ -135,7 +137,7 @@ whose code the rework changed cite the new scenarios.
 | AC-059 | H01, H02, H03, `report/test_html.py` no-verifier test | Verified. |
 | AC-064 | every scenario above | Verified for every case it names, with both targeted increases in Scenario Budget, J14 and J15 included for the review's two text-joining failures. |
 | AC-065 | EE 10, inspection of `.github/workflows/ci.yml`, EE 12 | Verified: local runs on 3.13 and 3.14 pass; `ci.yml` (unchanged) runs both; the `main` ruleset requires "Lint and test" and "TruffleHog secret scan" (EE 12). |
-| AC-066 | EE 10 (macOS) | Blocked for Linux and Windows. macOS: on the wheel built from `3196c3f`, the smoke script passes 13 of 13 checks through assembly and translation with both providers. Linux and Windows: CI's `wheel` job runs only on a pull request to `main`, and none is open; waiting for the user's draft pull request (`Active Work.BlockedOn`). |
+| AC-066 | EE 10 (macOS), EE 13 (Linux, macOS, Windows in CI) | Verified on Linux, macOS and Windows: the smoke script passes 13 of 13 checks through assembly and translation with both providers on the wheel built from `3196c3f`'s source, locally on macOS and in CI's `wheel` job on `ubuntu-latest`, `macos-latest` and `windows-latest`. |
 | AC-067 | EE 10 | Verified on `3196c3f`: the wheel installs into a fresh environment and imports, and `twine check` passes the wheel and sdist. |
 | AC-068 | inspection of `pyproject.toml` | Verified for the package description. README part pending Documenter. |
 | AC-069 | inspection of `.release-please-manifest.json` (`0.4.0`) and `pyproject.toml` (`0.4.0`) | Verified by inspection as for 0.4.0. Pending release after sign-off and merge. |
@@ -423,25 +425,31 @@ from the chain rules and `_join`, which EE 11 covers.
     whose proxy fails TLS for `gh`): required status checks "Lint and test" and
     "TruffleHog secret scan". `gh pr list --head tz6/step4`: PR 23 closed,
     PR 24 merged, none open, so no CI run exists for `3196c3f`.
+13. CI on draft pull request 30 (`gh pr checks 30`, `gh run view`, outside the
+    sandbox): run `46761204095`, event `pull_request`, head `beef245`,
+    conclusion success. `main` is at `6875199`, the merge base, so the merge
+    commit CI checked out holds `beef245`'s tree: `3196c3f`'s source with
+    tests `67acfd8ca54afa25`. `Wheel install (ubuntu-latest)` (image
+    `ubuntu-26.04`, CPython 3.13.18) and `Wheel install (windows-latest)`
+    (`windows-2025-vs2026`, CPython 3.13.17) each built the wheel and sdist and
+    logged "13 of 13 checks passed"; `Wheel install (macos-latest)`,
+    `Lint and test (Python 3.13)`, `Test (Python 3.14)`, the "Lint and test"
+    gate, "TruffleHog secret scan" and "Build the docs" passed.
 
 ## Open Findings and Dependencies
 
 - Corrected and verified at `3196c3f`: ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-001 (J14) and
   ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-002 (J15), and the review's `estimate()` (A29) and `verdict_joins` (J16–J19)
   limitations. Reviewer closes the findings.
-- Blocked, `AC-066`, owner Tester: the wheel smoke test on Linux and Windows.
-  CI's `wheel` job runs it on a pull request to `main`. The user chose to open a
-  draft pull request from `tz6/step4` (`Active Work.BlockedOn`). Needed: the
-  `Wheel install (ubuntu-latest)` and `Wheel install (windows-latest)` results
-  on a head whose `src/`, `scripts/`, `pyproject.toml` and `uv.lock` match
-  `3196c3f`.
+- Resolved: the review's `AC-066` gap. The Linux and Windows smoke runs pass
+  on draft pull request 30 (EE 13).
 - Pending Documenter: `AC-068` (README), `AC-070`, `AC-071` (guides),
   `AC-072`–`AC-074`. Pending User: `AC-075`–`AC-077`. Pending release:
   `AC-069`.
 
 ## Resume or Handoff
 
-### Second reverification (in progress)
+### Second reverification (complete)
 
 Assignment: `FULL`, target `NONE`, at `3196c3f`, as the last rerun state of
 recovery frame 1 before `RESUME` to Reviewer. Mode `REVERIFY`.
@@ -457,21 +465,29 @@ Reconciliation:
   (`AC-026`), A29 (`AC-052`), each with a negative control (EE 11), under the
   user's second budget increase. Developer's DEV-014 claims match the code and
   these results; its scratch `check_dev_014.py` is not used as evidence.
-- `AC-065` is now Tester-verified (EE 12).
-- Status `BLOCKED`: `AC-066` lacks its Linux and Windows results. Everything
-  else in the full gate passes: every other current AC is verified or a
-  recorded later-role dependency, no check is unrun, failed or flaky, and
-  `check` passes.
+- `AC-065` is now Tester-verified (EE 12, EE 13).
+- `AC-066` is verified on Linux, macOS and Windows (EE 10, EE 13), which closes
+  the review's gap. The user's commit `beef245` changes only Tester's tests and
+  `.standards/`, so EE 10–12 hold for it.
 
-Next action: once the user's draft pull request runs CI, read the `wheel` job
-for `ubuntu-latest` and `windows-latest` (`gh pr checks`, outside the sandbox),
-and confirm the pull request's head matches `3196c3f` in `src/`, `scripts/`,
-`pyproject.toml` and `uv.lock`. If the head carries other changes, reconcile
-them first. If both pass, record them under `AC-066` and EE 13, clear
-`Active Work.BlockedOn`, set this report `COMPLETE`, run `check`, then pop
-recovery frame 1 and `RESUME` to `REVIEWING_IMPLEMENTATION` (review kind
-`IMPLEMENTATION`). If either fails, diagnose it: a smoke-script or source
-defect goes to Developer as `IMPLEMENTATION`.
+Conclusion: Testing is complete for the full assessment (`FULL`, target
+`NONE`) of `3196c3f`'s source with tests `67acfd8ca54afa25` (`beef245`). Every
+current AC has current Testing evidence or a recorded later-role dependency:
+`AC-068` README, `AC-070`–`AC-074` (Documenter), `AC-075`–`AC-077` real runs
+(User) and `AC-069` release (after sign-off and merge). Developer's `COMPLETE`
+plan and DEV-014 were checked against the code and EE 10–11. No check is unrun,
+failed or flaky, no defect is open, and no question blocks.
+
+Handoff: recovery frame 1 (`RerunThrough: TESTING`) closes here, and the
+workflow resumes at Reviewer, review kind `IMPLEMENTATION`, in a session
+separate from the conversations that produced the scope, design,
+implementation, tests and this report. Reviewer rechecks
+`.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-001`
+against J14,
+`.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-002`
+against J15, the `AC-066` gap against EE 13, and the revised design's
+`verdict_joins` and estimate rules against J16–J19 and A29. Negative-control
+plugins (EE 6, EE 11) are scratch files outside the repository.
 
 ### First reverification (history)
 
