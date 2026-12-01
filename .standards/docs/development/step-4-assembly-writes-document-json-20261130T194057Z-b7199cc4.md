@@ -243,7 +243,7 @@ of that diff followed by the 4 new files' bytes in name order
 
 ### DEV-003 — Assembly in runs, `load`, the CLI and the report
 
-`Status`: `PENDING` `Depends On`: `DEV-002` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-002` `Acceptance`:
 `AC-001, AC-002, AC-003, AC-004, AC-005, AC-007, AC-049, AC-058, AC-059`
 
 **Goal**
@@ -287,6 +287,92 @@ updates them, and are listed); a scratchpad script running `run_pipeline` with
 the stand-in: paused then continued, a narrowed `pages`, a one-page PDF; `load`
 on a matching folder and after one page file changes; the report opened in the
 browser pane.
+
+Ran 2026-11-30 from the repo root on HEAD `28fb6cb` plus uncommitted changes
+(`git diff HEAD -- src scripts examples docs`: 6 files, 849 insertions, 135
+deletions; SHA-256 of that diff
+`7b7c42f23b468eea4d5ff2736895e3e2e9b24b6f2c34526f9283a4693fd7358d`):
+
+- The lint commands passed; interrogate 100%.
+- pytest: 282 passed, 10 failed, 70 warnings. Each failure expects 0.4.0's run:
+  three steps where a run now records four, or the old `missing_page_files`
+  text. They wait for Tester:
+  - `tests/pydelity/pipeline/test_runner.py`:
+    `test_a_rerun_with_unchanged_inputs_reuses_everything`,
+    `test_run_json_records_each_step_its_pages_cost_and_review_issues`;
+  - `tests/pydelity/test_cli.py`:
+    `test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment`,
+    `test_pages_and_no_pause_extract_only_those_pages_in_one_run`;
+  - `tests/pydelity/extracting/test_extraction.py`:
+    `test_a_failed_page_stops_the_run_and_the_next_run_extracts_only_what_is_missing`;
+  - `tests/pydelity/verifying/test_verification.py`:
+    `test_the_api_with_a_narrowed_pages_returns_no_verdict_and_warns`,
+    `test_a_narrowed_pages_judges_every_break_once_the_other_pages_are_current`,
+    `test_the_step_s_instructions_reach_only_its_requests_and_rerun_only_it`,
+    `test_run_pauses_after_the_survey_and_page_extraction_then_judges`,
+    `test_a_page_file_made_at_another_neighbor_count_is_extracted_again`. No
+    test calls `_steps`. Doctests: 42 passed, 1 skipped.
+- `.venv/bin/python -I <scratchpad>/check_dev_003.py <scratchpad>`: 27 of 27
+  checks passed, under the stand-in for `irs_form_1040a_1965_scan`.
+  - A copy of the 0.4.0 folder: `survey`, `extraction` and `page_breaks` reused,
+    `assembly` completed, run `completed`, no request. `run.json` records the
+    step with outputs `document.json`, 0 requests and $0.00. The summary reads
+    `assembly completed (31 units in the reading flow, 0 outside it)` and lists
+    `document.json`. A rerun reused `document.json`.
+  - `load`: returns the document on that folder; `None` once a page file's or
+    the verdict file's bytes change, and the document again once restored;
+    `OutputError` for a damaged `document.json`.
+  - Pause on, from an empty folder: paused after the survey, after page
+    extraction, after page-break verification (with `assembly` skipped and the
+    line "Paused after page-break verification wrote new verdict files ... to
+    assemble the document"), then completed with `assembly` completed. Pause
+    off: every step completed in one run.
+  - `pages="1"` on a finished folder reused `document.json`. With page 2's file
+    removed, `page_breaks` and `assembly` were skipped, the run completed, no
+    `document.json` was written and the warning named both steps.
+  - A one-page PDF cut from page 1: with pause off, `page_breaks` skipped and
+    `assembly` completed with `page_count` 1 and every unit on page 1. With
+    pause on: paused after the survey, then after page extraction with the line
+    "... to assemble the document", then completed. No break request.
+- `pydelity tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf -d <copy of the 0.4.0 folder>`
+  with no API key set: exit 0, the summary above, and `run.json`,
+  `document.json` and `report.html` written. No spend.
+- `report.html` from that run, opened in the browser pane: the document section
+  after the page breaks, its counts, 31 unit cards in reading order with kind,
+  role, label, pages and content, the dependents table with its header row, and
+  links to the item boxes. A report written from that run's record and DEV-002's
+  hand-built document (18 units, 4 furniture units, 2 containers, 2 markers, 11
+  issues): the review table's unit links reach the unit cards, each issue shows
+  on its unit card, unit-less issues link to their page, and the containers and
+  markers tables link to the nested container, the units and the breaks.
+- Reference pages regenerated and formatted: `python-api.md` changes for
+  `RunResult.document`, `load` and the `run` docstrings.
+
+**Implementation Notes**
+
+- `_steps` takes `last`, the last step to run, in place of `page_breaks`.
+  `run_assembly_step` now runs assembly through it and returns
+  `RunResult.document`'s value.
+- `assemble_document` returns the document and whether it was reused, so the
+  step records `reused` or `completed`.
+- A one-page PDF whose page extraction wrote new page files pauses before
+  assembly with `pause` on, and the pause line names assembly as the next step.
+  Decision 13 gives a pause after each step that wrote new output; this is that
+  pause where no break sits between the two steps.
+- The summary's assembly counts come from `RunResult.document`: units in the
+  reading flow and outside it. DEV-004 adds the chain counts.
+- An assembly issue's place in the summary leaves out the page, as a break's
+  does, since its message names the pages, and names its unit when its details
+  hold one. DEV-004's chain issues should start their messages with their pages,
+  as `verdict_not_applied` does.
+- In the report, an assembly issue goes on the card of the unit in its details,
+  or of the unit that holds its item, and links there; one with neither stays on
+  its page's card and links to the page. Item links go to boxes only on pages
+  the report draws.
+- `errors.py` needed no change: the `missing_page_files` text is in `runner.py`.
+- At a narrow window, a wide table pushes the report wider than the window, in
+  the pages section as in 0.4.0 and now in the document section too. Not changed
+  here.
 
 ### DEV-004 — Joining chains with the model
 

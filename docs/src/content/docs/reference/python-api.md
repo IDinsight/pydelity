@@ -299,24 +299,26 @@ including in a running event loop.
 
 **Parameters**
 
-- `output_dir`: The output folder of an earlier `run`, `verify_breaks`,
-  `extract`, `survey` or `measure`.
+- `output_dir`: The output folder of an earlier `run`, `assemble`,
+  `verify_breaks`, `extract`, `survey` or `measure`.
 
 **Returns**
 
 - `RunResult`: The folder's `run.json`, `pdf_facts.json`, `pdf_survey.json`,
   `cost.jsonl`, the page files in `pages/` made from the PDF in
-  `pdf_facts.json`, in page order, and the verdict files in `page_breaks/` made
-  from that PDF and from two of those page files as written, in break order. A
-  part is `None`, or empty, when its files are absent; the pages and verdicts
-  are empty without `pdf_facts.json`.
+  `pdf_facts.json`, in page order, the verdict files in `page_breaks/` made from
+  that PDF and from two of those page files as written, in break order, and
+  `document.json` when it was made from that PDF and from every page file and
+  verdict file returned, as written. A part is `None`, or empty, when its files
+  are absent; the pages, verdicts and document are empty or `None` without
+  `pdf_facts.json`.
 
 **Raises**
 
 - `OutputError`: If the folder does not exist, holds none of those files, or
   holds one that is not valid JSON, does not match its schema or has another
-  major schema version, verdict files included, or a page file of the folder's
-  PDF names a figure image that is missing.
+  major schema version, verdict files and `document.json` included, or a page
+  file of the folder's PDF names a figure image that is missing.
 
 ### `measure`
 
@@ -412,10 +414,12 @@ Run pydelity on a PDF (the sync version of `arun`).
 **Returns**
 
 - `RunResult`: The run's record, facts, survey, selected pages' page files,
-  verdict files and the output folder's ledger.
+  verdict files, document and the output folder's ledger.
 
 **Raises**
 
+- `AssemblyError`: If a verdict file is missing, damaged or out of date, or the
+  assembled document does not hold every piece of page content once.
 - `BudgetExceededError`: If the run could go over `max_cost` and
   `allow_over_max_cost` is not set.
 - `ConfigError`: Listing every invalid setting, or naming a config file that
@@ -455,11 +459,13 @@ PDF (or reuses its upload from `uploads.json`), asks the model to survey it and
 saves `pdf_survey.json`. Page extraction then reuses or writes a page file in
 `pages/` for each selected page. When every page of the PDF has a current page
 file, page-break verification then reuses or writes a verdict file in
-`page_breaks/` for each break between two pages. With `pause` on, the default, a
-run that made a new survey or wrote new page files ends there with status
-`paused`, so that output can be checked before the next step is paid for, and
-the next run goes on. The run is recorded in `run.json` and `report.html`, also
-when it fails, stops or pauses, and does not prompt for input.
+`page_breaks/` for each break between two pages, and assembly reuses or writes
+`document.json`, the whole PDF as one document in reading order. A PDF of one
+page has no breaks and is assembled. With `pause` on, the default, a run that
+made a new survey or wrote new page files or verdict files ends there with
+status `paused`, so that output can be checked before the next step is paid for,
+and the next run goes on. The run is recorded in `run.json` and `report.html`,
+also when it fails, stops or pauses, and does not prompt for input.
 
 **Parameters**
 
@@ -475,10 +481,12 @@ when it fails, stops or pauses, and does not prompt for input.
 **Returns**
 
 - `RunResult`: The run's record, facts, survey, selected pages' page files,
-  verdict files and the output folder's ledger.
+  verdict files, document and the output folder's ledger.
 
 **Raises**
 
+- `AssemblyError`: If a verdict file is missing, damaged or out of date, or the
+  assembled document does not hold every piece of page content once.
 - `BudgetExceededError`: If the run could go over `max_cost` and
   `allow_over_max_cost` is not set.
 - `ConfigError`: Listing every invalid setting, or naming a config file that

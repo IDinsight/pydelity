@@ -398,7 +398,7 @@ def _saved_document(output_folder: Path) -> DocumentFile | None:
 
 def assemble_document(
     *, config: Config, pages: Sequence[CurrentPage], survey: PdfSurvey
-) -> DocumentFile:
+) -> tuple[DocumentFile, bool]:
     """Reuse ``document.json``, or build it and write it atomically.
 
     Parameters
@@ -412,8 +412,8 @@ def assemble_document(
 
     Returns
     -------
-    DocumentFile
-        The document, reused or new.
+    tuple[DocumentFile, bool]
+        The document, and whether it was reused.
 
     Raises
     ------
@@ -433,7 +433,7 @@ def assemble_document(
         and (saved.assembly.verified or not config.verify_assembly)
     ):
         logger.info("Assembly: {name} reused", name=DOCUMENT_FILE_NAME)
-        return saved
+        return saved, True
 
     document = _build(
         breaks=breaks,
@@ -443,4 +443,4 @@ def assemble_document(
     )
     write_model_atomic(model=document, path=folder / DOCUMENT_FILE_NAME)
     logger.info("Assembly: wrote {name}", name=DOCUMENT_FILE_NAME)
-    return document
+    return document, False

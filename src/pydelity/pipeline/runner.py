@@ -1,14 +1,15 @@
 """The run: open the PDF, prepare the output folder, run the steps, write ``run.json``.
 
-`run_pipeline` is the whole run: the survey, page extraction, then page-break
-verification. With ``pause`` on, a run stops after a step that wrote new output, a new
-survey or new page files, so that output can be checked before the next step is paid
-for. Page-break verification runs only when every page of the PDF has a current page
-file, and a PDF of one page has no breaks to verify. `run_measure`, `run_estimate`,
-`run_survey_step`, `run_extraction_step` and `run_page_breaks_step` do parts of it for
-the Python API's ``measure``, ``estimate``, ``survey``, ``extract`` and
-``verify_breaks``, which write no ``run.json`` and no report and never pause.
-`load_run` reads a folder back.
+`run_pipeline` is the whole run: the survey, page extraction, page-break
+verification, then assembly. With ``pause`` on, a run stops after a step that wrote
+new output, a new survey, new page files or new verdict files, so that output can be
+checked before the next step is paid for. Page-break verification and assembly run
+only when every page of the PDF has a current page file, and a PDF of one page has no
+breaks to verify but is assembled. `run_measure`, `run_estimate`, `run_survey_step`,
+`run_extraction_step`, `run_page_breaks_step` and `run_assembly_step` do parts of it
+for the Python API's ``measure``, ``estimate``, ``survey``, ``extract``,
+``verify_breaks`` and ``assemble``, which write no ``run.json`` and no report and
+never pause. `load_run` reads a folder back.
 
 The cost estimate, the question before spending, the ``max_cost`` check on it and the
 API-key checks cover every step the run will reach, once, before its first model
@@ -16,7 +17,8 @@ request: in the survey step when the survey runs, otherwise in page extraction w
 has pages to extract, otherwise in page-break verification.
 
 ``run.json`` is written when the run starts, with status ``running``, and again when
-it ends: ``completed``, ``paused`` (after a new survey or new page files), ``failed``,
+it ends: ``completed``, ``paused`` (after a new survey, new page files or new verdict
+files), ``failed``,
 ``stopped`` (a ``max_cost`` no or a declined confirmation) or ``interrupted`` (Ctrl+C,
 or a canceled ``arun``). The run writes it, and then ``report.html``, before the error
 goes on to the caller, so every file in the folder stays valid. The run then logs a
@@ -44,7 +46,7 @@ from loguru import logger
 from pydantic import BaseModel
 
 # Package Library
-from pydelity.assembling.assembly import assemble_document
+from pydelity.assembling.assembly import DOCUMENT_FILE_NAME, assemble_document
 from pydelity.assembling.schemas import DocumentFile
 from pydelity.config.loading import read_api_key
 from pydelity.config.schemas import (
@@ -100,6 +102,7 @@ from pydelity.report.images import REPORT_FOLDER_NAME, render_pages
 from pydelity.review import ReviewIssue
 from pydelity.schema_versions import (
     BREAK_SCHEMA_VERSION,
+    DOCUMENT_SCHEMA_VERSION,
     FACTS_SCHEMA_VERSION,
     PAGE_SCHEMA_VERSION,
     RUN_SCHEMA_VERSION,
@@ -134,6 +137,7 @@ from pydelity.verifying.verification import (
     BREAKS_FOLDER_NAME,
     CurrentPage,
     PlannedBreak,
+    break_file_path,
     current_pages,
     plan_breaks,
     request_sizes_before_pages,
@@ -262,6 +266,8 @@ class _Run:
         pages the run did not select.
     breaks
         The verdict files by the page before each break, reused or written so far.
+    document
+        The document, once assembled or reused.
     extracted
         The pages page extraction wrote a page file for in this run.
     facts
@@ -284,6 +290,7 @@ class _Run:
     warnings: list[IssuedWarning] = field(default_factory=list)
     break_pages: dict[int, PageFile] = field(default_factory=dict)
     breaks: dict[int, BreakFile] = field(default_factory=dict)
+    document: DocumentFile | None = None
     extracted: set[int] = field(default_factory=set)
     facts: PdfFacts | None = None
     pages: dict[int, PageFile] = field(default_factory=dict)
@@ -349,7 +356,39 @@ async def _ask_before_spending(
         )
 
 
-def _assembly_pages(run: _Run) -> list[CurrentPage] | None:
+def _assembly(run: _Run) -> None:
+    """Run assembly: reuse ``document.json``, or build it and write it.
+
+    The step is skipped when page-break verification was skipped because a page has
+    no current page file, which its warning names. It is added to ``run.steps`` when
+    it starts and ended when ``document.json`` is reused or written; a step that
+    raises is ended by the caller.
+
+    Parameters
+    ----------
+    run
+        The run, which the step updates, after page-break verification. Its survey
+        is set.
+    """
+
+    survey = run.survey
+    if survey is None:
+        raise RuntimeError("assembly needs the survey")
+    step = _Step(name=_ASSEMBLY_STEP, started_at=datetime.now(UTC))
+    run.steps.append(step)
+    with running_step(_ASSEMBLY_STEP):
+        pages = _assembly_pages(run, survey=survey)
+        if pages is None:
+            step.end("skipped")
+            return
+        step.outputs.append(DOCUMENT_FILE_NAME)
+        run.document, reused = assemble_document(
+            config=run.config, pages=pages, survey=survey
+        )
+    step.end("reused" if reused else "completed")
+
+
+def _assembly_pages(run: _Run, *, survey: PdfSurvey) -> list[CurrentPage] | None:
     """Read every page's current page file for assembly.
 
     Assembly needs a verdict for every break from this run's page-break verification,
@@ -359,7 +398,9 @@ def _assembly_pages(run: _Run) -> list[CurrentPage] | None:
     Parameters
     ----------
     run
-        The run, after page-break verification. Its survey is set.
+        The run, after page-break verification.
+    survey
+        The survey.
 
     Returns
     -------
@@ -368,9 +409,8 @@ def _assembly_pages(run: _Run) -> list[CurrentPage] | None:
         verification was skipped or a page has no current page file.
     """
 
-    survey = run.survey
     count = run.pdf.page_count
-    if survey is None or len(run.breaks) != count - 1:
+    if len(run.breaks) != count - 1:
         return None
     current = current_pages(
         config=run.config,
@@ -596,7 +636,7 @@ def _current_page_files(run: _Run, *, survey: PdfSurvey) -> list[CurrentPage] | 
     """Read every page's current page file, for page-break verification.
 
     A PDF of one page gets an info line, and a page without a current page file the
-    ``missing_page_files`` warning.
+    ``missing_page_files`` warning, which says that assembly needs them too.
 
     Parameters
     ----------
@@ -631,9 +671,10 @@ def _current_page_files(run: _Run, *, survey: PdfSurvey) -> list[CurrentPage] | 
             else (f"pages {ranges} have", "them")
         )
         warn(
-            "Page-break verification needs a current page file for every page, and "
-            f"{subject} none. Run pydelity again without --pages (pages in the config "
-            f"file), or with pages that include {them}, to verify the page breaks.",
+            "Page-break verification and assembly need a current page file for "
+            f"every page, and {subject} none. Run pydelity again without --pages "
+            f"(pages in the config file), or with pages that include {them}, to "
+            "verify the page breaks and assemble the document.",
             code="missing_page_files",
             details={"page_indexes": missing},
         )
@@ -795,6 +836,23 @@ async def _extraction(
     step.end("completed")
 
 
+def _file_sha256(path: Path) -> str:
+    """Return the SHA-256 of a file's bytes, as output files record it.
+
+    Parameters
+    ----------
+    path
+        The file.
+
+    Returns
+    -------
+    str
+        ``sha256:`` and the hex digest.
+    """
+
+    return f"sha256:{hashlib.sha256(path.read_bytes()).hexdigest()}"
+
+
 async def _finish(
     run: _Run, *, error: BaseException | None, status: RunStatus
 ) -> RunRecord:
@@ -856,8 +914,8 @@ def _has_page_file(*, output_folder: Path, page_index: int, sha256: str) -> bool
 def _issue_place(issue: ReviewIssue) -> str:
     """Name where a review issue is, for the summary.
 
-    A break issue's message already names both pages of the break, so its place
-    leaves them out.
+    A break's or assembly's issue message already names the pages it is about, so its
+    place leaves them out.
 
     Parameters
     ----------
@@ -868,12 +926,19 @@ def _issue_place(issue: ReviewIssue) -> str:
     -------
     str
         Such as ``extraction, page 4, item p0003-012`` or ``page_breaks, item
-        p0003-012``.
+        p0003-012``. An assembly issue's place also names its unit, when it has one,
+        such as ``assembly, unit u-p0003-007``.
     """
 
     where = [issue.step]
-    if issue.page_index is not None and issue.step != _BREAKS_STEP:
+    if issue.page_index is not None and issue.step not in {
+        _ASSEMBLY_STEP,
+        _BREAKS_STEP,
+    }:
         where.append(f"page {issue.page_index + 1}")
+    unit = issue.details.get("unit")
+    if unit is not None:
+        where.append(f"unit {unit}")
     if issue.item_id is not None:
         where.append(f"item {issue.item_id}")
     return ", ".join(where)
@@ -976,12 +1041,9 @@ def _load_breaks(
     if sha256 is None:
         return []
     hashes = {
-        page.page_index: "sha256:"
-        + hashlib.sha256(
-            page_file_path(
-                output_folder=folder, page_index=page.page_index
-            ).read_bytes()
-        ).hexdigest()
+        page.page_index: _file_sha256(
+            page_file_path(output_folder=folder, page_index=page.page_index)
+        )
         for page in pages
     }
     breaks = []
@@ -1002,6 +1064,63 @@ def _load_breaks(
         ):
             breaks.append(break_file)
     return sorted(breaks, key=lambda break_file: break_file.earlier_page_index)
+
+
+def _load_document(
+    folder: Path,
+    *,
+    breaks: Sequence[BreakFile],
+    pages: Sequence[PageFile],
+    sha256: str | None,
+) -> DocumentFile | None:
+    """Read ``document.json`` for `load_run`, if it was made from the files it returns.
+
+    Parameters
+    ----------
+    folder
+        The output folder.
+    breaks
+        The verdict files `load_run` returns.
+    pages
+        The page files `load_run` returns.
+    sha256
+        The SHA-256 of the PDF in ``pdf_facts.json``, or ``None`` when the folder has
+        no facts, so which PDF it holds is unknown.
+
+    Returns
+    -------
+    DocumentFile | None
+        The document, when it was made from that PDF and its inputs name every page
+        file and verdict file of ``pages`` and ``breaks`` with the SHA-256 of their
+        bytes; otherwise ``None``.
+
+    Raises
+    ------
+    OutputError
+        If ``document.json`` is not valid JSON, does not match its schema or has
+        another major schema version.
+    """
+
+    if sha256 is None:
+        return None
+    document = _load_part(
+        model_type=DocumentFile,
+        path=folder / DOCUMENT_FILE_NAME,
+        version=DOCUMENT_SCHEMA_VERSION,
+    )
+    if document is None or document.pdf_sha256 != sha256:
+        return None
+    paths = [
+        page_file_path(output_folder=folder, page_index=page.page_index)
+        for page in pages
+    ] + [
+        break_file_path(
+            earlier_page_index=break_file.earlier_page_index, output_folder=folder
+        )
+        for break_file in breaks
+    ]
+    files = {path.relative_to(folder).as_posix(): _file_sha256(path) for path in paths}
+    return document if files == document.assembly.inputs.files else None
 
 
 def _load_pages(folder: Path, *, sha256: str | None) -> list[PageFile]:
@@ -1157,21 +1276,27 @@ def _log_pause(record: RunRecord, *, overwrite: bool) -> None:
 
     summary = logger.bind(**{SUMMARY_LOG_KEY: True})
     ran = [step.name for step in record.steps if step.status != "skipped"]
-    if ran[-1] == _EXTRACTION_STEP:
-        summary.info(
-            "Paused after page extraction wrote new page files. Check {pages}/ and "
-            "{report}, then run pydelity again to verify the page breaks, or pass "
-            "--no-pause (pause=False in Python) to run every step at once.",
-            pages=PAGES_FOLDER_NAME,
-            report=REPORT_FILE_NAME,
+    if ran[-1] == _SURVEY_STEP:
+        wrote, check, then = "the new survey", SURVEY_FILE_NAME, "extract the pages"
+    elif ran[-1] == _EXTRACTION_STEP:
+        wrote, check = "page extraction wrote new page files", f"{PAGES_FOLDER_NAME}/"
+        # A PDF of one page has no breaks, so assembly comes next.
+        then = (
+            "assemble the document"
+            if record.pdf.page_count == 1
+            else "verify the page breaks"
         )
-        return
+    else:
+        wrote = "page-break verification wrote new verdict files"
+        check, then = f"{BREAKS_FOLDER_NAME}/", "assemble the document"
     summary.info(
-        "Paused after the new survey. Check {survey} and {report}, then run "
-        "pydelity again to extract the pages, or pass --no-pause (pause=False in "
-        "Python) to run every step at once.",
+        "Paused after {wrote}. Check {check} and {report}, then run pydelity again "
+        "to {then}, or pass --no-pause (pause=False in Python) to run every step at "
+        "once.",
+        check=check,
         report=REPORT_FILE_NAME,
-        survey=SURVEY_FILE_NAME,
+        then=then,
+        wrote=wrote,
     )
     # With overwrite set the survey always runs, so a run that pauses pauses here.
     if overwrite:
@@ -1228,7 +1353,9 @@ def _log_summary(record: RunRecord, *, report: Path | None, run: _Run) -> None:
 
     summary = logger.bind(**{SUMMARY_LOG_KEY: True})
     cost = record.cost
-    steps = ", ".join(_step_summary(step) for step in record.steps)
+    steps = ", ".join(
+        _step_summary(step, document=run.document) for step in record.steps
+    )
     by_step = ", ".join(
         f"{name} {format_usd(usd)}" for name, usd in cost.by_step.items()
     )
@@ -1673,6 +1800,7 @@ def _report_files(record: RunRecord, *, run: _Run) -> Path:
         ReportInputs(
             break_pages=run.break_pages,
             breaks=[run.breaks[index] for index in sorted(run.breaks)],
+            document=run.document,
             facts=run.facts,
             manifest=manifest,
             output_folder=run.config.output_folder,
@@ -1684,7 +1812,7 @@ def _report_files(record: RunRecord, *, run: _Run) -> Path:
 
 
 def _review(run: _Run) -> list[ReviewIssue]:
-    """List the run's review issues: the survey's, each selected page's, each break's.
+    """List the run's review issues, from the survey to assembly.
 
     Parameters
     ----------
@@ -1696,7 +1824,7 @@ def _review(run: _Run) -> list[ReviewIssue]:
     list[ReviewIssue]
         The survey's issues, then the issues of each selected page that has a page
         file, in page order, then those of each break that has a verdict file, in
-        break order.
+        break order, then the document's.
     """
 
     issues = [] if run.survey is None else list(run.survey.issues)
@@ -1704,6 +1832,8 @@ def _review(run: _Run) -> list[ReviewIssue]:
         issues += run.pages[page_index].issues
     for page_index in sorted(run.breaks):
         issues += run.breaks[page_index].issues
+    if run.document is not None:
+        issues += run.document.issues
     return issues
 
 
@@ -1818,23 +1948,32 @@ async def _step_model(
         yield model
 
 
-def _step_summary(step: StepRecord) -> str:
+def _step_summary(step: StepRecord, *, document: DocumentFile | None) -> str:
     """Describe how a step ended, for the summary.
 
     Parameters
     ----------
     step
         The step's record.
+    document
+        The document the run assembled or reused, for assembly's counts.
 
     Returns
     -------
     str
         Such as ``survey reused``, ``extraction completed (8 pages selected: 6
-        extracted, 2 reused)`` or ``page_breaks completed (7 breaks: 5 judged, 2
-        reused)``.
+        extracted, 2 reused)``, ``page_breaks completed (7 breaks: 5 judged, 2
+        reused)`` or ``assembly completed (40 units in the reading flow, 6 outside
+        it)``.
     """
 
     text = f"{step.name} {step.status}"
+    if step.name == _ASSEMBLY_STEP and document is not None:
+        count = len(document.units)
+        text += (
+            f" ({count} unit{'' if count == 1 else 's'} in the reading flow, "
+            f"{len(document.furniture)} outside it)"
+        )
     if step.pages is not None:
         pages = step.pages
         text += (
@@ -1851,14 +1990,14 @@ def _step_summary(step: StepRecord) -> str:
 
 
 async def _steps(
-    run: _Run, *, confirm: SpendConfirmation | None, page_breaks: bool, pause: bool
+    run: _Run, *, confirm: SpendConfirmation | None, last: str, pause: bool
 ) -> RunStatus:
-    """Run the survey, page extraction and page-break verification, or pause.
+    """Run the survey and the steps after it up to ``last``, or pause.
 
     The step that makes the run's first request makes the cost estimate first: the
     survey when it runs, otherwise page extraction when it has pages to extract,
-    otherwise page-break verification. Each step the run does not reach after a
-    pause is recorded as skipped.
+    otherwise page-break verification. Each step up to ``last`` that the run does not
+    reach after a pause is recorded as skipped.
 
     Parameters
     ----------
@@ -1867,11 +2006,11 @@ async def _steps(
     confirm
         Called with the cost estimate; returns whether to continue. ``None``
         continues without asking.
-    page_breaks
-        Whether page-break verification follows page extraction.
+    last
+        The last step to run: page extraction, page-break verification or assembly.
     pause
-        Whether to stop after a step that wrote new output, a new survey or new page
-        files, before the next step.
+        Whether to stop after a step that wrote new output, a new survey, new page
+        files or new verdict files, before the next step.
 
     Returns
     -------
@@ -1879,7 +2018,12 @@ async def _steps(
         ``paused`` when the run paused, otherwise ``completed``.
     """
 
-    breaks_follow = page_breaks and not pause
+    later = {
+        _EXTRACTION_STEP: [_EXTRACTION_STEP],
+        _BREAKS_STEP: [_EXTRACTION_STEP, _BREAKS_STEP],
+        _ASSEMBLY_STEP: [_EXTRACTION_STEP, _BREAKS_STEP, _ASSEMBLY_STEP],
+    }[last]
+    breaks_follow = _BREAKS_STEP in later and not pause
     await _survey(
         run,
         breaks_follow=breaks_follow,
@@ -1888,22 +2032,31 @@ async def _steps(
     )
     new_survey = run.steps[-1].status == "completed"
     if new_survey and pause:
-        _skip_steps(
-            run, [_EXTRACTION_STEP, _BREAKS_STEP] if page_breaks else [_EXTRACTION_STEP]
-        )
+        _skip_steps(run, later)
         return "paused"
     await _extraction(
         run, breaks_follow=breaks_follow, confirm=confirm, estimate=not new_survey
     )
-    if not page_breaks:
+    if last == _EXTRACTION_STEP:
         return "completed"
     new_pages = run.steps[-1].status == "completed"
-    return await _page_breaks(
+    status = await _page_breaks(
         run,
         confirm=confirm,
         estimate=not (new_survey or new_pages),
         pause=pause and new_pages,
     )
+    if last == _BREAKS_STEP:
+        return status
+    # A PDF of one page has no breaks, so its new page files pause before assembly.
+    wrote = run.steps[-1].status == "completed" or (
+        new_pages and run.pdf.page_count == 1
+    )
+    if status == "paused" or (pause and wrote):
+        _skip_steps(run, [_ASSEMBLY_STEP])
+        return "paused"
+    _assembly(run)
+    return "completed"
 
 
 async def _survey(
@@ -2096,18 +2249,20 @@ def load_run(output_dir: Path) -> RunResult:
     RunResult
         The folder's ``run.json``, ``pdf_facts.json``, ``pdf_survey.json``,
         ``cost.jsonl``, the page files in ``pages/`` made from the PDF in
-        ``pdf_facts.json``, in page order, and the verdict files in ``page_breaks/``
+        ``pdf_facts.json``, in page order, the verdict files in ``page_breaks/``
         made from that PDF and from two of those page files as written, in break
-        order. A part is ``None``, or empty, when its files are absent; the pages
-        and verdicts are empty without ``pdf_facts.json``.
+        order, and ``document.json`` when it was made from that PDF and from every
+        page file and verdict file returned, as written. A part is ``None``, or
+        empty, when its files are absent; the pages, verdicts and document are
+        empty or ``None`` without ``pdf_facts.json``.
 
     Raises
     ------
     OutputError
         If the folder does not exist, holds none of those files, or holds one that
         is not valid JSON, does not match its schema or has another major schema
-        version, verdict files included, or a page file of the folder's PDF names a
-        figure image that is missing.
+        version, verdict files and ``document.json`` included, or a page file of the
+        folder's PDF names a figure image that is missing.
     """
 
     folder = output_dir.resolve()
@@ -2138,8 +2293,10 @@ def load_run(output_dir: Path) -> RunResult:
         )
     sha256 = None if facts is None else facts.pdf.sha256
     pages = _load_pages(folder, sha256=sha256)
+    breaks = _load_breaks(folder, pages=pages, sha256=sha256)
     return RunResult(
-        breaks=_load_breaks(folder, pages=pages, sha256=sha256),
+        breaks=breaks,
+        document=_load_document(folder, breaks=breaks, pages=pages, sha256=sha256),
         facts=facts,
         ledger=ledger.entries,
         output_dir=folder,
@@ -2158,7 +2315,7 @@ async def run_assembly_step(
     `run_page_breaks_step`. No ``run.json`` and no report are written, and the run
     never pauses, since the caller asked for assembly. Assembly is skipped when
     page-break verification was skipped because a page has no current page file,
-    which its warning names.
+    which its warning names. A PDF of one page has no breaks and is assembled.
 
     Parameters
     ----------
@@ -2200,12 +2357,8 @@ async def run_assembly_step(
     """
 
     run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
-    await _steps(run, confirm=None, page_breaks=True, pause=False)
-    pages = _assembly_pages(run)
-    if pages is None or run.survey is None:
-        return None
-    with running_step(_ASSEMBLY_STEP):
-        return assemble_document(config=config, pages=pages, survey=run.survey)
+    await _steps(run, confirm=None, last=_ASSEMBLY_STEP, pause=False)
+    return run.document
 
 
 async def run_estimate(*, config: Config) -> CostEstimate:
@@ -2331,7 +2484,7 @@ async def run_extraction_step(
     """
 
     run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
-    await _steps(run, confirm=None, page_breaks=False, pause=False)
+    await _steps(run, confirm=None, last=_EXTRACTION_STEP, pause=False)
     return [run.pages[index] for index in run.selected]
 
 
@@ -2414,7 +2567,7 @@ async def run_page_breaks_step(
     """
 
     run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
-    await _steps(run, confirm=None, page_breaks=True, pause=False)
+    await _steps(run, confirm=None, last=_BREAKS_STEP, pause=False)
     return [run.breaks[index] for index in sorted(run.breaks)]
 
 
@@ -2429,8 +2582,9 @@ async def run_pipeline(
     The PDF is opened, and ``pages`` checked against it, before anything is written.
     Then the output folder is prepared: created, cleared of temporary files left by
     interrupted writes, and checked for results of another PDF. The survey runs,
-    then page extraction, then page-break verification. With ``pause`` on, the run
-    ends ``paused`` after a new survey, or after page extraction wrote new page files.
+    then page extraction, then page-break verification, then assembly. With ``pause``
+    on, the run ends ``paused`` after a new survey, after page extraction wrote new
+    page files, or after page-break verification wrote new verdict files.
 
     Parameters
     ----------
@@ -2446,11 +2600,14 @@ async def run_pipeline(
     Returns
     -------
     RunResult
-        The run's record, facts, survey, selected pages' page files, verdict files
-        and the folder's ledger.
+        The run's record, facts, survey, selected pages' page files, verdict files,
+        document and the folder's ledger.
 
     Raises
     ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, or the assembled
+        document does not hold every piece of page content once.
     BudgetExceededError
         If the run could go over ``max_cost`` and the decision is no.
     ConfigError
@@ -2495,7 +2652,7 @@ async def run_pipeline(
         )
         try:
             status = await _steps(
-                run, confirm=confirm, page_breaks=True, pause=config.pause
+                run, confirm=confirm, last=_ASSEMBLY_STEP, pause=config.pause
             )
         except (BudgetExceededError, SpendDeclinedError) as error:
             await _finish(run, error=error, status="stopped")
@@ -2510,6 +2667,7 @@ async def run_pipeline(
 
     return RunResult(
         breaks=[run.breaks[index] for index in sorted(run.breaks)],
+        document=run.document,
         facts=run.facts,
         ledger=read_ledger(folder / LEDGER_FILE_NAME).entries,
         output_dir=folder.resolve(),
