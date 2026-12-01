@@ -6,7 +6,9 @@ carries, for each of the chain's pages, a text part about it and its upright ima
 then a text part with what the verdicts say about the chain. The outline request
 carries the whole PDF, attached as the survey attaches it, then a text part with the
 heading and contents-page units, the bookmarks and the survey's profile. A
-plain-version request carries one text part with a batch of texts. A verifier
+plain-version request carries one text part with a batch of texts. Translation sends
+its plain-version requests through `ask_simplifier` and `verify_plain` too, with its
+own model and settings in `StepModel`, so their errors are translation's. A verifier
 request carries the request of the answer it reviews, then a text part with that
 answer and the checks it still fails. Every request ends with a cache point, so
 retries read all of it from the provider's prompt cache. Anthropic requests also
@@ -17,6 +19,7 @@ OpenAI caches such prefixes itself.
 # Standard Library
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 # Third Party Library
 from pydantic_ai import Agent, AgentRunResult
@@ -72,8 +75,8 @@ from pydelity.assembling.validators import (
     run_outline_checks,
     run_plain_checks,
 )
-from pydelity.config.schemas import AssemblyConfig, Config
-from pydelity.errors import AssemblyError, ProviderError
+from pydelity.config.schemas import AssemblyConfig, Config, TranslationConfig
+from pydelity.errors import AssemblyError, ProviderError, TranslationError
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageFile
 from pydelity.providers.ledger_model import LedgerModel
@@ -221,65 +224,6 @@ def _model_settings(choice: ModelChoice) -> ModelSettings | None:
     return settings
 
 
-async def _run[OutputT](
-    agent: Agent[None, OutputT],
-    *,
-    content: list[UserContent],
-    model: "StepModel",
-    upload_error: str | None = None,
-    where: str,
-) -> AgentRunResult[OutputT]:
-    """Run an agent once, turning a failed answer into an `AssemblyError`.
-
-    Parameters
-    ----------
-    agent
-        The arbiter's, the joiner's, the outliner's or the simplifier's agent.
-    content
-        The request's content.
-    model
-        The step's model and settings.
-    upload_error
-        Why the PDF's upload failed, when the request carries the PDF inside it.
-    where
-        What the request is about and the agent, for the error message, such as
-        ``Chain u-p0003-007 across pages 4 to 6, joiner``.
-
-    Returns
-    -------
-    AgentRunResult[OutputT]
-        The run's result, whose output is the accepted answer.
-
-    Raises
-    ------
-    AssemblyError
-        If the model refuses, runs out of output tokens, or never gives an answer
-        that matches the answer format. The message starts with ``where``.
-    ProviderError
-        If a request fails after the provider retries. With ``upload_error`` set,
-        the error also gives the upload error.
-    """
-
-    try:
-        return await agent.run(content, model_settings=_model_settings(model.choice))
-    except ProviderError as error:
-        if upload_error is None:
-            raise
-        raise with_upload_error(error, upload_error) from error.__cause__
-    except ContentFilterError as error:
-        raise AssemblyError(f"{where}: the model refused. {error.message}") from error
-    except OutputTokenLimitExceeded as error:
-        raise AssemblyError(
-            f"{where}: the model used all {model.settings.max_output_tokens:,} output "
-            "tokens before finishing its answer. Raise "
-            "advanced.assembly.max_output_tokens, or lower advanced.assembly.effort."
-        ) from error
-    except UnexpectedModelBehavior as error:
-        raise AssemblyError(
-            f"{where}: the model gave no usable answer: {error.message}"
-        ) from error
-
-
 async def _run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the PDF
     agent: Agent[None, OutputT],
     *,
@@ -338,7 +282,7 @@ async def _run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the
     )
     on_attached(attachment.transport)
     try:
-        return await _run(
+        return await run_agent(
             agent,
             content=[attachment.content, *texts, CachePoint()],
             model=model,
@@ -357,7 +301,7 @@ async def _run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the
         pdf=pdf,
     )
     on_attached(attachment.transport)
-    return await _run(
+    return await run_agent(
         agent,
         content=[attachment.content, *texts, CachePoint()],
         model=model,
@@ -467,7 +411,10 @@ class PlainResult:
 
 @dataclass(frozen=True)
 class StepModel:
-    """Assembly's model and settings, shared by every request of a run.
+    """A step's model and settings, shared by every request of a run.
+
+    Assembly's requests use assembly's. Translation's plain-version requests use
+    translation's, so their settings, instructions and errors are translation's.
 
     Attributes
     ----------
@@ -477,12 +424,20 @@ class StepModel:
         The model from `pydelity.providers.factory.build_model`. Each request gets
         its own ledger wrapper of it.
     settings
-        Assembly's settings.
+        The step's settings.
     """
 
     choice: ModelChoice
     model: LedgerModel
-    settings: AssemblyConfig
+    settings: AssemblyConfig | TranslationConfig
+
+    @property
+    def step(self) -> Literal["assembly", "translation"]:
+        """The step the requests belong to, from its settings."""
+
+        if isinstance(self.settings, TranslationConfig):
+            return "translation"
+        return "assembly"
 
 
 async def ask_arbiter(
@@ -541,7 +496,7 @@ async def ask_arbiter(
         later=later,
         model=model.model.for_page(agent=ARBITER, page_index=earlier.page_index),
     )
-    result = await _run(
+    result = await run_agent(
         created,
         content=[
             *_decision_content(choice=model.choice, images=images, prompts=prompts),
@@ -596,7 +551,7 @@ async def ask_joiner(
             agent=JOINER, page_index=chain.pages[0], target=chain.unit_id
         ),
     )
-    result = await _run(
+    result = await run_agent(
         created,
         content=[
             *_chain_content(choice=model.choice, images=images, prompts=prompts),
@@ -699,12 +654,16 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
     ------
     AssemblyError
         If the model refuses, runs out of output tokens, or never gives an answer
-        that matches the answer format.
+        that matches the answer format, for assembly's model.
     ProviderError
         If a request fails after the provider retries.
+    TranslationError
+        Instead of `AssemblyError`, for translation's model.
     """
 
-    prompts = plain_request(batch, instructions=model.settings.instructions)
+    prompts = plain_request(
+        batch, instructions=model.settings.instructions, subject=model.step
+    )
     created = create_plain_agent(
         batch=batch,
         check_retries=model.settings.check_retries,
@@ -713,7 +672,7 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
             agent=SIMPLIFIER, page_index=None, target=f"batch {batch.number}"
         ),
     )
-    result = await _run(
+    result = await run_agent(
         created,
         content=[prompts.text, CachePoint()],
         model=model,
@@ -724,6 +683,71 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
         attempts=result.usage.requests,
         failures=run_plain_checks(result.output, batch.texts),
     )
+
+
+async def run_agent[OutputT](
+    agent: Agent[None, OutputT],
+    *,
+    content: list[UserContent],
+    model: StepModel,
+    upload_error: str | None = None,
+    where: str,
+) -> AgentRunResult[OutputT]:
+    """Run an agent once, turning a failed answer into the step's error.
+
+    Parameters
+    ----------
+    agent
+        The arbiter's, the joiner's, the outliner's, the simplifier's or the
+        verifier's agent.
+    content
+        The request's content.
+    model
+        The step's model and settings.
+    upload_error
+        Why the PDF's upload failed, when the request carries the PDF inside it.
+    where
+        What the request is about and the agent, for the error message, such as
+        ``Chain u-p0003-007 across pages 4 to 6, joiner``.
+
+    Returns
+    -------
+    AgentRunResult[OutputT]
+        The run's result, whose output is the accepted answer.
+
+    Raises
+    ------
+    AssemblyError
+        If the model refuses, runs out of output tokens, or never gives an answer
+        that matches the answer format, for assembly's model. The message starts
+        with ``where``.
+    ProviderError
+        If a request fails after the provider retries. With ``upload_error`` set,
+        the error also gives the upload error.
+    TranslationError
+        Instead of `AssemblyError`, for translation's model.
+    """
+
+    error_type = TranslationError if model.step == "translation" else AssemblyError
+    try:
+        return await agent.run(content, model_settings=_model_settings(model.choice))
+    except ProviderError as error:
+        if upload_error is None:
+            raise
+        raise with_upload_error(error, upload_error) from error.__cause__
+    except ContentFilterError as error:
+        raise error_type(f"{where}: the model refused. {error.message}") from error
+    except OutputTokenLimitExceeded as error:
+        raise error_type(
+            f"{where}: the model used all {model.settings.max_output_tokens:,} output "
+            f"tokens before finishing its answer. Raise "
+            f"advanced.{model.step}.max_output_tokens, or lower "
+            f"advanced.{model.step}.effort."
+        ) from error
+    except UnexpectedModelBehavior as error:
+        raise error_type(
+            f"{where}: the model gave no usable answer: {error.message}"
+        ) from error
 
 
 async def verify_chain(
@@ -779,7 +803,9 @@ async def verify_chain(
         check_retries=model.settings.check_retries,
         correction_failures=check_correction,
         instructions=verifier_instructions(
-            joiner_instructions(None), instructions=model.settings.instructions
+            joiner_instructions(None),
+            instructions=model.settings.instructions,
+            subject=model.step,
         ),
         label=label,
         model=model.model.for_target(
@@ -787,7 +813,7 @@ async def verify_chain(
         ),
         verdict_type=ChainVerifierVerdict,
     )
-    result = await _run(
+    result = await run_agent(
         created,
         content=[
             *_chain_content(choice=model.choice, images=images, prompts=prompts),
@@ -864,13 +890,15 @@ async def verify_decision(  # noqa: PLR0913 - the break's pages and verdict file
         check_retries=model.settings.check_retries,
         correction_failures=check_correction,
         instructions=verifier_instructions(
-            arbiter_instructions(None), instructions=model.settings.instructions
+            arbiter_instructions(None),
+            instructions=model.settings.instructions,
+            subject=model.step,
         ),
         label=label,
         model=model.model.for_page(agent=VERIFIER, page_index=earlier.page_index),
         verdict_type=DecisionVerifierVerdict,
     )
-    result = await _run(
+    result = await run_agent(
         created,
         content=[
             *_decision_content(choice=model.choice, images=images, prompts=prompts),
@@ -947,7 +975,9 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
         check_retries=model.settings.check_retries,
         correction_failures=check_correction,
         instructions=verifier_instructions(
-            outliner_instructions(None), instructions=model.settings.instructions
+            outliner_instructions(None),
+            instructions=model.settings.instructions,
+            subject=model.step,
         ),
         label=label,
         model=model.model.for_agent(agent=VERIFIER),
@@ -998,9 +1028,11 @@ async def verify_plain(
     ------
     AssemblyError
         If the verifier refuses, runs out of output tokens, or never gives a verdict
-        that matches the verdict format.
+        that matches the verdict format, for assembly's model.
     ProviderError
         If a request fails after the provider retries.
+    TranslationError
+        Instead of `AssemblyError`, for translation's model.
     """
 
     def check_correction(
@@ -1016,7 +1048,9 @@ async def verify_plain(
         check_retries=model.settings.check_retries,
         correction_failures=check_correction,
         instructions=verifier_instructions(
-            simplifier_instructions(None), instructions=model.settings.instructions
+            simplifier_instructions(None, subject=model.step),
+            instructions=model.settings.instructions,
+            subject=model.step,
         ),
         label=label,
         model=model.model.for_target(
@@ -1024,10 +1058,10 @@ async def verify_plain(
         ),
         verdict_type=PlainVerifierVerdict,
     )
-    result = await _run(
+    result = await run_agent(
         created,
         content=[
-            plain_request(batch, instructions=None).text,
+            plain_request(batch, instructions=None, subject=model.step).text,
             review_text(answer, failures=run_plain_checks(answer, batch.texts)),
             CachePoint(),
         ],

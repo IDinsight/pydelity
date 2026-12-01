@@ -28,13 +28,15 @@ A plain-version request carries only text: a batch of the document's texts, one 
 line as JSON with a local ID, the language and the text. Its instructions state the
 aim in general terms, the text as plain words without the marks and notation that
 annotate them, and name no particular mark and no example. The answer gives each ID
-its plain version, or null when the text needs no change.
+its plain version, or null when the text needs no change. Translation asks for the
+plain versions of translations with the same request, under the user's translation
+instructions.
 
 A verifier request is the request of the answer it reviews, with one more text part:
 "The answer to review:", the answer as JSON and the checks it still fails. Its
 instructions are the instructions the answer was given, then how to review it, then
-the user's assembly instructions. The verdict passes the answer or lists its problems,
-with the whole answer again with them fixed when it can.
+the user's instructions for the step. The verdict passes the answer or lists its
+problems, with the whole answer again with them fixed when it can.
 
 No prompt names a language, a document type or a writing direction as a default.
 """
@@ -484,7 +486,7 @@ class OutlinePrompts:
 
 @dataclass(frozen=True)
 class PlainBatch:
-    """The texts one plain-version request carries.
+    """The texts one plain-version or translation request carries.
 
     Attributes
     ----------
@@ -747,7 +749,7 @@ def outliner_instructions(instructions: str | None) -> str:
 
 
 def plain_batches(texts: Sequence[tuple[str, Text]]) -> list[PlainBatch]:
-    """Split texts into plain-version batches, keeping their order.
+    """Split texts into batches for plain-version or translation requests, in order.
 
     A batch holds at most `PLAIN_BATCH_TEXTS` texts and `PLAIN_BATCH_CHARS`
     characters of text, except that a longer text goes in a batch by itself. Each
@@ -793,7 +795,9 @@ def plain_batches(texts: Sequence[tuple[str, Text]]) -> list[PlainBatch]:
     ]
 
 
-def plain_request(batch: PlainBatch, *, instructions: str | None) -> PlainPrompts:
+def plain_request(
+    batch: PlainBatch, *, instructions: str | None, subject: str
+) -> PlainPrompts:
     """Write the messages of a plain-version request.
 
     Parameters
@@ -801,7 +805,10 @@ def plain_request(batch: PlainBatch, *, instructions: str | None) -> PlainPrompt
     batch
         The texts to send.
     instructions
-        The user's assembly instructions, or ``None``.
+        The user's instructions for the step, or ``None``.
+    subject
+        The step that asks, ``assembly`` or ``translation``, for the heading of the
+        user's instructions.
 
     Returns
     -------
@@ -815,7 +822,7 @@ def plain_request(batch: PlainBatch, *, instructions: str | None) -> PlainPrompt
         for sent in batch.texts
     )
     return PlainPrompts(
-        system_message=simplifier_instructions(instructions),
+        system_message=simplifier_instructions(instructions, subject=subject),
         text=f"Plain versions, batch {batch.number} of {batch.total}.\n\n"
         f"The texts, one per line:\n{lines}",
     )
@@ -850,13 +857,16 @@ def review_text[NameT: str](
     )
 
 
-def simplifier_instructions(instructions: str | None) -> str:
+def simplifier_instructions(instructions: str | None, *, subject: str) -> str:
     """Write the plain-version requests' instructions, the same for every batch.
 
     Parameters
     ----------
     instructions
-        The user's assembly instructions, or ``None``.
+        The user's instructions for the step, or ``None``.
+    subject
+        The step that asks, ``assembly`` or ``translation``, for the heading of the
+        user's instructions.
 
     Returns
     -------
@@ -877,10 +887,10 @@ def simplifier_instructions(instructions: str | None) -> str:
         "Your answer is checked by code for consistency, and you will be told what "
         "to fix if a check fails."
     )
-    return with_user_instructions(system_message, instructions, subject="assembly")
+    return with_user_instructions(system_message, instructions, subject=subject)
 
 
-def verifier_instructions(rules: str, *, instructions: str | None) -> str:
+def verifier_instructions(rules: str, *, instructions: str | None, subject: str) -> str:
     """Write a verifier request's instructions.
 
     Parameters
@@ -889,7 +899,10 @@ def verifier_instructions(rules: str, *, instructions: str | None) -> str:
         The instructions the answer to review was given, without the user's
         instructions, such as ``joiner_instructions(None)``.
     instructions
-        The user's assembly instructions, or ``None``.
+        The user's instructions for the step, or ``None``.
+    subject
+        The step whose answer is reviewed, ``assembly`` or ``translation``, for the
+        heading of the user's instructions.
 
     Returns
     -------
@@ -905,4 +918,4 @@ def verifier_instructions(rules: str, *, instructions: str | None) -> str:
         "The instructions the other model was given, which a correction follows "
         f"too:\n\n{rules}\n\n{_REVIEW}"
     )
-    return with_user_instructions(system_message, instructions, subject="assembly")
+    return with_user_instructions(system_message, instructions, subject=subject)

@@ -17,6 +17,8 @@ works anywhere.
   ``page_breaks/``.
 - `assemble` assembles the whole PDF as one document in reading order, running or
   reusing the earlier steps first, and saves it as ``document.json``.
+- `translate` adds to ``document.json`` each text's translation into the language
+  ``translate_to`` names, running or reusing the earlier steps first.
 - `run` runs the whole pipeline and records it in ``run.json`` and ``report.html``.
 - `load` reads an output folder back.
 
@@ -54,6 +56,7 @@ from pydelity.pipeline.runner import (
     run_page_breaks_step,
     run_pipeline,
     run_survey_step,
+    run_translation_step,
 )
 from pydelity.pipeline.schemas import RunResult
 from pydelity.surveying.schemas import PdfFacts, PdfSurvey
@@ -560,6 +563,86 @@ async def asurvey(
     )
 
 
+async def atranslate(
+    pdf: str | os.PathLike[str] | None = None,
+    *,
+    allow_over_max_cost: bool = False,
+    config: ConfigSource | None = None,
+    **settings: object,
+) -> DocumentFile | None:
+    """Translate a PDF's assembled text, running earlier steps first.
+
+    The survey, the page files, the verdict files and ``document.json`` are reused
+    when their inputs are unchanged, and otherwise made, as `aassemble` makes them.
+    Then each text of ``document.json`` gets its translation into the language
+    ``translate_to`` names and, while ``plain_text`` is on, the translation's plain
+    version. A text already in that language is copied as its translation. The
+    translations are reused when their inputs are unchanged, and a text's
+    translation is reused while the text and translation's settings are unchanged.
+    With ``pages`` set, nothing is translated unless the document is assembled, as
+    in `aassemble`. It never pauses, writes no ``run.json`` and no report, and does
+    not prompt for input.
+
+    Parameters
+    ----------
+    pdf
+        The PDF. Overrides a ``pdf`` in ``config``.
+    allow_over_max_cost
+        Whether to continue, with a warning, when the run could exceed ``max_cost``.
+        If false, such a run raises `BudgetExceededError` instead.
+    config
+        A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
+        of settings.
+    **settings
+        Settings by name, such as ``translate_to="fr"`` or
+        ``advanced={"translation": {"instructions": "Keep product names."}}``. They
+        override ``config``.
+
+    Returns
+    -------
+    DocumentFile | None
+        The document with its translations, or ``None`` when a page has no current
+        page file.
+
+    Raises
+    ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
+    BudgetExceededError
+        If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
+    ConfigError
+        Listing every invalid setting, or naming a config file that cannot be read,
+        ``translate_to`` not being set, or ``pages`` naming a page past the PDF's
+        last page.
+    ExtractionError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a page.
+    MissingApiKeyError
+        If the API key of a step's provider is not set.
+    PageBreakError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a break.
+    PdfError
+        If the PDF is empty, password-protected or cannot be opened.
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large, or
+        a request fails after the provider retries.
+    SurveyError
+        If the survey's model refuses, runs out of output tokens, or never gives an
+        answer that matches the survey's answer format.
+    TranslationError
+        If the model refuses, runs out of output tokens, or never gives a usable
+        answer for a batch of texts or translations.
+    """
+
+    resolved = _resolve(config=config, pdf=pdf, settings=settings)
+    return await run_translation_step(
+        config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
+    )
+
+
 async def averify_breaks(
     pdf: str | os.PathLike[str] | None = None,
     *,
@@ -995,6 +1078,79 @@ def survey(
 
     return run_sync(
         asurvey,
+        allow_over_max_cost=allow_over_max_cost,
+        config=config,
+        pdf=pdf,
+        **settings,
+    )
+
+
+def translate(
+    pdf: str | os.PathLike[str] | None = None,
+    *,
+    allow_over_max_cost: bool = False,
+    config: ConfigSource | None = None,
+    **settings: object,
+) -> DocumentFile | None:
+    """Translate a PDF's assembled text (the sync version of `atranslate`).
+
+    Parameters
+    ----------
+    pdf
+        The PDF. Overrides a ``pdf`` in ``config``.
+    allow_over_max_cost
+        Whether to continue, with a warning, when the run could exceed ``max_cost``.
+        If false, such a run raises `BudgetExceededError` instead.
+    config
+        A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
+        of settings.
+    **settings
+        Settings by name. They override ``config``.
+
+    Returns
+    -------
+    DocumentFile | None
+        The document with its translations, or ``None`` when a page has no current
+        page file.
+
+    Raises
+    ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
+    BudgetExceededError
+        If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
+    ConfigError
+        Listing every invalid setting, or naming a config file that cannot be read,
+        ``translate_to`` not being set, or ``pages`` naming a page past the PDF's
+        last page.
+    ExtractionError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a page.
+    MissingApiKeyError
+        If the API key of a step's provider is not set.
+    PageBreakError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a break.
+    PdfError
+        If the PDF is empty, password-protected or cannot be opened.
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large, or
+        a request fails after the provider retries.
+    RuntimeError
+        If called while an event loop is running, as in Jupyter or async code. Use
+        ``await pydelity.atranslate(...)`` there instead.
+    SurveyError
+        If the survey's model refuses, runs out of output tokens, or never gives an
+        answer that matches the survey's answer format.
+    TranslationError
+        If the model refuses, runs out of output tokens, or never gives a usable
+        answer for a batch of texts or translations.
+    """
+
+    return run_sync(
+        atranslate,
         allow_over_max_cost=allow_over_max_cost,
         config=config,
         pdf=pdf,

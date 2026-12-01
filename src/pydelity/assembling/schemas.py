@@ -20,6 +20,10 @@ plain versions (`PlainAnswer`) gives each text sent its plain version by a local
 Each accepted answer is saved in ``assembly/`` as an answer file, such as
 `ChainAnswerFile`, `DecisionAnswerFile`, `OutlineAnswerFile` or `PlainAnswerFile`.
 
+Translation fills each `Text`'s translation and its plain version, and records how in
+`TranslationRecord`. Its answers are in `pydelity.translating.schemas`, except the
+plain versions of translations, which are `PlainAnswerFile`s in ``translation/``.
+
 With assembly's verifier on, a second request reviews each answer. Its verdict, such
 as `ChainVerifierVerdict`, passes the answer or lists its problems and may give the
 whole answer again with them fixed. The answer file keeps the verdict in its
@@ -40,14 +44,19 @@ from pydantic import BaseModel, ConfigDict, model_validator
 # Package Library
 from pydelity.extracting.schemas import FieldItemType, RenderingSettings
 from pydelity.providers.profiles import Effort
-from pydelity.review import AssemblyCheckName, CheckFailure, ReviewIssue
+from pydelity.review import (
+    AssemblyCheckName,
+    CheckFailure,
+    ReviewIssue,
+    TranslationCheckName,
+)
 from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
 from pydelity.verifying.schemas import BreakCheckResult, BreakPage, BreakVerdict
 
-# What a model answer assembly saves is about: a chain of items joined across pages, a
-# decision at a break whose two judgments differ, the outline, or a batch of plain
-# versions.
-type AnswerKind = Literal["chain", "decision", "outline", "plain"]
+# What a model answer is about: a chain of items joined across pages, a decision at a
+# break whose two judgments differ, the outline, a batch of plain versions, or a batch
+# of translations.
+type AnswerKind = Literal["chain", "decision", "outline", "plain", "translation"]
 
 # Why a piece of page content is left out of the document: it is an item that
 # repeats what the earlier page printed, a table row that repeats the earlier
@@ -128,6 +137,22 @@ class AssemblyCheckResult(_Output):
     """Whether the answer passed: ``failures`` is empty."""
 
 
+class TranslationCheckResult(_Output):
+    """The result of one of translation's checks on a model answer."""
+
+    attempts: int
+    """How many answers were checked: 1 plus the retries used."""
+
+    failures: list[CheckFailure]
+    """The problems the check found in the answer."""
+
+    name: TranslationCheckName
+    """The check."""
+
+    passed: bool
+    """Whether the answer passed: ``failures`` is empty."""
+
+
 class AnswerVerification[VerdictT: _VerifierVerdict](_Output):
     """The verifier's review of a model answer."""
 
@@ -170,14 +195,15 @@ class VerifierOutcome(_Output):
 class AnswerRecord(_Output):
     """A model answer ``document.json`` was built from."""
 
-    checks: list[AssemblyCheckResult | BreakCheckResult]
+    checks: list[AssemblyCheckResult | BreakCheckResult | TranslationCheckResult]
     """The result of each check on the answer used, the verifier's correction when it
     is used, in the order the checks run. A decision is checked with page-break
-    verification's checks."""
+    verification's checks, and a batch of translations with translation's."""
 
     file: str
     """The answer file, relative to the output folder, such as
-    ``assembly/chain-3f2a9c41d07b8e65.json``."""
+    ``assembly/chain-3f2a9c41d07b8e65.json`` or
+    ``translation/translation-5b07e1c93a2d4f68.json``."""
 
     kind: AnswerKind
     """What the answer is about."""
@@ -191,12 +217,25 @@ class AnswerRecord(_Output):
     as for a batch of plain versions."""
 
     verification: VerifierOutcome | None
-    """What assembly's verifier made of the answer, or ``None`` when no verifier
+    """What the step's verifier made of the answer, or ``None`` when no verifier
     reviewed it."""
 
 
 class AssemblySettings(_Output):
     """The assembly settings ``document.json`` depends on."""
+
+    check_retries: int
+    """How many times a model could answer again after failing the checks."""
+
+    effort: Effort
+    """How hard the models thought before answering."""
+
+    max_output_tokens: int
+    """The most tokens one model answer could contain, thinking included."""
+
+
+class TranslationSettings(_Output):
+    """The translation settings the translations depend on."""
 
     check_retries: int
     """How many times a model could answer again after failing the checks."""
@@ -800,15 +839,15 @@ class PlainAnswer(_Output):
 
 
 class PlainSent(_Output):
-    """A text sent for its plain version."""
+    """A text sent in a batch, for its plain version or its translation."""
 
     id: str
     """The text's ID in its batch, such as ``t3``."""
 
     key: str
     """``sha256:`` fingerprint of the text, its language and what else the batch's
-    answer depends on. A text whose key matches gets this plain version, whatever
-    the batch's other texts."""
+    answer depends on. A text whose key matches gets this answer's plain version or
+    translation, whatever the batch's other texts."""
 
     language: str | None
     """The text's language, as sent."""
@@ -818,22 +857,30 @@ class PlainSent(_Output):
 
 
 class PlainInputs(_Output):
-    """What a batch of plain versions depends on."""
+    """What a batch of plain versions depends on.
+
+    Assembly asks for the plain versions of the document's texts, and translation for
+    the plain versions of their translations, each with its own model, settings and
+    instructions.
+    """
 
     instructions: str | None
-    """``advanced.assembly.instructions``."""
+    """The step's instructions: ``advanced.assembly.instructions``, or
+    ``advanced.translation.instructions`` for the plain versions of translations."""
 
     model: str
-    """The assembly model, as ``<provider>:<model-id>``."""
+    """The step's model, as ``<provider>:<model-id>``."""
 
     pdf_sha256: str
     """The PDF's SHA-256 hex digest."""
 
     prompt_version: int
-    """The version of assembly's prompts."""
+    """The version of assembly's prompts, which plain-version requests use."""
 
-    settings: AssemblySettings
-    """The assembly settings the answer depends on."""
+    # Both steps' settings have the same fields, so a file read back gives
+    # AssemblySettings for either. Only the fingerprint depends on them.
+    settings: AssemblySettings | TranslationSettings
+    """The step's settings the answer depends on."""
 
     texts: list[PlainSent]
     """The texts sent, in the order the request lists them."""
@@ -848,7 +895,11 @@ class PlainVerifierVerdict(_VerifierVerdict):
 
 
 class PlainAnswerFile(_Output):
-    """The contents of ``assembly/plain-<16 hex digits>.json``: plain versions."""
+    """The contents of ``assembly/plain-<16 hex digits>.json``: plain versions.
+
+    Translation keeps the plain versions of translations in the same form, in
+    ``translation/plain-<16 hex digits>.json``.
+    """
 
     answer: PlainAnswer
     """The model's accepted answer."""
@@ -1101,19 +1152,6 @@ class Unit(_Output):
     """The text of a text, code or formula unit; ``None`` for other kinds."""
 
 
-class TranslationSettings(_Output):
-    """The translation settings the translations depend on."""
-
-    check_retries: int
-    """How many times a model could answer again after failing the checks."""
-
-    effort: Effort
-    """How hard the models thought before answering."""
-
-    max_output_tokens: int
-    """The most tokens one model answer could contain, thinking included."""
-
-
 class TranslationInputs(_Output):
     """What the translations depend on, which their fingerprint covers."""
 
@@ -1141,6 +1179,12 @@ class TranslationInputs(_Output):
 
 class TranslationRecord(_Output):
     """How the document's translations were made."""
+
+    answers: list[AnswerRecord]
+    """The model answers the translations and their plain versions were taken from,
+    batches of translations first, each in the order of its first text; empty while
+    the translations are held from an earlier run, or when no model answer was
+    needed."""
 
     fingerprint: str | None
     """``sha256:`` fingerprint of ``inputs``; ``None`` while the translations are held

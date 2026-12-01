@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`User go-ahead to continue with DEV-009 (stepwise), and approval of the name VerifierOutcome added in DEV-008.`
+`User go-ahead to continue with DEV-010 (stepwise), and approval of the names added in DEV-009: TranslationCheckResult, TranslationPrompts, BatchResult, PlannedTranslation, TranslationPlan, TranslationResult, run_agent and TRANSLATION_FOLDER_NAME.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

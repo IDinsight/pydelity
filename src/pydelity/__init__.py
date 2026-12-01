@@ -21,6 +21,7 @@ from pydelity.api import (
     arun,
     assemble,
     asurvey,
+    atranslate,
     averify_breaks,
     estimate,
     extract,
@@ -28,6 +29,7 @@ from pydelity.api import (
     measure,
     run,
     survey,
+    translate,
     verify_breaks,
 )
 from pydelity.assembling.schemas import DocumentFile
@@ -46,6 +48,7 @@ from pydelity.errors import (
     PydelityError,
     PydelityWarning,
     SurveyError,
+    TranslationError,
 )
 from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline.schemas import RunRecord, RunResult
@@ -74,6 +77,7 @@ __all__ = [
     "RunRecord",
     "RunResult",
     "SurveyError",
+    "TranslationError",
     "__version__",
     "aassemble",
     "aestimate",
@@ -82,6 +86,7 @@ __all__ = [
     "arun",
     "assemble",
     "asurvey",
+    "atranslate",
     "averify_breaks",
     "estimate",
     "extract",
@@ -89,6 +94,7 @@ __all__ = [
     "measure",
     "run",
     "survey",
+    "translate",
     "verify_breaks",
 ]
 

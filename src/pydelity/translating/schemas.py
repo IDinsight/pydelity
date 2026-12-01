@@ -1,0 +1,108 @@
+"""Translation's model answers and what they are made from.
+
+A batch of translations (`TranslationAnswer`) gives each text sent its translation by a
+local ID. Like the other steps' answers, it uses only strings, lists and objects, with
+no patterns or bounds, so it fits both providers' structured output. Each accepted
+answer is saved in ``translation/`` as a `TranslationAnswerFile`. The plain versions of
+translations are saved there too, as `pydelity.assembling.schemas.PlainAnswerFile`s.
+The translations themselves, and how they were made, are in ``document.json``
+(`pydelity.assembling.schemas.DocumentFile`).
+
+Output models accept fields they do not know, so a file written by a newer pydelity
+with the same major ``schema_version`` still loads.
+"""
+
+# Standard Library
+from datetime import datetime
+from typing import Literal
+
+# Third Party Library
+from pydantic import BaseModel, ConfigDict
+
+# Package Library
+from pydelity.assembling.schemas import (
+    PlainSent,
+    TranslationCheckResult,
+    TranslationSettings,
+)
+
+
+class _Output(BaseModel):
+    """Base for the models stored in output files."""
+
+    model_config = ConfigDict(use_attribute_docstrings=True)
+
+
+class TranslatedText(_Output):
+    """One text's translation."""
+
+    id: str
+    """The text's ID, as the request lists it."""
+
+    translation: str
+    """The text in the language asked for, with its meaning, numbers and names kept."""
+
+
+class TranslationAnswer(_Output):
+    """The translations of a batch of texts."""
+
+    texts: list[TranslatedText]
+    """One translation for each text listed, each text once."""
+
+
+class TranslationBatchInputs(_Output):
+    """What a batch of translations depends on."""
+
+    instructions: str | None
+    """``advanced.translation.instructions``."""
+
+    model: str
+    """The translation model, as ``<provider>:<model-id>``."""
+
+    pdf_sha256: str
+    """The PDF's SHA-256 hex digest."""
+
+    prompt_version: int
+    """The version of translation's prompts."""
+
+    settings: TranslationSettings
+    """The translation settings the answer depends on."""
+
+    texts: list[PlainSent]
+    """The texts sent, in the order the request lists them."""
+
+    translate_to: str
+    """The language translated into, as a BCP-47 tag."""
+
+
+class TranslationAnswerFile(_Output):
+    """The contents of ``translation/translation-<16 hex digits>.json``."""
+
+    answer: TranslationAnswer
+    """The model's accepted answer."""
+
+    answered_at: datetime
+    """When the answer was accepted (UTC)."""
+
+    attempts: int
+    """How many answers the model gave: 1 plus the retries used."""
+
+    checks: list[TranslationCheckResult]
+    """The result of each check on the answer, in the order the checks run. An answer
+    that still fails one is used, its failures are listed, and a text it gives no
+    translation keeps none."""
+
+    fingerprint: str
+    """``sha256:`` fingerprint of ``inputs``."""
+
+    inputs: TranslationBatchInputs
+    """What the answer depends on."""
+
+    kind: Literal["translation"]
+    """What the answer is about."""
+
+    pydelity_version: str
+    """The pydelity version that wrote the file."""
+
+    schema_version: str
+    """The version of this file's schema, ``"MAJOR.MINOR"``."""

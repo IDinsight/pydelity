@@ -8,8 +8,8 @@ sidebar:
 <!-- Generated from pydelity's code by scripts/generate_reference_docs.py. Run `just docs-reference` instead of editing this file. -->
 
 `import pydelity` gives these functions and classes. `assemble`, `estimate`,
-`extract`, `measure`, `run`, `survey` and `verify_breaks` also have async forms,
-named with an `a` prefix, to await in code that runs an event loop.
+`extract`, `measure`, `run`, `survey`, `translate` and `verify_breaks` also have
+async forms, named with an `a` prefix, to await in code that runs an event loop.
 
 ## Functions
 
@@ -598,6 +598,125 @@ requests, but no `run.json` and no report. It does not prompt for input.
 - `SurveyError`: If the model refuses, runs out of output tokens, or never gives
   an answer that matches the survey's answer format.
 
+### `translate`
+
+```python
+def translate(
+    pdf: str | PathLike[str] | None = None,
+    *,
+    allow_over_max_cost: bool = False,
+    config: ConfigSource | None = None,
+    **settings: object,
+) -> DocumentFile | None
+```
+
+Translate a PDF's assembled text (the sync version of `atranslate`).
+
+**Parameters**
+
+- `pdf`: The PDF. Overrides a `pdf` in `config`.
+- `allow_over_max_cost`: Whether to continue, with a warning, when the run could
+  exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
+- `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
+  mapping of settings.
+- `**settings`: Settings by name. They override `config`.
+
+**Returns**
+
+- `DocumentFile | None`: The document with its translations, or `None` when a
+  page has no current page file.
+
+**Raises**
+
+- `AssemblyError`: If a verdict file is missing, damaged or out of date, the
+  model refuses, runs out of output tokens, or never gives a usable answer for a
+  chain, or the assembled document does not hold every piece of page content
+  once.
+- `BudgetExceededError`: If the run could go over `max_cost` and
+  `allow_over_max_cost` is not set.
+- `ConfigError`: Listing every invalid setting, or naming a config file that
+  cannot be read, `translate_to` not being set, or `pages` naming a page past
+  the PDF's last page.
+- `ExtractionError`: If a model refuses, runs out of output tokens, or never
+  gives a usable answer for a page.
+- `MissingApiKeyError`: If the API key of a step's provider is not set.
+- `PageBreakError`: If a model refuses, runs out of output tokens, or never
+  gives a usable answer for a break.
+- `PdfError`: If the PDF is empty, password-protected or cannot be opened.
+- `ProviderError`: If the provider rejects the upload for an invalid API key or
+  as too large, or a request fails after the provider retries.
+- `RuntimeError`: If called while an event loop is running, as in Jupyter or
+  async code. Use `await pydelity.atranslate(...)` there instead.
+- `SurveyError`: If the survey's model refuses, runs out of output tokens, or
+  never gives an answer that matches the survey's answer format.
+- `TranslationError`: If the model refuses, runs out of output tokens, or never
+  gives a usable answer for a batch of texts or translations.
+
+### `atranslate`
+
+```python
+async def atranslate(
+    pdf: str | PathLike[str] | None = None,
+    *,
+    allow_over_max_cost: bool = False,
+    config: ConfigSource | None = None,
+    **settings: object,
+) -> DocumentFile | None
+```
+
+Translate a PDF's assembled text, running earlier steps first.
+
+The survey, the page files, the verdict files and `document.json` are reused
+when their inputs are unchanged, and otherwise made, as `aassemble` makes them.
+Then each text of `document.json` gets its translation into the language
+`translate_to` names and, while `plain_text` is on, the translation's plain
+version. A text already in that language is copied as its translation. The
+translations are reused when their inputs are unchanged, and a text's
+translation is reused while the text and translation's settings are unchanged.
+With `pages` set, nothing is translated unless the document is assembled, as in
+`aassemble`. It never pauses, writes no `run.json` and no report, and does not
+prompt for input.
+
+**Parameters**
+
+- `pdf`: The PDF. Overrides a `pdf` in `config`.
+- `allow_over_max_cost`: Whether to continue, with a warning, when the run could
+  exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
+- `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
+  mapping of settings.
+- `**settings`: Settings by name, such as `translate_to="fr"` or
+  `advanced={"translation": {"instructions": "Keep product names."}}`. They
+  override `config`.
+
+**Returns**
+
+- `DocumentFile | None`: The document with its translations, or `None` when a
+  page has no current page file.
+
+**Raises**
+
+- `AssemblyError`: If a verdict file is missing, damaged or out of date, the
+  model refuses, runs out of output tokens, or never gives a usable answer for a
+  chain, or the assembled document does not hold every piece of page content
+  once.
+- `BudgetExceededError`: If the run could go over `max_cost` and
+  `allow_over_max_cost` is not set.
+- `ConfigError`: Listing every invalid setting, or naming a config file that
+  cannot be read, `translate_to` not being set, or `pages` naming a page past
+  the PDF's last page.
+- `ExtractionError`: If a model refuses, runs out of output tokens, or never
+  gives a usable answer for a page.
+- `MissingApiKeyError`: If the API key of a step's provider is not set.
+- `PageBreakError`: If a model refuses, runs out of output tokens, or never
+  gives a usable answer for a break.
+- `PdfError`: If the PDF is empty, password-protected or cannot be opened.
+- `ProviderError`: If the provider rejects the upload for an invalid API key or
+  as too large, or a request fails after the provider retries.
+- `SurveyError`: If the survey's model refuses, runs out of output tokens, or
+  never gives an answer that matches the survey's answer format.
+- `TranslationError`: If the model refuses, runs out of output tokens, or never
+  gives a usable answer for a batch of texts or translations.
+
 ### `verify_breaks`
 
 ```python
@@ -737,3 +856,5 @@ writes no `run.json` and no report, and does not prompt for input.
 - `RunResult`: What a run left in its output folder, read back as Python
   objects.
 - `SurveyError`: The survey step could not produce a usable answer.
+- `TranslationError`: Translation could not get a usable answer for a batch of
+  texts.

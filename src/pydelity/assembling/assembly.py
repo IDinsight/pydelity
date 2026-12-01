@@ -45,6 +45,11 @@ matter. A text the model misses has no plain version and is listed. While
 ``plain_text`` is off, nothing is asked, and each text keeps the plain version the
 previous ``document.json`` held for it unless ``overwrite`` is set.
 
+Each text also keeps the translation, and the translation's plain version, that the
+previous ``document.json`` held for the same text and language, unless ``overwrite``
+is set. The document's translation record keeps their language and loses its
+fingerprint, so translation, when it runs, finds them again from its own answers.
+
 While assembly's verifier is on, it reviews each decision, chain answer, outline and
 batch of plain versions right after the answer is accepted, and the answer file is
 written again with the review. A decision is reviewed before the chains are found
@@ -151,6 +156,7 @@ from pydelity.assembling.schemas import (
     PlainInputs,
     PlainVerifierVerdict,
     Text,
+    TranslationRecord,
     Unit,
     VerifierOutcome,
 )
@@ -744,7 +750,7 @@ def _build(
     listed, with the headings the outline leaves out and the contents entries and
     bookmarks it matches to no heading. The problems the verifier found are listed
     when its correction is not used. Every unit gets its section path, and every
-    text its plain version.
+    text its plain version and the translation the previous document held for it.
 
     Parameters
     ----------
@@ -844,6 +850,7 @@ def _build(
     units, plain_records, plain_issues = _apply_plain(
         section_paths(joined.units, outline=found), config=config, plan=plan
     )
+    units, translation = _hold_translations(units, previous=plan.previous)
     issues += plain_issues
     records += plain_records
     keep_furniture = config.advanced.assembly.keep_page_furniture
@@ -896,7 +903,7 @@ def _build(
         pdf_sha256=inputs.pdf_sha256,
         pydelity_version=version("pydelity"),
         schema_version=DOCUMENT_SCHEMA_VERSION,
-        translation=None,
+        translation=translation,
         units=flow,
     )
 
@@ -1235,6 +1242,68 @@ def _held_plain(previous: DocumentFile | None) -> dict[tuple[str, str | None], s
             if text.plain is not None:
                 held.setdefault((text.text, text.language), text.plain)
     return held
+
+
+def _hold_translations(
+    units: Sequence[Unit], *, previous: DocumentFile | None
+) -> tuple[list[Unit], TranslationRecord | None]:
+    """Give each text the translation the previous ``document.json`` held for it.
+
+    A text gets the translation, and the translation's plain version, held for the
+    same text and language.
+
+    Parameters
+    ----------
+    units
+        Every unit, in reading order.
+    previous
+        The previous document, or ``None`` with ``overwrite`` or when there is none.
+
+    Returns
+    -------
+    tuple[list[Unit], TranslationRecord | None]
+        The units with their held translations, and the previous translation record
+        with no fingerprint, inputs or answers, or ``None`` when no text keeps a
+        translation.
+    """
+
+    record = None if previous is None else previous.translation
+    if previous is None or record is None:
+        return list(units), None
+    held: dict[tuple[str, str | None], tuple[str, str | None]] = {}
+    for unit in [*previous.units, *previous.furniture]:
+        for text in unit_texts(unit):
+            if text.translation is not None:
+                held.setdefault(
+                    (text.text, text.language),
+                    (text.translation, text.translation_plain),
+                )
+    kept = 0
+
+    def keep(text: Text) -> Text:
+        """Give one text its held translation, if there is one."""
+
+        nonlocal kept
+        found = held.get((text.text, text.language))
+        if found is None:
+            return text
+        kept += 1
+        return text.model_copy(
+            update={"translation": found[0], "translation_plain": found[1]}
+        )
+
+    changed = [map_texts(unit, keep) for unit in units]
+    if not kept:
+        return changed, None
+    logger.info(
+        "Assembly: {texts} keep the translations into {language} that {name} held",
+        language=record.language,
+        name=DOCUMENT_FILE_NAME,
+        texts=_count(kept, "text"),
+    )
+    return changed, record.model_copy(
+        update={"answers": [], "fingerprint": None, "inputs": None}
+    )
 
 
 def _in_page_order(
@@ -2533,8 +2602,8 @@ class AssemblyPlan:
         answer counts as split. The batches are found again once the chains are
         joined.
     previous
-        The previous ``document.json``, for the plain versions it holds, or ``None``
-        with ``overwrite`` or when there is none.
+        The previous ``document.json``, for the plain versions and translations it
+        holds, or ``None`` with ``overwrite`` or when there is none.
     saved
         The saved ``document.json`` to reuse, or ``None``. When it is set,
         ``chain_answers``, ``chains``, ``containers``, ``decisions``, ``links``,
@@ -3114,7 +3183,9 @@ def plain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
     answer_format = len(json.dumps(PlainAnswer.model_json_schema()))
     sizes = []
     for planned in plan.plain_batches:
-        prompts = plain_request(planned.batch, instructions=planned.inputs.instructions)
+        prompts = plain_request(
+            planned.batch, instructions=planned.inputs.instructions, subject="assembly"
+        )
         sizes.append(
             AssemblyRequestSize(
                 answered=planned.saved is not None,
@@ -3153,9 +3224,10 @@ def plain_request_sizes_before_verdicts(
         return []
     sent = sum(_PLAIN_PAGE_CHARS + page.text.chars for page in facts.pages)
     count = math.ceil(sent / PLAIN_BATCH_CHARS)
-    fixed = len(simplifier_instructions(config.advanced.assembly.instructions)) + len(
-        json.dumps(PlainAnswer.model_json_schema())
+    instructions = simplifier_instructions(
+        config.advanced.assembly.instructions, subject="assembly"
     )
+    fixed = len(instructions) + len(json.dumps(PlainAnswer.model_json_schema()))
     return [
         AssemblyRequestSize(
             answered=False, chars=fixed + sent // count, images=0, pdf_pages=0

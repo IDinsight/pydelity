@@ -148,6 +148,13 @@ from pydelity.surveying.survey import (
     run_survey,
     saved_survey,
 )
+from pydelity.translating.translation import (
+    TRANSLATION_FOLDER_NAME,
+    TranslationPlan,
+    TranslationResult,
+    plan_translation,
+    translate_document,
+)
 from pydelity.utils.coroutines import (
     IssuedWarning,
     collect_warnings,
@@ -193,6 +200,9 @@ _TITLES = {
     _EXTRACTION_STEP: "Extraction",
     _SURVEY_STEP: "Survey",
 }
+
+# Translation's name in ``run.json``, ``cost.jsonl`` and the review list.
+_TRANSLATION_STEP = "translation"
 
 # The run record's file name in the output folder.
 RUN_FILE_NAME = "run.json"
@@ -641,6 +651,45 @@ async def _ask_assembly_model(
             ),
             on_attached=step.record_transport,
             pdf=run.pdf,
+        )
+
+
+async def _ask_translation_model(
+    plan: TranslationPlan, *, run: _Run
+) -> TranslationResult:
+    """Ask the model for translations and their plain versions, then write the document.
+
+    Parameters
+    ----------
+    plan
+        Translation's plan, with at least one batch of texts or translations to ask
+        for.
+    run
+        The run.
+
+    Returns
+    -------
+    TranslationResult
+        The document, written, and how many texts were sent for their translations
+        and plain versions.
+    """
+
+    config = run.config
+    settings = config.advanced.translation
+    # Translation's requests carry text only.
+    async with _step_model(
+        choice=config.translation_model,
+        pdf=None,
+        run=run,
+        step=_TRANSLATION_STEP,
+        step_settings=settings,
+    ) as model:
+        return await translate_document(
+            plan,
+            config=config,
+            model=AssemblyStepModel(
+                choice=config.translation_model, model=model, settings=settings
+            ),
         )
 
 
@@ -2340,7 +2389,8 @@ async def _steps(
         Called with the cost estimate; returns whether to continue. ``None``
         continues without asking.
     last
-        The last step to run: page extraction, page-break verification or assembly.
+        The last step to run: page extraction, page-break verification, assembly or
+        translation.
     pause
         Whether to stop after a step that wrote new output, a new survey, new page
         files or new verdict files, before the next step.
@@ -2351,12 +2401,9 @@ async def _steps(
         ``paused`` when the run paused, otherwise ``completed``.
     """
 
-    later = {
-        _EXTRACTION_STEP: [_EXTRACTION_STEP],
-        _BREAKS_STEP: [_EXTRACTION_STEP, _BREAKS_STEP],
-        _ASSEMBLY_STEP: [_EXTRACTION_STEP, _BREAKS_STEP, _ASSEMBLY_STEP],
-    }[last]
-    assembly_follows = last == _ASSEMBLY_STEP and not pause
+    steps = [_EXTRACTION_STEP, _BREAKS_STEP, _ASSEMBLY_STEP, _TRANSLATION_STEP]
+    later = steps[: steps.index(last) + 1]
+    assembly_follows = _ASSEMBLY_STEP in later and not pause
     breaks_follow = _BREAKS_STEP in later and not pause
     await _survey(
         run,
@@ -2391,9 +2438,12 @@ async def _steps(
         new_pages and run.pdf.page_count == 1
     )
     if status == "paused" or (pause and wrote):
-        _skip_steps(run, [_ASSEMBLY_STEP])
+        _skip_steps(run, later[later.index(_ASSEMBLY_STEP) :])
         return "paused"
     await _assembly(run, confirm=confirm)
+    if last == _ASSEMBLY_STEP:
+        return "completed"
+    await _translation(run)
     return "completed"
 
 
@@ -2524,6 +2574,47 @@ def _survey_estimate(*, config: Config, facts: PdfFacts, reused: bool) -> StepEs
         reused=reused,
         verifier_chars=verifier_chars,
     )
+
+
+async def _translation(run: _Run) -> None:
+    """Run translation: reuse ``document.json``'s translations, or translate and write.
+
+    The step is skipped when assembly was skipped, which its warning explains. It is
+    added to ``run.steps`` when it starts and ended when the translations are reused
+    or ``document.json`` is written; a step that raises is ended by the caller.
+
+    Parameters
+    ----------
+    run
+        The run, which the step updates, after assembly. ``translate_to`` is set.
+    """
+
+    config, document = run.config, run.document
+    step = _Step(name=_TRANSLATION_STEP, started_at=datetime.now(UTC))
+    run.steps.append(step)
+    with running_step(_TRANSLATION_STEP):
+        if document is None:
+            step.end("skipped")
+            return
+        plan = plan_translation(document, config=config)
+        held = document.translation
+        if (
+            plan.asks_model
+            or plan.translation_answers
+            or plan.plain_answers
+            or (plan.reused and held is not None and held.answers)
+        ):
+            step.outputs.append(f"{TRANSLATION_FOLDER_NAME}/")
+        step.outputs.append(DOCUMENT_FILE_NAME)
+        if plan.reused:
+            step.end("reused")
+            return
+        if plan.asks_model:
+            result = await _ask_translation_model(plan, run=run)
+        else:
+            result = await translate_document(plan, config=config, model=None)
+        run.document = result.document
+    step.end("completed")
 
 
 def _warn_other_pdf(*, folder: Path, sha256: str) -> None:
@@ -3091,3 +3182,69 @@ async def run_survey_step(
         confirm=None,
         extraction_follows=False,
     )
+
+
+async def run_translation_step(
+    *, config: Config, decide_over_max_cost: OverMaxCostDecision
+) -> DocumentFile | None:
+    """Translate ``document.json``'s texts, running or reusing the earlier steps first.
+
+    The survey, page extraction, page-break verification and assembly run or are
+    reused as in `run_assembly_step`. No ``run.json`` and no report are written, and
+    the run never pauses, since the caller asked for translation. Translation is
+    skipped when assembly was skipped because a page has no current page file, which
+    its warning names.
+
+    Parameters
+    ----------
+    config
+        The run's settings, already checked.
+    decide_over_max_cost
+        Called with the warning's details when the run could exceed ``max_cost``;
+        returns whether to continue.
+
+    Returns
+    -------
+    DocumentFile | None
+        The document with its translations, reused or new, or ``None`` when
+        assembly was skipped.
+
+    Raises
+    ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
+    BudgetExceededError
+        If the run could go over ``max_cost`` and the decision is no.
+    ConfigError
+        If ``translate_to`` is not set, or ``pages`` names a page past the PDF's
+        last page.
+    ExtractionError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a page.
+    MissingApiKeyError
+        If the API key of a step's provider is not set.
+    PageBreakError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a break.
+    PdfError
+        If the PDF is empty, password-protected or cannot be opened.
+    ProviderError
+        If a request fails after the provider retries.
+    SurveyError
+        If the survey's model refuses, runs out of output tokens, or never gives an
+        answer that matches the survey's answer format.
+    TranslationError
+        If the model refuses, runs out of output tokens, or never gives a usable
+        answer for a batch of texts or translations.
+    """
+
+    if config.translate_to is None:
+        raise ConfigError(
+            "1 invalid setting:\n- translate_to: not set; translation needs the "
+            'language to translate into, as a BCP-47 tag such as "fr"'
+        )
+    run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
+    await _steps(run, confirm=None, last=_TRANSLATION_STEP, pause=False)
+    return run.document

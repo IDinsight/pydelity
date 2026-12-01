@@ -1200,7 +1200,7 @@ for the mock providers.
 
 ### DEV-009 — Translation from Python
 
-`Status`: `PENDING` `Depends On`: `DEV-007` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-007` `Acceptance`:
 `AC-019, AC-039, AC-040, AC-042, AC-058, AC-085, AC-091, AC-094`
 
 **Goal**
@@ -1240,6 +1240,118 @@ The lint commands; pytest and doctests; a scratchpad script with
 `FunctionModel`: a text already in the target language, a missed translation,
 plain versions on and off, a rerun with no request, a changed `translate_to`,
 translation off then on again.
+
+Ran 2026-12-01 from the repo root on HEAD `163ad36` plus uncommitted changes:
+`git diff HEAD -- src` (7 files, 624 insertions, 142 deletions; SHA-256 of that
+diff `067ae4fca8a6d38957aac1ce5f6c7b8a52afa7223e25c9824c197823a6ade921`) and the
+new `src/pydelity/translating/` (7 files, 2,046 lines; SHA-256 of their contents
+joined in name order
+`377d7bcc94c08b70914067104dee826e4c80e69c9f941275765d4051e23df9da`).
+`uv sync --locked --reinstall-package pydelity` ran outside the sandbox with the
+user's go-ahead, after `translating/` existed. `check_dev_009.py` ran with
+`PYTHONPATH=src:.` for the mock providers.
+
+- The lint commands passed; interrogate 100%.
+- pytest: 259 passed, 33 failed. The 33 are the same tests that failed after
+  DEV-013 and DEV-008 (compared by ID with that run's list). No test calls
+  translation yet.
+- Doctests: 46 passed, 1 skipped (`_in_language` adds one).
+- `<scratchpad>/check_dev_009.py <folder>`: 30 of 30 checks passed.
+  - Part A assembled the 1965 stand-in with the mock providers and assembly's
+    stand-ins (35 texts, all tagged `en`), then called `pydelity.translate` with
+    stand-ins for the translator and the simplifier. With no `translate_to` it
+    raised `ConfigError` naming `translate_to`, with no call.
+  - Into `fr`, the translator stand-in left out one ID: 34 texts got `fr[...]`
+    and a plain version (one given as null, so the translation itself), and
+    "Sign here" got neither. Its issue reads "page 2: translations: t35 has no
+    translation. Give every ID listed (unit u-p0001-011, text "Sign here")" on
+    item `p0001-011`, with the file, kind, unit and text in its details, as
+    assembly's plain-version issues read. `translation` records `fr`, a
+    fingerprint, the two answer files and `verified: false`; assembly's issues
+    are kept; `translation/` holds `translation-*.json` and `plain-*.json`. No
+    mock request and no assembly call.
+  - A rerun logged "the translations in document.json reused" with no call. A
+    copy of the assembled folder given the saved `translation/` made no call and
+    the same translations; the missed text was not sent again.
+  - Into `en-US`, all 35 texts were copied as their translations with none sent,
+    their plain versions were asked for, and the log said "(35 already in it)".
+    The fixture has no text in another language, so a mix of copied and sent
+    texts was not run; `_in_language`'s doctests cover the comparison.
+  - With `plain_text` off: no simplifier call, no `translation_plain`, no
+    `plain-*.json`.
+  - Into `de`: every text asked again, the document in `de`, the `fr` answer
+    files kept.
+  - Translation off: assembling with changed assembly instructions rebuilt the
+    document (assembly's stand-ins called, no translator) and kept every `de`
+    translation, logging "keep the translations into de". The held record has
+    language `de`, no fingerprint, no inputs and no answers. Translating into
+    `de` again made no call and rebuilt the record from the saved answers.
+  - Part B called the real `ask_translator` with a `FunctionModel`: a passing
+    answer (1 attempt), an unknown ID then a passing answer (2 attempts, the
+    retry names `t9`), and an answer that always fails the check (3 attempts,
+    kept with its 2 failures). Each request's first line is "Translation into
+    fr-CA, batch 1 of 1.", the texts carry their language (`null` included), the
+    instructions name the tag and end with the user's translation instructions,
+    and the ledger wrapper is `target` with agent `translator`, no page and
+    "batch 1". An answer that never matches the format raised
+    `TranslationError`. `ask_simplifier` with translation's `StepModel` used
+    translation's instructions and agent `simplifier`.
+- Reference pages regenerated and formatted: `python-api.md` gains `translate`
+  and `atranslate`.
+- No real model run.
+
+**Implementation Notes**
+
+- Names added: package `translating/` with `schemas.py` (`TranslatedText`,
+  `TranslationAnswer`, `TranslationBatchInputs`, `TranslationAnswerFile`),
+  `prompts.py` (`PROMPT_VERSION`, `TranslationPrompts`, `translation_request`,
+  `translator_instructions`), `validators.py` (`check_results`,
+  `check_translations`, `retry_message`, `run_checks`), `agents.py`
+  (`create_translation_agent`, `translation_label`), `llm.py` (`TRANSLATOR`,
+  `BatchResult`, `ask_translator`) and `translation.py`
+  (`TRANSLATION_FOLDER_NAME`, `PlannedTranslation`, `TranslationPlan`,
+  `TranslationResult`, `plan_translation`, `translate_document`);
+  `TranslationCheckResult` and `TranslationRecord.answers` in
+  `assembling/schemas.py`; `StepModel.step` and `run_agent` (was `_run`) in
+  `assembling/llm.py`; `run_translation_step` in `pipeline/runner.py`;
+  `translate`, `atranslate` and `TranslationError` exported by the package.
+  Developer's proposals added while building, not yet approved:
+  `TranslationCheckResult`, `TranslationPrompts`, `BatchResult`,
+  `PlannedTranslation`, `TranslationPlan`, `TranslationResult`, `run_agent` and
+  `TRANSLATION_FOLDER_NAME`.
+- A text's translation is found by a key of the text, its language and
+  translation's settings, so it is reused while those are unchanged, whatever
+  batch it was sent in. A missed text keeps its key with no value and is not
+  sent again while its answer file is kept. A translation's plain version is
+  found the same way, by the translation's key under assembly's plain-version
+  inputs with translation's model and settings.
+- Plain versions of translations go through assembly's `ask_simplifier` and
+  `PlainAnswerFile`, saved in `translation/` with translation's answer-file
+  schema version. Assembly's prompts and `run_agent` take the step from
+  `StepModel.step`, so their instructions name the user's translation
+  instructions, their errors are `TranslationError`s and their output-token
+  message names `advanced.translation`. `PlainInputs.settings` takes either
+  step's settings; a saved file reads back as `AssemblySettings`, whose dump
+  equals the `TranslationSettings` dump, so fingerprints still match.
+- `_in_language` compares the maximized language and script of the text's tag
+  and `translate_to` with `langcodes`; a text with no tag, an unknown tag or
+  `und` is sent.
+- `document.json`'s `verified` stays false until DEV-011.
+- With translation off, assembly copies each text's translation and its plain
+  version from the earlier `document.json` by text and language, and keeps the
+  record with its language only, so the next translation rebuilds it from the
+  saved answers with no request.
+- Outside the affected area: `assembling/schemas.py`, `prompts.py` and `llm.py`
+  (the step-neutral plain-version and verifier code above); `pipeline/runner.py`
+  also gains the translation step in `_steps`, after assembly, which only
+  `translate()` reaches until DEV-010.
+- Left for DEV-010, as planned: `run` and the CLI do not translate; translation
+  has no estimate line, spend question or `max_cost` check; its API key is
+  checked only when the step starts, after the earlier steps; no pause before
+  it; no summary or report lines. Left for DEV-011: the verifier. DEV-011 adds
+  `verification` to `TranslationAnswerFile`, so translation answer files made
+  before it no longer load: each gives a `damaged_output` warning and is asked
+  again.
 
 ### DEV-010 — Translation in runs, the estimate, the CLI and the report
 
@@ -1467,12 +1579,16 @@ Ran 2026-12-01 from the repo root on HEAD `65dfd85` plus uncommitted changes:
     `TYPICAL_PLAIN_OUTPUT_TOKENS`.
   - DEV-008: agent `verifier`, `AnswerProblem`. Developer's proposal:
     `ChainVerifierVerdict`, `DecisionVerifierVerdict`, `OutlineVerifierVerdict`,
-    `PlainVerifierVerdict`; added while building it, for the user's approval:
-    `VerifierOutcome`.
+    `PlainVerifierVerdict`; added while building it: `VerifierOutcome`, which
+    the user approved on 2026-12-01.
   - DEV-009: package `translating/` with `translation.py`, folder
     `translation/`, files `translation-`, agent `translator`,
     `TranslationAnswer`, `TranslatedText`, `run_translation_step`. Developer's
-    proposal: `TranslationAnswerFile`, `TranslationBatchInputs`.
+    proposal: `TranslationAnswerFile`, `TranslationBatchInputs`; added while
+    building it, not yet approved: `TranslationCheckResult`,
+    `TranslationPrompts`, `BatchResult`, `PlannedTranslation`,
+    `TranslationPlan`, `TranslationResult`, `run_agent` and
+    `TRANSLATION_FOLDER_NAME`.
   - DEV-010: `estimate_translation`. Developer's proposal:
     `TYPICAL_TRANSLATION_OUTPUT_TOKENS`.
   - DEV-011: Developer's proposal: `TranslationVerifierVerdict`.
