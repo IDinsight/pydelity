@@ -177,7 +177,15 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
    a body unit, the last outline node before it in reading order and that node's
    ancestors; for an outline node, its own ancestors (`AC-031`). Walking parents
    stops at a root, at a parent that is not a node, or at a node seen before, so
-   a kept outline that failed its checks still gives every unit a path.
+   a kept outline that failed its checks still gives every unit a path. In the
+   same pass, code gives each unit `section_path_text`, one string per
+   `section_path` entry in the same order (`AC-097`): the `text` of that heading
+   unit's `Text`, as printed and joined across pages, or the unit's `label` when
+   its `Text` is `None` or blank. A path entry that names no unit, which only a
+   kept outline failing its `headings` check can produce, gets an empty string,
+   so both lists always have the same length. The strings are copied, never
+   requested, and are not `Text`s, so they get no plain version or translation.
+   `section_path` and `DOCUMENT_SCHEMA_VERSION` (`"1.0"`) do not change.
 9. **Plain versions come from their own text-only requests.** After the units
    are final, every text in them (decision 12's `Text`) that has no current
    plain version goes into batch requests (agent `simplifier`) of up to 200
@@ -434,6 +442,7 @@ A renamed item changes no decision here.
 - `AC-081`: Decision 8 and **Outline request**.
 - `AC-030`: Decisions 8 and 15 and **Checks**.
 - `AC-031`: Decision 8.
+- `AC-097`: Decision 8 and **`document.json`** (`Unit.section_path_text`).
 - `AC-082`: Decision 8 and **Review issues**.
 - `AC-089`: Decision 9 and **`document.json`** (`Text`).
 - `AC-096`: Decision 9 and **Plain-version request**.
@@ -628,15 +637,16 @@ models accept unknown fields, as the other output files do.
 
 `Unit`: `id`, `kind`, `role`, `label`, `container`, `pages`, `joined`, `pieces`
 (`page_index`, `item`, `entries` or `None`, `container`, `bbox`),
-`section_path`, `caption_of`, and per kind `text: Text | None`,
-`latex: str | None`, `entries: list[UnitEntry] | None`,
-`table: UnitTable | None`, `figure: UnitFigure | None`,
-`field: UnitField | None`.
+`section_path`, `section_path_text: list[str]` (decision 8), `caption_of`, and
+per kind `text: Text | None`, `latex: str | None`,
+`entries: list[UnitEntry] | None`, `table: UnitTable | None`,
+`figure: UnitFigure | None`, `field: UnitField | None`.
 
 `Text`: `text`, `language`, `plain`, `translation`, `translation_plain` (`None`
 where none is held). Every string of a document's words is a `Text`: a unit's
 text, each entry's and cell's text, a figure's description and text, and a
-field's prompt, value and options. Markers, labels, IDs and LaTeX are not.
+field's prompt, value and options. Markers, labels, IDs, LaTeX and
+`section_path_text` are not.
 
 `UnitEntry`: `id`, `level`, `marker` (the first source entry's, or 0 and `None`
 for a text item), `text`, `sources`. `UnitTable`: `header_rows`,
@@ -854,8 +864,8 @@ options, functions and `cost.jsonl` field to the existing pages (`AC-071`).
 6. `chains.py` builds the units, from page files and kept chain answers.
 7. The outline request and the plain-version batches run together, each followed
    by its verifier.
-8. Code computes section paths, carries held plain versions and translations,
-   runs the whole-document atom check, collects issues and writes
+8. Code computes section paths and their texts, carries held plain versions and
+   translations, runs the whole-document atom check, collects issues and writes
    `document.json`.
 9. With `translate_to` set, the run pauses (decision 13) or translation reads
    `document.json`, translates the texts without a current translation, gives
@@ -923,6 +933,10 @@ All requests of a step share one semaphore of `concurrent_requests`, one
   checked decision drives its links and is recorded with its reason.
 - `AC-028`, `AC-031`: `outline.nodes` form the tree, and every unit's
   `section_path` follows decision 8.
+- `AC-097`: Every unit's `section_path_text` has one string per `section_path`
+  entry, in order: the heading unit's printed text, its label when it has none,
+  or an empty string for an entry naming no unit; no request is made for them,
+  no plain version or translation holds them, and `schema_version` is `"1.0"`.
 - `AC-081`: The outliner request carries the PDF attachment, heading units,
   contents-page units, bookmarks and profile; no headings means no request.
 - `AC-030`: A failing outline goes back within retries, and a final failing one
@@ -994,6 +1008,10 @@ All requests of a step share one semaphore of `concurrent_requests`, one
 8. Reference generator, smoke script and package description. `MODIFY`:
    `scripts/generate_reference_docs.py`, `scripts/smoke_installed_wheel.py`,
    `pyproject.toml`, generated pages under `docs/src/content/docs/reference/`.
+9. `section_path_text` (`AC-097`), added after steps 1–3 were built: the field
+   on `Unit` and its computation beside `section_paths`, with the generated
+   `document.json` reference page made again. `MODIFY`: `assembling/schemas.py`,
+   `assembling/chains.py`, and every place that builds a `Unit`.
 
 Tester updates the stand-in and writes the tests. Documenter writes the guides,
 README and `artifacts/next_cycle_inputs.md`.
@@ -1004,7 +1022,10 @@ README and `artifacts/next_cycle_inputs.md`.
   reading them raises `OutputError`, and 0.4.0 output folders cannot be used
   again without removing `cost.jsonl` (losing their spend record). Use a new
   output folder. `attach_pdf` and `replace_missing_upload` change signature.
-  `_steps`' `page_breaks` flag is replaced.
+  `_steps`' `page_breaks` flag is replaced. A `document.json` written before
+  `section_path_text` existed fails to load: a run warns `damaged_output` and
+  builds it again from the saved answers with no request, and `load` raises
+  `OutputError`. `schema_version` stays `"1.0"`, as `AC-097` requires.
 - `AC-017` and `AC-081`: the outline request carries the PDF as the survey sends
   it, so a page whose content is turned sideways shows sideways there, though
   its headings' text and boxes are given upright. A page with a rotation
