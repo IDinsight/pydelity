@@ -1,10 +1,10 @@
-"""Assembly's agents that join one chain of items across pages and make the outline.
+"""Assembly's agents that join a chain, make the outline and write plain versions.
 
 Each agent's output validator runs every check on each answer. While retries remain,
 an answer that fails a check is sent back with a message listing every failure. The
 answer given at the last allowed attempt is accepted as it is. The caller keeps a
-chain split when its answer still fails a check, and keeps an outline that still
-fails one with its failures listed.
+chain split when its answer still fails a check, and keeps an outline or a batch of
+plain versions that still fails one with its failures listed.
 """
 
 # Standard Library
@@ -16,11 +16,13 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 
 # Package Library
 from pydelity.assembling.chains import ChainContext, OutlineContext
-from pydelity.assembling.schemas import ChainAnswer, OutlineAnswer
+from pydelity.assembling.prompts import PlainBatch
+from pydelity.assembling.schemas import ChainAnswer, OutlineAnswer, PlainAnswer
 from pydelity.assembling.validators import (
     retry_message,
     run_checks,
     run_outline_checks,
+    run_plain_checks,
 )
 from pydelity.providers.factory import structured_output
 from pydelity.providers.ledger_model import LedgerModel
@@ -232,3 +234,83 @@ def create_outline_agent(
         return answer
 
     return created
+
+
+def create_plain_agent(
+    *,
+    batch: PlainBatch,
+    check_retries: int,
+    instructions: str,
+    model: LedgerModel,
+) -> Agent[None, PlainAnswer]:
+    """Create the agent that writes the plain versions of one batch of texts.
+
+    Parameters
+    ----------
+    batch
+        The texts sent, which answers are checked against.
+    check_retries
+        How many times the model may answer again. An answer that does not match
+        `PlainAnswer` also uses one.
+    instructions
+        The request's instructions.
+    model
+        The model, wrapped for this batch and the simplifier.
+
+    Returns
+    -------
+    Agent[None, PlainAnswer]
+        The agent, to be run once.
+    """
+
+    created: Agent[None, PlainAnswer] = Agent(
+        model,
+        instructions=instructions,
+        output_type=structured_output(model, PlainAnswer),
+        retries={"output": check_retries},
+    )
+    label = f"{plain_label(batch)}, simplifier"
+
+    @created.output_validator
+    def check_answer(run: RunContext[None], answer: PlainAnswer) -> PlainAnswer:
+        """Run the check on an answer and ask for a corrected one if it fails.
+
+        Parameters
+        ----------
+        run
+            The run's context, for the retry count.
+        answer
+            The model's answer.
+
+        Returns
+        -------
+        PlainAnswer
+            The answer, when it passes the check or no retries are left.
+        """
+
+        _check(
+            run_plain_checks(answer, batch.texts),
+            kept="the batch is kept and its failures are listed",
+            label=label,
+            run=run,
+        )
+        return answer
+
+    return created
+
+
+def plain_label(batch: PlainBatch) -> str:
+    """Name a batch of plain versions for log lines and errors.
+
+    Parameters
+    ----------
+    batch
+        The batch.
+
+    Returns
+    -------
+    str
+        Such as ``Plain versions, batch 2 of 5``.
+    """
+
+    return f"Plain versions, batch {batch.number} of {batch.total}"

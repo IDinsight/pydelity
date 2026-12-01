@@ -1,4 +1,4 @@
-"""Assembly's checks on a chain's answer and on the outline.
+"""Assembly's checks on a chain's answer, on the outline and on plain versions.
 
 Pydantic checks only an answer's shape. The checks on a chain's answer test it
 against the chain: every reference names the chain's content in a place its kind
@@ -14,6 +14,11 @@ children in reading order (``order``), every heading unit is a node or left out,
 (``headings``), and each unmatched ref names a contents-page unit, entry or row, or a
 bookmark (``navigation``). An outline that still fails one is used, and its failures
 are listed.
+
+The check on a batch of plain versions tests only that every text sent gets exactly
+one plain version and that no plain version names a text not sent
+(``plain_versions``). Nothing checks what a plain version says. A batch that still
+fails it is used, and a text it gives no plain version keeps none and is listed.
 
 While retries remain, an answer that fails a check is sent back to the model. Nothing
 is compared with the survey, and no text is compared with the contents pages or the
@@ -36,6 +41,8 @@ from pydelity.assembling.schemas import (
     ChainAnswer,
     ChainUnit,
     OutlineAnswer,
+    PlainAnswer,
+    PlainSent,
     RowAnswer,
     Separator,
 )
@@ -992,6 +999,63 @@ def check_order(answer: OutlineAnswer, context: OutlineContext) -> list[CheckFai
     ]
 
 
+def check_plain_versions(
+    answer: PlainAnswer, texts: Sequence[PlainSent]
+) -> list[CheckFailure]:
+    """Check that every text sent gets one plain version, and no other text does.
+
+    Parameters
+    ----------
+    answer
+        The batch's answer.
+    texts
+        The texts sent.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One failure per plain version for an ID not sent, then one per ID sent that
+        is given more than once or not at all, in the order the texts were sent.
+    """
+
+    sent = [text.id for text in texts]
+    known = set(sent)
+    counts = Counter(text.id for text in answer.texts)
+    failures = [
+        _failure(
+            "plain_versions",
+            f"texts[{index}] names {text.id}, which is not a text in this batch. "
+            "Give plain versions only for the IDs listed",
+            details={"id": text.id},
+            page_index=None,
+        )
+        for index, text in enumerate(answer.texts)
+        if text.id not in known
+    ]
+    for text_id in sent:
+        count = counts[text_id]
+        if count > 1:
+            failures.append(
+                _failure(
+                    "plain_versions",
+                    f"{text_id} is given {count} times in texts. Give each ID once",
+                    details={"id": text_id},
+                    page_index=None,
+                )
+            )
+        elif not count:
+            failures.append(
+                _failure(
+                    "plain_versions",
+                    f"{text_id} has no plain version. Give every ID listed, with null "
+                    "when the text needs no change",
+                    details={"id": text_id},
+                    page_index=None,
+                )
+            )
+    return failures
+
+
 def check_references(answer: ChainAnswer, context: ChainContext) -> list[CheckFailure]:
     """Check that every reference names the chain's content where its kind allows.
 
@@ -1258,3 +1322,24 @@ def run_outline_checks(
     """
 
     return {name: check(answer, context) for name, check in OUTLINE_CHECKS.items()}
+
+
+def run_plain_checks(
+    answer: PlainAnswer, texts: Sequence[PlainSent]
+) -> dict[AssemblyCheckName, list[CheckFailure]]:
+    """Run the check on a batch of plain versions.
+
+    Parameters
+    ----------
+    answer
+        The batch's answer.
+    texts
+        The texts sent.
+
+    Returns
+    -------
+    dict[AssemblyCheckName, list[CheckFailure]]
+        The ``plain_versions`` check's failures, empty when it passed.
+    """
+
+    return {"plain_versions": check_plain_versions(answer, texts)}

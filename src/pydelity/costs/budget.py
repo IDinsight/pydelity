@@ -67,6 +67,11 @@ TYPICAL_OUTLINE_OUTPUT_TOKENS = 8_000
 # The output tokens of a typical survey answer, thinking included, for the estimate.
 TYPICAL_OUTPUT_TOKENS = 8_000
 
+# The output tokens of a typical batch of plain versions, thinking included, for the
+# estimate. It is not measured yet. Most texts need no change and are answered with
+# null, so it is set to the same value as a chain answer.
+TYPICAL_PLAIN_OUTPUT_TOKENS = 4_000
+
 # The output tokens of a typical page extraction, thinking included, before the
 # page's text is counted, for the estimate.
 TYPICAL_PAGE_OUTPUT_TOKENS = 4_000
@@ -216,10 +221,10 @@ class AssemblyRequestSize:
         without the images and the PDF.
     images
         How many page images the request carries: two for a decision, one per page
-        for a chain, none for the outline.
+        for a chain, none for the outline or a batch of plain versions.
     pdf_pages
         How many pages of the PDF the request carries: every page for the outline,
-        none for a decision or a chain.
+        none for the other requests.
     """
 
     chars: int
@@ -456,12 +461,13 @@ class SpendGuard:
             self._reserved -= held
 
 
-def estimate_assembly(
+def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     *,
     chains: Sequence[AssemblyRequestSize],
     config: Config,
     decisions: Sequence[AssemblyRequestSize],
     outline: AssemblyRequestSize | None,
+    plain: Sequence[AssemblyRequestSize],
     possible_decisions: Sequence[AssemblyRequestSize],
 ) -> StepEstimate:
     """Estimate what assembly will cost, before anything is spent.
@@ -471,11 +477,12 @@ def estimate_assembly(
     page for each page of the PDF it carries, as the survey's estimate counts them.
     The expected cost is one arbiter request per decision with
     `TYPICAL_DECISION_OUTPUT_TOKENS` of output, one joiner request per chain with
-    `TYPICAL_CHAIN_OUTPUT_TOKENS`, and one outliner request with
-    `TYPICAL_OUTLINE_OUTPUT_TOKENS`. The maximum is the first request and every check
-    retry of each, possible decisions included, each with ``max_output_tokens`` of
-    output and the earlier answers added to its input. Both ignore prompt caching, so
-    they overestimate.
+    `TYPICAL_CHAIN_OUTPUT_TOKENS`, one outliner request with
+    `TYPICAL_OUTLINE_OUTPUT_TOKENS`, and one simplifier request per batch of plain
+    versions with `TYPICAL_PLAIN_OUTPUT_TOKENS`. The maximum is the first request and
+    every check retry of each, possible decisions included, each with
+    ``max_output_tokens`` of output and the earlier answers added to its input. Both
+    ignore prompt caching, so they overestimate.
 
     Parameters
     ----------
@@ -489,6 +496,9 @@ def estimate_assembly(
     outline
         The size of the outline's request, or ``None`` when no outline is to be
         asked for.
+    plain
+        The size of each batch of plain versions to ask for, none while
+        ``plain_text`` is off.
     possible_decisions
         The size of each decision request that could be made, counted in the
         maximum only: before the verdicts exist, one per break when page-break
@@ -497,8 +507,8 @@ def estimate_assembly(
     Returns
     -------
     StepEstimate
-        The step's expected and maximum cost; reused when no decision, chain or
-        outline is to be asked for.
+        The step's expected and maximum cost; reused when no decision, chain,
+        outline or plain version is to be asked for.
     """
 
     choice = config.assembly_model
@@ -529,10 +539,11 @@ def estimate_assembly(
             (decisions, TYPICAL_DECISION_OUTPUT_TOKENS),
             (chains, TYPICAL_CHAIN_OUTPUT_TOKENS),
             (outlines, TYPICAL_OUTLINE_OUTPUT_TOKENS),
+            (plain, TYPICAL_PLAIN_OUTPUT_TOKENS),
         )
         for size in sizes
     ]
-    every = [*decisions, *possible_decisions, *chains, *outlines]
+    every = [*decisions, *possible_decisions, *chains, *outlines, *plain]
     maximum: list[Decimal | None] = [
         _price(
             config=config,
@@ -554,7 +565,7 @@ def estimate_assembly(
         name="assembly",
         pages=None,
         requests_max=len(every) * attempts,
-        reused=not decisions and not chains and outline is None,
+        reused=not decisions and not chains and outline is None and not plain,
         verifier=False,
     )
 

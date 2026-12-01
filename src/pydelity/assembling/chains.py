@@ -23,7 +23,7 @@ changes.
 import re
 
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from typing import Literal, NamedTuple
@@ -693,6 +693,31 @@ def _field(item: Item) -> UnitField | None:
     )
 
 
+def _field_texts(field: UnitField, change: Callable[[Text], Text]) -> UnitField:
+    """Apply a change to a field's prompt, value and options.
+
+    Parameters
+    ----------
+    field
+        The field's content.
+    change
+        What to do to each text.
+
+    Returns
+    -------
+    UnitField
+        The field with each text changed, prompt first, then value, then options.
+    """
+
+    return field.model_copy(
+        update={
+            "options": [change(option) for option in field.options],
+            "prompt": None if field.prompt is None else change(field.prompt),
+            "value": None if field.value is None else change(field.value),
+        }
+    )
+
+
 def _figure(item: Item) -> UnitFigure | None:
     """Copy a figure item's content into a unit's figure.
 
@@ -714,6 +739,30 @@ def _figure(item: Item) -> UnitFigure | None:
         crop=figure.crop,
         description=_text(figure.description, language=item.language),
         text=_optional_text(figure.text, language=item.language),
+    )
+
+
+def _figure_texts(figure: UnitFigure, change: Callable[[Text], Text]) -> UnitFigure:
+    """Apply a change to a figure's description and the text inside it.
+
+    Parameters
+    ----------
+    figure
+        The figure's content.
+    change
+        What to do to each text.
+
+    Returns
+    -------
+    UnitFigure
+        The figure with each text changed, description first.
+    """
+
+    return figure.model_copy(
+        update={
+            "description": change(figure.description),
+            "text": None if figure.text is None else change(figure.text),
+        }
     )
 
 
@@ -1468,6 +1517,34 @@ def _table(table: Table | None, *, item: Item, page_index: int) -> UnitTable | N
             for row, cells in enumerate(table.rows)
         ],
     )
+
+
+def _table_texts(table: UnitTable, change: Callable[[Text], Text]) -> UnitTable:
+    """Apply a change to the text of each cell of a table, row by row.
+
+    Parameters
+    ----------
+    table
+        The table.
+    change
+        What to do to each text.
+
+    Returns
+    -------
+    UnitTable
+        The table with each cell's text changed.
+    """
+
+    rows = [
+        [
+            cell
+            if cell.text is None
+            else cell.model_copy(update={"text": change(cell.text)})
+            for cell in row
+        ]
+        for row in table.rows
+    ]
+    return table.model_copy(update={"rows": rows})
 
 
 def _text(text: str, *, language: str | None) -> Text:
@@ -2440,6 +2517,42 @@ def link_captions(units: Sequence[Unit], *, pages: Sequence[PageFile]) -> list[U
     return linked
 
 
+def map_texts(unit: Unit, change: Callable[[Text], Text]) -> Unit:
+    """Apply a change to every text a unit holds, in the order the unit holds them.
+
+    The order is the unit's text, its list entries, its table cells row by row, its
+    figure's description and text, and its field's prompt, value and options.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+    change
+        What to do to each text. It is called once per text, in that order.
+
+    Returns
+    -------
+    Unit
+        The unit with each text changed.
+    """
+
+    update: dict[str, object] = {}
+    if unit.text is not None:
+        update["text"] = change(unit.text)
+    if unit.entries is not None:
+        update["entries"] = [
+            entry.model_copy(update={"text": change(entry.text)})
+            for entry in unit.entries
+        ]
+    if unit.table is not None:
+        update["table"] = _table_texts(unit.table, change)
+    if unit.figure is not None:
+        update["figure"] = _figure_texts(unit.figure, change)
+    if unit.field is not None:
+        update["field"] = _field_texts(unit.field, change)
+    return unit.model_copy(update=update)
+
+
 def merge_containers(
     *, links: Sequence[BreakLinks], pages: Sequence[PageFile]
 ) -> list[DocumentContainer]:
@@ -2599,3 +2712,29 @@ def section_paths(units: Sequence[Unit], *, outline: Outline) -> list[Unit]:
             path = list(current)
         placed.append(unit.model_copy(update={"section_path": path}))
     return placed
+
+
+def unit_texts(unit: Unit) -> list[Text]:
+    """List every text a unit holds, in the order `map_texts` changes them.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+
+    Returns
+    -------
+    list[Text]
+        The unit's text, list entries, table cells, figure texts and field texts.
+    """
+
+    found: list[Text] = []
+
+    def collect(text: Text) -> Text:
+        """Note a text and leave it as it is."""
+
+        found.append(text)
+        return text
+
+    map_texts(unit, collect)
+    return found

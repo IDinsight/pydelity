@@ -891,7 +891,7 @@ modules, so no reinstall. `check_dev_006.py` ran with `PYTHONPATH=src`,
 
 ### DEV-007 — Plain versions
 
-`Status`: `PENDING` `Depends On`: `DEV-004` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-004` `Acceptance`:
 `AC-019, AC-051, AC-052, AC-054, AC-059, AC-087, AC-089, AC-092, AC-096`
 
 **Goal**
@@ -925,6 +925,128 @@ The lint commands; pytest and doctests; a scratchpad script with
 `FunctionModel`: joined text, cells and page furniture, a missed text,
 `plain_text` off then on again, identical texts sent once, and the captured
 prompt checked for marks and examples.
+
+Ran 2026-12-01 from the repo root on HEAD `79e6783` plus uncommitted changes:
+`git diff HEAD -- src scripts examples docs` (12 files, 1,468 insertions, 89
+deletions; SHA-256 of that diff
+`9a0fd13ba858ae61055ee54d0435cd0233035ae3baa6ced90ff7c55616ada7c6`). No new
+modules, so no reinstall. `check_dev_007.py` ran with `PYTHONPATH=src`,
+`make_dev_007_folder.py` with `PYTHONPATH=src:.` for the mock providers.
+
+- The lint commands passed; interrogate 100%.
+- pytest: 259 passed, 33 failed, 70 warnings. 27 of the failures are the 27
+  tests that fail on HEAD `79e6783` (the HEAD tree's `src/` on `PYTHONPATH`,
+  failure lists compared). The other 6 come from the new plain-version request,
+  which the test mock providers do not know: they answer it with another step's
+  answer, so `PlainAnswer` fails to validate, in `test_verification.py`:
+  `test_a_damaged_verdict_file_warns_and_its_break_is_judged_again`,
+  `test_a_failed_check_is_sent_back_then_the_last_verdict_is_kept_for_review`,
+  `test_a_failed_request_stops_the_run_and_the_next_run_judges_only_the_rest`,
+  `test_a_one_page_pdf_makes_no_page_break_request_and_completes`,
+  `test_load_leaves_out_a_verdict_whose_page_file_changed` and
+  `test_rotated_pages_are_sent_upright_with_boxes_on_the_upright_grid`.
+- Doctests: 45 passed, 1 skipped.
+- `<scratchpad>/check_dev_007.py`: 44 of 44 checks passed, with a
+  `FunctionModel` behind `LedgerModel` on four page files: the 1965 scan's two
+  (headings, 23 form-field texts, a table of 6 cell texts) and two hand-built
+  ones (a paragraph with "$5.00*", "Identical note." on both pages and once in
+  German, a paragraph joined across break 2 that ends "dog[1].", "Methods text."
+  and the page number "Page 4+" outside the reading flow). The 1950 form gave
+  the page images. The stand-in simplifier drops `*`, `+` and `[n]`, answers
+  null otherwise, and never gives the ID of "Methods text.".
+  - The plan holds one batch made from the units with the chain split, the
+    halves counted. The batch's size has no image or PDF page; it adds 3
+    requests (one plus its retries) and raises the expected cost from $0.42 to
+    $0.51. Before the verdicts, batches while `plain_text` is on and none while
+    it is off; with it off, the plan has no batch and no plain answers.
+  - The run asked about the chain first, then the outline and the batch: the
+    batch sent 43 texts, each text and language once (the joined text whole,
+    "Identical note." once in English and once in German) and was sent back
+    twice for the missed text, then kept. `plain_asked` is 43.
+  - Marked texts got their plain versions ("The fee is $5.00 per form.", "...
+    the lazy dog."), null gave the text itself, every table cell, field text and
+    the page furniture got one ("Page 4"), and "Methods text." got none. The
+    answer records list the chain, the outline, then the batch with no page or
+    target, its `plain_versions` check failed. One issue: "page 4:
+    plain_versions: t42 has no plain version. ... (unit u-p0003-004, text
+    "Methods text.")" with item `p0003-004`, kind `plain` and the file. The file
+    `assembly/plain-<16 hex>.json` records 3 attempts and each text's key; the
+    ledger has 3 `simplifier` rows with no page and target `batch 1`.
+  - The request: the text, then a cache point. Its first line is "Plain
+    versions, batch 1 of 1." and each text is a JSON line with `id`, `language`
+    and `text`. The instructions are `simplifier_instructions(None)` and contain
+    none of: asterisk, footnote, superscript, dagger, bracket, example, e.g.,
+    "such as", "like", `*`, `[1]`, a dagger or a superscript digit.
+  - A rerun reused `document.json` with no request. With it deleted, it was
+    rebuilt from the saved answers with no request and the same plain versions.
+  - With `plain_text` off and nothing changed: no request and every plain
+    version kept, no plain answer record, and the log says so. With it off after
+    "$5.00" became "$6.00": only that page's chain was asked again, the changed
+    text had no plain version and the others kept theirs. Turned on again, only
+    "The fee is $6.00* per form." was sent.
+  - `overwrite` with `plain_text` off asked no plain request and kept no plain
+    version. `overwrite` with it on sent every text again and left one plain
+    file in `assembly/`.
+  - `plain_batches`: 450 short texts make batches of 200, 200 and 50, each
+    numbered with the total and its IDs from `t1`. Texts of 5,000 characters go
+    two to a batch, and one of 13,000 goes alone.
+  - The report's document section shows "Plain versions:" with "text &rarr;
+    plain" on each card whose plain version differs, on no other card, and the
+    count "43 of 44 texts, 3 different from the text".
+- `<scratchpad>/make_dev_007_folder.py <folder>`: the mock providers answer the
+  survey, page extraction and page-break verification of the 1965 stand-in.
+  Stand-ins replace `ask_joiner`, `ask_outliner` and `ask_simplifier` (which
+  drops `$` and thousands separators from money amounts). The first run's
+  estimate is 9 requests at most (chain, outline and batch, each with retries).
+  Its summary reads "assembly completed (30 units in the reading flow, 0 outside
+  it; 1 chain: 1 joined, 0 split, 0 reused; outline of 2 headings, made; 35
+  plain versions made)". The second run, with `plain_text` off and nothing
+  changed, made no request ("Assembly: plain text is off, so held plain versions
+  are kept"), rebuilt `document.json` with all 35 plain versions, and its
+  summary has no plain count. `report.html` shows 4 cards with plain versions
+  and "35 of 35 texts, 4 different from the text". 5 mock requests.
+- Reference pages regenerated and formatted: `cost-jsonl.md` gains
+  `TYPICAL_PLAIN_OUTPUT_TOKENS`.
+- No real model run.
+
+**Implementation Notes**
+
+- Names added: `PlainText`, `PlainAnswer`, `PlainSent`, `PlainInputs` and
+  `PlainAnswerFile` in `schemas.py`; `map_texts` and `unit_texts` in
+  `chains.py`; `PLAIN_BATCH_CHARS`, `PLAIN_BATCH_TEXTS`, `PlainBatch`,
+  `PlainPrompts`, `plain_batches`, `plain_request` and `simplifier_instructions`
+  in `prompts.py`; `check_plain_versions` and `run_plain_checks` in
+  `validators.py`; `create_plain_agent` and `plain_label` in `agents.py`;
+  `SIMPLIFIER`, `PlainResult` and `ask_simplifier` in `llm.py`; `PlannedBatch`,
+  `AssemblyPlan.plain_answers`, `plain_batches` and `previous`,
+  `AssemblyResult.plain_asked`, `plain_request_sizes` and
+  `plain_request_sizes_before_verdicts` in `assembly.py`;
+  `TYPICAL_PLAIN_OUTPUT_TOKENS` and `estimate_assembly(plain=...)` in
+  `costs/budget.py`.
+- Reuse is per text. Each text sent carries a key: the fingerprint of its text,
+  its language, the model, the instructions, the prompt version, the settings,
+  the PDF's hash and the answer schema version. A text whose key is in a saved
+  `plain-*.json` gets that answer's plain version, whatever the batch's other
+  texts. A missed text counts as answered, so it is not sent again until its
+  file is deleted or `overwrite` is used, and its issue is listed on each build.
+- The batches are planned twice, like the outline: at plan time from the units
+  the saved chain answers give, for the estimate and for whether the model is
+  needed, and again from the joined units once the chains are answered. The
+  outline and the batches then run together under the step's request limit.
+- With `plain_text` off, the held plain versions come from the previous
+  `document.json`, matched by text and language, also when its fingerprint no
+  longer matches. With `overwrite` there is no previous document, so no plain
+  version is kept. Saved `plain-*.json` files are not read while it is off.
+- A batch's check failures become issues only when their ID names a text the
+  document holds, on the first unit that holds it. Every failure stays in the
+  batch's answer record.
+- The estimate before the verdicts allows each page 2,000 characters plus its
+  text-layer characters and splits the total into requests of about 12,000
+  characters. `TYPICAL_PLAIN_OUTPUT_TOKENS` is 4,000 per batch, not measured
+  yet.
+- The report's counts add "Plain versions", and each unit card lists its texts
+  whose plain version differs. The run summary adds "N plain versions made" when
+  a batch's answer is used, N being the texts sent in this run.
 
 ### DEV-008 — Assembly's verifier
 

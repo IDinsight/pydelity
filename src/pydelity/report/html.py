@@ -24,6 +24,7 @@ from importlib.resources import files
 from pathlib import Path
 
 # Package Library
+from pydelity.assembling.chains import unit_texts
 from pydelity.assembling.schemas import (
     BreakDecision,
     DocumentContainer,
@@ -750,6 +751,13 @@ def _document_section(
     chains = sum(answer.kind == "chain" for answer in document.assembly.answers)
     split = sum(issue.check == "chain_split" for issue in document.issues)
     outline = document.outline
+    texts = [
+        text
+        for unit in document.units + document.furniture
+        for text in unit_texts(unit)
+    ]
+    held = [text for text in texts if text.plain is not None]
+    changed = sum(text.plain != text.text for text in held)
     counts = [
         ("Units in the reading flow", str(len(document.units))),
         ("Units joined across pages", str(sum(unit.joined for unit in document.units))),
@@ -760,6 +768,10 @@ def _document_section(
             f"{len(outline.nodes)} headings, {len(outline.left_out)} heading units "
             f"left out, {len(outline.unmatched)} contents entries or bookmarks "
             "unmatched",
+        ),
+        (
+            "Plain versions",
+            f"{len(held)} of {len(texts)} texts, {changed} different from the text",
         ),
         ("Page furniture", furniture),
         ("Containers", str(len(document.containers))),
@@ -2097,7 +2109,8 @@ def _unit_card(unit: Unit, *, boxed: set[int], issues: list[ReviewIssue]) -> str
     )
     return (
         f'<li class="item" id="unit-{unit_id}"><p class="item-meta">{meta}</p>'
-        f'{_unit_content(unit)}<p class="item-meta">From {pieces}</p>{flags}</li>'
+        f"{_unit_content(unit)}{_unit_plain(unit)}"
+        f'<p class="item-meta">From {pieces}</p>{flags}</li>'
     )
 
 
@@ -2218,6 +2231,36 @@ def _unit_figure(figure: UnitFigure) -> str:
         f'<img class="crop" src="{_escape(figure.crop)}" '
         f'alt="{_escape(description.text)}" loading="lazy">'
         f"<p{_text_attributes(description)}>{_escape(description.text)}</p>{text}"
+    )
+
+
+def _unit_plain(unit: Unit) -> str:
+    """Show the plain versions of a unit's texts that differ from the texts.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+
+    Returns
+    -------
+    str
+        Each different text and its plain version, once each, in the unit's order,
+        or nothing when no plain version differs.
+    """
+
+    rows = "".join(
+        dict.fromkeys(
+            f"<li{_text_attributes(text)}>{_escape(text.text)} &rarr; "
+            f"{_escape(text.plain)}</li>"
+            for text in unit_texts(unit)
+            if text.plain is not None and text.plain != text.text
+        )
+    )
+    return (
+        f'<div class="item-plain"><p>Plain versions:</p><ul>{rows}</ul></div>'
+        if rows
+        else ""
     )
 
 

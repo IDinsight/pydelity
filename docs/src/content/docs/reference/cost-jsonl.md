@@ -121,6 +121,10 @@ The figures the cost estimate and the `max_cost` checks use.
   the same value as a survey answer.
 - `TYPICAL_OUTPUT_TOKENS` = `8000`: The output tokens of a typical survey
   answer, thinking included, for the estimate.
+- `TYPICAL_PLAIN_OUTPUT_TOKENS` = `4000`: The output tokens of a typical batch
+  of plain versions, thinking included, for the estimate. It is not measured
+  yet. Most texts need no change and are answered with null, so it is set to the
+  same value as a chain answer.
 - `TYPICAL_PAGE_OUTPUT_TOKENS` = `4000`: The output tokens of a typical page
   extraction, thinking included, before the page's text is counted, for the
   estimate.

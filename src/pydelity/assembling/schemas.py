@@ -15,9 +15,10 @@ its text: code copies the text from the page files. Like the other steps' answer
 uses only strings, integers, booleans, enums, lists and objects, with no patterns or
 bounds, so it fits both providers' structured output. A decision at a break whose two
 judgments differ is a page-break verdict (`BreakVerdict`). The outline's answer
-(`OutlineAnswer`) puts the heading units in a tree by their IDs. Each accepted answer
-is saved in ``assembly/`` as an answer file, such as `ChainAnswerFile`,
-`DecisionAnswerFile` or `OutlineAnswerFile`.
+(`OutlineAnswer`) puts the heading units in a tree by their IDs, and a batch of
+plain versions (`PlainAnswer`) gives each text sent its plain version by a local ID.
+Each accepted answer is saved in ``assembly/`` as an answer file, such as
+`ChainAnswerFile`, `DecisionAnswerFile`, `OutlineAnswerFile` or `PlainAnswerFile`.
 
 Output models accept fields they do not know, so a file written by a newer pydelity
 with the same major ``schema_version`` still loads.
@@ -93,7 +94,8 @@ class AnswerRecord(_Output):
     page before a decision's break, or ``None`` when no single page applies."""
 
     target: str | None
-    """What the answer is about besides its page: a chain's unit ID, or ``None``."""
+    """What the answer is about besides its page: a chain's unit ID, or ``None``,
+    as for a batch of plain versions."""
 
 
 class AssemblySettings(_Output):
@@ -610,6 +612,97 @@ class OutlineAnswerFile(_Output):
     """What the answer depends on."""
 
     kind: Literal["outline"]
+    """What the answer is about."""
+
+    pydelity_version: str
+    """The pydelity version that wrote the file."""
+
+    schema_version: str
+    """The version of this file's schema, ``"MAJOR.MINOR"``."""
+
+
+class PlainText(_Output):
+    """One text's plain version."""
+
+    id: str
+    """The text's ID, as the request lists it."""
+
+    plain: str | None
+    """The text as plain words without the marks and notation that annotate them, or
+    null when the text needs no change."""
+
+
+class PlainAnswer(_Output):
+    """The plain versions of a batch of texts."""
+
+    texts: list[PlainText]
+    """One plain version for each text listed, each text once."""
+
+
+class PlainSent(_Output):
+    """A text sent for its plain version."""
+
+    id: str
+    """The text's ID in its batch, such as ``t3``."""
+
+    key: str
+    """``sha256:`` fingerprint of the text, its language and what else the batch's
+    answer depends on. A text whose key matches gets this plain version, whatever
+    the batch's other texts."""
+
+    language: str | None
+    """The text's language, as sent."""
+
+    text: str
+    """The text, as sent."""
+
+
+class PlainInputs(_Output):
+    """What a batch of plain versions depends on."""
+
+    instructions: str | None
+    """``advanced.assembly.instructions``."""
+
+    model: str
+    """The assembly model, as ``<provider>:<model-id>``."""
+
+    pdf_sha256: str
+    """The PDF's SHA-256 hex digest."""
+
+    prompt_version: int
+    """The version of assembly's prompts."""
+
+    settings: AssemblySettings
+    """The assembly settings the answer depends on."""
+
+    texts: list[PlainSent]
+    """The texts sent, in the order the request lists them."""
+
+
+class PlainAnswerFile(_Output):
+    """The contents of ``assembly/plain-<16 hex digits>.json``: plain versions."""
+
+    answer: PlainAnswer
+    """The model's accepted answer."""
+
+    answered_at: datetime
+    """When the answer was accepted and the file written (UTC)."""
+
+    attempts: int
+    """How many answers the model gave: 1 plus the retries used."""
+
+    checks: list[AssemblyCheckResult]
+    """The result of each check on the answer, in the order the checks run. An answer
+    that still fails one is used, its failures are listed, and a text it gives no
+    plain version keeps none."""
+
+    fingerprint: str
+    """``sha256:`` fingerprint of ``inputs``."""
+
+    inputs: PlainInputs
+    """What the answer depends on."""
+
+    kind: Literal["plain"]
     """What the answer is about."""
 
     pydelity_version: str

@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`User go-ahead to continue with DEV-007 (stepwise).`
+`User go-ahead to continue with DEV-008 (stepwise).`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

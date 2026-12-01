@@ -1,11 +1,12 @@
-"""Asking the model to decide a break, join a chain or outline: requests, runs, errors.
+"""Asking the model about breaks, chains, the outline and plain versions.
 
 A decision request carries the break's two pages, each a text part and its upright
 image, then a text part with both judgments and the survey's hints. A chain request
 carries, for each of the chain's pages, a text part about it and its upright image,
 then a text part with what the verdicts say about the chain. The outline request
 carries the whole PDF, attached as the survey attaches it, then a text part with the
-heading and contents-page units, the bookmarks and the survey's profile. Every request
+heading and contents-page units, the bookmarks and the survey's profile. A
+plain-version request carries one text part with a batch of texts. Every request
 ends with a cache point, so retries read all of it from the provider's prompt cache.
 Anthropic requests also cache the instructions, which are the same for every request
 of one kind in a run. OpenAI caches such prefixes itself.
@@ -32,16 +33,24 @@ from pydelity.assembling.agents import (
     chain_label,
     create_chain_agent,
     create_outline_agent,
+    create_plain_agent,
+    plain_label,
 )
 from pydelity.assembling.chains import ChainContext, OutlineContext
 from pydelity.assembling.prompts import (
     ChainPrompts,
+    PlainBatch,
     decide_break,
     join_chain,
     outline_request,
+    plain_request,
 )
-from pydelity.assembling.schemas import ChainAnswer, OutlineAnswer
-from pydelity.assembling.validators import run_checks, run_outline_checks
+from pydelity.assembling.schemas import ChainAnswer, OutlineAnswer, PlainAnswer
+from pydelity.assembling.validators import (
+    run_checks,
+    run_outline_checks,
+    run_plain_checks,
+)
 from pydelity.config.schemas import AssemblyConfig, Config
 from pydelity.errors import AssemblyError, ProviderError
 from pydelity.extracting.rendering import UprightImage
@@ -62,11 +71,12 @@ from pydelity.verifying.llm import BreakAnswer
 from pydelity.verifying.schemas import BreakFile
 from pydelity.verifying.validators import run_checks as run_break_checks
 
-# The names of assembly's agents that decide a break, join a chain and make the
-# outline, in the ledger and in errors.
+# The names of assembly's agents that decide a break, join a chain, make the outline
+# and write plain versions, in the ledger and in errors.
 ARBITER = "arbiter"
 JOINER = "joiner"
 OUTLINER = "outliner"
+SIMPLIFIER = "simplifier"
 
 
 def _chain_content(
@@ -153,7 +163,7 @@ async def _run[OutputT](
     Parameters
     ----------
     agent
-        The arbiter's, the joiner's or the outliner's agent.
+        The arbiter's, the joiner's, the outliner's or the simplifier's agent.
     content
         The request's content.
     model
@@ -268,6 +278,25 @@ class OutlineResult:
     """
 
     answer: OutlineAnswer
+    attempts: int
+    failures: dict[AssemblyCheckName, list[CheckFailure]]
+
+
+@dataclass(frozen=True)
+class PlainResult:
+    """The simplifier's accepted answer for a batch.
+
+    Attributes
+    ----------
+    answer
+        The accepted answer.
+    attempts
+        How many answers the model gave: 1 plus the retries used.
+    failures
+        The check's failures on the accepted answer.
+    """
+
+    answer: PlainAnswer
     attempts: int
     failures: dict[AssemblyCheckName, list[CheckFailure]]
 
@@ -504,4 +533,51 @@ async def ask_outliner(
         answer=result.output,
         attempts=result.usage.requests,
         failures=run_outline_checks(result.output, context),
+    )
+
+
+async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
+    """Ask the model for a batch's plain versions, with the check enforced.
+
+    Parameters
+    ----------
+    batch
+        The texts to send.
+    model
+        The step's model and settings. Requests are recorded for the simplifier with
+        no page and the target ``batch <n>``.
+
+    Returns
+    -------
+    PlainResult
+        The accepted answer, the number of answers and the check's failures on it.
+
+    Raises
+    ------
+    AssemblyError
+        If the model refuses, runs out of output tokens, or never gives an answer
+        that matches the answer format.
+    ProviderError
+        If a request fails after the provider retries.
+    """
+
+    prompts = plain_request(batch, instructions=model.settings.instructions)
+    created = create_plain_agent(
+        batch=batch,
+        check_retries=model.settings.check_retries,
+        instructions=prompts.system_message,
+        model=model.model.for_target(
+            agent=SIMPLIFIER, page_index=None, target=f"batch {batch.number}"
+        ),
+    )
+    result = await _run(
+        created,
+        content=[prompts.text, CachePoint()],
+        model=model,
+        where=f"{plain_label(batch)}, {SIMPLIFIER}",
+    )
+    return PlainResult(
+        answer=result.output,
+        attempts=result.usage.requests,
+        failures=run_plain_checks(result.output, batch.texts),
     )

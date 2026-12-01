@@ -34,8 +34,18 @@ reused while what it was made from is unchanged, and kept when it still fails a 
 with its failures listed. The headings it leaves out and the contents entries and
 bookmarks it matches to no heading are listed too. A document with no heading units
 gets an empty outline without a request. Every unit then gets its section path from
-the outline. Before the file is written, code checks that every piece of page content
-is in one place in the document.
+the outline.
+
+While ``plain_text`` is on, every text gets a plain version: the same words without
+the marks and notation that annotate them. The texts with no plain version in a saved
+answer go to the model in batches, each text and language once, at the same time as
+the outline's request. A text's plain version is found by a key made from the text,
+its language and what else the answer depends on, so a batch's other texts do not
+matter. A text the model misses has no plain version and is listed. While
+``plain_text`` is off, nothing is asked, and each text keeps the plain version the
+previous ``document.json`` held for it unless ``overwrite`` is set. Before the file is
+written, code checks that every piece of page content is in one place in the
+document.
 """
 
 # Standard Library
@@ -43,6 +53,8 @@ import asyncio
 import dataclasses
 import hashlib
 import json
+import math
+import textwrap
 
 from collections.abc import Callable, Collection, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
@@ -69,20 +81,33 @@ from pydelity.assembling.chains import (
     in_reading_order,
     item_units,
     link_captions,
+    map_texts,
     merge_containers,
     outline_context,
     place_markers,
     section_paths,
+    unit_texts,
 )
-from pydelity.assembling.llm import StepModel, ask_arbiter, ask_joiner, ask_outliner
+from pydelity.assembling.llm import (
+    StepModel,
+    ask_arbiter,
+    ask_joiner,
+    ask_outliner,
+    ask_simplifier,
+)
 from pydelity.assembling.prompts import (
+    PLAIN_BATCH_CHARS,
     PROMPT_VERSION,
+    PlainBatch,
     arbiter_instructions,
     decide_break,
     join_chain,
     joiner_instructions,
     outline_request,
     outliner_instructions,
+    plain_batches,
+    plain_request,
+    simplifier_instructions,
 )
 from pydelity.assembling.schemas import (
     AnswerRecord,
@@ -104,12 +129,17 @@ from pydelity.assembling.schemas import (
     OutlineAnswer,
     OutlineAnswerFile,
     OutlineInputs,
+    PlainAnswer,
+    PlainAnswerFile,
+    PlainInputs,
+    Text,
     Unit,
 )
 from pydelity.assembling.validators import (
     check_results,
     run_checks,
     run_outline_checks,
+    run_plain_checks,
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import AssemblyRequestSize
@@ -158,14 +188,22 @@ _OUTLINE_KIND = "outline"
 # contents-page lines.
 _OUTLINE_PAGE_CHARS = 500
 
-# What the survey's profile adds to the outline request, in characters, for the
-# estimate before the page files exist.
-_PROFILE_CHARS = 3_000
-
 # What the text sent about one page of a chain or decision holds, in characters,
 # besides twice the page's text-layer characters, for the estimate before the page
 # files exist. It is the allowance page-break verification's estimate uses for a page.
 _PAGE_ALLOWANCE_CHARS = 6_000
+
+# The kind of a batch of plain versions' answer file, the start of its name.
+_PLAIN_KIND = "plain"
+
+# What one page adds to the plain-version requests, in characters, besides its
+# text-layer characters, for the estimate before the page files exist: the ID,
+# language and JSON of each of its texts.
+_PLAIN_PAGE_CHARS = 2_000
+
+# What the survey's profile adds to the outline request, in characters, for the
+# estimate before the page files exist.
+_PROFILE_CHARS = 3_000
 
 # The folder in the output folder that holds assembly's answer files.
 ASSEMBLY_FOLDER_NAME = "assembly"
@@ -192,6 +230,26 @@ class _CurrentBreak:
     break_file: BreakFile
     name: str
     sha256: str
+
+
+@dataclass(frozen=True)
+class _FoundPlain:
+    """A text's plain version from a saved answer, found by the text's key.
+
+    Attributes
+    ----------
+    fingerprint
+        The fingerprint of the batch whose answer holds it.
+    given
+        Whether the answer gives the text's ID. A text the model missed has no plain
+        version, and is not sent again while the answer file is kept.
+    plain
+        The plain version, or ``None`` when it is the text itself or not given.
+    """
+
+    fingerprint: str
+    given: bool
+    plain: str | None
 
 
 @dataclass(frozen=True)
@@ -225,8 +283,8 @@ def _answer_file(*, fingerprint: str, kind: str) -> str:
     fingerprint
         The answer's fingerprint.
     kind
-        What the answer is about, `_CHAIN_KIND`, `_DECISION_KIND` or
-        `_OUTLINE_KIND`.
+        What the answer is about, `_CHAIN_KIND`, `_DECISION_KIND`, `_OUTLINE_KIND`
+        or `_PLAIN_KIND`.
 
     Returns
     -------
@@ -238,8 +296,10 @@ def _answer_file(*, fingerprint: str, kind: str) -> str:
     return f"{ASSEMBLY_FOLDER_NAME}/{name}"
 
 
-def _answer_fingerprint(inputs: ChainInputs | DecisionInputs | OutlineInputs) -> str:
-    """Return the fingerprint of what a chain's answer, decision or outline depends on.
+def _answer_fingerprint(
+    inputs: ChainInputs | DecisionInputs | OutlineInputs | PlainInputs,
+) -> str:
+    """Return the fingerprint of what an answer file depends on.
 
     Parameters
     ----------
@@ -257,6 +317,78 @@ def _answer_fingerprint(inputs: ChainInputs | DecisionInputs | OutlineInputs) ->
         inputs.model_dump(mode="json")
         | {"schema_version": ASSEMBLY_ANSWER_SCHEMA_VERSION}
     )
+
+
+def _apply_plain(
+    units: Sequence[Unit], *, config: Config, plan: "AssemblyPlan"
+) -> tuple[list[Unit], list[AnswerRecord], list[ReviewIssue]]:
+    """Give every text its plain version.
+
+    While ``plain_text`` is on, each text gets the plain version its key finds in
+    the plan's answer files, and the check runs again on each answer used. While it
+    is off, each text keeps the plain version the previous ``document.json`` held
+    for the same text and language.
+
+    Parameters
+    ----------
+    units
+        Every unit, in reading order.
+    config
+        The run's settings.
+    plan
+        The plan, with every plain-version answer file the document uses and the
+        previous ``document.json``.
+
+    Returns
+    -------
+    tuple[list[Unit], list[AnswerRecord], list[ReviewIssue]]
+        The units with their plain versions, the record of each answer used in the
+        order of its first text, and the check failures about the document's texts.
+    """
+
+    if not config.plain_text:
+        held = _held_plain(plan.previous)
+        return (
+            [
+                map_texts(
+                    unit,
+                    lambda text: text.model_copy(
+                        update={"plain": held.get((text.text, text.language))}
+                    ),
+                )
+                for unit in units
+            ],
+            [],
+            [],
+        )
+    base = _plain_base(config, pdf_sha256=plan.inputs.pdf_sha256)
+    found = _plain_index(plan.plain_answers)
+    holders: dict[str, Unit] = {}
+    changed = [
+        _plain_unit(unit, base=base, found=found, holders=holders) for unit in units
+    ]
+    records: list[AnswerRecord] = []
+    issues: list[ReviewIssue] = []
+    for name in dict.fromkeys(
+        found[key].fingerprint for key in holders if key in found
+    ):
+        answer_file = plan.plain_answers[name]
+        file = _answer_file(fingerprint=name, kind=_PLAIN_KIND)
+        checks = check_results(
+            run_plain_checks(answer_file.answer, answer_file.inputs.texts),
+            attempts=answer_file.attempts,
+        )
+        records.append(
+            AnswerRecord(
+                checks=checks,
+                file=file,
+                kind=_PLAIN_KIND,
+                page_index=None,
+                target=None,
+            )
+        )
+        issues += _plain_issues(answer_file, checks=checks, file=file, holders=holders)
+    return changed, records, issues
 
 
 async def _ask_breaks_and_chains(
@@ -388,6 +520,91 @@ async def _ask_outline(
     return dataclasses.replace(planned, saved=answer_file)
 
 
+async def _ask_outline_and_plain(  # noqa: PLR0913 - the outline's and the batches' parts
+    batches: Sequence["PlannedBatch"],
+    *,
+    config: Config,
+    model: StepModel,
+    on_attached: Callable[[PdfTransport], None],
+    outline: "PlannedOutline | None",
+    pdf: PdfInfo,
+) -> tuple["PlannedOutline | None", dict[str, PlainAnswerFile]]:
+    """Ask for the outline and plain versions, at most ``concurrent_requests`` at once.
+
+    Each answer file is written as soon as its answer is accepted, so a run that
+    stops keeps the answers it has.
+
+    Parameters
+    ----------
+    batches
+        The batches of plain versions to ask for.
+    config
+        The run's settings.
+    model
+        The step's model and settings.
+    on_attached
+        Called with how the outline's request carries the PDF, each time the PDF is
+        attached.
+    outline
+        The outline, or ``None`` when the document has no heading units. It is asked
+        for only when it has no saved answer.
+    pdf
+        The PDF.
+
+    Returns
+    -------
+    tuple[PlannedOutline | None, dict[str, PlainAnswerFile]]
+        The outline, with its answer as ``saved``, then each batch's answer file by
+        the batch's fingerprint.
+    """
+
+    folder = config.output_folder / ASSEMBLY_FOLDER_NAME
+    found: dict[str, PlainAnswerFile] = {}
+    limit = asyncio.Semaphore(model.settings.concurrent_requests)
+    made: list[PlannedOutline] = []
+
+    async def make_outline(planned: PlannedOutline) -> None:
+        """Ask for the outline once fewer than the limit are running."""
+
+        async with limit:
+            made.append(
+                await _ask_outline(
+                    planned,
+                    config=config,
+                    model=model,
+                    on_attached=on_attached,
+                    pdf=pdf,
+                )
+            )
+
+    async def simplify(planned: PlannedBatch) -> None:
+        """Ask for a batch's plain versions once fewer than the limit are running."""
+
+        async with limit:
+            result = await ask_simplifier(planned.batch, model=model)
+        attempts = result.attempts
+        answer_file = PlainAnswerFile(
+            answer=result.answer,
+            answered_at=datetime.now(UTC),
+            attempts=attempts,
+            checks=check_results(result.failures, attempts=attempts),
+            fingerprint=planned.fingerprint,
+            inputs=planned.inputs,
+            kind=_PLAIN_KIND,
+            pydelity_version=version("pydelity"),
+            schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
+        )
+        name = save_answer(answer_file, folder=folder, kind=_PLAIN_KIND)
+        found[planned.fingerprint] = answer_file
+        logger.info("Assembly: wrote {name}", name=name)
+
+    jobs = [simplify(planned) for planned in batches]
+    if outline is not None and outline.saved is None:
+        jobs.insert(0, make_outline(outline))
+    await _run_all(jobs)
+    return (made[0] if made else outline), found
+
+
 def _assembly_inputs(
     *,
     breaks: Sequence[_CurrentBreak],
@@ -446,17 +663,19 @@ def _build(
     joined: _Joined,
     outline: "PlannedOutline | None",
 ) -> DocumentFile:
-    """Build the document from the units, the decisions and the outline.
+    """Build the document from the units, the decisions, the outline and plain versions.
 
-    The checks run again on each decision and on the outline, and their failures are
-    listed, with the headings the outline leaves out and the contents entries and
-    bookmarks it matches to no heading. Every unit gets its section path.
+    The checks run again on each decision, on the outline and on each batch of plain
+    versions, and their failures are listed, with the headings the outline leaves
+    out and the contents entries and bookmarks it matches to no heading. Every unit
+    gets its section path, and every text its plain version.
 
     Parameters
     ----------
     plan
-        The plan, from `plan_assembly`, with no saved document to reuse and its
-        chains found from the decisions.
+        The plan, from `plan_assembly`, with no saved document to reuse, its chains
+        found from the decisions, and every plain-version answer file the document
+        uses.
     config
         The run's settings.
     decision_answers
@@ -505,8 +724,8 @@ def _build(
         )
 
     # Each break's issues in break order: its decision's check failures, then the
-    # values of its effective verdict that assembly skips. The chains' and the
-    # outline's issues follow.
+    # values of its effective verdict that assembly skips. The chains', the
+    # outline's and the plain versions' issues follow.
     issues = [
         issue
         for link in plan.links
@@ -536,7 +755,11 @@ def _build(
         )
         found = Outline.model_validate(answer_file.answer.model_dump())
 
-    units = section_paths(joined.units, outline=found)
+    units, plain_records, plain_issues = _apply_plain(
+        section_paths(joined.units, outline=found), config=config, plan=plan
+    )
+    issues += plain_issues
+    records += plain_records
     keep_furniture = config.advanced.assembly.keep_page_furniture
     flow = [unit for unit in units if keep_furniture or unit.role != ItemRole.ARTIFACT]
     furniture = (
@@ -551,13 +774,17 @@ def _build(
     skipped = sum(issue.check == "verdict_not_applied" for issue in issues)
     logger.info(
         "Assembly: {units} in the reading flow, {furniture} outside it, {decisions}, "
-        "{chains} ({split} split), {headings} in the outline, {left} left out as "
-        "repeats, {skipped} not applied",
+        "{chains} ({split} split), {headings} in the outline, {plain} with a plain "
+        "version, {left} left out as repeats, {skipped} not applied",
         chains=_count(len(plan.chains), "chain"),
         decisions=_count(len(decisions), "decision"),
         furniture=_count(len(furniture), "page-furniture unit"),
         headings=_count(len(found.nodes), "heading"),
         left=_count(len(left_out), "piece"),
+        plain=_count(
+            sum(text.plain is not None for unit in units for text in unit_texts(unit)),
+            "text",
+        ),
         skipped=_count(skipped, "verdict value"),
         split=split,
         units=_count(len(flow), "unit"),
@@ -879,6 +1106,31 @@ def _document_fingerprint(inputs: AssemblyInputs) -> str:
     )
 
 
+def _held_plain(previous: DocumentFile | None) -> dict[tuple[str, str | None], str]:
+    """Collect the plain versions the previous ``document.json`` holds.
+
+    Parameters
+    ----------
+    previous
+        The previous document, or ``None``.
+
+    Returns
+    -------
+    dict[tuple[str, str | None], str]
+        Each held plain version, by its text and language, the first one found when
+        the same text and language have more than one.
+    """
+
+    if previous is None:
+        return {}
+    held: dict[tuple[str, str | None], str] = {}
+    for unit in [*previous.units, *previous.furniture]:
+        for text in unit_texts(unit):
+            if text.plain is not None:
+                held.setdefault((text.text, text.language), text.plain)
+    return held
+
+
 def _in_page_order(
     records: Sequence[LeftOut], *, pages: Sequence[PageFile]
 ) -> list[LeftOut]:
@@ -1145,6 +1397,29 @@ def _log_outline(planned: "PlannedOutline | None") -> None:
     )
 
 
+def _log_plain(batches: Sequence["PlannedBatch"], *, config: Config) -> None:
+    """Log how many texts are sent for their plain versions, and in how many batches.
+
+    Parameters
+    ----------
+    batches
+        The batches to ask for.
+    config
+        The run's settings.
+    """
+
+    if not config.plain_text:
+        logger.info("Assembly: plain text is off, so held plain versions are kept")
+    elif batches:
+        logger.info(
+            "Assembly: {texts} with no plain version; asking the model in {batches}",
+            batches=_count(len(batches), "request"),
+            texts=_count(sum(len(planned.batch.texts) for planned in batches), "text"),
+        )
+    else:
+        logger.info("Assembly: every text has its plain version; answers reused")
+
+
 def _on_page(page_index: int | None, message: str) -> str:
     """Start an issue's message with its page, when it has one.
 
@@ -1257,6 +1532,192 @@ def _outline_issues(
             )
         )
     return issues
+
+
+def _plain_base(config: Config, *, pdf_sha256: str) -> PlainInputs:
+    """Collect what every batch of plain versions depends on, besides its texts.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    pdf_sha256
+        The PDF's SHA-256 hex digest.
+
+    Returns
+    -------
+    PlainInputs
+        The inputs, with no texts.
+    """
+
+    return PlainInputs(
+        instructions=config.advanced.assembly.instructions,
+        model=config.assembly_model.setting,
+        pdf_sha256=pdf_sha256,
+        prompt_version=PROMPT_VERSION,
+        settings=_settings(config),
+        texts=[],
+    )
+
+
+def _plain_index(answers: Mapping[str, PlainAnswerFile]) -> dict[str, _FoundPlain]:
+    """Find each text's plain version in the saved answers, by the text's key.
+
+    Parameters
+    ----------
+    answers
+        The plain-version answer files, by fingerprint.
+
+    Returns
+    -------
+    dict[str, _FoundPlain]
+        Each text sent, by its key. When more than one answer holds the same key,
+        one that gives its ID is kept over one that does not.
+    """
+
+    found: dict[str, _FoundPlain] = {}
+    for name, answer_file in answers.items():
+        given: dict[str, str | None] = {}
+        for text in answer_file.answer.texts:
+            given.setdefault(text.id, text.plain)
+        for sent in answer_file.inputs.texts:
+            held = found.get(sent.key)
+            if held is None or (not held.given and sent.id in given):
+                found[sent.key] = _FoundPlain(
+                    fingerprint=name, given=sent.id in given, plain=given.get(sent.id)
+                )
+    return found
+
+
+def _plain_issues(
+    answer_file: PlainAnswerFile,
+    *,
+    checks: Sequence[AssemblyCheckResult],
+    file: str,
+    holders: Mapping[str, Unit],
+) -> list[ReviewIssue]:
+    """List a batch's check failures about texts the document holds.
+
+    Parameters
+    ----------
+    answer_file
+        The batch's answer file.
+    checks
+        Each check's result on the answer.
+    file
+        The answer file, relative to the output folder.
+    holders
+        The first unit that holds each of the document's texts, by the text's key.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        One issue per failure whose ID names a text the document holds, in the
+        order the checks run, on that text's first unit. Other failures are only in
+        the answer's record.
+    """
+
+    sent = {text.id: text for text in answer_file.inputs.texts}
+    issues = []
+    for result in checks:
+        for failure in result.failures:
+            text = sent.get(str(failure.details.get("id")))
+            unit = None if text is None else holders.get(text.key)
+            if text is None or unit is None:
+                continue
+            page = unit.pages[0]
+            snippet = textwrap.shorten(text.text, placeholder=" ...", width=60)
+            issues.append(
+                ReviewIssue(
+                    check=result.name,
+                    details=failure.details
+                    | {
+                        "file": file,
+                        "kind": _PLAIN_KIND,
+                        "pages": unit.pages,
+                        "text": text.text,
+                        "unit": unit.id,
+                    },
+                    item_id=unit.pieces[0].item,
+                    message=_on_page(
+                        page, f'{failure.message} (unit {unit.id}, text "{snippet}")'
+                    ),
+                    page_index=page,
+                    step="assembly",
+                )
+            )
+    return issues
+
+
+def _plain_key(text: Text, *, base: PlainInputs) -> str:
+    """Return a text's key: what its plain version depends on.
+
+    Parameters
+    ----------
+    text
+        The text.
+    base
+        What every batch depends on, besides its texts.
+
+    Returns
+    -------
+    str
+        The ``sha256:`` fingerprint of the text, its language, ``base`` and the
+        answer file's schema version.
+    """
+
+    return fingerprint(
+        base.model_dump(mode="json", exclude={"texts"})
+        | {
+            "language": text.language,
+            "schema_version": ASSEMBLY_ANSWER_SCHEMA_VERSION,
+            "text": text.text,
+        }
+    )
+
+
+def _plain_unit(
+    unit: Unit,
+    *,
+    base: PlainInputs,
+    found: Mapping[str, _FoundPlain],
+    holders: dict[str, Unit],
+) -> Unit:
+    """Give each of a unit's texts the plain version its key finds.
+
+    A text whose answer gives ``null`` gets the text itself. A text with no answer,
+    or one the model missed, gets none.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+    base
+        What every batch depends on, besides its texts.
+    found
+        Each text's plain version in the saved answers, by the text's key.
+    holders
+        The first unit that holds each text, by the text's key. The unit is added
+        for each of its texts not there yet.
+
+    Returns
+    -------
+    Unit
+        The unit with its plain versions.
+    """
+
+    def change(text: Text) -> Text:
+        """Give one text its plain version."""
+
+        key = _plain_key(text, base=base)
+        holders.setdefault(key, unit)
+        held = found.get(key)
+        if held is None or not held.given:
+            return text
+        plain = text.text if held.plain is None else held.plain
+        return text.model_copy(update={"plain": plain})
+
+    return map_texts(unit, change)
 
 
 def _plan_chains(  # noqa: PLR0913 - the verdicts, the pages and the saved answers
@@ -1436,6 +1897,54 @@ def _plan_outline(
         inputs=outline_inputs,
         saved=answers.get(expected),
     )
+
+
+def _plan_plain(
+    units: Sequence[Unit],
+    *,
+    answers: Mapping[str, PlainAnswerFile],
+    config: Config,
+    pdf_sha256: str,
+) -> list["PlannedBatch"]:
+    """Find the texts with no plain version in the saved answers, in batches.
+
+    Parameters
+    ----------
+    units
+        Every unit, in reading order.
+    answers
+        The saved plain-version answer files, by fingerprint.
+    config
+        The run's settings.
+    pdf_sha256
+        The PDF's SHA-256 hex digest.
+
+    Returns
+    -------
+    list[PlannedBatch]
+        The batches to ask for, each text and language once, in reading order of
+        their first use, or nothing while ``plain_text`` is off.
+    """
+
+    if not config.plain_text:
+        return []
+    base = _plain_base(config, pdf_sha256=pdf_sha256)
+    found = _plain_index(answers)
+    texts: dict[str, Text] = {}
+    for unit in units:
+        for text in unit_texts(unit):
+            key = _plain_key(text, base=base)
+            if key not in found:
+                texts.setdefault(key, text)
+    planned = []
+    for batch in plain_batches(list(texts.items())):
+        inputs = base.model_copy(update={"texts": batch.texts})
+        planned.append(
+            PlannedBatch(
+                batch=batch, fingerprint=_answer_fingerprint(inputs), inputs=inputs
+            )
+        )
+    return planned
 
 
 def _read_breaks(
@@ -1734,11 +2243,23 @@ class AssemblyPlan:
         The saved outline answer files, by fingerprint; empty with ``overwrite``.
     pages
         Every page's page file, in page order.
+    plain_answers
+        The plain-version answer files, by fingerprint; empty with ``overwrite`` or
+        while ``plain_text`` is off. The answers made during the run are added
+        before the document is built.
+    plain_batches
+        The batches of texts with no plain version, made from the units the saved
+        chain answers give, or nothing while ``plain_text`` is off. A chain with no
+        saved answer counts as split. The batches are found again once the chains
+        are joined.
+    previous
+        The previous ``document.json``, for the plain versions it holds, or ``None``
+        with ``overwrite`` or when there is none.
     saved
         The saved ``document.json`` to reuse, or ``None``. When it is set,
-        ``chain_answers``, ``chains``, ``containers``, ``decisions``, ``links`` and
-        ``outline_answers`` are empty and ``outline`` is ``None``, since nothing else
-        is planned.
+        ``chain_answers``, ``chains``, ``containers``, ``decisions``, ``links``,
+        ``outline_answers``, ``plain_answers`` and ``plain_batches`` are empty, and
+        ``outline`` and ``previous`` are ``None``, since nothing else is planned.
     """
 
     break_files: list[BreakFile]
@@ -1752,6 +2273,9 @@ class AssemblyPlan:
     outline: "PlannedOutline | None"
     outline_answers: dict[str, OutlineAnswerFile]
     pages: list[PageFile]
+    plain_answers: dict[str, PlainAnswerFile]
+    plain_batches: list["PlannedBatch"]
+    previous: DocumentFile | None
     saved: DocumentFile | None
 
     @property
@@ -1788,12 +2312,34 @@ class AssemblyResult:
         The document.
     outline_asked
         Whether the model was asked for the outline.
+    plain_asked
+        How many texts were sent for their plain versions.
     """
 
     chains_asked: int
     decisions_asked: int
     document: DocumentFile
     outline_asked: bool
+    plain_asked: int
+
+
+@dataclass(frozen=True)
+class PlannedBatch:
+    """A batch of texts to send for their plain versions.
+
+    Attributes
+    ----------
+    batch
+        The texts, with their IDs in the batch.
+    fingerprint
+        The ``sha256:`` fingerprint of ``inputs``.
+    inputs
+        What the batch's answer depends on.
+    """
+
+    batch: PlainBatch
+    fingerprint: str
+    inputs: PlainInputs
 
 
 @dataclass(frozen=True)
@@ -1880,14 +2426,14 @@ async def assemble_document(
     on_attached: Callable[[PdfTransport], None],
     pdf: PdfInfo,
 ) -> AssemblyResult:
-    """Ask for the decisions, chains and outline with no saved answer, then write.
+    """Ask for the decisions, chains, outline and plain versions not saved, then write.
 
     The decisions come first. Once they are made, the chains are found again from
-    them, and the chains with no saved answer are asked about. The outline is found
-    again from the joined units and asked for when it has no saved answer. With
-    ``overwrite`` set, ``assembly/`` is emptied before the first request. A request
-    that fails stops the step before ``document.json`` is written, and the answers
-    already saved are kept.
+    them, and the chains with no saved answer are asked about. The outline and the
+    batches of plain versions are found again from the joined units, and asked for
+    together when they have no saved answer. With ``overwrite`` set, ``assembly/``
+    is emptied before the first request. A request that fails stops the step before
+    ``document.json`` is written, and the answers already saved are kept.
 
     Parameters
     ----------
@@ -1907,8 +2453,9 @@ async def assemble_document(
     Returns
     -------
     AssemblyResult
-        The document, how many decisions and chains the model was asked about, and
-        whether it was asked for the outline.
+        The document, how many decisions and chains the model was asked about,
+        whether it was asked for the outline, and how many texts it was sent for
+        their plain versions.
 
     Raises
     ------
@@ -1922,10 +2469,17 @@ async def assemble_document(
 
     if plan.saved is not None:
         return AssemblyResult(
-            chains_asked=0, decisions_asked=0, document=plan.saved, outline_asked=False
+            chains_asked=0,
+            decisions_asked=0,
+            document=plan.saved,
+            outline_asked=False,
+            plain_asked=0,
         )
     if config.overwrite and (
-        plan.decisions_to_ask or plan.to_ask or plan.outline_to_ask
+        plan.decisions_to_ask
+        or plan.to_ask
+        or plan.outline_to_ask
+        or plan.plain_batches
     ):
         for path in clear_answers(config.output_folder / ASSEMBLY_FOLDER_NAME):
             logger.debug("Removed {path}, for overwrite", path=path)
@@ -1946,13 +2500,28 @@ async def assemble_document(
         pages=plan.pages,
     )
     _log_outline(outline)
+    batches = _plan_plain(
+        joined.units,
+        answers=plan.plain_answers,
+        config=config,
+        pdf_sha256=plan.inputs.pdf_sha256,
+    )
+    _log_plain(batches, config=config)
     outline_asked = outline is not None and outline.saved is None
-    if outline is not None and outline.saved is None:
+    if outline_asked or batches:
         if model is None:
-            raise RuntimeError("assembly needs a model to make the outline")
-        outline = await _ask_outline(
-            outline, config=config, model=model, on_attached=on_attached, pdf=pdf
+            raise RuntimeError(
+                "assembly needs a model to make the outline and plain versions"
+            )
+        outline, new = await _ask_outline_and_plain(
+            batches,
+            config=config,
+            model=model,
+            on_attached=on_attached,
+            outline=outline,
+            pdf=pdf,
         )
+        plan = dataclasses.replace(plan, plain_answers=plan.plain_answers | new)
     document = _build(
         plan,
         config=config,
@@ -1967,6 +2536,7 @@ async def assemble_document(
         decisions_asked=len(plan.decisions_to_ask),
         document=document,
         outline_asked=outline_asked,
+        plain_asked=sum(len(planned.batch.texts) for planned in batches),
     )
 
 
@@ -2172,6 +2742,73 @@ def outline_request_size_before_verdicts(
     )
 
 
+def plain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
+    """Measure the plain-version requests, for the cost estimate.
+
+    While a chain is still to be asked about, the batches are those made from the
+    units that count it as split.
+
+    Parameters
+    ----------
+    plan
+        The plan, from `plan_assembly`.
+
+    Returns
+    -------
+    list[AssemblyRequestSize]
+        The request size of each batch, in batch order.
+    """
+
+    answer_format = len(json.dumps(PlainAnswer.model_json_schema()))
+    sizes = []
+    for planned in plan.plain_batches:
+        prompts = plain_request(planned.batch, instructions=planned.inputs.instructions)
+        sizes.append(
+            AssemblyRequestSize(
+                chars=len(prompts.system_message) + len(prompts.text) + answer_format,
+                images=0,
+                pdf_pages=0,
+            )
+        )
+    return sizes
+
+
+def plain_request_sizes_before_verdicts(
+    *, config: Config, facts: Facts
+) -> list[AssemblyRequestSize]:
+    """Size the plain-version requests before the page files exist.
+
+    Each page adds an allowance plus its text-layer characters to what is sent.
+    That is split into requests of about `PLAIN_BATCH_CHARS` characters each, every
+    one with the instructions and the answer format.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    facts
+        The measured facts, for each page's text-layer characters.
+
+    Returns
+    -------
+    list[AssemblyRequestSize]
+        One request size per expected batch, or nothing while ``plain_text`` is off
+        or the PDF has no pages.
+    """
+
+    if not config.plain_text or not facts.pages:
+        return []
+    sent = sum(_PLAIN_PAGE_CHARS + page.text.chars for page in facts.pages)
+    count = math.ceil(sent / PLAIN_BATCH_CHARS)
+    fixed = len(simplifier_instructions(config.advanced.assembly.instructions)) + len(
+        json.dumps(PlainAnswer.model_json_schema())
+    )
+    return [
+        AssemblyRequestSize(chars=fixed + sent // count, images=0, pdf_pages=0)
+        for _ in range(count)
+    ]
+
+
 def plan_assembly(
     *,
     config: Config,
@@ -2184,11 +2821,12 @@ def plan_assembly(
     The saved ``document.json`` is reused when it is valid, its fingerprint matches,
     ``overwrite`` is not set, and assembly's verifier is off or reviewed it.
     Otherwise each break whose verifier ran and found differences needs a decision,
-    and the chains are found from the effective verdicts. The outline is found from
-    the units the saved chain answers give. Each decision, chain and outline comes
-    with its saved answer when its fingerprint matches and ``overwrite`` is not set.
-    A break whose decision is still to be made counts with its kept verdict until
-    then.
+    and the chains are found from the effective verdicts. The outline and the
+    batches of plain versions are found from the units the saved chain answers
+    give. Each decision, chain and outline comes with its saved answer when its
+    fingerprint matches and ``overwrite`` is not set, and a text is batched only
+    when no saved answer holds its key. A break whose decision is still to be made
+    counts with its kept verdict until then.
 
     Parameters
     ----------
@@ -2240,6 +2878,9 @@ def plan_assembly(
             outline=None,
             outline_answers={},
             pages=page_files,
+            plain_answers={},
+            plain_batches=[],
+            previous=None,
             saved=saved,
         )
 
@@ -2277,6 +2918,17 @@ def plan_assembly(
             answers_folder,
             kind=_OUTLINE_KIND,
             model_type=OutlineAnswerFile,
+            quiet=quiet,
+            schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
+        )
+    )
+    plain_answers = (
+        {}
+        if config.overwrite or not config.plain_text
+        else load_answers(
+            answers_folder,
+            kind=_PLAIN_KIND,
+            model_type=PlainAnswerFile,
             quiet=quiet,
             schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
         )
@@ -2326,6 +2978,14 @@ def plan_assembly(
         ),
         outline_answers=outline_answers,
         pages=page_files,
+        plain_answers=plain_answers,
+        plain_batches=_plan_plain(
+            joined.units,
+            answers=plain_answers,
+            config=config,
+            pdf_sha256=inputs.pdf_sha256,
+        ),
+        previous=None if config.overwrite else saved,
         saved=None,
     )
     if not quiet:

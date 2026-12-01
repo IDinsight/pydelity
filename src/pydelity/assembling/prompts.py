@@ -24,15 +24,22 @@ heading units with their pages, boxes and text, its contents-page units with the
 entries, rows and text, the PDF's bookmarks and the survey's profile, under a heading
 that calls them hints. The answer puts the heading units in a tree by their IDs.
 
+A plain-version request carries only text: a batch of the document's texts, one per
+line as JSON with a local ID, the language and the text. Its instructions state the
+aim in general terms, the text as plain words without the marks and notation that
+annotate them, and name no particular mark and no example. The answer gives each ID
+its plain version, or null when the text needs no change.
+
 No prompt names a language, a document type or a writing direction as a default.
 """
 
 # Standard Library
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 # Package Library
 from pydelity.assembling.chains import ChainContext, OutlineContext
-from pydelity.assembling.schemas import Unit
+from pydelity.assembling.schemas import PlainSent, Text, Unit
 from pydelity.extracting.rendering import GRID, points_box_to_grid
 from pydelity.extracting.schemas import PageFile
 from pydelity.surveying.schemas import ItemKind
@@ -160,6 +167,13 @@ When the chain cannot be joined. If the pages show that the verdicts link conten
 that does not read as one, set joined to false, give no units, and say why in reason. \
 Otherwise set joined to true, and say in reason how you joined the items, in a \
 sentence or two."""
+
+# The most characters of text one plain-version request carries. A longer text goes
+# in a request by itself.
+PLAIN_BATCH_CHARS = 12_000
+
+# The most texts one plain-version request carries.
+PLAIN_BATCH_TEXTS = 200
 
 # The version of the prompts. Increase it whenever the text of the instructions or of
 # the content sent changes, so a saved answer made with the older prompts is asked for
@@ -441,6 +455,41 @@ class OutlinePrompts:
     text: str
 
 
+@dataclass(frozen=True)
+class PlainBatch:
+    """The texts one plain-version request carries.
+
+    Attributes
+    ----------
+    number
+        The batch's number, from 1.
+    texts
+        The texts, in reading order, each with its ID in the batch.
+    total
+        How many batches the request's run sends.
+    """
+
+    number: int
+    texts: list[PlainSent]
+    total: int
+
+
+@dataclass(frozen=True)
+class PlainPrompts:
+    """The instructions and text of a plain-version request.
+
+    Attributes
+    ----------
+    system_message
+        The instructions.
+    text
+        The request's only content. Its first line names the request.
+    """
+
+    system_message: str
+    text: str
+
+
 def arbiter_instructions(instructions: str | None) -> str:
     """Write the decision requests' instructions, the same for every break of a run.
 
@@ -664,6 +713,111 @@ def outliner_instructions(instructions: str | None) -> str:
         "answer by the units' IDs. It knows no language, so your answer must say "
         "everything it needs.\n\n"
         f"{_OUTLINE_RULES}\n\n"
+        "Your answer is checked by code for consistency, and you will be told what "
+        "to fix if a check fails."
+    )
+    return with_user_instructions(system_message, instructions, subject="assembly")
+
+
+def plain_batches(texts: Sequence[tuple[str, Text]]) -> list[PlainBatch]:
+    """Split texts into plain-version batches, keeping their order.
+
+    A batch holds at most `PLAIN_BATCH_TEXTS` texts and `PLAIN_BATCH_CHARS`
+    characters of text, except that a longer text goes in a batch by itself. Each
+    text's ID in its batch is ``t`` and its place in the batch, from 1.
+
+    Parameters
+    ----------
+    texts
+        Each text with its key, in reading order, each text and language once.
+
+    Returns
+    -------
+    list[PlainBatch]
+        The batches, numbered from 1.
+    """
+
+    groups: list[list[tuple[str, Text]]] = []
+    chars = 0
+    for key, text in texts:
+        size = len(text.text)
+        if (
+            groups
+            and len(groups[-1]) < PLAIN_BATCH_TEXTS
+            and chars + size <= PLAIN_BATCH_CHARS
+        ):
+            groups[-1].append((key, text))
+            chars += size
+        else:
+            groups.append([(key, text)])
+            chars = size
+    return [
+        PlainBatch(
+            number=number,
+            texts=[
+                PlainSent(
+                    id=f"t{place}", key=key, language=text.language, text=text.text
+                )
+                for place, (key, text) in enumerate(group, start=1)
+            ],
+            total=len(groups),
+        )
+        for number, group in enumerate(groups, start=1)
+    ]
+
+
+def plain_request(batch: PlainBatch, *, instructions: str | None) -> PlainPrompts:
+    """Write the messages of a plain-version request.
+
+    Parameters
+    ----------
+    batch
+        The texts to send.
+    instructions
+        The user's assembly instructions, or ``None``.
+
+    Returns
+    -------
+    PlainPrompts
+        The instructions and the text, which lists each text as one line of JSON
+        that starts with its ID.
+    """
+
+    lines = "\n".join(
+        json_line({"id": sent.id, "language": sent.language, "text": sent.text})
+        for sent in batch.texts
+    )
+    return PlainPrompts(
+        system_message=simplifier_instructions(instructions),
+        text=f"Plain versions, batch {batch.number} of {batch.total}.\n\n"
+        f"The texts, one per line:\n{lines}",
+    )
+
+
+def simplifier_instructions(instructions: str | None) -> str:
+    """Write the plain-version requests' instructions, the same for every batch.
+
+    Parameters
+    ----------
+    instructions
+        The user's assembly instructions, or ``None``.
+
+    Returns
+    -------
+    str
+        The task, the format of the texts and the answer, and the user's
+        instructions when set.
+    """
+
+    system_message = (
+        "You write plain versions of texts copied from a PDF as printed. A text's "
+        "plain version is the same text written as plain words, without the marks "
+        "and notation that annotate them. Change nothing else, and keep the words, "
+        "their order and the text's language.\n\n"
+        "What you get. The texts come one per line as JSON, each with its ID, its "
+        "language as a BCP-47 tag or null, and the text.\n\n"
+        "Your answer. Give every ID once, with the text's plain version, or with "
+        "null when the text needs no change. Add no other ID.\n\n"
         "Your answer is checked by code for consistency, and you will be told what "
         "to fix if a check fails."
     )
