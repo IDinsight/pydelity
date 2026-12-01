@@ -376,6 +376,7 @@ def _answer_unit(
         pieces=pieces,
         role=first.role,
         section_path=[],
+        section_path_text=[],
         table=None
         if unit.table is None
         else _answer_table(unit.table, context=context),
@@ -766,6 +767,28 @@ def _figure_texts(figure: UnitFigure, change: Callable[[Text], Text]) -> UnitFig
     )
 
 
+def _heading_text(unit: Unit | None) -> str:
+    """Give a heading's text as printed, for a section path.
+
+    Parameters
+    ----------
+    unit
+        The heading unit, or ``None`` when a section path names no unit.
+
+    Returns
+    -------
+    str
+        The unit's text, its label when it has no text or only blank text, or an
+        empty string when there is no unit.
+    """
+
+    if unit is None:
+        return ""
+    if unit.text is None or not unit.text.text.strip():
+        return unit.label
+    return unit.text.text
+
+
 def _item_atoms(item: Item, *, page_index: int) -> list["Reference"]:
     """List an item's atoms.
 
@@ -840,6 +863,7 @@ def _item_unit(item: Item, *, containers: Mapping[str, str], page_index: int) ->
         ],
         role=item.role,
         section_path=[],
+        section_path_text=[],
         table=_table(item.table, item=item, page_index=page_index),
         text=_optional_text(item.text, language=item.language),
     )
@@ -2678,7 +2702,7 @@ def place_markers(
 
 
 def section_paths(units: Sequence[Unit], *, outline: Outline) -> list[Unit]:
-    """Give each unit the IDs of the outline headings it sits under.
+    """Give each unit the outline headings it sits under, as IDs and as text.
 
     An outline node sits under its ancestors. Any other unit sits under the last
     outline node before it in reading order and that node's ancestors, or under
@@ -2696,12 +2720,14 @@ def section_paths(units: Sequence[Unit], *, outline: Outline) -> list[Unit]:
     Returns
     -------
     list[Unit]
-        The units, each with ``section_path`` set, outermost heading first.
+        The units, each with ``section_path`` set, outermost heading first, and
+        ``section_path_text`` holding each of those headings' text.
     """
 
     parents: dict[str, str | None] = {}
     for node in outline.nodes:
         parents.setdefault(node.unit, node.parent)
+    by_id = {unit.id: unit for unit in units}
     placed = []
     current: list[str] = []
     for unit in units:
@@ -2710,7 +2736,13 @@ def section_paths(units: Sequence[Unit], *, outline: Outline) -> list[Unit]:
             current = [*path, unit.id]
         else:
             path = list(current)
-        placed.append(unit.model_copy(update={"section_path": path}))
+
+        # A kept outline that failed its checks can name a unit that does not
+        # exist, which gives an empty string.
+        texts = [_heading_text(by_id.get(heading)) for heading in path]
+        placed.append(
+            unit.model_copy(update={"section_path": path, "section_path_text": texts})
+        )
     return placed
 
 

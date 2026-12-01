@@ -1225,6 +1225,80 @@ The lint commands; `just lint` (outside the sandbox if prek needs its cache);
 routes for the new requests; if they do not exist yet, the limitation is
 recorded); pytest and doctests.
 
+### DEV-013 — Section path texts
+
+`Status`: `DONE` `Depends On`: `DEV-006` `Acceptance`: `AC-097`
+
+**Goal**
+
+Give each unit in `document.json` the printed text of the headings in its
+`section_path`, so a reader sees the section names without looking up IDs.
+
+**Affected Area**
+
+`src/pydelity/assembling/schemas.py` (`Unit.section_path_text`),
+`src/pydelity/assembling/chains.py` (`section_paths` and the two places that
+build a `Unit`).
+
+**Expected Outcome**
+
+- `Unit.section_path_text: list[str]`, required, one string per `section_path`
+  entry in the same order: the heading unit's `text.text` as printed and joined,
+  its `label` when its text is `None` or blank, and an empty string for an entry
+  naming no unit.
+- `section_paths` sets both lists in one pass, before plain versions are made,
+  so the strings are never sent to the model and never get a plain version or
+  translation. `section_path` and `schema_version` (`"1.0"`) do not change.
+- A `document.json` written before this step fails to load; a run warns
+  `damaged_output` and builds it again from the saved answer files with no
+  request.
+- Try it: run the W-9 command again on `pydelity-output/irs_form_w9`: a
+  `damaged_output` warning, no model request, $0, and every unit in
+  `document.json` with `section_path_text` beside `section_path`.
+- The `document.json` reference page does not exist yet; DEV-012 creates it from
+  the field docstrings, this field included.
+
+**Self-Check**
+
+The lint commands; pytest and doctests (tests that build a `Unit` without
+`section_path_text` fail until Tester updates them, and are listed); a
+scratchpad script: a free stand-in folder made with the previous code, run again
+with this code (warning, rebuild, no request), and `section_path_text` checked
+by hand against the headings for a nested path, a heading with no text, page
+furniture and a looped outline naming a missing unit.
+
+Ran 2026-12-01 from the repo root on HEAD `65dfd85` plus uncommitted changes:
+`git diff HEAD -- src` (2 files, 40 insertions, 3 deletions), SHA-256
+`d1a1247d8336d64436a7d204f7986e845027d4eaf90ae9ac059eb5d94c1739f3`.
+
+- `.venv/bin/ruff check src scripts`,
+  `.venv/bin/ruff format --check src scripts` and
+  `.venv/bin/ty check scripts src tests`: all passed.
+- `.venv/bin/python -m pytest -q -p no:cacheprovider`: 259 passed, 33 failed.
+  The 33 are the same tests that failed after DEV-007 (compared by ID), all from
+  earlier steps' replaced contracts; no test builds a `Unit`, so none fails for
+  the new field. Doctests (`--doctest-modules src`): 45 passed, 1 skipped.
+- `scripts/generate_reference_docs.py` then the Markdown formatter left every
+  reference page unchanged; no page covers `document.json` yet.
+- `make_dev_013_folder.py` in the session scratchpad
+  (/private/tmp/claude-501/-Users-tzz-Projects-private-idi-pydelity/c8813afd-0b0e-4756-b99c-20ab44a9d4a5/scratchpad),
+  with the mock providers and stand-ins for the joiner, outliner (a two-level
+  outline) and simplifier: `make` with HEAD's code wrote a folder without the
+  field; `rerun` with this code warned `damaged_output` ("document.json is not
+  valid: units.0.section_path_text: Field required; ... assembling the document
+  again"), made no stand-in or mock request, cost $0.00, and wrote
+  `section_path_text` for all 30 units, such as
+  `['1040A U.S. Individual Income Tax Return (Less than $10,000 total income)', '1965']`
+  beside `['u-p0000-001', 'u-p0000-002']`.
+- `check_dev_013.py` on the rebuilt folder: 10/10 passed. Both lists have the
+  same length on every unit; every text kept its plain version after the
+  rebuild; on copies of the folder's units, a top heading gets `[]`, a heading
+  with no text gives its label, one with blank text gives its label, a path
+  entry naming no unit (a looped outline) gives `""`, a unit after the looped
+  node gets both lists; the strings are plain `str`; `schema_version` is
+  `"1.0"`. Limitation: this folder has no page furniture, so furniture was
+  checked only through the same code path that places every unit.
+
 ## Plan Notes
 
 - Project references loaded: `NONE` (`.standards/project-references/` does not
@@ -1319,3 +1393,7 @@ recorded); pytest and doctests.
 - The user makes the commits.
 - The user approved the revised plan, its names and user style `tony` on
   2026-11-30.
+- DEV-013 was added for `AC-097` (`section_path_text`), which the user asked for
+  on 2026-12-01 after DEV-007. It comes next, before DEV-008. It adds no new
+  name beyond the scope's `section_path_text`. The user approved it on
+  2026-12-01.

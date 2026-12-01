@@ -908,6 +908,11 @@ class Unit(_Output):
     """The IDs of the outline headings it sits under, outermost first; empty when it
     sits under none."""
 
+    section_path_text: list[str]
+    """The printed text of each heading in ``section_path``, in the same order. A
+    heading with no text gives its label, and an ID that names no unit gives an
+    empty string."""
+
     table: UnitTable | None
     """A table's content; ``None`` for other kinds."""
 
