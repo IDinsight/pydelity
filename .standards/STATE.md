@@ -12,8 +12,11 @@
 `.standards/docs/scope/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
 `Architecture`:
 `.standards/docs/specs/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
-`Development`: `NONE` `PromotionReason`: `NONE` `AuditTarget`: `NONE`
-`BlockedOn`: `NONE` `PendingVerificationCadence`: `NONE`
+`Development`:
+`.standards/docs/development/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`User go-ahead to start DEV-002, including the package reinstall`
+`PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
 

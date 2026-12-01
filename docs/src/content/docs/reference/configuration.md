@@ -43,6 +43,14 @@ All the settings for a pydelity run.
 - `pause` (boolean; default `true`): Whether to stop after a step that wrote new
   output, so it can be checked before the next step is paid for.
 - `pdf` (path; required): The PDF to process.
+- `plain_text` (boolean; default `true`): Whether each text in `document.json`
+  gets a plain version beside it: its words without the marks and notation that
+  annotate them. The text itself stays as printed. Turning it off keeps the
+  plain versions `document.json` already holds for text that has not changed.
+- `translate_to` (string or null; default `null`): The language to translate
+  `document.json`'s text into, as a BCP-47 tag such as `fr`, in standard form;
+  no translation if unset. Turning it off keeps the translations `document.json`
+  already holds for text that has not changed.
 - `verify` (boolean; default `false`): Whether a verifier checks each step's
   answer.
 
@@ -56,6 +64,8 @@ All the settings for a pydelity run.
 
 Settings most runs never need to change.
 
+- `assembly` (object ([`advanced.assembly`](#advancedassembly))): Settings for
+  assembly.
 - `extraction` (object ([`advanced.extraction`](#advancedextraction))): Settings
   for page extraction.
 - `models` (map of string to object
@@ -67,8 +77,38 @@ Settings most runs never need to change.
   times a request to the provider is retried after a temporary failure.
 - `survey` (object ([`advanced.survey`](#advancedsurvey))): Settings for the
   survey step.
+- `translation` (object ([`advanced.translation`](#advancedtranslation))):
+  Settings for translation.
 - `uploads` (object ([`advanced.uploads`](#advanceduploads))): Settings for PDFs
   uploaded to the provider.
+
+## `advanced.assembly`
+
+Settings for assembly, which writes `document.json`.
+
+- `check_retries` (integer; at least 0; at most 5; default `2`): How many times
+  a model may answer again after failing assembly's checks.
+- `concurrent_requests` (integer; at least 1; at most 32; default `8`): How many
+  of assembly's requests run at the same time.
+- `effort` (one of `low`, `medium`, `high`; default `"high"`): How hard the
+  model thinks before answering.
+- `instructions` (string or null; default `null`): What is particular, different
+  or nuanced about this PDF, in your own words, for assembly's model and its
+  verifier, such as how its content carries on across pages, how its headings
+  nest, or what else its plain versions should leave out. Blank text counts as
+  unset.
+- `keep_page_furniture` (boolean; default `false`): Whether page furniture, such
+  as running headers, footers and page numbers, goes into the reading flow where
+  page extraction placed it. Otherwise `document.json` keeps it apart from the
+  reading flow.
+- `max_output_tokens` (integer; more than 0; default `32000`): The most tokens
+  one model answer may contain, thinking included.
+- `model` (string or null; default `null`): The model for assembly, as
+  `<provider>:<model-id>`; `model`, or else assembly's default, if unset.
+- `request_timeout_seconds` (number; more than 0; default `900`): How long to
+  wait for one model request before it counts as failed.
+- `verify` (boolean or null; default `null`): Whether a verifier reviews each of
+  assembly's answers; `verify` if unset.
 
 ## `advanced.extraction`
 
@@ -148,6 +188,29 @@ Settings for the survey step.
   wait for one model request before it counts as failed.
 - `verify` (boolean or null; default `null`): Whether a verifier reviews the
   survey's answer; `verify` if unset.
+
+## `advanced.translation`
+
+Settings for translation, which adds translations to `document.json`.
+
+- `check_retries` (integer; at least 0; at most 5; default `2`): How many times
+  a model may answer again after failing translation's checks.
+- `concurrent_requests` (integer; at least 1; at most 32; default `8`): How many
+  of translation's requests run at the same time.
+- `effort` (one of `low`, `medium`, `high`; default `"high"`): How hard the
+  model thinks before answering.
+- `instructions` (string or null; default `null`): What is particular, different
+  or nuanced about this PDF, in your own words, for translation's model and its
+  verifier, such as terms to keep untranslated, or what else the plain versions
+  of translations should leave out. Blank text counts as unset.
+- `max_output_tokens` (integer; more than 0; default `32000`): The most tokens
+  one model answer may contain, thinking included.
+- `model` (string or null; default `null`): The model for translation, as
+  `<provider>:<model-id>`; `model`, or else translation's default, if unset.
+- `request_timeout_seconds` (number; more than 0; default `600`): How long to
+  wait for one model request before it counts as failed.
+- `verify` (boolean or null; default `null`): Whether a verifier reviews each of
+  translation's answers; `verify` if unset.
 
 ## `advanced.uploads`
 

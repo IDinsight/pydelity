@@ -273,7 +273,8 @@ class LedgerContext:
     agent
         The step's agent that makes the requests, such as ``extractor``; ``None`` for
         the step's own wrapper, which sends no request itself. Each request goes
-        through a wrapper from `LedgerModel.for_agent` or `LedgerModel.for_page`.
+        through a wrapper from `LedgerModel.for_agent`, `LedgerModel.for_page` or
+        `LedgerModel.for_target`.
     guard
         The run's ``max_cost`` guard.
     ledger_path
@@ -287,6 +288,9 @@ class LedgerContext:
         The run that makes the requests.
     step
         The step that makes them, such as ``survey``.
+    target
+        What the requests are about within the step and page, such as a unit's ID, or
+        ``None`` when the page, or the whole PDF, says what they are about.
     """
 
     agent: str | None
@@ -296,6 +300,7 @@ class LedgerContext:
     pdf: PdfInfo | None
     run_id: str
     step: str
+    target: str | None
 
 
 class LedgerModel(WrapperModel):
@@ -341,7 +346,8 @@ class LedgerModel(WrapperModel):
         ------
         RuntimeError
             If the wrapper names no agent, so a request through it could not be
-            recorded with its agent. Requests go through `for_agent` or `for_page`.
+            recorded with its agent. Requests go through `for_agent`, `for_page` or
+            `for_target`.
         """
 
         agent = self._context.agent
@@ -353,12 +359,13 @@ class LedgerModel(WrapperModel):
         return agent
 
     def _label(self) -> str:
-        """Name the requests' step, and their page and agent when they have them.
+        """Name the requests' step, and their page, agent and target where they apply.
 
         Returns
         -------
         str
-            Such as ``Survey, surveyor`` or ``Extraction, page 4 (index 3), verifier``.
+            Such as ``Survey, surveyor``, ``Extraction, page 4 (index 3), verifier``
+            or ``Assembly, page 4 (index 3), joiner, u-p0003-007``.
         """
 
         context = self._context
@@ -367,6 +374,8 @@ class LedgerModel(WrapperModel):
             parts.append(f"page {context.page_index + 1} (index {context.page_index})")
         if context.agent is not None:
             parts.append(context.agent)
+        if context.target is not None:
+            parts.append(context.target)
         return ", ".join(parts)
 
     def _provider_error(
@@ -385,9 +394,9 @@ class LedgerModel(WrapperModel):
         -------
         ProviderError
             The error, with a message that names the provider and model, then the
-            provider's message, the page and agent when the request was about one
-            page, the PDF when the request carried it, and, for a temporary failure,
-            the retries made.
+            provider's message, the page, agent and target when the request was
+            about one page or target, the PDF when the request carried it, and, for a
+            temporary failure, the retries made.
         """
 
         choice = self._choice
@@ -396,7 +405,7 @@ class LedgerModel(WrapperModel):
         temporary = _is_temporary(error)
 
         sentences = [f"{choice.setting}: {_sentence(provider_message)}"]
-        if self._context.page_index is not None:
+        if self._context.page_index is not None or self._context.target is not None:
             sentences.append(f"The request was for {self._label().lower()}.")
         pdf = self._context.pdf
         documents = sum(
@@ -457,6 +466,7 @@ class LedgerModel(WrapperModel):
             run_id=self._context.run_id,
             schema_version=LEDGER_SCHEMA_VERSION,
             step=self._context.step,
+            target=self._context.target,
             timestamp=datetime.now(UTC),
         )
         append_entry(entry=entry, path=self._context.ledger_path)
@@ -562,6 +572,48 @@ class LedgerModel(WrapperModel):
             choice=self._choice,
             config=self._config,
             context=replace(self._context, agent=agent, page_index=page_index),
+        )
+
+    def for_target(
+        self, *, agent: str, page_index: int | None, target: str
+    ) -> "LedgerModel":
+        """Wrap the same provider model for one agent's requests about one target.
+
+        A target is what the requests are about when their page does not say, such as
+        the unit a chain of pages joins into or a batch of texts. The new wrapper
+        shares the provider model, its SDK client, the step's PDF and the run's
+        ``max_cost`` guard, and counts its own requests.
+
+        Parameters
+        ----------
+        agent
+            The step's agent that makes the requests, such as ``joiner``.
+        page_index
+            The page the requests are about (0-based), such as a chain's first page,
+            or ``None`` when no single page applies, such as for a batch of texts.
+        target
+            What the requests are about, such as ``u-p0003-007`` or ``batch 2``.
+
+        Returns
+        -------
+        LedgerModel
+            The wrapper for that agent and target.
+
+        Examples
+        --------
+        ::
+
+            joiner = model.for_target(agent="joiner", page_index=3,
+                                      target="u-p0003-007")
+        """
+
+        return LedgerModel(
+            self.wrapped,
+            choice=self._choice,
+            config=self._config,
+            context=replace(
+                self._context, agent=agent, page_index=page_index, target=target
+            ),
         )
 
     async def request(

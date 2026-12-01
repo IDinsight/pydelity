@@ -4,8 +4,14 @@ A change that only adds fields raises the minor version. A change that removes,
 renames or redefines a field raises the major version.
 """
 
+# Each answer file in ``assembly/``: one model answer assembly kept, with its checks.
+ASSEMBLY_ANSWER_SCHEMA_VERSION = "1.0"
+
 # ``page_breaks/<NNNN>-<NNNN>.json``: one page break's verdict, its checks and hints.
 BREAK_SCHEMA_VERSION = "1.0"
+
+# ``document.json``: the whole PDF as one document in reading order.
+DOCUMENT_SCHEMA_VERSION = "1.0"
 
 # ``pdf_facts.json``: the measured facts and their summary.
 FACTS_SCHEMA_VERSION = "1.0"
@@ -24,6 +30,10 @@ RUN_SCHEMA_VERSION = "1.0"
 
 # ``pdf_survey.json``: the checked survey of one PDF.
 SURVEY_SCHEMA_VERSION = "1.0"
+
+# Each answer file in ``translation/``: one model answer translation kept, with its
+# checks.
+TRANSLATION_ANSWER_SCHEMA_VERSION = "1.0"
 
 # ``uploads.json``: the PDF's uploads to each provider.
 UPLOADS_SCHEMA_VERSION = "1.0"

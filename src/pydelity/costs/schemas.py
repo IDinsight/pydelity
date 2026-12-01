@@ -136,8 +136,8 @@ class LedgerEntry(_Record):
     """The provider, ``anthropic`` or ``openai``."""
 
     request: int
-    """The request's number, from 1, among this run's requests by the same step, page
-    and agent."""
+    """The request's number, from 1, among this run's requests by the same step, page,
+    agent and target."""
 
     response_model: str | None
     """The model name the provider reported, which may carry a date or version."""
@@ -150,6 +150,11 @@ class LedgerEntry(_Record):
 
     step: str
     """The step that made the request, such as ``survey``."""
+
+    target: str | None
+    """What the request was about within its step and page, when the page does not
+    say: for assembly, the unit ID of a chain's request and of its verifier's, and
+    ``batch <n>`` for a batch of plain versions or translations; ``None`` otherwise."""
 
     timestamp: datetime
     """When the response arrived (UTC)."""

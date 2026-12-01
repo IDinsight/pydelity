@@ -93,16 +93,20 @@ What a break's verdict depends on, which its fingerprint covers.
 
 A problem a person should review.
 
-- `check` (one of `ids`, `continues`, `duplicates`, `joins`, `furniture`,
-  `header_rows`, `repeats`, `markers` or `verdicts_differ` or `start_markers` or
+- `check` (one of `references`, `kinds`, `coverage`, `verdict_joins`, `tree`,
+  `order`, `headings`, `navigation`, `plain_versions` or one of `chain_split`,
+  `contents_unmatched`, `heading_left_out`, `verdict_not_applied` or one of
+  `ids`, `continues`, `duplicates`, `joins`, `furniture`, `header_rows`,
+  `repeats`, `markers` or `verdicts_differ` or `start_markers` or
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
   `form_fields`, `text_dropped`, `text_added` or `no_matching_label` or one of
   `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
   `writing_direction`, `languages`, `artifact_label` or one of
-  `rotation_differs`, `page_number_differs` or `verifier`; required): What found
-  the problem: a check, a hint or another source. `step` says whose, since two
-  steps can have checks and hints of the same name.
+  `rotation_differs`, `page_number_differs` or one of `translations`,
+  `plain_versions` or `verifier`; required): What found the problem: a check, a
+  hint or another source. `step` says whose, since two steps can have checks and
+  hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
@@ -120,8 +124,8 @@ A problem a person should review.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies. For page-break verification, it is the
   page before the break.
-- `step` (one of `survey`, `extraction`, `page_breaks`; required): The step
-  whose check found the problem.
+- `step` (one of `survey`, `extraction`, `page_breaks`, `assembly`,
+  `translation`; required): The step whose check found the problem.
 
 ## `verdict`
 

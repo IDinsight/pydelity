@@ -26,6 +26,17 @@ class PydelityError(Exception):
     """Base class for every error pydelity raises deliberately."""
 
 
+class AssemblyError(PydelityError):
+    """Assembly could not get a usable answer, or could not account for every piece.
+
+    The model refused, ran out of output tokens, or never gave an answer that matches
+    the answer format. The message names the model's role and the chain, page break,
+    outline or batch of texts the request was about. Or ``document.json`` would leave
+    out, add or repeat a piece of a page file, and the message names those pieces. In
+    either case no ``document.json`` is written.
+    """
+
+
 class BudgetExceededError(PydelityError):
     """A run would go over ``max_cost`` and the caller did not allow it."""
 
@@ -41,8 +52,8 @@ class ExitCode(IntEnum):
     """The run completed, with or without review issues."""
 
     FAILED = 1
-    """The run failed: a provider error, a survey, page extraction or page-break
-    verification error, or an unexpected error."""
+    """The run failed: a provider error, a survey, page extraction, page-break
+    verification, assembly or translation error, or an unexpected error."""
 
     INTERRUPTED = 130
     """The run was interrupted with Ctrl+C."""
@@ -137,3 +148,11 @@ class PydelityWarning(UserWarning):
 
 class SurveyError(PydelityError):
     """The survey step could not produce a usable answer."""
+
+
+class TranslationError(PydelityError):
+    """Translation could not get a usable answer for a batch of texts.
+
+    The model refused, ran out of output tokens, or never gave an answer that matches
+    the answer format. The message names the model's role and the batch.
+    """

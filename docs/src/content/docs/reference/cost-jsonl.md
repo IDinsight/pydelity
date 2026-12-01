@@ -36,13 +36,17 @@ One model request that returned a response, as a line of `cost.jsonl`.
   `None` when unpriced.
 - `provider` (string; required): The provider, `anthropic` or `openai`.
 - `request` (integer; required): The request's number, from 1, among this run's
-  requests by the same step, page and agent.
+  requests by the same step, page, agent and target.
 - `response_model` (string or null; required): The model name the provider
   reported, which may carry a date or version.
 - `run_id` (string; required): The run that made the request.
 - `schema_version` (string; required): The version of this line's schema,
   `"MAJOR.MINOR"`.
 - `step` (string; required): The step that made the request, such as `survey`.
+- `target` (string or null; required): What the request was about within its
+  step and page, when the page does not say: for assembly, the unit ID of a
+  chain's request and of its verifier's, and `batch <n>` for a batch of plain
+  versions or translations; `None` otherwise.
 - `timestamp` (date and time (ISO 8601); required): When the response arrived
   (UTC).
 

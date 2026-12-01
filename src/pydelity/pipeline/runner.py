@@ -46,10 +46,12 @@ from pydantic import BaseModel
 # Package Library
 from pydelity.config.loading import read_api_key
 from pydelity.config.schemas import (
+    AssemblyConfig,
     Config,
     ExtractionConfig,
     PageBreaksConfig,
     SurveyConfig,
+    TranslationConfig,
     parse_pages,
 )
 from pydelity.costs.budget import (
@@ -1726,7 +1728,11 @@ async def _step_model(
     pdf: PdfInfo | None,
     run: _Run,
     step: str,
-    step_settings: ExtractionConfig | PageBreaksConfig | SurveyConfig,
+    step_settings: AssemblyConfig
+    | ExtractionConfig
+    | PageBreaksConfig
+    | SurveyConfig
+    | TranslationConfig,
 ) -> AsyncGenerator[LedgerModel]:
     """Build a step's model on the run's guard and ledger, and log it.
 
@@ -1757,6 +1763,7 @@ async def _step_model(
         pdf=pdf,
         run_id=run.run_id,
         step=step,
+        target=None,
     )
     async with build_model(
         choice=choice, config=run.config, context=context, step_settings=step_settings

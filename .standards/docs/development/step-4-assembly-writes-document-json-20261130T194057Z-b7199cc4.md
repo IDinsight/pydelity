@@ -1,0 +1,656 @@
+<!-- STANDARDS
+Artifact: DEVELOPMENT
+Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
+-->
+
+# Development Plan
+
+`Cycle`: `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`
+`Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
+
+## Implementation Contract
+
+- `Scope`:
+  `.standards/docs/scope/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
+- `Architecture`:
+  `.standards/docs/specs/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
+- `Request`:
+  `Build assembly, which reads every page file and verdict and writes document.json (chains joined by one model request each with code copying the text, decisions at breaks whose judgments differ, an outline, plain versions), and translation after it, off by default; give both the settings, pauses, estimate, spend control, reuse, opt-in verifiers, review list, report, Python functions, smoke test and reference pages, ready for release 0.5.0.`
+
+## Build Steps
+
+The steps are slices. After DEV-001, each step ends with something the user can
+run on an output folder and inspect: `document.json`, `report.html`, `run.json`
+and the cost. Each step's **Expected Outcome** ends with how to try it.
+
+### DEV-001 — Settings, shared names, ledger target, versions and errors
+
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`:
+`AC-008, AC-009, AC-010, AC-043, AC-044, AC-046, AC-049, AC-051, AC-058, AC-085, AC-092`
+
+**Goal**
+
+Give the config every new setting and the shared modules the two steps' names,
+so the slices that follow read them.
+
+**Affected Area**
+
+`src/pydelity/config/schemas.py`, `src/pydelity/config/loading.py`,
+`src/pydelity/providers/profiles.py`, `src/pydelity/providers/factory.py`,
+`src/pydelity/pipeline/runner.py` (`_step_model` only), `src/pydelity/cli.py`,
+`examples/config.json`, `examples/config.yaml`, `src/pydelity/review.py`,
+`src/pydelity/costs/schemas.py`, `src/pydelity/providers/ledger_model.py`,
+`src/pydelity/schema_versions.py`, `src/pydelity/errors.py`.
+
+**Expected Outcome**
+
+- `advanced.assembly` and `advanced.translation` (`AssemblyConfig`,
+  `TranslationConfig`, `extra="forbid"`) with the design's **Defaults**;
+  `Config.plain_text` and `Config.translate_to` (checked as `languages` tags
+  are); `assembly_model`, `translation_model`, `verify_assembly` and
+  `verify_translation` resolve as the design says; `DEFAULT_ASSEMBLY_MODEL` and
+  `DEFAULT_TRANSLATION_MODEL`.
+- `--translate-to`/`-t` and `--no-plain-text`/`-npt`; no `advanced.*` setting
+  becomes a CLI option. Both example files hold every new setting at its
+  default, keys alphabetical, and load.
+- `StepName` gains `assembly` and `translation`; `AssemblyCheckName`,
+  `AssemblyIssueName` and `TranslationCheckName` join `IssueName`.
+- `LedgerEntry.target` (required, `None` allowed) and `LedgerModel.for_target`;
+  request numbers count per step, page, agent and target.
+- `DOCUMENT_SCHEMA_VERSION`, `ASSEMBLY_ANSWER_SCHEMA_VERSION`,
+  `TRANSLATION_ANSWER_SCHEMA_VERSION` (`"1.0"`); `AssemblyError` and
+  `TranslationError`.
+- Try it: `pydelity --help` shows the two options; both example files load. No
+  step uses the settings yet.
+
+**Self-Check**
+
+The lint commands, used by every step, from the repo root:
+`.venv/bin/ruff check scripts src tests`,
+`.venv/bin/ruff format --check scripts src tests`,
+`.venv/bin/ty check scripts src tests`,
+`.venv/bin/interrogate scripts src tests`. Then
+`.venv/bin/pytest --numprocesses auto -p no:cacheprovider` and
+`--doctest-modules src` (tests that build a `LedgerEntry` without `target` are
+expected to fail until Tester updates them, and are listed); a scratchpad script
+that resolves each model, effort and verifier switch from files, keywords and
+CLI options, rejects out-of-range values, unknown keys and a bad language tag,
+and rejects a ledger line without `target`; regenerated reference pages.
+
+Ran 2026-11-30 from the repo root on HEAD `84701c6` plus uncommitted changes
+(`git diff HEAD -- src scripts examples docs`: 19 files, 550 insertions, 58
+deletions, SHA-256
+`25a15deb087aa1607fc8ea4aa7c0d1f3624d2749084d6471d2d04940e980d07e`):
+
+- The lint commands passed; interrogate 100%.
+- pytest: 292 passed, 70 warnings (all `missing_page_files` warnings that
+  existed before). No test builds a `LedgerEntry` without `target`, so none
+  failed. Doctests: 42 passed, 1 skipped.
+- `PYTHONPATH=src .venv/bin/python <scratchpad>/check_dev_001.py`: 38 of 38
+  checks passed. It covered default, `model` and step-override models; effort
+  and every default; blank instructions; `verify` against each step's null, true
+  and false; `translate_to` standardized (`FR` to `fr`, `pt-br` to `pt-BR`) and
+  `zz` rejected; out-of-range `check_retries`, `concurrent_requests` and
+  `effort`; the unknown keys `advanced.assembly.concurrent_breaks` and
+  `advanced.translation.keep_page_furniture`; a bad assembly model; both example
+  files; a config file overridden by a keyword; a ledger line without `target`
+  rejected; `for_target` labels and per-target request numbers written to
+  `cost.jsonl` through a PydanticAI test model; `--help` showing `-t` and
+  `-npt`; and the CLI passing `translate_to="fr"` and `plain_text=False`, and
+  neither when the options are not given.
+- `scripts/generate_reference_docs.py` then the Markdown formatter (run outside
+  the sandbox, since prek writes its log under the home folder): `cli.md`,
+  `configuration.md` and `cost-jsonl.md` changed as expected. `page-json.md`,
+  `page-break-json.md`, `pdf-survey-json.md` and `run-json.md` changed too,
+  since their review lists now name the new steps and checks.
+
+**Implementation Notes**
+
+- `-t` and `-npt` set the config, but no step reads them until DEV-008 (plain
+  versions) and DEV-010 (translation).
+- `translate_to` is checked by the same validator as `languages` in
+  `config/schemas.py`, so `config/loading.py` needed no change.
+- The `--verify` help and the `Config.verify` and `Config.pages` docstrings
+  still describe only the earlier steps; DEV-003 and DEV-008 update them with
+  the steps they describe.
+
+### DEV-002 — `document.json` from the page files, in code, from Python
+
+`Status`: `PENDING` `Depends On`: `DEV-001` `Acceptance`:
+`AC-002, AC-006, AC-011, AC-012, AC-013, AC-014, AC-015, AC-018, AC-019, AC-020, AC-025, AC-057, AC-078, AC-079, AC-080`
+
+**Goal**
+
+Write `document.json` for a whole PDF with no model request: every item copied
+from its page file, in reading order, with provenance, and reused when current.
+
+**Affected Area**
+
+CREATE `src/pydelity/assembling/__init__.py`, `schemas.py` (`DocumentFile` and
+its parts, `AssemblyInputs`, `TranslationRecord`, `TranslationInputs`),
+`chains.py` (atoms, effective verdicts, chains, document containers, markers,
+`verdict_not_applied`, units copied from page files, reading order, IDs, the
+atom check), `assembly.py` (inputs, reuse, atomic write). MODIFY
+`src/pydelity/pipeline/runner.py` (`run_assembly_step`), `src/pydelity/api.py`
+(`assemble`, `aassemble`), `src/pydelity/__init__.py` (exports).
+
+**Expected Outcome**
+
+- Assembly reads the page files, verdicts, survey and facts, forms chains from
+  the kept verdicts and logs each one (pages and items). In this slice every
+  item stays its own unit and nothing is left out; DEV-004 joins the chains.
+- Containers linked by verdicts become one document container; markers are
+  recorded; verdict values code cannot apply are listed as
+  `verdict_not_applied`; page furniture is outside the flow, or in it with
+  `keep_page_furniture`.
+- Units in reading order with IDs (`u-<item id>`), pieces (page, item, entries,
+  container, box), entry IDs with sources, tables with the page file's rows and
+  spans, and `caption_of`; the atom check runs before writing.
+- `document.json` is written atomically and reused with no work when its inputs
+  are unchanged; a damaged one is made again.
+- `assemble()` and `aassemble()` run or reuse every earlier step, never pause,
+  and return the `DocumentFile`, or `None` with the warning when a page lacks a
+  current page file. The outline is empty, and there are no plain versions or
+  decisions yet.
+- Try it: `pydelity.assemble(<pdf>, output_dir=<folder>)` on a folder whose
+  earlier steps are done writes `<folder>/document.json`. No model request, no
+  spend.
+
+**Self-Check**
+
+The lint commands; pytest and doctests; a scratchpad script on hand-built page
+files and verdicts (a sentence across a break, a table across three pages, a
+list and a container across a break, a `no_content` break, each
+`verdict_not_applied` case, page furniture, right-to-left and Chinese text
+copied unchanged, an atom check that fails on a missing, an extra and a
+duplicate atom) and on a folder the stand-in makes for
+`irs_form_1040a_1965_scan`: a first run, a rerun with no work, a damaged
+`document.json`. Needs the package reinstalled (see **Plan Notes**).
+
+### DEV-003 — Assembly in runs, `load`, the CLI and the report
+
+`Status`: `PENDING` `Depends On`: `DEV-002` `Acceptance`:
+`AC-001, AC-002, AC-003, AC-004, AC-005, AC-007, AC-049, AC-058, AC-059`
+
+**Goal**
+
+Make assembly part of every default run after page-break verification, and let a
+person read `document.json` in the report.
+
+**Affected Area**
+
+`src/pydelity/pipeline/runner.py` (`_steps` with a last step to run instead of
+the `page_breaks` flag, the assembly step, the pause after page-break
+verification, `_log_pause`, the summary, `load_run`),
+`src/pydelity/pipeline/schemas.py` (`RunResult.document`),
+`src/pydelity/errors.py` (the `missing_page_files` text), `src/pydelity/api.py`
+(`load`), `src/pydelity/cli.py`, `src/pydelity/report/html.py` (the document
+section).
+
+**Expected Outcome**
+
+- A default run records `assembly` after `page_breaks`; a run that wrote a
+  verdict file pauses before assembly with `pause` on and says how to go on;
+  missing page files skip assembly with the warning naming both steps; a
+  one-page PDF runs assembly.
+- `run.json` records the step's outputs, status and cost; the summary line comes
+  from counts the runner keeps in memory (no new `run.json` field); assembly's
+  issues are listed. A failed step ends the run `failed`.
+- `load()` returns `document.json` only when its PDF and every page and break
+  file SHA-256 match the files it returns.
+- The report's document section shows every unit in reading order with kind,
+  role, ID, pages and text, tables as HTML tables with spans, page furniture,
+  containers and markers; each assembly issue links to its unit or page. Later
+  slices add what they make.
+- Try it: `pydelity <pdf> -d <folder>` on a finished folder writes `run.json`,
+  `document.json` and `report.html` with the document section. No spend.
+
+**Self-Check**
+
+The lint commands; pytest and doctests (tests that expect a run to end after
+page-break verification, or call `_steps` with `page_breaks`, fail until Tester
+updates them, and are listed); a scratchpad script running `run_pipeline` with
+the stand-in: paused then continued, a narrowed `pages`, a one-page PDF; `load`
+on a matching folder and after one page file changes; the report opened in the
+browser pane.
+
+### DEV-004 — Joining chains with the model
+
+`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`:
+`AC-009, AC-017, AC-019, AC-021, AC-022, AC-024, AC-026, AC-050, AC-051, AC-052, AC-053, AC-054, AC-057, AC-058, AC-059, AC-078, AC-080, AC-095`
+
+**Goal**
+
+Join each chain with one `joiner` request, copy and join its text in code, and
+apply the verdicts' drops.
+
+**Affected Area**
+
+`src/pydelity/assembling/schemas.py` (`ChainAnswer` and its parts, the chain
+answer file), CREATE `prompts.py`, `validators.py`, `agents.py`, `llm.py`,
+`src/pydelity/utils/answers.py`; MODIFY `chains.py` (applying an answer, joining
+text, drops, offered figures, two-form boxes), `assembly.py` (chain requests,
+answer files in `assembly/`, reuse, re-joining, `overwrite`),
+`src/pydelity/verifying/prompts.py` (helpers made importable),
+`src/pydelity/costs/budget.py` (`estimate_assembly` for chains, before and after
+verdicts exist), `src/pydelity/report/html.py`.
+
+**Expected Outcome**
+
+- One request per chain, as decision 5 describes, with upright page images, the
+  step's instructions last and only in its own requests.
+- Checks `references`, `kinds`, `coverage` and `verdict_joins` send a failing
+  answer back within `check_retries`; when retries run out or the answer says
+  the chain cannot be joined, the chain stays split and `chain_split` is listed.
+- Code copies each referenced text and joins it as **Joining text** says; tables
+  keep the answer's rows and spans; repeated items, header rows and `repeat`
+  cells become `left_out` records; markers name their unit.
+- Each accepted answer is saved in `assembly/chain-<16 hex>.json` and reused; a
+  changed page file or verdict re-requests only its chains; a failed request
+  writes no `document.json`.
+- The estimate counts chain requests; the report marks joined units with their
+  pages and shows left-out pieces and `chain_split` issues.
+- Try it: delete `<folder>/document.json`, run `pydelity <pdf> -d <folder>`: the
+  estimate shows chain requests, `document.json` holds joined units, and a rerun
+  makes no request. Costs one request per chain.
+
+**Self-Check**
+
+The lint commands; pytest and doctests; a scratchpad script with PydanticAI's
+`FunctionModel` on hand-built page files and the stand-in folder: every join
+kind, a dehyphenated join, a `null` cell join, copied and listed rows with
+spans, a figure in a cell, a two-form box, a reference that names nothing or is
+used twice, a chain that fails its checks and stays split, a rerun with no
+request, a rerun after one page file changes, a run interrupted after one saved
+answer, and the captured request's first line, images and instructions on both
+providers' settings.
+
+### DEV-005 — Decisions at breaks whose judgments differ
+
+`Status`: `PENDING` `Depends On`: `DEV-004` `Acceptance`:
+`AC-027, AC-051, AC-052, AC-059`
+
+**Goal**
+
+Decide what continues at a break whose two judgments differ, with one `arbiter`
+request, before chains are formed.
+
+**Affected Area**
+
+`src/pydelity/assembling/prompts.py` (the decision request), `agents.py`,
+`llm.py`, `validators.py` (decisions run
+`pydelity.verifying.validators.run_checks`), `assembly.py` (decision answer
+files, effective verdicts), `src/pydelity/costs/budget.py`,
+`src/pydelity/report/html.py`.
+
+**Expected Outcome**
+
+- Each break whose verifier ran with differences gets one request showing both
+  pages, both judgments and the survey's continuation hints; the checked
+  decision is the break's effective verdict, saved in `decision-<16 hex>.json`,
+  recorded in `document.json` with its reason, and listed when it still fails a
+  check.
+- The estimate counts decisions; the report shows each decision with its reason.
+- Until this step, such a break follows the kept verdict.
+- Try it: on a folder where page-break verification ran with its verifier and
+  `run.json` lists `verdicts_differ`, delete `document.json` and run: one
+  decision per such break, and chains re-requested only where the decision
+  changes their links.
+
+**Self-Check**
+
+The lint commands; pytest and doctests; a scratchpad script with `FunctionModel`
+on hand-built verdicts with differences: a decision that adds a link, one that
+removes one, one failing a check then passing, one still failing and kept, and a
+rerun with no request.
+
+### DEV-006 — The outline
+
+`Status`: `PENDING` `Depends On`: `DEV-004` `Acceptance`:
+`AC-017, AC-028, AC-030, AC-031, AC-051, AC-052, AC-059, AC-081, AC-082`
+
+**Goal**
+
+Build the outline with one `outliner` request carrying the whole PDF, and give
+each unit its `section_path`.
+
+**Affected Area**
+
+`src/pydelity/assembling/schemas.py` (`OutlineAnswer`), `prompts.py`,
+`validators.py` (`tree`, `order`, `headings`, `navigation`), `agents.py`,
+`llm.py`, `assembly.py`, `chains.py` (section paths),
+`src/pydelity/providers/uploads.py` (`attach_pdf` and `replace_missing_upload`
+take the step's model choice), `src/pydelity/surveying/llm.py`,
+`src/pydelity/costs/budget.py` (the PDF priced as the survey prices it),
+`src/pydelity/report/html.py`.
+
+**Expected Outcome**
+
+- One request when the document has heading units, none otherwise; the PDF is
+  attached as the survey attaches it, its upload reused while usable.
+- The checked outline is kept, and listed when it still fails a check; left-out
+  headings and unmatched contents entries and bookmarks are listed as
+  `heading_left_out` and `contents_unmatched`; every unit gets its
+  `section_path`.
+- The report shows the outline as a nested list linked to its units.
+- Try it: delete `document.json` and run: one outline request (chain answers are
+  reused), the outline and section paths in `document.json` and the report.
+  Costs about as much as the survey's request.
+
+**Self-Check**
+
+The lint commands; pytest and doctests (survey tests calling `attach_pdf` or
+`replace_missing_upload` with the old signature fail until Tester updates them,
+and are listed); a scratchpad script with `FunctionModel`: an outline with a
+left-out heading and an unmatched contents entry, a looped outline kept and
+listed, a document with no headings, the upload reused, and section paths
+checked by hand.
+
+### DEV-007 — Plain versions
+
+`Status`: `PENDING` `Depends On`: `DEV-004` `Acceptance`:
+`AC-019, AC-051, AC-052, AC-054, AC-059, AC-087, AC-089, AC-092, AC-096`
+
+**Goal**
+
+Give every text a plain version from `simplifier` batches while `plain_text` is
+on, and keep held ones while it is off.
+
+**Affected Area**
+
+`src/pydelity/assembling/schemas.py` (`PlainAnswer`), `prompts.py` (batches of
+up to 200 texts and 12,000 characters), `validators.py` (`plain_versions`),
+`agents.py`, `llm.py`, `assembly.py` (batches run with the outline, per-text
+reuse, held plain versions), `src/pydelity/costs/budget.py`,
+`src/pydelity/report/html.py`.
+
+**Expected Outcome**
+
+- Every `Text` without a current plain version is sent once per identical text
+  and language; `null` means no change; a text the model missed is listed.
+- The prompt states the aim in general terms and names no mark or example.
+- With `plain_text` off, no request; held plain versions stay for unchanged text
+  unless `overwrite` is on; turned on again, only texts without one are sent.
+- The estimate counts batches while `plain_text` is on; the report shows plain
+  versions.
+- Try it: delete `document.json` and run: each text has `plain`; run again with
+  `-npt` after changing nothing: no request, plain versions kept.
+
+**Self-Check**
+
+The lint commands; pytest and doctests; a scratchpad script with
+`FunctionModel`: joined text, cells and page furniture, a missed text,
+`plain_text` off then on again, identical texts sent once, and the captured
+prompt checked for marks and examples.
+
+### DEV-008 — Assembly's verifier
+
+`Status`: `PENDING` `Depends On`: `DEV-005, DEV-006, DEV-007` `Acceptance`:
+`AC-045, AC-046, AC-047, AC-052, AC-056, AC-059`
+
+**Goal**
+
+Let a second request review every answer assembly's model gives, when the
+verifier is on.
+
+**Affected Area**
+
+`src/pydelity/assembling/schemas.py` (verifier verdicts), `prompts.py`,
+`agents.py`, `llm.py`, `assembly.py`, `src/pydelity/costs/budget.py`,
+`src/pydelity/report/html.py`.
+
+**Expected Outcome**
+
+- With `verify_assembly` on, each chain, decision, outline and plain-version
+  answer gets a `verifier` request right after it is accepted; a correction is
+  kept only when it passes every check; a decision's verifier runs before chains
+  are formed.
+- Answer files and `document.json` record each outcome; `assembly.verified` is
+  true only when every answer used was reviewed; turned on later, the kept
+  answers are reviewed with no new answer request.
+- The estimate adds verifier requests; the report shows the outcomes or that
+  none ran.
+- Try it: set `advanced.assembly.verify: true` in a config file (not `--verify`,
+  which also turns on the earlier steps' verifiers and redoes their paid work)
+  and run: only verifier requests.
+
+**Self-Check**
+
+The lint commands; pytest and doctests; a scratchpad script with `FunctionModel`
+giving each outcome (pass, problems without a correction, a passing correction,
+a failing correction) for each answer kind, and a rerun with the verifier turned
+on after a run without it.
+
+### DEV-009 — Translation from Python
+
+`Status`: `PENDING` `Depends On`: `DEV-007` `Acceptance`:
+`AC-019, AC-039, AC-040, AC-042, AC-058, AC-085, AC-091, AC-094`
+
+**Goal**
+
+Translate each text of `document.json` without a current translation, with plain
+versions of the translations, callable from Python.
+
+**Affected Area**
+
+CREATE `src/pydelity/translating/__init__.py`, `schemas.py`, `prompts.py`,
+`validators.py`, `agents.py`, `llm.py`, `translation.py`. MODIFY
+`src/pydelity/assembling/assembly.py` (held translations carried),
+`src/pydelity/pipeline/runner.py` (`run_translation_step`),
+`src/pydelity/api.py` (`translate`, `atranslate`), `src/pydelity/__init__.py`.
+
+**Expected Outcome**
+
+- Texts already in the target language (`langcodes`, maximized language and
+  script) are copied, the rest sent in `translator` batches; checks
+  `translations` and `plain_versions` send failing answers back, and a final
+  failing answer is kept and listed.
+- While `plain_text` is on, translations get plain versions from assembly's
+  plain-version requests with translation's settings, as agent `simplifier` in
+  step `translation`.
+- Answers are saved in `translation/` and reused per text; a new `translate_to`
+  replaces the translations into the earlier language; with translation off,
+  assembly keeps held translations for unchanged text.
+- `translate()` and `atranslate()` never pause, run what is missing first, and
+  raise `ConfigError` when `translate_to` is unset.
+- Try it: `pydelity.translate(<pdf>, output_dir=<folder>, translate_to="fr")`:
+  translations and their plain versions in `document.json`; a rerun makes no
+  request.
+
+**Self-Check**
+
+The lint commands; pytest and doctests; a scratchpad script with
+`FunctionModel`: a text already in the target language, a missed translation,
+plain versions on and off, a rerun with no request, a changed `translate_to`,
+translation off then on again.
+
+### DEV-010 — Translation in runs, the estimate, the CLI and the report
+
+`Status`: `PENDING` `Depends On`: `DEV-009` `Acceptance`:
+`AC-041, AC-049, AC-051, AC-052, AC-058, AC-059, AC-093`
+
+**Goal**
+
+Run translation after assembly when `translate_to` is set, with its pause,
+estimate, summary and report.
+
+**Affected Area**
+
+`src/pydelity/pipeline/runner.py` (the translation step, the pause after
+assembly, the summary), `src/pydelity/costs/budget.py` (`estimate_translation`),
+`src/pydelity/cli.py`, `src/pydelity/report/html.py`.
+
+**Expected Outcome**
+
+- With `translate_to` unset, no translation step in `run.json`, no request and
+  no estimate line.
+- With it set, a run in which assembly made a chain, decision or outline request
+  pauses before translation with `pause` on; new plain versions alone do not
+  pause it.
+- The estimate counts translation batches and their plain versions; the summary
+  gives texts translated and reused; the report shows translations; issues link
+  to their unit.
+- Try it: `pydelity <pdf> -d <folder> -t fr`.
+
+**Self-Check**
+
+The lint commands; pytest and doctests; a scratchpad script running
+`run_pipeline` with and without `translate_to`, paused and continued, and the
+estimate with each switch.
+
+### DEV-011 — Translation's verifier
+
+`Status`: `PENDING` `Depends On`: `DEV-008, DEV-010` `Acceptance`:
+`AC-045, AC-046, AC-048, AC-052, AC-056, AC-059`
+
+**Goal**
+
+Let a second request review each translation answer, plain versions included,
+when the verifier is on.
+
+**Affected Area**
+
+`src/pydelity/translating/schemas.py`, `prompts.py`, `agents.py`, `llm.py`,
+`translation.py`, `src/pydelity/costs/budget.py`, `src/pydelity/report/html.py`.
+
+**Expected Outcome**
+
+- With `verify_translation` on, each translation and plain-version batch gets a
+  `verifier` request; corrections are kept only when they pass every check;
+  outcomes are recorded; turned on later, kept answers are reviewed with no new
+  answer request.
+- Try it: set `advanced.translation.verify: true` and run with `-t`.
+
+**Self-Check**
+
+The lint commands; pytest and doctests; a scratchpad script with `FunctionModel`
+giving each verifier outcome, and a rerun with the verifier turned on after a
+run without it.
+
+### DEV-012 — Reference pages, smoke script and package description
+
+`Status`: `PENDING` `Depends On`: `DEV-011` `Acceptance`:
+`AC-066, AC-068, AC-071`
+
+**Goal**
+
+Keep the generated reference pages, the installed-wheel smoke test and the
+package description current with assembly and translation.
+
+**Affected Area**
+
+`scripts/generate_reference_docs.py`, `scripts/smoke_installed_wheel.py`,
+`pyproject.toml` (`description`), generated pages under
+`docs/src/content/docs/reference/` (new `document-json.md`,
+`assembly-checks.md`, `translation-checks.md`).
+
+**Expected Outcome**
+
+- Reference pages for `document.json`, assembly's checks and translation's
+  checks, and the new settings, options, functions and `cost.jsonl` `target` on
+  the existing pages, matching the code.
+- The smoke script runs every step through assembly and translation with the
+  stand-in.
+- The package description names assembly and translation.
+
+**Self-Check**
+
+The lint commands; `just lint` (outside the sandbox if prek needs its cache);
+`just build` and the smoke script on the built wheel (it needs Tester's stand-in
+routes for the new requests; if they do not exist yet, the limitation is
+recorded); pytest and doctests.
+
+## Plan Notes
+
+- Project references loaded: `NONE` (`.standards/project-references/` does not
+  exist).
+- The first proposal ordered the work by layer; it was replaced before approval
+  by these slices, at the user's request, so each step can be run and its
+  outputs checked.
+- Trying a step on real outputs (the user's runs, with the user's own keys):
+  - A folder whose survey, page files and verdicts already exist reruns none of
+    them. A copy of a finished 0.4.0 output folder works once its `cost.jsonl`
+    is removed, since 0.4.0's ledger lines have no `target`. DEV-002's
+    self-check confirms the reuse on a folder made with 0.4.0's code.
+  - The stand-in makes a free folder for `irs_form_1040a_1965_scan`, which is
+    enough for DEV-002 and DEV-003. From DEV-004 on, the new requests need a
+    real model, since the stand-in's routes for them are Tester's.
+  - Between steps, delete `document.json` (and any answer files a step's report
+    names) to see the new step's output. Never use `--overwrite` for this: it
+    redoes the earlier steps' paid work.
+- Names for the user's approval. The scope approved the step nouns,
+  `document.json`, `assemble`, `aassemble`, `translate`, `atranslate`,
+  `Config.assembly_model`, `verify_assembly`, `translation_model`,
+  `verify_translation`, `keep_page_furniture`, `translate_to`, `plain_text`,
+  `--translate-to`/`-t`, `--no-plain-text`/`-npt`, and each step's `model`,
+  `effort`, `instructions` and `verify`. From the design unless marked as
+  Developer's proposal, before the step that creates them:
+  - DEV-001: keys `check_retries`, `concurrent_requests`, `max_output_tokens`,
+    `request_timeout_seconds` under both sections; `AssemblyConfig`,
+    `TranslationConfig`, `DEFAULT_ASSEMBLY_MODEL`, `DEFAULT_TRANSLATION_MODEL`;
+    check names `references`, `kinds`, `coverage`, `verdict_joins`, `tree`,
+    `order`, `headings`, `navigation`, `plain_versions`, `translations`; issue
+    names `chain_split`, `contents_unmatched`, `heading_left_out`,
+    `verdict_not_applied`; `AssemblyCheckName`, `AssemblyIssueName`,
+    `TranslationCheckName`; `cost.jsonl` `target`, `LedgerModel.for_target`;
+    `DOCUMENT_SCHEMA_VERSION`, `ASSEMBLY_ANSWER_SCHEMA_VERSION`,
+    `TRANSLATION_ANSWER_SCHEMA_VERSION`; `AssemblyError`, `TranslationError`.
+  - DEV-002: package `assembling/` with `schemas.py`, `chains.py`,
+    `assembly.py`; `DocumentFile` and the fields of **`document.json`**
+    (`Text.plain`, `Text.translation`, `Text.translation_plain` included),
+    `AssemblyInputs`, `TranslationRecord`, `TranslationInputs`,
+    `run_assembly_step`. Developer's proposal: `UnitPiece` for a unit's pieces
+    and `ContainerPiece` for a document container's.
+  - DEV-003: `RunResult.document`.
+  - DEV-004: `utils/answers.py`, folder `assembly/`, files `chain-` plus 16 hex
+    digits, agent `joiner`, the models of **Chain answer**, `estimate_assembly`.
+    Developer's proposal: `ChainAnswerFile`, `ChainInputs`,
+    `AnswerVerification`, `AssemblyRequestSize`, `TYPICAL_CHAIN_OUTPUT_TOKENS`.
+  - DEV-005: agent `arbiter`, files `decision-`. Developer's proposal:
+    `DecisionAnswerFile`, `DecisionInputs`, `TYPICAL_DECISION_OUTPUT_TOKENS`.
+  - DEV-006: agent `outliner`, files `outline-`, the models of **Outline
+    request**. Developer's proposal: `OutlineAnswerFile`, `OutlineInputs`,
+    `TYPICAL_OUTLINE_OUTPUT_TOKENS`.
+  - DEV-007: agent `simplifier`, files `plain-`, `PlainAnswer`, `PlainText`.
+    Developer's proposal: `PlainAnswerFile`, `PlainInputs`,
+    `TYPICAL_PLAIN_OUTPUT_TOKENS`.
+  - DEV-008: agent `verifier`, `AnswerProblem`. Developer's proposal:
+    `ChainVerifierVerdict`, `DecisionVerifierVerdict`, `OutlineVerifierVerdict`,
+    `PlainVerifierVerdict`.
+  - DEV-009: package `translating/` with `translation.py`, folder
+    `translation/`, files `translation-`, agent `translator`,
+    `TranslationAnswer`, `TranslatedText`, `run_translation_step`. Developer's
+    proposal: `TranslationAnswerFile`, `TranslationBatchInputs`.
+  - DEV-010: `estimate_translation`. Developer's proposal:
+    `TYPICAL_TRANSLATION_OUTPUT_TOKENS`.
+  - DEV-011: Developer's proposal: `TranslationVerifierVerdict`.
+  - DEV-012: Developer's proposal: reference pages `document-json.md`,
+    `assembly-checks.md`, `translation-checks.md`, following
+    `page-break-json.md` and `page-break-checks.md`.
+- Local choice: the summary's assembly and translation counts come from counts
+  the runner keeps in memory, since the design adds no count field to
+  `run.json`.
+- Order: DEV-005, DEV-006 and DEV-007 each depend only on DEV-004 and may run in
+  any order; DEV-009 needs only DEV-007.
+- The venv's editable install is a setuptools link tree
+  (`build/__editable__.pydelity-0.4.0-py3-none-any/`), so the new packages do
+  not import from the venv until the package is reinstalled
+  (`uv sync --locked --reinstall-package pydelity`, outside the sandbox, with
+  the user's go-ahead). DEV-002 needs it, since `api.py` imports `assembling`.
+- Tests are Tester's, the stand-in's new routes and canned answers included.
+  Tests of a replaced contract fail until Tester updates them: from DEV-001,
+  code building a `LedgerEntry` without `target`; from DEV-003, runs that now
+  pause after page-break verification or record an assembly step, and calls to
+  `_steps` with `page_breaks`; from DEV-006, survey tests calling `attach_pdf`
+  or `replace_missing_upload` with the old signature. Each step lists the
+  failing tests in its evidence.
+- Self-checks use `.venv/bin` tools directly, the stand-in for earlier steps and
+  PydanticAI's `FunctionModel` or `TestModel` for the new requests, in scratch
+  scripts under the session scratchpad. Developer plans no real model run,
+  download or new dependency; any would need the user's go-ahead and would
+  record the spend.
+- The user makes the commits.
+- The user approved the revised plan, its names and user style `tony` on
+  2026-11-30.

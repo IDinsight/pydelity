@@ -26,10 +26,11 @@ pydelity [OPTIONS] [pdf]
 - `--model`, `-m` `MODEL`: The model for every step, as
   &lt;provider&gt;:&lt;model-id&gt; with provider anthropic or openai. If unset,
   the survey uses anthropic:claude-opus-5-5, page extraction uses
-  anthropic:claude-opus-5-5 and page-break verification uses
-  anthropic:claude-opus-5-5. advanced.extraction.model and
-  advanced.page_breaks.model in the config file override it for page extraction
-  and page-break verification.
+  anthropic:claude-opus-5-5, page-break verification uses
+  anthropic:claude-opus-5-5, assembly uses anthropic:claude-opus-5-5 and
+  translation uses anthropic:claude-opus-5-5. advanced.extraction.model,
+  advanced.page_breaks.model, advanced.assembly.model and
+  advanced.translation.model in the config file override it for their step.
 - `--max-cost`, `-mc` `USD`: The most the output folder's model requests may
   cost, in US dollars.
 - `--overwrite`, `-o`: Redo steps whose outputs could be reused.
@@ -37,6 +38,10 @@ pydelity [OPTIONS] [pdf]
   new output.
 - `--verify`, `-vf`: Have a verifier check each step's answer, at extra cost.
   Page breaks are judged a second time and the two verdicts compared.
+- `--translate-to`, `-t` `TAG`: Translate the text in document.json into this
+  language, as a BCP-47 tag such as fr; no translation if unset.
+- `--no-plain-text`, `-npt`: Give the text in document.json no new plain
+  versions. Plain versions it already holds are kept.
 - `--yes`, `-y`: Go ahead without asking, even over max_cost (after its
   warning).
 - `--verbose`, `-v`: Also show progress and details, such as the settings in
@@ -47,8 +52,8 @@ pydelity [OPTIONS] [pdf]
 ## Exit codes
 
 - `0`: The run completed, with or without review issues.
-- `1`: The run failed: a provider error, a survey, page extraction or page-break
-  verification error, or an unexpected error.
+- `1`: The run failed: a provider error, a survey, page extraction, page-break
+  verification, assembly or translation error, or an unexpected error.
 - `2`: A setting, the API key or the PDF is invalid.
 - `3`: The run stopped at the user's answer, or because input is not a terminal
   and `--yes` was not given.
