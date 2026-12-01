@@ -543,6 +543,7 @@ def test_a_failed_page_stops_the_run_and_the_next_run_extracts_only_what_is_miss
         "reused",
         "completed",
         "skipped",
+        "skipped",
     ]
     assert sorted(_page_requests(retry)) == [(1, "extractor"), (2, "extractor")]
     assert [page.page_index for page in result.pages] == [0, 1, 2]

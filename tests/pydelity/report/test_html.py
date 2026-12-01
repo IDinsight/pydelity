@@ -35,6 +35,28 @@ _BREAK_LABELS = [
 # The 6-page fillable test form, with form fields and two repeated lines.
 _FORM = "irs_form_w9.pdf"
 
+# A verdict that the second item of a page carries on as the next page's first item.
+_SENTENCE_CONTINUES = {
+    "containers": [],
+    "continues": True,
+    "mismatched_boxes": [],
+    "pieces": [
+        {
+            "cell_joins": None,
+            "earlier_entry": None,
+            "earlier_item": "p0000-002",
+            "join": "continue_text",
+            "later_entry": None,
+            "later_item": "p0001-001",
+            "markers": [],
+            "repeated_header_rows": None,
+            "repeated_items": [],
+            "text_join": "space",
+        }
+    ],
+    "reason": "The sentence carries on to the next page.",
+}
+
 # HTML elements that have no end tag.
 _VOID_TAGS = frozenset({"br", "hr", "img", "input", "link", "meta", "source", "wbr"})
 
@@ -323,6 +345,42 @@ def _css_rules(stylesheet: str) -> list[tuple[str, dict[str, str]]]:
     return rules
 
 
+def _lines_page(*lines: tuple[str, str]) -> dict[str, object]:
+    """Write a page answer with one text item per line, top to bottom.
+
+    Parameters
+    ----------
+    *lines
+        Each line's label, ``Heading`` or ``Body``, and its text.
+
+    Returns
+    -------
+    dict[str, object]
+        The answer, as JSON-ready data.
+    """
+
+    items = [
+        {
+            "box": [100, 100 + 100 * index, 900, 150 + 100 * index],
+            "caption_of": None,
+            "container": None,
+            "entries": None,
+            "field": None,
+            "figure": None,
+            "kind": "text",
+            "label": label,
+            "language": "en",
+            "latex": None,
+            "ref": f"t{index + 1}",
+            "role": label.lower(),
+            "table": None,
+            "text": text,
+        }
+        for index, (label, text) in enumerate(lines)
+    ]
+    return {"column_order": None, "containers": [], "items": items}
+
+
 def _matches(selector: str, chain: list[tuple[str, frozenset[str]]]) -> bool:
     """Tell whether a selector can apply to the last element of a chain.
 
@@ -388,6 +446,23 @@ def _parse(path: Path) -> _Links:
     return parser
 
 
+def _run_through_page_breaks(pdf: Path, **options: object) -> None:
+    """Run the survey, page extraction and page-break verification into ``out``.
+
+    Each run pauses after its new step, so the third run stops before assembly.
+
+    Parameters
+    ----------
+    pdf
+        The PDF.
+    **options
+        Other settings for each run.
+    """
+
+    for _ in range(3):
+        pydelity.run(pdf, config={**options, "output_dir": "out"})
+
+
 def test_a_break_card_shows_its_pieces_beside_both_pages_with_links_from_issues(
     blank_pdf: Callable[..., Path],
     mock_providers: Callable[..., MockProviders],
@@ -399,7 +474,7 @@ def test_a_break_card_shows_its_pieces_beside_both_pages_with_links_from_issues(
     "(continued)", in a box that carries on. The verifier's verdict counts no
     repeated header row. That difference is flagged on the table's end, given in
     the card's verifier line, listed on the card, and linked to the card from the
-    review section.
+    review section. The runs stop before assembly, which the card does not need.
     """
 
     piece = {
@@ -445,12 +520,7 @@ def test_a_break_card_shows_its_pieces_beside_both_pages_with_links_from_issues(
         },
     )
 
-    pydelity.run(
-        blank_pdf(2),
-        advanced={"page_breaks": {"verify": True}},
-        output_dir="out",
-        pause=False,
-    )
+    _run_through_page_breaks(blank_pdf(2), advanced={"page_breaks": {"verify": True}})
 
     html = Path("out/report.html").read_text(encoding="utf-8")
     parsed = _parse(Path("out/report.html"))
@@ -483,7 +553,8 @@ def test_a_break_with_an_empty_page_and_markup_in_a_verdict_show_safely(
     """A ``no_content`` break says no request was made; a verdict's markup is shown.
 
     The first break's verdict quotes markup, which its card shows as text. The
-    third page has no items, so the second break is judged without a request.
+    third page has no items, so the second break is judged without a request, and
+    assembly outlines the two titles with nothing from the third page.
     """
 
     reason = "<script>alert(1)</script> The title <b>Notes</b> starts a new part."
@@ -511,6 +582,14 @@ def test_a_break_with_an_empty_page_and_markup_in_a_verdict_show_safely(
             },
             2: {"extractor": {"column_order": None, "containers": [], "items": []}},
         },
+        outline_answers={
+            "left_out": [],
+            "nodes": [
+                {"parent": None, "unit": "u-p0000-001"},
+                {"parent": None, "unit": "u-p0001-001"},
+            ],
+            "unmatched": [],
+        },
     )
 
     pydelity.run(blank_pdf(3), output_dir="out", pause=False)
@@ -530,6 +609,73 @@ def test_a_break_with_an_empty_page_and_markup_in_a_verdict_show_safely(
     assert "<b>Notes</b>" not in html
     assert html_text.escape(reason) in html
     assert "script" not in parsed.tags
+
+
+def test_a_decision_at_a_break_is_shown_with_its_reason_and_issues_link_to_units(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict],
+) -> None:
+    """Assembly's decision at a break whose judgments differ is shown with its reason.
+
+    The judge says the sentence carries on and the verifier says it does not, so
+    assembly decides, and the document's decisions table links to the break's card
+    and gives the decision's reason. The outline leaves the one heading out, and
+    that review issue links to the heading's unit card and to its page.
+    """
+
+    reason = "The second page starts a new paragraph."
+    mock_providers(
+        answers=[survey_answer(labels=_BREAK_LABELS)],
+        break_answers={
+            0: [
+                _SENTENCE_CONTINUES,
+                _SENTENCE_CONTINUES | {"continues": False, "pieces": []},
+            ]
+        },
+        decision_answers={
+            0: _SENTENCE_CONTINUES
+            | {"continues": False, "pieces": [], "reason": reason}
+        },
+        outline_answers=[
+            {
+                "left_out": [{"reason": "It titles a box.", "unit": "u-p0000-001"}],
+                "nodes": [],
+                "unmatched": [],
+            }
+        ],
+        page_answers={
+            0: {
+                "extractor": _lines_page(
+                    ("Heading", "Part one"), ("Body", "The first part ends")
+                )
+            },
+            1: {"extractor": _lines_page(("Body", "A new paragraph starts."))},
+        },
+    )
+
+    pydelity.run(
+        blank_pdf(2),
+        advanced={"page_breaks": {"verify": True}},
+        output_dir="out",
+        pause=False,
+    )
+
+    html = Path("out/report.html").read_text(encoding="utf-8")
+    decisions = html[
+        html.index("<h3>Decisions at breaks whose judgments differ</h3>") :
+    ]
+    decisions = decisions[: decisions.index("</table>")]
+    assert '<a class="ref" href="#break-0000">1 and 2</a>' in decisions
+    assert f"<td>no</td><td>none</td><td>{html_text.escape(reason)}</td>" in decisions
+    assert 'id="break-0000"' in html
+    review = html[html.index('id="review-title"') :]
+    row = review[review.index("<tr><td>heading_left_out</td>") :]
+    row = row[: row.index("</tr>")]
+    assert '<a class="ref" href="#page-0">1 (index 0)</a>' in row
+    assert '<a class="ref" href="#unit-u-p0000-001">u-p0000-001</a>' in row
+    assert 'id="page-0"' in html
+    assert 'id="unit-u-p0000-001"' in html
 
 
 def test_a_header_cell_spanning_into_the_body_keeps_each_body_cell_in_its_column(
@@ -630,9 +776,11 @@ def test_a_page_no_verifier_reviewed_says_so_in_the_report(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
 ) -> None:
-    """With the verifiers off, the survey's, the pages' and the break's cards say so.
+    """With the verifiers off, every step's cards say so.
 
-    The scan has two pages and one break, so four cards say no verifier ran.
+    The scan has two pages and one break, so with the survey and assembly five cards
+    say no verifier ran, and so do the rows for assembly's outline and plain
+    versions answers.
     """
 
     answers = canned_answers("irs_form_1040a_1965_scan.pdf")
@@ -641,12 +789,13 @@ def test_a_page_no_verifier_reviewed_says_so_in_the_report(
     assert isinstance(page_answers, dict)
     assert isinstance(break_answers, dict)
     mock_providers(
-        answers=answers["answers"],
-        break_answers=break_answers,
-        page_answers={
-            index: {"extractor": by_agent["extractor"]}
-            for index, by_agent in page_answers.items()
-        },
+        **answers
+        | {
+            "page_answers": {
+                index: {"extractor": by_agent["extractor"]}
+                for index, by_agent in page_answers.items()
+            }
+        }
     )
 
     pydelity.run(
@@ -654,7 +803,8 @@ def test_a_page_no_verifier_reviewed_says_so_in_the_report(
     )
 
     html = Path("out/report.html").read_text(encoding="utf-8")
-    assert html.count("<dt>Verifier</dt><dd>no verifier ran</dd>") == 4
+    assert html.count("<dt>Verifier</dt><dd>no verifier ran</dd>") == 5
+    assert html.count("<td>no verifier ran</td>") == 2
 
 
 def test_item_boxes_take_only_the_box_styles_and_the_item_list_keeps_its_own(
@@ -870,6 +1020,39 @@ def test_report_escapes_text_from_the_pdf_the_user_and_the_model(
     assert "script" not in parsed.tags
 
 
+def test_report_shows_each_unit_s_translations(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """With ``translate_to`` set, each unit's card shows its texts' translations.
+
+    The document's counts give how many texts were translated, and into which
+    language.
+    """
+
+    mock_providers(**canned_answers("irs_form_1040a_1965_scan.pdf"))
+
+    result = pydelity.run(
+        pdf_path("irs_form_1040a_1965_scan.pdf"),
+        output_dir="out",
+        pause=False,
+        translate_to="fr",
+    )
+
+    html = Path("out/report.html").read_text(encoding="utf-8")
+    assert result.document is not None
+    unit = result.document.units[0]
+    assert unit.text is not None
+    card = html[html.index(f'id="unit-{unit.id}"') :]
+    card = card[: card.index("</li>", card.index('class="item-translation"'))]
+    assert (
+        '<div class="item-translation"><p>Translation into fr:</p>'
+        f'<ul><li dir="auto" lang="fr">{html_text.escape(f"[fr] {unit.text.text}")}'
+    ) in card
+    assert re.search(r"<dt>Translations</dt><dd>(\d+) of \1 texts into fr", html)
+
+
 def test_report_shows_every_page_with_findings_and_needs_no_network(
     facts_of: Callable[[str], Facts],
     mock_providers: Callable[..., MockProviders],
@@ -919,3 +1102,113 @@ def test_report_shows_every_page_with_findings_and_needs_no_network(
     assert result.facts is not None
     for line in result.facts.summary:
         assert html_text.escape(line) in html
+
+
+def test_report_shows_the_document_with_its_outline_joins_plain_versions_and_verifier(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict],
+) -> None:
+    """The document section shows the outline, the units, joins and plain versions.
+
+    A sentence carries on to the second page, so its unit is marked as joined
+    across both pages, and the item it joins has no card of its own. A text with a
+    different plain version shows it. With assembly's verifier on, the verifier
+    passes the chain and the plain versions and finds a problem in the outline,
+    which each answer's row and the document's counts say.
+    """
+
+    mock_providers(
+        answer_verdicts={
+            "outliner": {
+                "corrected": None,
+                "passed": False,
+                "problems": [
+                    {"description": "The heading is a box title.", "ref": None}
+                ],
+            }
+        },
+        answers=[survey_answer(labels=_BREAK_LABELS)],
+        break_answers={0: _SENTENCE_CONTINUES},
+        chain_answers={
+            "u-p0000-002": {
+                "joined": True,
+                "reason": "The sentence reads on across the pages.",
+                "units": [
+                    {
+                        "entries": None,
+                        "item": None,
+                        "kind": "text",
+                        "table": None,
+                        "text": {
+                            "separator": None,
+                            "sources": ["p0000-002", "p0001-001"],
+                        },
+                    }
+                ],
+            }
+        },
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [{"parent": None, "unit": "u-p0000-001"}],
+                "unmatched": [],
+            }
+        ],
+        page_answers={
+            0: {
+                "extractor": _lines_page(
+                    ("Heading", "1. Rules"), ("Body", "The first rule carries")
+                )
+            },
+            1: {
+                "extractor": _lines_page(
+                    ("Body", "on to the next page."), ("Body", "Say /f/ as in fish.")
+                )
+            },
+        },
+        plain_texts={"Say /f/ as in fish.": "Say f as in fish."},
+    )
+
+    pydelity.run(
+        blank_pdf(2),
+        advanced={"assembly": {"verify": True}},
+        output_dir="out",
+        pause=False,
+    )
+
+    html = Path("out/report.html").read_text(encoding="utf-8")
+    assert (
+        '<h3>Outline</h3><ol><li><a class="ref" href="#unit-u-p0000-001">'
+        "u-p0000-001</a> 1. Rules</li></ol>"
+    ) in html
+    cards = [
+        html.index(f'id="unit-{unit_id}"')
+        for unit_id in ("u-p0000-001", "u-p0000-002", "u-p0001-002")
+    ]
+    assert cards == sorted(cards)
+    assert 'id="unit-u-p0001-001"' not in html
+    joined = html[cards[1] : cards[2]]
+    assert "pages 1, 2, joined across pages" in joined
+    assert "The first rule carries on to the next page." in joined
+    plain = html[cards[2] :]
+    plain = plain[: plain.index("</li></ul></div>")]
+    assert (
+        html_text.escape("Say /f/ as in fish.")
+        + " &rarr; "
+        + html_text.escape("Say f as in fish.")
+    ) in plain
+    assert (
+        "<dt>Verifier</dt><dd>3 of 3 answers reviewed: 2 passed, 0 corrected, 1 "
+        "listed for review</dd>"
+    ) in html
+    answers = html[html.index("<h3>Model answers</h3>") :]
+    answers = answers[: answers.index("</table>")]
+    verdicts = re.findall(
+        r"<tr><td>(chain|outline|plain)</td>.*?<td>([^<]*)</td><td>assembly/", answers
+    )
+    assert sorted(verdicts) == [
+        ("chain", "passed"),
+        ("outline", "found 1 problem, listed for review"),
+        ("plain", "passed"),
+    ]

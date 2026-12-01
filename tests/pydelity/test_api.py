@@ -59,6 +59,38 @@ def _never_awaited(caught: list[warnings.WarningMessage]) -> list[str]:
     ]
 
 
+def test_aassemble_runs_the_earlier_steps_first_and_assemble_reuses_the_document(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """`aassemble` runs every earlier step in one call, never pausing, and assembles.
+
+    It surveys the new PDF, extracts its pages and verifies its page break before it
+    assembles, and writes no run record or report, like `survey`. `assemble` then
+    reuses every output and sends nothing, and `load` reads the same document.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+
+    awaited = asyncio.run(pydelity.aassemble(pdf_path(_SCAN), output_dir="out"))
+
+    assert isinstance(awaited, pydelity.DocumentFile)
+    assert sorted(
+        str(request.agent) for request in mock.requests if request.route == "model"
+    ) == ["None", "extractor", "extractor", "outliner", "simplifier", "surveyor"]
+    names = {path.name for path in Path("out").iterdir()}
+    assert {"assembly", "document.json", "page_breaks", "pages"} <= names
+    assert not names & set(_RUN_ONLY_FILES)
+    requests = len(mock.requests)
+
+    synced = pydelity.assemble(pdf_path(_SCAN), output_dir="out")
+
+    assert len(mock.requests) == requests
+    assert synced == awaited
+    assert pydelity.load("out").document == awaited
+
+
 def test_aextract_runs_the_survey_first_and_load_reads_the_page_files(
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
@@ -94,6 +126,33 @@ def test_aextract_runs_the_survey_first_and_load_reads_the_page_files(
     assert loaded.pages == awaited
     assert loaded.record is None
     assert isinstance(loaded.pages[0], pydelity.PageFile)
+
+
+def test_assemble_with_only_some_pages_warns_and_assembles_nothing(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """With ``pages`` leaving page 1 without a page file, nothing is assembled.
+
+    `assemble` surveys the PDF and extracts page 2, then warns which page has no
+    page file and returns ``None``, with no page-break or assembly request and no
+    ``document.json``.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+
+    with pytest.warns(PydelityWarning, match="page 1 has none") as caught:
+        document = pydelity.assemble(pdf_path(_SCAN), output_dir="out", pages=2)
+
+    assert document is None
+    assert any("assemble the document" in str(item.message) for item in caught)
+    assert [
+        (request.agent, request.page_index)
+        for request in mock.requests
+        if request.route == "model"
+    ] == [("surveyor", None), ("extractor", 1)]
+    assert not Path("out/document.json").exists()
 
 
 def test_async_estimate_gives_what_estimate_gives_and_raises_alike(
@@ -406,6 +465,36 @@ def test_load_reads_back_what_run_returned_and_costs_add_up(
     )
     assert first.record.cost.output_folder_usd == first.record.cost.run_usd
     assert second.record.steps[0].requests == 1
+
+
+def test_load_returns_the_document_only_while_its_page_files_match(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """`load` gives ``document.json`` only while the page files it was made from match.
+
+    After a run, it reads back the document the run returned. Once a page file it
+    was made from has changed, the page file is still returned but the document is
+    not, since it no longer holds that page's content.
+    """
+
+    mock_providers(**canned_answers(_SCAN))
+    result = pydelity.run(pdf_path(_SCAN), output_dir="out", pause=False)
+
+    assert result.document is not None
+    assert pydelity.load("out").document == result.document
+
+    path = Path("out/pages/0001.json")
+    page = json.loads(path.read_text("utf-8"))
+    text_item = next(item for item in page["items"] if item["text"] is not None)
+    text_item["text"] = f"{text_item['text']} Changed."
+    path.write_text(json.dumps(page), "utf-8")
+
+    changed = pydelity.load("out")
+
+    assert [page.page_index for page in changed.pages] == [0, 1]
+    assert changed.document is None
 
 
 def test_load_works_inside_a_running_loop(pdf_path: Callable[[str], Path]) -> None:

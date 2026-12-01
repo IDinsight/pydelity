@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,12 +27,19 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
-`DEV-001 to DEV-013 are DONE and the development plan is COMPLETE, so Tester runs full verification; the plan's DEV-012 evidence records the wheel smoke test's dependency on the stand-in's new routes.`
+`Kind`: `FAILURE` `From`: `TESTING` `FailureType`: `IMPLEMENTATION` `Reason`:
+`scripts/smoke_installed_wheel.py passes 3 of 13 checks on the built wheel: it gives the stand-in no outline answer and still expects 0.4.0's four model requests, so the installed-wheel smoke test does not run assembly and translation (AC-066).`
 
 ## Recovery
 
-`Active`: `false`
+`Active`: `true`
+
+### Frame 1
+
+`From`: `TESTING` `Owner`: `DEVELOPING` `FailureType`: `IMPLEMENTATION`
+`Reason`:
+`scripts/smoke_installed_wheel.py passes 3 of 13 checks on the built wheel: it gives the stand-in no outline answer and still expects 0.4.0's four model requests, so the installed-wheel smoke test does not run assembly and translation (AC-066).`
+`ResumeAt`: `TESTING` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 
