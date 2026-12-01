@@ -97,7 +97,6 @@ from pydelity.costs.budget import (
 from pydelity.costs.ledger import LEDGER_FILE_NAME, Ledger, read_ledger
 from pydelity.costs.schemas import CostEstimate, StepEstimate
 from pydelity.errors import (
-    AssemblyError,
     BudgetExceededError,
     ConfigError,
     OutputError,
@@ -608,7 +607,8 @@ def _assembly_estimate(
         The facts.
     new
         Whether page extraction or page-break verification would write new files
-        first, so the run would pause before assembly when ``pause`` is on.
+        first, a verdict file written without a request included, so the run would
+        pause before assembly when ``pause`` is on.
     survey
         The saved survey.
 
@@ -631,17 +631,13 @@ def _assembly_estimate(
     )
     if len(current) != count:
         return []
-    try:
-        plan = plan_assembly(
-            config=config,
-            pages=[current[index] for index in range(count)],
-            quiet=True,
-            survey=survey,
-        )
-    except AssemblyError:
-        # A verdict file that page-break verification would write without a request
-        # is missing, so the chains are not known yet.
-        return _document_before_verdicts(config=config, facts=facts)
+    # Every verdict file would be reused, so assembly can read them all.
+    plan = plan_assembly(
+        config=config,
+        pages=[current[index] for index in range(count)],
+        quiet=True,
+        survey=survey,
+    )
     return [
         _planned_estimate(plan, config=config),
         *_translation_estimate(plan, config=config, facts=facts),
@@ -892,7 +888,7 @@ def _breaks_ahead(
         not set.
     """
 
-    estimates = _breaks_estimate(
+    estimates, _ = _breaks_estimate(
         config=config, facts=facts, survey=survey, to_extract=to_extract
     )
     if any(estimate.breaks for estimate in estimates):
@@ -906,11 +902,12 @@ def _breaks_estimate(
     facts: PdfFacts,
     survey: PdfSurvey | None,
     to_extract: Collection[int],
-) -> list[StepEstimate]:
+) -> tuple[list[StepEstimate], bool]:
     """Estimate page-break verification before page extraction runs.
 
     A break with a page to extract is always judged. A break between two page files
-    that are current now is judged unless its verdict file would be reused.
+    that are current now is judged unless its verdict file would be reused. A break
+    beside a page with no content items gets a verdict file without a request.
 
     Parameters
     ----------
@@ -925,25 +922,27 @@ def _breaks_estimate(
 
     Returns
     -------
-    list[StepEstimate]
+    tuple[list[StepEstimate], bool]
         The step's estimate, or nothing when the run will not reach the step because
-        the PDF has one page or a page would have no current page file.
+        the PDF has one page or a page would have no current page file. Then whether
+        the step would write a verdict file, with a request or without one.
     """
 
     count = facts.pdf.page_count
     if count == 1:
-        return []
+        return [], False
     if survey is None:
-        return _breaks_estimate_before_survey(
+        estimates = _breaks_estimate_before_survey(
             config=config, facts=facts, to_extract=to_extract
         )
+        return estimates, bool(estimates)
 
     extracting = set(to_extract)
     current = current_pages(
         config=config, extracted=(), output_folder=config.output_folder, survey=survey
     )
     if any(index not in current and index not in extracting for index in range(count)):
-        return []
+        return [], False
     touched = [index for index in range(count - 1) if {index, index + 1} & extracting]
     unchanged = [
         planned
@@ -957,12 +956,12 @@ def _breaks_estimate(
             survey=survey,
         )
     ]
-    sizes = break_request_sizes(
-        [planned for planned in unchanged if planned.saved is None]
-    ) + request_sizes_before_pages(
+    to_judge = [planned for planned in unchanged if planned.saved is None]
+    sizes = break_request_sizes(to_judge) + request_sizes_before_pages(
         config=config, earlier_page_indexes=touched, facts=facts.facts, survey=survey
     )
-    return [estimate_page_breaks(breaks=sizes, config=config)]
+    writes = bool(touched or to_judge)
+    return [estimate_page_breaks(breaks=sizes, config=config)], writes
 
 
 def _breaks_estimate_before_survey(
@@ -3164,12 +3163,13 @@ async def run_estimate(*, config: Config) -> CostEstimate:
     unless the run would pause after it. Page-break verification is left out when
     the run would not reach it, because the PDF has one page, the run would pause
     before it, or a page would have no current page file. Assembly is left out when
-    the run would not reach it. It covers the chains with no saved answer when the
-    page files and verdicts it reads would all be reused, and otherwise one chain
-    across each break's two pages. Translation is covered while ``translate_to`` is
-    set and the run would reach it: the texts with no saved translation when
-    assembly would reuse ``document.json``, and otherwise every page's text-layer
-    text.
+    the run would not reach it, as when ``pause`` is on and page-break verification
+    would write a verdict file, even one it writes without a request. It covers the
+    chains with no saved answer when the page files and verdicts it reads would all
+    be reused, and otherwise one chain across each break's two pages. Translation is
+    covered while ``translate_to`` is set and the run would reach it: the texts with
+    no saved translation when assembly would reuse ``document.json``, and otherwise
+    every page's text-layer text.
 
     Parameters
     ----------
@@ -3216,7 +3216,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
             )
         )
         if not (config.pause and to_extract):
-            breaks = _breaks_estimate(
+            breaks, writes = _breaks_estimate(
                 config=config,
                 facts=facts,
                 survey=survey,
@@ -3228,7 +3228,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
                 steps += _assembly_estimate(
                     config=config,
                     facts=facts,
-                    new=bool(to_extract) or any(step.breaks for step in breaks),
+                    new=bool(to_extract) or writes,
                     survey=survey,
                 )
     elif not config.pause:
@@ -3242,7 +3242,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
                 ),
             )
         )
-        breaks = _breaks_estimate(
+        breaks, _ = _breaks_estimate(
             config=config, facts=facts, survey=None, to_extract=selected
         )
         steps += breaks

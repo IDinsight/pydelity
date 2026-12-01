@@ -164,8 +164,9 @@ joins two neighbors as the verdicts say when a piece joins them: the two ends of
 continue_text or continue_entry piece by its text_join, and a cell of the earlier \
 table's last row with a cell of the later table's merged row by that later cell's \
 value in cell_joins. It joins any other neighbors with the slot's separator: space, \
-no_space (nothing) or newline (a line break). Give a separator whenever a slot has \
-such neighbors, and null otherwise.
+no_space (nothing) or newline (a line break). The two ends of a piece whose \
+text_join is null are such neighbors too. Give a separator whenever a slot has such \
+neighbors, and null otherwise.
 
 The verdicts' pieces. A piece's end on each page is the list entry named with it; \
 or else, when its item is a list, the list's last entry on the earlier page and its \
@@ -177,8 +178,14 @@ later end is the first source of the next entry.
 - append_rows: one table unit holds the earlier table's rows and then the later \
 table's rows, and no row holds cells of both.
 - merge_split_row: one table unit holds both tables' rows, and exactly one row holds \
-cells of both: the row the break splits, whose cells join the earlier table's last \
-row with the later table's merged row.
+cells of both: the merged row, which joins the earlier table's last row with the \
+later table's merged row, its first row after the repeated header rows. The merged \
+row holds every cell of those two rows that is not left out, and no other cell of \
+either table. In each of its cells with sources from both tables, the earlier \
+table's sources come first, and the later table's first source comes right after the \
+earlier table's last. Every other row of the earlier table comes before the merged \
+row, and every other row of the later table comes after it. When every cell of the \
+later table's merged row is left out, keep the rows as for append_rows.
 Line up the columns of tables whose rows have different numbers of cells with \
 col_span and row_span.
 
@@ -240,7 +247,7 @@ def _break_text(context: ChainContext, *, earlier_page_index: int) -> str:
                 "earlier_entry": piece.earlier_entry,
                 "later_item": piece.later_item,
                 "later_entry": piece.later_entry,
-                "text_join": piece.text_join,
+                "text_join": context.text_join(piece),
                 "cell_joins": piece.cell_joins,
                 "repeated_header_rows": piece.repeated_header_rows,
             }

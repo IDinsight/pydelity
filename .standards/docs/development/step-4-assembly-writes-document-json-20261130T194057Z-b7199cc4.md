@@ -1830,6 +1830,160 @@ Ran 2026-12-01 from the repo root on HEAD `65dfd85` plus uncommitted changes:
   `"1.0"`. Limitation: this folder has no page furniture, so furniture was
   checked only through the same code path that places every unit.
 
+### DEV-014 — Review corrections: text joins, `merge_split_row` checks, estimate
+
+`Status`: `DONE` `Depends On`: `DEV-013` `Acceptance`:
+`AC-012, AC-018, AC-022, AC-026, AC-052, AC-080`
+
+**Goal**
+
+Build the design's build step 10: no join drops or re-indents text, the
+`verdict_joins` check holds a `merge_split_row` answer to the merged row's three
+rules, and `estimate()` stops counting assembly and translation for a run that
+will pause before them.
+
+**Affected Area**
+
+`src/pydelity/assembling/chains.py` (`apply_verdict`, `ChainContext.joins`,
+`_cell_joins`, `_join`, module docstring),
+`src/pydelity/assembling/validators.py` (`check_verdict_joins`,
+`_table_join_problem`), `src/pydelity/assembling/prompts.py` (`_RULES`,
+`_break_text`), `src/pydelity/pipeline/runner.py` (`run_estimate`,
+`_breaks_estimate`, `_assembly_estimate`), and the generated
+`docs/src/content/docs/reference/assembly-checks.md`.
+
+**Expected Outcome**
+
+- A kept `continue_text` or `continue_entry` piece whose `text_join` is `repeat`
+  still links its ends and gets one `verdict_not_applied` issue for
+  `pieces[<n>].text_join`. Its pair is not in `ChainContext.joins`, so the
+  slot's separator joins it and both texts stay
+  (`.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-001`).
+  A `null` text join also leaves the pair to the separator, with no issue.
+- `_join` follows **Joining text**: the earlier text loses its trailing
+  whitespace; for `space`, `no_space` and `dehyphenate` the later text loses its
+  leading whitespace; for `newline` it loses only the blank lines before its
+  first line with content, so that line keeps its spaces and tabs
+  (`.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-002`).
+  Nothing goes between two texts when one is empty after that. Whitespace before
+  the slot's first text and after its last stays.
+- `verdict_joins` fails a `merge_split_row` answer whose merged row misses a
+  kept cell of the two split rows or holds another cell of either table, puts a
+  later cell's source before or apart from the earlier cell's in one cell, or
+  has a row of the later table before it or of the earlier table after it. It
+  checks the piece as `append_rows` when the later table has no merged row left
+  or every cell of it is left out. Each failure names the row and the cells.
+- The chain request's instructions say that a piece whose `text_join` is null
+  leaves its ends to the slot's separator, and give the merged row's three
+  rules. `PROMPT_VERSION` stays 1.
+- `run_estimate` counts every verdict file page-break verification would write,
+  including one written without a request beside a page with no content items.
+  With `pause` on, `estimate()` then leaves out assembly and translation
+  whenever a break lacks a current verdict file.
+- `assembly-checks.md` is generated again from the new `check_verdict_joins`
+  docstring.
+- Try it: `.venv/bin/python -m pytest -q -p no:cacheprovider` (free, no
+  requests), and the scratchpad script `check_dev_014.py` that the step report
+  names, which builds each case above with the stand-in and prints what it
+  finds, at no cost.
+
+Developer's proposals for approval: `ChainContext.text_join(piece)`, the text
+join assembly applies for a piece or `None`, used by `joins` and by the chain
+request, which shows a skipped `repeat` as `null`; and
+`ChainContext.merged_rows(piece)`, the earlier table's last row and the later
+table's merged row of a `merge_split_row` piece, used by `_cell_joins` and the
+check. Both are internal to `assembling/`.
+
+**Self-Check**
+
+The lint commands; pytest and doctests, compared by test ID with a run at HEAD
+`6b65218` first, any newly failing test listed as a replaced contract for
+Tester; the reference generator and Markdown formatter, with only
+`assembly-checks.md` changing; and `check_dev_014.py` in the session scratchpad:
+the review's two failure cases through `pydelity.run` with the stand-in (both
+sentences kept with one `verdict_not_applied` issue; the code keeps its
+indentation), `_join` on blank lines, tabs, `\r\n`, a form feed, empty texts and
+each join kind, `check_verdict_joins` on a passing `merge_split_row` answer and
+on one breaking each rule, the fallback to `append_rows`, and `estimate()` on a
+two-page PDF whose second page is blank, with `translate_to` set, with `pause`
+on and off.
+
+Ran 2026-12-01 from the repo root on HEAD `6b65218` plus uncommitted changes:
+`git diff HEAD -- src docs` (5 files, 497 insertions, 105 deletions), SHA-256
+`df02ce1e3715ad1d54a036bf30f7e84cd52dde2e761340cb33ce7bbe7a93ad59`. No module
+was added, so no reinstall.
+
+- `.venv/bin/ruff check src scripts`,
+  `.venv/bin/ruff format --check src scripts`,
+  `.venv/bin/ty check scripts src tests` and `.venv/bin/interrogate src` (100%):
+  all passed.
+- `.venv/bin/python -m pytest -q -p no:cacheprovider`: 359 passed, 0 failed, the
+  same as a run at HEAD `6b65218` before the change (359 passed). No test
+  failed, so no contract was replaced. Doctests (`--doctest-modules src`): 49
+  passed, 1 skipped, the new examples in `_join`, `_without_blank_lines` and
+  `_row_names` included.
+- `scripts/generate_reference_docs.py`, then the Markdown formatter (outside the
+  sandbox, since prek writes its cache): only `assembly-checks.md` changed, in
+  its `verdict_joins` section. markdownlint passed.
+- `check_dev_014.py` in the session scratchpad
+  (/private/tmp/claude-501/-Users-tzz--claude-spares-spare-SKi7b9/91ee1186-e22f-43f2-874b-8e2be739cee4/scratchpad),
+  a pytest file on Tester's fixtures, run with
+  `.venv/bin/python -m pytest -p tests.conftest -p tests.pydelity.assembling.conftest <path> -q -p no:cacheprovider --rootdir=.`:
+  30 of 30 passed, with no request and no cost.
+  - `_join` on blank lines, tabs, `\r\n`, a form feed, a later text of only
+    whitespace, empty texts, `None` and a `null` join, for each join kind; and
+    `_without_blank_lines`.
+  - A `continue_text` piece with `text_join` `repeat`, through `pydelity.run`
+    with the stand-in: both sentences kept, joined by the slot's separator; one
+    `verdict_not_applied` issue for `pieces[0].text_join`; the chain request
+    shows that piece's `text_join` as `null`, and the check asks for a separator
+    on a first answer that gave none. A `null` text join gives no issue.
+  - A code block split across a page break with a `newline` join keeps the later
+    page's first line's indentation, with and without blank lines before it.
+  - `check_verdict_joins` on five `merge_split_row` answers that each break one
+    rule (a missing cell, another table's cell in the merged row, a later source
+    before the earlier one in a cell, a later table's row before the merged row,
+    an earlier table's row after it): each fails with the row and the cells
+    named, and the retried answer gives the table
+    `[["Name","Comment"],["Alice","Fine"],["Bob","Long comment here"],["Carol","Short"]]`.
+    A good answer passes on the first request. A later merged row whose cells
+    are all left out is checked as `append_rows`.
+  - `estimate()` on a two-page PDF whose second page is blank, with
+    `translate_to` `fr`, after a survey run and an extraction run: with `pause`
+    on, the steps are survey, extraction and page breaks; with `pause` off,
+    assembly and translation too. The next run pauses after page-break
+    verification with 0 new requests.
+- Limitation: the tests do not cover these cases yet. Tester's tests are needed
+  for the `repeat` and `newline` joins, the `merge_split_row` rules and the
+  estimate with a blank page.
+
+**Implementation Notes**
+
+- Names added: `ChainContext.text_join` and `ChainContext.merged_rows`, the two
+  approved names; private helpers `_without_blank_lines` and `_text_join_skips`
+  in `chains.py`, and `_split_cells`, `_merged_row_problems`,
+  `_merged_table_problems`, `_row_atoms` and `_row_names` in `validators.py`.
+  `_piece_join_problem` and `_table_join_problem` became `_piece_join_problems`
+  and `_table_join_problems`, since each now returns every problem it finds.
+- Each broken rule is its own `verdict_joins` failure, so one retry can name
+  every problem in a merged row. The count message for "exactly one merged row"
+  is unchanged.
+- The chain request's instructions also say that, when every cell of the later
+  table's merged row is left out, the rows are kept as for `append_rows`, which
+  matches the check's fallback.
+- `_cell_joins` keeps `repeat` cell joins. A cell with `repeat` is left out, so
+  it is never a source and its join is never used.
+- `_breaks_estimate` returns the step estimates and whether page-break
+  verification would write a verdict file. `run_estimate` uses that flag for
+  `new`, so a verdict written without a request still counts as new.
+- `_assembly_estimate`'s `AssemblyError` fallback is gone. It runs only when
+  every verdict file would be reused, so reading them cannot fail for a missing
+  file; its import went with it.
+- `PROMPT_VERSION` stays 1, so saved chain answers are reused and not asked
+  again. The checks run again on each saved answer, so one that breaks a new
+  `merge_split_row` rule now fails `verdict_joins`, and its chain stays split
+  with a `chain_split` issue.
+
 ## Plan Notes
 
 - Project references loaded: `NONE` (`.standards/project-references/` does not
@@ -1943,3 +2097,11 @@ Ran 2026-12-01 from the repo root on HEAD `65dfd85` plus uncommitted changes:
   on 2026-12-01 after DEV-007. It comes next, before DEV-008. It adds no new
   name beyond the scope's `section_path_text`. The user approved it on
   2026-12-01.
+- DEV-014 was added under recovery frame 1
+  (`.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-002`,
+  owned by Architect) for the design's build step 10, which also carries
+  `.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-001`,
+  the `merge_split_row` check and the estimate fix from the tenth user rework.
+  The user approved it and its two names on 2026-12-01. It is done, the plan is
+  `COMPLETE` again, and Developer hands to Tester, since the frame's
+  `RerunThrough` is `TESTING`.

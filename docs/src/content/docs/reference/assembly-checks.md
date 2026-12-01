@@ -79,10 +79,23 @@ Check that the units keep what each piece of the verdicts says.
 The ends of a `continue_text` or `continue_entry` piece are neighbors in one
 slot, in order. Those of a `new_entry` piece end one entry of a list unit and
 start the next. One table unit holds the rows of an `append_rows` piece's two
-tables, the earlier table's first, with no row holding cells of both, and one
-holds those of a `merge_split_row` piece, with exactly one row holding cells of
-both. A slot with neighbors that no piece joins has a separator. An answer that
-cannot join the chain passes.
+tables, the earlier table's first, with no row holding cells of both.
+
+One table unit holds the rows of a `merge_split_row` piece's two tables, and
+exactly one of its rows, the merged row, holds cells of both. The merged row
+holds every cell of the earlier table's last row and of the later table's merged
+row, its first row after the repeated header rows, that the verdicts do not
+leave out, and no other cell of either table. In each of its cells with sources
+from both tables, the earlier table's sources come first, and the later table's
+first source directly follows the earlier table's last. Every other row with
+cells of the earlier table comes before the merged row, and every other row with
+cells of the later table comes after it. When the later table has no merged row
+left, or the verdicts leave out every cell of it, the piece is checked as an
+`append_rows` piece is.
+
+A slot with neighbors that no piece joins has a separator. The ends of a piece
+whose text join is `repeat` or `null` are such neighbors. An answer that cannot
+join the chain passes.
 
 ## Checks on the outline
 

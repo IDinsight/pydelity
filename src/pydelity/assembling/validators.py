@@ -312,6 +312,137 @@ def _loops(parents: Mapping[str, str | None]) -> list[list[str]]:
     return loops
 
 
+def _merged_row_problems(
+    row: RowAnswer,
+    *,
+    context: ChainContext,
+    number: int,
+    piece: ContinuingPiece,
+    split: Sequence[Reference],
+) -> list[str]:
+    """Tell how the merged row of a ``merge_split_row`` piece breaks it, if it does.
+
+    The merged row holds every cell in ``split`` and no other cell of either table.
+    In each of its cells with sources from both tables, the earlier table's sources
+    come first, and the later table's first source directly follows the earlier
+    table's last.
+
+    Parameters
+    ----------
+    row
+        The merged row, the one row of the table unit with cells of both tables.
+    context
+        The chain's context.
+    number
+        Its position in the table unit's rows, from 0.
+    piece
+        The piece.
+    split
+        The cells the piece joins into one row, from `_split_cells`.
+
+    Returns
+    -------
+    list[str]
+        What is wrong, each a clause after the piece's name.
+    """
+
+    earlier, later = piece.earlier_item, piece.later_item
+    held = [
+        atom
+        for atom in _row_atoms(row, context=context)
+        if atom.item in (earlier, later)
+    ]
+    missing = [str(cell) for cell in split if cell not in held]
+    other = [str(cell) for cell in held if cell not in split]
+    problems = []
+    if missing or other:
+        found = [f"misses {', '.join(missing)}"] if missing else []
+        found += [f"holds {', '.join(other)}"] if other else []
+        rows = dict.fromkeys(f"{cell.item}/r{cell.row}" for cell in split)
+        problems.append(
+            f"row {number} of the table unit that holds both, its one row with cells "
+            f"of both, {' and '.join(found)}, and it must hold each cell of "
+            f"{' and '.join(rows)} that is not left out and no other cell of the two "
+            "tables"
+        )
+    for cell_number, cell in enumerate(row.cells or []):
+        items = [
+            None
+            if (found_source := context.parse(source)) is None
+            else found_source.item
+            for source in cell.sources
+        ]
+        firsts = [place for place, item in enumerate(items) if item == earlier]
+        seconds = [place for place, item in enumerate(items) if item == later]
+        if firsts and seconds and max(firsts) + 1 != min(seconds):
+            problems.append(
+                f"in row {number} of the table unit that holds both, cells"
+                f"[{cell_number}] lists {', '.join(cell.sources)}, and {earlier}'s "
+                f"sources must come first there, with {later}'s first source right "
+                "after their last"
+            )
+    return problems
+
+
+def _merged_table_problems(
+    rows: Sequence[RowAnswer],
+    *,
+    context: ChainContext,
+    piece: ContinuingPiece,
+    split: Sequence[Reference],
+) -> list[str]:
+    """Tell how a table unit holding both tables breaks a ``merge_split_row`` piece.
+
+    Exactly one row holds cells of both tables, and it keeps `_merged_row_problems`'
+    rules. Every other row with cells of the earlier table comes before it, and every
+    other row with cells of the later table comes after it.
+
+    Parameters
+    ----------
+    rows
+        The rows of the table unit.
+    context
+        The chain's context.
+    piece
+        The piece.
+    split
+        The cells the piece joins into one row, from `_split_cells`.
+
+    Returns
+    -------
+    list[str]
+        What is wrong, each a clause after the piece's name.
+    """
+
+    earlier, later = piece.earlier_item, piece.later_item
+    sides = [_row_items(row, context=context) for row in rows]
+    both = [number for number, items in enumerate(sides) if {earlier, later} <= items]
+    if len(both) != 1:
+        return [
+            f"the table unit that holds both has {len(both)} rows with cells of both, "
+            "and exactly one row joins the split row"
+        ]
+    merged = both[0]
+    problems = _merged_row_problems(
+        rows[merged], context=context, number=merged, piece=piece, split=split
+    )
+    after = [
+        row for row, items in enumerate(sides) if earlier in items and row > merged
+    ]
+    before = [row for row, items in enumerate(sides) if later in items and row < merged]
+    for item, wrong, where, needed in (
+        (earlier, after, "after", "before"),
+        (later, before, "before", "after"),
+    ):
+        if wrong:
+            problems.append(
+                f"in the table unit that holds both, cells of {item} are in "
+                f"{_row_names(wrong)}, {where} row {merged}, its one row with cells of "
+                f"both, and every other row of {item} must come {needed} that row"
+            )
+    return problems
+
+
 def _neighbors(sources: Sequence[str], earlier: str, later: str) -> bool:
     """Tell whether two references are neighbors in a slot, in order.
 
@@ -359,13 +490,13 @@ def _new_entry_kept(answer: ChainAnswer, *, earlier: str, later: str) -> bool:
     )
 
 
-def _piece_join_problem(
+def _piece_join_problems(
     piece: ContinuingPiece,
     *,
     answer: ChainAnswer,
     context: ChainContext,
     slots: Sequence[_Slot],
-) -> str | None:
+) -> list[str]:
     """Tell how the units break what one piece of the verdicts says, if they do.
 
     Parameters
@@ -381,33 +512,31 @@ def _piece_join_problem(
 
     Returns
     -------
-    str | None
-        What is wrong, as a clause after the piece's name, or ``None`` when the
+    list[str]
+        What is wrong, each a clause after the piece's name, or nothing when the
         units keep the piece.
     """
 
     earlier, later = context.ends(piece)
     if piece.join in ("continue_text", "continue_entry"):
         if any(_neighbors(slot.sources, earlier, later) for slot in slots):
-            return None
-        return (
+            return []
+        return [
             f"joins {earlier} to {later} with {piece.join}, so they must be neighbors "
             f"in one slot, {earlier} first"
-        )
+        ]
     if piece.join == "new_entry":
         if _new_entry_kept(answer, earlier=earlier, later=later):
-            return None
-        return (
+            return []
+        return [
             f"starts a new entry at {later} after {earlier}, so one entry of a list "
             f"unit must end with {earlier} and the next start with {later}"
-        )
-    problem = _table_join_problem(answer, context=context, piece=piece)
-    if problem is None:
-        return None
-    return (
+        ]
+    return [
         f"joins {piece.later_item} to {piece.earlier_item} with {piece.join}, but "
         f"{problem}"
-    )
+        for problem in _table_join_problems(answer, context=context, piece=piece)
+    ]
 
 
 def _place_problem(place: _Place, *, found: Reference, item: Item) -> str | None:
@@ -489,6 +618,34 @@ def _reference_problem(use: _Use, *, context: ChainContext) -> str | None:
     return _left_out_text(found, context=context)
 
 
+def _row_atoms(row: RowAnswer, *, context: ChainContext) -> list[Reference]:
+    """List the atoms a row of a joined table holds, in order.
+
+    Parameters
+    ----------
+    row
+        The row.
+    context
+        The chain's context.
+
+    Returns
+    -------
+    list[Reference]
+        The atoms of its copied row and of its cells' sources that name the chain's
+        content.
+    """
+
+    references = [] if row.source is None else [row.source]
+    for cell in row.cells or []:
+        references += cell.sources
+    return [
+        atom
+        for reference in references
+        if (found := context.parse(reference)) is not None
+        for atom in context.atoms(found)
+    ]
+
+
 def _row_items(row: RowAnswer, *, context: ChainContext) -> set[str]:
     """List the items a row of a joined table holds content of.
 
@@ -513,6 +670,30 @@ def _row_items(row: RowAnswer, *, context: ChainContext) -> set[str]:
         for reference in references
         if (found := context.parse(reference)) is not None
     }
+
+
+def _row_names(rows: Sequence[int]) -> str:
+    """Name rows of a joined table by their positions.
+
+    Parameters
+    ----------
+    rows
+        The rows' positions, from 0, in order.
+
+    Returns
+    -------
+    str
+        Such as ``row 2``, ``rows 2 and 5`` or ``rows 2, 3 and 5``.
+
+    Examples
+    --------
+    >>> _row_names([2, 3, 5])
+    'rows 2, 3 and 5'
+    """
+
+    if len(rows) == 1:
+        return f"row {rows[0]}"
+    return f"rows {', '.join(map(str, rows[:-1]))} and {rows[-1]}"
 
 
 def _row_uses(row: RowAnswer, *, index: int, path: str) -> list[_Use]:
@@ -601,9 +782,49 @@ def _slots(answer: ChainAnswer) -> list[_Slot]:
     return slots
 
 
-def _table_join_problem(
+def _split_cells(
+    piece: ContinuingPiece, *, context: ChainContext
+) -> list[Reference] | None:
+    """List the cells a ``merge_split_row`` piece joins into one row.
+
+    Parameters
+    ----------
+    piece
+        A piece that joins two tables.
+    context
+        The chain's context.
+
+    Returns
+    -------
+    list[Reference] | None
+        The cells of the earlier table's last row, then those of the later table's
+        merged row, that the verdicts do not leave out. ``None`` for an
+        ``append_rows`` piece, and for a ``merge_split_row`` piece whose later table
+        has no merged row or whose merged row's cells are all left out, which is
+        checked as an ``append_rows`` piece is.
+    """
+
+    if piece.join != "merge_split_row":
+        return None
+    rows = context.merged_rows(piece)
+    if rows is None:
+        return None
+    cells = [
+        atom
+        for item, row in zip((piece.earlier_item, piece.later_item), rows, strict=True)
+        for atom in context.atoms(
+            Reference(context.items[item][0], item, None, row, None)
+        )
+        if atom not in context.left_out_atoms
+    ]
+    if all(cell.item != piece.later_item for cell in cells):
+        return None
+    return cells
+
+
+def _table_join_problems(
     answer: ChainAnswer, *, context: ChainContext, piece: ContinuingPiece
-) -> str | None:
+) -> list[str]:
     """Tell how the units break an ``append_rows`` or ``merge_split_row`` piece.
 
     Parameters
@@ -617,12 +838,13 @@ def _table_join_problem(
 
     Returns
     -------
-    str | None
-        What the table unit holding both tables gets wrong, or that no table unit
-        holds both; ``None`` when one keeps the piece.
+    list[str]
+        What the first table unit holding both tables gets wrong, or that no table
+        unit holds both, or nothing when it keeps the piece.
     """
 
     earlier, later = piece.earlier_item, piece.later_item
+    split = _split_cells(piece, context=context)
     for unit in answer.units:
         rows = [] if unit.table is None else unit.table.rows
         sides = [_row_items(row, context=context) for row in rows]
@@ -630,21 +852,18 @@ def _table_join_problem(
         with_later = [row for row, items in enumerate(sides) if later in items]
         if not with_earlier or not with_later:
             continue
-        both = [row for row in with_earlier if row in with_later]
-        if piece.join == "merge_split_row":
-            if len(both) == 1:
-                return None
-            return (
-                f"the table unit that holds both has {len(both)} rows with cells of "
-                "both, and exactly one row joins the split row"
+        if split is not None:
+            return _merged_table_problems(
+                rows, context=context, piece=piece, split=split
             )
+        both = set(with_earlier) & set(with_later)
         if not both and max(with_earlier) < min(with_later):
-            return None
-        return (
+            return []
+        return [
             f"in the table unit that holds both, {earlier}'s rows come first and no "
             "row holds cells of both"
-        )
-    return f"no table unit holds the rows of both {earlier} and {later}"
+        ]
+    return [f"no table unit holds the rows of both {earlier} and {later}"]
 
 
 def _unit_problems(index: int, unit: ChainUnit, *, context: ChainContext) -> list[str]:
@@ -1181,9 +1400,22 @@ def check_verdict_joins(
     The ends of a ``continue_text`` or ``continue_entry`` piece are neighbors in one
     slot, in order. Those of a ``new_entry`` piece end one entry of a list unit and
     start the next. One table unit holds the rows of an ``append_rows`` piece's two
-    tables, the earlier table's first, with no row holding cells of both, and one
-    holds those of a ``merge_split_row`` piece, with exactly one row holding cells of
-    both. A slot with neighbors that no piece joins has a separator. An answer that
+    tables, the earlier table's first, with no row holding cells of both.
+
+    One table unit holds the rows of a ``merge_split_row`` piece's two tables, and
+    exactly one of its rows, the merged row, holds cells of both. The merged row
+    holds every cell of the earlier table's last row and of the later table's merged
+    row, its first row after the repeated header rows, that the verdicts do not
+    leave out, and no other cell of either table. In each of its cells with sources
+    from both tables, the earlier table's sources come first, and the later table's
+    first source directly follows the earlier table's last. Every other row with
+    cells of the earlier table comes before the merged row, and every other row with
+    cells of the later table comes after it. When the later table has no merged row
+    left, or the verdicts leave out every cell of it, the piece is checked as an
+    ``append_rows`` piece is.
+
+    A slot with neighbors that no piece joins has a separator. The ends of a piece
+    whose text join is ``repeat`` or ``null`` are such neighbors. An answer that
     cannot join the chain passes.
 
     Parameters
@@ -1196,8 +1428,8 @@ def check_verdict_joins(
     Returns
     -------
     list[CheckFailure]
-        A failure for each piece the units break and each slot that needs a
-        separator.
+        A failure for each way the units break a piece, and for each slot that
+        needs a separator.
     """
 
     if not answer.joined:
@@ -1205,10 +1437,9 @@ def check_verdict_joins(
     failures = []
     slots = _slots(answer)
     for index, position, piece in context.pieces:
-        problem = _piece_join_problem(
+        for problem in _piece_join_problems(
             piece, answer=answer, context=context, slots=slots
-        )
-        if problem is not None:
+        ):
             failures.append(
                 _failure(
                     "verdict_joins",

@@ -15,8 +15,10 @@ entries and a table with no cells count as one atom each.
 A chain's answer names page content by reference, and code builds the chain's units
 from it: it copies each referenced text from the page files and joins neighboring
 texts by the verdicts' joins, or by the slot's separator where no verdict joins them.
-Whitespace where two texts meet is trimmed, and no other character of a copied text
-changes.
+Where two texts meet, the earlier text loses its trailing whitespace and the later
+text its leading whitespace. A ``newline`` join removes only the later text's blank
+lines before its first line with content, so code keeps that line's indentation. No
+other character of a copied text changes.
 """
 
 # Standard Library
@@ -917,7 +919,13 @@ def _items_inside(
 def _join(
     earlier: str | None, later: str | None, *, how: TextJoin | None
 ) -> str | None:
-    """Join two texts, trimming the whitespace where they meet.
+    r"""Join two texts, removing the whitespace where they meet.
+
+    The earlier text loses its trailing whitespace. For ``space``, ``no_space`` and
+    ``dehyphenate`` the later text loses its leading whitespace. For ``newline`` it
+    loses only its blank lines before its first line with content, so that line
+    keeps its indentation. Nothing goes between the two when either is empty after
+    that.
 
     Parameters
     ----------
@@ -928,24 +936,33 @@ def _join(
     how
         ``space``, ``no_space`` or ``newline`` for what goes between them,
         ``dehyphenate`` to remove one hyphen from the end of ``earlier`` and put
-        nothing between them, ``repeat`` to keep ``earlier`` alone, or ``None`` to
-        keep the side that has text.
+        nothing between them, or ``None`` to keep both as they are, for a cell join
+        whose one side has no text. A ``repeat`` cell is left out, so it never
+        reaches a join.
 
     Returns
     -------
     str | None
         The joined text; the other text alone when one side has none; ``None`` when
         neither has any.
+
+    Examples
+    --------
+    >>> _join("for item in items:\n", "\n        total += item", how="newline")
+    'for item in items:\n        total += item'
+    >>> _join("infor-\n", "  mation", how="dehyphenate")
+    'information'
     """
 
-    if earlier is None or how == "repeat":
+    if earlier is None or later is None:
         return later if earlier is None else earlier
-    if later is None:
-        return earlier
-    head, tail = earlier.rstrip(), later.lstrip()
+    if how is None:
+        return earlier + later
+    head = earlier.rstrip()
+    tail = _without_blank_lines(later) if how == "newline" else later.lstrip()
     if how == "dehyphenate":
         return (head[:-1] if head.endswith(_HYPHENS) else head) + tail
-    if how is None or not head or not tail:
+    if not head or not tail:
         return head + tail
     return head + _SEPARATORS[how] + tail
 
@@ -1596,6 +1613,46 @@ def _text(text: str, *, language: str | None) -> Text:
     )
 
 
+def _text_join_skips(
+    piece: ContinuingPiece, *, pages: _BreakPages, position: int
+) -> list[ReviewIssue]:
+    """List a continuing piece's ``repeat`` text join, which assembly skips.
+
+    A ``repeat`` text join would keep only the earlier text. The piece still links
+    its two ends, and the slot's separator joins their texts.
+
+    Parameters
+    ----------
+    piece
+        A piece that applies.
+    pages
+        The break's pages.
+    position
+        Its position in ``pieces``, from 0.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        One issue for a ``continue_text`` or ``continue_entry`` piece whose text join
+        is ``repeat``, and none otherwise.
+    """
+
+    if piece.join not in ("continue_text", "continue_entry"):
+        return []
+    if piece.text_join != "repeat":
+        return []
+    name = f"pieces[{position}]"
+    return [
+        pages.skip(
+            f"{name} joins {piece.later_item} to {piece.earlier_item} with the text "
+            "join repeat, which would keep only the earlier text, so assembly skips "
+            "the text join and keeps both texts, joined by the slot's separator",
+            details={"field": f"{name}.text_join", "item": piece.later_item},
+            item=piece.later_item,
+        )
+    ]
+
+
 def _unit_atoms(unit: Unit) -> list["Reference"]:
     """List the atoms a unit holds.
 
@@ -1697,6 +1754,36 @@ def _unit_references(unit: ChainUnit) -> list[str]:
     if unit.item is not None:
         references.append(unit.item)
     return references
+
+
+def _without_blank_lines(text: str) -> str:
+    r"""Remove the blank lines before a text's first line with content.
+
+    Lines are split as `str.splitlines` splits them. The first line with a character
+    that is not whitespace keeps all of its own characters, its indentation included.
+
+    Parameters
+    ----------
+    text
+        The text.
+
+    Returns
+    -------
+    str
+        The text from its first line with content, or an empty string when it has no
+        such line.
+
+    Examples
+    --------
+    >>> _without_blank_lines("\n  \n    return total\n")
+    '    return total\n'
+    """
+
+    lines = text.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        if line.strip():
+            return "".join(lines[index:])
+    return ""
 
 
 class Reference(NamedTuple):
@@ -1859,15 +1946,18 @@ class ChainContext:
         """How the verdicts join pairs of references, by the pair, earlier first.
 
         The ends of each ``continue_text`` and ``continue_entry`` piece, from
-        `ends`, join by the piece's text join. For ``merge_split_row``, each cell of
-        the earlier table's last row joins each cell of the later table's merged row
-        by that later cell's value in ``cell_joins``, when it has one.
+        `ends`, join by the piece's text join when assembly applies it, from
+        `text_join`. For ``merge_split_row``, each cell of the earlier table's last
+        row joins each cell of the later table's merged row by that later cell's
+        value in ``cell_joins``, when it has one. No other pair is here, so the
+        slot's separator joins it.
         """
 
         joins: dict[tuple[str, str], TextJoin | None] = {}
         for _, _, piece in self.pieces:
-            if piece.join in ("continue_text", "continue_entry"):
-                joins[self.ends(piece)] = piece.text_join
+            how = self.text_join(piece)
+            if how is not None:
+                joins[self.ends(piece)] = how
             elif piece.join == "merge_split_row":
                 joins |= self._cell_joins(piece)
         return joins
@@ -1942,19 +2032,19 @@ class ChainContext:
             table's merged row that has a value in ``cell_joins``, and that value.
         """
 
-        earlier_rows = _rows(self.items[piece.earlier_item][1])
-        later_rows = _rows(self.items[piece.later_item][1])
-        merged = min(piece.repeated_header_rows or 0, len(later_rows))
-        if not earlier_rows or merged >= len(later_rows):
+        rows = self.merged_rows(piece)
+        if rows is None:
             return {}
-        last = len(earlier_rows) - 1
-        values = (piece.cell_joins or [])[: len(later_rows[merged])]
+        last, merged = rows
+        earlier_cells = _rows(self.items[piece.earlier_item][1])[last]
+        later_cells = _rows(self.items[piece.later_item][1])[merged]
+        values = (piece.cell_joins or [])[: len(later_cells)]
         return {
             (
                 f"{piece.earlier_item}/r{last}/c{earlier}",
                 f"{piece.later_item}/r{merged}/c{later}",
             ): value
-            for earlier in range(len(earlier_rows[last]))
+            for earlier in range(len(earlier_cells))
             for later, value in enumerate(values)
         }
 
@@ -2027,6 +2117,29 @@ class ChainContext:
         return next(
             entry for entry in item.entries or [] if entry.id == reference.entry
         )
+
+    def merged_rows(self, piece: ContinuingPiece) -> tuple[int, int] | None:
+        """Find the two table rows a ``merge_split_row`` piece joins into one.
+
+        Parameters
+        ----------
+        piece
+            One of `pieces`, joining two tables.
+
+        Returns
+        -------
+        tuple[int, int] | None
+            The position of the earlier table's last row, and of the later table's
+            merged row, its first row after the repeated header rows. ``None`` when
+            the earlier table has no rows or the later table has no row after them.
+        """
+
+        earlier_rows = _rows(self.items[piece.earlier_item][1])
+        later_rows = _rows(self.items[piece.later_item][1])
+        merged = piece.repeated_header_rows or 0
+        if not earlier_rows or merged >= len(later_rows):
+            return None
+        return len(earlier_rows) - 1, merged
 
     def parse(self, reference: str) -> Reference | None:
         """Read a reference an answer gives.
@@ -2108,6 +2221,31 @@ class ChainContext:
         if reference.row is not None and reference.cell is not None:
             return _rows(item)[reference.row][reference.cell].text
         return item.text
+
+    def text_join(self, piece: ContinuingPiece) -> TextJoin | None:
+        """Give the text join assembly applies to a piece's two ends.
+
+        A ``repeat`` text join would keep only the earlier text, so `apply_verdict`
+        skips it and lists it, and the piece's ends are joined like any other
+        neighbors.
+
+        Parameters
+        ----------
+        piece
+            One of `pieces`.
+
+        Returns
+        -------
+        TextJoin | None
+            The piece's ``text_join`` for a ``continue_text`` or ``continue_entry``
+            piece when it is ``space``, ``no_space``, ``dehyphenate`` or
+            ``newline``, and ``None`` otherwise, so the slot's separator joins the
+            ends.
+        """
+
+        if piece.join not in ("continue_text", "continue_entry"):
+            return None
+        return None if piece.text_join == "repeat" else piece.text_join
 
 
 @dataclass(frozen=True)
@@ -2212,7 +2350,9 @@ def apply_verdict(
     links them as continuing containers. When a table has fewer rows than a piece's
     repeated header rows, the rows it has are left out, and when ``cell_joins`` does
     not give one value per cell of the merged row, the values of the cells that
-    exist apply; each is also listed.
+    exist apply. A ``continue_text`` or ``continue_entry`` piece whose text join is
+    ``repeat`` still links its ends, and its text join is skipped. Each of these is
+    also listed.
 
     Parameters
     ----------
@@ -2260,6 +2400,7 @@ def apply_verdict(
         repeats += piece_repeats
         markers += piece_markers
         issues += repeat_issues + marker_issues + row_issues
+        issues += _text_join_skips(piece, pages=pages, position=position)
         for record in [
             _left_out(pages, cell=None, item=repeated, reason="repeated_item", row=None)
             for repeated, _ in piece_repeats
