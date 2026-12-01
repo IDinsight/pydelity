@@ -85,10 +85,11 @@ class AnswerProblem(_Output):
     request names it; null when it is about none in particular."""
 
 
-class _VerifierVerdict(_Output):
+class AnswerVerdict(_Output):
     """Base for the verifier's verdicts: whether the answer passed, and its problems.
 
-    Each kind of answer has its own verdict, which adds the corrected answer.
+    Each kind of assembly's and translation's answers has its own verdict, which adds
+    the corrected answer.
     """
 
     passed: bool
@@ -153,7 +154,7 @@ class TranslationCheckResult(_Output):
     """Whether the answer passed: ``failures`` is empty."""
 
 
-class AnswerVerification[VerdictT: _VerifierVerdict](_Output):
+class AnswerVerification[VerdictT: AnswerVerdict](_Output):
     """The verifier's review of a model answer."""
 
     attempts: int
@@ -163,7 +164,9 @@ class AnswerVerification[VerdictT: _VerifierVerdict](_Output):
     """Whether the verifier's correction is used in place of the answer. A correction
     is used when it passes every check."""
 
-    correction_failures: list[AssemblyCheckResult | BreakCheckResult]
+    correction_failures: list[
+        AssemblyCheckResult | BreakCheckResult | TranslationCheckResult
+    ]
     """The checks a correction that is not used still failed; empty when it is used or
     there is none."""
 
@@ -180,7 +183,9 @@ class VerifierOutcome(_Output):
     correction_applied: bool
     """Whether the verifier's correction is used in place of the answer."""
 
-    correction_failures: list[AssemblyCheckResult | BreakCheckResult]
+    correction_failures: list[
+        AssemblyCheckResult | BreakCheckResult | TranslationCheckResult
+    ]
     """The checks a correction that is not used still failed; empty when it is used or
     there is none."""
 
@@ -462,7 +467,7 @@ class ChainInputs(_Output):
     """The effective verdict of each break the chain crosses, in page order."""
 
 
-class ChainVerifierVerdict(_VerifierVerdict):
+class ChainVerifierVerdict(AnswerVerdict):
     """The verifier's verdict on a chain's answer."""
 
     corrected: ChainAnswer | None
@@ -560,7 +565,7 @@ class DecisionInputs(_Output):
     """The assembly settings used."""
 
 
-class DecisionVerifierVerdict(_VerifierVerdict):
+class DecisionVerifierVerdict(AnswerVerdict):
     """The verifier's verdict on a decision at a break whose two judgments differ."""
 
     corrected: BreakVerdict | None
@@ -767,7 +772,7 @@ class OutlineInputs(_Output):
     bookmarks and the survey's profile."""
 
 
-class OutlineVerifierVerdict(_VerifierVerdict):
+class OutlineVerifierVerdict(AnswerVerdict):
     """The verifier's verdict on the outline's answer."""
 
     corrected: OutlineAnswer | None
@@ -886,7 +891,7 @@ class PlainInputs(_Output):
     """The texts sent, in the order the request lists them."""
 
 
-class PlainVerifierVerdict(_VerifierVerdict):
+class PlainVerifierVerdict(AnswerVerdict):
     """The verifier's verdict on a batch of plain versions."""
 
     corrected: PlainAnswer | None

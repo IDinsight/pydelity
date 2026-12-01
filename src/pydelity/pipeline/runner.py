@@ -352,6 +352,9 @@ class _Run:
     translation_plain_asked
         How many translations translation sent for their plain versions, once it
         translated the document.
+    translation_reviewed
+        How many answers translation's verifier reviewed, once it translated the
+        document.
     translations_asked
         How many texts translation sent for their translations, once it translated
         the document.
@@ -380,6 +383,7 @@ class _Run:
     steps: list[_Step] = field(default_factory=list)
     survey: PdfSurvey | None = None
     translation_plain_asked: int = 0
+    translation_reviewed: int = 0
     translations_asked: int = 0
 
 
@@ -2821,6 +2825,7 @@ async def _translation(run: _Run, *, confirm: SpendConfirmation | None) -> None:
         run.copied = result.copied
         run.document = result.document
         run.translation_plain_asked = result.plain_asked
+        run.translation_reviewed = result.reviewed
         run.translations_asked = result.translations_asked
     step.end("completed")
 
@@ -2934,8 +2939,9 @@ def _translation_summary(document: DocumentFile, *, reused: bool, run: _Run) -> 
     -------
     str
         Such as `` (35 texts into fr: 30 sent, 4 reused, 1 already in it; 1 without
-        a translation; 30 plain versions made)``, or `` (35 texts into fr)`` when the
-        translations are reused. Empty when the document has no translation record.
+        a translation; 30 plain versions made; 6 answers reviewed by the
+        verifier)``, or `` (35 texts into fr)`` when the translations are reused.
+        Empty when the document has no translation record.
     """
 
     record = document.translation
@@ -2957,6 +2963,12 @@ def _translation_summary(document: DocumentFile, *, reused: bool, run: _Run) -> 
     if not reused and any(answer.kind == "plain" for answer in record.answers):
         plain = run.translation_plain_asked
         text += f"; {plain} plain version{'' if plain == 1 else 's'} made"
+    reviewed = 0 if reused else run.translation_reviewed
+    if reviewed:
+        text += (
+            f"; {reviewed} answer{'' if reviewed == 1 else 's'} reviewed by the "
+            "verifier"
+        )
     return text + ")"
 
 

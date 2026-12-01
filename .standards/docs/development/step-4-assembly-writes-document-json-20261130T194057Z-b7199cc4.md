@@ -1446,8 +1446,8 @@ mock providers.
   `translation_plain_request_sizes`,
   `translation_plain_request_sizes_before_document` and
   `TranslationResult.copied` in `translating/translation.py`. Developer's
-  proposals added while building, for the user's approval: the four size
-  functions and `copied`.
+  proposals added while building, which the user approved on 2026-12-01: the
+  four size functions and `copied`.
 - `run` and the CLI run translation after assembly when `translate_to` is set.
   The CLI needed no change: `-t` already set `translate_to`, and its error
   handling already covers `TranslationError` as a `PydelityError`.
@@ -1472,7 +1472,7 @@ mock providers.
 
 ### DEV-011 — Translation's verifier
 
-`Status`: `PENDING` `Depends On`: `DEV-008, DEV-010` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-008, DEV-010` `Acceptance`:
 `AC-045, AC-046, AC-048, AC-052, AC-056, AC-059`
 
 **Goal**
@@ -1498,6 +1498,102 @@ when the verifier is on.
 The lint commands; pytest and doctests; a scratchpad script with `FunctionModel`
 giving each verifier outcome, and a rerun with the verifier turned on after a
 run without it.
+
+Ran 2026-12-01 from the repo root on HEAD `b575124` plus uncommitted changes:
+`git diff HEAD -- src` (10 files, 614 insertions, 181 deletions; SHA-256 of that
+diff `4401ffcd8169abec348f97e1fa63accdd74f287b526c618c32907946d859b229`). No new
+module, so no reinstall. `check_dev_011.py` ran with `PYTHONPATH=src:.` for the
+mock providers.
+
+- The lint commands passed; interrogate 100%.
+- pytest: 259 passed, 33 failed. The 33 are the same tests that failed after
+  DEV-010 (compared by ID with that run's list). No test runs translation's
+  verifier yet.
+- Doctests: 46 passed, 1 skipped.
+- `<scratchpad>/check_dev_011.py <folder>`: 22 of 22 checks passed. Part A used
+  the mock providers and stand-ins for assembly's and translation's model calls,
+  translation's two verifier calls included, with `pause=False -t fr`.
+  - With translation's verifier off: no review, `translation.verified` false, no
+    answer file or record has a review.
+  - The estimate with `advanced.translation.verify: true` on that folder reused
+    every earlier step and gave translation 6 requests at most (2 reviews, 3
+    attempts each), with its verifier on.
+  - Turned on later with a stand-in verdict whose correction is used: no
+    translator call and no mock request; the saved batch of translations and of
+    plain versions were reviewed (the log said "1 saved answer for the verifier
+    to review"); every translation became the correction's `fixed-fr[...]`;
+    those got new plain versions from one simplifier request, reviewed too.
+    `translation.verified` is true, each record has its outcome, the reviewed
+    answer files hold their reviews, and the summary said "translation completed
+    (35 texts into fr: 0 sent, 35 reused, 0 already in it; 35 plain versions
+    made; 2 answers reviewed by the verifier)". The report's Translation
+    verifier row counts 1 corrected.
+  - A rerun made no call: "translation reused (35 texts into fr)".
+  - From the first folder, a verdict with two problems and no correction kept
+    the translations and listed two `verifier` issues: "page 1: verifier:
+    Stand-in: this translation drops a word. (unit u-p0000-003, text ...)" on
+    item `p0000-003`, and one with no ref on no page. The report lists them
+    under Translation, linked to the unit.
+  - With the verifier on from the start, the calls ran translator, its review,
+    simplifier, its review; the survey's estimate said "Translation with its
+    verifier cost estimate"; `verified` is true.
+  - A translation answer file with its `verification` field removed gave a
+    `damaged_output` warning and was asked again.
+  - Part B called the real `verify_translations` with a `FunctionModel`: a
+    passing verdict (1 attempt, nothing used), a correction that passes (used),
+    a correction that keeps leaving out an ID (3 attempts, not used, its
+    `translations` failure kept), and a reply that never matches the format,
+    which raised `TranslationError` ("Translation into fr, batch 1 of 1,
+    verifier: the model gave no usable answer ..."). Each request starts with
+    "Translation into fr-CA, batch 1 of 1." and adds "The answer to review:";
+    the instructions start with the review task, carry the translator's rules
+    and end with the user's translation instructions; the ledger wrapper is
+    `target` with agent `verifier`, no page and "batch 1".
+- Reference pages regenerated and formatted: `configuration.md` (`verify`).
+- No real model run.
+
+**Implementation Notes**
+
+- Names added: `TranslationVerifierVerdict`,
+  `TranslationAnswerFile.verification` and `TranslationAnswerFile.kept` in
+  `translating/schemas.py`; `verify_translations` in `translating/llm.py`;
+  `PlannedTranslation.saved` and `TranslationResult.reviewed` in
+  `translating/translation.py`; `AnswerVerdict` in `assembling/schemas.py`, the
+  verdicts' base, public now that translation's verdict derives from it (it was
+  `_VerifierVerdict`). Developer's proposals added while building, for the
+  user's approval: `AnswerVerdict`, `TranslationAnswerFile.kept`,
+  `verify_translations`, `PlannedTranslation.saved` and
+  `TranslationResult.reviewed`.
+- The review follows assembly's: the request is the batch's translation request
+  without its cache point, then `review_text`, then a cache point; the
+  instructions are `verifier_instructions` over the translator's rules, ending
+  with the user's translation instructions. The plain versions of translations
+  are reviewed with assembly's `verify_plain` and translation's `StepModel`.
+- Each review runs in the same request slot as the answer it reviews. A saved
+  answer the document uses with no review is batched for its review only,
+  numbered after the new batches. Translation's saved `document.json`
+  translations are reused only when the verifier is off or `verified` is true.
+- A correction that is used changes the translations, so their plain versions
+  are found again after the translations are reviewed; the new ones are asked
+  for and reviewed. The estimate cannot foresee those, so its expected cost
+  counts only the reviews; its maximum counts every review's retries.
+- A problem not fixed by a used correction becomes a `verifier` issue on the
+  unit of the text its ref names, or on no page when the ref names no text sent.
+  A ref to a text the document no longer holds is left out, as the check
+  failures are.
+- `AnswerVerification.correction_failures` and
+  `VerifierOutcome.correction_failures` also take `TranslationCheckResult`.
+  `create_verifier_agent` takes `TranslationVerifierVerdict`, so
+  `assembling/agents.py` imports `translating/schemas.py`. Translation builds
+  its `VerifierOutcome` and decides whether a correction is used with the same
+  rules as assembly's private helpers, in its own code.
+- Outside the affected area: `assembling/schemas.py` and `agents.py` (above),
+  `pipeline/runner.py` (the summary's review count), `config/schemas.py` (the
+  `verify` docstring) and `review.py` (docstrings naming every step's verifier).
+  `translating/prompts.py` and `agents.py` needed no change.
+- Translation answer files made before this step have no `verification` field,
+  so they no longer load: each gives a `damaged_output` warning and is asked
+  again.
 
 ### DEV-012 — Reference pages, smoke script and package description
 
@@ -1674,12 +1770,16 @@ Ran 2026-12-01 from the repo root on HEAD `65dfd85` plus uncommitted changes:
     and `TRANSLATION_FOLDER_NAME`.
   - DEV-010: `estimate_translation`. Developer's proposal:
     `TYPICAL_TRANSLATION_OUTPUT_TOKENS`. Developer's proposals added while
-    building it, for the user's approval: `translation_request_sizes`,
-    `translation_request_sizes_before_document`,
+    building it, which the user approved on 2026-12-01:
+    `translation_request_sizes`, `translation_request_sizes_before_document`,
     `translation_plain_request_sizes`,
     `translation_plain_request_sizes_before_document` and
     `TranslationResult.copied`.
-  - DEV-011: Developer's proposal: `TranslationVerifierVerdict`.
+  - DEV-011: Developer's proposal: `TranslationVerifierVerdict`, which the user
+    approved on 2026-12-01 with the go-ahead to start DEV-011. Developer's
+    proposals added while building it, for the user's approval: `AnswerVerdict`,
+    `TranslationAnswerFile.kept`, `verify_translations`,
+    `PlannedTranslation.saved` and `TranslationResult.reviewed`.
   - DEV-012: Developer's proposal: reference pages `document-json.md`,
     `assembly-checks.md`, `translation-checks.md`, following
     `page-break-json.md` and `page-break-checks.md`.

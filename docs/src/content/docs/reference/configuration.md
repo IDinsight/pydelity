@@ -61,8 +61,9 @@ All the settings for a pydelity run.
   page-break verification, it judges each page break a second time without
   seeing the first verdict, and each way the two verdicts differ is a review
   issue. For assembly, it is a second request about each decision, chain,
-  outline and batch of plain versions, which checks the answer against the same
-  request and may correct it. Each verifier request adds cost.
+  outline and batch of plain versions, and for translation, about each batch of
+  translations and of their plain versions. It checks the answer against the
+  same request and may correct it. Each verifier request adds cost.
 
 ## `advanced`
 

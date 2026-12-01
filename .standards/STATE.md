@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`User go-ahead to continue with DEV-011 (stepwise), and approval of the names added in DEV-010: translation_request_sizes, translation_request_sizes_before_document, translation_plain_request_sizes, translation_plain_request_sizes_before_document and TranslationResult.copied.`
+`User go-ahead to continue with DEV-012 (stepwise), and approval of the names added in DEV-011: AnswerVerdict, TranslationAnswerFile.kept, verify_translations, PlannedTranslation.saved and TranslationResult.reviewed.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

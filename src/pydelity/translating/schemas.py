@@ -3,8 +3,10 @@
 A batch of translations (`TranslationAnswer`) gives each text sent its translation by a
 local ID. Like the other steps' answers, it uses only strings, lists and objects, with
 no patterns or bounds, so it fits both providers' structured output. Each accepted
-answer is saved in ``translation/`` as a `TranslationAnswerFile`. The plain versions of
-translations are saved there too, as `pydelity.assembling.schemas.PlainAnswerFile`s.
+answer is saved in ``translation/`` as a `TranslationAnswerFile`, with the verifier's
+review when translation's verifier is on (`TranslationVerifierVerdict`). The plain
+versions of translations are saved there too, as
+`pydelity.assembling.schemas.PlainAnswerFile`s.
 The translations themselves, and how they were made, are in ``document.json``
 (`pydelity.assembling.schemas.DocumentFile`).
 
@@ -21,6 +23,8 @@ from pydantic import BaseModel, ConfigDict
 
 # Package Library
 from pydelity.assembling.schemas import (
+    AnswerVerdict,
+    AnswerVerification,
     PlainSent,
     TranslationCheckResult,
     TranslationSettings,
@@ -75,6 +79,14 @@ class TranslationBatchInputs(_Output):
     """The language translated into, as a BCP-47 tag."""
 
 
+class TranslationVerifierVerdict(AnswerVerdict):
+    """The verifier's verdict on a batch of translations."""
+
+    corrected: TranslationAnswer | None
+    """Every text's translation again with every problem fixed; null when the answer
+    passed or cannot be corrected."""
+
+
 class TranslationAnswerFile(_Output):
     """The contents of ``translation/translation-<16 hex digits>.json``."""
 
@@ -106,3 +118,16 @@ class TranslationAnswerFile(_Output):
 
     schema_version: str
     """The version of this file's schema, ``"MAJOR.MINOR"``."""
+
+    verification: AnswerVerification[TranslationVerifierVerdict] | None
+    """The verifier's review of the answer, or ``None`` when no verifier reviewed
+    it."""
+
+    @property
+    def kept(self) -> TranslationAnswer:
+        """The verifier's correction when it is used, else the answer."""
+
+        verification = self.verification
+        if verification is None or not verification.correction_applied:
+            return self.answer
+        return verification.verdict.corrected or self.answer

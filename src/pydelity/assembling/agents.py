@@ -39,6 +39,7 @@ from pydelity.assembling.validators import (
 from pydelity.providers.factory import structured_output
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import AssemblyCheckName, CheckFailure
+from pydelity.translating.schemas import TranslationVerifierVerdict
 
 # What the outline's requests are called in log lines and errors.
 OUTLINE_LABEL = "Outline"
@@ -315,7 +316,8 @@ def create_verifier_agent[  # noqa: PLR0913 - the request's parts and checks
     VerdictT: ChainVerifierVerdict
     | DecisionVerifierVerdict
     | OutlineVerifierVerdict
-    | PlainVerifierVerdict,
+    | PlainVerifierVerdict
+    | TranslationVerifierVerdict,
     NameT: str,
 ](
     *,
@@ -326,7 +328,7 @@ def create_verifier_agent[  # noqa: PLR0913 - the request's parts and checks
     model: LedgerModel,
     verdict_type: type[VerdictT],
 ) -> Agent[None, VerdictT]:
-    """Create the agent that reviews one of assembly's answers.
+    """Create the agent that reviews one of assembly's or translation's answers.
 
     Its output validator runs every check on a verdict's correction, when it has one.
     While retries remain, a correction that fails a check is sent back.

@@ -971,20 +971,26 @@ def estimate_translation(
     Each request's input tokens are its size divided by `PROMPT_CHARS_PER_TOKEN`.
     The expected cost is one translator request per batch of texts with
     `TYPICAL_TRANSLATION_OUTPUT_TOKENS` of output, and one simplifier request per
-    batch of translations with `TYPICAL_PLAIN_OUTPUT_TOKENS`. The maximum is the
-    first request and every check retry of each, each with ``max_output_tokens`` of
-    output and the earlier answers added to its input. Both ignore prompt caching, so
-    they overestimate.
+    batch of translations with `TYPICAL_PLAIN_OUTPUT_TOKENS`, except for a batch
+    whose answer is saved. While translation's verifier is on, each batch also has
+    one verifier request, which sends the same request with the answer added and
+    gives a verdict as long as the answer. The maximum is the first request and
+    every check retry of each, each with ``max_output_tokens`` of output and the
+    earlier answers added to its input; a verifier request's input also holds the
+    answer, at most ``max_output_tokens``. Both ignore prompt caching, so they
+    overestimate.
 
     Parameters
     ----------
     config
         The run's settings, with translation's model and settings.
     plain
-        The size of each batch of translations to send for their plain versions, none
-        while ``plain_text`` is off.
+        The size of each batch of translations to send for their plain versions, or
+        whose saved answer the verifier is to review; none while ``plain_text`` is
+        off.
     translations
-        The size of each batch of texts to send for their translations.
+        The size of each batch of texts to send for their translations, or whose
+        saved answer the verifier is to review.
 
     Returns
     -------
@@ -996,30 +1002,48 @@ def estimate_translation(
     settings = config.advanced.translation
     longest = settings.max_output_tokens
     attempts = settings.check_retries + 1
+    verify = config.verify_translation
 
-    expected = [
-        _price(
-            config=config,
-            input_tokens=math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN),
-            model=model,
-            output_tokens=min(longest, typical),
-        )
-        for sizes, typical in (
-            (translations, TYPICAL_TRANSLATION_OUTPUT_TOKENS),
-            (plain, TYPICAL_PLAIN_OUTPUT_TOKENS),
-        )
-        for size in sizes
-    ]
+    expected: list[Decimal | None] = []
+    for sizes, typical in (
+        (translations, TYPICAL_TRANSLATION_OUTPUT_TOKENS),
+        (plain, TYPICAL_PLAIN_OUTPUT_TOKENS),
+    ):
+        answer = min(longest, typical)
+        for size in sizes:
+            tokens = math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN)
+            if not size.answered:
+                expected.append(
+                    _price(
+                        config=config,
+                        input_tokens=tokens,
+                        model=model,
+                        output_tokens=answer,
+                    )
+                )
+            if verify:
+                expected.append(
+                    _price(
+                        config=config,
+                        input_tokens=tokens + answer,
+                        model=model,
+                        output_tokens=answer,
+                    )
+                )
     every = [*translations, *plain]
+    asked = [size for size in every if not size.answered]
+    reviewed = every if verify else []
+    # The verifier also reads the answer, at most one longest answer.
     maximum = [
         _price(
             config=config,
             input_tokens=math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN)
-            + attempt * longest,
+            + (attempt + extra) * longest,
             model=model,
             output_tokens=longest,
         )
-        for size in every
+        for sizes, extra in ((asked, 0), (reviewed, 1))
+        for size in sizes
         for attempt in range(attempts)
     ]
 
@@ -1032,9 +1056,9 @@ def estimate_translation(
         model=model,
         name="translation",
         pages=None,
-        requests_max=len(every) * attempts,
+        requests_max=(len(asked) + len(reviewed)) * attempts,
         reused=not every,
-        verifier=False,
+        verifier=verify and bool(every),
     )
 
 

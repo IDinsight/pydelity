@@ -18,14 +18,21 @@ plain-version requests, made with translation's model, settings and instructions
 saved in ``translation/`` too. While it is off, nothing is asked, and each translation
 keeps the plain version ``document.json`` held for it unless ``overwrite`` is set.
 
-Each answer file is written as soon as its answer is accepted, so a run that stops
-keeps the answers it has. With ``overwrite`` set, ``translation/`` is emptied before
-the first request. ``document.json`` is then written again, with translation's review
-issues after assembly's.
+While translation's verifier is on, every answer used, translations and plain
+versions alike, is reviewed right after it is accepted. A saved answer with no review
+gets only the verifier's request, and the verifier's correction is used when it passes
+the check. The saved translations are reused only when the verifier is off or reviewed
+every answer they were taken from.
+
+Each answer file is written as soon as its answer is accepted, and again with its
+review, so a run that stops keeps the answers it has. With ``overwrite`` set,
+``translation/`` is emptied before the first request. ``document.json`` is then written
+again, with translation's review issues after assembly's.
 """
 
 # Standard Library
 import asyncio
+import dataclasses
 import json
 import math
 import textwrap
@@ -44,7 +51,7 @@ from loguru import logger
 # Package Library
 from pydelity.assembling.assembly import DOCUMENT_FILE_NAME, PlannedBatch
 from pydelity.assembling.chains import map_texts, unit_texts
-from pydelity.assembling.llm import StepModel, ask_simplifier
+from pydelity.assembling.llm import StepModel, ask_simplifier, verify_plain
 from pydelity.assembling.prompts import (
     PLAIN_BATCH_CHARS,
     PlainBatch,
@@ -56,6 +63,8 @@ from pydelity.assembling.prompts import PROMPT_VERSION as PLAIN_PROMPT_VERSION
 from pydelity.assembling.schemas import (
     AnswerKind,
     AnswerRecord,
+    AnswerVerdict,
+    AnswerVerification,
     AssemblyCheckResult,
     DocumentFile,
     PlainAnswer,
@@ -68,6 +77,7 @@ from pydelity.assembling.schemas import (
     TranslationRecord,
     TranslationSettings,
     Unit,
+    VerifierOutcome,
 )
 from pydelity.assembling.validators import check_results as plain_check_results
 from pydelity.assembling.validators import run_plain_checks
@@ -79,7 +89,7 @@ from pydelity.schema_versions import (
     TRANSLATION_ANSWER_SCHEMA_VERSION,
 )
 from pydelity.surveying.schemas import Facts
-from pydelity.translating.llm import ask_translator
+from pydelity.translating.llm import ask_translator, verify_translations
 from pydelity.translating.prompts import (
     PROMPT_VERSION,
     translation_request,
@@ -322,8 +332,8 @@ async def _ask_plain(
     Returns
     -------
     dict[str, PlainAnswerFile]
-        Each batch's answer file, by the batch's fingerprint, each written as soon
-        as its answer is accepted.
+        Each batch's new or reviewed answer file, by the batch's fingerprint, each
+        written as soon as its answer is accepted and again with its review.
     """
 
     folder = config.output_folder / TRANSLATION_FOLDER_NAME
@@ -331,24 +341,34 @@ async def _ask_plain(
     limit = asyncio.Semaphore(model.settings.concurrent_requests)
 
     async def simplify(planned: PlannedBatch) -> None:
-        """Ask for a batch's plain versions once fewer than the limit are running."""
+        """Ask for or review a batch's plain versions once fewer than the limit run."""
 
         async with limit:
-            result = await ask_simplifier(planned.batch, model=model)
-        attempts = result.attempts
-        answer_file = PlainAnswerFile(
-            answer=result.answer,
-            answered_at=datetime.now(UTC),
-            attempts=attempts,
-            checks=plain_check_results(result.failures, attempts=attempts),
-            fingerprint=planned.fingerprint,
-            inputs=planned.inputs,
-            kind=_PLAIN_KIND,
-            pydelity_version=version("pydelity"),
-            schema_version=TRANSLATION_ANSWER_SCHEMA_VERSION,
-            verification=None,
-        )
-        _write_answer(answer_file, folder=folder)
+            answer_file = planned.saved
+            if answer_file is None:
+                result = await ask_simplifier(planned.batch, model=model)
+                attempts = result.attempts
+                answer_file = PlainAnswerFile(
+                    answer=result.answer,
+                    answered_at=datetime.now(UTC),
+                    attempts=attempts,
+                    checks=plain_check_results(result.failures, attempts=attempts),
+                    fingerprint=planned.fingerprint,
+                    inputs=planned.inputs,
+                    kind=_PLAIN_KIND,
+                    pydelity_version=version("pydelity"),
+                    schema_version=TRANSLATION_ANSWER_SCHEMA_VERSION,
+                    verification=None,
+                )
+                _write_answer(answer_file, folder=folder)
+            if config.verify_translation and answer_file.verification is None:
+                verification = await verify_plain(
+                    planned.batch, answer=answer_file.answer, model=model
+                )
+                answer_file = answer_file.model_copy(
+                    update={"verification": verification}
+                )
+                _write_answer(answer_file, folder=folder)
         found[planned.fingerprint] = answer_file
 
     await _run_all([simplify(planned) for planned in batches])
@@ -378,8 +398,8 @@ async def _ask_translations(
     Returns
     -------
     dict[str, TranslationAnswerFile]
-        Each batch's answer file, by the batch's fingerprint, each written as soon
-        as its answer is accepted.
+        Each batch's new or reviewed answer file, by the batch's fingerprint, each
+        written as soon as its answer is accepted and again with its review.
     """
 
     folder = config.output_folder / TRANSLATION_FOLDER_NAME
@@ -387,25 +407,39 @@ async def _ask_translations(
     limit = asyncio.Semaphore(model.settings.concurrent_requests)
 
     async def translate(planned: PlannedTranslation) -> None:
-        """Ask for a batch's translations once fewer than the limit are running."""
+        """Ask for or review a batch's translations once fewer than the limit run."""
 
         async with limit:
-            result = await ask_translator(
-                planned.batch, model=model, translate_to=translate_to
-            )
-        attempts = result.attempts
-        answer_file = TranslationAnswerFile(
-            answer=result.answer,
-            answered_at=datetime.now(UTC),
-            attempts=attempts,
-            checks=check_results(result.failures, attempts=attempts),
-            fingerprint=planned.fingerprint,
-            inputs=planned.inputs,
-            kind=_TRANSLATION_KIND,
-            pydelity_version=version("pydelity"),
-            schema_version=TRANSLATION_ANSWER_SCHEMA_VERSION,
-        )
-        _write_answer(answer_file, folder=folder)
+            answer_file = planned.saved
+            if answer_file is None:
+                result = await ask_translator(
+                    planned.batch, model=model, translate_to=translate_to
+                )
+                attempts = result.attempts
+                answer_file = TranslationAnswerFile(
+                    answer=result.answer,
+                    answered_at=datetime.now(UTC),
+                    attempts=attempts,
+                    checks=check_results(result.failures, attempts=attempts),
+                    fingerprint=planned.fingerprint,
+                    inputs=planned.inputs,
+                    kind=_TRANSLATION_KIND,
+                    pydelity_version=version("pydelity"),
+                    schema_version=TRANSLATION_ANSWER_SCHEMA_VERSION,
+                    verification=None,
+                )
+                _write_answer(answer_file, folder=folder)
+            if config.verify_translation and answer_file.verification is None:
+                verification = await verify_translations(
+                    planned.batch,
+                    answer=answer_file.answer,
+                    model=model,
+                    translate_to=translate_to,
+                )
+                answer_file = answer_file.model_copy(
+                    update={"verification": verification}
+                )
+                _write_answer(answer_file, folder=folder)
         found[planned.fingerprint] = answer_file
 
     await _run_all([translate(planned) for planned in batches])
@@ -448,8 +482,9 @@ def _build(
 ) -> DocumentFile:
     """Give every text its translation and the translation's plain version.
 
-    The checks run again on each answer used, and their failures about the
-    document's texts are listed after assembly's issues.
+    The checks run again on each answer used, the verifier's correction when it is
+    used, and their failures about the document's texts are listed after assembly's
+    issues, with the problems the verifier found that no correction fixed.
 
     Parameters
     ----------
@@ -493,16 +528,25 @@ def _build(
         answer_file = translation_answers[name]
         file = _answer_file(fingerprint=name, kind=_TRANSLATION_KIND)
         checks = check_results(
-            run_checks(answer_file.answer, answer_file.inputs.texts),
+            run_checks(answer_file.kept, answer_file.inputs.texts),
             attempts=answer_file.attempts,
         )
-        records.append(_record(checks, file=file, kind=_TRANSLATION_KIND))
+        record = _record(
+            checks,
+            file=file,
+            kind=_TRANSLATION_KIND,
+            verification=answer_file.verification,
+        )
+        records.append(record)
         issues += _issues(
             checks,
             file=file,
             holders=texts.holders,
             kind=_TRANSLATION_KIND,
             sent=answer_file.inputs.texts,
+        )
+        issues += _verifier_issues(
+            record, holders=texts.holders, sent=answer_file.inputs.texts
         )
     for name in dict.fromkeys(
         texts.plain_found[key].fingerprint
@@ -515,13 +559,22 @@ def _build(
             run_plain_checks(answer_file.kept, answer_file.inputs.texts),
             attempts=answer_file.attempts,
         )
-        records.append(_record(plain_checks, file=file, kind=_PLAIN_KIND))
+        record = _record(
+            plain_checks,
+            file=file,
+            kind=_PLAIN_KIND,
+            verification=answer_file.verification,
+        )
+        records.append(record)
         issues += _issues(
             plain_checks,
             file=file,
             holders=texts.plain_holders,
             kind=_PLAIN_KIND,
             sent=answer_file.inputs.texts,
+        )
+        issues += _verifier_issues(
+            record, holders=texts.plain_holders, sent=answer_file.inputs.texts
         )
 
     every = [text for unit in [*units, *furniture] for text in unit_texts(unit)]
@@ -807,6 +860,40 @@ def _language(config: Config) -> str:
     return config.translate_to
 
 
+def _log_requests(
+    planned: Sequence["PlannedTranslation"] | Sequence[PlannedBatch],
+    *,
+    missing: str,
+    noun: str,
+) -> None:
+    """Log how many texts go to the model, and how many saved answers to review.
+
+    Parameters
+    ----------
+    planned
+        The batches planned, new and saved.
+    missing
+        What the texts sent lack, such as ``with no plain version``.
+    noun
+        What is sent, such as ``text`` or ``translation``.
+    """
+
+    new = [batch for batch in planned if batch.saved is None]
+    if new:
+        logger.info(
+            "Translation: {texts} {missing}; asking the model in {batches}",
+            batches=_count(len(new), "request"),
+            missing=missing,
+            texts=_count(sum(len(batch.batch.texts) for batch in new), noun),
+        )
+    reviews = len(planned) - len(new)
+    if reviews:
+        logger.info(
+            "Translation: {answers} for the verifier to review",
+            answers=_count(reviews, "saved answer"),
+        )
+
+
 def _plain_base(config: Config, *, pdf_sha256: str) -> PlainInputs:
     """Collect what every batch of translations' plain versions depends on.
 
@@ -881,8 +968,9 @@ def _plan_plain(
     -------
     list[PlannedBatch]
         The batches to ask for, each translation once, in reading order of its first
-        use, or nothing while ``plain_text`` is off. A text with no translation yet
-        has none to send.
+        use, then, while translation's verifier is on, the saved answers used that
+        it has not reviewed; nothing while ``plain_text`` is off. A text with no
+        translation yet has none to send.
     """
 
     if not config.plain_text:
@@ -892,6 +980,7 @@ def _plan_plain(
     plain_base = _plain_base(config, pdf_sha256=document.pdf_sha256)
     plain_found = _plain_index(answers)
     texts: dict[str, Text] = {}
+    used: dict[str, None] = {}
     for text in _texts(document):
         translation = _translation(
             text, base=base, found=found, translate_to=translate_to
@@ -900,24 +989,49 @@ def _plan_plain(
             continue
         target = _target_text(translation, translate_to=translate_to)
         key = _key(target, base=plain_base)
-        if key not in plain_found:
+        held = plain_found.get(key)
+        if held is None:
             texts.setdefault(key, target)
+        else:
+            used.setdefault(held.fingerprint)
+    batches = plain_batches(list(texts.items()))
+    to_review = [
+        answers[name]
+        for name in used
+        if config.verify_translation and answers[name].verification is None
+    ]
+    total = len(batches) + len(to_review)
     planned = []
-    for batch in plain_batches(list(texts.items())):
+    for batch in batches:
         inputs = plain_base.model_copy(update={"texts": batch.texts})
         planned.append(
             PlannedBatch(
-                batch=batch,
+                batch=dataclasses.replace(batch, total=total),
                 fingerprint=_answer_fingerprint(inputs),
                 inputs=inputs,
                 saved=None,
+            )
+        )
+    # A file does not keep its batch number, so the saved answers are numbered on.
+    for number, answer_file in enumerate(to_review, start=len(batches) + 1):
+        planned.append(
+            PlannedBatch(
+                batch=PlainBatch(
+                    number=number, texts=answer_file.inputs.texts, total=total
+                ),
+                fingerprint=answer_file.fingerprint,
+                inputs=answer_file.inputs,
+                saved=answer_file,
             )
         )
     return planned
 
 
 def _plan_translations(
-    document: DocumentFile, *, config: Config, found: Mapping[str, _Found]
+    document: DocumentFile,
+    *,
+    answers: Mapping[str, TranslationAnswerFile],
+    config: Config,
 ) -> list["PlannedTranslation"]:
     """Find the texts with no translation in the saved answers, in batches.
 
@@ -925,68 +1039,112 @@ def _plan_translations(
     ----------
     document
         The document.
+    answers
+        The saved translation answer files, by fingerprint.
     config
         The run's settings.
-    found
-        Each text's translation in the saved answers, by the text's key.
 
     Returns
     -------
     list[PlannedTranslation]
         The batches to ask for, each text and language once, in reading order of its
-        first use. A text already in the language to translate into is not sent.
+        first use, then, while translation's verifier is on, the saved answers used
+        that it has not reviewed. A text already in the language to translate into
+        is not sent.
     """
 
     translate_to = _language(config)
     base = _base(config, pdf_sha256=document.pdf_sha256)
+    found = _translation_index(answers)
     texts: dict[str, Text] = {}
+    used: dict[str, None] = {}
     for text in _texts(document):
         if _in_language(text, translate_to=translate_to):
             continue
         key = _key(text, base=base)
-        if key not in found:
+        held = found.get(key)
+        if held is None:
             texts.setdefault(key, text)
+        else:
+            used.setdefault(held.fingerprint)
+    batches = plain_batches(list(texts.items()))
+    to_review = [
+        answers[name]
+        for name in used
+        if config.verify_translation and answers[name].verification is None
+    ]
+    total = len(batches) + len(to_review)
     planned = []
-    for batch in plain_batches(list(texts.items())):
+    for batch in batches:
         inputs = base.model_copy(update={"texts": batch.texts})
         planned.append(
             PlannedTranslation(
-                batch=batch, fingerprint=_answer_fingerprint(inputs), inputs=inputs
+                batch=dataclasses.replace(batch, total=total),
+                fingerprint=_answer_fingerprint(inputs),
+                inputs=inputs,
+                saved=None,
+            )
+        )
+    # A file does not keep its batch number, so the saved answers are numbered on.
+    for number, answer_file in enumerate(to_review, start=len(batches) + 1):
+        planned.append(
+            PlannedTranslation(
+                batch=PlainBatch(
+                    number=number, texts=answer_file.inputs.texts, total=total
+                ),
+                fingerprint=answer_file.fingerprint,
+                inputs=answer_file.inputs,
+                saved=answer_file,
             )
         )
     return planned
 
 
-def _record(
+def _record[VerdictT: AnswerVerdict](
     checks: Sequence[AssemblyCheckResult | TranslationCheckResult],
     *,
     file: str,
     kind: AnswerKind,
+    verification: AnswerVerification[VerdictT] | None,
 ) -> AnswerRecord:
     """Record an answer the translations were taken from.
 
     Parameters
     ----------
     checks
-        Each check's result on the answer.
+        Each check's result on the answer used.
     file
         The answer file, relative to the output folder.
     kind
         What the answer is about, `_TRANSLATION_KIND` or `_PLAIN_KIND`.
+    verification
+        The verifier's review in the answer file, or ``None`` when no verifier
+        reviewed it.
 
     Returns
     -------
     AnswerRecord
-        The record, with no page, no target and no review.
+        The record, with no page and no target, and what the verifier made of the
+        answer when it reviewed it.
     """
 
+    outcome = None
+    if verification is not None:
+        verdict = verification.verdict
+        outcome = VerifierOutcome(
+            attempts=verification.attempts,
+            correction_applied=verification.correction_applied,
+            correction_failures=verification.correction_failures,
+            passed=verdict.passed,
+            problems=verdict.problems,
+        )
     return AnswerRecord(
         checks=[*checks],
         file=file,
         kind=kind,
         page_index=None,
         target=None,
-        verification=None,
+        verification=outcome,
     )
 
 
@@ -1061,7 +1219,7 @@ def _sizes_before_document(*, facts: Facts, fixed: int) -> list[AssemblyRequestS
         return []
     sent = sum(_PAGE_CHARS + page.text.chars for page in facts.pages)
     count = math.ceil(sent / PLAIN_BATCH_CHARS)
-    return [_text_size(fixed + sent // count) for _ in range(count)]
+    return [_text_size(fixed + sent // count, answered=False) for _ in range(count)]
 
 
 def _target_text(translation: str, *, translate_to: str) -> Text:
@@ -1089,21 +1247,23 @@ def _target_text(translation: str, *, translate_to: str) -> Text:
     )
 
 
-def _text_size(chars: int) -> AssemblyRequestSize:
+def _text_size(chars: int, *, answered: bool) -> AssemblyRequestSize:
     """Size a request that carries text only, with no image or PDF.
 
     Parameters
     ----------
     chars
         The request's instructions, text and answer format, in characters.
+    answered
+        Whether the answer is saved, so only the verifier's review is to be asked.
 
     Returns
     -------
     AssemblyRequestSize
-        The size, with no saved answer.
+        The size.
     """
 
-    return AssemblyRequestSize(answered=False, chars=chars, images=0, pdf_pages=0)
+    return AssemblyRequestSize(answered=answered, chars=chars, images=0, pdf_pages=0)
 
 
 def _texts(document: DocumentFile) -> list[Text]:
@@ -1178,7 +1338,7 @@ def _translation_index(
     entries = []
     for name, answer_file in answers.items():
         given: dict[str, str | None] = {}
-        for text in answer_file.answer.texts:
+        for text in answer_file.kept.texts:
             given.setdefault(text.id, text.translation)
         entries.append((name, answer_file.inputs.texts, given))
     return _index(entries)
@@ -1211,6 +1371,75 @@ def _translation_inputs(document: DocumentFile, *, config: Config) -> Translatio
     )
 
 
+def _verifier_issues(
+    record: AnswerRecord, *, holders: Mapping[str, Unit], sent: Sequence[PlainSent]
+) -> list[ReviewIssue]:
+    """List the problems the verifier found in an answer that no correction fixed.
+
+    Parameters
+    ----------
+    record
+        The answer's record, with what the verifier made of it.
+    holders
+        The first unit that holds each text sent, by the text's key.
+    sent
+        The texts sent.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        One ``verifier`` issue per problem, in the verdict's order, when the
+        verifier found problems and its correction is not used, or nothing. An issue
+        whose ref names a text the document holds is on that text's first unit. One
+        whose ref names a text the document no longer holds is left out, and one
+        with no ref, or a ref that names no text sent, is on no page.
+    """
+
+    verification = record.verification
+    if verification is None or verification.correction_applied:
+        return []
+    by_id = {text.id: text for text in sent}
+    issues = []
+    for problem in verification.problems:
+        details: dict[str, object] = {
+            "file": record.file,
+            "kind": record.kind,
+            "ref": problem.ref,
+        }
+        message = f"verifier: {problem.description}"
+        text = by_id.get(problem.ref or "")
+        if text is None:
+            issues.append(
+                ReviewIssue(
+                    check="verifier",
+                    details=details,
+                    item_id=None,
+                    message=message,
+                    page_index=None,
+                    step="translation",
+                )
+            )
+            continue
+        unit = holders.get(text.key)
+        if unit is None:
+            continue
+        page = unit.pages[0]
+        snippet = textwrap.shorten(text.text, placeholder=" ...", width=60)
+        issues.append(
+            ReviewIssue(
+                check="verifier",
+                details=details
+                | {"pages": unit.pages, "text": text.text, "unit": unit.id},
+                item_id=unit.pieces[0].item,
+                message=f"page {page + 1}: {message} (unit {unit.id}, text "
+                f'"{snippet}")',
+                page_index=page,
+                step="translation",
+            )
+        )
+    return issues
+
+
 def _write_answer(
     answer_file: PlainAnswerFile | TranslationAnswerFile, *, folder: Path
 ) -> None:
@@ -1230,7 +1459,7 @@ def _write_answer(
 
 @dataclass(frozen=True)
 class PlannedTranslation:
-    """A batch of texts to send for their translations.
+    """A batch of texts to send for their translations, or a saved one to review.
 
     Attributes
     ----------
@@ -1240,11 +1469,15 @@ class PlannedTranslation:
         The ``sha256:`` fingerprint of ``inputs``.
     inputs
         What the batch's answer depends on.
+    saved
+        The saved answer file the verifier is to review, or ``None`` when the model
+        is to be asked.
     """
 
     batch: PlainBatch
     fingerprint: str
     inputs: TranslationBatchInputs
+    saved: TranslationAnswerFile | None
 
 
 @dataclass(frozen=True)
@@ -1262,9 +1495,9 @@ class TranslationPlan:
         with ``overwrite``, while ``plain_text`` is off, or when the document is
         reused.
     plain_batches
-        The batches of translations known now with no plain version, or nothing
-        while ``plain_text`` is off. They are found again once the translations are
-        made.
+        The batches of translations known now with no plain version, then the saved
+        answers the verifier is to review, or nothing while ``plain_text`` is off.
+        They are found again once the translations are made.
     reused
         Whether ``document.json``'s translations are current, so the document is
         used as it is.
@@ -1272,7 +1505,8 @@ class TranslationPlan:
         The saved translation answer files, by fingerprint; empty with
         ``overwrite`` or when the document is reused.
     translation_batches
-        The batches of texts with no translation to reuse.
+        The batches of texts with no translation to reuse, then the saved answers
+        the verifier is to review.
     """
 
     document: DocumentFile
@@ -1303,6 +1537,9 @@ class TranslationResult:
         The document.
     plain_asked
         How many translations were sent for their plain versions.
+    reviewed
+        How many answers the verifier reviewed, translations and plain versions; 0
+        when the document is reused.
     translations_asked
         How many texts were sent for their translations.
     """
@@ -1310,6 +1547,7 @@ class TranslationResult:
     copied: int
     document: DocumentFile
     plain_asked: int
+    reviewed: int
     translations_asked: int
 
 
@@ -1318,10 +1556,12 @@ def plan_translation(
 ) -> TranslationPlan:
     """Plan translation: reuse ``document.json``'s translations, or find what to ask.
 
-    The document is reused when its translations' fingerprint matches and
-    ``overwrite`` is not set. Otherwise the saved answers are loaded, unless
-    ``overwrite`` is set, and a text is batched only when it is not already in the
-    language and no saved answer holds its key.
+    The document is reused when its translations' fingerprint matches, ``overwrite``
+    is not set, and translation's verifier is off or reviewed every answer used.
+    Otherwise the saved answers are loaded, unless ``overwrite`` is set, and a text
+    is batched only when it is not already in the language and no saved answer holds
+    its key. While the verifier is on, each saved answer used that it has not
+    reviewed is batched for its review.
 
     Parameters
     ----------
@@ -1345,6 +1585,7 @@ def plan_translation(
         saved is not None
         and saved.fingerprint == _document_fingerprint(inputs)
         and not config.overwrite
+        and (saved.verified or not config.verify_translation)
     ):
         if not quiet:
             logger.info(
@@ -1385,20 +1626,15 @@ def plan_translation(
         )
     )
     found = _translation_index(translation_answers)
-    batches = _plan_translations(document, config=config, found=found)
+    batches = _plan_translations(document, answers=translation_answers, config=config)
     if not quiet:
-        if batches:
-            logger.info(
-                "Translation: {texts} with no translation into {language}; asking the "
-                "model in {batches}",
-                batches=_count(len(batches), "request"),
-                language=inputs.translate_to,
-                texts=_count(
-                    sum(len(planned.batch.texts) for planned in batches), "text"
-                ),
-            )
-        else:
+        if all(planned.saved is not None for planned in batches):
             logger.info("Translation: every text has its translation; answers reused")
+        _log_requests(
+            batches,
+            missing=f"with no translation into {inputs.translate_to}",
+            noun="text",
+        )
     return TranslationPlan(
         document=document,
         inputs=inputs,
@@ -1418,10 +1654,11 @@ async def translate_document(
     """Ask for the translations and plain versions not saved, then write the document.
 
     The translations come first. Once they are made, the translations with no
-    plain version are found again and asked for. With ``overwrite`` set,
-    ``translation/`` is emptied before the first request. A request that fails stops
-    the step before ``document.json`` is written, and the answers already saved are
-    kept.
+    plain version are found again and asked for. While translation's verifier is on,
+    each answer, new or saved without a review, is reviewed right after it is
+    accepted. With ``overwrite`` set, ``translation/`` is emptied before the first
+    request. A request that fails stops the step before ``document.json`` is
+    written, and the answers already saved are kept.
 
     Parameters
     ----------
@@ -1437,8 +1674,8 @@ async def translate_document(
     Returns
     -------
     TranslationResult
-        The document, and how many texts the model was sent for their translations
-        and for their plain versions.
+        The document, how many texts the model was sent for their translations and
+        for their plain versions, and how many answers the verifier reviewed.
 
     Raises
     ------
@@ -1451,7 +1688,11 @@ async def translate_document(
 
     if plan.reused:
         return TranslationResult(
-            copied=0, document=plan.document, plain_asked=0, translations_asked=0
+            copied=0,
+            document=plan.document,
+            plain_asked=0,
+            reviewed=0,
+            translations_asked=0,
         )
     if config.overwrite and plan.asks_model:
         for path in clear_answers(config.output_folder / TRANSLATION_FOLDER_NAME):
@@ -1474,13 +1715,7 @@ async def translate_document(
     )
     plain_answers = dict(plan.plain_answers)
     if batches:
-        logger.info(
-            "Translation: {texts} with no plain version; asking the model in {batches}",
-            batches=_count(len(batches), "request"),
-            texts=_count(
-                sum(len(planned.batch.texts) for planned in batches), "translation"
-            ),
-        )
+        _log_requests(batches, missing="with no plain version", noun="translation")
         if model is None:
             raise RuntimeError("translation needs a model to make plain versions")
         plain_answers |= await _ask_plain(batches, config=config, model=model)
@@ -1493,15 +1728,23 @@ async def translate_document(
     write_model_atomic(model=document, path=config.output_folder / DOCUMENT_FILE_NAME)
     logger.info("Translation: wrote {name}", name=DOCUMENT_FILE_NAME)
     translate_to = plan.inputs.translate_to
+    # Every batch planned gets a review while the verifier is on: a saved answer is
+    # batched only for its review.
+    sent = [*plan.translation_batches, *batches]
     return TranslationResult(
         copied=sum(
             _in_language(text, translate_to=translate_to)
             for text in _texts(plan.document)
         ),
         document=document,
-        plain_asked=sum(len(planned.batch.texts) for planned in batches),
+        plain_asked=sum(
+            len(planned.batch.texts) for planned in batches if planned.saved is None
+        ),
+        reviewed=len(sent) if config.verify_translation else 0,
         translations_asked=sum(
-            len(planned.batch.texts) for planned in plan.translation_batches
+            len(planned.batch.texts)
+            for planned in plan.translation_batches
+            if planned.saved is None
         ),
     )
 
@@ -1511,9 +1754,10 @@ def translation_plain_request_sizes(
 ) -> list[AssemblyRequestSize]:
     """Measure the plain-version requests of translations, for the cost estimate.
 
-    The batches of translations known now are measured as they are. Each batch of
-    texts still to translate adds one plain-version request of its texts, since a
-    translation is about as long as its text.
+    The batches of translations known now are measured as they are, a saved answer
+    to review marked as answered. Each batch of texts still to translate adds one
+    plain-version request of its texts, since a translation is about as long as its
+    text.
 
     Parameters
     ----------
@@ -1532,18 +1776,25 @@ def translation_plain_request_sizes(
     if not config.plain_text:
         return []
     answer_format = len(json.dumps(PlainAnswer.model_json_schema()))
-    batches = [planned.batch for planned in plan.plain_batches] + [
-        planned.batch for planned in plan.translation_batches
+    batches = [
+        (planned.batch, planned.saved is not None) for planned in plan.plain_batches
+    ] + [
+        (planned.batch, False)
+        for planned in plan.translation_batches
+        if planned.saved is None
     ]
     sizes = []
-    for batch in batches:
+    for batch, answered in batches:
         prompts = plain_request(
             batch,
             instructions=config.advanced.translation.instructions,
             subject="translation",
         )
         sizes.append(
-            _text_size(len(prompts.system_message) + len(prompts.text) + answer_format)
+            _text_size(
+                len(prompts.system_message) + len(prompts.text) + answer_format,
+                answered=answered,
+            )
         )
     return sizes
 
@@ -1592,7 +1843,8 @@ def translation_request_sizes(plan: TranslationPlan) -> list[AssemblyRequestSize
     Returns
     -------
     list[AssemblyRequestSize]
-        The request size of each batch of texts to translate, in batch order.
+        The request size of each batch of texts to translate, then of each saved
+        answer to review, marked as answered, in batch order.
     """
 
     answer_format = len(json.dumps(TranslationAnswer.model_json_schema()))
@@ -1604,7 +1856,10 @@ def translation_request_sizes(plan: TranslationPlan) -> list[AssemblyRequestSize
             translate_to=planned.inputs.translate_to,
         )
         sizes.append(
-            _text_size(len(prompts.system_message) + len(prompts.text) + answer_format)
+            _text_size(
+                len(prompts.system_message) + len(prompts.text) + answer_format,
+                answered=planned.saved is not None,
+            )
         )
     return sizes
 

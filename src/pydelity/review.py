@@ -3,9 +3,10 @@
 A step's checks find problems in a model's answer, and its hints compare the answer
 with what pydelity measured or the survey found. Checks still failing on the kept
 answer, and hint differences that no verifier accepted, become review issues. So do
-the problems the survey's and page extraction's verifiers find when their
-corrections are not kept, the ways page-break verification's two judgments of a
-break differ, and what assembly could not do or the outline's model reported. Each
+the problems the verifiers of the survey, page extraction, assembly and translation
+find when their corrections are not kept, the ways page-break verification's two
+judgments of a break differ, and what assembly could not do or the outline's model
+reported. Each
 step saves its own issues with its output, and ``run.json`` lists them all. The
 check and hint names are part of the ``run.json`` contract.
 """
@@ -137,8 +138,8 @@ type SurveyHintName = Literal["rotation_differs", "page_number_differs"]
 # answer back.
 type TranslationCheckName = Literal["translations", "plain_versions"]
 
-# A problem the survey's or page extraction's verifier found whose correction was not
-# kept.
+# A problem the verifier of the survey, page extraction, assembly or translation found
+# whose correction was not kept.
 type VerifierIssueName = Literal["verifier"]
 
 

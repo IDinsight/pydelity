@@ -176,6 +176,35 @@ def _answers_table(answers: list[AnswerRecord]) -> str:
     )
 
 
+def _answers_verifier(answers: list[AnswerRecord]) -> str:
+    """Count what a step's verifier made of the answers a document was built from.
+
+    Parameters
+    ----------
+    answers
+        The step's answer records.
+
+    Returns
+    -------
+    str
+        Such as ``6 of 6 answers reviewed: 4 passed, 1 corrected, 1 listed for
+        review``, or ``no verifier ran``.
+    """
+
+    outcomes = [
+        answer.verification for answer in answers if answer.verification is not None
+    ]
+    if not outcomes:
+        return "no verifier ran"
+    corrected = sum(outcome.correction_applied for outcome in outcomes)
+    passed = sum(outcome.passed for outcome in outcomes)
+    return (
+        f"{len(outcomes)} of {len(answers)} answers reviewed: {passed} passed, "
+        f"{corrected} corrected, {len(outcomes) - passed - corrected} listed for "
+        "review"
+    )
+
+
 def _box(*, bbox: Sequence[float], kind: str, label: str, page: PageFacts) -> str:
     """Draw a survey region or a form field over a page image.
 
@@ -858,19 +887,6 @@ def _document_section(
     ]
     held = [text for text in texts if text.plain is not None]
     changed = sum(text.plain != text.text for text in held)
-    answers = document.assembly.answers
-    outcomes = [
-        answer.verification for answer in answers if answer.verification is not None
-    ]
-    corrected = sum(outcome.correction_applied for outcome in outcomes)
-    passed = sum(outcome.passed for outcome in outcomes)
-    verifier = (
-        f"{len(outcomes)} of {len(answers)} answers reviewed: {passed} passed, "
-        f"{corrected} corrected, {len(outcomes) - passed - corrected} listed for "
-        "review"
-        if outcomes
-        else "no verifier ran"
-    )
     counts = [
         ("Units in the reading flow", str(len(document.units))),
         ("Units joined across pages", str(sum(unit.joined for unit in document.units))),
@@ -891,7 +907,7 @@ def _document_section(
         ("Containers", str(len(document.containers))),
         ("Continuation markers", str(len(document.markers))),
         ("Left out as repeats", str(len(document.left_out))),
-        ("Verifier", verifier),
+        ("Verifier", _answers_verifier(document.assembly.answers)),
         ("Assembled", f"{document.assembly.assembled_at:%Y-%m-%d %H:%M:%S} UTC"),
     ]
     parts = [
@@ -2197,7 +2213,8 @@ def _translation_counts(
     -------
     list[tuple[str, str]]
         The translations' term and value, such as ``34 of 35 texts into fr, 30 with
-        a plain version``; empty when the document has no translations.
+        a plain version``, then what translation's verifier made of its answers;
+        empty when the document has no translations.
     """
 
     translation = document.translation
@@ -2211,7 +2228,8 @@ def _translation_counts(
             "Translations",
             f"{held} of {len(texts)} texts into {translation.language}, {plain} with "
             f"a plain version, made {made}",
-        )
+        ),
+        ("Translation verifier", _answers_verifier(translation.answers)),
     ]
 
 
