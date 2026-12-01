@@ -54,12 +54,23 @@
    project). Keep that history in the workflow records and commit messages.
 4. Workflow records under `.standards/` are not shipped and may use these terms.
 
-## Step reports
+## Plan steps and step reports
 
-When working through the plan one step at a time, end each step's report with
-the next step's plan: what it builds and how, the files and folders it will
-create or change, how it will be checked, and anything that needs my approval,
-such as downloads or spending on model calls.
+1. Shape each plan step so that I can run it when it is done and see what it
+   does, such as a command, a Python call or an output file that changes. Avoid
+   steps that only add code that nothing runs yet. When a step cannot be run on
+   its own, say so in the plan and name the first later step where its effect
+   shows.
+2. When working through the plan one step at a time, end each step's report with
+   two parts, in this order:
+   - How to run the step: the commands to run from the repository root, using
+     files in the repository such as the test fixture PDFs, and what I should
+     see, such as the output, log lines or files written. Say whether a command
+     sends model requests and about what they cost, and give a way to see the
+     step without spending when there is one.
+   - The next step's plan: what it builds and how, the files and folders it will
+     create or change, how it will be checked, and anything that needs my
+     approval, such as downloads or spending on model calls.
 
 ## Backwards compatibility
 

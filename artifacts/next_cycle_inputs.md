@@ -668,3 +668,23 @@ whenever work is moved out of the current step.
   steps 5 and 6 send the model whole boxes or sections, and on CAPS
   KGForEdGlobal's fill-down changed 0 of 52 tables (the brief's E11). Whoever
   picks it up has the model decide the grouping.
+- **Sharing page images between chains in the prompt cache (assembly, not yet
+  scheduled).** Each chain request starts with text about the chain, so chains
+  on the same pages share no cached prefix, and each one pays Anthropic's cache
+  write (1.25× the input price) for the same images. Sending the page images
+  first with only page-level text, then a cache point, then the chain's items
+  and the verdicts' text, lets the other chains on those pages read the images
+  from the cache (0.05× on Opus 5.5). The first chain of each page set has to go
+  before the others, since a cache entry can be read only once the response that
+  writes it starts. For three chains on two pages on Opus 5.5, the images cost
+  about $0.05 instead of $0.14. Limits:
+  - Chains on overlapping but different page sets share nothing.
+  - A page set with several chains takes two rounds of requests instead of one.
+  - The item lists no longer sit right before their images, so answers need a
+    real-model check.
+
+  Measure how often chains share a page set on real documents before taking it
+  up. The user chose on 2026-11-30 to leave it for later. A related point: the
+  cache point at the end of each chain request charges the write on every first
+  answer. On Opus 5.5 that pays off only when chains average about one retry for
+  every four.
