@@ -105,9 +105,12 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
    `verdict_not_applied` review issue: an ID missing from its page, a link or
    drop that names page furniture, an item named both as a link end and as a
    repeat (it is kept), more repeated header rows than the table has (the rows
-   that exist are dropped), and a `cell_joins` list whose length does not match
-   the merged row (the joins for cells that exist apply). This keeps assembly
-   running on files that kept failing their checks (`AC-018`).
+   that exist are dropped), a `cell_joins` list whose length does not match the
+   merged row (the joins for cells that exist apply), and a `repeat` text join
+   on a `continue_text` or `continue_entry` piece. That last piece still links
+   its ends but has no text join, so both texts are kept and joined by the
+   slot's separator (**Joining text**). This keeps assembly running on files
+   that kept failing their checks without losing text (`AC-012`, `AC-018`).
 
 5. **One request per chain, showing its pages, its items and its links.** Each
    chain gets one request (agent `joiner`, `AC-021`). Its content, in order: for
@@ -592,16 +595,28 @@ takes text and code items, list entries and cells.
 Code joins the texts of a slot's neighboring sources:
 
 - A pair a piece names (its earlier end and later end, for `continue_text` and
-  `continue_entry`) joins by the piece's `text_join`. A pair made of a cell of
-  the earlier table's last row and a cell of the later table's merged row joins
-  by that later cell's entry in `cell_joins`. Any other pair joins by the slot's
+  `continue_entry`) joins by the piece's `text_join` when that is `space`,
+  `no_space`, `dehyphenate` or `newline`. When it is `repeat` (skipped and
+  listed, decision 4) or `null`, no verdict joins the pair, so it joins by the
+  slot's separator like any other pair. A pair made of a cell of the earlier
+  table's last row and a cell of the later table's merged row joins by that
+  later cell's entry in `cell_joins`. Any other pair joins by the slot's
   separator.
-- `space` puts one space between them, `no_space` nothing, `newline` a line
-  break, and `dehyphenate` removes one hyphen (U+002D, U+2010 or U+00AD) from
-  the end of the earlier text when it ends with one and puts nothing between
-  them. A `null` cell join means one side has no text, so the other is kept
-  alone. Whitespace at the join is trimmed on both sides. No other character of
-  a kept text changes.
+- Where two texts meet, the earlier text loses its trailing whitespace. For
+  `space`, `no_space` and `dehyphenate`, which join running text, the later text
+  loses its leading whitespace. For `newline`, the later text loses only what
+  comes before the line holding its first character that is not whitespace
+  (blank lines and their line breaks, as `str.splitlines` splits them). The
+  spaces and tabs that start that line stay, so code keeps its indentation
+  across a page break.
+- Then `space` puts one space between them, `no_space` nothing, `newline` one
+  line break (`\n`), and `dehyphenate` removes one hyphen (U+002D, U+2010 or
+  U+00AD) from the end of the earlier text when it ends with one and puts
+  nothing between them. When either side is empty after the removal, nothing
+  goes between them. A `null` cell join means one side has no text, so the other
+  is kept alone, unchanged.
+- No other character of a kept text changes: whitespace inside a text, before
+  the slot's first text and after its last stays.
 - A `repeat` cell is left out (decision 4), so its later text is never a source.
 
 ### `document.json`
@@ -735,9 +750,23 @@ plus how to review.
 - `verdict_joins`: for each piece, its ends are in one unit as its join says:
   neighbors in one slot, in order, for `continue_text` and `continue_entry`;
   neighboring entries of one list for `new_entry`; the earlier table's rows then
-  the later table's rows, no row mixing the two, for `append_rows`; exactly one
-  row holding cells of both for `merge_split_row`. A slot whose neighbors
+  the later table's rows, no row mixing the two, for `append_rows`. For
+  `merge_split_row`, one table unit holds both tables' rows, and exactly one of
+  its rows, the merged row, holds cells of both:
+
+  - the merged row holds every cell of the earlier table's last row and of the
+    later table's merged row that the verdicts do not leave out, and no other
+    cell of either table;
+  - in each of its cells whose sources come from both tables, the earlier
+    table's sources come first, and the last of them is directly followed by the
+    first of the later table's;
+  - every other row with cells of the earlier table comes before the merged row,
+    and every other row with cells of the later table comes after it.
+
+  When the later table has no merged row left, or the verdicts leave out every
+  cell of it, the piece is checked as `append_rows` is. A slot whose neighbors
   include a pair no verdict joins has a separator.
+
 - `tree`, `order`, `headings`, `navigation`: each parent is a node and no parent
   chain loops; each parent comes before its children in reading order; every
   node and left-out entry is a heading unit and every heading unit is exactly
@@ -803,8 +832,14 @@ run, before they exist, the estimate assumes one two-page chain per break,
 counts decisions only in the maximum and only when page-break verification's
 verifier is on, and sizes texts from the text layer. Translation is left out
 while `translate_to` is unset (`AC-093`), plain versions while `plain_text` is
-off, and a step the run will not reach is left out. `StepEstimate` is unchanged.
-The CLI line for these steps gives the request count.
+off, and a step the run will not reach is left out. Whether the run reaches
+assembly counts every verdict file page-break verification will write, not only
+those that need a request: it writes one without a request beside a page with no
+content items, and writing any verdict file pauses the run before assembly while
+`pause` is on (decision 13). So with `pause` on, `estimate()` leaves out
+assembly and translation whenever a break lacks a current verdict file.
+`StepEstimate` is unchanged. The CLI line for these steps gives the request
+count.
 
 ### Python API
 
@@ -901,7 +936,8 @@ All requests of a step share one semaphore of `concurrent_requests`, one
 - `AC-010`: Both example files validate as `Config` with every new setting.
 - `AC-011`: Units are ordered by their earliest item's page and position.
 - `AC-012`: Every atom of every page file is in exactly one unit, furniture unit
-  or `left_out` record, checked before writing.
+  or `left_out` record, checked before writing, and every kept atom's text is in
+  its unit's text: no join drops the text of a source.
 - `AC-013`, `AC-015`: Each unit's `pieces` and each entry's `sources` name the
   page files' pages, items, entries and boxes.
 - `AC-014`: Furniture units are in `furniture` by default and in `units` at
@@ -912,14 +948,19 @@ All requests of a step share one semaphore of `concurrent_requests`, one
 - `AC-017`: Every page image sent is rendered upright with the page file's
   rotation.
 - `AC-018`: Assembly completes, listing `verdict_not_applied` where needed, on
-  verdicts naming missing items, page files with `None` refs, and any profile.
+  verdicts naming missing items, page files with `None` refs, and any profile. A
+  kept `continue_text` or `continue_entry` piece whose text join is `repeat`
+  keeps both texts, joined by the slot's separator, and is listed
+  `verdict_not_applied`.
 - `AC-019`: No assembling or translating module holds a document-type, domain or
   language-specific word, pattern or default.
 - `AC-020`, `AC-021`: Chains follow only effective verdict links; a chain makes
   one joiner request; a single-page unit makes none.
 - `AC-095`: Answer models hold references only; every kept text is copied from a
   page file.
-- `AC-022`: Joined text follows **Joining text**.
+- `AC-022`: Joined text follows **Joining text**. A `newline` join keeps the
+  spaces and tabs that indent the later text's first line with content, and a
+  join changes no character of either text but the whitespace where they meet.
 - `AC-080`: Each left-out piece and each marker is recorded; no kept text is
   edited.
 - `AC-024`: The joiner request shows offered figures and both forms of a
@@ -928,7 +969,10 @@ All requests of a step share one semaphore of `concurrent_requests`, one
 - `AC-025`: Containers linked by effective verdicts are one `DocumentContainer`.
 - `AC-026`: A chain whose answer fails a check after its retries, or says it
   cannot be joined, leaves its items as single-page units and lists one
-  `chain_split` issue.
+  `chain_split` issue. `verdict_joins` fails a `merge_split_row` answer whose
+  merged row joins any other row of either table, misses a cell of the two rows
+  it joins, puts a later cell's source before or apart from the earlier cell's,
+  or puts a row of the later table before it or of the earlier table after it.
 - `AC-027`: Each break with verifier differences gets one arbiter request whose
   checked decision drives its links and is recorded with its reason.
 - `AC-028`, `AC-031`: `outline.nodes` form the tree, and every unit's
@@ -962,7 +1006,9 @@ All requests of a step share one semaphore of `concurrent_requests`, one
 - `AC-050`: No assembly or translation retry message cites a hint.
 - `AC-051`: Every request's ledger line has its step, agent, page and target.
 - `AC-052`, `AC-053`: The estimate covers the steps the run will reach, and no
-  request is sent past `max_cost` without the decision.
+  request is sent past `max_cost` without the decision. With `pause` on and a
+  break lacking a current verdict file, including one page-break verification
+  writes without a request, `estimate()` leaves out assembly and translation.
 - `AC-054`, `AC-094`, `AC-056`: Reruns request only answers whose inputs
   changed, or whose verification is missing while the verifier is on.
 - `AC-057`: Each accepted answer is on disk before `document.json` is written,
@@ -1012,6 +1058,27 @@ All requests of a step share one semaphore of `concurrent_requests`, one
    on `Unit` and its computation beside `section_paths`, with the generated
    `document.json` reference page made again. `MODIFY`: `assembling/schemas.py`,
    `assembling/chains.py`, and every place that builds a `Unit`.
+10. Corrections from the implementation review, added after steps 1–9 were
+    built, in one step since the request, the checks and the joining must agree:
+
+    - `apply_verdict` skips a `repeat` text join on a `continue_text` or
+      `continue_entry` piece and lists it `verdict_not_applied` (decision 4);
+      `ChainContext.joins` holds a piece's pair only when its text join applies;
+      `_join` removes whitespace as **Joining text** says (findings F-001 and
+      F-002);
+    - `check_verdict_joins` checks `merge_split_row` as **Checks** says;
+    - the chain request's instructions say that a piece with no text join leaves
+      its ends to the slot's separator, and give the merged row's three rules;
+      `PROMPT_VERSION` stays 1 (the user's choice), since no release has these
+      prompts yet;
+    - `run_estimate` counts every verdict file page-break verification will
+      write when it decides whether the run reaches assembly (**Cost
+      estimate**);
+    - the generated reference page for assembly's checks is made again.
+
+    `MODIFY`: `assembling/chains.py`, `assembling/validators.py`,
+    `assembling/prompts.py`, `pipeline/runner.py`, the generated pages under
+    `docs/src/content/docs/reference/`.
 
 Tester updates the stand-in and writes the tests. Documenter writes the guides,
 README and `artifacts/next_cycle_inputs.md`.
@@ -1026,6 +1093,14 @@ README and `artifacts/next_cycle_inputs.md`.
   `section_path_text` existed fails to load: a run warns `damaged_output` and
   builds it again from the saved answers with no request, and `load` raises
   `OutputError`. `schema_version` stays `"1.0"`, as `AC-097` requires.
+  `PROMPT_VERSION` stays 1 through build step 10, so fingerprints do not change:
+  an output folder made with an earlier build reuses its saved answers and its
+  `document.json`, which can hold code whose indentation a join removed or text
+  a `repeat` text join dropped. Run such a folder again with `overwrite` on.
+- Only `merge_split_row` gets the stricter `verdict_joins`. A model answer that
+  moves list entries away from a `continue_entry` or `new_entry` boundary while
+  keeping the two ends as the check requires still passes; the verifier is the
+  guard there.
 - `AC-017` and `AC-081`: the outline request carries the PDF as the survey sends
   it, so a page whose content is turned sideways shows sideways there, though
   its headings' text and boxes are given upright. A page with a rotation
