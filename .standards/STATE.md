@@ -14,7 +14,8 @@
 `.standards/docs/specs/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
 `Development`:
 `.standards/docs/development/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Tester waits for the user to open a draft pull request from tz6/step4 to main (the user's choice, 2026-12-01), so CI runs the wheel smoke test on Linux and Windows that AC-066 requires.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

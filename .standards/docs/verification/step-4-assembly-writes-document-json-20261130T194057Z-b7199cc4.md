@@ -6,12 +6,32 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 # Verification Report
 
 `Cycle`: `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`
-`Mode`: `REVERIFY` `Status`: `COMPLETE` `User Style`: `tony`
+`Mode`: `REVERIFY` `Status`: `BLOCKED` `User Style`: `tony`
 `Assessment Purpose`: `FULL` `Assessment Target`: `NONE`
 
 ## Assessed Inputs
 
-- Scope `.standards/docs/scope/<id>.md` (SHA-256 `41773f28d32f413a`), design
+- Second reverification (recovery frame 1 from implementation review, owner
+  Architect, `RerunThrough: TESTING`, `ResumeAt: REVIEWING_IMPLEMENTATION`):
+  scope `41773f28d32f413a` (unchanged, so the acceptance set is unchanged),
+  design `e5b446842a7ac12e` (revised in `6b65218`: decision 4, **Joining
+  text**, `verdict_joins` for `merge_split_row`, **Cost estimate**, build step
+  10, criteria for `AC-012`, `AC-018`, `AC-022`, `AC-026`, `AC-052`), plan
+  `58147d4a05d17ddd` (`COMPLETE`, DEV-014 `DONE`), context `9556cdc82e3ca38a`,
+  implementation review `52ce0a43c7afe292` (../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-001, ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-002, the `AC-066` gap and
+  the `estimate()` and `verdict_joins` limitations). Implementation `3196c3f`
+  (= `origin/tz6/step4`): from `b3070c5` it changes only
+  `assembling/chains.py`, `assembling/validators.py`, `assembling/prompts.py`,
+  `pipeline/runner.py` and `docs/.../reference/assembly-checks.md`; `tests/`,
+  `scripts/`, `pyproject.toml`, `uv.lock`, `.github/` and `examples/` are
+  unchanged. Tests: `3196c3f` plus Tester's uncommitted additions to
+  `tests/pydelity/assembling/test_chains.py` and `test_assembly.py` (SHA-256
+  `67acfd8ca54afa25` of `git diff HEAD -- tests`, 406 lines added, nothing
+  else changed). Environment as below; Python 3.14.10 now in
+  `/tmp/claude-501/venv-py314`. Acceptance Evidence and Execution Evidence below
+  are reconciled to `3196c3f`; the bullet that follows is the first
+  reverification's inputs, kept as history.
+- First reverification: scope `.standards/docs/scope/<id>.md` (SHA-256 `41773f28d32f413a`), design
   `.standards/docs/specs/<id>.md` (`25b312a5ef078cbf`), plan
   `.standards/docs/development/<id>.md` (`722a68c702570160`, `COMPLETE`,
   `AFTER_IMPLEMENTATION`, `Current Increment: NONE`, DEV-001 to DEV-013 `DONE`,
@@ -45,6 +65,8 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 ## Acceptance Evidence
 
 Scenario IDs refer to Scenario Budget. "EE n" refers to Execution Evidence.
+Every row holds at `3196c3f`: the full suite passes there (EE 10), and rows
+whose code the rework changed cite the new scenarios.
 
 | AC / technical criterion | Tests or checks | Disposition and evidence |
 | --- | --- | --- |
@@ -59,23 +81,23 @@ Scenario IDs refer to Scenario Budget. "EE n" refers to Execution Evidence.
 | AC-009 | A25 | Verified. |
 | AC-010 | reused `config/test_loading.py` example-file test | Verified. Both files hold every field, the new ones included, at its default. |
 | AC-011 | J01, J02 | Verified. |
-| AC-012 | every assembling test (the atom check runs before each write); J02, J03, A13, A14 | Verified, flow units, left-out repeats and page furniture included. |
+| AC-012 | every assembling test (the atom check runs before each write); J02, J03, A13, A14, J14 | Verified, flow units, left-out repeats and page furniture included. J14: a kept `repeat` text join no longer drops a page's text (../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-001); control EE 11. |
 | AC-013 | J01 (pieces and boxes in points), J03 (cell sources), J04 (entry sources) | Verified. |
 | AC-014 | A13, A14 | Verified. Furniture stays in `furniture` by default and enters the flow with `keep_page_furniture`. |
 | AC-015 | J04 | Verified. Entry IDs are the unit's ID and the entry's place (`u-p0000-001.2`); the joined entry's sources name both page entries. |
 | AC-078 | J02, J03, J07, A19 | Verified, including tables of different widths lined up by the answer's spans. |
 | AC-079 | J01, `test_runner.py` rerun test | Verified. |
 | AC-017 | A23, A24 | Verified. Chain and decision images are upright for rotated pages; a right-to-left document follows the page files' order. |
-| AC-018 | J12 | Verified. A verdict naming a missing item is not applied, `verdict_not_applied` is listed, and the run completes. |
+| AC-018 | J12, J14 | Verified. A verdict naming a missing item is not applied, `verdict_not_applied` is listed, and the run completes. A kept `continue_text` piece with `text_join: repeat` keeps both texts joined by the slot's separator and is listed `verdict_not_applied` for `pieces[0].text_join`. |
 | AC-019 | inspection (EE 9) | Verified by inspection. |
 | AC-020 | J01, J05, A04 | Verified. |
 | AC-021 | J01, J05 | Verified. |
 | AC-095 | J01–J04 | Verified. Every chain answer is references only, and the units' text is the page files' text joined by code. |
-| AC-022 | J01 (`dehyphenate`, trimmed whitespace), J02 (`append_rows`), J03 (`repeat`, `newline` cell joins), J04 (`continue_entry`, `new_entry`), J11 (`no_space`) | Verified. Controls EE 6. |
-| AC-080 | J02, J06 | Verified. Repeated header rows and items are left out and recorded; a continuation marker stays as printed and is recorded with its unit. |
+| AC-022 | J01 (`dehyphenate`, trimmed whitespace), J02 (`append_rows`), J03 (`repeat`, `newline` cell joins), J04 (`continue_entry`, `new_entry`), J11 (`no_space`), J14 (a skipped `repeat` text join left to the separator), J15 (`newline` keeps the indentation) | Verified. J15: the earlier text's trailing spaces and the later text's blank lines go, the indented line and the final line break stay (../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-002). Controls EE 6, EE 11. |
+| AC-080 | J02, J06, J14 | Verified. Repeated header rows and items are left out and recorded; a continuation marker stays as printed and is recorded with its unit. A `repeat` text join the verdict cannot apply leaves nothing out (`left_out` empty, J14). |
 | AC-024 | J07, J08, J09 | Verified. |
 | AC-025 | J10 | Verified. |
-| AC-026 | A01, A02, A03 | Verified. Control EE 6. |
+| AC-026 | A01, A02, A03; J16–J19, J03 | Verified. Control EE 6. `verdict_joins` sends back a `merge_split_row` answer that merges the wrong row (J16), puts the later cell's source first (J17) or puts rows on the wrong side of the merged row (J18), naming what is wrong, and keeps the corrected answer; a correct merge passes first time (J03); a later merged row left out entirely is checked as `append_rows` (J19). Controls EE 11. |
 | AC-027 | A04, A05, H02 | Verified. |
 | AC-028 | A06, J02 | Verified. |
 | AC-081 | A08, A09 | Verified. |
@@ -103,7 +125,7 @@ Scenario IDs refer to Scenario Budget. "EE n" refers to Execution Evidence.
 | AC-049 | A02, A06, T05, T07, X01 | Verified in `document.json`, `run.json` and the CLI summary. |
 | AC-050 | A01, A05, A11, T05 | Verified. No retry message cites a hint, and a decision differing from a hint is kept with no second request. |
 | AC-051 | J01, A27, X02, `test_runner.py` ledger test, T01 | Verified. |
-| AC-052 | X03, T14, B01, A26, X01 | Verified. |
+| AC-052 | X03, T14, B01, A26, X01, A29 | Verified. A29: with `pause` on and a verdict page-break verification will write without a request, `estimate()` leaves out assembly and translation; once it exists, both are estimated. Control EE 11. |
 | AC-053 | A26 | Verified for the question before the first assembly request. Concurrent requests share the run's `SpendGuard`, whose concurrent checks the reused extraction tests cover (inspection of `assembly.py`). |
 | AC-054 | `test_runner.py` rerun test; A16 | Verified. An unchanged rerun asks nothing; a changed page re-joins only the chains holding its items. |
 | AC-094 | T03, T04 | Verified. |
@@ -111,14 +133,14 @@ Scenario IDs refer to Scenario Budget. "EE n" refers to Execution Evidence.
 | AC-057 | A17, A18 | Verified. A failed chain request keeps the answers already saved, and a damaged `document.json` is made again from them with a warning. |
 | AC-058 | A17 | Verified. A chain request answered with HTTP 400 stops the run as `failed` naming the chain; the next run asks only for that chain. |
 | AC-059 | H01, H02, H03, `report/test_html.py` no-verifier test | Verified. |
-| AC-064 | every scenario above | Verified for every case it names, with the targeted increase in Scenario Budget. |
-| AC-065 | EE 2, EE 3, inspection of `.github/workflows/ci.yml` | Verified locally on 3.13 and 3.14, and CI runs both. That the two checks still gate merges to `main` is a branch-protection setting this checkout cannot show; Reviewer to confirm on the pull request. |
-| AC-066 | EE 7 | Verified: on the wheel built from `af82b79`, `scripts/smoke_installed_wheel.py` passes 13 of 13 checks, running the CLI and the Python API through assembly and translation with both providers against the stand-in. Linux and Windows runs are CI's wheel smoke job. |
-| AC-067 | EE 7, EE 8 | Verified: the wheel installs into a fresh environment and imports (EE 7's first checks), and `twine check` passes the wheel and sdist. |
+| AC-064 | every scenario above | Verified for every case it names, with both targeted increases in Scenario Budget, J14 and J15 included for the review's two text-joining failures. |
+| AC-065 | EE 10, inspection of `.github/workflows/ci.yml`, EE 12 | Verified: local runs on 3.13 and 3.14 pass; `ci.yml` (unchanged) runs both; the `main` ruleset requires "Lint and test" and "TruffleHog secret scan" (EE 12). |
+| AC-066 | EE 10 (macOS) | Blocked for Linux and Windows. macOS: on the wheel built from `3196c3f`, the smoke script passes 13 of 13 checks through assembly and translation with both providers. Linux and Windows: CI's `wheel` job runs only on a pull request to `main`, and none is open; waiting for the user's draft pull request (`Active Work.BlockedOn`). |
+| AC-067 | EE 10 | Verified on `3196c3f`: the wheel installs into a fresh environment and imports, and `twine check` passes the wheel and sdist. |
 | AC-068 | inspection of `pyproject.toml` | Verified for the package description. README part pending Documenter. |
 | AC-069 | inspection of `.release-please-manifest.json` (`0.4.0`) and `pyproject.toml` (`0.4.0`) | Verified by inspection as for 0.4.0. Pending release after sign-off and merge. |
 | AC-070 | none | Pending Documenter. |
-| AC-071 | EE 4 | Verified for the generated reference pages (current after regeneration and formatting). Guide coverage pending Documenter. |
+| AC-071 | EE 10 | Verified for the generated reference pages at `3196c3f`, `assembly-checks.md` included (current after regeneration and formatting). Guide coverage pending Documenter. |
 | AC-072 | none | Pending Documenter: README quick start and examples. |
 | AC-073 | none | Pending Documenter: the 0.4.0 entry in `artifacts/next_cycle_inputs.md`. |
 | AC-074 | none | Pending Documenter: this cycle's entry in `artifacts/next_cycle_inputs.md`. |
@@ -139,19 +161,24 @@ for the cases `AC-064` names or that are an AC's only evidence, limited to
 `assembling/chains.py` 13, `assembling/assembly.py` 15 and `assembling/llm.py`
 8. No other area was increased.
 
+Second user addition (asked and approved by the user on 2026-12-01, during the
+second reverification): a targeted increase for the review corrections only,
+limited to `assembling/chains.py` 15 (J14, J15), `assembling/validators.py` 9
+(J16–J19) and `pipeline/runner.py` 6 (A29). No other area was increased.
+
 | Source file | Reused coverage | Active-change allocations | User additions |
 | --- | --- | --- | --- |
-| `assembling/chains.py` | none | J01–J13 (13) | Increase to 13 approved by the user |
+| `assembling/chains.py` | none | J01–J15 (15) | Increase to 13, then to 15, approved by the user |
 | `assembling/assembly.py` | none | A02, A03, A04, A06, A09, A10, A12–A18, A22, A24 (15) | Increase to 15 approved by the user |
 | `assembling/llm.py` | none | A04, A05, A08, A19, A20, A21, A23, A28 (8) | Increase to 8 approved by the user |
-| `assembling/validators.py` | none | A01, A02, A06, A07, A11 (5) | none |
+| `assembling/validators.py` | none | A01, A02, A06, A07, A11, J16–J19 (9) | Increase to 9 approved by the user |
 | `assembling/agents.py` | none | A01, A02, A07, A11 (4) | none |
-| `assembling/prompts.py` | none | A04, A10, A25 (3) | none |
+| `assembling/prompts.py` | none | A04, A10, A25, J14 (4) | none |
 | `translating/translation.py` | none | T01–T04, T15 (5) | none |
 | `translating/validators.py`, `translating/agents.py` | none | T05 (1 each) | none |
 | `translating/llm.py` | none | T06, T07 (2) | none |
 | `translating/prompts.py` | none | T01, T10 (2) | none |
-| `pipeline/runner.py` | 0.4.0 runner tests | X01, A15, A17, A26, T08 (5) | none |
+| `pipeline/runner.py` | 0.4.0 runner tests | X01, A15, A17, A26, T08, A29 (6) | Increase to 6 approved by the user |
 | `costs/budget.py` | 0.4.0 estimate tests | X03, A26, T14, B01 (4) | none |
 | `api.py` | 0.4.0 API tests | T09, P01, P02, P03 (4) | none |
 | `cli.py` | 0.4.0 CLI tests | T12, T13, C01, C02 (4) | none |
@@ -180,6 +207,12 @@ Test paths below are under `tests/pydelity/`. "…" repeats the file above.
 | J11 | Chinese text joined with `no_space` | `…::test_chinese_text_across_a_break_joins_with_no_space` | Done |
 | J12 | Verdict naming a missing item: `verdict_not_applied`, run completes | `…::test_a_verdict_naming_a_missing_item_is_skipped_and_listed_and_the_run_completes` | Done |
 | J13 | `section_path` and `section_path_text`, a heading without text named by its label | `…::test_each_unit_s_section_path_lists_its_headings_with_their_text` | Done |
+| J14 | Kept `continue_text` verdict with `text_join: repeat`: both texts kept by the slot's separator, `verdict_not_applied` for `pieces[0].text_join`, request shows `text_join` null, an answer with no separator sent back | `…::test_a_repeat_text_join_on_a_continuing_piece_keeps_both_texts_and_is_listed` | Done |
+| J15 | Code across a break with `newline`: earlier trailing spaces and later blank lines removed, the indented line kept | `…::test_code_across_a_break_keeps_the_indentation_of_its_next_line` | Done |
+| J16 | `merge_split_row` answer merging the wrong row: sent back naming missed and extra cells and the row after the merged row, then kept | `…::test_a_merged_row_that_breaks_the_split_row_is_sent_back_with_what_it_breaks[the wrong row is merged]` | Done |
+| J17 | Same, the later cell's source first in the merged cell | `…[the later cell comes first]` | Done |
+| J18 | Same, a later table's row before the merged row and an earlier table's row after it | `…[rows are on the wrong side of the merged row]` | Done |
+| J19 | `merge_split_row` whose later merged row is all `repeat`: kept as appended rows on the first request | `…::test_a_split_row_whose_later_cells_all_repeat_is_kept_as_appended_rows` | Done |
 | A01 | Reference outside the chain fails only `references`, is sent back, then kept | `assembling/test_assembly.py::test_a_chain_answer_naming_nothing_is_sent_back_with_its_failure` | Done |
 | A02 | Reference used twice on every attempt: chain split, `chain_split` listed | `…::test_a_chain_answer_that_keeps_using_a_reference_twice_stays_split` | Done |
 | A03 | Model says it cannot join: split with no retry | `…::test_a_chain_the_model_cannot_join_stays_split_without_a_retry` | Done |
@@ -208,6 +241,7 @@ Test paths below are under `tests/pydelity/`. "…" repeats the file above.
 | A26 | `max_cost` question before the first assembly request; no stops | `…::test_a_max_cost_question_comes_before_the_first_assembly_request` | Done |
 | A27 | `advanced.assembly.model` and `effort` | `…::test_the_assembly_model_and_effort_settings_choose_its_model` | Done |
 | A28 | A decision reviewed by assembly's verifier; its correction is used | `…::test_a_decision_the_verifier_corrects_links_the_chain_its_correction_gives` | Done |
+| A29 | `estimate()` with `pause` on before a verdict beside an empty page is written: no assembly or translation; the next run pauses with no request; afterwards both are estimated | `…::test_the_estimate_leaves_out_assembly_until_a_verdict_beside_an_empty_page_exists` | Done |
 | T01 | Translation on: every text, joined text once, plain versions | `translating/test_translation.py::test_translation_on_translates_every_text_once_with_plain_versions` | Done |
 | T02 | Text already in the target language copied, not sent | `…::test_a_text_already_in_the_target_language_is_copied_not_sent` | Done |
 | T03 | Off keeps translations, on again reuses them | `…::test_translation_off_keeps_the_translations_and_on_again_reuses_them` | Done |
@@ -239,7 +273,11 @@ Test paths below are under `tests/pydelity/`. "…" repeats the file above.
 
 All commands ran from `/Users/tzz/Projects/private/idi/pydelity` on 2026-12-01.
 EE 1–6 and 9 ran on `990f502` with the Tester test tree; EE 2 (Python 3.13),
-EE 4, EE 7 and EE 8 ran again on `af82b79`.
+EE 4, EE 7 and EE 8 ran again on `af82b79`. EE 10–12 are the second
+reverification on `3196c3f` with tests `67acfd8ca54afa25`; they supersede EE 2,
+EE 3, EE 4, EE 5, EE 7 and EE 8 as evidence for the current source. EE 6 and EE
+9 still hold: their tests and inspected prompts and code are unchanged, apart
+from the chain rules and `_join`, which EE 11 covers.
 
 1. Baseline at `990f502`, before any test change:
    `.venv/bin/pytest --numprocesses auto -p no:cacheprovider -q` gave 259
@@ -336,22 +374,108 @@ EE 4, EE 7 and EE 8 ran again on `af82b79`.
    verification, as the design's Review issues section lists (`AC-050`). The
    new test files hold no workflow identifiers (searched for AC/DEV IDs,
    scenario IDs, step numbers, cycle words and dates).
+10. Second reverification on `3196c3f`, tests `67acfd8ca54afa25`:
+    - Before the new tests: `.venv/bin/pytest --numprocesses auto -p
+      no:cacheprovider -q` gave 359 passed; doctests 49 passed, 1 skipped. No
+      existing test needed a change.
+    - Python 3.13 with the new tests: same command, 366 passed, 0 failed, 0
+      skipped (exit 0). Doctests: 49 passed, 1 skipped.
+    - Python 3.14.10: `UV_PROJECT_ENVIRONMENT=/tmp/claude-501/venv-py314 uv run
+      --locked --python 3.14 pytest --numprocesses auto -p no:cacheprovider -q`
+      (outside the sandbox, which blocks uv's cache lock): 366 passed (exit 0);
+      doctests 49 passed, 1 skipped.
+    - Stability: `tests/pydelity/assembling`, `tests/pydelity/translating`,
+      `test_cli.py`, `report` and `test_api.py` passed 125 of 125 five times in
+      a row with `--numprocesses auto`.
+    - Lint: `.venv/bin/ruff check scripts src tests`, `ruff format --check
+      scripts src tests` (124 files), `ty check scripts src tests` and
+      `interrogate scripts src tests` (100%) all pass, after formatting the two
+      test files and annotating two list literals.
+    - Reference pages: `git archive HEAD` into `/tmp/claude-501/refcheck`,
+      `python scripts/generate_reference_docs.py` there, then the pinned
+      Prettier 3.10.1 through `uv run --locked prek exec prettier-markdown --
+      prettier --write` on its reference pages (outside the sandbox, for prek's
+      cache): no difference from `docs/src/content/docs/reference` at `HEAD`.
+    - Wheel: `uv build --out-dir /tmp/claude-501/smoke-dist`, then
+      `.venv/bin/python scripts/smoke_installed_wheel.py --wheel
+      /tmp/claude-501/smoke-dist/pydelity-0.4.0-py3-none-any.whl` (outside the
+      sandbox, for PyPI): exit 0, 13 of 13 checks, each provider's CLI and API
+      runs completing every step through translation with one upload and 8 model
+      requests to the stand-in. `uvx --from twine twine check` on the wheel and
+      sdist: passed. macOS arm64 only.
+11. Negative controls for the new scenarios: scratch plugin
+    `negctl_dev014.py` in this session's scratchpad (outside the repository),
+    loaded with `-p negctl_dev014` and chosen by `CONTROL`, each putting back one
+    behavior from before `3196c3f`. Each test fails under its control and all
+    seven rows pass with no control:
+    - `repeat_join_applied` (the old `_join`, a `repeat` text join applied, no
+      issue) fails J14: the unit holds "The committee met on" only.
+    - `prompt_shows_repeat` (the chain request shows the raw `text_join`) fails
+      J14 at its `"text_join": null` assertion.
+    - `newline_trims_indentation` (the old `_join`) fails J15.
+    - `old_merged_row_check` (only "exactly one row holds cells of both") fails
+      J16, J17 and J18: each first answer is kept with no retry.
+    - `no_append_rows_fallback` (a `merge_split_row` with no later cell left
+      still checked as a merge) fails J19: three joiner requests instead of one.
+    - `old_estimate` (the old `new` flag and the `AssemblyError` fallback) fails
+      A29: the estimate lists assembly and translation.
+12. `gh api repos/IDinsight/pydelity/rules/branches/main` (outside the sandbox,
+    whose proxy fails TLS for `gh`): required status checks "Lint and test" and
+    "TruffleHog secret scan". `gh pr list --head tz6/step4`: PR 23 closed,
+    PR 24 merged, none open, so no CI run exists for `3196c3f`.
 
 ## Open Findings and Dependencies
 
-- Resolved: the `IMPLEMENTATION` finding on `AC-066` routed to Developer under
-  recovery frame 1 (smoke script ran only through page-break verification and
-  expected four model requests) is corrected in `af82b79` and verified by EE 7.
-  No defect remains open.
-- `AC-065`: Reviewer to confirm that "Lint and test" and "TruffleHog secret
-  scan" still gate merges to `main`.
+- Corrected and verified at `3196c3f`: ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-001 (J14) and
+  ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-002 (J15), and the review's `estimate()` (A29) and `verdict_joins` (J16–J19)
+  limitations. Reviewer closes the findings.
+- Blocked, `AC-066`, owner Tester: the wheel smoke test on Linux and Windows.
+  CI's `wheel` job runs it on a pull request to `main`. The user chose to open a
+  draft pull request from `tz6/step4` (`Active Work.BlockedOn`). Needed: the
+  `Wheel install (ubuntu-latest)` and `Wheel install (windows-latest)` results
+  on a head whose `src/`, `scripts/`, `pyproject.toml` and `uv.lock` match
+  `3196c3f`.
 - Pending Documenter: `AC-068` (README), `AC-070`, `AC-071` (guides),
   `AC-072`–`AC-074`. Pending User: `AC-075`–`AC-077`. Pending release:
   `AC-069`.
 
 ## Resume or Handoff
 
-Testing is complete for the full assessment (`FULL`, target `NONE`) of
+### Second reverification (in progress)
+
+Assignment: `FULL`, target `NONE`, at `3196c3f`, as the last rerun state of
+recovery frame 1 before `RESUME` to Reviewer. Mode `REVERIFY`.
+
+Reconciliation:
+
+- The rework changes only `chains.py` (joins, `apply_verdict`, `merged_rows`),
+  `validators.py` (`verdict_joins` for tables), `prompts.py` (chain rules and
+  the shown `text_join`), `runner.py` (estimate only) and the generated
+  `assembly-checks.md`. Every earlier scenario passes unchanged at `3196c3f`
+  (EE 10), so its evidence holds. EE 2–5, 7 and 8 are replaced by EE 10.
+- New evidence: J14 and J15 (`AC-012`, `AC-018`, `AC-022`, `AC-080`), J16–J19
+  (`AC-026`), A29 (`AC-052`), each with a negative control (EE 11), under the
+  user's second budget increase. Developer's DEV-014 claims match the code and
+  these results; its scratch `check_dev_014.py` is not used as evidence.
+- `AC-065` is now Tester-verified (EE 12).
+- Status `BLOCKED`: `AC-066` lacks its Linux and Windows results. Everything
+  else in the full gate passes: every other current AC is verified or a
+  recorded later-role dependency, no check is unrun, failed or flaky, and
+  `check` passes.
+
+Next action: once the user's draft pull request runs CI, read the `wheel` job
+for `ubuntu-latest` and `windows-latest` (`gh pr checks`, outside the sandbox),
+and confirm the pull request's head matches `3196c3f` in `src/`, `scripts/`,
+`pyproject.toml` and `uv.lock`. If the head carries other changes, reconcile
+them first. If both pass, record them under `AC-066` and EE 13, clear
+`Active Work.BlockedOn`, set this report `COMPLETE`, run `check`, then pop
+recovery frame 1 and `RESUME` to `REVIEWING_IMPLEMENTATION` (review kind
+`IMPLEMENTATION`). If either fails, diagnose it: a smoke-script or source
+defect goes to Developer as `IMPLEMENTATION`.
+
+### First reverification (history)
+
+Testing was complete for the full assessment (`FULL`, target `NONE`) of
 `af82b79`. Every current AC has current Testing evidence, or a recorded
 later-role dependency with its owner: `AC-065` branch protection (Reviewer, on
 the pull request), `AC-068` README, `AC-070`–`AC-074` (Documenter),

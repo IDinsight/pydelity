@@ -10,6 +10,9 @@ say.
 # Standard Library
 from collections.abc import Callable, Sequence
 
+# Third Party Library
+import pytest
+
 # Package Library
 import pydelity
 
@@ -120,6 +123,50 @@ def _rows(document: DocumentFile, unit_id: str) -> list[list[str | None]]:
     return [
         [None if one.text is None else one.text.text for one in row]
         for row in unit.table.rows
+    ]
+
+
+def _split_row_pages(
+    later_first_row: Sequence[str],
+    *,
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> list[dict[str, object]]:
+    """Write two pages whose table the break splits in its last row.
+
+    Parameters
+    ----------
+    later_first_row
+        The cell texts of the later table's first row, the one the break splits.
+    page_answer
+        The `page_answer` fixture.
+    page_item
+        The `page_item` fixture.
+    table
+        The `table` fixture.
+
+    Returns
+    -------
+    list[dict[str, object]]
+        The page answers. The earlier page's table has a header row and the rows
+        ``Pens, Blue`` and ``Paper, A4``. The later page's table has no header row,
+        and ``Ink, Black`` follows its first row.
+    """
+
+    return [
+        page_answer(
+            page_item(
+                "table",
+                table=table([["Item", "Notes"], ["Pens", "Blue"], ["Paper", "A4"]]),
+            )
+        ),
+        page_answer(
+            page_item(
+                "table",
+                table=table([list(later_first_row), ["Ink", "Black"]], header_rows=0),
+            )
+        ),
     ]
 
 
@@ -519,6 +566,134 @@ def test_a_list_continues_an_entry_and_starts_a_new_one_across_a_break(  # noqa:
     assert [unit.id for unit in document.units] == ["u-p0000-001"]
 
 
+@pytest.mark.parametrize(
+    ("rows", "problems"),
+    [
+        pytest.param(
+            [
+                {"source": "p0000-001/r0"},
+                {
+                    "cells": [
+                        _cell("p0000-001/r1/c0"),
+                        _cell("p0000-001/r1/c1", "p0001-001/r0/c1", separator="space"),
+                    ]
+                },
+                {"source": "p0000-001/r2"},
+                {"source": "p0001-001/r1"},
+            ],
+            [
+                "misses p0000-001/r2/c0, p0000-001/r2/c1",
+                "holds p0000-001/r1/c0, p0000-001/r1/c1",
+                "cells of p0000-001 are in row 2, after row 1",
+            ],
+            id="the wrong row is merged",
+        ),
+        pytest.param(
+            [
+                {"source": "p0000-001/r0"},
+                {"source": "p0000-001/r1"},
+                {
+                    "cells": [
+                        _cell("p0000-001/r2/c0"),
+                        _cell("p0001-001/r0/c1", "p0000-001/r2/c1", separator="space"),
+                    ]
+                },
+                {"source": "p0001-001/r1"},
+            ],
+            ["cells[1] lists p0001-001/r0/c1, p0000-001/r2/c1"],
+            id="the later cell comes first",
+        ),
+        pytest.param(
+            [
+                {"source": "p0000-001/r0"},
+                {"source": "p0001-001/r1"},
+                {
+                    "cells": [
+                        _cell("p0000-001/r2/c0"),
+                        _cell("p0000-001/r2/c1", "p0001-001/r0/c1"),
+                    ]
+                },
+                {"source": "p0000-001/r1"},
+            ],
+            [
+                "cells of p0000-001 are in row 3, after row 2",
+                "cells of p0001-001 are in row 1, before row 2",
+            ],
+            id="rows are on the wrong side of the merged row",
+        ),
+    ],
+)
+def test_a_merged_row_that_breaks_the_split_row_is_sent_back_with_what_it_breaks(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    problems: list[str],
+    rows: list[dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """A table answer that merges the split row the wrong way is sent back.
+
+    The break splits the earlier table's last row: the later page repeats its first
+    cell and carries on its second. The first answer breaks one of the merged row's
+    rules, so ``verdict_joins`` fails and the retry names what is wrong. The second
+    answer merges the earlier table's last row with the later table's first row, in
+    place, and is kept.
+    """
+
+    pages = _split_row_pages(
+        ["Paper", "and A3"], page_answer=page_answer, page_item=page_item, table=table
+    )
+    verdict = continuing(
+        piece(
+            "merge_split_row",
+            "p0000-001",
+            "p0001-001",
+            cell_joins=["repeat", "newline"],
+        )
+    )
+    merged: list[dict[str, object]] = [
+        {"source": "p0000-001/r0"},
+        {"source": "p0000-001/r1"},
+        {
+            "cells": [
+                _cell("p0000-001/r2/c0"),
+                _cell("p0000-001/r2/c1", "p0001-001/r0/c1"),
+            ]
+        },
+        {"source": "p0001-001/r1"},
+    ]
+
+    mock, document = assemble_pdf(
+        pages,
+        {0: verdict},
+        chain_answers={
+            "u-p0000-001": [_chain(_table_unit(rows)), _chain(_table_unit(merged))]
+        },
+    )
+
+    first, second = [request for request in mock.requests if request.agent == "joiner"]
+    sent_back = [text for text in _request_texts(second) if "verdict_joins:" in text]
+    assert not [text for text in _request_texts(first) if "verdict_joins:" in text]
+    assert len(sent_back) == 1
+    for problem in problems:
+        assert problem in sent_back[0]
+    assert _rows(document, "u-p0000-001") == [
+        ["Item", "Notes"],
+        ["Pens", "Blue"],
+        ["Paper", "A4\nand A3"],
+        ["Ink", "Black"],
+    ]
+    (record,) = [
+        answer for answer in document.assembly.answers if answer.kind == "chain"
+    ]
+    assert [(check.name, check.passed, check.attempts) for check in record.checks][
+        -1
+    ] == ("verdict_joins", True, 2)
+    assert [issue.check for issue in document.issues] == []
+
+
 def test_a_no_content_break_ends_the_chain_around_an_empty_page(
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     continuing: Callable[..., dict[str, object]],
@@ -558,6 +733,74 @@ def test_a_no_content_break_ends_the_chain_around_an_empty_page(
     ]
     assert not [request for request in mock.requests if request.agent == "joiner"]
     assert not [request for request in mock.requests if request.break_index == 0]
+
+
+def test_a_repeat_text_join_on_a_continuing_piece_keeps_both_texts_and_is_listed(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """A kept verdict whose sentence join is ``repeat`` loses no text.
+
+    The verdict keeps failing page-break verification's checks, so it is kept as it
+    is. Assembly still links the two pieces, but skips the ``repeat`` text join and
+    lists it, and the chain request shows the piece's text join as null. The first
+    answer gives the slot no separator, so it is sent back. The second gives a
+    space, and both sentences' text is kept.
+    """
+
+    pages = [
+        page_answer(page_item(text="The committee met on")),
+        page_answer(page_item(text="Tuesday and approved the budget.")),
+    ]
+    verdict = continuing(
+        piece("continue_text", "p0000-001", "p0001-001", text_join="repeat")
+    )
+    spaced = _text_unit("p0000-001", "p0001-001") | {
+        "text": {"separator": "space", "sources": ["p0000-001", "p0001-001"]}
+    }
+
+    mock, document = assemble_pdf(
+        pages,
+        {0: verdict},
+        chain_answers={
+            "u-p0000-001": [
+                _chain(_text_unit("p0000-001", "p0001-001")),
+                _chain(spaced),
+            ]
+        },
+    )
+
+    joined = find_unit(document, "u-p0000-001")
+    assert joined.text is not None
+    assert (joined.joined, joined.text.text) == (
+        True,
+        "The committee met on Tuesday and approved the budget.",
+    )
+    assert document.left_out == []
+    assert [
+        (issue.step, issue.check, issue.page_index, issue.details)
+        for issue in document.issues
+    ] == [
+        (
+            "assembly",
+            "verdict_not_applied",
+            0,
+            {
+                "field": "pieces[0].text_join",
+                "item": "p0001-001",
+                "pages": [0, 1],
+                "verdict": "kept",
+            },
+        )
+    ]
+    first, second = [request for request in mock.requests if request.agent == "joiner"]
+    assert any('"text_join": null' in text for text in _request_texts(first))
+    assert not any('"text_join": "repeat"' in text for text in _request_texts(first))
+    assert any("verdict_joins:" in text for text in _request_texts(second))
 
 
 def test_a_sentence_across_a_break_joins_into_one_unit_with_both_pieces(  # noqa: PLR0913, PLR0917 - fixtures
@@ -720,6 +963,63 @@ def test_a_split_row_merges_cell_by_cell_with_repeat_and_newline_joins(  # noqa:
         (record.page_index, record.item, record.row, record.cell, record.reason)
         for record in document.left_out
     ] == [(1, "p0001-001", 0, 0, "repeat_cell")]
+
+
+def test_a_split_row_whose_later_cells_all_repeat_is_kept_as_appended_rows(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """A split row whose later cells are all left out leaves no row to merge.
+
+    The later page prints the earlier table's last row again, and both its cells
+    are ``repeat`` joins. The answer appends the later table's other row after the
+    earlier table's rows, with no row holding cells of both, and it is kept on the
+    first request.
+    """
+
+    pages = _split_row_pages(
+        ["Paper", "A4"], page_answer=page_answer, page_item=page_item, table=table
+    )
+    verdict = continuing(
+        piece(
+            "merge_split_row",
+            "p0000-001",
+            "p0001-001",
+            cell_joins=["repeat", "repeat"],
+        )
+    )
+    appended: list[dict[str, object]] = [
+        {"source": "p0000-001/r0"},
+        {"source": "p0000-001/r1"},
+        {"source": "p0000-001/r2"},
+        {"source": "p0001-001/r1"},
+    ]
+
+    mock, document = assemble_pdf(
+        pages,
+        {0: verdict},
+        chain_answers={"u-p0000-001": _chain(_table_unit(appended))},
+    )
+
+    assert len([request for request in mock.requests if request.agent == "joiner"]) == 1
+    assert _rows(document, "u-p0000-001") == [
+        ["Item", "Notes"],
+        ["Pens", "Blue"],
+        ["Paper", "A4"],
+        ["Ink", "Black"],
+    ]
+    assert [
+        (record.page_index, record.item, record.row, record.cell, record.reason)
+        for record in document.left_out
+    ] == [
+        (1, "p0001-001", 0, 0, "repeat_cell"),
+        (1, "p0001-001", 0, 1, "repeat_cell"),
+    ]
+    assert document.issues == []
 
 
 def test_a_table_across_three_pages_leaves_out_repeated_headers_and_titles(  # noqa: PLR0913, PLR0917 - fixtures
@@ -983,6 +1283,56 @@ def test_chinese_text_across_a_break_joins_with_no_space(  # noqa: PLR0913, PLR0
         "zh",
     )
     assert [unit.id for unit in document.units] == ["u-p0000-001"]
+
+
+def test_code_across_a_break_keeps_the_indentation_of_its_next_line(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """A ``newline`` join keeps the spaces that indent the later page's first line.
+
+    The earlier page's code ends with spaces and a line break, and the later page's
+    starts with a blank line before its indented first line. The join removes the
+    earlier text's trailing whitespace and the blank line, and keeps the indented
+    line and everything after it as printed, the final line break included.
+    """
+
+    pages = [
+        page_answer(
+            page_item(
+                "code",
+                text="def total(items):\n    result = 0\n    for item in items:  \n",
+            )
+        ),
+        page_answer(
+            page_item("code", text="\n  \n        result += item\n    return result\n")
+        ),
+    ]
+    verdict = continuing(
+        piece("continue_text", "p0000-001", "p0001-001", text_join="newline")
+    )
+    chain = _chain(
+        _text_unit("p0000-001", "p0001-001") | {"kind": "code"},
+    )
+
+    _, document = assemble_pdf(
+        pages, {0: verdict}, chain_answers={"u-p0000-001": chain}
+    )
+
+    joined = find_unit(document, "u-p0000-001")
+    assert joined.text is not None
+    assert joined.text.text == (
+        "def total(items):\n"
+        "    result = 0\n"
+        "    for item in items:\n"
+        "        result += item\n"
+        "    return result\n"
+    )
+    assert [issue.check for issue in document.issues] == []
 
 
 def test_each_unit_s_section_path_lists_its_headings_with_their_text(

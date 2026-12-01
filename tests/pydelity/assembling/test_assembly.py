@@ -1315,6 +1315,62 @@ def test_the_assembly_model_and_effort_settings_choose_its_model(
     assert document.assembly.inputs.model == model
 
 
+def test_the_estimate_leaves_out_assembly_until_a_verdict_beside_an_empty_page_exists(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """With the pause on, a verdict written without a request still ends the run.
+
+    The second page has no content items, so page-break verification writes the
+    break's verdict with no request. Before it does, the estimate stops at
+    page-break verification and leaves out assembly and translation, since the next
+    run pauses after writing that verdict, which it does with no request. Once the
+    verdict exists, the estimate covers assembly and translation.
+    """
+
+    mock = mock_providers(
+        answers=[survey_answer()],
+        page_answers={
+            0: {"extractor": page_answer(page_item(text="The only line."))},
+            1: {"extractor": page_answer()},
+        },
+    )
+    pdf = blank_pdf(2)
+    for _ in range(2):
+        pydelity.run(pdf, output_dir="out", translate_to="fr")
+    sent = len(mock.requests)
+
+    before = pydelity.estimate(pdf, output_dir="out", translate_to="fr")
+    paused = pydelity.run(pdf, output_dir="out", translate_to="fr")
+    after = pydelity.estimate(pdf, output_dir="out", translate_to="fr")
+
+    assert [step.name for step in before.steps] == [
+        "survey",
+        "extraction",
+        "page_breaks",
+    ]
+    assert paused.record is not None
+    assert paused.record.status == "paused"
+    assert [
+        (step.name, step.status, step.requests) for step in paused.record.steps[2:]
+    ] == [
+        ("page_breaks", "completed", 0),
+        ("assembly", "skipped", 0),
+        ("translation", "skipped", 0),
+    ]
+    assert len(mock.requests) == sent
+    assert [step.name for step in after.steps] == [
+        "survey",
+        "extraction",
+        "page_breaks",
+        "assembly",
+        "translation",
+    ]
+
+
 def test_the_outline_request_carries_the_pdf_headings_contents_and_bookmarks(
     blank_pdf: Callable[..., Path],
     mock_providers: Callable[..., MockProviders],
