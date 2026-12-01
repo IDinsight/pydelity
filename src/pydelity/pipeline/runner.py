@@ -44,6 +44,8 @@ from loguru import logger
 from pydantic import BaseModel
 
 # Package Library
+from pydelity.assembling.assembly import assemble_document
+from pydelity.assembling.schemas import DocumentFile
 from pydelity.config.loading import read_api_key
 from pydelity.config.schemas import (
     AssemblyConfig,
@@ -138,6 +140,9 @@ from pydelity.verifying.verification import (
     verify_breaks,
 )
 from pydelity.verifying.verification import request_sizes as break_request_sizes
+
+# Assembly's name in ``run.json``, ``cost.jsonl`` and the review list.
+_ASSEMBLY_STEP = "assembly"
 
 # Page-break verification's name in ``run.json``, ``cost.jsonl`` and the review list.
 _BREAKS_STEP = "page_breaks"
@@ -342,6 +347,40 @@ async def _ask_before_spending(
             "Stopped before any model request, so nothing was spent. The measured "
             "facts are saved and will be reused next time."
         )
+
+
+def _assembly_pages(run: _Run) -> list[CurrentPage] | None:
+    """Read every page's current page file for assembly.
+
+    Assembly needs a verdict for every break from this run's page-break verification,
+    which page-break verification gives only when every page has a current page file.
+    A PDF of one page has no breaks.
+
+    Parameters
+    ----------
+    run
+        The run, after page-break verification. Its survey is set.
+
+    Returns
+    -------
+    list[CurrentPage] | None
+        Every page's current page file, in page order, or ``None`` when page-break
+        verification was skipped or a page has no current page file.
+    """
+
+    survey = run.survey
+    count = run.pdf.page_count
+    if survey is None or len(run.breaks) != count - 1:
+        return None
+    current = current_pages(
+        config=run.config,
+        extracted=run.extracted,
+        output_folder=run.config.output_folder,
+        survey=survey,
+    )
+    if len(current) != count:
+        return None
+    return [current[index] for index in range(count)]
 
 
 def _breaks_ahead(
@@ -2108,6 +2147,65 @@ def load_run(output_dir: Path) -> RunResult:
         record=record,
         survey=survey,
     )
+
+
+async def run_assembly_step(
+    *, config: Config, decide_over_max_cost: OverMaxCostDecision
+) -> DocumentFile | None:
+    """Assemble ``document.json``, running or reusing the earlier steps first.
+
+    The survey, page extraction and page-break verification run or are reused as in
+    `run_page_breaks_step`. No ``run.json`` and no report are written, and the run
+    never pauses, since the caller asked for assembly. Assembly is skipped when
+    page-break verification was skipped because a page has no current page file,
+    which its warning names.
+
+    Parameters
+    ----------
+    config
+        The run's settings, already checked.
+    decide_over_max_cost
+        Called with the warning's details when the run could exceed ``max_cost``;
+        returns whether to continue.
+
+    Returns
+    -------
+    DocumentFile | None
+        The document, reused or new, or ``None`` when assembly was skipped.
+
+    Raises
+    ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, or the assembled
+        document does not hold every piece of page content once.
+    BudgetExceededError
+        If the run could go over ``max_cost`` and the decision is no.
+    ConfigError
+        If ``pages`` names a page past the PDF's last page.
+    ExtractionError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a page.
+    MissingApiKeyError
+        If the API key of a step's provider is not set.
+    PageBreakError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a break.
+    PdfError
+        If the PDF is empty, password-protected or cannot be opened.
+    ProviderError
+        If a request fails after the provider retries.
+    SurveyError
+        If the survey's model refuses, runs out of output tokens, or never gives an
+        answer that matches the survey's answer format.
+    """
+
+    run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
+    await _steps(run, confirm=None, page_breaks=True, pause=False)
+    pages = _assembly_pages(run)
+    if pages is None or run.survey is None:
+        return None
+    with running_step(_ASSEMBLY_STEP):
+        return assemble_document(config=config, pages=pages, survey=run.survey)
 
 
 async def run_estimate(*, config: Config) -> CostEstimate:

@@ -1,0 +1,564 @@
+"""Assembly's data: ``document.json`` and what it is made from.
+
+`DocumentFile` is the whole PDF as one document. Its units hold the page files' items
+in reading order, each with the pages, items, list entries and boxes it was copied
+from. Every string of the document's words is a `Text`, which keeps the text as
+printed and leaves room for a plain version and a translation.
+
+Page content is counted in atoms: a list entry of a list item, a cell of a table
+item, and every other item whole. A list with no entries and a table with no cells
+count as one atom each. Each atom is in one place in ``document.json``: a unit in the
+reading flow, a page-furniture unit, or a ``left_out`` record.
+
+Output models accept fields they do not know, so a file written by a newer pydelity
+with the same major ``schema_version`` still loads.
+"""
+
+# Standard Library
+from datetime import datetime
+from typing import Literal
+
+# Third Party Library
+from pydantic import BaseModel, ConfigDict
+
+# Package Library
+from pydelity.extracting.schemas import FieldItemType, RenderingSettings
+from pydelity.providers.profiles import Effort
+from pydelity.review import ReviewIssue
+from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
+from pydelity.verifying.schemas import BreakCheckResult, BreakVerdict
+
+# Why a piece of page content is left out of the document: it is an item that
+# repeats what the earlier page printed, a table row that repeats the earlier
+# table's header, or a cell of a split row that repeats the cell above it.
+type LeftOutReason = Literal["repeated_item", "repeated_header_row", "repeat_cell"]
+
+
+class _Output(BaseModel):
+    """Base for the models stored in output files."""
+
+    model_config = ConfigDict(use_attribute_docstrings=True)
+
+
+class AssemblySettings(_Output):
+    """The assembly settings ``document.json`` depends on."""
+
+    check_retries: int
+    """How many times a model could answer again after failing the checks."""
+
+    effort: Effort
+    """How hard the models thought before answering."""
+
+    max_output_tokens: int
+    """The most tokens one model answer could contain, thinking included."""
+
+
+class AssemblyInputs(_Output):
+    """What ``document.json`` depends on, which its fingerprint covers."""
+
+    bookmarks: list[Bookmark] | None
+    """The PDF's bookmarks, from the survey's facts; ``None`` when they could not be
+    read."""
+
+    files: dict[str, str]
+    """Each page file and verdict file assembly read, by its path relative to the
+    output folder, such as ``pages/0003.json``, with the ``sha256:`` digest of its
+    bytes."""
+
+    instructions: str | None
+    """The user's assembly instructions, if any."""
+
+    keep_page_furniture: bool
+    """Whether page furniture is placed in the reading flow."""
+
+    model: str
+    """The assembly model, as ``<provider>:<model-id>``."""
+
+    pdf_sha256: str
+    """The PDF's SHA-256 hex digest."""
+
+    plain_text: bool
+    """Whether texts get plain versions."""
+
+    profile: Profile
+    """The survey's profile of the PDF."""
+
+    rendering: RenderingSettings
+    """How the page images were made."""
+
+    settings: AssemblySettings
+    """The assembly settings used."""
+
+
+class AssemblyRecord(_Output):
+    """How ``document.json`` was assembled."""
+
+    assembled_at: datetime
+    """When ``document.json`` was assembled (UTC)."""
+
+    fingerprint: str
+    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+
+    inputs: AssemblyInputs
+    """What ``document.json`` depends on."""
+
+    verified: bool
+    """Whether assembly's verifier was on and reviewed every model answer used."""
+
+
+class BreakDecision(_Output):
+    """A decision on a break whose judgments differ, used in place of its verdict."""
+
+    checks: list[BreakCheckResult]
+    """The result of each page-break check on the decision, in the order the checks
+    run."""
+
+    earlier_page_index: int
+    """The page before the break (0-based)."""
+
+    file: str
+    """The answer file that holds the decision, relative to the output folder."""
+
+    verdict: BreakVerdict
+    """The decision, with its reason."""
+
+
+class ContainerPiece(_Output):
+    """One page's part of a document container."""
+
+    bbox: list[float]
+    """The container's ``[x0, y0, x1, y1]`` in points on the displayed page."""
+
+    container: str
+    """The container's ID in the page file, such as ``p0003-c01``."""
+
+    page_index: int
+    """The page (0-based)."""
+
+
+class DocumentContainer(_Output):
+    """A bordered or shaded box in the document, which can span pages."""
+
+    container: str | None
+    """The ID of the document container this one sits inside, or ``None``."""
+
+    id: str
+    """The container's ID: ``c-`` and the ID of its first page container, such as
+    ``c-p0003-c01``."""
+
+    label: str
+    """The label of its first page container."""
+
+    pages: list[int]
+    """The pages it is on (0-based), in order."""
+
+    pieces: list[ContainerPiece]
+    """Its page containers, in page order."""
+
+
+class LeftOut(_Output):
+    """A piece of page content left out because a page-break verdict names a repeat."""
+
+    cell: int | None
+    """For a cell, its position in its row, from 0; ``None`` otherwise."""
+
+    decided: bool
+    """Whether a decision named it, rather than the break's kept verdict."""
+
+    earlier_page_index: int
+    """The page before the break whose verdict names it (0-based)."""
+
+    item: str
+    """The ID of the item it is, or is part of."""
+
+    page_index: int
+    """The page it is on (0-based)."""
+
+    reason: LeftOutReason
+    """Why it is left out."""
+
+    row: int | None
+    """For a table row or a cell, the row's position in its table, from 0; ``None``
+    otherwise."""
+
+
+class MarkerRecord(_Output):
+    """Words or symbols on a page that say content continues from the page before."""
+
+    cell: int | None
+    """When a table cell carries the marker, the cell's position in its row, from 0;
+    ``None`` otherwise."""
+
+    earlier_page_index: int
+    """The page before the break the marker is about (0-based)."""
+
+    item: str
+    """The ID of the item that carries the marker."""
+
+    page_index: int
+    """The page the marker is on (0-based)."""
+
+    row: int | None
+    """When a table cell carries the marker, the row's position in its table, from
+    0; ``None`` otherwise."""
+
+    text: str
+    """The marker, as printed."""
+
+    unit: str | None
+    """The ID of the unit that holds the marker's item, or ``None`` when the item is
+    left out."""
+
+
+class OutlineLeftOut(_Output):
+    """A heading left out of the outline."""
+
+    reason: str
+    """Why it is left out, such as that it titles a box or a table."""
+
+    unit: str
+    """The heading unit's ID."""
+
+
+class OutlineNode(_Output):
+    """A heading in the outline."""
+
+    parent: str | None
+    """The ID of the heading unit it sits under, or ``None`` at the top level."""
+
+    unit: str
+    """The heading unit's ID."""
+
+
+class Unmatched(_Output):
+    """A contents-page entry or bookmark that matches no heading in the outline."""
+
+    reason: str
+    """Why it matches none."""
+
+    ref: str
+    """A contents-page unit's ID, an entry's ID, a row as ``<unit id>/r<row>``, or a
+    bookmark as ``bookmark-<n>``, numbered from 0."""
+
+
+class Outline(_Output):
+    """The document's headings as a tree."""
+
+    left_out: list[OutlineLeftOut]
+    """The heading units left out of the outline, with why."""
+
+    nodes: list[OutlineNode]
+    """The heading units in the outline, in reading order, each with its parent."""
+
+    unmatched: list[Unmatched]
+    """The contents-page entries and bookmarks that match no heading, with why."""
+
+
+class Source(_Output):
+    """The page content a list entry or table cell was copied from."""
+
+    cell: int | None
+    """For a table cell, its position in its row, from 0; ``None`` otherwise."""
+
+    entry: str | None
+    """For a list entry, its ID in the page file, such as ``p0003-007.2``; ``None``
+    otherwise."""
+
+    item: str
+    """The item's ID in the page file."""
+
+    page_index: int
+    """The page (0-based)."""
+
+    row: int | None
+    """For a table cell, the row's position in its table, from 0; ``None``
+    otherwise."""
+
+
+class Text(_Output):
+    """A string of the document's words, with its plain version and translation."""
+
+    language: str | None
+    """The BCP-47 tag of the text's language, from the item it was copied from;
+    ``None`` when page extraction gave none."""
+
+    plain: str | None
+    """The text without the marks and notation that annotate it; ``None`` when no
+    plain version is held."""
+
+    text: str
+    """The text as printed."""
+
+    translation: str | None
+    """The text translated into ``translation.language``; ``None`` when no
+    translation is held."""
+
+    translation_plain: str | None
+    """The translation's plain version; ``None`` when none is held."""
+
+
+class UnitCell(_Output):
+    """One cell of a table unit. A cell covered by another cell's span is left out."""
+
+    col_span: int
+    """How many columns the cell spans: 1 for one column."""
+
+    figures: list[str]
+    """The IDs of the figure units shown in the cell."""
+
+    row_span: int
+    """How many rows the cell spans: 1 for one row."""
+
+    sources: list[Source]
+    """The page cells its text was copied from, in order."""
+
+    text: Text | None
+    """The cell's text; ``None`` when the cell is empty."""
+
+
+class UnitEntry(_Output):
+    """One entry of a list unit."""
+
+    id: str
+    """The entry's ID: its unit's ID and its position from 1, such as
+    ``u-p0003-007.2``."""
+
+    level: int
+    """How deeply the entry is nested: 0 for the top level."""
+
+    marker: str | None
+    """The entry's bullet or number as printed, from its first source, or ``None``."""
+
+    sources: list[Source]
+    """The page entries or text items its text was copied from, in order."""
+
+    text: Text
+    """The entry's text."""
+
+
+class UnitField(_Output):
+    """A form field's content."""
+
+    checked: bool | None
+    """Whether a checkbox or radio button is marked; ``None`` for other fields."""
+
+    field_type: FieldItemType
+    """The field's type."""
+
+    fillable_name: str | None
+    """The name of the PDF's fillable form field this is, or ``None``."""
+
+    options: list[Text]
+    """The choices of a choice field; empty for other fields."""
+
+    prompt: Text | None
+    """The field's printed label or question, or ``None``."""
+
+    value: Text | None
+    """The value filled in or written on the field, or ``None`` when it is empty."""
+
+
+class UnitFigure(_Output):
+    """A figure's content."""
+
+    crop: str
+    """The figure's image, cut from the page: its path relative to the output folder,
+    such as ``figures/p0003-004.png``."""
+
+    description: Text
+    """What the figure shows."""
+
+    text: Text | None
+    """Any text inside the figure, or ``None``."""
+
+
+class UnitPiece(_Output):
+    """One page item a unit was made from."""
+
+    bbox: list[float]
+    """The item's ``[x0, y0, x1, y1]`` in points on the displayed page."""
+
+    container: str | None
+    """The ID of the page container the item sits inside, or ``None``."""
+
+    entries: list[str] | None
+    """For a list item, the IDs of its entries the unit holds; ``None`` for other
+    kinds."""
+
+    item: str
+    """The item's ID in the page file."""
+
+    page_index: int
+    """The page (0-based)."""
+
+
+class UnitTable(_Output):
+    """A table unit's content: rows of cells, with spans as in HTML."""
+
+    header_rows: int
+    """How many rows at the top are header rows."""
+
+    rows: list[list[UnitCell]]
+    """The rows from top to bottom, each with its cells in reading order."""
+
+
+class Unit(_Output):
+    """One unit of the document: an item, or items joined across pages."""
+
+    caption_of: str | None
+    """For a caption, the ID of the unit that holds the item it captions; ``None``
+    for other units, and when that item is left out or does not exist."""
+
+    container: str | None
+    """The ID of the document container its first piece sits inside, or ``None``."""
+
+    entries: list[UnitEntry] | None
+    """A list's entries in reading order; ``None`` for other kinds."""
+
+    field: UnitField | None
+    """A field's content; ``None`` for other kinds."""
+
+    figure: UnitFigure | None
+    """A figure's content; ``None`` for other kinds."""
+
+    id: str
+    """The unit's ID: ``u-`` and the ID of its earliest item, such as
+    ``u-p0003-007``."""
+
+    joined: bool
+    """Whether the unit joins items from more than one page."""
+
+    kind: ItemKind
+    """What kind of content the unit holds, from its earliest item."""
+
+    label: str
+    """The label of its earliest item."""
+
+    latex: str | None
+    """A formula in LaTeX; ``None`` for other kinds."""
+
+    pages: list[int]
+    """The pages it was made from (0-based), in order."""
+
+    pieces: list[UnitPiece]
+    """The page items it was made from, in reading order."""
+
+    role: ItemRole
+    """The role of its earliest item."""
+
+    section_path: list[str]
+    """The IDs of the outline headings it sits under, outermost first; empty when it
+    sits under none."""
+
+    table: UnitTable | None
+    """A table's content; ``None`` for other kinds."""
+
+    text: Text | None
+    """The text of a text, code or formula unit; ``None`` for other kinds."""
+
+
+class TranslationSettings(_Output):
+    """The translation settings the translations depend on."""
+
+    check_retries: int
+    """How many times a model could answer again after failing the checks."""
+
+    effort: Effort
+    """How hard the models thought before answering."""
+
+    max_output_tokens: int
+    """The most tokens one model answer could contain, thinking included."""
+
+
+class TranslationInputs(_Output):
+    """What the translations depend on, which their fingerprint covers."""
+
+    assembly_fingerprint: str
+    """The fingerprint of the assembly the translations were made for."""
+
+    instructions: str | None
+    """The user's translation instructions, if any."""
+
+    model: str
+    """The translation model, as ``<provider>:<model-id>``."""
+
+    plain_text: bool
+    """Whether translations get plain versions."""
+
+    prompt_version: int
+    """The version of translation's prompts."""
+
+    settings: TranslationSettings
+    """The translation settings used."""
+
+    translate_to: str
+    """The language translated into, as a BCP-47 tag."""
+
+
+class TranslationRecord(_Output):
+    """How the document's translations were made."""
+
+    fingerprint: str | None
+    """``sha256:`` fingerprint of ``inputs``; ``None`` while the translations are held
+    from an earlier run."""
+
+    inputs: TranslationInputs | None
+    """What the translations depend on; ``None`` while they are held from an earlier
+    run."""
+
+    language: str
+    """The language of the translations, as a BCP-47 tag."""
+
+    translated_at: datetime
+    """When the translations were made (UTC)."""
+
+    verified: bool
+    """Whether translation's verifier was on and reviewed every model answer used."""
+
+
+class DocumentFile(_Output):
+    """The contents of ``document.json``: the whole PDF as one document."""
+
+    assembly: AssemblyRecord
+    """How the document was assembled."""
+
+    containers: list[DocumentContainer]
+    """The document's bordered or shaded boxes, in order of their first page."""
+
+    decisions: list[BreakDecision]
+    """The decisions on breaks whose two judgments differ, in break order."""
+
+    furniture: list[Unit]
+    """The page furniture, such as running headers, footers and page numbers, in
+    reading order, outside the reading flow; empty with
+    ``advanced.assembly.keep_page_furniture``, which places it in ``units``."""
+
+    issues: list[ReviewIssue]
+    """Assembly's review issues, then translation's."""
+
+    left_out: list[LeftOut]
+    """The pieces of page content left out as repeats, in page order."""
+
+    markers: list[MarkerRecord]
+    """The continuation markers, in page order."""
+
+    outline: Outline
+    """The document's headings as a tree."""
+
+    page_count: int
+    """The PDF's number of pages."""
+
+    pdf_sha256: str
+    """The PDF's SHA-256 hex digest."""
+
+    pydelity_version: str
+    """The pydelity version that wrote the file."""
+
+    schema_version: str
+    """The version of this file's schema, ``"MAJOR.MINOR"``."""
+
+    translation: TranslationRecord | None
+    """How the translations were made; ``None`` when the document holds none."""
+
+    units: list[Unit]
+    """The reading flow: the document's units in reading order."""

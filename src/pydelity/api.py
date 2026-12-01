@@ -15,6 +15,8 @@ works anywhere.
 - `verify_breaks` verifies the breaks between pages, running or reusing the survey
   and page extraction first, and saves a verdict file for each break in
   ``page_breaks/``.
+- `assemble` assembles the whole PDF as one document in reading order, running or
+  reusing the earlier steps first, and saves it as ``document.json``.
 - `run` runs the whole pipeline and records it in ``run.json`` and ``report.html``.
 - `load` reads an output folder back.
 
@@ -36,6 +38,7 @@ import pydantic_ai
 from loguru import logger
 
 # Package Library
+from pydelity.assembling.schemas import DocumentFile
 from pydelity.config.loading import ConfigSource, resolve_config
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import OverMaxCostDecision
@@ -44,6 +47,7 @@ from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline.runner import (
     SpendConfirmation,
     load_run,
+    run_assembly_step,
     run_estimate,
     run_extraction_step,
     run_measure,
@@ -121,6 +125,78 @@ def _resolve(
         ),
     )
     return resolved
+
+
+async def aassemble(
+    pdf: str | os.PathLike[str] | None = None,
+    *,
+    allow_over_max_cost: bool = False,
+    config: ConfigSource | None = None,
+    **settings: object,
+) -> DocumentFile | None:
+    """Assemble a PDF as one document in reading order, running earlier steps first.
+
+    The survey, the page files and the verdict files are reused when their inputs
+    are unchanged, and otherwise made, as `averify_breaks` makes them. Then the page
+    files and verdicts are assembled into ``document.json``, which is reused when
+    its inputs are unchanged. Every page of the PDF needs a current page file, so
+    with ``pages`` set, the document is assembled only when each other page has a
+    page file that page extraction would reuse. Otherwise a warning names the pages
+    without one, and nothing is assembled. It never pauses, writes no ``run.json``
+    and no report, and does not prompt for input.
+
+    Parameters
+    ----------
+    pdf
+        The PDF. Overrides a ``pdf`` in ``config``.
+    allow_over_max_cost
+        Whether to continue, with a warning, when the run could exceed ``max_cost``.
+        If false, such a run raises `BudgetExceededError` instead.
+    config
+        A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
+        of settings.
+    **settings
+        Settings by name, such as ``verify=True`` or
+        ``advanced={"assembly": {"keep_page_furniture": True}}``. They override
+        ``config``.
+
+    Returns
+    -------
+    DocumentFile | None
+        The document, or ``None`` when a page has no current page file.
+
+    Raises
+    ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, or the assembled
+        document does not hold every piece of page content once.
+    BudgetExceededError
+        If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
+    ConfigError
+        Listing every invalid setting, or naming a config file that cannot be read,
+        or ``pages`` naming a page past the PDF's last page.
+    ExtractionError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a page.
+    MissingApiKeyError
+        If the API key of a step's provider is not set.
+    PageBreakError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a break.
+    PdfError
+        If the PDF is empty, password-protected or cannot be opened.
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large, or
+        a request fails after the provider retries.
+    SurveyError
+        If the survey's model refuses, runs out of output tokens, or never gives an
+        answer that matches the survey's answer format.
+    """
+
+    resolved = _resolve(config=config, pdf=pdf, settings=settings)
+    return await run_assembly_step(
+        config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
+    )
 
 
 async def aestimate(
@@ -542,6 +618,73 @@ async def averify_breaks(
     resolved = _resolve(config=config, pdf=pdf, settings=settings)
     return await run_page_breaks_step(
         config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
+    )
+
+
+def assemble(
+    pdf: str | os.PathLike[str] | None = None,
+    *,
+    allow_over_max_cost: bool = False,
+    config: ConfigSource | None = None,
+    **settings: object,
+) -> DocumentFile | None:
+    """Assemble a PDF as one document (the sync version of `aassemble`).
+
+    Parameters
+    ----------
+    pdf
+        The PDF. Overrides a ``pdf`` in ``config``.
+    allow_over_max_cost
+        Whether to continue, with a warning, when the run could exceed ``max_cost``.
+        If false, such a run raises `BudgetExceededError` instead.
+    config
+        A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
+        of settings.
+    **settings
+        Settings by name. They override ``config``.
+
+    Returns
+    -------
+    DocumentFile | None
+        The document, or ``None`` when a page has no current page file.
+
+    Raises
+    ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, or the assembled
+        document does not hold every piece of page content once.
+    BudgetExceededError
+        If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
+    ConfigError
+        Listing every invalid setting, or naming a config file that cannot be read,
+        or ``pages`` naming a page past the PDF's last page.
+    ExtractionError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a page.
+    MissingApiKeyError
+        If the API key of a step's provider is not set.
+    PageBreakError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a break.
+    PdfError
+        If the PDF is empty, password-protected or cannot be opened.
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large, or
+        a request fails after the provider retries.
+    RuntimeError
+        If called while an event loop is running, as in Jupyter or async code. Use
+        ``await pydelity.aassemble(...)`` there instead.
+    SurveyError
+        If the survey's model refuses, runs out of output tokens, or never gives an
+        answer that matches the survey's answer format.
+    """
+
+    return run_sync(
+        aassemble,
+        allow_over_max_cost=allow_over_max_cost,
+        config=config,
+        pdf=pdf,
+        **settings,
     )
 
 

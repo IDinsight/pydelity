@@ -118,7 +118,7 @@ deletions, SHA-256
 
 ### DEV-002 — `document.json` from the page files, in code, from Python
 
-`Status`: `PENDING` `Depends On`: `DEV-001` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-001` `Acceptance`:
 `AC-002, AC-006, AC-011, AC-012, AC-013, AC-014, AC-015, AC-018, AC-019, AC-020, AC-025, AC-057, AC-078, AC-079, AC-080`
 
 **Goal**
@@ -168,6 +168,78 @@ copied unchanged, an atom check that fails on a missing, an extra and a
 duplicate atom) and on a folder the stand-in makes for
 `irs_form_1040a_1965_scan`: a first run, a rerun with no work, a damaged
 `document.json`. Needs the package reinstalled (see **Plan Notes**).
+
+Ran 2026-11-30 from the repo root on HEAD `b2b2160` plus uncommitted changes
+(`git diff HEAD -- src scripts examples docs`: 4 files, 363 insertions, 3
+deletions; new `src/pydelity/assembling/` with 4 modules, 2,461 lines; SHA-256
+of that diff followed by the 4 new files' bytes in name order
+`79c4d83332a7b04c1a66faadd6938f6eb6b5c573eef1c6e7bb9f0bffaa8cdaab`):
+
+- `uv sync --locked --reinstall-package pydelity`, outside the sandbox, after
+  `assembling/` existed; `import pydelity` from outside the repo then finds
+  `assemble` and `DocumentFile`.
+- The lint commands passed; interrogate 100%.
+- pytest: 292 passed, 70 warnings (the existing `missing_page_files` warnings);
+  no test failed. Doctests: 42 passed, 1 skipped.
+- `.venv/bin/python -I <scratchpad>/check_dev_002.py <scratchpad>`: 36 of 36
+  checks passed.
+  - Hand-built pages over 4 pages and 3 breaks: a sentence across a break with a
+    repeated item; a table across three pages; a list in a container across a
+    break; a box in two forms whose container holds a nested container; a
+    `no_content` break that ends every chain. They gave the three expected
+    chains, two document containers (one nested in the other), and units with
+    the expected document containers.
+  - 11 `verdict_not_applied` issues, one per case, each on the page before the
+    break: a missing container; a box naming a text item, page furniture or two
+    tables; a marker on a missing item; a marker with a row but no cell; a
+    repeated item missing or page furniture; a piece ending in a missing item, a
+    missing entry or page furniture.
+  - Pieces, entry IDs and sources, table rows and cells, field texts, captions
+    (and `None` for a missing captioned item), markers with their units, and
+    Arabic and Chinese text copied unchanged.
+  - The atom check passed with and without page furniture in the flow and with
+    `left_out` items and rows, and failed naming a missing, an extra and a
+    duplicated atom.
+  - Assembly's build on the hand-built pages wrote
+    `<scratchpad>/dev_002_hand_built/document_keep_furniture_{false,true}.json`:
+    18 units and 4 furniture units, or 22 units with furniture placed in the
+    flow. Each chain was logged.
+  - A copy of the 0.4.0 stand-in folder for `irs_form_1040a_1965_scan`, with
+    `cost.jsonl` removed, under the stand-in provider: the first
+    `pydelity.assemble` wrote `document.json` with all 31 items as units, reused
+    every earlier output and made no request. A rerun reused `document.json`. A
+    damaged one gave the damaged-output warning and was built again.
+    `keep_page_furniture` built it again. `pages="1"` still assembled from the
+    reusable page files. With a page file removed, it returned `None` with the
+    `missing_page_files` warning and wrote no `document.json`. No run made a
+    request.
+- Reference pages regenerated and formatted: `python-api.md` gains `assemble`,
+  `aassemble`, `AssemblyError` and `DocumentFile`.
+
+**Implementation Notes**
+
+- Values only the drops use are listed with the drops in DEV-004: more repeated
+  header rows than the table has, a `cell_joins` list whose length does not
+  match the merged row, and a repeated item that is also where a piece starts.
+  In this step nothing is left out, so those values change nothing yet.
+- `AssemblyInputs` has no `prompt_version` until `assembling/prompts.py` exists
+  in DEV-004. Adding it changes the fingerprint, so DEV-004 builds
+  `document.json` again.
+- `AssemblyRecord.answers` and `TranslationRecord.answers` come with the answer
+  files in DEV-004 and DEV-009. `TranslationRecord` and `TranslationInputs`
+  exist only as `DocumentFile.translation`'s type, which is `None` until
+  translation runs.
+- With no model answer used, `assembly.verified` equals `verify_assembly`, so a
+  file built with the verifier on is reused while it stays on.
+- The page files and verdict files are named in `AssemblyInputs.files` by their
+  path relative to the output folder, with the SHA-256 of their bytes. Assembly
+  reads the verdict files from disk for their bytes and stops with
+  `AssemblyError` if one is missing, damaged or made from other page files.
+- Names added beyond the approved list: `AssemblySettings` and
+  `TranslationSettings` (the step settings inside each step's inputs, as
+  `PageInputs.settings` and `BreakInputs.settings` are), `AssemblyInputs.files`,
+  `LeftOutReason`, and the module-level `assemble_document`,
+  `DOCUMENT_FILE_NAME`, `BreakLinks`, `Chain` and their helpers.
 
 ### DEV-003 — Assembly in runs, `load`, the CLI and the report
 
@@ -246,7 +318,12 @@ verdicts exist), `src/pydelity/report/html.py`.
   the chain cannot be joined, the chain stays split and `chain_split` is listed.
 - Code copies each referenced text and joins it as **Joining text** says; tables
   keep the answer's rows and spans; repeated items, header rows and `repeat`
-  cells become `left_out` records; markers name their unit.
+  cells become `left_out` records; markers name their unit. The values only the
+  drops use and code cannot apply are listed as `verdict_not_applied`: more
+  repeated header rows than the table has (the rows that exist are dropped), a
+  `cell_joins` list whose length does not match the merged row (the joins for
+  cells that exist apply), and a repeated item that is also where a piece starts
+  (it is kept).
 - Each accepted answer is saved in `assembly/chain-<16 hex>.json` and reused; a
   changed page file or verdict re-requests only its chains; a failed request
   writes no `document.json`.
@@ -635,10 +712,12 @@ recorded); pytest and doctests.
 - Order: DEV-005, DEV-006 and DEV-007 each depend only on DEV-004 and may run in
   any order; DEV-009 needs only DEV-007.
 - The venv's editable install is a setuptools link tree
-  (`build/__editable__.pydelity-0.4.0-py3-none-any/`), so the new packages do
-  not import from the venv until the package is reinstalled
-  (`uv sync --locked --reinstall-package pydelity`, outside the sandbox, with
-  the user's go-ahead). DEV-002 needs it, since `api.py` imports `assembling`.
+  (`build/__editable__.pydelity-0.4.0-py3-none-any/`) that links only the files
+  that exist when it is installed. A step that adds a module needs
+  `uv sync --locked --reinstall-package pydelity`, outside the sandbox, with the
+  user's go-ahead, after the module exists: DEV-002 (`assembling/`), DEV-004
+  (`prompts.py`, `validators.py`, `agents.py`, `llm.py`, `utils/answers.py`) and
+  DEV-009 (`translating/`).
 - Tests are Tester's, the stand-in's new routes and canned answers included.
   Tests of a replaced contract fail until Tester updates them: from DEV-001,
   code building a `LedgerEntry` without `target`; from DEV-003, runs that now
