@@ -54,6 +54,11 @@ TYPICAL_BREAK_OUTPUT_TOKENS = 4_000
 # copying it, so it is set to the same value as a page-break verdict.
 TYPICAL_CHAIN_OUTPUT_TOKENS = 4_000
 
+# The output tokens of a typical decision on a break whose two judgments differ,
+# thinking included, for the estimate. A decision is a page-break verdict, so it is
+# set to the same value as one.
+TYPICAL_DECISION_OUTPUT_TOKENS = 4_000
+
 # The output tokens of a typical survey answer, thinking included, for the estimate.
 TYPICAL_OUTPUT_TOKENS = 8_000
 
@@ -197,15 +202,17 @@ def _unpriced_message(model: str) -> str:
 
 @dataclass(frozen=True)
 class AssemblyRequestSize:
-    """How large one chain's request is, for the assembly estimate.
+    """How large one decision's or chain's request is, for the assembly estimate.
 
     Attributes
     ----------
     chars
-        The request's instructions, the chain's pages' details, what the verdicts
-        say about it and the answer format, in characters, without the images.
+        The request's instructions, its pages' details, the judgments or what the
+        verdicts say about the chain, and the answer format, in characters, without
+        the images.
     images
-        How many page images the request carries: one per page of the chain.
+        How many page images the request carries: two for a decision, one per page
+        for a chain.
     """
 
     chars: int
@@ -442,15 +449,20 @@ class SpendGuard:
 
 
 def estimate_assembly(
-    *, chains: Sequence[AssemblyRequestSize], config: Config
+    *,
+    chains: Sequence[AssemblyRequestSize],
+    config: Config,
+    decisions: Sequence[AssemblyRequestSize],
+    possible_decisions: Sequence[AssemblyRequestSize],
 ) -> StepEstimate:
     """Estimate what assembly will cost, before anything is spent.
 
-    Each chain's input tokens are its request size divided by
-    `PROMPT_CHARS_PER_TOKEN`, plus the provider's tokens per image for each of its
-    page images. The expected cost is one joiner request per chain with
-    `TYPICAL_CHAIN_OUTPUT_TOKENS` of output. The maximum is the first request and
-    every check retry, each with ``max_output_tokens`` of output and the earlier
+    Each request's input tokens are its size divided by `PROMPT_CHARS_PER_TOKEN`,
+    plus the provider's tokens per image for each of its page images. The expected
+    cost is one arbiter request per decision with `TYPICAL_DECISION_OUTPUT_TOKENS`
+    of output and one joiner request per chain with `TYPICAL_CHAIN_OUTPUT_TOKENS`.
+    The maximum is the first request and every check retry of each, possible
+    decisions included, each with ``max_output_tokens`` of output and the earlier
     answers added to its input. Both ignore prompt caching, so they overestimate.
 
     Parameters
@@ -459,12 +471,19 @@ def estimate_assembly(
         The size of each chain's request, for the chains with no answer to reuse.
     config
         The run's settings.
+    decisions
+        The size of each decision's request, for the breaks whose two judgments
+        differ and whose decision has no answer to reuse.
+    possible_decisions
+        The size of each decision request that could be made, counted in the
+        maximum only: before the verdicts exist, one per break when page-break
+        verification's verifier is on.
 
     Returns
     -------
     StepEstimate
-        The step's expected and maximum cost; reused when no chain is to be asked
-        about.
+        The step's expected and maximum cost; reused when no decision is to be made
+        and no chain is to be asked about.
     """
 
     choice = config.assembly_model
@@ -473,30 +492,38 @@ def estimate_assembly(
     longest = settings.max_output_tokens
     attempts = settings.check_retries + 1
 
-    expected: list[Decimal | None] = []
-    maximum: list[Decimal | None] = []
-    for size in chains:
-        input_tokens = (
+    def input_tokens(size: AssemblyRequestSize) -> int:
+        """Count a request's input tokens: its text and its page images."""
+
+        return (
             math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN)
             + size.images * choice.profile.image_tokens
         )
-        expected.append(
-            _price(
-                config=config,
-                input_tokens=input_tokens,
-                model=model,
-                output_tokens=min(longest, TYPICAL_CHAIN_OUTPUT_TOKENS),
-            )
+
+    expected: list[Decimal | None] = [
+        _price(
+            config=config,
+            input_tokens=input_tokens(size),
+            model=model,
+            output_tokens=min(longest, typical),
         )
-        maximum += [
-            _price(
-                config=config,
-                input_tokens=input_tokens + attempt * longest,
-                model=model,
-                output_tokens=longest,
-            )
-            for attempt in range(attempts)
-        ]
+        for sizes, typical in (
+            (decisions, TYPICAL_DECISION_OUTPUT_TOKENS),
+            (chains, TYPICAL_CHAIN_OUTPUT_TOKENS),
+        )
+        for size in sizes
+    ]
+    every = [*decisions, *possible_decisions, *chains]
+    maximum: list[Decimal | None] = [
+        _price(
+            config=config,
+            input_tokens=input_tokens(size) + attempt * longest,
+            model=model,
+            output_tokens=longest,
+        )
+        for size in every
+        for attempt in range(attempts)
+    ]
 
     expected_usd, max_usd = _sum_or_none(expected), _sum_or_none(maximum)
     priced = expected_usd is not None and max_usd is not None
@@ -507,8 +534,8 @@ def estimate_assembly(
         model=model,
         name="assembly",
         pages=None,
-        requests_max=len(chains) * attempts,
-        reused=not chains,
+        requests_max=len(every) * attempts,
+        reused=not decisions and not chains,
         verifier=False,
     )
 

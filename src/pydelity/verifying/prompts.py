@@ -50,8 +50,13 @@ _DIRECTIONS = {
     "ttb": "The survey found the page written top to bottom, in vertical columns.",
 }
 
+# The version of the prompt. Increase it whenever the text of the instructions or of
+# the page text changes, so a saved verdict file made with the older prompt is made
+# again.
+PROMPT_VERSION = 1
+
 # The rules a verdict follows.
-_RULES = f"""\
+VERDICT_RULES = f"""\
 What you get. Each of the two pages comes as an upright image, after a text that \
 lists the page's containers and items as another model extracted them, in reading \
 order, each with its ID. Boxes are [x0, y0, x1, y1] on a grid of {GRID} units across \
@@ -166,11 +171,6 @@ Nothing carrying on is a valid answer. Set continues to true when you list at le
 one piece, and to false with no pieces when nothing carries on. Decide from what the \
 pages show, and in reason quote the text that decides it."""
 
-# The version of the prompt. Increase it whenever the text of the instructions or of
-# the page text changes, so a saved verdict file made with the older prompt is made
-# again.
-PROMPT_VERSION = 1
-
 
 def _box(bbox: Sequence[float], page: PageFile) -> list[int]:
     """Map a box in points on the displayed page to the upright image's grid.
@@ -213,68 +213,6 @@ def _entry(entry: Entry) -> dict[str, object]:
         "marker": entry.marker,
         "text": entry.text,
     }
-
-
-def _hints(context: BreakContext) -> str:
-    """Write the survey's hints about how content continues across pages.
-
-    Parameters
-    ----------
-    context
-        The break's context.
-
-    Returns
-    -------
-    str
-        The heading, the continuation notes and the start markers, each list being
-        ``none`` when the survey gave none.
-    """
-
-    notes = [f"- {note}" for note in context.continuation_notes]
-    markers = [
-        f"- {json_line(marker.text)}: {marker.description}"
-        for marker in context.start_markers
-    ]
-    return (
-        "Hints from the survey, which read the whole PDF. They describe the whole PDF, "
-        "can be wrong, and the pages override them. Their page numbers are page "
-        "indexes, which start at 0.\n"
-        "How content continues from one page to the next:\n"
-        + ("\n".join(notes) or "none")
-        + "\nStart markers, text that marks where a new unit of content starts:\n"
-        + ("\n".join(markers) or "none")
-    )
-
-
-def _page_text(page: PageFile, *, side: str) -> str:
-    """Write what is sent about one page of the break before its image.
-
-    Parameters
-    ----------
-    page
-        The page file.
-    side
-        ``before`` or ``after``, the page's side of the break.
-
-    Returns
-    -------
-    str
-        The page's index and number, the turn applied to its image, the writing
-        direction the survey found, its column order when set, and its containers
-        and items, one per line.
-    """
-
-    containers = [container_line(container, page) for container in page.containers]
-    items = [item_line(item, page) for item in page.items]
-    return (
-        f"The page {side} the break: page index {page.page_index}, page "
-        f"{page.page_number}. Its image follows this text.\n"
-        + page_about(page)
-        + "\nContainers, one per line:\n"
-        + ("\n".join(containers) or "none")
-        + "\nItems in reading order, one per line:\n"
-        + ("\n".join(items) or "none")
-    )
 
 
 def _table(table: Table) -> dict[str, object]:
@@ -324,6 +262,37 @@ class BreakPrompts:
     earlier_text: str
     later_text: str
     system_message: str
+
+
+def break_page_text(page: PageFile, *, side: str) -> str:
+    """Write what is sent about one page of the break before its image.
+
+    Parameters
+    ----------
+    page
+        The page file.
+    side
+        ``before`` or ``after``, the page's side of the break.
+
+    Returns
+    -------
+    str
+        The page's index and number, the turn applied to its image, the writing
+        direction the survey found, its column order when set, and its containers
+        and items, one per line.
+    """
+
+    containers = [container_line(container, page) for container in page.containers]
+    items = [item_line(item, page) for item in page.items]
+    return (
+        f"The page {side} the break: page index {page.page_index}, page "
+        f"{page.page_number}. Its image follows this text.\n"
+        + page_about(page)
+        + "\nContainers, one per line:\n"
+        + ("\n".join(containers) or "none")
+        + "\nItems in reading order, one per line:\n"
+        + ("\n".join(items) or "none")
+    )
 
 
 def container_line(container: Container, page: PageFile) -> str:
@@ -441,9 +410,9 @@ def judge_break(
         earlier_text=(
             f"Page break between page indexes {first} and {second} (pages {first + 1} "
             f"and {second + 1} of {context.page_count})\n\n"
-            + _page_text(earlier, side="before")
+            + break_page_text(earlier, side="before")
         ),
-        later_text=_page_text(later, side="after"),
+        later_text=break_page_text(later, side="after"),
         system_message=judge_instructions(context),
     )
 
@@ -468,10 +437,10 @@ def judge_instructions(context: BreakContext) -> str:
         "page after it, and how each piece joins. A program joins the two pages' "
         "items from your verdict. It knows no language, so your verdict must say "
         "everything it needs.\n\n"
-        f"{_RULES}\n\n"
+        f"{VERDICT_RULES}\n\n"
         "Your answer is checked by code for consistency, and you will be told what "
         "to fix if a check fails.\n\n"
-        f"{_hints(context)}"
+        f"{survey_hints(context)}"
     )
     return with_user_instructions(
         system_message, context.instructions, subject="page breaks"
@@ -503,6 +472,37 @@ def page_about(page: PageFile) -> str:
     if page.column_order is not None:
         about.append(_COLUMN_ORDERS[page.column_order])
     return " ".join(about)
+
+
+def survey_hints(context: BreakContext) -> str:
+    """Write the survey's hints about how content continues across pages.
+
+    Parameters
+    ----------
+    context
+        The break's context.
+
+    Returns
+    -------
+    str
+        The heading, the continuation notes and the start markers, each list being
+        ``none`` when the survey gave none.
+    """
+
+    notes = [f"- {note}" for note in context.continuation_notes]
+    markers = [
+        f"- {json_line(marker.text)}: {marker.description}"
+        for marker in context.start_markers
+    ]
+    return (
+        "Hints from the survey, which read the whole PDF. They describe the whole PDF, "
+        "can be wrong, and the pages override them. Their page numbers are page "
+        "indexes, which start at 0.\n"
+        "How content continues from one page to the next:\n"
+        + ("\n".join(notes) or "none")
+        + "\nStart markers, text that marks where a new unit of content starts:\n"
+        + ("\n".join(markers) or "none")
+    )
 
 
 def with_user_instructions(

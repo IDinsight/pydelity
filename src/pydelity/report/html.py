@@ -25,6 +25,7 @@ from pathlib import Path
 
 # Package Library
 from pydelity.assembling.schemas import (
+    BreakDecision,
     DocumentContainer,
     DocumentFile,
     LeftOut,
@@ -624,6 +625,61 @@ def _cost_section(record: RunRecord) -> str:
     )
 
 
+def _decisions_table(decisions: list[BreakDecision], *, boxed: set[int]) -> str:
+    """List the decisions at breaks whose two judgments differ.
+
+    Parameters
+    ----------
+    decisions
+        The decisions, in break order.
+    boxed
+        The pages whose boxes the report draws, which links can go to.
+
+    Returns
+    -------
+    str
+        A ``table`` element.
+    """
+
+    rows = []
+    for decision in decisions:
+        earlier = decision.earlier_page_index
+        verdict = decision.verdict
+        pieces = "; ".join(
+            f"{_escape(piece.join)}: "
+            + _page_item_link(piece.earlier_item, boxed=boxed, page_index=earlier)
+            + " to "
+            + _page_item_link(piece.later_item, boxed=boxed, page_index=earlier + 1)
+            for piece in verdict.pieces
+        )
+        failed = [str(result.name) for result in decision.checks if not result.passed]
+        rows.append(
+            [
+                _Html(
+                    f'<a class="ref" href="#{_break_anchor(earlier)}">{earlier + 1} '
+                    f"and {earlier + 2}</a>"
+                ),
+                "yes" if verdict.continues else "no",
+                _Html(pieces or "none"),
+                verdict.reason,
+                "failed: " + ", ".join(failed) if failed else "passed",
+                decision.file,
+            ]
+        )
+    return _table(
+        caption=None,
+        headers=[
+            "Break between pages",
+            "Content continues",
+            "Pieces",
+            "Reason",
+            "Checks",
+            "Answer file",
+        ],
+        rows=rows,
+    )
+
+
 def _definitions(items: list[tuple[str, str]]) -> str:
     """List terms and their values.
 
@@ -651,7 +707,7 @@ def _document_section(
     item_units: dict[str, str],
     review: list[ReviewIssue],
 ) -> str:
-    """Show the document: its counts, units, furniture, containers, markers, repeats.
+    """Show the document: its counts, units, furniture and what assembly found.
 
     Parameters
     ----------
@@ -695,6 +751,7 @@ def _document_section(
     counts = [
         ("Units in the reading flow", str(len(document.units))),
         ("Units joined across pages", str(sum(unit.joined for unit in document.units))),
+        ("Decisions at breaks whose judgments differ", str(len(document.decisions))),
         ("Chains", f"{chains}: {chains - split} joined, {split} split"),
         ("Page furniture", furniture),
         ("Containers", str(len(document.containers))),
@@ -709,6 +766,11 @@ def _document_section(
     ]
     if document.furniture:
         parts += ["<h3>Page furniture</h3>", cards(document.furniture)]
+    if document.decisions:
+        parts += [
+            "<h3>Decisions at breaks whose judgments differ</h3>",
+            _decisions_table(document.decisions, boxed=boxed),
+        ]
     if document.containers:
         parts += [
             "<h3>Containers</h3>",

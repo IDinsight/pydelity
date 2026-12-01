@@ -13,8 +13,10 @@ reading flow, a page-furniture unit, or a ``left_out`` record.
 A chain's answer (`ChainAnswer`) names page content by reference and holds none of
 its text: code copies the text from the page files. Like the other steps' answers, it
 uses only strings, integers, booleans, enums, lists and objects, with no patterns or
-bounds, so it fits both providers' structured output. Each accepted answer is saved
-in ``assembly/`` as an answer file, such as `ChainAnswerFile`.
+bounds, so it fits both providers' structured output. A decision at a break whose two
+judgments differ is a page-break verdict (`BreakVerdict`). Each accepted answer is
+saved in ``assembly/`` as an answer file, such as `ChainAnswerFile` or
+`DecisionAnswerFile`.
 
 Output models accept fields they do not know, so a file written by a newer pydelity
 with the same major ``schema_version`` still loads.
@@ -32,7 +34,7 @@ from pydelity.extracting.schemas import FieldItemType, RenderingSettings
 from pydelity.providers.profiles import Effort
 from pydelity.review import AssemblyCheckName, CheckFailure, ReviewIssue
 from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
-from pydelity.verifying.schemas import BreakCheckResult, BreakVerdict
+from pydelity.verifying.schemas import BreakCheckResult, BreakPage, BreakVerdict
 
 # What a model answer assembly saves is about: a chain of items joined across pages, a
 # decision at a break whose two judgments differ, the outline, or a batch of plain
@@ -74,8 +76,9 @@ class AssemblyCheckResult(_Output):
 class AnswerRecord(_Output):
     """A model answer ``document.json`` was built from."""
 
-    checks: list[AssemblyCheckResult]
-    """The result of each check on the answer, in the order the checks run."""
+    checks: list[AssemblyCheckResult | BreakCheckResult]
+    """The result of each check on the answer, in the order the checks run. A
+    decision is checked with page-break verification's checks."""
 
     file: str
     """The answer file, relative to the output folder, such as
@@ -85,8 +88,8 @@ class AnswerRecord(_Output):
     """What the answer is about."""
 
     page_index: int | None
-    """The first page the answer is about (0-based): a chain's first page, or
-    ``None`` when no single page applies."""
+    """The first page the answer is about (0-based): a chain's first page or the
+    page before a decision's break, or ``None`` when no single page applies."""
 
     target: str | None
     """What the answer is about besides its page: a chain's unit ID, or ``None``."""
@@ -363,6 +366,74 @@ class ContainerPiece(_Output):
 
     page_index: int
     """The page (0-based)."""
+
+
+class DecisionInputs(_Output):
+    """What a decision on a break depends on, which its fingerprint covers."""
+
+    break_file_sha256: str
+    """``sha256:`` digest of the break's verdict file, which holds both judgments
+    and the survey's hints."""
+
+    earlier: BreakPage
+    """The page before the break and its page file."""
+
+    instructions: str | None
+    """The user's assembly instructions, if any."""
+
+    later: BreakPage
+    """The page after the break and its page file."""
+
+    model: str
+    """The assembly model, as ``<provider>:<model-id>``."""
+
+    pdf_sha256: str
+    """The PDF's SHA-256 hex digest."""
+
+    prompt_version: int
+    """The version of assembly's prompts."""
+
+    rendering: RenderingSettings
+    """How the page images were made."""
+
+    settings: AssemblySettings
+    """The assembly settings used."""
+
+
+class DecisionAnswerFile(_Output):
+    """The contents of ``assembly/decision-<16 hex digits>.json``: one decision.
+
+    A decision is made at a break whose verifier ran and whose two judgments differ.
+    It takes the place of the break's kept verdict.
+    """
+
+    answer: BreakVerdict
+    """The model's accepted decision, with its reason."""
+
+    answered_at: datetime
+    """When the decision was accepted and the file written (UTC)."""
+
+    attempts: int
+    """How many answers the model gave: 1 plus the retries used."""
+
+    checks: list[BreakCheckResult]
+    """The result of each page-break check on the decision, in the order the checks
+    run. A decision that still fails one is used and its failures are listed."""
+
+    fingerprint: str
+    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+
+    inputs: DecisionInputs
+    """What the decision depends on."""
+
+    kind: Literal["decision"]
+    """What the answer is about."""
+
+    pydelity_version: str
+    """The pydelity version that wrote the file."""
+
+    schema_version: str
+    """The version of this file's schema, ``"MAJOR.MINOR"``."""
 
 
 class DocumentContainer(_Output):

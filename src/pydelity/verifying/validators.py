@@ -2636,6 +2636,35 @@ CHECKS: dict[BreakCheckName, Check] = {
 }
 
 
+def check_issues(
+    checks: Sequence[BreakCheckResult], *, earlier: PageFile, later: PageFile
+) -> list[ReviewIssue]:
+    """Turn each failure of the checks on a verdict into a review issue.
+
+    Parameters
+    ----------
+    checks
+        The check results on the verdict, from `check_results`.
+    earlier
+        The page file of the page before the break.
+    later
+        The page file of the page after the break.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        One issue per failure, in the order the checks run, each on the page before
+        the break, naming both pages in its message, with step ``page_breaks``.
+    """
+
+    ids = _page_ids(earlier) | _page_ids(later)
+    return [
+        _issue(failure, ids=ids, name=result.name, page_index=earlier.page_index)
+        for result in checks
+        for failure in result.failures
+    ]
+
+
 def check_results(
     failures: Mapping[BreakCheckName, list[CheckFailure]], *, attempts: int
 ) -> list[BreakCheckResult]:
@@ -2900,19 +2929,13 @@ def review_issues(  # noqa: PLR0913 - the break's pages, verdict, and what was f
     """
 
     ids = _page_ids(earlier) | _page_ids(later)
-    found: list[tuple[BreakCheckName | BreakHintName, CheckFailure]] = [
-        (result.name, failure) for result in checks for failure in result.failures
-    ]
+    issues = check_issues(checks, earlier=earlier, later=later)
     if verification is None or verification.differences:
-        found += [
-            (result.name, difference)
+        issues += [
+            _issue(difference, ids=ids, name=result.name, page_index=earlier.page_index)
             for result in hints
             for difference in result.differences
         ]
-    issues = [
-        _issue(failure, ids=ids, name=name, page_index=earlier.page_index)
-        for name, failure in found
-    ]
     issues += _box_issues(
         earlier=earlier, later=later, verdict=verdict, verification=verification
     )

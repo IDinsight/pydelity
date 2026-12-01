@@ -571,7 +571,7 @@ outside the sandbox, and the new modules load from the installed tree.
 
 ### DEV-005 — Decisions at breaks whose judgments differ
 
-`Status`: `PENDING` `Depends On`: `DEV-004` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-004` `Acceptance`:
 `AC-027, AC-051, AC-052, AC-059`
 
 **Goal**
@@ -607,6 +607,112 @@ The lint commands; pytest and doctests; a scratchpad script with `FunctionModel`
 on hand-built verdicts with differences: a decision that adds a link, one that
 removes one, one failing a check then passing, one still failing and kept, and a
 rerun with no request.
+
+Ran 2026-11-30 from the repo root on HEAD `0352e19` plus uncommitted changes:
+`git diff HEAD -- src scripts examples docs` (10 files, 1,612 insertions, 441
+deletions; SHA-256 of that diff
+`8ea655644daecfc2c628ea08acce0a9442b3a9e90f3db9bf0e3c0411090d6ba4`). No new
+modules, so no reinstall. `check_dev_005.py` ran with `PYTHONPATH=src`, the
+other two scripts with `PYTHONPATH=src:.` for the mock providers.
+
+- The lint commands passed; interrogate 100%.
+- pytest: 272 passed, 20 failed, 70 warnings. The 20 failures are the same 20
+  tests that fail on HEAD `0352e19` (the HEAD tree's `src/` on `PYTHONPATH`,
+  failure lists compared): DEV-003's 10 and DEV-004's 10. DEV-005 adds none.
+- Doctests: 43 passed, 1 skipped.
+- `<scratchpad>/check_dev_005.py`: 39 of 39 checks passed, with a
+  `FunctionModel` behind `LedgerModel` on four hand-built page files and three
+  verdicts, page images from `irs_form_1040_1950.pdf`, and page-break
+  verification's verifier on:
+  - Break 0's kept verdict says nothing continues and its verifier joins a
+    hyphenated word; break 1's kept verdict joins two paragraphs and its
+    verifier says nothing continues; break 2 has one judgment. The plan lists
+    two decisions to make and, from the kept verdicts, the chain across break 1
+    to ask about. The estimate counts 2 decisions with 2 images each and 12
+    requests at most.
+  - The run made 3 decision requests (break 0's first decision names `p0000-099`
+    and is sent back with a message naming it), then asked about the chains of
+    the effective verdicts, `u-p0000-002` and `u-p0002-002`. The added link
+    reads "The quick brown fox jumped over the lazy dog."; break 1's paragraphs
+    stay apart; break 2 keeps its verdict. `document.json.decisions` holds both,
+    in break order, with their reasons and files
+    `assembly/decision-<16 hex>.json`; the answer records list the decisions
+    first, with no target; break 0's file records 2 attempts and passing checks;
+    the ledger has 3 `arbiter` rows on pages 0 and 1 with no target.
+  - The request: first line "Break to decide between page indexes 0 and 1.",
+    then a JPEG image, the later page's text, its image, the judgments and a
+    cache point. The judgments text gives the kept verdict, then the verifier's,
+    each as one line of JSON, then the survey's hints. No "Page index 0 (" or
+    "Page break between page indexes". The instructions carry the page-break
+    verdict rules, the decision paragraph, and the user's assembly instructions
+    last.
+  - A rerun reused `document.json` with no request; with `document.json` deleted
+    it was rebuilt from the saved decisions and chains with no request. With
+    break 0's decision file deleted and a different decision given, only break 0
+    was decided again and only its chain asked about again. A changed page 0
+    decided break 0 again and reused break 1's decision.
+  - With `overwrite`, a decision for break 1 that says content continues with no
+    pieces fails `continues` three times; it is kept, its file's checks record
+    the failure, and the issue reads "pages 2 and 3: continues: continues is
+    true, but pieces is empty. Name each piece that continues, or set continues
+    to false", with step `assembly` and details `file`, `kind` `decision` and
+    `pages` `[1, 2]`. The report's document section shows the count and a
+    decisions table with "failed: continues".
+  - Before verdicts, one possible decision per break with the verifier on and
+    none with it off; they raise the maximum, not the expected cost.
+- `<scratchpad>/make_dev_005_folder.py <folder>`: the mock providers answer the
+  survey, page extraction and page-break verification of the 1965 stand-in with
+  the verifier on; the judge says nothing continues and the verifier joins
+  `p0000-018` to `p0001-010`, so `run.json` lists one `verdicts_differ` issue.
+  Stand-ins replace `ask_arbiter` (it follows the verifier) and `ask_joiner`.
+  The summary reads "assembly completed (30 units in the reading flow, 0 outside
+  it; 1 decision: 1 made, 0 reused; 1 chain: 1 joined, 0 split, 0 reused)", and
+  the second run "1 decision: 0 made, 1 reused; 1 chain: 1 joined, 0 split, 1
+  reused". `report.html` shows the decisions table. 6 mock requests.
+- `<scratchpad>/check_dev_005_runner.py`: 3 of 3 checks passed on copies of that
+  folder through `arun_with_questions`. With `assembly/` and `document.json`
+  removed, assembly's question counts 3 requests at most: the decision only,
+  since the kept verdict has no link (see the notes). With the verdict file also
+  removed, page-break verification's question lists assembly at 6 requests at
+  most, one chain and one possible decision.
+- Reference pages regenerated and formatted: `cost-jsonl.md` gains
+  `TYPICAL_DECISION_OUTPUT_TOKENS`.
+- No real model run.
+
+**Implementation Notes**
+
+- Names added: `VERDICT_RULES`, `break_page_text` and `survey_hints` in
+  `verifying/prompts.py` (were private) and `check_issues` in
+  `verifying/validators.py`, so decisions share the page-break rules, page text,
+  hints and issue messages. The page-break prompts are unchanged.
+  `DecisionInputs` and `DecisionAnswerFile` in `schemas.py`; `DecisionPrompts`,
+  `arbiter_instructions` and `decide_break` in `prompts.py`; `ARBITER` and
+  `ask_arbiter` in `llm.py`; `AssemblyResult`, `PlannedDecision`,
+  `AssemblyPlan.decisions` and `decisions_to_ask`, `decision_request_sizes` and
+  `decision_request_sizes_before_verdicts` in `assembly.py`;
+  `TYPICAL_DECISION_OUTPUT_TOKENS` in `costs/budget.py`. `request_sizes` and
+  `request_sizes_before_verdicts` became `chain_request_sizes` and
+  `chain_request_sizes_before_verdicts`. In the runner, `_ask_about_chains`
+  became `_ask_assembly_model`, and `_planned_estimate` makes assembly's
+  estimate from a plan.
+- No `assembling/validators.py` change: decisions run
+  `pydelity.verifying.validators.run_checks` through the page-break agent,
+  created with agent `arbiter` and assembly's `check_retries`.
+- `assemble_document` returns an `AssemblyResult` with the decisions and chains
+  it asked about, since the plan's chains are provisional until the decisions
+  are made. It empties `assembly/` for `overwrite` once, before the first
+  decision, and shares one `PdfWorker` and one request limit between decisions
+  and chains.
+- Estimate limitation: the estimate is made before the first decision, from the
+  kept verdicts. A chain across an undecided break counts as one to ask about,
+  but a chain that a decision adds where the kept verdict had no link is not
+  counted, so the estimate can be one chain low per such break.
+- `PROMPT_VERSION` stays 1, and `document.json`'s fingerprint does not cover the
+  decisions, so a `document.json` written before this step is reused as it is.
+  Delete it to see the decisions.
+- The report's document section adds the decisions count and a table: the break,
+  whether content continues, the pieces, the reason, the checks and the answer
+  file. The summary line adds "N decisions: M made, K reused" before the chains.
 
 ### DEV-006 — The outline
 

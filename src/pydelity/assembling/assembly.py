@@ -6,12 +6,18 @@ prompts. A valid file whose fingerprint matches is reused unless ``overwrite`` i
 as long as assembly's verifier is off or reviewed it. A damaged one gives a warning
 and is built again.
 
-Each break's effective verdict is its kept verdict. Assembly keeps the verdict values
-it can apply, merges the page containers they link into document containers and
-groups the items they link into chains. One request per chain asks the model how the
-chain's items join, and each answer is saved in ``assembly/`` as soon as it is
-accepted. A saved answer whose fingerprint matches is reused, so a page file or
-verdict made again only asks again about the chains that depend on it. With
+Each break has one effective verdict. It is the break's kept verdict, except at a
+break whose verifier ran and whose two judgments differ. There, one request asks the
+model to decide the break, the decision is checked with page-break verification's
+checks, and it becomes the break's effective verdict, also when it still fails a
+check. Decisions are made before any chain is formed, since they decide the links.
+
+Assembly keeps the values of the effective verdicts it can apply, merges the page
+containers they link into document containers and groups the items they link into
+chains. One request per chain asks the model how the chain's items join. Each
+decision and chain answer is saved in ``assembly/`` as soon as it is accepted. A
+saved answer whose fingerprint matches is reused, so a page file or verdict made
+again only asks again about the decisions and chains that depend on it. With
 ``overwrite`` set, the folder is emptied before the first request.
 
 A chain whose answer passes every check joins into the units the answer gives, and
@@ -26,10 +32,11 @@ place in the document.
 
 # Standard Library
 import asyncio
+import dataclasses
 import hashlib
 import json
 
-from collections.abc import Sequence
+from collections.abc import Collection, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
@@ -56,18 +63,27 @@ from pydelity.assembling.chains import (
     merge_containers,
     place_markers,
 )
-from pydelity.assembling.llm import StepModel, ask_joiner
-from pydelity.assembling.prompts import PROMPT_VERSION, join_chain, joiner_instructions
+from pydelity.assembling.llm import StepModel, ask_arbiter, ask_joiner
+from pydelity.assembling.prompts import (
+    PROMPT_VERSION,
+    arbiter_instructions,
+    decide_break,
+    join_chain,
+    joiner_instructions,
+)
 from pydelity.assembling.schemas import (
     AnswerRecord,
     AssemblyCheckResult,
     AssemblyInputs,
     AssemblyRecord,
     AssemblySettings,
+    BreakDecision,
     ChainAnswer,
     ChainAnswerFile,
     ChainInputs,
     ChainPage,
+    DecisionAnswerFile,
+    DecisionInputs,
     DocumentContainer,
     DocumentFile,
     LeftOut,
@@ -95,15 +111,25 @@ from pydelity.utils.answers import (
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
 from pydelity.utils.fingerprints import fingerprint
-from pydelity.verifying.schemas import BreakFile
+from pydelity.verifying.schemas import BreakFile, BreakPage, BreakVerdict
+from pydelity.verifying.validators import check_issues
+from pydelity.verifying.validators import check_results as break_check_results
+from pydelity.verifying.validators import run_checks as run_break_checks
 from pydelity.verifying.verification import CurrentPage, break_file_path
 
 # The kind of a chain's answer file, the start of its name.
 _CHAIN_KIND = "chain"
 
-# What the text sent about one page of a chain holds, in characters, besides twice
-# the page's text-layer characters, for the estimate before the page files exist. It
-# is the allowance page-break verification's estimate uses for a page.
+# The kind of a decision's answer file, the start of its name.
+_DECISION_KIND = "decision"
+
+# What one judgment of a break adds to a decision request, in characters, for the
+# estimate before the verdicts exist.
+_JUDGMENT_CHARS = 2_000
+
+# What the text sent about one page of a chain or decision holds, in characters,
+# besides twice the page's text-layer characters, for the estimate before the page
+# files exist. It is the allowance page-break verification's estimate uses for a page.
 _PAGE_ALLOWANCE_CHARS = 6_000
 
 # The folder in the output folder that holds assembly's answer files.
@@ -133,13 +159,15 @@ class _CurrentBreak:
     sha256: str
 
 
-def _answer_file(planned: "PlannedChain") -> str:
-    """Name a chain's answer file, relative to the output folder.
+def _answer_file(*, fingerprint: str, kind: str) -> str:
+    """Name an answer file, relative to the output folder.
 
     Parameters
     ----------
-    planned
-        The chain.
+    fingerprint
+        The answer's fingerprint.
+    kind
+        What the answer is about, `_CHAIN_KIND` or `_DECISION_KIND`.
 
     Returns
     -------
@@ -147,8 +175,29 @@ def _answer_file(planned: "PlannedChain") -> str:
         Such as ``assembly/chain-3f2a9c41d07b8e65.json``.
     """
 
-    name = answer_file_name(fingerprint=planned.fingerprint, kind=_CHAIN_KIND)
+    name = answer_file_name(fingerprint=fingerprint, kind=kind)
     return f"{ASSEMBLY_FOLDER_NAME}/{name}"
+
+
+def _answer_fingerprint(inputs: ChainInputs | DecisionInputs) -> str:
+    """Return the fingerprint of what a chain's answer or a decision depends on.
+
+    Parameters
+    ----------
+    inputs
+        The answer's inputs.
+
+    Returns
+    -------
+    str
+        The ``sha256:`` fingerprint of the inputs and the answer file's schema
+        version.
+    """
+
+    return fingerprint(
+        inputs.model_dump(mode="json")
+        | {"schema_version": ASSEMBLY_ANSWER_SCHEMA_VERSION}
+    )
 
 
 def _assembly_inputs(
@@ -204,24 +253,29 @@ def _assembly_inputs(
 def _build(
     plan: "AssemblyPlan",
     *,
-    answers: dict[str, ChainAnswerFile],
+    chain_answers: Mapping[str, ChainAnswerFile],
     config: Config,
+    decision_answers: Mapping[str, DecisionAnswerFile],
 ) -> DocumentFile:
-    """Build the document from the page files, the verdicts and the chain answers.
+    """Build the document from the page files, the verdicts and the model's answers.
 
-    Each answer's checks run again. A chain whose answer joins it and passes every
-    check becomes the answer's units, and the content its verdicts leave out is
-    listed apart. Any other chain stays split, with a ``chain_split`` issue. Every
-    item not in a joined chain becomes a unit of its own.
+    The checks run again on each decision and chain answer. A decision's check
+    failures are listed. A chain whose answer joins it and passes every check becomes
+    the answer's units, and the content its verdicts leave out is listed apart. Any
+    other chain stays split, with a ``chain_split`` issue. Every item not in a joined
+    chain becomes a unit of its own.
 
     Parameters
     ----------
     plan
-        The plan, from `plan_assembly`, with no saved document to reuse.
-    answers
+        The plan, from `plan_assembly`, with no saved document to reuse and its
+        chains found from the decisions.
+    chain_answers
         Each chain's answer file, by the chain's fingerprint.
     config
         The run's settings.
+    decision_answers
+        Each decision's answer file, by the decision's fingerprint.
 
     Returns
     -------
@@ -236,18 +290,48 @@ def _build(
 
     pages = plan.pages
     containers = container_ids(plan.containers)
-    issues = [issue for link in plan.links for issue in link.issues]
+    decisions: list[BreakDecision] = []
+    decision_issues: dict[int, list[ReviewIssue]] = {}
+    records: list[AnswerRecord] = []
+    for planned in plan.decisions:
+        index = planned.earlier_page_index
+        decision = _decision(
+            decision_answers[planned.fingerprint],
+            earlier=pages[index],
+            file=_answer_file(fingerprint=planned.fingerprint, kind=_DECISION_KIND),
+            later=pages[index + 1],
+        )
+        decisions.append(decision)
+        records.append(
+            AnswerRecord(
+                checks=decision.checks,
+                file=decision.file,
+                kind=_DECISION_KIND,
+                page_index=index,
+                target=None,
+            )
+        )
+        decision_issues[index] = _decision_issues(
+            decision, earlier=pages[index], later=pages[index + 1]
+        )
+
+    # Each break's issues in break order: its decision's check failures, then the
+    # values of its effective verdict that assembly skips.
+    issues = [
+        issue
+        for link in plan.links
+        for issue in decision_issues.get(link.earlier_page_index, []) + link.issues
+    ]
     joined: set[str] = set()
     left_out: list[LeftOut] = []
-    records: list[AnswerRecord] = []
     units = []
     for planned in plan.chains:
-        answer_file = answers[planned.fingerprint]
+        answer_file = chain_answers[planned.fingerprint]
         checks = check_results(
             run_checks(answer_file.answer, planned.context),
             attempts=answer_file.attempts,
         )
-        file = _answer_file(planned)
+        file = _answer_file(fingerprint=planned.fingerprint, kind=_CHAIN_KIND)
         chain = planned.context.chain
         records.append(
             AnswerRecord(
@@ -286,13 +370,15 @@ def _build(
     check_atoms(furniture=furniture, left_out=left_out, pages=pages, units=flow)
 
     split = sum(issue.check == "chain_split" for issue in issues)
+    skipped = sum(issue.check == "verdict_not_applied" for issue in issues)
     logger.info(
-        "Assembly: {units} in the reading flow, {furniture} outside it, {chains} "
-        "({split} split), {left} left out as repeats, {skipped} not applied",
+        "Assembly: {units} in the reading flow, {furniture} outside it, {decisions}, "
+        "{chains} ({split} split), {left} left out as repeats, {skipped} not applied",
         chains=_count(len(plan.chains), "chain"),
+        decisions=_count(len(decisions), "decision"),
         furniture=_count(len(furniture), "page-furniture unit"),
         left=_count(len(left_out), "piece"),
-        skipped=_count(len(issues) - split, "verdict value"),
+        skipped=_count(skipped, "verdict value"),
         split=split,
         units=_count(len(flow), "unit"),
     )
@@ -308,7 +394,7 @@ def _build(
             verified=config.verify_assembly and not records,
         ),
         containers=plan.containers,
-        decisions=[],
+        decisions=decisions,
         furniture=furniture,
         issues=issues,
         left_out=left_out,
@@ -323,32 +409,11 @@ def _build(
     )
 
 
-def _chain_fingerprint(inputs: ChainInputs) -> str:
-    """Return the fingerprint of what a chain's answer depends on.
-
-    Parameters
-    ----------
-    inputs
-        The answer's inputs.
-
-    Returns
-    -------
-    str
-        The ``sha256:`` fingerprint of the inputs and the answer file's schema
-        version.
-    """
-
-    return fingerprint(
-        inputs.model_dump(mode="json")
-        | {"schema_version": ASSEMBLY_ANSWER_SCHEMA_VERSION}
-    )
-
-
 def _chain_inputs(
     context: ChainContext,
     *,
     config: Config,
-    hashes: dict[int, str],
+    hashes: Mapping[int, str],
     pdf_sha256: str,
 ) -> ChainInputs:
     """Collect what a chain's answer depends on.
@@ -431,6 +496,190 @@ def _damage(document: DocumentFile) -> str | None:
     )
 
 
+async def _decide_concurrently(  # noqa: PLR0913 - the pages and the step's shared parts
+    decisions: Sequence["PlannedDecision"],
+    *,
+    folder: Path,
+    limit: asyncio.Semaphore,
+    model: StepModel,
+    pages: Sequence[PageFile],
+    worker: PdfWorker,
+) -> dict[str, DecisionAnswerFile]:
+    """Ask the model to decide breaks, at most ``concurrent_requests`` at once.
+
+    Each answer file is written as soon as its decision is accepted, so a run that
+    stops keeps the decisions it has.
+
+    Parameters
+    ----------
+    decisions
+        The breaks to decide.
+    folder
+        Assembly's folder in the output folder.
+    limit
+        The step's limit on requests running at once.
+    model
+        The step's model and settings.
+    pages
+        Every page's page file, in page order.
+    worker
+        The step's renderer of page images.
+
+    Returns
+    -------
+    dict[str, DecisionAnswerFile]
+        Each decision's answer file, by the decision's fingerprint.
+    """
+
+    found: dict[str, DecisionAnswerFile] = {}
+
+    async def decide(planned: PlannedDecision) -> None:
+        """Ask for one decision once fewer than the limit are running."""
+
+        earlier = pages[planned.earlier_page_index]
+        later = pages[planned.earlier_page_index + 1]
+        async with limit:
+            images = [
+                await worker.page_image(
+                    page_index=page.page_index, rotation=page.rotation
+                )
+                for page in (earlier, later)
+            ]
+            result = await ask_arbiter(
+                planned.break_file,
+                earlier=earlier,
+                images=images,
+                later=later,
+                model=model,
+            )
+        attempts = result.attempts
+        answer_file = DecisionAnswerFile(
+            answer=result.verdict,
+            answered_at=datetime.now(UTC),
+            attempts=attempts,
+            checks=break_check_results(result.failures, attempts=attempts),
+            fingerprint=planned.fingerprint,
+            inputs=planned.inputs,
+            kind=_DECISION_KIND,
+            pydelity_version=version("pydelity"),
+            schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
+        )
+        name = save_answer(answer_file, folder=folder, kind=_DECISION_KIND)
+        found[planned.fingerprint] = answer_file
+        logger.info("Assembly: wrote {name}", name=name)
+
+    await _run_all([decide(planned) for planned in decisions])
+    return found
+
+
+def _decision(
+    answer_file: DecisionAnswerFile, *, earlier: PageFile, file: str, later: PageFile
+) -> BreakDecision:
+    """Record a decision for ``document.json``, with the checks run on it again.
+
+    Parameters
+    ----------
+    answer_file
+        The decision's answer file.
+    earlier
+        The page file of the page before the break.
+    file
+        The answer file, relative to the output folder.
+    later
+        The page file of the page after the break.
+
+    Returns
+    -------
+    BreakDecision
+        The decision with its reason and each page-break check's result on it.
+    """
+
+    return BreakDecision(
+        checks=break_check_results(
+            run_break_checks(answer_file.answer, earlier, later),
+            attempts=answer_file.attempts,
+        ),
+        earlier_page_index=earlier.page_index,
+        file=file,
+        verdict=answer_file.answer,
+    )
+
+
+def _decision_inputs(
+    current: _CurrentBreak,
+    *,
+    config: Config,
+    hashes: Mapping[int, str],
+    pdf_sha256: str,
+) -> DecisionInputs:
+    """Collect what a decision on a break depends on.
+
+    Parameters
+    ----------
+    current
+        The break's verdict file, with the SHA-256 of its bytes.
+    config
+        The run's settings.
+    hashes
+        Each page's page file SHA-256, by page index.
+    pdf_sha256
+        The PDF's SHA-256 hex digest.
+
+    Returns
+    -------
+    DecisionInputs
+        The inputs, as stored in the decision's answer file.
+    """
+
+    break_file = current.break_file
+    earlier, later = break_file.earlier_page_index, break_file.later_page_index
+    return DecisionInputs(
+        break_file_sha256=current.sha256,
+        earlier=BreakPage(page_file_sha256=hashes[earlier], page_index=earlier),
+        instructions=config.advanced.assembly.instructions,
+        later=BreakPage(page_file_sha256=hashes[later], page_index=later),
+        model=config.assembly_model.setting,
+        pdf_sha256=pdf_sha256,
+        prompt_version=PROMPT_VERSION,
+        rendering=RENDERING_SETTINGS,
+        settings=_settings(config),
+    )
+
+
+def _decision_issues(
+    decision: BreakDecision, *, earlier: PageFile, later: PageFile
+) -> list[ReviewIssue]:
+    """List the page-break checks a decision still fails, as assembly's issues.
+
+    Parameters
+    ----------
+    decision
+        The decision, with its check results.
+    earlier
+        The page file of the page before the break.
+    later
+        The page file of the page after the break.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        One issue per failure, in the order the checks run, on the page before the
+        break, with the answer file, its kind and the break's pages in its details.
+    """
+
+    pages = [earlier.page_index, later.page_index]
+    return [
+        issue.model_copy(
+            update={
+                "details": issue.details
+                | {"file": decision.file, "kind": _DECISION_KIND, "pages": pages},
+                "step": "assembly",
+            }
+        )
+        for issue in check_issues(decision.checks, earlier=earlier, later=later)
+    ]
+
+
 def _document_fingerprint(inputs: AssemblyInputs) -> str:
     """Return the fingerprint of what ``document.json`` depends on.
 
@@ -487,8 +736,9 @@ async def _join_concurrently(
     chains: Sequence["PlannedChain"],
     *,
     folder: Path,
+    limit: asyncio.Semaphore,
     model: StepModel,
-    pdf_path: Path,
+    worker: PdfWorker,
 ) -> dict[str, ChainAnswerFile]:
     """Ask the model about chains, at most ``concurrent_requests`` at once.
 
@@ -501,10 +751,12 @@ async def _join_concurrently(
         The chains to ask about.
     folder
         Assembly's folder in the output folder.
+    limit
+        The step's limit on requests running at once.
     model
         The step's model and settings.
-    pdf_path
-        The PDF, for the page images.
+    worker
+        The step's renderer of page images.
 
     Returns
     -------
@@ -512,46 +764,36 @@ async def _join_concurrently(
         Each chain's answer file, by the chain's fingerprint.
     """
 
-    limit = asyncio.Semaphore(model.settings.concurrent_requests)
     found: dict[str, ChainAnswerFile] = {}
-    async with PdfWorker(pdf_path) as worker:
 
-        async def limited(planned: PlannedChain) -> None:
-            """Ask about a chain once fewer than the limit are running."""
+    async def join(planned: PlannedChain) -> None:
+        """Ask about a chain once fewer than the limit are running."""
 
-            async with limit:
-                images = [
-                    await worker.page_image(
-                        page_index=page.page_index, rotation=page.rotation
-                    )
-                    for page in planned.context.pages
-                ]
-                result = await ask_joiner(planned.context, images=images, model=model)
-            attempts = result.attempts
-            answer_file = ChainAnswerFile(
-                answer=result.answer,
-                answered_at=datetime.now(UTC),
-                attempts=attempts,
-                checks=check_results(result.failures, attempts=attempts),
-                fingerprint=planned.fingerprint,
-                inputs=planned.inputs,
-                kind=_CHAIN_KIND,
-                pydelity_version=version("pydelity"),
-                schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
-            )
-            name = save_answer(answer_file, folder=folder, kind=_CHAIN_KIND)
-            found[planned.fingerprint] = answer_file
-            logger.info("Assembly: wrote {name}", name=name)
+        async with limit:
+            images = [
+                await worker.page_image(
+                    page_index=page.page_index, rotation=page.rotation
+                )
+                for page in planned.context.pages
+            ]
+            result = await ask_joiner(planned.context, images=images, model=model)
+        attempts = result.attempts
+        answer_file = ChainAnswerFile(
+            answer=result.answer,
+            answered_at=datetime.now(UTC),
+            attempts=attempts,
+            checks=check_results(result.failures, attempts=attempts),
+            fingerprint=planned.fingerprint,
+            inputs=planned.inputs,
+            kind=_CHAIN_KIND,
+            pydelity_version=version("pydelity"),
+            schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
+        )
+        name = save_answer(answer_file, folder=folder, kind=_CHAIN_KIND)
+        found[planned.fingerprint] = answer_file
+        logger.info("Assembly: wrote {name}", name=name)
 
-        try:
-            async with asyncio.TaskGroup() as group:
-                for planned in chains:
-                    group.create_task(limited(planned))
-        except ExceptionGroup as errors:
-            # The task group cancels the other chains after the first error, which is
-            # the one the step reports.
-            first = errors.exceptions[0]
-            raise first from first.__cause__
+    await _run_all([join(planned) for planned in chains])
     return found
 
 
@@ -579,6 +821,174 @@ def _log_chain(chain: Chain, *, reused: bool) -> None:
         pages=pages,
         unit=chain.unit_id,
     )
+
+
+def _log_chains(chains: Sequence["PlannedChain"]) -> None:
+    """Log how many chains there are, and how many have an answer to reuse.
+
+    Parameters
+    ----------
+    chains
+        The chains, found from the effective verdicts.
+    """
+
+    asked = sum(planned.saved is None for planned in chains)
+    logger.info(
+        "Assembly: {chains}, {reused} reused, {asked} to ask about",
+        asked=asked,
+        chains=_count(len(chains), "chain"),
+        reused=len(chains) - asked,
+    )
+
+
+def _log_decision(planned: "PlannedDecision", *, reused: bool) -> None:
+    """Log a break whose two judgments differ, and whether its decision is reused.
+
+    Parameters
+    ----------
+    planned
+        The decision.
+    reused
+        Whether a saved decision is reused, rather than asked for.
+    """
+
+    verification = planned.break_file.verification
+    count = 0 if verification is None else len(verification.differences)
+    number = planned.earlier_page_index + 1
+    logger.info(
+        "Assembly: the two judgments of the break after page {number} (pages "
+        "{number} and {next}) differ in {places}; {outcome}",
+        next=number + 1,
+        number=number,
+        outcome="decision reused" if reused else "asking the model to decide",
+        places=_count(count, "place"),
+    )
+
+
+def _plan_chains(  # noqa: PLR0913 - the verdicts, the pages and the saved answers
+    *,
+    answers: Mapping[str, ChainAnswerFile],
+    break_files: Sequence[BreakFile],
+    config: Config,
+    decisions: Mapping[int, BreakVerdict],
+    hashes: Mapping[int, str],
+    pages: Sequence[PageFile],
+    pdf_sha256: str,
+    undecided: Collection[int],
+) -> tuple[list[BreakLinks], list[DocumentContainer], list["PlannedChain"]]:
+    """Apply the effective verdicts and find the chains, with their saved answers.
+
+    Parameters
+    ----------
+    answers
+        The saved chain answer files, by fingerprint.
+    break_files
+        Every break's verdict file, in break order.
+    config
+        The run's settings.
+    decisions
+        The decision on each break that has one, by the page before the break. Every
+        other break's effective verdict is its kept verdict.
+    hashes
+        Each page's page file SHA-256, by page index.
+    pages
+        Every page's page file, in page order.
+    pdf_sha256
+        The PDF's SHA-256 hex digest.
+    undecided
+        The breaks, by the page before each, whose decision is still to be made.
+        Their kept verdicts stand in for now, for the cost estimate, and a chain
+        across one of them is counted as one to ask about.
+
+    Returns
+    -------
+    tuple[list[BreakLinks], list[DocumentContainer], list[PlannedChain]]
+        Each break's values that apply, the document containers, and the chains in
+        reading order of their first item.
+    """
+
+    links = []
+    for break_file in break_files:
+        index = break_file.earlier_page_index
+        decision = decisions.get(index)
+        links.append(
+            apply_verdict(
+                break_file.verdict if decision is None else decision,
+                decided=decision is not None,
+                earlier=pages[index],
+                later=pages[index + 1],
+            )
+        )
+    containers = merge_containers(links=links, pages=pages)
+    planned = []
+    for chain in find_chains(containers=containers, links=links, pages=pages):
+        context = chain_context(chain, links=links, pages=pages)
+        inputs = _chain_inputs(
+            context, config=config, hashes=hashes, pdf_sha256=pdf_sha256
+        )
+        expected = _answer_fingerprint(inputs)
+        crosses_undecided = any(
+            index in undecided for index in range(chain.pages[0], chain.pages[-1])
+        )
+        planned.append(
+            PlannedChain(
+                context=context,
+                fingerprint=expected,
+                inputs=inputs,
+                saved=None if crosses_undecided else answers.get(expected),
+            )
+        )
+    return links, containers, planned
+
+
+def _plan_decisions(
+    breaks: Sequence[_CurrentBreak],
+    *,
+    config: Config,
+    found: Mapping[str, DecisionAnswerFile],
+    hashes: Mapping[int, str],
+    pdf_sha256: str,
+) -> list["PlannedDecision"]:
+    """Find the breaks whose two judgments differ, each with its saved decision.
+
+    Parameters
+    ----------
+    breaks
+        Every break's verdict file, in break order.
+    config
+        The run's settings.
+    found
+        The saved decision answer files, by fingerprint.
+    hashes
+        Each page's page file SHA-256, by page index.
+    pdf_sha256
+        The PDF's SHA-256 hex digest.
+
+    Returns
+    -------
+    list[PlannedDecision]
+        One decision per break whose verifier ran and found differences, in break
+        order.
+    """
+
+    planned = []
+    for current in breaks:
+        verification = current.break_file.verification
+        if verification is None or not verification.differences:
+            continue
+        inputs = _decision_inputs(
+            current, config=config, hashes=hashes, pdf_sha256=pdf_sha256
+        )
+        expected = _answer_fingerprint(inputs)
+        planned.append(
+            PlannedDecision(
+                break_file=current.break_file,
+                fingerprint=expected,
+                inputs=inputs,
+                saved=found.get(expected),
+            )
+        )
+    return planned
 
 
 def _read_breaks(
@@ -638,6 +1048,31 @@ def _read_breaks(
     return breaks
 
 
+async def _run_all(jobs: Sequence[Coroutine[object, object, None]]) -> None:
+    """Run jobs together, stopping the others at the first error and raising it.
+
+    Parameters
+    ----------
+    jobs
+        The jobs, each a coroutine that limits itself to the step's requests at once.
+
+    Raises
+    ------
+    Exception
+        The first error a job raises, with its own cause.
+    """
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            for job in jobs:
+                group.create_task(job)
+    except ExceptionGroup as errors:
+        # The task group cancels the other jobs after the first error, which is the
+        # one the step reports.
+        first = errors.exceptions[0]
+        raise first from first.__cause__
+
+
 def _saved_document(output_folder: Path, *, quiet: bool) -> DocumentFile | None:
     """Load ``document.json``, warning when it is damaged.
 
@@ -693,6 +1128,38 @@ def _settings(config: Config) -> AssemblySettings:
     )
 
 
+def _sizes_before_verdicts(fixed: int, *, facts: Facts) -> list[AssemblyRequestSize]:
+    """Size one two-page request per break, before the page files exist.
+
+    Parameters
+    ----------
+    fixed
+        The characters every request holds whatever its pages, such as its
+        instructions and answer format.
+    facts
+        The measured facts, for the page count and each page's text-layer
+        characters.
+
+    Returns
+    -------
+    list[AssemblyRequestSize]
+        One request size per break, in break order: ``fixed`` plus, for each of the
+        break's two pages, an allowance and twice its text-layer characters.
+    """
+
+    return [
+        AssemblyRequestSize(
+            chars=fixed
+            + sum(
+                _PAGE_ALLOWANCE_CHARS + 2 * facts.pages[page_index].text.chars
+                for page_index in (index, index + 1)
+            ),
+            images=2,
+        )
+        for index in range(len(facts.pages) - 1)
+    ]
+
+
 def _split_issue(
     chain: Chain,
     *,
@@ -746,40 +1213,120 @@ def _split_issue(
     )
 
 
+def _with_decisions(
+    plan: "AssemblyPlan",
+    *,
+    config: Config,
+    decision_answers: Mapping[str, DecisionAnswerFile],
+) -> "AssemblyPlan":
+    """Find the chains again once every decision is made.
+
+    Parameters
+    ----------
+    plan
+        The plan, from `plan_assembly`.
+    config
+        The run's settings.
+    decision_answers
+        Each decision's answer file, by the decision's fingerprint.
+
+    Returns
+    -------
+    AssemblyPlan
+        The plan with the links, containers and chains the decisions give.
+    """
+
+    links, containers, chains = _plan_chains(
+        answers=plan.chain_answers,
+        break_files=plan.break_files,
+        config=config,
+        decisions={
+            planned.earlier_page_index: decision_answers[planned.fingerprint].answer
+            for planned in plan.decisions
+        },
+        hashes=plan.hashes,
+        pages=plan.pages,
+        pdf_sha256=plan.inputs.pdf_sha256,
+        undecided=(),
+    )
+    _log_chains(chains)
+    return dataclasses.replace(plan, chains=chains, containers=containers, links=links)
+
+
 @dataclass(frozen=True)
 class AssemblyPlan:
     """What assembly reuses, and what it asks about, before it asks.
 
     Attributes
     ----------
+    break_files
+        Every break's verdict file, in break order.
+    chain_answers
+        The saved chain answer files, by fingerprint; empty with ``overwrite``.
     chains
-        Every chain, in reading order of its first item.
+        Every chain, in reading order of its first item. While a decision is still
+        to be made, they are found with that break's kept verdict, and each chain
+        across it is one to ask about. They are found again once the decisions are
+        made.
     containers
-        The document containers.
+        The document containers, found as the chains are.
+    decisions
+        One decision per break whose two judgments differ, in break order.
+    hashes
+        Each page's page file SHA-256, by page index.
     inputs
         What ``document.json`` depends on.
     links
-        Each break's values that apply, in break order.
+        Each break's values that apply, in break order, found as the chains are.
     pages
         Every page's page file, in page order.
     saved
         The saved ``document.json`` to reuse, or ``None``. When it is set,
-        ``chains``, ``containers`` and ``links`` are empty, since nothing else is
-        planned.
+        ``chain_answers``, ``chains``, ``containers``, ``decisions`` and ``links``
+        are empty, since nothing else is planned.
     """
 
+    break_files: list[BreakFile]
+    chain_answers: dict[str, ChainAnswerFile]
     chains: list["PlannedChain"]
     containers: list[DocumentContainer]
+    decisions: list["PlannedDecision"]
+    hashes: dict[int, str]
     inputs: AssemblyInputs
     links: list[BreakLinks]
     pages: list[PageFile]
     saved: DocumentFile | None
 
     @property
+    def decisions_to_ask(self) -> list["PlannedDecision"]:
+        """The decisions with no saved answer to reuse, in break order."""
+
+        return [planned for planned in self.decisions if planned.saved is None]
+
+    @property
     def to_ask(self) -> list["PlannedChain"]:
         """The chains with no saved answer to reuse, in reading order."""
 
         return [planned for planned in self.chains if planned.saved is None]
+
+
+@dataclass(frozen=True)
+class AssemblyResult:
+    """The document assembly wrote or reused, and how many answers it asked for.
+
+    Attributes
+    ----------
+    chains_asked
+        How many chains the model was asked about.
+    decisions_asked
+        How many breaks the model was asked to decide.
+    document
+        The document.
+    """
+
+    chains_asked: int
+    decisions_asked: int
+    document: DocumentFile
 
 
 @dataclass(frozen=True)
@@ -805,14 +1352,45 @@ class PlannedChain:
     saved: ChainAnswerFile | None
 
 
+@dataclass(frozen=True)
+class PlannedDecision:
+    """A break whose two judgments differ, with its saved decision when reusable.
+
+    Attributes
+    ----------
+    break_file
+        The break's verdict file, with both judgments.
+    fingerprint
+        The ``sha256:`` fingerprint of ``inputs``.
+    inputs
+        What the decision depends on.
+    saved
+        The saved decision whose fingerprint matches, or ``None`` when the model is
+        to be asked.
+    """
+
+    break_file: BreakFile
+    fingerprint: str
+    inputs: DecisionInputs
+    saved: DecisionAnswerFile | None
+
+    @property
+    def earlier_page_index(self) -> int:
+        """The page before the break (0-based)."""
+
+        return self.break_file.earlier_page_index
+
+
 async def assemble_document(
     plan: AssemblyPlan, *, config: Config, model: StepModel | None, pdf_path: Path
-) -> DocumentFile:
-    """Ask about the chains with no saved answer, then build and write the document.
+) -> AssemblyResult:
+    """Make the decisions and join the chains with no saved answer, then write.
 
-    With ``overwrite`` set, ``assembly/`` is emptied before the first request. A
-    request that fails stops the step before ``document.json`` is written, and the
-    answers already saved are kept.
+    The decisions come first. Once they are made, the chains are found again from
+    them, and the chains with no saved answer are asked about. With ``overwrite``
+    set, ``assembly/`` is emptied before the first request. A request that fails
+    stops the step before ``document.json`` is written, and the answers already
+    saved are kept.
 
     Parameters
     ----------
@@ -822,170 +1400,92 @@ async def assemble_document(
     config
         The run's settings.
     model
-        The step's model and settings, or ``None`` when every chain's answer is
-        reused.
+        The step's model and settings, or ``None`` when every decision and chain
+        answer is reused.
     pdf_path
         The PDF, for the page images.
 
     Returns
     -------
-    DocumentFile
-        The document.
+    AssemblyResult
+        The document and how many decisions and chains the model was asked about.
 
     Raises
     ------
     AssemblyError
         If the model refuses, runs out of output tokens, or never gives a usable
-        answer for a chain, or the built document does not hold every piece of page
-        content once.
+        answer for a decision or a chain, or the built document does not hold every
+        piece of page content once.
     ProviderError
         If a request fails after the provider retries.
     """
 
     if plan.saved is not None:
-        return plan.saved
-    to_ask = plan.to_ask
-    answers = {
+        return AssemblyResult(chains_asked=0, decisions_asked=0, document=plan.saved)
+    decision_answers = {
         planned.fingerprint: planned.saved
-        for planned in plan.chains
+        for planned in plan.decisions
         if planned.saved is not None
     }
-    for planned in plan.chains:
-        _log_chain(planned.context.chain, reused=planned.saved is not None)
-    if to_ask:
+    for planned in plan.decisions:
+        _log_decision(planned, reused=planned.saved is not None)
+    to_decide = plan.decisions_to_ask
+    chains_asked = 0
+    if to_decide or plan.to_ask:
         if model is None:
-            raise RuntimeError("assembly needs a model to ask about chains")
+            raise RuntimeError("assembly needs a model to ask about breaks and chains")
         folder = config.output_folder / ASSEMBLY_FOLDER_NAME
         if config.overwrite:
             for path in clear_answers(folder):
                 logger.debug("Removed {path}, for overwrite", path=path)
-        answers |= await _join_concurrently(
-            to_ask, folder=folder, model=model, pdf_path=pdf_path
-        )
+        limit = asyncio.Semaphore(model.settings.concurrent_requests)
+        async with PdfWorker(pdf_path) as worker:
+            if to_decide:
+                decision_answers |= await _decide_concurrently(
+                    to_decide,
+                    folder=folder,
+                    limit=limit,
+                    model=model,
+                    pages=plan.pages,
+                    worker=worker,
+                )
+                plan = _with_decisions(
+                    plan, config=config, decision_answers=decision_answers
+                )
+            for planned in plan.chains:
+                _log_chain(planned.context.chain, reused=planned.saved is not None)
+            chains_asked = len(plan.to_ask)
+            chain_answers = await _join_concurrently(
+                plan.to_ask, folder=folder, limit=limit, model=model, worker=worker
+            )
+    else:
+        for planned in plan.chains:
+            _log_chain(planned.context.chain, reused=True)
+        chain_answers = {}
 
-    document = _build(plan, answers=answers, config=config)
+    chain_answers |= {
+        planned.fingerprint: planned.saved
+        for planned in plan.chains
+        if planned.saved is not None
+    }
+    document = _build(
+        plan,
+        chain_answers=chain_answers,
+        config=config,
+        decision_answers=decision_answers,
+    )
     write_model_atomic(model=document, path=config.output_folder / DOCUMENT_FILE_NAME)
     logger.info("Assembly: wrote {name}", name=DOCUMENT_FILE_NAME)
-    return document
-
-
-def plan_assembly(
-    *,
-    config: Config,
-    pages: Sequence[CurrentPage],
-    quiet: bool = False,
-    survey: PdfSurvey,
-) -> AssemblyPlan:
-    """Plan assembly: reuse ``document.json``, or find the chains and their answers.
-
-    The saved ``document.json`` is reused when it is valid, its fingerprint matches,
-    ``overwrite`` is not set, and assembly's verifier is off or reviewed it.
-    Otherwise each break's kept verdict is applied, and the chains are found, each
-    with its saved answer when its fingerprint matches and ``overwrite`` is not set.
-
-    Parameters
-    ----------
-    config
-        The run's settings.
-    pages
-        Every page's current page file, in page order.
-    quiet
-        Whether to leave out the warnings and log lines and remove no file, for the
-        cost estimate.
-    survey
-        The survey.
-
-    Returns
-    -------
-    AssemblyPlan
-        The plan.
-
-    Raises
-    ------
-    AssemblyError
-        If a verdict file is missing, damaged or out of date.
-    """
-
-    folder = config.output_folder
-    breaks = _read_breaks(output_folder=folder, pages=pages)
-    inputs = _assembly_inputs(breaks=breaks, config=config, pages=pages, survey=survey)
-    page_files = [page.page_file for page in pages]
-    saved = _saved_document(folder, quiet=quiet)
-    if (
-        saved is not None
-        and saved.assembly.fingerprint == _document_fingerprint(inputs)
-        and not config.overwrite
-        and (saved.assembly.verified or not config.verify_assembly)
-    ):
-        if not quiet:
-            logger.info("Assembly: {name} reused", name=DOCUMENT_FILE_NAME)
-        return AssemblyPlan(
-            chains=[],
-            containers=[],
-            inputs=inputs,
-            links=[],
-            pages=page_files,
-            saved=saved,
-        )
-
-    links = [
-        apply_verdict(
-            current.break_file.verdict,
-            decided=False,
-            earlier=page_files[current.break_file.earlier_page_index],
-            later=page_files[current.break_file.later_page_index],
-        )
-        for current in breaks
-    ]
-    containers = merge_containers(links=links, pages=page_files)
-    chains = find_chains(containers=containers, links=links, pages=page_files)
-    found = (
-        {}
-        if config.overwrite
-        else load_answers(
-            folder / ASSEMBLY_FOLDER_NAME,
-            kind=_CHAIN_KIND,
-            model_type=ChainAnswerFile,
-            quiet=quiet,
-            schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
-        )
+    return AssemblyResult(
+        chains_asked=chains_asked, decisions_asked=len(to_decide), document=document
     )
-    hashes = {page.page_index: page.sha256 for page in pages}
-    planned = []
-    for chain in chains:
-        context = chain_context(chain, links=links, pages=page_files)
-        chain_inputs = _chain_inputs(
-            context, config=config, hashes=hashes, pdf_sha256=inputs.pdf_sha256
-        )
-        expected = _chain_fingerprint(chain_inputs)
-        planned.append(
-            PlannedChain(
-                context=context,
-                fingerprint=expected,
-                inputs=chain_inputs,
-                saved=found.get(expected),
-            )
-        )
-    plan = AssemblyPlan(
-        chains=planned,
-        containers=containers,
-        inputs=inputs,
-        links=links,
-        pages=page_files,
-        saved=None,
-    )
-    if not quiet:
-        logger.info(
-            "Assembly: {chains}, {reused} reused, {asked} to ask about",
-            asked=len(plan.to_ask),
-            chains=_count(len(chains), "chain"),
-            reused=len(chains) - len(plan.to_ask),
-        )
-    return plan
 
 
-def request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
+def chain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
     """Measure the requests of the chains to ask about, for the cost estimate.
+
+    While a decision is still to be made, the chains are those its break's kept
+    verdict gives.
 
     Parameters
     ----------
@@ -1014,7 +1514,7 @@ def request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
     return sizes
 
 
-def request_sizes_before_verdicts(
+def chain_request_sizes_before_verdicts(
     *, config: Config, facts: Facts
 ) -> list[AssemblyRequestSize]:
     """Size the chain requests before the page files and verdicts exist.
@@ -1040,14 +1540,214 @@ def request_sizes_before_verdicts(
     fixed = len(joiner_instructions(config.advanced.assembly.instructions)) + len(
         json.dumps(ChainAnswer.model_json_schema())
     )
-    return [
-        AssemblyRequestSize(
-            chars=fixed
-            + sum(
-                _PAGE_ALLOWANCE_CHARS + 2 * facts.pages[page_index].text.chars
-                for page_index in (index, index + 1)
-            ),
-            images=2,
+    return _sizes_before_verdicts(fixed, facts=facts)
+
+
+def decision_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
+    """Measure the requests of the decisions to make, for the cost estimate.
+
+    Parameters
+    ----------
+    plan
+        The plan, from `plan_assembly`.
+
+    Returns
+    -------
+    list[AssemblyRequestSize]
+        The request size of each decision with no saved answer, in break order.
+    """
+
+    answer_format = len(json.dumps(BreakVerdict.model_json_schema()))
+    sizes = []
+    for planned in plan.decisions_to_ask:
+        index = planned.earlier_page_index
+        prompts = decide_break(
+            planned.break_file,
+            earlier=plan.pages[index],
+            instructions=planned.inputs.instructions,
+            later=plan.pages[index + 1],
         )
-        for index in range(len(facts.pages) - 1)
+        sizes.append(
+            AssemblyRequestSize(
+                chars=len(prompts.system_message)
+                + len(prompts.earlier_text)
+                + len(prompts.later_text)
+                + len(prompts.judgments_text)
+                + answer_format,
+                images=2,
+            )
+        )
+    return sizes
+
+
+def decision_request_sizes_before_verdicts(
+    *, config: Config, facts: Facts
+) -> list[AssemblyRequestSize]:
+    """Size the decision requests that could be made, before the verdicts exist.
+
+    A decision is possible at a break only when page-break verification's verifier
+    is on. Each page adds an allowance plus twice its text-layer characters to the
+    instructions, the answer format and two judgments.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    facts
+        The measured facts, for the page count and each page's text-layer
+        characters.
+
+    Returns
+    -------
+    list[AssemblyRequestSize]
+        One request size per break, in break order, or nothing when page-break
+        verification's verifier is off.
+    """
+
+    if not config.verify_page_breaks:
+        return []
+    fixed = (
+        len(arbiter_instructions(config.advanced.assembly.instructions))
+        + len(json.dumps(BreakVerdict.model_json_schema()))
+        + 2 * _JUDGMENT_CHARS
+    )
+    return _sizes_before_verdicts(fixed, facts=facts)
+
+
+def plan_assembly(
+    *,
+    config: Config,
+    pages: Sequence[CurrentPage],
+    quiet: bool = False,
+    survey: PdfSurvey,
+) -> AssemblyPlan:
+    """Plan assembly: reuse ``document.json``, or find the decisions and chains.
+
+    The saved ``document.json`` is reused when it is valid, its fingerprint matches,
+    ``overwrite`` is not set, and assembly's verifier is off or reviewed it.
+    Otherwise each break whose verifier ran and found differences needs a decision,
+    and the chains are found from the effective verdicts. Each decision and chain
+    comes with its saved answer when its fingerprint matches and ``overwrite`` is not
+    set. A break whose decision is still to be made counts with its kept verdict
+    until then.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    pages
+        Every page's current page file, in page order.
+    quiet
+        Whether to leave out the warnings and log lines and remove no file, for the
+        cost estimate.
+    survey
+        The survey.
+
+    Returns
+    -------
+    AssemblyPlan
+        The plan.
+
+    Raises
+    ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date.
+    """
+
+    folder = config.output_folder
+    breaks = _read_breaks(output_folder=folder, pages=pages)
+    inputs = _assembly_inputs(breaks=breaks, config=config, pages=pages, survey=survey)
+    break_files = [current.break_file for current in breaks]
+    hashes = {page.page_index: page.sha256 for page in pages}
+    page_files = [page.page_file for page in pages]
+    saved = _saved_document(folder, quiet=quiet)
+    if (
+        saved is not None
+        and saved.assembly.fingerprint == _document_fingerprint(inputs)
+        and not config.overwrite
+        and (saved.assembly.verified or not config.verify_assembly)
+    ):
+        if not quiet:
+            logger.info("Assembly: {name} reused", name=DOCUMENT_FILE_NAME)
+        return AssemblyPlan(
+            break_files=break_files,
+            chain_answers={},
+            chains=[],
+            containers=[],
+            decisions=[],
+            hashes=hashes,
+            inputs=inputs,
+            links=[],
+            pages=page_files,
+            saved=saved,
+        )
+
+    answers_folder = folder / ASSEMBLY_FOLDER_NAME
+    decisions = _plan_decisions(
+        breaks,
+        config=config,
+        found={}
+        if config.overwrite
+        else load_answers(
+            answers_folder,
+            kind=_DECISION_KIND,
+            model_type=DecisionAnswerFile,
+            quiet=quiet,
+            schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
+        ),
+        hashes=hashes,
+        pdf_sha256=inputs.pdf_sha256,
+    )
+    chain_answers = (
+        {}
+        if config.overwrite
+        else load_answers(
+            answers_folder,
+            kind=_CHAIN_KIND,
+            model_type=ChainAnswerFile,
+            quiet=quiet,
+            schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
+        )
+    )
+    undecided = [
+        planned.earlier_page_index for planned in decisions if planned.saved is None
     ]
+    links, containers, chains = _plan_chains(
+        answers=chain_answers,
+        break_files=break_files,
+        config=config,
+        decisions={
+            planned.earlier_page_index: planned.saved.answer
+            for planned in decisions
+            if planned.saved is not None
+        },
+        hashes=hashes,
+        pages=page_files,
+        pdf_sha256=inputs.pdf_sha256,
+        undecided=undecided,
+    )
+    plan = AssemblyPlan(
+        break_files=break_files,
+        chain_answers=chain_answers,
+        chains=chains,
+        containers=containers,
+        decisions=decisions,
+        hashes=hashes,
+        inputs=inputs,
+        links=links,
+        pages=page_files,
+        saved=None,
+    )
+    if not quiet:
+        if decisions:
+            logger.info(
+                "Assembly: {decisions}, {reused} reused, {asked} to make",
+                asked=len(undecided),
+                decisions=_count(len(decisions), "decision"),
+                reused=len(decisions) - len(undecided),
+            )
+        if undecided:
+            logger.info("Assembly: the chains are found once the decisions are made")
+        else:
+            _log_chains(chains)
+    return plan

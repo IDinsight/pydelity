@@ -15,8 +15,10 @@ The cost estimate, the question before spending, the ``max_cost`` check on it an
 API-key checks cover every step the run will reach, once, before its first model
 request: in the survey step when the survey runs, otherwise in page extraction when it
 has pages to extract, otherwise in page-break verification when it has breaks to
-judge, otherwise in assembly when it has chains to ask about. Before the verdicts
-exist, assembly is estimated as one chain across each break's two pages.
+judge, otherwise in assembly when it has breaks to decide or chains to ask about.
+Before the verdicts exist, assembly is estimated as one chain across each break's two
+pages, and, when page-break verification's verifier is on, a decision at each break
+counts in the maximum.
 
 ``run.json`` is written when the run starts, with status ``running``, and again when
 it ends: ``completed``, ``paused`` (after a new survey, new page files or new verdict
@@ -52,11 +54,14 @@ from pydelity.assembling.assembly import (
     ASSEMBLY_FOLDER_NAME,
     DOCUMENT_FILE_NAME,
     AssemblyPlan,
+    AssemblyResult,
     assemble_document,
+    chain_request_sizes,
+    chain_request_sizes_before_verdicts,
+    decision_request_sizes,
+    decision_request_sizes_before_verdicts,
     plan_assembly,
-    request_sizes_before_verdicts,
 )
-from pydelity.assembling.assembly import request_sizes as chain_request_sizes
 from pydelity.assembling.llm import StepModel as AssemblyStepModel
 from pydelity.assembling.schemas import DocumentFile
 from pydelity.config.loading import read_api_key
@@ -287,6 +292,9 @@ class _Run:
     chains_asked
         How many chains assembly asked the model about, once it assembled the
         document.
+    decisions_asked
+        How many breaks assembly asked the model to decide, once it assembled the
+        document.
     document
         The document, once assembled or reused.
     estimated
@@ -315,6 +323,7 @@ class _Run:
     break_pages: dict[int, PageFile] = field(default_factory=dict)
     breaks: dict[int, BreakFile] = field(default_factory=dict)
     chains_asked: int = 0
+    decisions_asked: int = 0
     document: DocumentFile | None = None
     estimated: bool = False
     extracted: set[int] = field(default_factory=set)
@@ -399,8 +408,8 @@ async def _assembly(run: _Run, *, confirm: SpendConfirmation | None) -> None:
         is set.
     confirm
         Called with the cost estimate, when no earlier step of the run made one and
-        a chain is to be asked about; returns whether to continue. ``None``
-        continues without asking.
+        a break is to be decided or a chain asked about; returns whether to
+        continue. ``None`` continues without asking.
     """
 
     config, survey = run.config, run.survey
@@ -415,20 +424,26 @@ async def _assembly(run: _Run, *, confirm: SpendConfirmation | None) -> None:
             return
         plan = plan_assembly(config=config, pages=pages, survey=survey)
         saved = plan.saved
-        if plan.chains or (saved is not None and saved.assembly.answers):
+        if (
+            plan.chains
+            or plan.decisions
+            or (saved is not None and saved.assembly.answers)
+        ):
             step.outputs.append(f"{ASSEMBLY_FOLDER_NAME}/")
         step.outputs.append(DOCUMENT_FILE_NAME)
         if saved is not None:
             run.document = saved
             step.end("reused")
             return
-        if plan.to_ask:
-            run.document = await _ask_about_chains(plan, confirm=confirm, run=run)
+        if plan.to_ask or plan.decisions_to_ask:
+            result = await _ask_assembly_model(plan, confirm=confirm, run=run)
         else:
-            run.document = await assemble_document(
+            result = await assemble_document(
                 plan, config=config, model=None, pdf_path=run.pdf.path
             )
-        run.chains_asked = len(plan.to_ask)
+        run.document = result.document
+        run.chains_asked = result.chains_asked
+        run.decisions_asked = result.decisions_asked
     step.end("completed")
 
 
@@ -451,8 +466,8 @@ def _assembly_ahead(*, config: Config, facts: PdfFacts) -> list[StepEstimate]:
     Raises
     ------
     MissingApiKeyError
-        If the model would join a chain and the API key of the step's provider is
-        not set.
+        If the model would join a chain or decide a break and the API key of the
+        step's provider is not set.
     """
 
     estimates = _assembly_before_verdicts(config=config, facts=facts)
@@ -474,12 +489,20 @@ def _assembly_before_verdicts(*, config: Config, facts: PdfFacts) -> list[StepEs
     Returns
     -------
     list[StepEstimate]
-        The step's estimate, one chain across each break's two pages, or nothing for
-        a PDF of one page.
+        The step's estimate, one chain across each break's two pages and, when
+        page-break verification's verifier is on, a decision at each break in the
+        maximum, or nothing for a PDF of one page.
     """
 
-    sizes = request_sizes_before_verdicts(config=config, facts=facts.facts)
-    return [estimate_assembly(chains=sizes, config=config)] if sizes else []
+    chains = chain_request_sizes_before_verdicts(config=config, facts=facts.facts)
+    if not chains:
+        return []
+    possible = decision_request_sizes_before_verdicts(config=config, facts=facts.facts)
+    return [
+        estimate_assembly(
+            chains=chains, config=config, decisions=[], possible_decisions=possible
+        )
+    ]
 
 
 def _assembly_estimate(
@@ -502,8 +525,7 @@ def _assembly_estimate(
     Returns
     -------
     list[StepEstimate]
-        The step's estimate, or nothing when the run would not reach it or would
-        ask about no chain.
+        The step's estimate, or nothing when the run would not reach it.
     """
 
     if new:
@@ -529,13 +551,13 @@ def _assembly_estimate(
         # A verdict file that page-break verification would write without a request
         # is missing, so the chains are not known yet.
         return _assembly_before_verdicts(config=config, facts=facts)
-    return [estimate_assembly(chains=chain_request_sizes(plan), config=config)]
+    return [_planned_estimate(plan, config=config)]
 
 
-async def _ask_about_chains(
+async def _ask_assembly_model(
     plan: AssemblyPlan, *, confirm: SpendConfirmation | None, run: _Run
-) -> DocumentFile:
-    """Ask the model about the chains with no saved answer, then build the document.
+) -> AssemblyResult:
+    """Ask the model to decide breaks and join chains, then build the document.
 
     When no earlier step of the run made the cost estimate, it is made here, before
     the first request.
@@ -543,7 +565,7 @@ async def _ask_about_chains(
     Parameters
     ----------
     plan
-        Assembly's plan, with at least one chain to ask about.
+        Assembly's plan, with at least one break to decide or chain to ask about.
     confirm
         Called with the cost estimate; returns whether to continue. ``None``
         continues without asking.
@@ -552,13 +574,13 @@ async def _ask_about_chains(
 
     Returns
     -------
-    DocumentFile
-        The document, written.
+    AssemblyResult
+        The document, written, and how many decisions and chains were asked about.
     """
 
     config = run.config
     settings = config.advanced.assembly
-    # Chain requests carry page images, never the PDF.
+    # Decision and chain requests carry page images, never the PDF.
     async with _step_model(
         choice=config.assembly_model,
         pdf=None,
@@ -568,10 +590,7 @@ async def _ask_about_chains(
     ) as model:
         if not run.estimated:
             cost = _estimate_cost(
-                config=config,
-                steps=[
-                    estimate_assembly(chains=chain_request_sizes(plan), config=config)
-                ],
+                config=config, steps=[_planned_estimate(plan, config=config)]
             )
             await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
         return await assemble_document(
@@ -1831,6 +1850,30 @@ def _pages_text(count: int) -> str:
     return f"{count} page{'' if count == 1 else 's'}"
 
 
+def _planned_estimate(plan: AssemblyPlan, *, config: Config) -> StepEstimate:
+    """Estimate assembly from its plan: the decisions to make and chains to ask about.
+
+    Parameters
+    ----------
+    plan
+        Assembly's plan.
+    config
+        The run's settings.
+
+    Returns
+    -------
+    StepEstimate
+        The step's estimate.
+    """
+
+    return estimate_assembly(
+        chains=chain_request_sizes(plan),
+        config=config,
+        decisions=decision_request_sizes(plan),
+        possible_decisions=[],
+    )
+
+
 def _prepare_folder(folder: Path) -> None:
     """Create the output folder and remove files left by interrupted writes.
 
@@ -2165,8 +2208,8 @@ def _step_summary(step: StepRecord, *, run: _Run) -> str:
     step
         The step's record.
     run
-        The run, for the document it assembled or reused and the chains it asked
-        about.
+        The run, for the document it assembled or reused and the decisions and
+        chains it asked about.
 
     Returns
     -------
@@ -2174,7 +2217,8 @@ def _step_summary(step: StepRecord, *, run: _Run) -> str:
         Such as ``survey reused``, ``extraction completed (8 pages selected: 6
         extracted, 2 reused)``, ``page_breaks completed (7 breaks: 5 judged, 2
         reused)`` or ``assembly completed (40 units in the reading flow, 6 outside
-        it; 3 chains: 2 joined, 1 split, 1 reused)``.
+        it; 1 decision: 1 made, 0 reused; 3 chains: 2 joined, 1 split, 1
+        reused)``.
     """
 
     text = f"{step.name} {step.status}"
@@ -2185,7 +2229,15 @@ def _step_summary(step: StepRecord, *, run: _Run) -> str:
             f" ({count} unit{'' if count == 1 else 's'} in the reading flow, "
             f"{len(document.furniture)} outside it"
         )
-        chains = sum(answer.kind == "chain" for answer in document.assembly.answers)
+        answers = document.assembly.answers
+        decisions = sum(answer.kind == "decision" for answer in answers)
+        if decisions:
+            made = 0 if step.status == "reused" else run.decisions_asked
+            text += (
+                f"; {decisions} decision{'' if decisions == 1 else 's'}: {made} made, "
+                f"{decisions - made} reused"
+            )
+        chains = sum(answer.kind == "chain" for answer in answers)
         if chains:
             split = sum(issue.check == "chain_split" for issue in document.issues)
             reused = chains if step.status == "reused" else chains - run.chains_asked

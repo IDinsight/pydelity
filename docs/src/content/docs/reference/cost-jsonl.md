@@ -111,6 +111,10 @@ The figures the cost estimate and the `max_cost` checks use.
   answer, thinking included, for the estimate. It is not measured yet. A chain
   answer names content by reference rather than copying it, so it is set to the
   same value as a page-break verdict.
+- `TYPICAL_DECISION_OUTPUT_TOKENS` = `4000`: The output tokens of a typical
+  decision on a break whose two judgments differ, thinking included, for the
+  estimate. A decision is a page-break verdict, so it is set to the same value
+  as one.
 - `TYPICAL_OUTPUT_TOKENS` = `8000`: The output tokens of a typical survey
   answer, thinking included, for the estimate.
 - `TYPICAL_PAGE_OUTPUT_TOKENS` = `4000`: The output tokens of a typical page

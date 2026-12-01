@@ -1,10 +1,13 @@
-"""Asking the model to join one chain: the request, the run and its errors.
+"""Asking the model to decide a break or join a chain: the requests, runs and errors.
 
-Each request carries the chain's pages and no PDF: for each page, a text part about
-it and its upright image, then a text part with what the verdicts say about the
-chain, and a cache point after them, so retries read all of it from the provider's
-prompt cache. Anthropic requests also cache the instructions, which are the same for
-every chain of a run. OpenAI caches such prefixes itself.
+Each request carries page images and no PDF. A decision request carries the break's
+two pages, each a text part and its upright image, then a text part with both
+judgments and the survey's hints. A chain request carries, for each of the chain's
+pages, a text part about it and its upright image, then a text part with what the
+verdicts say about the chain. Both end with a cache point, so retries read all of it
+from the provider's prompt cache. Anthropic requests also cache the instructions,
+which are the same for every request of one kind in a run. OpenAI caches such
+prefixes itself.
 """
 
 # Standard Library
@@ -24,21 +27,28 @@ from pydantic_ai.settings import ModelSettings
 # Package Library
 from pydelity.assembling.agents import chain_label, create_chain_agent
 from pydelity.assembling.chains import ChainContext
-from pydelity.assembling.prompts import ChainPrompts, join_chain
+from pydelity.assembling.prompts import ChainPrompts, decide_break, join_chain
 from pydelity.assembling.schemas import ChainAnswer
 from pydelity.assembling.validators import run_checks
 from pydelity.config.schemas import AssemblyConfig
 from pydelity.errors import AssemblyError
 from pydelity.extracting.rendering import UprightImage
+from pydelity.extracting.schemas import PageFile
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import ModelChoice
 from pydelity.review import AssemblyCheckName, CheckFailure
+from pydelity.verifying.agents import create_break_agent
+from pydelity.verifying.llm import BreakAnswer
+from pydelity.verifying.schemas import BreakFile
+from pydelity.verifying.validators import run_checks as run_break_checks
 
-# The name of assembly's agent that joins a chain, in the ledger and in errors.
+# The names of assembly's agents that decide a break and that join a chain, in the
+# ledger and in errors.
+ARBITER = "arbiter"
 JOINER = "joiner"
 
 
-def _content(
+def _chain_content(
     *, choice: ModelChoice, images: list[UprightImage], prompts: ChainPrompts
 ) -> list[UserContent]:
     """Put together a chain request's content: each page's text and image, the links.
@@ -59,17 +69,33 @@ def _content(
         Each image carries the provider's detail value, if it takes one.
     """
 
-    detail = choice.profile.image_detail
-    metadata = None if detail is None else {"detail": detail}
     content: list[UserContent] = []
     for text, image in zip(prompts.page_texts, images, strict=True):
-        content += [
-            text,
-            BinaryContent(
-                data=image.data, media_type="image/jpeg", vendor_metadata=metadata
-            ),
-        ]
+        content += [text, _image(choice=choice, image=image)]
     return [*content, prompts.links_text, CachePoint()]
+
+
+def _image(*, choice: ModelChoice, image: UprightImage) -> BinaryContent:
+    """Wrap a page image for a request, with the provider's detail value.
+
+    Parameters
+    ----------
+    choice
+        The step's model, whose provider decides the image's detail value.
+    image
+        The upright page image.
+
+    Returns
+    -------
+    BinaryContent
+        The JPEG image, carrying the provider's detail value, if it takes one.
+    """
+
+    detail = choice.profile.image_detail
+    metadata = None if detail is None else {"detail": detail}
+    return BinaryContent(
+        data=image.data, media_type="image/jpeg", vendor_metadata=metadata
+    )
 
 
 def _model_settings(choice: ModelChoice) -> ModelSettings | None:
@@ -93,41 +119,41 @@ def _model_settings(choice: ModelChoice) -> ModelSettings | None:
     return settings
 
 
-async def _run(
-    agent: Agent[None, ChainAnswer],
+async def _run[OutputT](
+    agent: Agent[None, OutputT],
     *,
     content: list[UserContent],
-    context: ChainContext,
     model: "StepModel",
-) -> AgentRunResult[ChainAnswer]:
-    """Run the joiner once, turning a failed answer into an `AssemblyError`.
+    where: str,
+) -> AgentRunResult[OutputT]:
+    """Run an agent once, turning a failed answer into an `AssemblyError`.
 
     Parameters
     ----------
     agent
-        The joiner's agent.
+        The arbiter's or the joiner's agent.
     content
         The request's content.
-    context
-        The chain, for the error message.
     model
         The step's model and settings.
+    where
+        What the request is about and the agent, for the error message, such as
+        ``Chain u-p0003-007 across pages 4 to 6, joiner``.
 
     Returns
     -------
-    AgentRunResult[ChainAnswer]
+    AgentRunResult[OutputT]
         The run's result, whose output is the accepted answer.
 
     Raises
     ------
     AssemblyError
         If the model refuses, runs out of output tokens, or never gives an answer
-        that matches the answer format. The message names the chain and the agent.
+        that matches the answer format. The message starts with ``where``.
     ProviderError
         If a request fails after the provider retries.
     """
 
-    where = f"{chain_label(context)}, {JOINER}"
     try:
         return await agent.run(content, model_settings=_model_settings(model.choice))
     except ContentFilterError as error:
@@ -183,6 +209,84 @@ class StepModel:
     settings: AssemblyConfig
 
 
+async def ask_arbiter(
+    break_file: BreakFile,
+    *,
+    earlier: PageFile,
+    images: list[UprightImage],
+    later: PageFile,
+    model: StepModel,
+) -> BreakAnswer:
+    """Ask the model to decide a break whose two judgments differ, with the checks.
+
+    The decision is checked with page-break verification's checks. A decision that
+    fails one is sent back while retries remain, and the last one is accepted as it
+    is.
+
+    Parameters
+    ----------
+    break_file
+        The break's verdict file, with both judgments and the survey's hints.
+    earlier
+        The page file of the page before the break.
+    images
+        The upright images of the page before the break and the page after it.
+    later
+        The page file of the page after the break.
+    model
+        The step's model and settings. Requests are recorded for the page before the
+        break and the arbiter.
+
+    Returns
+    -------
+    BreakAnswer
+        The accepted decision, the number of answers and the checks it still fails.
+
+    Raises
+    ------
+    AssemblyError
+        If the model refuses, runs out of output tokens, or never gives a decision
+        that matches the verdict format.
+    ProviderError
+        If a request fails after the provider retries.
+    """
+
+    prompts = decide_break(
+        break_file,
+        earlier=earlier,
+        instructions=model.settings.instructions,
+        later=later,
+    )
+    created = create_break_agent(
+        agent=ARBITER,
+        check_retries=model.settings.check_retries,
+        earlier=earlier,
+        instructions=prompts.system_message,
+        later=later,
+        model=model.model.for_page(agent=ARBITER, page_index=earlier.page_index),
+    )
+    earlier_image, later_image = images
+    number = earlier.page_index + 1
+    result = await _run(
+        created,
+        content=[
+            prompts.earlier_text,
+            _image(choice=model.choice, image=earlier_image),
+            prompts.later_text,
+            _image(choice=model.choice, image=later_image),
+            prompts.judgments_text,
+            CachePoint(),
+        ],
+        model=model,
+        where=f"Break after page {number} (pages {number} and {number + 1}), {ARBITER}",
+    )
+    return BreakAnswer(
+        attempts=result.usage.requests,
+        failures=run_break_checks(result.output, earlier, later),
+        verdict=result.output,
+    )
+
+
 async def ask_joiner(
     context: ChainContext, *, images: list[UprightImage], model: StepModel
 ) -> ChainResult:
@@ -224,9 +328,9 @@ async def ask_joiner(
     )
     result = await _run(
         created,
-        content=_content(choice=model.choice, images=images, prompts=prompts),
-        context=context,
+        content=_chain_content(choice=model.choice, images=images, prompts=prompts),
         model=model,
+        where=f"{chain_label(context)}, {JOINER}",
     )
     return ChainResult(
         answer=result.output,

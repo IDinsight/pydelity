@@ -1,4 +1,13 @@
-"""Assembly's prompts: the request that joins one chain of items across pages.
+"""Assembly's prompts: the requests that decide a break and that join a chain.
+
+A decision request is made at a break whose verifier ran and whose two judgments
+differ. Its instructions are page-break verification's rules for a verdict, then a
+paragraph that says two judgments of the break differ and both are evidence, then the
+user's assembly instructions. Its content is each page's text, as page-break
+verification sends it, followed by its image, then both judgments as JSON and the
+survey's hints. The answer is the break's verdict in the same format.
+
+A chain request joins one chain of items across pages.
 
 The instructions (the system message) are the same for every chain of a run, so
 providers can cache them: the task, the rules a chain's answer follows and, last, the
@@ -22,12 +31,24 @@ from pydelity.extracting.rendering import GRID
 from pydelity.extracting.schemas import PageFile
 from pydelity.surveying.schemas import ItemKind
 from pydelity.verifying.prompts import (
+    VERDICT_RULES,
+    break_page_text,
     container_line,
     item_line,
     json_line,
     page_about,
+    survey_hints,
     with_user_instructions,
 )
+from pydelity.verifying.schemas import BreakFile
+
+# What a decision request's instructions say after page-break verification's rules.
+_DECISION_PARAGRAPH = """\
+Two judgments of this break differ. Each came from a model that judged the break from \
+the same two pages without seeing the other judgment. Both are evidence, and either \
+can be wrong, in part or in whole. Decide from the pages what carries on across the \
+break and how, and answer with the break's verdict in the format the judgments use. \
+Your verdict can follow either judgment, take parts of both, or differ from both."""
 
 # The rules a chain's answer follows.
 _RULES = f"""\
@@ -263,6 +284,113 @@ class ChainPrompts:
     links_text: str
     page_texts: list[str]
     system_message: str
+
+
+@dataclass(frozen=True)
+class DecisionPrompts:
+    """The instructions and text parts of one decision's request.
+
+    Attributes
+    ----------
+    earlier_text
+        The text sent before the earlier page's image. Its first line names the
+        break.
+    judgments_text
+        The text sent after the later page's image: both judgments and the survey's
+        hints.
+    later_text
+        The text sent before the later page's image.
+    system_message
+        The instructions, the same for every decision of a run.
+    """
+
+    earlier_text: str
+    judgments_text: str
+    later_text: str
+    system_message: str
+
+
+def arbiter_instructions(instructions: str | None) -> str:
+    """Write the decision requests' instructions, the same for every break of a run.
+
+    Parameters
+    ----------
+    instructions
+        The user's assembly instructions, or ``None``.
+
+    Returns
+    -------
+    str
+        The task, page-break verification's rules for a verdict, the paragraph about
+        the two judgments, and the user's instructions when set.
+    """
+
+    system_message = (
+        "You decide one page break, the break between two consecutive pages of a PDF. "
+        "Say whether any content carries on from the page before the break to the "
+        "page after it, and how each piece joins. A program joins the two pages' "
+        "items from your verdict. It knows no language, so your verdict must say "
+        "everything it needs.\n\n"
+        f"{VERDICT_RULES}\n\n"
+        f"{_DECISION_PARAGRAPH}\n\n"
+        "Your answer is checked by code for consistency, and you will be told what "
+        "to fix if a check fails."
+    )
+    return with_user_instructions(system_message, instructions, subject="assembly")
+
+
+def decide_break(
+    break_file: BreakFile,
+    *,
+    earlier: PageFile,
+    instructions: str | None,
+    later: PageFile,
+) -> DecisionPrompts:
+    """Write the messages of one decision's request.
+
+    Parameters
+    ----------
+    break_file
+        The break's verdict file, with the kept verdict, the verifier's verdict and
+        the survey's hints.
+    earlier
+        The page file of the page before the break.
+    instructions
+        The user's assembly instructions, or ``None``.
+    later
+        The page file of the page after the break.
+
+    Returns
+    -------
+    DecisionPrompts
+        The instructions, the text sent before each page image and the text sent
+        after them.
+
+    Raises
+    ------
+    RuntimeError
+        If no verifier judged the break, so there is no second judgment.
+    """
+
+    verification = break_file.verification
+    if verification is None:
+        raise RuntimeError("a decision needs the verifier's judgment of the break")
+    first = (
+        f"Break to decide between page indexes {earlier.page_index} and "
+        f"{later.page_index}.\n\n"
+    )
+    return DecisionPrompts(
+        earlier_text=first + break_page_text(earlier, side="before"),
+        judgments_text=(
+            "The two judgments of this break, each as one line of JSON.\n"
+            f"First judgment: {json_line(break_file.verdict.model_dump(mode='json'))}\n"
+            "Second judgment: "
+            f"{json_line(verification.verdict.model_dump(mode='json'))}\n\n"
+            + survey_hints(break_file.inputs.context)
+        ),
+        later_text=break_page_text(later, side="after"),
+        system_message=arbiter_instructions(instructions),
+    )
 
 
 def join_chain(context: ChainContext, *, instructions: str | None) -> ChainPrompts:
