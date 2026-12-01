@@ -409,6 +409,13 @@ and consumers see a heading's ancestors rather than every heading before it
   final answer still failing a check is kept and listed while the run goes on.
 - `AC-031`: Each unit's `section_path` lists its outline ancestors, outermost
   first.
+- `AC-097`: Each unit also has `section_path_text`, a list of strings of the
+  same length and in the same order as its `section_path` (the user's choice on
+  2026-12-01). Each string is the text of the heading at that place in
+  `section_path` as printed, or that heading unit's label when it has no text.
+  The strings are copied from the heading units with no model request, and they
+  get no plain version or translation of their own. `section_path` stays as it
+  is, and `document.json`'s `schema_version` stays `"1.0"`.
 - `AC-082`: The outline answer names each contents-page entry and bookmark that
   matches no heading in the outline, and each unit extracted as a heading that
   it leaves out, with the model's reason. Each goes on the review list, and
