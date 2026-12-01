@@ -1692,7 +1692,69 @@ No source module changed, so no reinstall.
   in `tests/fixtures/mock_providers.py` and its answer fixtures. Once they
   exist, the script needs a Developer change: `--translate-to` on the command
   and `translate_to` in the Python API run, checks that `document.json` loads
-  with units and translations, and `EXPECTED_REQUESTS` for the new requests.
+  with units and translations, and `EXPECTED_REQUESTS` for the new requests. The
+  correction below makes that change.
+
+**Correction (recovery frame 1, 2026-12-01)**
+
+Tester's full verification found the limitation above (EE 7 in the verification
+report: 3 of 13 checks) and routed it back as `IMPLEMENTATION`. Tester's commit
+`d7b2957` added the stand-in's routes for assembly's and translation's requests
+and the 1965 scan's assembly answers
+(`tests/fixtures/assembly_answers/irs_form_1040a_1965_scan.json`). DEV-012 was
+reopened and `scripts/smoke_installed_wheel.py` changed as the finding asks:
+
+- Both runs translate: the command adds `--translate-to fr` and the Python API
+  run passes `translate_to="fr"`. The language is the new constant
+  `TRANSLATE_TO`.
+- The stand-in gets the outline answer through `read_assembly_answers` and the
+  new constant `ASSEMBLY_ANSWERS_PATH`. It makes the plain versions and
+  translations itself. The `**` call carries
+  `# ty: ignore[invalid-argument-type]`, as `mock_providers.main` does.
+- `_LOAD_CHECK` takes the language as its second argument and also checks that
+  `document.json` loads with units, that its `translation` names that language,
+  and that every text (`unit_texts`) holds a translation. `_RUN_CHECK` checks
+  that `run()` returned a document with a translation, and still compares
+  `load()` with it.
+- `EXPECTED_REQUESTS` is one upload and 8 model requests: the surveyor, 2
+  extractors, the judge, the outliner, 1 simplifier batch, 1 translator batch
+  and 1 simplifier batch for the translations' plain versions. A run of the CLI
+  in the repo against the stand-in sent these, in this order, for both
+  providers.
+- The module docstring and the `--help` description name assembly and
+  translation.
+
+Self-check, run 2026-12-01 from the repo root on HEAD `d7b2957` plus uncommitted
+changes: `git diff HEAD -- scripts` (1 file, `scripts/smoke_installed_wheel.py`,
+65 insertions and 20 deletions; SHA-256 of that diff
+`4a7ce6bc8dd961ac31c99fc4c82183d4190c03cde18b2e27998983e405bce96c`; of the file
+`b14d351a1740a83729d6d4080a6c565859a0e9f2fbf9beaec223afec9a6253ad`). No source
+module, test or doc changed.
+
+- `ruff check`, `ruff format --check`, `ty check` and `interrogate` passed.
+  `just lint` passed (outside the sandbox), and changed no file.
+- pytest: 359 passed, 0 failed. Doctests: 46 passed, 1 skipped.
+- `uv build --offline` (outside the sandbox, which blocks uv's cache) built the
+  0.4.0 wheel and sdist.
+- Smoke script on that wheel, without downloading: a scratch harness ran the
+  script's `main` with only `_install` replaced. It made the venv with `venv`,
+  as the script does, added a `.pth` file pointing at the repo venv's
+  site-packages for the dependencies, and installed the wheel with
+  `pip install --no-deps --no-index`. The uv cache no longer holds every locked
+  dependency, so an offline `uv pip install` could not resolve. Result: 13 of 13
+  checks passed, exit code 0, for both providers, with each run sending one
+  upload and 8 model requests. "pydelity is the installed copy" passed for both
+  API runs.
+- Negative control: `_LOAD_CHECK` exits 1 on a folder run without translation
+  ("document.json holds no translation into fr") and on a translated folder
+  checked for `de`.
+- Not run: the script's own `pip install` from PyPI (a download), and Linux and
+  Windows, which CI's wheel smoke job covers.
+
+**Next Action for Tester**
+
+Build the wheel, run the smoke script with its own installation (EE 7), and
+reconcile `AC-066`.
 
 ### DEV-013 — Section path texts
 

@@ -5,9 +5,10 @@ The script makes a new virtual environment with ``venv`` and installs the wheel 
 pip, taking pydelity's dependencies from PyPI. It then starts the stand-in provider
 server from ``tests/fixtures/mock_providers.py`` and, for each provider, runs the
 ``pydelity`` command and the Python API on a committed test PDF, through the survey,
-page extraction and page-break verification without a pause. Every run must complete
-with a page file for each page and a verdict for each page break, its output folder
-must load, and the stand-in must have received exactly the requests listed in
+page extraction, page-break verification, assembly and translation without a pause.
+Every run must complete with a page file for each page, a verdict for each page break
+and a ``document.json`` whose texts are all translated, its output folder must load,
+and the stand-in must have received exactly the requests listed in
 `EXPECTED_REQUESTS`, so no run can reach a real provider or spend money.
 
 It uses the standard library only, so any Python 3.13 or later can run it, on Windows,
@@ -37,15 +38,21 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 # Package Library
-from tests.fixtures.mock_providers import MockProviders  # noqa: E402
+from tests.fixtures.mock_providers import (  # noqa: E402
+    MockProviders,
+    read_assembly_answers,
+)
 
 # Python code the installed pydelity runs to check an output folder written by the
 # command. Every file must load, figure crops included, and the run must have completed
-# with a survey, a page file for each page and a verdict for each page break.
+# with a survey, a page file for each page, a verdict for each page break and a
+# document whose texts all hold their translation into the language given.
 _LOAD_CHECK = """
 import sys
 import pydelity
-result = pydelity.load(sys.argv[1])
+from pydelity.assembling.chains import unit_texts
+output_dir, language = sys.argv[1:3]
+result = pydelity.load(output_dir)
 status = result.record.status if result.record else None
 if status != "completed" or result.facts is None or result.survey is None:
     sys.exit(f"run.json status {status!r}; survey saved: {result.survey is not None}")
@@ -56,6 +63,14 @@ if pages != list(range(count)) or not all(page.items for page in result.pages):
 breaks = [verdict.earlier_page_index for verdict in result.breaks]
 if breaks != list(range(count - 1)):
     sys.exit(f"verdicts for the breaks after page indexes {breaks}")
+document = result.document
+if document is None or not document.units:
+    sys.exit("document.json is missing or holds no units")
+if document.translation is None or document.translation.language != language:
+    sys.exit(f"document.json holds no translation into {language}")
+texts = [text for unit in document.units for text in unit_texts(unit)]
+if not texts or any(text.translation is None for text in texts):
+    sys.exit("some of document.json's texts hold no translation")
 """
 
 # The model each provider's runs use.
@@ -70,15 +85,17 @@ _PROVIDER_VARIABLES = (
     "OPENAI_BASE_URL",
 )
 
-# Python code the installed pydelity runs to survey the PDF, extract its pages and
-# verify its page breaks through its Python API. It first prints where pydelity was
-# imported from, so the script can tell it is the installed copy.
+# Python code the installed pydelity runs to survey the PDF, extract its pages, verify
+# its page breaks, assemble it and translate it through its Python API. It first prints
+# where pydelity was imported from, so the script can tell it is the installed copy.
 _RUN_CHECK = """
 import sys
 import pydelity
 print(pydelity.__file__, flush=True)
-pdf, model, output_dir = sys.argv[1:4]
-result = pydelity.run(pdf, model=model, output_dir=output_dir, pause=False)
+pdf, model, output_dir, language = sys.argv[1:5]
+result = pydelity.run(
+    pdf, model=model, output_dir=output_dir, pause=False, translate_to=language
+)
 status = result.record.status if result.record else None
 if status != "completed" or result.survey is None:
     sys.exit(f"run() ended with status {status!r}")
@@ -89,6 +106,9 @@ if pages != list(range(count)):
 breaks = [verdict.earlier_page_index for verdict in result.breaks]
 if breaks != list(range(count - 1)):
     sys.exit(f"run() returned verdicts for the breaks after page indexes {breaks}")
+document = result.document
+if document is None or document.translation is None:
+    sys.exit("run() returned no document, or a document with no translation")
 if pydelity.load(output_dir) != result:
     sys.exit("load() of the output folder differs from what run() returned")
 """
@@ -96,15 +116,24 @@ if pydelity.load(output_dir) != result:
 # The survey answer the stand-in gives, written for the test PDF below.
 ANSWER_PATH = REPO_ROOT / "tests/fixtures/survey_answers/irs_form_1040a_1965_scan.json"
 
+# Assembly's answers for the test PDF: its outline. It has no chain to join and no
+# break whose judgments differ. The stand-in makes the plain versions and translations
+# itself.
+ASSEMBLY_ANSWERS_PATH = (
+    REPO_ROOT / "tests/fixtures/assembly_answers/irs_form_1040a_1965_scan.json"
+)
+
 # The answers the stand-in gives for the test PDF's page break, in arrival order.
 BREAK_ANSWERS_PATH = (
     REPO_ROOT / "tests/fixtures/break_answers/irs_form_1040a_1965_scan.json"
 )
 
-# The requests each run sends with the default settings, which run no verifier, as
-# (route, status): the survey's upload and its model request, an extractor request for
-# each of the PDF's 2 pages, then a judge request for its 1 page break.
-EXPECTED_REQUESTS = [("upload", 200)] + [("model", 200)] * 4
+# The requests each run sends with the default settings and `TRANSLATE_TO`, which run no
+# verifier, as (route, status): the survey's upload and its model request, an extractor
+# request for each of the PDF's 2 pages, a judge request for its 1 page break,
+# assembly's outline request and 1 batch of plain versions, then translation's 1 batch
+# and 1 batch of the translations' plain versions.
+EXPECTED_REQUESTS = [("upload", 200)] + [("model", 200)] * 8
 
 # The most seconds the wheel's installation may take, downloads included.
 INSTALL_TIMEOUT_SECONDS = 1800
@@ -119,6 +148,9 @@ PDF_PATH = REPO_ROOT / "tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf"
 
 # The most seconds one run or check may take.
 RUN_TIMEOUT_SECONDS = 300
+
+# The language every run translates the document into, as a BCP-47 tag.
+TRANSLATE_TO = "fr"
 
 
 @dataclass
@@ -229,6 +261,7 @@ def _check_api(*, provider: str, smoke: _Smoke) -> None:
             str(PDF_PATH),
             _MODELS[provider],
             str(output_dir),
+            TRANSLATE_TO,
         ],
         cwd=smoke.folder,
         env=smoke.env,
@@ -263,7 +296,7 @@ def _check_command(*, provider: str, smoke: _Smoke) -> None:
 
     output_dir = smoke.folder / f"command-{provider}"
     before = len(smoke.mock.requests)
-    name = f"pydelity --yes --no-pause with {provider}"
+    name = f"pydelity --yes --no-pause --translate-to {TRANSLATE_TO} with {provider}"
     command = [
         smoke.venv.program("pydelity"),
         str(PDF_PATH),
@@ -273,6 +306,8 @@ def _check_command(*, provider: str, smoke: _Smoke) -> None:
         str(output_dir),
         "--model",
         _MODELS[provider],
+        "--translate-to",
+        TRANSLATE_TO,
     ]
     result = _run(command, cwd=smoke.folder, env=smoke.env)
     smoke.checks.add(
@@ -282,7 +317,13 @@ def _check_command(*, provider: str, smoke: _Smoke) -> None:
     )
 
     loaded = _run(
-        [smoke.venv.program("python"), "-c", _LOAD_CHECK, str(output_dir)],
+        [
+            smoke.venv.program("python"),
+            "-c",
+            _LOAD_CHECK,
+            str(output_dir),
+            TRANSLATE_TO,
+        ],
         cwd=smoke.folder,
         env=smoke.env,
     )
@@ -493,8 +534,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(
         description="Install a pydelity wheel in a fresh environment and run the "
-        "survey, page extraction and page-break verification on a PDF with it against "
-        "a stand-in provider server."
+        "survey, page extraction, page-break verification, assembly and translation "
+        "on a PDF with it against a stand-in provider server."
     )
     parser.add_argument(
         "--wheel",
@@ -504,6 +545,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     wheel = _find_wheel(arguments.wheel)
     answer = json.loads(ANSWER_PATH.read_text(encoding="utf-8"))
+    assembly_answers = read_assembly_answers(ASSEMBLY_ANSWERS_PATH)
     break_answers = json.loads(BREAK_ANSWERS_PATH.read_text(encoding="utf-8"))
     page_answers = json.loads(PAGE_ANSWERS_PATH.read_text(encoding="utf-8"))
     checks = _Checks()
@@ -516,7 +558,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         venv = _install(env=base_env, folder=folder / "venv", wheel=wheel)
         _check_version(checks=checks, env=base_env, venv=venv, wheel=wheel)
         with MockProviders(
-            answers=[answer], break_answers=break_answers, page_answers=page_answers
+            answers=[answer],
+            break_answers=break_answers,
+            page_answers=page_answers,
+            **assembly_answers,  # ty: ignore[invalid-argument-type]
         ) as mock:
             smoke = _Smoke(
                 checks=checks,

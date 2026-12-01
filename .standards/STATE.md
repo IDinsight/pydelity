@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,19 +27,12 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FAILURE` `From`: `TESTING` `FailureType`: `IMPLEMENTATION` `Reason`:
-`scripts/smoke_installed_wheel.py passes 3 of 13 checks on the built wheel: it gives the stand-in no outline answer and still expects 0.4.0's four model requests, so the installed-wheel smoke test does not run assembly and translation (AC-066).`
+`Kind`: `RESUME` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`DEV-012 is corrected: the smoke script now runs assembly and translation and expects one upload and 8 model requests; no rerun is needed, so recovery frame 1 is closed and Tester resumes full verification.`
 
 ## Recovery
 
-`Active`: `true`
-
-### Frame 1
-
-`From`: `TESTING` `Owner`: `DEVELOPING` `FailureType`: `IMPLEMENTATION`
-`Reason`:
-`scripts/smoke_installed_wheel.py passes 3 of 13 checks on the built wheel: it gives the stand-in no outline answer and still expects 0.4.0's four model requests, so the installed-wheel smoke test does not run assembly and translation (AC-066).`
-`ResumeAt`: `TESTING` `RerunThrough`: `NONE`
+`Active`: `false`
 
 ## Outstanding Obligations
 
