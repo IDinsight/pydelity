@@ -347,7 +347,9 @@ def _answer_unit(
     -------
     Unit
         The unit, its text copied from the page files and joined, with no section
-        path and its caption not yet linked.
+        path and its caption not yet linked. Its ID and container come from its
+        first piece, and its role and label from its first piece whose item has the
+        unit's kind, or from its first piece when none has.
     """
 
     if unit.item is not None:
@@ -356,7 +358,12 @@ def _answer_unit(
 
     references = [context.reference(source) for source in _unit_references(unit)]
     pieces = _unit_pieces(references, context=context)
-    first = context.items[pieces[0].item][1]
+    items = [context.items[piece.item][1] for piece in pieces]
+    first = items[0]
+
+    # A table whose first piece is a heading item stays a table with the table's
+    # role, so the outline does not take it for a heading.
+    own_kind = next((item for item in items if item.kind == unit.kind), first)
     unit_id = f"u-{first.id}"
     return Unit(
         caption_of=None,
@@ -372,11 +379,11 @@ def _answer_unit(
         id=unit_id,
         joined=len({piece.page_index for piece in pieces}) > 1,
         kind=unit.kind,
-        label=first.label,
+        label=own_kind.label,
         latex=None,
         pages=sorted({piece.page_index for piece in pieces}),
         pieces=pieces,
-        role=first.role,
+        role=own_kind.role,
         section_path=[],
         section_path_text=[],
         table=None
@@ -2310,7 +2317,8 @@ def answer_units(
     """Build a chain's units from its answer, copying and joining the page text.
 
     The answer must pass every check. Each unit's ID is ``u-`` and the ID of its
-    earliest item, and its role and label are that item's. A unit's text, each list
+    earliest item. Its role and label are those of its earliest item of the unit's
+    kind, or of its earliest item when none has that kind. A unit's text, each list
     entry and each table cell copy the texts their references name and join each
     neighboring pair by the verdicts' join for it, or else by the slot's separator.
     A copied table row keeps its cells and spans as extracted. A figure, field or

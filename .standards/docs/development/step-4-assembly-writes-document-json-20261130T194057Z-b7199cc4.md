@@ -7,8 +7,8 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 
 `Cycle`: `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
-`NONE`
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -17,7 +17,7 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 - `Architecture`:
   `.standards/docs/specs/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
 - `Request`:
-  `Build assembly, which reads every page file and verdict and writes document.json (chains joined by one model request each with code copying the text, decisions at breaks whose judgments differ, an outline, plain versions), and translation after it, off by default; give both the settings, pauses, estimate, spend control, reuse, opt-in verifiers, review list, report, Python functions, smoke test and reference pages, ready for release 0.5.0. The eleventh user rework adds a figure description's own language in page files and document.json, and an assembly estimate built on measured sizes.`
+  `Build assembly, which reads every page file and verdict and writes document.json (chains joined by one model request each with code copying the text, decisions at breaks whose judgments differ, an outline, plain versions), and translation after it, off by default; give both the settings, pauses, estimate, spend control, reuse, opt-in verifiers, review list, report, Python functions, smoke test and reference pages, ready for release 0.5.0. The eleventh user rework adds a figure description's own language in page files and document.json, and an assembly estimate built on measured sizes. The twelfth adds cells that span rows past a break, a joined unit's role and label from a piece of its own kind, and pictures placed in table cells with a hint for those left out.`
 
 ## Build Steps
 
@@ -2267,6 +2267,275 @@ No module was added, so no reinstall.
   Extraction's `PROMPT_VERSION` stays 1, as the design requires, so a page file
   with no figure is reused.
 
+### DEV-017 — A joined unit's role and label
+
+`Status`: `DONE` `Depends On`: `DEV-016` `Acceptance`: `AC-108`
+
+**Goal**
+
+Build the design's build step 14 (decision 24): a unit joined across pages takes
+its role and label from its first piece whose item has the unit's kind, so a
+table whose first piece is a heading item stays a table.
+
+**Affected Area**
+
+`src/pydelity/assembling/chains.py` (`_answer_unit`),
+`src/pydelity/assembling/schemas.py` (the `role` and `label` docstrings of
+`Unit`), and the generated `document-json.md` under
+`docs/src/content/docs/reference/`.
+
+**Expected Outcome**
+
+- A unit built from a chain answer takes its role and label from its first
+  piece, in reading order, whose item has the unit's kind, or from its first
+  piece when none has. Its ID, container and each text's language still come
+  from its earliest piece and first source.
+- A table joined across pages whose first piece is a heading item is a table
+  unit with its first table piece's role and label. The outline request does not
+  list it as a heading, and no unit's `section_path` names it. A list joined
+  from a text item and a list item takes the list's role and label.
+- No file format changes, and saved answers are reused as before.
+- Try it, free: the scratchpad script `check_dev_017.py`, which also rebuilds,
+  with no request, the units of the saved chain answers in
+  `pydelity-output/real-0.5.0b/extra/afrikaans_math_grade_1_term_1` (PDF pages
+  10–11) and `caps_english_hl_grade_3` (PDF pages 89–90) and prints each joined
+  table's kind, role and label. In those folders, deleting `document.json` and
+  running assembly again reuses every chain answer, but sends the outline
+  request again (one paid request carrying the whole PDF), since the heading
+  units it lists change.
+
+**Self-Check**
+
+The lint commands; pytest and doctests compared by test ID with a run before the
+step; the reference generator, formatter and markdownlint, with only
+`document-json.md` changing; and `check_dev_017.py` in the session scratchpad: a
+two-page chain whose answer puts a heading text item in a table's first row
+(table unit with the table piece's role and label, not offered to the outline,
+in no `section_path`), a list joined from a text item and a list item (the
+list's role and label), and the two real folders above.
+
+Ran 2026-12-02 from the repo root on HEAD `64211ab`, with only DEV-017's changes
+in `src` and `docs`: `git diff -- src docs` (3 files, 29 insertions, 11
+deletions), SHA-256
+`420fd92ac22d62dc06d90d8095f02e2215518453cb3b907a1aed28c6ec0ae38f`. No module
+was added, so no reinstall.
+
+- `.venv/bin/ruff check scripts src tests`,
+  `.venv/bin/ruff format --check scripts src tests`,
+  `.venv/bin/ty check scripts src tests` and
+  `.venv/bin/interrogate scripts src tests` (100%): all passed.
+- `.venv/bin/python -m pytest -q -p no:cacheprovider --numprocesses auto -rfE`:
+  369 passed before the step and 369 passed after it, so no test's contract
+  changed. Doctests (`--doctest-modules src`): 51 passed, 1 skipped.
+- `scripts/generate_reference_docs.py`, then the Markdown formatter and
+  markdownlint (outside the sandbox, which blocks uv's cache): only
+  `document-json.md` changed (`Unit.kind`, `label` and `role`). markdownlint
+  passed.
+- `check_dev_017.py` in the session scratchpad
+  (/private/tmp/claude-501/-Users-tzz--claude-spares-spare-bGSi9G/bb933765-2267-4b45-a688-d52ac2e761b2/scratchpad),
+  a pytest file on Tester's fixtures, run with
+  `.venv/bin/python -m pytest -p tests.conftest -p tests.pydelity.assembling.conftest <path> -q -p no:cacheprovider --rootdir=. -s`:
+  4 of 4 passed, with no real request and no cost. With HEAD's
+  `assembling/chains.py` put back for one run, all 4 failed, then the change was
+  restored and they passed again.
+  - Stand-in run: a box drawn as a frame holding a heading item on page 0 and as
+    a table on page 1 (`mismatched_boxes`), joined into one table whose first
+    row is the heading's text. `u-p0000-002` is a `table` unit with role `body`
+    and label `Body` and pieces `p0000-002`, `p0001-001`. The outline request
+    lists the real heading `u-p0000-001` and not `u-p0000-002`, the outline has
+    one node, no unit's `section_path` names `u-p0000-002`, and assembly lists
+    no issue. On HEAD's code the unit had role `heading` and label `Heading`.
+  - Stand-in run: a heading text item on page 0 joined by `continue_entry`
+    (`space`) into the first entry of a list on page 1. The unit is a `list`
+    with role `body` and label `Body`, entries "1. Count all the numbers to
+    twenty." and "Write them down.", and no outline request is sent. On HEAD's
+    code it stayed a heading, so an outline request was sent, which the stand-in
+    had no answer for.
+  - Real folders of 2026-12-02, rebuilt with no request from their page files,
+    verdicts, decisions in `document.json` and saved chain answers that pass
+    every check: `afrikaans_math_grade_1_term_1` rebuilt 15 units, and only
+    `u-p0009-001` (table, PDF pages 10–11) changes, from `heading`/`heading` to
+    `body`/`table`; it was an outline node and in a `section_path`.
+    `caps_english_hl_grade_3` rebuilt 21 units, and only `u-p0088-014` (table,
+    PDF pages 89–90) changes, from `heading`/`section_heading` to
+    `body`/`curriculum_table`; it was an outline node.
+
+**Implementation Notes**
+
+- The `kind` docstring of `Unit` said a unit's kind came from its earliest item,
+  which a chain's answer can contradict (a table whose first piece is a heading
+  text item). It now says a unit built from a chain's answer has the answer's
+  kind. `answer_units`' docstring follows the new role and label rule.
+
+### DEV-018 — Cells that go on past a break
+
+`Status`: `PENDING` `Depends On`: `DEV-017` `Acceptance`:
+`AC-106, AC-107, AC-110`
+
+**Goal**
+
+Build the design's build step 13 (decision 23): a verdict can say that a cell
+reaching the bottom of the earlier page's table, such as a label spanning the
+rows beside it, goes on past the break, and assembly keeps it as one cell whose
+`row_span` covers its rows on both pages.
+
+**Affected Area**
+
+`src/pydelity/verifying/schemas.py` (`ContinuingCell`, `continuing_cells` on
+`ContinuingPiece`), `src/pydelity/verifying/validators.py` (`_JOIN_FIELDS`,
+`_JOIN_ONLY_FIELDS`, `check_joins`, `check_repeats`, `compare_verdicts`),
+`src/pydelity/verifying/prompts.py` (the tables paragraph of the verdict rules),
+`src/pydelity/assembling/chains.py` (`apply_verdict`, `ChainContext.joins` and
+`_cell_joins`, `_row_drops`), `src/pydelity/assembling/validators.py`
+(`check_verdict_joins`), `src/pydelity/assembling/prompts.py` (the chain and
+decision rules, `_break_text`), and the generated verdict and assembly-checks
+pages under `docs/src/content/docs/reference/`.
+
+**Expected Outcome**
+
+- `ContinuingPiece.continuing_cells: list[ContinuingCell] | None`, after
+  `cell_joins`: a list for `append_rows` and `merge_split_row`, empty when no
+  cell goes on, and null for every other join. `ContinuingCell` holds
+  `earlier_cell`, `earlier_row`, `later_cell` (null when the later table's first
+  row after the repeated header rows has no cell under it) and `text_join` (the
+  values and meanings of `cell_joins`). In `merge_split_row`, a later cell that
+  a continuing cell names has null in `cell_joins`. The verdict rules explain
+  the field in their tables paragraph, with a label spanning the rows beside it
+  as the example. Page-break verification's `PROMPT_VERSION` (1) and the break
+  file's `schema_version` (`"1.0"`) do not change.
+- `joins` fails a continuing cell whose earlier cell is not in the earlier table
+  or does not reach its last row, whose later cell is not in the later table's
+  first row after the repeated header rows, whose `text_join` is not null with
+  no later cell, an earlier or later cell named twice, and, in
+  `merge_split_row`, a named later cell with a `cell_joins` value. `repeats`
+  fails a `repeat` later cell that is empty or does not match the earlier cell.
+  The verifier's comparison gives one `verdicts_differ` difference per earlier
+  cell that one verdict names and the other does not, or names with another
+  later cell or text join. Assembly's decision answers pass the same checks.
+- Assembly leaves out the later cell of a `repeat` (`left_out` reason
+  `repeat_cell`), joins each continuing cell's earlier and later cell by its
+  `text_join` (**Joining text**), and leaves those two cells out of the
+  split-row pairs. The chain request lists `continuing_cells` with each piece,
+  and its rules say where the spanning cell goes and that its `row_span` covers
+  its rows on both pages. `verdict_joins` applies the spanning-cell rules of
+  **Checks**, and `coverage` still sends back an answer that loses, repeats or
+  adds a piece. `apply_verdict` lists a continuing cell that names no cell of
+  its tables as `verdict_not_applied` and leaves it out.
+- What stops working: a verdict file holding a piece without `continuing_cells`
+  fails to load, so a run warns `damaged_output` and verifies that break again
+  (a paid request in a real run), then assembles again. An assembly decision
+  file and a `document.json` holding such a verdict are made again. A verdict
+  file with no piece is still reused. The 2026-12-02 folders hold pieces, so
+  rerunning them verifies those breaks again.
+- Try it, free: `.venv/bin/python -m pytest -q -p no:cacheprovider` (tests whose
+  verdicts lack the field fail until Tester updates them, and are listed), and
+  the scratchpad script `check_dev_018.py` that the step report names. The
+  user's reruns on real PDFs belong to `AC-111`.
+
+**Self-Check**
+
+The lint commands; pytest and doctests compared by test ID with a run before the
+step, newly failing tests listed as replaced contracts for Tester; the reference
+generator, Markdown formatter and markdownlint, with only the verdict and
+assembly-checks pages changing; and `check_dev_018.py` in the session
+scratchpad, with small page files built in code and PydanticAI's `FunctionModel`
+or the stand-in for the joiner: each `joins` and `repeats` failure above and a
+passing verdict; `compare_verdicts` on two verdicts that differ in one
+continuing cell; a two-page table whose label spans the rows beside it, joined
+with more text on the later page beside a new row (`append_rows`), with empty
+later cells beside a split row (`merge_split_row`), and with a `repeat` later
+cell; `verdict_joins` accepting the right answer and failing one whose spanning
+cell holds another earlier cell, sits apart from its later cell, or ends above a
+row holding later cells beside it; and `coverage` failing an answer that loses a
+piece.
+
+### DEV-019 — Pictures in table cells and the `images_dropped` hint
+
+`Status`: `PENDING` `Depends On`: `DEV-018` `Acceptance`:
+`AC-103, AC-104, AC-110, AC-112`
+
+**Goal**
+
+Build the design's build step 15 (decision 25): page extraction gives each
+picture shown in a table cell as a figure that names its cell, `document.json`
+lists such figures in their cells, and a hint lists the images inside a table
+that no figure covers.
+
+**Affected Area**
+
+`src/pydelity/extracting/schemas.py` (`AnswerFigureCell`, `FigureCell`, `cell`
+on `AnswerFigure` and `Figure`), `src/pydelity/extracting/prompts.py` (the
+figure line of the content paragraph, for the extractor and its verifier),
+`src/pydelity/extracting/validators.py` (`check_content` and the new hint, last
+in `HINTS`), `src/pydelity/extracting/text_layer.py` (`PageText.images` in
+`read_page_text`), `src/pydelity/extracting/extraction.py` (mapping the table
+ref to its ID), `src/pydelity/review.py` (`ExtractionHintName`),
+`src/pydelity/verifying/prompts.py` (`item_line`),
+`src/pydelity/assembling/chains.py` (placed figures per page cell, `_table`,
+`_answer_table`, `_offered_figures`), `src/pydelity/assembling/validators.py`
+(`check_references`), `src/pydelity/assembling/schemas.py` (`UnitCell.figures`
+docstring), and the generated `page-json.md`, `document-json.md` and
+`extraction-checks.md`.
+
+**Expected Outcome**
+
+- The extractor's answer and the page file give each figure `cell`, placed first
+  in the figure's fields: an `AnswerFigureCell` (`table` ref, `row`, `cell`,
+  from 0) or a `FigureCell` (the table's item ID) for a picture shown in a table
+  cell, else null. A ref that names no item gives null in the page file, as
+  `caption_of` does. The rules ask for each picture in a table cell as a figure
+  item of its own after its table, with its description, description language
+  and printed text. Extraction's `PROMPT_VERSION` (1) and the page file's
+  `schema_version` (`"1.0"`) do not change.
+- `content` fails a `cell` whose `table` names no table item on the page or
+  whose row or cell that table does not have, and the answer goes back within
+  the check retries. `item_line` shows a figure's `cell`, so page-break and
+  chain requests see where each picture sits.
+- `read_page_text` fills `PageText.images` with the box, on the upright grid, of
+  each image placement, inline images included, whose shorter side is at least
+  18 points. The `images_dropped` hint, run last, gives one difference, with the
+  table's ref and the image's box, for each such image whose center lies in a
+  table's box and that no figure's box covers, leaving out an image whose box
+  holds the whole table. It never sends the answer back. Its issues go on the
+  review list with the page and the table's item ID, and the verifier's request
+  lists them with the other hints' differences.
+- In `document.json` a placed figure stays a figure unit in reading order, and
+  the cell holding its page cell lists its unit ID in `figures`, after the
+  figures the chain answer gives: in a single-page table, in a joined table's
+  answer cell whose sources hold the page cell, and in a row the answer copies
+  whole. No chain request offers a placed figure, and `references` fails a cell
+  answer naming one. A placed figure whose page cell a verdict leaves out stays
+  its own unit and no cell lists it.
+- What stops working: a page file holding a figure without `cell` fails to load,
+  so a run warns `damaged_output` and extracts that page again (a paid request
+  in a real run), then verifies its breaks and assembles again. A page file with
+  no figure is still reused. The 2026-12-02 folders hold figures, so rerunning
+  them extracts those pages again.
+- Try it, free: `.venv/bin/python -m pytest -q -p no:cacheprovider` (tests whose
+  figures lack `cell` fail until Tester updates them, and are listed), the
+  scratchpad script `check_dev_019.py`, and a few lines of Python, given in the
+  step report, that print `PageText.images` for
+  `data/afrikaans_math_grade_1_term_1.pdf` pages 8, 11 and 212 with no model
+  request.
+
+**Self-Check**
+
+The lint commands; pytest and doctests compared by test ID with a run before the
+step, newly failing tests listed as replaced contracts for Tester; the reference
+generator, formatter and markdownlint, with only `page-json.md`,
+`document-json.md` and `extraction-checks.md` changing; `read_page_text` on the
+three Afrikaans pages above, listing the measured pictures and not the 11–15
+point parts; and `check_dev_019.py` in the session scratchpad, with small PDFs
+made with PyMuPDF that place images inside and outside a table's box and the
+stand-in or `FunctionModel` for the extractor and joiner: `content` on a good
+and a bad `cell`; the hint on an uncovered image (one difference, answer not
+sent back, review issue with page and table ID), on a figure covering two
+images, on an image holding the whole table, on an image under 18 points and on
+a page with no page text (nothing listed); the page file's `cell` with the
+table's ID; and `document.json` cell figures for a single-page table, a joined
+table's answer cell and a copied row, a placed figure absent from the chain
+request, and `references` failing a cell answer that names one.
+
 ## Plan Notes
 
 - Project references loaded: `NONE` (`.standards/project-references/` does not
@@ -2406,3 +2675,26 @@ No module was added, so no reinstall.
 - DEV-015 and DEV-016 are done and the plan is `COMPLETE` again. Developer hands
   to Tester as a downstream rerun under recovery frame 1, whose `RerunThrough`
   is `DOCUMENTING`.
+- DEV-017 to DEV-019 were added on 2026-12-02 as a downstream rerun under the
+  current recovery frame 1 (the twelfth user rework, owned by Scoper, `ResumeAt`
+  `SYNCHRONIZING`, `RerunThrough` `REVIEWING_FINAL`), for the design's build
+  steps 14, 13 and 15. No completed step is reopened: DEV-001 to DEV-016 still
+  meet their outcomes, and `AC-103`, `AC-104`, `AC-106` to `AC-108`, `AC-110`
+  and `AC-112` need new code only. Developer had no unfinished assignment when
+  the frame was pushed, so no suspended assignment is saved. DEV-017
+  (decision 24) goes first, since the design makes it independent, so its
+  self-check can read the 2026-12-02 folders under
+  `pydelity-output/real-0.5.0b/extra/`, whose verdict and page files stop
+  loading once DEV-018 requires `continuing_cells` and DEV-019 requires `cell`.
+  DEV-019 follows DEV-018, as the design orders, since both change
+  `assembling/chains.py`, `assembling/validators.py` and `verifying/prompts.py`.
+  No step adds a module, so no reinstall is needed, and
+  `scripts/smoke_installed_wheel.py` builds no answer or verdict of its own, so
+  it does not change. Developer plans no real model run. Names from the design,
+  for the user's approval: DEV-018, `continuing_cells`, `ContinuingCell`,
+  `earlier_row`, `earlier_cell`, `later_cell`, `text_join`; DEV-019, `cell`,
+  `AnswerFigureCell`, `FigureCell` (`table`, `row`, `cell`), `PageText.images`
+  and `images_dropped`. Developer's proposal: `check_images_dropped`, the hint's
+  function, named as `check_text_dropped` is. DEV-017 adds no name. The user
+  approved the three steps and these names on 2026-12-02, with the go-ahead to
+  start DEV-017.

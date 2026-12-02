@@ -1125,10 +1125,13 @@ class Unit(_Output):
     """Whether the unit joins items from more than one page."""
 
     kind: ItemKind
-    """What kind of content the unit holds, from its earliest item."""
+    """What kind of content the unit holds. A unit made from one item has that
+    item's kind, and a unit built from a chain's answer has the kind the answer
+    gives it."""
 
     label: str
-    """The label of its earliest item."""
+    """The label of its earliest item of the unit's kind, or of its earliest item
+    when none has that kind."""
 
     latex: str | None
     """A formula in LaTeX; ``None`` for other kinds."""
@@ -1140,7 +1143,9 @@ class Unit(_Output):
     """The page items it was made from, in reading order."""
 
     role: ItemRole
-    """The role of its earliest item."""
+    """The role of its earliest item of the unit's kind, or of its earliest item when
+    none has that kind. A table joined across pages whose first piece is a heading
+    has its table's role."""
 
     section_path: list[str]
     """The IDs of the outline headings it sits under, outermost first; empty when it

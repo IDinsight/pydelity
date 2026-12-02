@@ -104,8 +104,11 @@ One unit of the document: an item, or items joined across pages.
 - `joined` (boolean; required): Whether the unit joins items from more than one
   page.
 - `kind` (one of `code`, `field`, `figure`, `formula`, `list`, `table`, `text`;
-  required): What kind of content the unit holds, from its earliest item.
-- `label` (string; required): The label of its earliest item.
+  required): What kind of content the unit holds. A unit made from one item has
+  that item's kind, and a unit built from a chain's answer has the kind the
+  answer gives it.
+- `label` (string; required): The label of its earliest item of the unit's kind,
+  or of its earliest item when none has that kind.
 - `latex` (string or null; required): A formula in LaTeX; `None` for other
   kinds.
 - `pages` (list of integers; required): The pages it was made from (0-based), in
@@ -113,7 +116,9 @@ One unit of the document: an item, or items joined across pages.
 - `pieces` (list of objects ([`furniture[].pieces[]`](#furniturepieces));
   required): The page items it was made from, in reading order.
 - `role` (one of `artifact`, `aside`, `body`, `caption`, `footnote`, `heading`,
-  `navigation`; required): The role of its earliest item.
+  `navigation`; required): The role of its earliest item of the unit's kind, or
+  of its earliest item when none has that kind. A table joined across pages
+  whose first piece is a heading has its table's role.
 - `section_path` (list of strings; required): The IDs of the outline headings it
   sits under, outermost first; empty when it sits under none.
 - `section_path_text` (list of strings; required): The printed text of each
