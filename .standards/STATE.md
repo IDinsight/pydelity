@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -14,8 +14,7 @@
 `.standards/docs/specs/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
 `Development`:
 `.standards/docs/development/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-016 (a figure description's own language)?`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
@@ -28,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Design adds decision 21 (figure description_language, AC-098/AC-099) and decision 22 (measured assembly estimate, AC-100) with build steps 11 and 12; Developer through Documenter rerun under frame 1.`
+`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`DEV-015 (measured assembly estimate, AC-100) and DEV-016 (figure description_language, AC-098/AC-099) are done; 20 tests fail on figures without description_language, a replaced contract for Tester.`
 
 ## Recovery
 

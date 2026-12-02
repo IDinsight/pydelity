@@ -198,7 +198,9 @@ top.
 Languages. Give each item that has text the BCP-47 tag of the language its text is \
 in, such as en or ar: mul when one item mixes languages, und when you cannot tell, \
 zxx for content in no language, such as code or numbers alone. An item without text \
-has language null.
+has language null. For a figure, language is the language of the text printed inside \
+it. Give the language you wrote its description in, by the same rules, in \
+description_language.
 
 Boxes. Give each item's and container's box as [x0, y0, x1, y1] on a grid of {GRID} \
 units across and {GRID} down the page image, measured from its top-left corner, \

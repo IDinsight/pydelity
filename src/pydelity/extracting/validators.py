@@ -561,6 +561,40 @@ def _label_fits(item: AnswerItem, label: Label, labels: Sequence[Label]) -> bool
     return label.name.casefold() == _OTHER_LABEL and not _matching_labels(item, labels)
 
 
+def _language_problems(item: AnswerItem) -> list[str]:
+    """Find what is wrong with an item's language tags.
+
+    Parameters
+    ----------
+    item
+        The item.
+
+    Returns
+    -------
+    list[str]
+        One message for an invalid language tag or for text with no language, and
+        one for a figure's description language that is not a valid tag; empty
+        when the tags are fine.
+    """
+
+    problems = []
+    if item.language is not None and not is_language_tag(item.language):
+        problems.append(
+            f"item {item.ref!r} has the language {item.language!r}, which is not "
+            'a valid BCP-47 tag, such as "en" or "ar"'
+        )
+    elif item.language is None and _has_text(item):
+        problems.append(f"item {item.ref!r} has text but no language")
+    figure = item.figure
+    if figure is not None and not is_language_tag(figure.description_language):
+        problems.append(
+            f"item {item.ref!r} has the description language "
+            f"{figure.description_language!r}, which is not a valid BCP-47 tag, such "
+            'as "en" or "ar"'
+        )
+    return problems
+
+
 def _layer_trigrams(
     text_lines: Sequence[str], answer_trigrams: Counter[str]
 ) -> list[Counter[str]]:
@@ -1194,6 +1228,9 @@ def check_languages(
 ) -> list[CheckFailure]:
     """Check that each language tag is valid and every item with text has one.
 
+    A figure's description language is checked too. It can differ from the item's
+    language, which is the language of the text printed inside the figure.
+
     Parameters
     ----------
     answer
@@ -1206,23 +1243,16 @@ def check_languages(
     Returns
     -------
     list[CheckFailure]
-        One failure per invalid tag and per item with text but no language.
+        One failure per invalid tag, per item with text but no language, and per
+        figure whose description language is not a valid tag.
     """
 
     failures = []
     for item in answer.items:
-        if item.language is not None and not is_language_tag(item.language):
-            message = (
-                f"item {item.ref!r} has the language {item.language!r}, which is not "
-                'a valid BCP-47 tag, such as "en" or "ar"'
-            )
-        elif item.language is None and _has_text(item):
-            message = f"item {item.ref!r} has text but no language"
-        else:
-            continue
-        failures.append(
+        failures += [
             _failure("languages", message, context=context, item_ref=item.ref)
-        )
+            for message in _language_problems(item)
+        ]
     return failures
 
 

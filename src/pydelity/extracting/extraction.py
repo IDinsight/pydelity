@@ -382,7 +382,8 @@ def _item(
     -------
     Item
         The item, with its ID, its box in points, the IDs it refers to, its
-        language tag in standard form and, for a figure, its crop's path.
+        language tag in standard form and, for a figure, its crop's path and its
+        description's language tag in standard form.
     """
 
     entries = (
@@ -404,12 +405,11 @@ def _item(
         else Figure(
             crop=f"{FIGURES_FOLDER_NAME}/{item_id}.png",
             description=item.figure.description,
+            description_language=_standard_form(item.figure.description_language),
             text=item.figure.text,
         )
     )
-    language = item.language
-    if language is not None and is_language_tag(language):
-        language = standard_language_tag(language)
+    language = None if item.language is None else _standard_form(item.language)
     return Item(
         bbox=_points_box(item.box, context=context),
         caption_of=None if item.caption_of is None else item_ids.get(item.caption_of),
@@ -830,6 +830,29 @@ def _saved_page(
             details={"file": name},
         )
     return None if damage is not None else loaded.model
+
+
+def _standard_form(tag: str) -> str:
+    """Put a language tag in standard form when it is valid.
+
+    Parameters
+    ----------
+    tag
+        The tag, as the model gave it.
+
+    Returns
+    -------
+    str
+        The tag in standard form when it is a valid BCP-47 tag, and unchanged
+        otherwise, so that the ``languages`` check can list it.
+
+    Examples
+    --------
+    >>> _standard_form("AR"), _standard_form("en_US"), _standard_form("not a tag")
+    ('ar', 'en-US', 'not a tag')
+    """
+
+    return standard_language_tag(tag) if is_language_tag(tag) else tag
 
 
 def _verifier_issue(

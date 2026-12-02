@@ -122,6 +122,11 @@ class AnswerFigure(_Output):
     description: str
     """What the figure shows, in the language of the page's text."""
 
+    description_language: str
+    """The BCP-47 tag of the language the description is written in, such as ``en``
+    or ``ar``. It can differ from the item's language, which is the language of the
+    text printed inside the figure."""
+
     text: str | None
     """Any text inside the figure, as printed; null when there is none."""
 
@@ -306,6 +311,11 @@ class Figure(_Output):
 
     description: str
     """What the figure shows."""
+
+    description_language: str
+    """The BCP-47 tag of the description's language, in standard form when it is a
+    valid tag and as the model gave it otherwise. It can differ from the item's
+    ``language``, which is the language of the text printed inside the figure."""
 
     text: str | None
     """Any text inside the figure, as printed, or ``None``."""

@@ -319,6 +319,10 @@ A picture, chart, diagram, photo or other image.
 - `crop` (string; required): The figure's image, cut from the page: its path
   relative to the output folder, such as `figures/p0003-004.png`.
 - `description` (string; required): What the figure shows.
+- `description_language` (string; required): The BCP-47 tag of the description's
+  language, in standard form when it is a valid tag and as the model gave it
+  otherwise. It can differ from the item's `language`, which is the language of
+  the text printed inside the figure.
 - `text` (string or null; required): Any text inside the figure, as printed, or
   `None`.
 
@@ -483,5 +487,8 @@ A picture, chart, diagram, photo or other image on the page.
 
 - `description` (string; required): What the figure shows, in the language of
   the page's text.
+- `description_language` (string; required): The BCP-47 tag of the language the
+  description is written in, such as `en` or `ar`. It can differ from the item's
+  language, which is the language of the text printed inside the figure.
 - `text` (string or null; required): Any text inside the figure, as printed;
   null when there is none.

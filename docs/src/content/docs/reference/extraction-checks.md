@@ -43,6 +43,9 @@ Check that refs are unique and each item holds the content its kind needs.
 
 Check that each language tag is valid and every item with text has one.
 
+A figure's description language is checked too. It can differ from the item's
+language, which is the language of the text printed inside the figure.
+
 ### `boxes`
 
 Check that every box is well formed and on the page, and no two items share one.

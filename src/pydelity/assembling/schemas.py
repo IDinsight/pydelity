@@ -1061,10 +1061,11 @@ class UnitFigure(_Output):
     such as ``figures/p0003-004.png``."""
 
     description: Text
-    """What the figure shows."""
+    """What the figure shows, in the page file's ``description_language``. It can
+    differ from the language of the text inside the figure."""
 
     text: Text | None
-    """Any text inside the figure, or ``None``."""
+    """Any text inside the figure, in the item's ``language``, or ``None``."""
 
 
 class UnitPiece(_Output):

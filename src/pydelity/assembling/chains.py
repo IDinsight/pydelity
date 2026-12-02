@@ -732,7 +732,9 @@ def _figure(item: Item) -> UnitFigure | None:
     Returns
     -------
     UnitFigure | None
-        The figure, or ``None`` when the item has none.
+        The figure, or ``None`` when the item has none. Its description is in the
+        figure's ``description_language``, and the text inside it in the item's
+        ``language``.
     """
 
     figure = item.figure
@@ -740,7 +742,7 @@ def _figure(item: Item) -> UnitFigure | None:
         return None
     return UnitFigure(
         crop=figure.crop,
-        description=_text(figure.description, language=item.language),
+        description=_text(figure.description, language=figure.description_language),
         text=_optional_text(figure.text, language=item.language),
     )
 

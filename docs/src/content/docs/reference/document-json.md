@@ -369,9 +369,10 @@ A figure's content.
 - `crop` (string; required): The figure's image, cut from the page: its path
   relative to the output folder, such as `figures/p0003-004.png`.
 - `description` (object ([`furniture[].text`](#furnituretext)); required): What
-  the figure shows.
+  the figure shows, in the page file's `description_language`. It can differ
+  from the language of the text inside the figure.
 - `text` (object ([`furniture[].text`](#furnituretext)) or null; required): Any
-  text inside the figure, or `None`.
+  text inside the figure, in the item's `language`, or `None`.
 
 ## `furniture[].pieces[]`
 

@@ -7,8 +7,8 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 
 `Cycle`: `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -2057,8 +2057,8 @@ was added, so no reinstall.
   `.venv/bin/ruff format --check src scripts`,
   `.venv/bin/ty check scripts src tests` and `.venv/bin/interrogate src` (100%):
   all passed.
-- `.venv/bin/python -m pytest -q -p no:cacheprovider`: 366 passed, 0 failed,
-  the same as a run at HEAD `f146aa3` before the change (366 passed). No test
+- `.venv/bin/python -m pytest -q -p no:cacheprovider`: 366 passed, 0 failed, the
+  same as a run at HEAD `f146aa3` before the change (366 passed). No test
   failed, so no contract was replaced. Doctests (`--doctest-modules src`): 50
   passed, 1 skipped, the new example in `_share_of` included.
 - `scripts/generate_reference_docs.py`, then the Markdown formatter and
@@ -2073,8 +2073,8 @@ was added, so no reinstall.
   `document.json`, and calls `pydelity.aestimate` with each run's PDF,
   `pause=False` and default settings, then again with assembly's verifier on and
   with `translate_to="fr"`. No request, no cost.
-  - Assembly's spend in the folders' `cost.jsonl`: $1.545433 (slides 0.253,
-    CAPS excerpt 0.457, W-9 0.510, Arabic 0.155, Chinese 0.126, gazette 0.044).
+  - Assembly's spend in the folders' `cost.jsonl`: $1.545433 (slides 0.253, CAPS
+    excerpt 0.457, W-9 0.510, Arabic 0.155, Chinese 0.126, gazette 0.044).
   - Assembly's expected cost before page files exist: $7.76 at HEAD, now
     $1.904975 (slides 0.708, CAPS excerpt 0.418, W-9 0.410, Arabic 0.162,
     Chinese 0.124, gazette 0.083). With page files and verdicts: $3.56 at HEAD,
@@ -2092,8 +2092,8 @@ was added, so no reinstall.
   expected cost counts 3,000 tokens a PDF page and its maximum the profile's
   7,784; an unpriced assembly model gives `None` for both costs.
 - Limitation: the figures rest on the 2026-12-01 folders, made before DEV-016.
-  Once DEV-016 requires `description_language`, their page files no longer
-  load, so the second form cannot be checked again on them.
+  Once DEV-016 requires `description_language`, their page files no longer load,
+  so the second form cannot be checked again on them.
 
 **Implementation Notes**
 
@@ -2109,8 +2109,7 @@ was added, so no reinstall.
 
 ### DEV-016 — A figure description's own language
 
-`Status`: `PENDING` `Depends On`: `DEV-015` `Acceptance`:
-`AC-098, AC-099, AC-102`
+`Status`: `DONE` `Depends On`: `DEV-015` `Acceptance`: `AC-098, AC-099, AC-102`
 
 **Goal**
 
@@ -2174,6 +2173,99 @@ description language `AR`, with `translate_to` `en` (page file `ar`,
 `document.json` languages, the translator request holding the description and
 not the printed text); a page file without the field (warning, one new
 extraction request); and a page file with no figure (reused, no request).
+
+Ran 2026-12-02 from the repo root on HEAD `f146aa3` with DEV-015's changes
+staged (4 files) and DEV-016's unstaged: `git diff -- src docs` (9 files, 102
+insertions, 23 deletions), SHA-256
+`06ad27165de549ea364791c1ca70c881f964199496474e4c0024ef16add9aa76`; both steps
+together, `git diff HEAD -- src docs`, 13 files, 246 insertions, 84 deletions.
+No module was added, so no reinstall.
+
+- `.venv/bin/ruff check src scripts`,
+  `.venv/bin/ruff format --check src scripts`,
+  `.venv/bin/ty check scripts src tests` and `.venv/bin/interrogate src` (100%):
+  all passed.
+- `.venv/bin/python -m pytest -q -p no:cacheprovider -rfE`: 346 passed, 20
+  failed, against 366 passed before the step (with DEV-015's change). Rerun with
+  `--tb=long`, every one of the 20 fails because test data holds a figure
+  without `description_language`: an `AnswerItem` or `PageAnswer` built in a
+  test (19 validation errors naming `figure.description_language`, through
+  `tests/pydelity/extracting/conftest.py`'s `answer_item` or a test's own
+  answer), a stand-in extractor answer the model output check rejects ("Exceeded
+  maximum output retries"), or a page file a test writes (`OutputError`). These
+  are the replaced contract, for Tester to update (canned answers and page files
+  gain `description_language`):
+  - `tests/pydelity/assembling/test_chains.py`:
+    `test_a_figure_after_a_table_is_shown_in_a_cell_and_stays_its_own_unit`,
+    `test_each_unit_s_section_path_lists_its_headings_with_their_text`.
+  - `tests/pydelity/extracting/test_extraction.py`:
+    `test_a_failed_page_stops_the_run_and_the_next_run_extracts_only_what_is_missing`,
+    `test_a_one_page_pdf_s_requests_carry_only_its_page`,
+    `test_a_page_file_naming_a_missing_crop_is_extracted_again`,
+    `test_an_answer_becomes_a_page_file_with_ids_points_and_links`,
+    `test_an_inconsistent_survey_still_gives_every_page_a_context`,
+    `test_each_request_shows_the_neighboring_pages_the_setting_asks_for[0-openai]`,
+    `test_each_request_shows_the_neighboring_pages_the_setting_asks_for[2-anthropic]`,
+    `test_no_more_pages_run_at_once_than_the_limit`,
+    `test_page_files_rerun_only_when_their_inputs_change`,
+    `test_the_first_and_last_pages_show_only_the_neighbor_the_pdf_has`,
+    `test_the_same_answer_gives_the_same_items_and_containers_again`,
+    `test_turning_the_verifier_on_extracts_again_only_pages_it_has_not_reviewed`.
+  - `tests/pydelity/extracting/test_validators.py`:
+    `test_a_page_answered_as_one_full_page_figure_passes_every_check_and_hint`,
+    `test_captions_check_needs_each_caption_to_name_a_non_caption_item`,
+    `test_content_check_finds_wrong_fields_for_the_kind_and_bad_table_grids`,
+    `test_languages_check_finds_invalid_tags_and_text_without_a_language`.
+  - `tests/pydelity/report/test_html.py`:
+    `test_report_draws_extracted_items_numbered_with_links_from_their_issues`.
+  - `tests/pydelity/test_api.py`:
+    `test_load_leaves_out_the_page_files_of_another_pdf`. Doctests
+    (`--doctest-modules src`): 51 passed, 1 skipped, the new example in
+    `_standard_form` included.
+- `scripts/generate_reference_docs.py`, then the Markdown formatter and
+  markdownlint (outside the sandbox): only `page-json.md` (both figure models),
+  `document-json.md` (`UnitFigure`) and `extraction-checks.md` (`languages`)
+  changed. markdownlint passed.
+- `check_dev_016.py` in the session scratchpad
+  (/private/tmp/claude-501/-Users-tzz--claude-spares-spare-u9HHpp/37976351-7a81-4d54-9dc2-7bfac85f6670/scratchpad),
+  a pytest file on Tester's fixtures, run with
+  `.venv/bin/python -m pytest -p tests.conftest -p tests.pydelity.extracting.conftest <path> -q -p no:cacheprovider --rootdir=. -s`:
+  3 of 3 passed, with no real request and no cost. The stand-in played every
+  model, the extractor and translator included, so `FunctionModel` was not
+  needed.
+  - `check_languages` on a figure whose `description_language` is `AR` or `ar`:
+    no failure; `"not a tag"` or `""`: one `languages` failure each, with
+    `item_ref` `f1` and the message "item 'f1' has the description language 'not
+    a tag', which is not a valid BCP-47 tag, such as "en" or "ar"".
+  - A two-page run with `translate_to="en"` and `plain_text` on, where page 0
+    holds a figure with item language `en`, printed text `IRS` and an Arabic
+    description tagged `AR`: the page file holds `description_language` `ar` and
+    `language` `en`; in `document.json` the description's `language` is `ar` and
+    the printed text's `en`; the translator's only text is the Arabic
+    description, which gets `[en] ...` and a plain version of it; `IRS` and the
+    other English texts are copied as their own translations.
+  - The same folder with `description_language` removed from `pages/0000.json`:
+    the next run warns "0000.json is not valid:
+    items.0.figure.description_language: Field required; extracting page 1
+    (index 0) again", sends one extractor request (page 0), reuses page 1, which
+    has no figure, verifies the break and assembles again, and translation
+    reuses its answer since no text changed.
+  - An extractor that keeps answering `"not a tag"`: 3 requests for that page
+    (the first and 2 check retries), the page file keeps `"not a tag"` as given,
+    and the run's review list holds one `extraction` `languages` issue for
+    `p0000-001`.
+
+**Implementation Notes**
+
+- Private helpers added: `_language_problems` in `extracting/validators.py`,
+  which `check_languages` now calls for each item, and `_standard_form` in
+  `extracting/extraction.py`, used for the item's language and the
+  description's.
+- The paragraph on languages also says that a figure's `language` is the
+  language of the text printed inside it, so the two tags are not confused.
+  `AnswerFigure.description` keeps "in the language of the page's text".
+  Extraction's `PROMPT_VERSION` stays 1, as the design requires, so a page file
+  with no figure is reused.
 
 ## Plan Notes
 
@@ -2311,3 +2403,6 @@ extraction request); and a page file with no figure (reused, no request).
   choosing that translation's plain-version batches share
   `TYPICAL_PLAIN_OUTPUT_TOKENS` rather than keep 4,000 through a constant of
   their own.
+- DEV-015 and DEV-016 are done and the plan is `COMPLETE` again. Developer hands
+  to Tester as a downstream rerun under recovery frame 1, whose `RerunThrough`
+  is `DOCUMENTING`.
