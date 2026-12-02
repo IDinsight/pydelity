@@ -924,3 +924,62 @@ whenever work is moved out of the current step.
   cache point at the end of each chain request charges the write on every first
   answer. On Opus 5.5 that pays off only when chains average about one retry for
   every four.
+
+- **Table cells that span rows across a page break (page-break verification and
+  assembly, not yet scheduled).** A cell that spans several rows, such as a
+  construct or subconstruct label in a curriculum table, can be cut by a page
+  break while the rows beside it end on the page before. Neither step can join
+  such a cell:
+  - A verdict's `merge_split_row` merges the whole last row before the break
+    with the whole first row after it, and its prompt asks for a `newline` cell
+    join when the later cell starts a new line. A verdict can't say that only
+    the spanning cells go on and the next row is new.
+  - Assembly's prompt and `verdict_joins` allow exactly one row with cells from
+    both pages, holding only those two rows' cells. Carrying a spanning cell
+    that starts in an earlier row past the break, to join the later text to it
+    or to take in the later page's empty cells under it, makes a second such
+    row, so the check rejects the correct answer.
+
+  The 2026-12-02 run on the Global Proficiency Framework for Mathematics
+  (`data/gpf_math.pdf`, 183 pages) hit this at 2 of its 35 split rows, both in
+  Table 3. At PDF pages 21–22 the model cut the N5 and N5.1 spans from three
+  rows to two and left "relative magnitude", the end of N5.1's text, in a cell
+  of its own, so N5.1.3 lost N5 and N5.1. At pages 22–23 the verdict merged the
+  separate rows M1.2.2 and M1.2.3 into one cell with one set of grade marks
+  (grades 4–9, where the PDF gives 8–9 and 4–7), and M1.2.3 to M1.2.9 lost M1
+  and M1.2. The run on the Global Proficiency Framework for Reading
+  (`data/gpf_reading.pdf`, 194 pages) hit it at 5 of its 56 split rows. Each is
+  a real split row beside spanning cells that go on empty, and the model ended
+  12 spans at the break, so rows after it lost their construct or subconstruct,
+  such as R1.3.2 and R1.3.3 at pages 19–20, which lost R1 and R1.3. No text was
+  lost in either run. The fix needs a verdict join for a spanning cell that goes
+  on, and an assembly prompt and check that let the later text join that cell
+  and keep its span. The user chose on 2026-12-02 to leave it for later.
+
+- **A joined unit's role and label (assembly, not yet scheduled).** A unit
+  joined across pages takes its role and label from its first piece
+  (`_answer_unit` in `assembling/chains.py`). When a chain's table starts with a
+  heading item, such as a box title the model puts in the table's first row, the
+  table gets role `heading` and label `heading`, and the outline can use it as a
+  section heading. In the 2026-12-02 run on
+  `data/afrikaans_math_grade_1_term_1.pdf` (257 pages), the "Kontrolelys •
+  Checklist" box on PDF page 10 and the table that carries it on to page 11
+  became one table with role `heading`. The outline made it a node, so the 14
+  units under it have "heading", its label, as the last `section_path_text`
+  entry instead of the box's title. The CAPS Grade 3 run
+  (`data/caps_english_hl_grade_3_fs.pdf`) has one more at PDF pages 89–90, which
+  the outline left out. Taking the role and label from a piece of the unit's own
+  kind, such as the table piece for a table, where there is one, would fix both.
+  The user chose on 2026-12-02 to leave it for later.
+- **Pictures inside table cells (page extraction, not yet scheduled).** The
+  extractor sometimes leaves the pictures in a table's cells out of its answer,
+  and no check notices. `text_dropped` catches only text printed in a picture
+  that the text layer also holds. In the 2026-12-02 Afrikaans run this happened
+  on 3 of 257 pages. PDF page 8 lost all 7 pictures in its support materials
+  table, while its English version on page 9 kept them as figures. Page 11 lost
+  all 19 pictures in the manipulatives checklist, and page 212 lost the row of
+  resource pictures in the week 10 table, which came out as one empty cell. Only
+  the QR card's printed text on page 8 was flagged. A check that compares the
+  large images the PDF places on a page with the answer's figures could send
+  such an answer back, though one figure often covers several images. The user
+  chose on 2026-12-02 to leave it for later.
