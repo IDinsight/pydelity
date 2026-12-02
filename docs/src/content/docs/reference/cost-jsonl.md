@@ -107,27 +107,35 @@ The figures the cost estimate and the `max_cost` checks use.
 - `TYPICAL_BREAK_OUTPUT_TOKENS` = `4000`: The output tokens of a typical
   page-break verdict, thinking included, for the estimate. The judge's and the
   verifier's verdicts are alike.
-- `TYPICAL_CHAIN_OUTPUT_TOKENS` = `4000`: The output tokens of a typical chain
-  answer, thinking included, for the estimate. It is not measured yet. A chain
-  answer names content by reference rather than copying it, so it is set to the
-  same value as a page-break verdict.
+- `TYPICAL_CHAIN_BREAK_SHARE` = `Decimal('0.25')`: The share of a possible
+  chain's cost that assembly's expected cost counts before the verdicts exist,
+  when the estimate sizes one chain across each page break. Most breaks join
+  nothing. Six real runs with Anthropic's model had 3 chains in 29 breaks, and
+  one PDF of mostly running text had 5 chains in 6 breaks.
+- `TYPICAL_CHAIN_OUTPUT_TOKENS` = `1000`: The output tokens of a typical chain
+  answer, thinking included, for the estimate. Six real runs with Anthropic's
+  model gave 130 to 1,370 tokens a chain.
 - `TYPICAL_DECISION_OUTPUT_TOKENS` = `4000`: The output tokens of a typical
   decision on a break whose two judgments differ, thinking included, for the
   estimate. A decision is a page-break verdict, so it is set to the same value
   as one.
-- `TYPICAL_OUTLINE_OUTPUT_TOKENS` = `8000`: The output tokens of a typical
-  outline, thinking included, for the estimate. It is not measured yet. The
-  model reads the whole PDF before answering, as for the survey, so it is set to
-  the same value as a survey answer.
+- `TYPICAL_OUTLINE_OUTPUT_TOKENS` = `1500`: The output tokens of a typical
+  outline, thinking included, for the estimate. Six real runs with Anthropic's
+  model gave 200 to 1,480 tokens an outline.
 - `TYPICAL_OUTPUT_TOKENS` = `8000`: The output tokens of a typical survey
   answer, thinking included, for the estimate.
-- `TYPICAL_PLAIN_OUTPUT_TOKENS` = `4000`: The output tokens of a typical batch
-  of plain versions, thinking included, for the estimate. It is not measured
-  yet. Most texts need no change and are answered with null, so it is set to the
-  same value as a chain answer.
 - `TYPICAL_PAGE_OUTPUT_TOKENS` = `4000`: The output tokens of a typical page
   extraction, thinking included, before the page's text is counted, for the
   estimate.
+- `TYPICAL_PDF_TOKENS_PER_PAGE` = `3000`: The input tokens of a typical PDF page
+  in assembly's outline request, for the expected cost. Six real runs with
+  Anthropic's model gave about 1,900 to 6,100 tokens a page, 2,700 on average.
+  The expected cost uses the provider's `pdf_tokens_per_page` instead when that
+  is lower, and the maximum always uses the provider's figure.
+- `TYPICAL_PLAIN_OUTPUT_TOKENS` = `1500`: The output tokens of a typical batch
+  of plain versions, thinking included, for the estimate of assembly and of
+  translation. Most texts need no change and are answered with null. Six real
+  runs of assembly with Anthropic's model gave 70 to 1,850 tokens a batch.
 - `TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS` = `6000`: The output tokens of a
   typical verdict on the survey, thinking included, for the estimate: three
   quarters of a typical survey answer, as for a page.

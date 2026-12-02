@@ -49,32 +49,44 @@ TEXT_CHARS_PER_OUTPUT_TOKEN = 2
 # estimate. The judge's and the verifier's verdicts are alike.
 TYPICAL_BREAK_OUTPUT_TOKENS = 4_000
 
+# The share of a possible chain's cost that assembly's expected cost counts before
+# the verdicts exist, when the estimate sizes one chain across each page break. Most
+# breaks join nothing. Six real runs with Anthropic's model had 3 chains in 29
+# breaks, and one PDF of mostly running text had 5 chains in 6 breaks.
+TYPICAL_CHAIN_BREAK_SHARE = Decimal("0.25")
+
 # The output tokens of a typical chain answer, thinking included, for the estimate.
-# It is not measured yet. A chain answer names content by reference rather than
-# copying it, so it is set to the same value as a page-break verdict.
-TYPICAL_CHAIN_OUTPUT_TOKENS = 4_000
+# Six real runs with Anthropic's model gave 130 to 1,370 tokens a chain.
+TYPICAL_CHAIN_OUTPUT_TOKENS = 1_000
 
 # The output tokens of a typical decision on a break whose two judgments differ,
 # thinking included, for the estimate. A decision is a page-break verdict, so it is
 # set to the same value as one.
 TYPICAL_DECISION_OUTPUT_TOKENS = 4_000
 
-# The output tokens of a typical outline, thinking included, for the estimate. It is
-# not measured yet. The model reads the whole PDF before answering, as for the survey,
-# so it is set to the same value as a survey answer.
-TYPICAL_OUTLINE_OUTPUT_TOKENS = 8_000
+# The output tokens of a typical outline, thinking included, for the estimate. Six
+# real runs with Anthropic's model gave 200 to 1,480 tokens an outline.
+TYPICAL_OUTLINE_OUTPUT_TOKENS = 1_500
 
 # The output tokens of a typical survey answer, thinking included, for the estimate.
 TYPICAL_OUTPUT_TOKENS = 8_000
 
-# The output tokens of a typical batch of plain versions, thinking included, for the
-# estimate. It is not measured yet. Most texts need no change and are answered with
-# null, so it is set to the same value as a chain answer.
-TYPICAL_PLAIN_OUTPUT_TOKENS = 4_000
-
 # The output tokens of a typical page extraction, thinking included, before the
 # page's text is counted, for the estimate.
 TYPICAL_PAGE_OUTPUT_TOKENS = 4_000
+
+# The input tokens of a typical PDF page in assembly's outline request, for the
+# expected cost. Six real runs with Anthropic's model gave about 1,900 to 6,100
+# tokens a page, 2,700 on average. The expected cost uses the provider's
+# `pdf_tokens_per_page` instead when that is lower, and the maximum always uses the
+# provider's figure.
+TYPICAL_PDF_TOKENS_PER_PAGE = 3_000
+
+# The output tokens of a typical batch of plain versions, thinking included, for the
+# estimate of assembly and of translation. Most texts need no change and are
+# answered with null. Six real runs of assembly with Anthropic's model gave 70 to
+# 1,850 tokens a batch.
+TYPICAL_PLAIN_OUTPUT_TOKENS = 1_500
 
 # The output tokens of a typical verdict on the survey, thinking included, for the
 # estimate: three quarters of a typical survey answer, as for a page.
@@ -153,6 +165,32 @@ def _price(
         output_tokens=output_tokens,
         overrides=config.advanced.models,
     )
+
+
+def _share_of(cost: Decimal | None, share: Decimal) -> Decimal | None:
+    """Take a share of a cost, unless the cost is unknown.
+
+    Parameters
+    ----------
+    cost
+        The cost, or ``None`` when no price is known.
+    share
+        The share to take, such as ``Decimal("0.25")``.
+
+    Returns
+    -------
+    Decimal | None
+        The share of the cost, or ``None`` when the cost is ``None``.
+
+    Examples
+    --------
+    >>> _share_of(Decimal("2.00"), Decimal("0.25"))
+    Decimal('0.5000')
+    >>> _share_of(None, Decimal("0.25")) is None
+    True
+    """
+
+    return None if cost is None else cost * share
 
 
 def _stopped_error(max_cost: Decimal) -> BudgetExceededError:
@@ -477,22 +515,27 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     decisions: Sequence[AssemblyRequestSize],
     outline: AssemblyRequestSize | None,
     plain: Sequence[AssemblyRequestSize],
+    possible_chains: Sequence[AssemblyRequestSize],
     possible_decisions: Sequence[AssemblyRequestSize],
 ) -> StepEstimate:
     """Estimate what assembly will cost, before anything is spent.
 
     Each request's input tokens are its size divided by `PROMPT_CHARS_PER_TOKEN`,
-    plus the provider's tokens per image for each of its page images and per PDF
-    page for each page of the PDF it carries, as the survey's estimate counts them.
-    The expected cost is one arbiter request per decision with
+    plus the provider's tokens per image for each of its page images, plus tokens
+    for each page of the PDF it carries: `TYPICAL_PDF_TOKENS_PER_PAGE` in the
+    expected cost, or the provider's ``pdf_tokens_per_page`` when that is lower, and
+    the provider's ``pdf_tokens_per_page`` in the maximum, as the survey's estimate
+    counts them. The expected cost is one arbiter request per decision with
     `TYPICAL_DECISION_OUTPUT_TOKENS` of output, one joiner request per chain with
-    `TYPICAL_CHAIN_OUTPUT_TOKENS`, one outliner request with
+    `TYPICAL_CHAIN_OUTPUT_TOKENS`, `TYPICAL_CHAIN_BREAK_SHARE` of one joiner
+    request per possible chain, one outliner request with
     `TYPICAL_OUTLINE_OUTPUT_TOKENS`, and one simplifier request per batch of plain
     versions with `TYPICAL_PLAIN_OUTPUT_TOKENS`, leaving out the requests whose
     answer is saved. While assembly's verifier is on, each request also has one
     verifier request, which sends the same request with the answer added and gives
-    a verdict as long as the answer. The maximum is the first request and every
-    check retry of each, possible decisions included, each with
+    a verdict as long as the answer; a possible chain's verifier request counts at
+    the same share as its request. The maximum is the first request and every check
+    retry of each, possible chains and decisions included, each with
     ``max_output_tokens`` of output and the earlier answers added to its input. A
     verifier request's input also holds the answer, at most ``max_output_tokens``.
     Both ignore prompt caching, so they overestimate.
@@ -513,6 +556,10 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     plain
         The size of each batch of plain versions to ask for or review, none while
         ``plain_text`` is off.
+    possible_chains
+        The size of each chain request that could be made before the verdicts
+        exist, one per break, counted at `TYPICAL_CHAIN_BREAK_SHARE` in the expected
+        cost and in full in the maximum.
     possible_decisions
         The size of each decision request that could be made, counted in the
         maximum only: before the verdicts exist, one per break when page-break
@@ -522,7 +569,7 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     -------
     StepEstimate
         The step's expected and maximum cost; reused when no decision, chain,
-        outline or plain version is to be asked for or reviewed.
+        possible chain, outline or plain version is to be asked for or reviewed.
     """
 
     choice = config.assembly_model
@@ -531,52 +578,71 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     longest = settings.max_output_tokens
     attempts = settings.check_retries + 1
     verify = config.verify_assembly
+    typical_pdf = min(TYPICAL_PDF_TOKENS_PER_PAGE, choice.profile.pdf_tokens_per_page)
 
-    def input_tokens(size: AssemblyRequestSize) -> int:
+    def input_tokens(size: AssemblyRequestSize, *, pdf_page_tokens: int) -> int:
         """Count a request's input tokens: its text, page images and PDF pages."""
 
         return (
             math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN)
             + size.images * choice.profile.image_tokens
-            + size.pdf_pages * choice.profile.pdf_tokens_per_page
+            + size.pdf_pages * pdf_page_tokens
         )
 
     outlines = [] if outline is None else [outline]
 
+    whole = Decimal(1)
     expected: list[Decimal | None] = []
-    for sizes, typical in (
-        (decisions, TYPICAL_DECISION_OUTPUT_TOKENS),
-        (chains, TYPICAL_CHAIN_OUTPUT_TOKENS),
-        (outlines, TYPICAL_OUTLINE_OUTPUT_TOKENS),
-        (plain, TYPICAL_PLAIN_OUTPUT_TOKENS),
+    for sizes, typical, share in (
+        (decisions, TYPICAL_DECISION_OUTPUT_TOKENS, whole),
+        (chains, TYPICAL_CHAIN_OUTPUT_TOKENS, whole),
+        (possible_chains, TYPICAL_CHAIN_OUTPUT_TOKENS, TYPICAL_CHAIN_BREAK_SHARE),
+        (outlines, TYPICAL_OUTLINE_OUTPUT_TOKENS, whole),
+        (plain, TYPICAL_PLAIN_OUTPUT_TOKENS, whole),
     ):
         answer = min(longest, typical)
         for size in sizes:
+            request = input_tokens(size, pdf_page_tokens=typical_pdf)
             if not size.answered:
                 expected.append(
-                    _price(
-                        config=config,
-                        input_tokens=input_tokens(size),
-                        model=model,
-                        output_tokens=answer,
+                    _share_of(
+                        _price(
+                            config=config,
+                            input_tokens=request,
+                            model=model,
+                            output_tokens=answer,
+                        ),
+                        share,
                     )
                 )
             if verify:
                 expected.append(
-                    _price(
-                        config=config,
-                        input_tokens=input_tokens(size) + answer,
-                        model=model,
-                        output_tokens=answer,
+                    _share_of(
+                        _price(
+                            config=config,
+                            input_tokens=request + answer,
+                            model=model,
+                            output_tokens=answer,
+                        ),
+                        share,
                     )
                 )
-    every = [*decisions, *possible_decisions, *chains, *outlines, *plain]
+    every = [
+        *decisions,
+        *possible_decisions,
+        *chains,
+        *possible_chains,
+        *outlines,
+        *plain,
+    ]
     asked = [size for size in every if not size.answered]
     reviewed = every if verify else []
+    pdf_page_tokens = choice.profile.pdf_tokens_per_page
     maximum: list[Decimal | None] = [
         _price(
             config=config,
-            input_tokens=input_tokens(size) + attempt * longest,
+            input_tokens=input_tokens(size, pdf_page_tokens=pdf_page_tokens)
+            + attempt * longest,
             model=model,
             output_tokens=longest,
         )
@@ -587,7 +653,8 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     maximum += [
         _price(
             config=config,
-            input_tokens=input_tokens(size) + (attempt + 1) * longest,
+            input_tokens=input_tokens(size, pdf_page_tokens=pdf_page_tokens)
+            + (attempt + 1) * longest,
             model=model,
             output_tokens=longest,
         )
@@ -597,7 +664,13 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
 
     expected_usd, max_usd = _sum_or_none(expected), _sum_or_none(maximum)
     priced = expected_usd is not None and max_usd is not None
-    reused = not decisions and not chains and outline is None and not plain
+    reused = (
+        not decisions
+        and not chains
+        and not possible_chains
+        and outline is None
+        and not plain
+    )
     return StepEstimate(
         breaks=None,
         expected_usd=expected_usd if priced else None,

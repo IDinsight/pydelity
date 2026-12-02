@@ -568,23 +568,24 @@ def _assembly_before_verdicts(*, config: Config, facts: PdfFacts) -> list[StepEs
     Returns
     -------
     list[StepEstimate]
-        The step's estimate: one chain across each break's two pages, the outline,
-        the batches of plain versions while ``plain_text`` is on and, when
+        The step's estimate: a possible chain across each break's two pages, the
+        outline, the batches of plain versions while ``plain_text`` is on and, when
         page-break verification's verifier is on, a decision at each break in the
         maximum.
     """
 
     return [
         estimate_assembly(
-            chains=chain_request_sizes_before_verdicts(
-                config=config, facts=facts.facts
-            ),
+            chains=[],
             config=config,
             decisions=[],
             outline=outline_request_size_before_verdicts(
                 config=config, facts=facts.facts
             ),
             plain=plain_request_sizes_before_verdicts(config=config, facts=facts.facts),
+            possible_chains=chain_request_sizes_before_verdicts(
+                config=config, facts=facts.facts
+            ),
             possible_decisions=decision_request_sizes_before_verdicts(
                 config=config, facts=facts.facts
             ),
@@ -2199,6 +2200,7 @@ def _planned_estimate(plan: AssemblyPlan, *, config: Config) -> StepEstimate:
         decisions=decision_request_sizes(plan),
         outline=outline_request_size(plan),
         plain=plain_request_sizes(plan),
+        possible_chains=[],
         possible_decisions=[],
     )
 

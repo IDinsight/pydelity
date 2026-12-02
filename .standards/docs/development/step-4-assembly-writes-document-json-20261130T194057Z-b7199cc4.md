@@ -7,8 +7,8 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 
 `Cycle`: `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
-`NONE`
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -17,7 +17,7 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 - `Architecture`:
   `.standards/docs/specs/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
 - `Request`:
-  `Build assembly, which reads every page file and verdict and writes document.json (chains joined by one model request each with code copying the text, decisions at breaks whose judgments differ, an outline, plain versions), and translation after it, off by default; give both the settings, pauses, estimate, spend control, reuse, opt-in verifiers, review list, report, Python functions, smoke test and reference pages, ready for release 0.5.0.`
+  `Build assembly, which reads every page file and verdict and writes document.json (chains joined by one model request each with code copying the text, decisions at breaks whose judgments differ, an outline, plain versions), and translation after it, off by default; give both the settings, pauses, estimate, spend control, reuse, opt-in verifiers, review list, report, Python functions, smoke test and reference pages, ready for release 0.5.0. The eleventh user rework adds a figure description's own language in page files and document.json, and an assembly estimate built on measured sizes.`
 
 ## Build Steps
 
@@ -1984,6 +1984,197 @@ was added, so no reinstall.
   `merge_split_row` rule now fails `verdict_joins`, and its chain stays split
   with a `chain_split` issue.
 
+### DEV-015 — Assembly's expected cost from measured sizes
+
+`Status`: `DONE` `Depends On`: `DEV-014` `Acceptance`: `AC-100, AC-052`
+
+**Goal**
+
+Build the design's build step 12 (decision 22): assembly's expected cost rests
+on the sizes the 2026-12-01 default runs measured, and before the verdicts exist
+it counts only a share of a chain at each break. The maximum does not change.
+
+**Affected Area**
+
+`src/pydelity/costs/budget.py` (the typical-output constants and their comments,
+`TYPICAL_PDF_TOKENS_PER_PAGE`, `TYPICAL_CHAIN_BREAK_SHARE`, `estimate_assembly`,
+`estimate_translation`), `src/pydelity/pipeline/runner.py`
+(`_assembly_before_verdicts`, `_planned_estimate`),
+`src/pydelity/assembling/assembly.py` (docstrings of
+`chain_request_sizes_before_verdicts` and `_sizes_before_verdicts`),
+`src/pydelity/api.py` where a docstring describes assembly's estimate, and the
+generated `docs/src/content/docs/reference/cost-jsonl.md` (its constants list),
+plus `python-api.md` if an API docstring changes.
+
+**Expected Outcome**
+
+- `TYPICAL_CHAIN_OUTPUT_TOKENS` 1,000, `TYPICAL_OUTLINE_OUTPUT_TOKENS` 1,500 and
+  `TYPICAL_PLAIN_OUTPUT_TOKENS` 1,500, with comments that give the measured
+  ranges in place of "not measured yet". `TYPICAL_DECISION_OUTPUT_TOKENS` stays
+  4,000. New `TYPICAL_PDF_TOKENS_PER_PAGE` 3,000 and `TYPICAL_CHAIN_BREAK_SHARE`
+  0.25 (a `Decimal`).
+- `estimate_assembly` takes `possible_chains`. Each counts in `expected_usd` at
+  `TYPICAL_CHAIN_BREAK_SHARE` of its request's cost plus, while assembly's
+  verifier is on, its verifier request's cost, and in full in `max_usd` and
+  `requests_max`, as `possible_decisions` do. The expected cost counts each PDF
+  page at `TYPICAL_PDF_TOKENS_PER_PAGE`, or the profile's `pdf_tokens_per_page`
+  when that is lower. The maximum keeps the profile's figure.
+- Before the verdicts exist, `_assembly_before_verdicts` passes the one two-page
+  chain per break as `possible_chains` and no `chains`. Once they exist, the
+  plan's chains count in full, as now.
+- For the same inputs, assembly's `max_usd` and `requests_max`, the survey's
+  estimate and `SpendGuard`'s reservations do not change. Translation's
+  plain-version batches share `TYPICAL_PLAIN_OUTPUT_TOKENS`, so their expected
+  cost drops with it (the user's choice on 2026-12-02); the rest of
+  translation's estimate, its maximum included, does not change.
+- Try it, free and with no request: the scratchpad script `check_dev_015.py`
+  that the step report names runs `pydelity.aestimate` with default settings and
+  `pause` off on copies of the six folders in
+  `pydelity-output/real-0.5.0/default/`. With only the facts and survey, the six
+  assembly estimates total about $1.91; with the page files and verdict files
+  and no `assembly/` or `document.json`, about $1.43. Both lie between $0.78 and
+  $2.33, against $1.55 spent according to the folders' `cost.jsonl`.
+
+**Self-Check**
+
+The lint commands (`ruff check`, `ruff format --check`, `ty check`,
+`interrogate`); pytest and doctests, compared by test ID with a run at HEAD
+first, any newly failing test listed as a replaced contract for Tester (tests
+that pin an old expected figure); the reference generator and Markdown
+formatter, with only `cost-jsonl.md` (and `python-api.md` if an API docstring
+changes) changing; and `check_dev_015.py` in the session scratchpad: the two
+totals above per PDF, `max_usd` and `requests_max` equal to HEAD's for each
+folder, the verifier on (a possible chain's verifier counted at the share), an
+unpriced model (`None`), and translation's estimate equal to HEAD's except for
+the expected cost of its plain-version batches.
+
+Ran 2026-12-02 from the repo root on HEAD `f146aa3` plus uncommitted changes:
+`git diff HEAD -- src docs` (4 files, 144 insertions, 61 deletions), SHA-256
+`23f84b00048bf9d5cac0a460e990aa5a06cbbfdbde2a9778db7b751e855f27c2`. No module
+was added, so no reinstall.
+
+- `.venv/bin/ruff check src scripts`,
+  `.venv/bin/ruff format --check src scripts`,
+  `.venv/bin/ty check scripts src tests` and `.venv/bin/interrogate src` (100%):
+  all passed.
+- `.venv/bin/python -m pytest -q -p no:cacheprovider`: 366 passed, 0 failed,
+  the same as a run at HEAD `f146aa3` before the change (366 passed). No test
+  failed, so no contract was replaced. Doctests (`--doctest-modules src`): 50
+  passed, 1 skipped, the new example in `_share_of` included.
+- `scripts/generate_reference_docs.py`, then the Markdown formatter and
+  markdownlint (outside the sandbox, since prek writes its cache): only
+  `cost-jsonl.md` changed, in its estimate constants. markdownlint passed.
+- `check_dev_015.py` in the session scratchpad
+  (/private/tmp/claude-501/-Users-tzz--claude-spares-spare-u9HHpp/37976351-7a81-4d54-9dc2-7bfac85f6670/scratchpad),
+  run with no API key set, first at HEAD (`record`, saved as
+  `estimates_head.json`) and then with the change (`compare`). It copies the six
+  folders of `pydelity-output/real-0.5.0/default/` into the scratchpad in two
+  forms, facts and survey only, and everything except `assembly/` and
+  `document.json`, and calls `pydelity.aestimate` with each run's PDF,
+  `pause=False` and default settings, then again with assembly's verifier on and
+  with `translate_to="fr"`. No request, no cost.
+  - Assembly's spend in the folders' `cost.jsonl`: $1.545433 (slides 0.253,
+    CAPS excerpt 0.457, W-9 0.510, Arabic 0.155, Chinese 0.126, gazette 0.044).
+  - Assembly's expected cost before page files exist: $7.76 at HEAD, now
+    $1.904975 (slides 0.708, CAPS excerpt 0.418, W-9 0.410, Arabic 0.162,
+    Chinese 0.124, gazette 0.083). With page files and verdicts: $3.56 at HEAD,
+    now $1.433096 (0.275, 0.432, 0.432, 0.108, 0.102, 0.082). Both lie between
+    $0.78 and $2.33.
+  - For all 36 estimates (6 folders, 2 forms, 3 settings), every step's
+    `max_usd`, `requests_max`, `reused` and `verifier` equal HEAD's, and so does
+    every other step's `expected_usd`. Translation's expected cost drops only by
+    its plain-version batches' smaller typical answer (slides $1.044 to $0.844,
+    gazette $0.247 to $0.197).
+- `check_dev_015_direct.py` in the same scratchpad, calling `estimate_assembly`
+  directly: 11 of 11 passed. A possible chain's expected cost is 0.25 of a
+  chain's request plus, with assembly's verifier on, 0.25 of its verifier
+  request; its `max_usd` and `requests_max` equal a chain's; the outline's
+  expected cost counts 3,000 tokens a PDF page and its maximum the profile's
+  7,784; an unpriced assembly model gives `None` for both costs.
+- Limitation: the figures rest on the 2026-12-01 folders, made before DEV-016.
+  Once DEV-016 requires `description_language`, their page files no longer
+  load, so the second form cannot be checked again on them.
+
+**Implementation Notes**
+
+- `_assembly_before_verdicts` in `pipeline/runner.py` passes the possible
+  chains. The design names its caller `_document_before_verdicts`, which adds
+  translation's estimate to it.
+- New private helper `_share_of` in `costs/budget.py`. A whole request counts at
+  a share of 1, so its cost is unchanged.
+- `estimate_assembly`'s `reused` also needs no possible chain. Before the
+  verdicts exist the outline is always counted, so this changes no estimate.
+- The other typical-output constants keep their place; `TYPICAL_PLAIN_...` moved
+  after `TYPICAL_PAGE_...` and `TYPICAL_PDF_...` so the block is alphabetical.
+
+### DEV-016 — A figure description's own language
+
+`Status`: `PENDING` `Depends On`: `DEV-015` `Acceptance`:
+`AC-098, AC-099, AC-102`
+
+**Goal**
+
+Build the design's build step 11 (decision 21): page extraction records the
+language of each figure's description, and assembly gives the description that
+language, so translation translates a description that is not in the target
+language even when the figure's printed text is.
+
+**Affected Area**
+
+`src/pydelity/extracting/schemas.py` (`AnswerFigure` and `Figure`),
+`src/pydelity/extracting/prompts.py` (the paragraph on languages),
+`src/pydelity/extracting/validators.py` (`check_languages`),
+`src/pydelity/extracting/extraction.py` (copying an item into the page file),
+`src/pydelity/assembling/chains.py` (`_figure`),
+`src/pydelity/assembling/schemas.py` (`UnitFigure` docstring), and the generated
+`page-json.md`, `document-json.md` and `extraction-checks.md` under
+`docs/src/content/docs/reference/`.
+
+**Expected Outcome**
+
+- The extractor's answer, and the extraction verifier's corrected answer, give
+  each figure `description_language: str`, between `description` and `text`. The
+  paragraph on languages asks for the tag of the language the description is
+  written in, with the same rules (`mul`, `und`, `zxx`), and names no language.
+  The field's docstring says it can differ from the item's `language`, the
+  language of the text printed inside the figure. Extraction's `PROMPT_VERSION`
+  (1) and the page file's `schema_version` (`"1.0"`) do not change.
+- The `languages` check also fails a description language that is not a valid
+  tag, naming the item's ref, so the answer goes back within extraction's check
+  retries; a final answer still failing is kept and listed, as for an item's
+  language.
+- The page file's `Figure.description_language` is in standard form when valid
+  (`AR` becomes `ar`) and as the model gave it otherwise.
+- In `document.json`, a figure's `description.language` is the page file's
+  `description_language`, and its `text.language` is the item's `language`.
+- Translation's code does not change. With `translate_to` `en`, an Arabic
+  description of a figure whose printed text is English is sent to the
+  translator and gets a translation, and a plain version of it while
+  `plain_text` is on. The printed text is not sent.
+- What stops working: a page file holding a figure without the field fails to
+  load, so a run warns `damaged_output` and extracts that page again (a paid
+  request in a real run), then verifies its breaks and assembles again. A page
+  file with no figure is still reused. The 2026-12-01 folders hold figures, so
+  rerunning them re-extracts those pages.
+- Try it, free: `.venv/bin/python -m pytest -q -p no:cacheprovider` (tests whose
+  figures lack the field fail until Tester updates them), and the scratchpad
+  script `check_dev_016.py` that the step report names.
+
+**Self-Check**
+
+The lint commands; pytest and doctests compared by test ID with a run before the
+step, newly failing tests listed as replaced contracts for Tester (canned
+answers and page files with a figure but no `description_language`); the
+reference generator and Markdown formatter, with only the three pages above
+changing; and `check_dev_016.py` in the session scratchpad, with the stand-in
+for the survey and page-break verification and PydanticAI's `FunctionModel` for
+the extractor and translator: `check_languages` on valid, invalid and blank
+description tags; a run whose page has a figure with item language `en` and
+description language `AR`, with `translate_to` `en` (page file `ar`,
+`document.json` languages, the translator request holding the description and
+not the printed text); a page file without the field (warning, one new
+extraction request); and a page file with no figure (reused, no request).
+
 ## Plan Notes
 
 - Project references loaded: `NONE` (`.standards/project-references/` does not
@@ -2105,3 +2296,18 @@ was added, so no reinstall.
   The user approved it and its two names on 2026-12-01. It is done, the plan is
   `COMPLETE` again, and Developer hands to Tester, since the frame's
   `RerunThrough` is `TESTING`.
+- DEV-015 and DEV-016 were added on 2026-12-02 as a downstream rerun under
+  recovery frame 1 (the eleventh user rework, owned by Scoper, `RerunThrough`
+  `DOCUMENTING`), for the design's build steps 12 and 11. No completed step is
+  reopened: DEV-001 to DEV-014 still meet their outcomes, and the new conditions
+  `AC-098` to `AC-100` need new code only. Developer had no unfinished
+  assignment when the frame was pushed, so no suspended assignment is saved.
+  DEV-015 goes first so its self-check can read the 2026-12-01 page files, which
+  stop loading once DEV-016 requires `description_language` on figures. Neither
+  step adds a module, so no reinstall is needed. Names from the design:
+  `description_language`, `TYPICAL_PDF_TOKENS_PER_PAGE`,
+  `TYPICAL_CHAIN_BREAK_SHARE` and `possible_chains`. Developer plans no real
+  model run. The user approved both steps and these names on 2026-12-02,
+  choosing that translation's plain-version batches share
+  `TYPICAL_PLAIN_OUTPUT_TOKENS` rather than keep 4,000 through a constant of
+  their own.

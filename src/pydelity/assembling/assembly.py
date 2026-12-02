@@ -2989,11 +2989,11 @@ def chain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
 def chain_request_sizes_before_verdicts(
     *, config: Config, facts: Facts
 ) -> list[AssemblyRequestSize]:
-    """Size the chain requests before the page files and verdicts exist.
+    """Size the possible chain requests before the page files and verdicts exist.
 
-    The estimate assumes one chain across each break's two pages. Each page adds an
-    allowance plus twice its text-layer characters to the instructions and the
-    answer format.
+    The estimate takes one possible chain across each break's two pages, since the
+    verdicts that link pages are not known yet. Each page adds an allowance plus
+    twice its text-layer characters to the instructions and the answer format.
 
     Parameters
     ----------
