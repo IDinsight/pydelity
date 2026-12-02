@@ -7,7 +7,7 @@ ReviewKind: FINAL_DELIVERABLE
 # Review Report
 
 `Cycle`: `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`
-`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `BLOCKED` `User Style`: `tony`
+`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `COMPLETE` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
 
@@ -41,6 +41,9 @@ ReviewKind: FINAL_DELIVERABLE
   `real-0.5.0b/translate/` from copies of two `default/` and both `verify/`
   folders, with terminal output in `real-0.5.0b/logs/` (R24). HEAD and the tree
   were unchanged apart from this report and `STATE.md`.
+- Closing (2026-12-02, after the user accepted the runs): HEAD `6660dc7`, clean
+  working tree. `6660dc7` holds only this report and `STATE.md`; every
+  deliverable path and the run folders are unchanged (R25).
 - Session: this re-review runs in a fresh `/reviewer` conversation holding no
   authoring history, on Claude Opus 5.5. No subagent was used. Project
   references loaded: `NONE`.
@@ -96,35 +99,35 @@ suite passing again here (R10), which still holds at `c37fff1` (R21). Guides
 were read against the code for each row's behavior (R5 at `18ed378`; R11 for the
 pages the eleventh rework changed; R18 for F-001's correction).
 
-| Obligation                                     | Assessed evidence                                                                                                                                                                                                                                                                                           | Current disposition                                                                                                     |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| AC-001–AC-010                                  | Implementation review rows; R10; guides `assembly.md`, `first-survey.md`, `python.md`, `configuration.md`, `models-and-providers.md` (R5, R11)                                                                                                                                                              | Supported. Reused.                                                                                                      |
-| AC-011–AC-015, AC-078, AC-079                  | Implementation review rows; R10; `outputs.md`, `assembly.md`, reference `document-json.md` (R5, R11, R12)                                                                                                                                                                                                   | Supported. Reused.                                                                                                      |
-| AC-017–AC-019                                  | Implementation review rows; R10; R6, R15 (no process words or compatibility code in the added lines)                                                                                                                                                                                                        | Supported. Reused.                                                                                                      |
-| AC-020–AC-022, AC-024–AC-027, AC-080, AC-095   | Implementation review rows (`.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-001` and `#F-002` resolved); R10; `assembly.md` joins and repeats, reference `assembly-checks.md` (R11, R12)                                                        | Supported. Reused.                                                                                                      |
-| AC-028, AC-030, AC-031, AC-081, AC-082, AC-097 | Implementation review rows; R10; `assembly.md` "The outline" (R11)                                                                                                                                                                                                                                          | Supported. Reused.                                                                                                      |
-| AC-087, AC-089, AC-092, AC-096                 | Implementation review rows (AC-096 includes the new prompt sentences); R10; `assembly.md`, `command-line.md`, `reruns.md` (R5, R11)                                                                                                                                                                         | Supported. Reused.                                                                                                      |
-| AC-039–AC-044, AC-085, AC-091, AC-093          | Implementation review rows; R10; `translation.md` (R11)                                                                                                                                                                                                                                                     | Supported. Reused. AC-039 now holds per text, a figure's description included.                                          |
-| AC-045–AC-048                                  | Implementation review rows; R10; `verifiers.md` (R11)                                                                                                                                                                                                                                                       | Supported. Reused.                                                                                                      |
-| AC-049–AC-054, AC-056–AC-059, AC-094           | Implementation review rows; R10; R13 (estimate); `costs.md`, `reruns.md`, `outputs.md` (R11)                                                                                                                                                                                                                | Supported. Reused.                                                                                                      |
-| AC-064                                         | Implementation review row; R10 (369 passed)                                                                                                                                                                                                                                                                 | Supported. Reused.                                                                                                      |
-| AC-065, AC-066                                 | CI on pull request 30 at `b50aa19` (R4); implementation review's `AC-066` limitation; R10, R12, R14 locally                                                                                                                                                                                                 | Supported. No CI run covers the source since `b50aa19`; see L9.                                                         |
-| AC-067                                         | Implementation review row (Tester EE 14)                                                                                                                                                                                                                                                                    | Supported. Reused.                                                                                                      |
-| AC-068                                         | README intro and bullets, `pyproject.toml` description (R5; unchanged since)                                                                                                                                                                                                                                | Supported.                                                                                                              |
-| AC-069                                         | Manifest `0.4.0`; release-please files, `CHANGELOG.md`, `uv.lock` and `.github/` unchanged from `main` (R16)                                                                                                                                                                                                | Supported for release readiness, as the scope limits in-cycle evidence. The release follows sign-off and merge. See L2. |
-| AC-070                                         | Guides and start pages (R5, R11, R18); docs build and link check (R19)                                                                                                                                                                                                                                      | Supported.                                                                                                              |
-| AC-071                                         | Reference pages regenerated from `HEAD` match the committed pages (R12); guides link to them (R14)                                                                                                                                                                                                          | Supported.                                                                                                              |
-| AC-072                                         | README and docs commands and examples (R5, R11); the changed estimate lines are pydelity's output on the stand-in (documentation record C9)                                                                                                                                                                 | Supported.                                                                                                              |
-| AC-073                                         | `next_cycle_inputs.md` 0.4.0 entry (unchanged since the first assessment, which read it against `c8b8701`)                                                                                                                                                                                                  | Supported.                                                                                                              |
-| AC-074                                         | `next_cycle_inputs.md` diff `18ed378..bf33248` read in full against the scope, design, code and R9 (R16)                                                                                                                                                                                                    | Supported.                                                                                                              |
-| AC-098                                         | Implementation review row (Tester E2, E3, E4, EE 15); R10; `page-extraction.md`, reference `page-json.md` (R11, R12)                                                                                                                                                                                        | Supported by tests and inspection. Real-model confirmation is part of G-1.                                              |
-| AC-099                                         | Implementation review row (Tester E4, EE 15); R10; `translation.md` (R11)                                                                                                                                                                                                                                   | Supported by tests. Real-model confirmation is part of G-1.                                                             |
-| AC-100                                         | R13: assembly's expected cost on copies of the six 2026-12-01 default folders, $1.904975 before page files exist (HEAD) and $1.431096 with page files and verdicts (`e46a527`, whose estimate code equals HEAD's), both within $0.78–$2.33 of $1.545433 spent; implementation review row (Tester EE 16, E1) | Supported. R23 repeats it on the 2026-12-02 runs.                                                                       |
-| AC-101                                         | R11: each of the twelve statements L4 listed, read against the code; R18: statements 7, 8, 11 and 12 as corrected                                                                                                                                                                                           | Supported. F-001 (a) to (d) resolved. All twelve statements hold.                                                       |
-| AC-102                                         | `page-extraction.md`, `assembly.md`, `translation.md`, `costs.md` (R11, R18); reference `page-json.md`, `document-json.md`, `cost-jsonl.md` (R12)                                                                                                                                                           | Supported. F-001 (e) resolved.                                                                                          |
-| AC-075                                         | 2026-12-02 `default/` runs on the current code (R22, R23)                                                                                                                                                                                                                                                   | Runs made and checked; waiting on the user (G-1).                                                                       |
-| AC-076                                         | 2026-12-02 `verify/` runs on the current code (R22, R23)                                                                                                                                                                                                                                                    | Runs made and checked; waiting on the user (G-1).                                                                       |
-| AC-077                                         | 2026-12-02 `translate/` runs on the current code (R24)                                                                                                                                                                                                                                                      | Runs made and checked; waiting on the user (G-1).                                                                       |
+| Obligation                                                                             | Assessed evidence                                                                                                                                                                                                                                                                                           | Current disposition                                                                                                     |
+| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| AC-001, AC-002, AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-010         | Implementation review rows; R10; guides `assembly.md`, `first-survey.md`, `python.md`, `configuration.md`, `models-and-providers.md` (R5, R11)                                                                                                                                                              | Supported. Reused.                                                                                                      |
+| AC-011, AC-012, AC-013, AC-014, AC-015, AC-078, AC-079                                 | Implementation review rows; R10; `outputs.md`, `assembly.md`, reference `document-json.md` (R5, R11, R12)                                                                                                                                                                                                   | Supported. Reused.                                                                                                      |
+| AC-017, AC-018, AC-019                                                                 | Implementation review rows; R10; R6, R15 (no process words or compatibility code in the added lines)                                                                                                                                                                                                        | Supported. Reused.                                                                                                      |
+| AC-020, AC-021, AC-022, AC-024, AC-025, AC-026, AC-027, AC-080, AC-095                 | Implementation review rows (`.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-001` and `#F-002` resolved); R10; `assembly.md` joins and repeats, reference `assembly-checks.md` (R11, R12)                                                        | Supported. Reused.                                                                                                      |
+| AC-028, AC-030, AC-031, AC-081, AC-082, AC-097                                         | Implementation review rows; R10; `assembly.md` "The outline" (R11)                                                                                                                                                                                                                                          | Supported. Reused.                                                                                                      |
+| AC-087, AC-089, AC-092, AC-096                                                         | Implementation review rows (AC-096 includes the new prompt sentences); R10; `assembly.md`, `command-line.md`, `reruns.md` (R5, R11)                                                                                                                                                                         | Supported. Reused.                                                                                                      |
+| AC-039, AC-040, AC-041, AC-042, AC-043, AC-044, AC-085, AC-091, AC-093                 | Implementation review rows; R10; `translation.md` (R11)                                                                                                                                                                                                                                                     | Supported. Reused. AC-039 now holds per text, a figure's description included.                                          |
+| AC-045, AC-046, AC-047, AC-048                                                         | Implementation review rows; R10; `verifiers.md` (R11)                                                                                                                                                                                                                                                       | Supported. Reused.                                                                                                      |
+| AC-049, AC-050, AC-051, AC-052, AC-053, AC-054, AC-056, AC-057, AC-058, AC-059, AC-094 | Implementation review rows; R10; R13 (estimate); `costs.md`, `reruns.md`, `outputs.md` (R11)                                                                                                                                                                                                                | Supported. Reused.                                                                                                      |
+| AC-064                                                                                 | Implementation review row; R10 (369 passed)                                                                                                                                                                                                                                                                 | Supported. Reused.                                                                                                      |
+| AC-065, AC-066                                                                         | CI on pull request 30 at `b50aa19` (R4); implementation review's `AC-066` limitation; R10, R12, R14 locally                                                                                                                                                                                                 | Supported. No CI run covers the source since `b50aa19`; see L9.                                                         |
+| AC-067                                                                                 | Implementation review row (Tester EE 14)                                                                                                                                                                                                                                                                    | Supported. Reused.                                                                                                      |
+| AC-068                                                                                 | README intro and bullets, `pyproject.toml` description (R5; unchanged since)                                                                                                                                                                                                                                | Supported.                                                                                                              |
+| AC-069                                                                                 | Manifest `0.4.0`; release-please files, `CHANGELOG.md`, `uv.lock` and `.github/` unchanged from `main` (R16)                                                                                                                                                                                                | Supported for release readiness, as the scope limits in-cycle evidence. The release follows sign-off and merge. See L2. |
+| AC-070                                                                                 | Guides and start pages (R5, R11, R18); docs build and link check (R19)                                                                                                                                                                                                                                      | Supported.                                                                                                              |
+| AC-071                                                                                 | Reference pages regenerated from `HEAD` match the committed pages (R12); guides link to them (R14)                                                                                                                                                                                                          | Supported.                                                                                                              |
+| AC-072                                                                                 | README and docs commands and examples (R5, R11); the changed estimate lines are pydelity's output on the stand-in (documentation record C9)                                                                                                                                                                 | Supported.                                                                                                              |
+| AC-073                                                                                 | `next_cycle_inputs.md` 0.4.0 entry (unchanged since the first assessment, which read it against `c8b8701`)                                                                                                                                                                                                  | Supported.                                                                                                              |
+| AC-074                                                                                 | `next_cycle_inputs.md` diff `18ed378..bf33248` read in full against the scope, design, code and R9 (R16)                                                                                                                                                                                                    | Supported.                                                                                                              |
+| AC-098                                                                                 | Implementation review row (Tester E2, E3, E4, EE 15); R10; `page-extraction.md`, reference `page-json.md` (R11, R12)                                                                                                                                                                                        | Supported. Confirmed on real models (R22); the user accepted the runs (G-1).                                            |
+| AC-099                                                                                 | Implementation review row (Tester E4, EE 15); R10; `translation.md` (R11)                                                                                                                                                                                                                                   | Supported. Confirmed on real models (R24); the user accepted the runs (G-1).                                            |
+| AC-100                                                                                 | R13: assembly's expected cost on copies of the six 2026-12-01 default folders, $1.904975 before page files exist (HEAD) and $1.431096 with page files and verdicts (`e46a527`, whose estimate code equals HEAD's), both within $0.78–$2.33 of $1.545433 spent; implementation review row (Tester EE 16, E1) | Supported. R23 repeats it on the 2026-12-02 runs.                                                                       |
+| AC-101                                                                                 | R11: each of the twelve statements L4 listed, read against the code; R18: statements 7, 8, 11 and 12 as corrected                                                                                                                                                                                           | Supported. F-001 (a) to (d) resolved. All twelve statements hold.                                                       |
+| AC-102                                                                                 | `page-extraction.md`, `assembly.md`, `translation.md`, `costs.md` (R11, R18); reference `page-json.md`, `document-json.md`, `cost-jsonl.md` (R12)                                                                                                                                                           | Supported. F-001 (e) resolved.                                                                                          |
+| AC-075                                                                                 | 2026-12-02 `default/` runs on the current code (R22, R23)                                                                                                                                                                                                                                                   | Supported. The user accepted the runs on 2026-12-02 (G-1).                                                              |
+| AC-076                                                                                 | 2026-12-02 `verify/` runs on the current code (R22, R23)                                                                                                                                                                                                                                                    | Supported. The user accepted the runs on 2026-12-02 (G-1).                                                              |
+| AC-077                                                                                 | 2026-12-02 `translate/` runs on the current code (R24)                                                                                                                                                                                                                                                      | Supported. The user accepted the runs on 2026-12-02 (G-1).                                                              |
 
 ## Checks and Results
 
@@ -399,6 +402,16 @@ R14.
   - `verify/`: expected $12.94 at the start against $8.46 spent; assembly $1.879
     against $2.265 (CAPS $0.866 against $1.066, W-9 instructions $1.013 against
     $1.199).
+- **R25.** Closing recheck after the user's acceptance:
+  `git show --stat 6660dc7` lists only this report and `STATE.md`;
+  `git status --short` is empty; `git diff --quiet c37fff1` over `src`, `tests`,
+  `scripts`, `examples`, `pyproject.toml`, `uv.lock`, `.github`, `docs`,
+  `README.md`, `artifacts/next_cycle_inputs.md`, the scope, design, plan,
+  verification, documentation record, implementation review and `CONTEXT.md`
+  exits 0; no file under `pydelity-output/real-0.5.0b/` is newer than
+  `STATE.md`. So R18 to R24 still hold. `node .standards/bin/check.mjs` after
+  the handoff first flagged 27 IDs the table covered only as ranges (such as
+  `AC-001`–`AC-010`); with each ID written out it passed (exit 0).
 
 ## Findings
 
@@ -493,47 +506,21 @@ and `#F-002` stay resolved.
 
 ## Questions, Limitations, and Later Dependencies
 
-- **G-1, `AC-075` to `AC-077`: open, owned by the user, recorded in
-  `Active Work.BlockedOn` on 2026-12-02.** Status at the latest check: the
-  `default/`, `verify/` and `translate/` runs on the current code exist and hold
-  up (R22 to R24), so only the user's acceptance remains. For the user's
-  acceptance, beyond what R22 and R24 list: the plain versions of translations
-  never differ from the translations, so the French CAPS line keeps "/f/"; the
-  W-9 instructions' lead-in and its list of conditions came out differently from
-  2026-12-01 (condition 1 joined to the lead-in, conditions 2 to 4 in their own
-  list, no "1." marker either time); the CAPS plain versions keep "/f/" in every
-  run, and in the `verify/` run only drop bullets; no break's judgments
-  differed, so `AC-076`'s decision at such a break was not exercised on real
-  models. None is a defect against the current contract. The 2026-12-01 runs
-  were read (R9), and the user raised three issues instead of accepting them:
-  L4, L6 and L7, now fixed (rows `AC-098` to `AC-102`). Those runs were made
-  before the fixes, and their page files with figures no longer load, so the
-  scope's assumptions have the runs made again for acceptance. Needed, with real
-  Anthropic models, in new output folders:
-  - `AC-075`: every step through assembly with default settings on the six PDFs
-    of the 2026-12-01 runs (or others covering the same five kinds).
-  - `AC-076`: every step with verifiers on, on PDFs whose breaks carry content
-    across pages (the CAPS excerpt and the W-9 instructions, as before).
-  - `AC-077`: translation with its verifier off (the Arabic and Chinese PDFs
-    into English, which shows L6's fix on the IRS logo) and on (the two verifier
-    folders into French).
-  - Planning note, not a requirement: from the repository root with the
-    Anthropic key set,
-    `uv run pydelity tests/fixtures/pdfs/<pdf>.pdf -np -y -d pydelity-output/real-0.5.0b/<kind>/<pdf>`,
-    keeping terminal output in `pydelity-output/real-0.5.0b/logs/`, as for the
-    2026-12-01 runs: `default/` for the six PDFs, `verify/` with `-vf` for the
-    CAPS excerpt and the W-9 instructions, then copies to `translate/` run with
-    `-t en` (Arabic, Chinese, from `default/`) and `-vf -t fr` (from `verify/`).
-    About $20 at the 2026-12-01 spend.
-  - Still the user's call in acceptance: the CAPS plain versions ("no change",
-    the `/f/` cell included) and the Arabic PDF as the two-column right-to-left
-    kind.
-  - Check done on 2026-12-02 (R22 to R24): each `run.json` and `document.json`
-    (accounting, joins against the verdicts, outline, plain versions,
-    translations with each figure description's language, issues, verifier
-    outcomes, decisions), the review lists and reports, and `cost.jsonl` against
-    each estimate, assembly's above all. The ACs pass only once the user accepts
-    the runs with every raised issue resolved.
+- **G-1, `AC-075` to `AC-077`: closed 2026-12-02.** The user accepted all three
+  sets of 2026-12-02 runs on the current code (`real-0.5.0b/default/`, `verify/`
+  and `translate/`) and raised no issue. The four points put to the user were
+  accepted as they are: the W-9 instructions' lead-in and list of conditions
+  split differently from 2026-12-01 (condition 1 joined to the lead-in,
+  conditions 2 to 4 in their own list, no "1." marker either time); the CAPS
+  plain versions keep "/f/" in every run, and in the `verify/` run only drop
+  bullets; no break's judgments differed, so `AC-076`'s decision at such a break
+  was not exercised on real models; the plain versions of translations never
+  differ from the translations. The user's earlier call on the CAPS plain
+  versions and on the Arabic PDF as the two-column right-to-left kind is part of
+  this acceptance. History: the 2026-12-01 runs (R9) drew three issues instead
+  of acceptance, L4, L6 and L7, which the eleventh rework fixed (rows `AC-098`
+  to `AC-102`); the runs were then made again on the fixed code and checked (R22
+  to R24). `Active Work.BlockedOn` was cleared with this answer.
 - **L2: release.** Pull request 30 is closed, so the work reaches `main` through
   a new pull request after sign-off and the STANDARDS reset or uninstallation.
   Its squash title must be a non-breaking `feat:` commit for release-please to
@@ -637,17 +624,17 @@ and `#F-002` stay resolved.
   against $1.530 spent.
 - Then the translation runs were checked (R24). Nothing in them is a defect, and
   L6 is confirmed on real models.
-- Status `BLOCKED`: G-1 needs only the user's acceptance of the three sets of
-  runs, which no one but the user can give. `Active Work.BlockedOn` holds the
-  question. The gate does not pass until G-1 closes.
-- Next: on the user's answer, compare every input with the identities above. If
-  the user accepts with no issue, close G-1, clear `BlockedOn`, recheck `check`,
-  set `COMPLETE` and hand off to Synchronizer. An issue that needs a change
-  routes to its owner, and the runs it affects are made again.
-- Summary: all three sets of runs came out clean. Every piece of page content is
-  in `document.json` once, joins follow the verdicts, every text has a
-  translation, the IRS logo descriptions now come back in English, and the
-  estimates were close to the spend. What's left is your call on four points:
-  one W-9 instructions list split differently from last time, "/f/" stays in
-  every plain version, no break needed a decision, and the plain versions of
-  translations never change anything.
+- Closing, after the user accepted all three sets of runs: every input matches
+  the assessed identities (R25), G-1 is closed, and `AC-075` to `AC-077` are
+  supported. Every current AC from `AC-001` to `AC-102` is supported with
+  current evidence. No finding is open, no material gap remains, and no
+  obligation or recovery frame is active.
+- Status `COMPLETE`: the final-deliverable gate passes. `Active Work.BlockedOn`
+  is cleared and the work hands off `FORWARD` to `SYNCHRONIZING`;
+  `node .standards/bin/check.mjs` passed after the handoff was written.
+- Remaining limitations (L2, L3, L5, L9 to L12 and the implementation review's)
+  are recorded above; none is material under the review bar. L12 is new in this
+  review and not yet in `next_cycle_inputs.md`.
+- Summary: the review passes. F-001's five doc statements are fixed, and you
+  accepted the default, verifier and translation runs as they are, the four
+  points included. Next is Synchronizer.
