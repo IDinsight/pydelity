@@ -2369,8 +2369,7 @@ was added, so no reinstall.
 
 ### DEV-018 — Cells that go on past a break
 
-`Status`: `PENDING` `Depends On`: `DEV-017` `Acceptance`:
-`AC-106, AC-107, AC-110`
+`Status`: `DONE` `Depends On`: `DEV-017` `Acceptance`: `AC-106, AC-107, AC-110`
 
 **Goal**
 
@@ -2448,6 +2447,89 @@ cell; `verdict_joins` accepting the right answer and failing one whose spanning
 cell holds another earlier cell, sits apart from its later cell, or ends above a
 row holding later cells beside it; and `coverage` failing an answer that loses a
 piece.
+
+Ran 2026-12-02 from the repo root on HEAD `49b6350`, with only DEV-018's changes
+in `src` and `docs`: `git diff -- src docs` (11 files, 1258 insertions, 106
+deletions), SHA-256
+`16cea9a1ab9e4f2cbd638bf5fe8c3a43d44aa47df2f0f0944b482c6bb8c64f50`. No module
+was added, so no reinstall.
+
+- `.venv/bin/ruff check scripts src tests`,
+  `.venv/bin/ruff format --check scripts src tests`,
+  `.venv/bin/ty check scripts src tests` and
+  `.venv/bin/interrogate scripts src tests` (100%): all passed.
+- `.venv/bin/python -m pytest -q -p no:cacheprovider --numprocesses auto -rf`:
+  369 passed before the step; after it 287 pass and 82 fail, all from replaced
+  contracts. 68 fail because their verdict fixtures lack the now required
+  `continuing_cells` (pydantic `Field required`, or the stand-in's verdict
+  rejected so the judge gives no usable answer). With the field given a default
+  of null for one run, then restored, 14 still failed, each for an intended
+  change: a table piece whose `continuing_cells` is null fails `joins` ("uses
+  append_rows, so continuing_cells must be set"), a piece's dump gains the key,
+  and the `repeat` note now ends "in cell_joins and continuing_cells". The 82
+  IDs are in `dev018_failing_tests.txt` in the session scratchpad: 25 in
+  `verifying/test_validators.py`, 16 in `assembling/test_assembly.py`, 16 in
+  `assembling/test_chains.py`, 12 in `translating/test_translation.py`, 6 in
+  `verifying/test_verification.py`, 4 in `assembling/test_reruns.py` and 3 in
+  `report/test_html.py`. Doctests (`--doctest-modules src`): 52 passed, 1
+  skipped.
+- `scripts/generate_reference_docs.py`, then the Markdown formatter and
+  markdownlint (outside the sandbox): `page-break-json.md`,
+  `page-break-checks.md`, `assembly-checks.md` and `document-json.md` changed.
+  `document-json.md` changes because `decisions[].verdict` holds the verdict's
+  pieces. markdownlint passed.
+- `check_dev_018.py` in the session scratchpad, a pytest file on Tester's
+  fixtures, run with
+  `.venv/bin/python -m pytest -p tests.conftest -p tests.pydelity.assembling.conftest <path> -q -p no:cacheprovider --rootdir=. -s`:
+  4 of 4 passed, with no real request and no cost. It cannot run on HEAD, which
+  has no `continuing_cells`.
+  - Page-break checks on the page files of a stand-in run (a label spanning the
+    last two rows of the earlier table): the right verdict and an empty list
+    pass every check. `joins` fails each of: an earlier cell the table lacks,
+    one whose rows end above the last row, a later cell its row lacks, a text
+    join with no later cell, an earlier cell named twice, a later cell named
+    twice, null on `append_rows`, and a list on `continue_text`. `repeats` fails
+    a `repeat` later cell whose text differs. `compare_verdicts` gives one
+    difference, field `continuing_cells`, row 1, cell 0, kept
+    `{later_cell: 0, text_join: space}` and verifier `no_space`, and none for a
+    verdict against itself.
+  - `append_rows` stand-in run: the label "Week 1" goes on as "and patterns"
+    beside a new row. The joined table's label cell reads "Week 1 and patterns"
+    with `row_span` 4, and assembly lists no issue. On the rebuilt context,
+    `verdict_joins` fails answers whose spanning cell spans 2 rows, sits apart
+    from its later cell, holds another earlier cell, or is a copied page row; an
+    answer that loses the later cell fails `coverage` and `verdict_joins`.
+  - `merge_split_row` stand-in run: the label's later cell is empty beside the
+    split row. The table keeps "Week 1" with `row_span` 2 and the merged row
+    reads "Add to ten" and "Use the number line", with no issue. An answer that
+    puts the empty later cell in the merged row fails `verdict_joins`. A verdict
+    giving that cell a `cell_joins` value fails `joins` and is applied with one
+    `verdict_not_applied` issue; so is a continuing cell naming a missing
+    earlier cell.
+  - `repeat` stand-in run: the later page prints "Week 1" again. The table keeps
+    it once with `row_span` 4, `left_out` holds `p0001-001` row 0, cell 0 as
+    `repeat_cell`, and assembly lists no issue.
+
+**Implementation Notes**
+
+- Assembly decides which continuing cells apply in one private function,
+  `_continuing_cells` in `assembling/chains.py`, which `_row_drops` and the new
+  `ChainContext.continuing_cells` both call, so the issues, the drops, the
+  joins, the chain request and `verdict_joins` agree. Pieces are not copied,
+  since `ChainContext.pieces` finds a piece's position by identity. When two
+  continuing cells name one cell, the first that applies wins.
+- `verdict_joins` treats a cell as a spanning cell when it holds the earlier
+  cell of any piece's continuing cell in the chain, so a label spanning three
+  pages is one spanning cell for both breaks. The reach rule counts every cell
+  of the unit's rows, spanning cells included.
+- A copied page row that holds a continuing cell's earlier cell fails
+  `verdict_joins` when a later cell applies, since the copied cell cannot hold
+  it. With no later cell, the copied row passes.
+- The HTML report's piece list shows "Continuing cells", such as
+  `row 1, cell 0 to cell 0 (space)`, after "Cell joins", and its break-labels
+  doctest sets the new field.
+- `_value` writes a continuing cell's compared values in braces, such as
+  `{later_cell: 0, text_join: space}`, for the difference message.
 
 ### DEV-019 — Pictures in table cells and the `images_dropped` hint
 

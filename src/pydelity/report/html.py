@@ -72,6 +72,7 @@ from pydelity.verifying.schemas import (
     BreakVerdict,
     BreakVerification,
     ContinuationMarker,
+    ContinuingCell,
     ContinuingPiece,
 )
 
@@ -442,6 +443,7 @@ def _break_labels(
     ...     pieces=[
     ...         ContinuingPiece(
     ...             cell_joins=None,
+    ...             continuing_cells=None,
     ...             earlier_entry=None,
     ...             earlier_item="p0000-009",
     ...             join="continue_text",
@@ -688,6 +690,41 @@ def _containers_table(containers: list[DocumentContainer], *, boxed: set[int]) -
         headers=["ID", "Label", "Pages", "Page containers", "Inside"],
         rows=rows,
     )
+
+
+def _continuing_cell_text(cell: ContinuingCell) -> str:
+    """Describe a cell that goes on past a break and how it joins the cell under it.
+
+    Parameters
+    ----------
+    cell
+        The continuing cell.
+
+    Returns
+    -------
+    str
+        Such as ``row 2, cell 0 to cell 0 (space)``, or ``row 2, cell 0 to no cell``.
+
+    Examples
+    --------
+    >>> _continuing_cell_text(
+    ...     ContinuingCell(
+    ...         earlier_cell=0, earlier_row=2, later_cell=0, text_join="space"
+    ...     )
+    ... )
+    'row 2, cell 0 to cell 0 (space)'
+    >>> _continuing_cell_text(
+    ...     ContinuingCell(
+    ...         earlier_cell=1, earlier_row=3, later_cell=None, text_join=None
+    ...     )
+    ... )
+    'row 3, cell 1 to no cell'
+    """
+
+    earlier = f"row {cell.earlier_row}, cell {cell.earlier_cell}"
+    if cell.later_cell is None:
+        return f"{earlier} to no cell"
+    return f"{earlier} to cell {cell.later_cell} ({cell.text_join or 'none'})"
 
 
 def _cost_section(record: RunRecord) -> str:
@@ -1862,6 +1899,9 @@ def _piece_entry(piece: ContinuingPiece, *, number: int) -> str:
     if piece.cell_joins is not None:
         joins = ", ".join(str(join or "none") for join in piece.cell_joins)
         lines.append(("Cell joins", joins or "none"))
+    if piece.continuing_cells is not None:
+        cells = "; ".join(map(_continuing_cell_text, piece.continuing_cells))
+        lines.append(("Continuing cells", cells or "none"))
     if piece.repeated_header_rows is not None:
         lines.append(("Repeated header rows", str(piece.repeated_header_rows)))
     lines += [

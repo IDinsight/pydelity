@@ -92,26 +92,28 @@ text_join, and the entry at each end that is a list.
 - new_entry: a list carries on with a new entry, which starts in a list on the page \
 after the break. It ends in the list on the page before the break, or in a text item \
 when that page's part of the list was extracted as text, such as its first entry.
-- append_rows: a table carries on with new rows. Set repeated_header_rows.
+- append_rows: a table carries on with new rows. Set repeated_header_rows and \
+continuing_cells.
 - merge_split_row: a table carries on, and the break cuts its last row on the page \
 before the break, which goes on in the first row on the page after the break after \
-any repeated header rows. Set repeated_header_rows and cell_joins.
+any repeated header rows. Set repeated_header_rows, cell_joins and \
+continuing_cells.
 Figures, form fields and formulas never carry on. Set to null every field that a \
 piece's join does not use.
 
-Text joins. text_join, and each value of cell_joins, says how two pieces of text \
-join:
+Text joins. text_join, each value of cell_joins, and the text_join of each \
+continuing cell say how two pieces of text join:
 - space: the script separates the two pieces with a space.
 - no_space: the script writes nothing between them, or the break falls inside a word \
 that has no hyphen at the end of the earlier piece.
 - dehyphenate: a word broken with a hyphen at the end of the earlier piece carries \
 on, and the hyphen is removed.
-- newline: the later piece carries on, on a new line. Use it only for code in \
-text_join and for cells in cell_joins.
+- newline: the later piece carries on, on a new line. Use it only for code in a \
+piece's text_join and for cells.
 - repeat: the cell on the page after the break only repeats the text of the cell \
 above it, such as a row label printed again, with or without a continuation marker, \
-so the text is kept once. Use it in cell_joins only, and never give such a cell a \
-text join that would print its text twice.
+so the text is kept once. Use it for cells only, and never give such a cell a text \
+join that would print its text twice.
 For merge_split_row, give cell_joins one value per cell of the merged row on the page \
 after the break, in the row's cell order: how that cell's text joins the text of the \
 cell it continues in the split row, repeat when it only repeats that text, or null \
@@ -146,6 +148,19 @@ label carries a continuation marker for the section it belongs to. Blank space i
 left for more rows in the direction the table's rows follow. The page's margin and its \
 page furniture are not blank space. This does not change whether the table carries \
 on, or its repeated items and markers.
+
+Cells that go on. A cell of the earlier table whose rows reach that table's last row \
+can go on past the break and cover rows on the page after the break, while the other \
+cells of its rows end at the break, such as a label that spans the rows beside it. \
+For append_rows and merge_split_row, list each such cell in continuing_cells, and \
+leave the list empty when no cell goes on. Name the cell by earlier_row and \
+earlier_cell. In later_cell, give the position of the cell under it in the later \
+table's first row after the repeated header rows, or null when that row has no cell \
+there. In text_join, say how that later cell's text joins the earlier cell's text, \
+repeat when it only repeats that text, or null when either cell has no text or there \
+is no later cell. The first row after the break is still a new row for append_rows, \
+or the split row's continuation for merge_split_row. For merge_split_row, give each \
+later cell that a continuing cell names null in cell_joins.
 
 Repeated items. Items on the page after the break, before the content that carries \
 on, that repeat what the page before the break printed for that content, such as a \

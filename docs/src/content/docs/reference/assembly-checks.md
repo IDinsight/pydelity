@@ -93,6 +93,15 @@ cells of the later table comes after it. When the later table has no merged row
 left, or the verdicts leave out every cell of it, the piece is checked as an
 `append_rows` piece is.
 
+A spanning cell is an answer cell that holds the earlier cell of a continuing
+cell that applies. The rules above do not look at spanning cells, and the merged
+row's cells leave out each continuing cell's earlier and later cell. Each
+spanning cell sits in the table unit that holds both tables, holds no other cell
+of the earlier table, and holds its later cell, when one applies and is not left
+out, right after the earlier cell. For each cell of the later table it holds,
+every row of the unit that holds another cell from that cell's page rows lies
+within the spanning cell's rows.
+
 A slot with neighbors that no piece joins has a separator. The ends of a piece
 whose text join is `repeat` or `null` are such neighbors. An answer that cannot
 join the chain passes.

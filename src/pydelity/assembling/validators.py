@@ -29,7 +29,7 @@ page it is on in ``page_index`` when one applies.
 
 # Standard Library
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Literal
@@ -38,6 +38,7 @@ from typing import Literal
 from pydelity.assembling.chains import ChainContext, OutlineContext, Reference
 from pydelity.assembling.schemas import (
     AssemblyCheckResult,
+    CellAnswer,
     ChainAnswer,
     ChainUnit,
     OutlineAnswer,
@@ -138,6 +139,42 @@ def _by_item(atoms: Sequence[Reference]) -> dict[str, list[Reference]]:
     for atom in atoms:
         groups.setdefault(atom.item, []).append(atom)
     return groups
+
+
+def _continuing_atoms(
+    piece: ContinuingPiece, *, context: ChainContext
+) -> list[tuple[Reference, Reference | None]]:
+    """List the two cells of each of a piece's continuing cells that apply.
+
+    Parameters
+    ----------
+    piece
+        One of the chain's pieces.
+    context
+        The chain's context.
+
+    Returns
+    -------
+    list[tuple[Reference, Reference | None]]
+        Each continuing cell's earlier cell, and its later cell, or ``None`` when it
+        names none or the verdicts leave it out.
+    """
+
+    earlier_page = context.items[piece.earlier_item][0]
+    later_page = context.items[piece.later_item][0]
+    count = piece.repeated_header_rows or 0
+    pairs = []
+    for cell in context.continuing_cells(piece):
+        first = Reference(
+            earlier_page, piece.earlier_item, None, cell.earlier_row, cell.earlier_cell
+        )
+        second = (
+            None
+            if cell.later_cell is None
+            else Reference(later_page, piece.later_item, None, count, cell.later_cell)
+        )
+        pairs.append((first, None if second in context.left_out_atoms else second))
+    return pairs
 
 
 def _failure(
@@ -241,6 +278,31 @@ def _heading_pages(context: OutlineContext) -> dict[str, int]:
     return {unit.id: unit.pages[0] for unit in context.headings}
 
 
+def _is_spanning(
+    cell: CellAnswer, *, context: ChainContext, spanning: Collection[Reference]
+) -> bool:
+    """Tell whether an answer cell is a spanning cell.
+
+    Parameters
+    ----------
+    cell
+        The answer cell.
+    context
+        The chain's context.
+    spanning
+        The earlier cells of the chain's continuing cells that apply.
+
+    Returns
+    -------
+    bool
+        Whether the cell holds one of them.
+    """
+
+    return any(
+        atom in spanning for atom in _source_atoms(cell.sources, context=context)
+    )
+
+
 def _left_out_text(found: Reference, *, context: ChainContext) -> str | None:
     """Say why a reference names content the verdicts leave out, if it does.
 
@@ -312,12 +374,13 @@ def _loops(parents: Mapping[str, str | None]) -> list[list[str]]:
     return loops
 
 
-def _merged_row_problems(
+def _merged_row_problems(  # noqa: PLR0913 - the row, its place and what it joins
     row: RowAnswer,
     *,
     context: ChainContext,
     number: int,
     piece: ContinuingPiece,
+    spanning: Collection[Reference],
     split: Sequence[Reference],
 ) -> list[str]:
     """Tell how the merged row of a ``merge_split_row`` piece breaks it, if it does.
@@ -325,7 +388,7 @@ def _merged_row_problems(
     The merged row holds every cell in ``split`` and no other cell of either table.
     In each of its cells with sources from both tables, the earlier table's sources
     come first, and the later table's first source directly follows the earlier
-    table's last.
+    table's last. Spanning cells are not looked at.
 
     Parameters
     ----------
@@ -337,6 +400,8 @@ def _merged_row_problems(
         Its position in the table unit's rows, from 0.
     piece
         The piece.
+    spanning
+        The earlier cells of the chain's continuing cells that apply.
     split
         The cells the piece joins into one row, from `_split_cells`.
 
@@ -349,7 +414,7 @@ def _merged_row_problems(
     earlier, later = piece.earlier_item, piece.later_item
     held = [
         atom
-        for atom in _row_atoms(row, context=context)
+        for atom in _row_atoms(row, context=context, spanning=spanning)
         if atom.item in (earlier, later)
     ]
     missing = [str(cell) for cell in split if cell not in held]
@@ -366,6 +431,8 @@ def _merged_row_problems(
             "tables"
         )
     for cell_number, cell in enumerate(row.cells or []):
+        if _is_spanning(cell, context=context, spanning=spanning):
+            continue
         items = [
             None
             if (found_source := context.parse(source)) is None
@@ -389,13 +456,15 @@ def _merged_table_problems(
     *,
     context: ChainContext,
     piece: ContinuingPiece,
+    spanning: Collection[Reference],
     split: Sequence[Reference],
 ) -> list[str]:
     """Tell how a table unit holding both tables breaks a ``merge_split_row`` piece.
 
     Exactly one row holds cells of both tables, and it keeps `_merged_row_problems`'
     rules. Every other row with cells of the earlier table comes before it, and every
-    other row with cells of the later table comes after it.
+    other row with cells of the later table comes after it. Spanning cells are not
+    looked at.
 
     Parameters
     ----------
@@ -405,6 +474,8 @@ def _merged_table_problems(
         The chain's context.
     piece
         The piece.
+    spanning
+        The earlier cells of the chain's continuing cells that apply.
     split
         The cells the piece joins into one row, from `_split_cells`.
 
@@ -415,7 +486,7 @@ def _merged_table_problems(
     """
 
     earlier, later = piece.earlier_item, piece.later_item
-    sides = [_row_items(row, context=context) for row in rows]
+    sides = [_row_items(row, context=context, spanning=spanning) for row in rows]
     both = [number for number, items in enumerate(sides) if {earlier, later} <= items]
     if len(both) != 1:
         return [
@@ -424,7 +495,12 @@ def _merged_table_problems(
         ]
     merged = both[0]
     problems = _merged_row_problems(
-        rows[merged], context=context, number=merged, piece=piece, split=split
+        rows[merged],
+        context=context,
+        number=merged,
+        piece=piece,
+        spanning=spanning,
+        split=split,
     )
     after = [
         row for row, items in enumerate(sides) if earlier in items and row > merged
@@ -496,6 +572,7 @@ def _piece_join_problems(
     answer: ChainAnswer,
     context: ChainContext,
     slots: Sequence[_Slot],
+    spanning: Collection[Reference],
 ) -> list[str]:
     """Tell how the units break what one piece of the verdicts says, if they do.
 
@@ -509,6 +586,8 @@ def _piece_join_problems(
         The chain's context.
     slots
         The answer's slots, from `_slots`.
+    spanning
+        The earlier cells of the chain's continuing cells that apply.
 
     Returns
     -------
@@ -535,7 +614,9 @@ def _piece_join_problems(
     return [
         f"joins {piece.later_item} to {piece.earlier_item} with {piece.join}, but "
         f"{problem}"
-        for problem in _table_join_problems(answer, context=context, piece=piece)
+        for problem in _table_join_problems(
+            answer, context=context, piece=piece, spanning=spanning
+        )
     ]
 
 
@@ -578,6 +659,65 @@ def _place_problem(place: _Place, *, found: Reference, item: Item) -> str | None
     return None
 
 
+def _reach_problems(
+    cell: CellAnswer,
+    *,
+    context: ChainContext,
+    first: Reference,
+    number: int,
+    rows: Sequence[RowAnswer],
+) -> list[str]:
+    """Tell where a spanning cell's ``row_span`` falls short of its later rows.
+
+    For each cell of a later table it holds, every row of the table unit that holds
+    another cell from that cell's page rows, its row and the rows its ``row_span``
+    covers on its page, lies within the spanning cell's rows.
+
+    Parameters
+    ----------
+    cell
+        The spanning cell.
+    context
+        The chain's context.
+    first
+        The earlier cell it is the spanning cell of.
+    number
+        Its row's position in the table unit's rows, from 0.
+    rows
+        The rows of the table unit, the one that holds both tables.
+
+    Returns
+    -------
+    list[str]
+        What is wrong, each a clause after the piece's name.
+    """
+
+    last = number + cell.row_span - 1
+    reach = f"row {number}" if last == number else f"rows {number} to {last}"
+    problems = []
+    for atom in _source_atoms(cell.sources, context=context):
+        if atom.item == first.item or atom.row is None or atom.cell is None:
+            continue
+        page_cell = _rows(context.items[atom.item][1])[atom.row][atom.cell]
+        covered = range(atom.row, atom.row + page_cell.row_span)
+        outside = [
+            position
+            for position, row in enumerate(rows)
+            if not number <= position <= last
+            and any(
+                other.item == atom.item and other.row in covered and other != atom
+                for other in _row_atoms(row, context=context, spanning=())
+            )
+        ]
+        if outside:
+            problems.append(
+                f"the cell that holds {first} spans {reach} of the table unit that "
+                f"holds both, and cells from the page rows of {atom}, which it also "
+                f"holds, are in {_row_names(outside)}, so its row_span must reach them"
+            )
+    return problems
+
+
 def _reference_problem(use: _Use, *, context: ChainContext) -> str | None:
     """Tell why a reference cannot be where it is, if it cannot.
 
@@ -618,7 +758,9 @@ def _reference_problem(use: _Use, *, context: ChainContext) -> str | None:
     return _left_out_text(found, context=context)
 
 
-def _row_atoms(row: RowAnswer, *, context: ChainContext) -> list[Reference]:
+def _row_atoms(
+    row: RowAnswer, *, context: ChainContext, spanning: Collection[Reference]
+) -> list[Reference]:
     """List the atoms a row of a joined table holds, in order.
 
     Parameters
@@ -627,26 +769,25 @@ def _row_atoms(row: RowAnswer, *, context: ChainContext) -> list[Reference]:
         The row.
     context
         The chain's context.
+    spanning
+        The earlier cells of the chain's continuing cells that apply. A cell that
+        holds one is not looked at.
 
     Returns
     -------
     list[Reference]
-        The atoms of its copied row and of its cells' sources that name the chain's
-        content.
+        The atoms of its copied row and of its other cells' sources that name the
+        chain's content.
     """
 
-    references = [] if row.source is None else [row.source]
-    for cell in row.cells or []:
-        references += cell.sources
-    return [
-        atom
-        for reference in references
-        if (found := context.parse(reference)) is not None
-        for atom in context.atoms(found)
-    ]
+    return _source_atoms(
+        _row_references(row, context=context, spanning=spanning), context=context
+    )
 
 
-def _row_items(row: RowAnswer, *, context: ChainContext) -> set[str]:
+def _row_items(
+    row: RowAnswer, *, context: ChainContext, spanning: Collection[Reference]
+) -> set[str]:
     """List the items a row of a joined table holds content of.
 
     Parameters
@@ -655,16 +796,17 @@ def _row_items(row: RowAnswer, *, context: ChainContext) -> set[str]:
         The row.
     context
         The chain's context.
+    spanning
+        The earlier cells of the chain's continuing cells that apply. A cell that
+        holds one is not looked at.
 
     Returns
     -------
     set[str]
-        The items its copied row or its cells' sources name.
+        The items its copied row or its other cells' sources name.
     """
 
-    references = [] if row.source is None else [row.source]
-    for cell in row.cells or []:
-        references += cell.sources
+    references = _row_references(row, context=context, spanning=spanning)
     return {
         found.item
         for reference in references
@@ -694,6 +836,34 @@ def _row_names(rows: Sequence[int]) -> str:
     if len(rows) == 1:
         return f"row {rows[0]}"
     return f"rows {', '.join(map(str, rows[:-1]))} and {rows[-1]}"
+
+
+def _row_references(
+    row: RowAnswer, *, context: ChainContext, spanning: Collection[Reference]
+) -> list[str]:
+    """List the references a row of a joined table holds, leaving out spanning cells.
+
+    Parameters
+    ----------
+    row
+        The row.
+    context
+        The chain's context.
+    spanning
+        The earlier cells of the chain's continuing cells that apply.
+
+    Returns
+    -------
+    list[str]
+        Its copied row, then the sources of each cell that holds none of
+        ``spanning``.
+    """
+
+    references = [] if row.source is None else [row.source]
+    for cell in row.cells or []:
+        if not _is_spanning(cell, context=context, spanning=spanning):
+            references += cell.sources
+    return references
 
 
 def _row_uses(row: RowAnswer, *, index: int, path: str) -> list[_Use]:
@@ -782,6 +952,141 @@ def _slots(answer: ChainAnswer) -> list[_Slot]:
     return slots
 
 
+def _source_atoms(sources: Sequence[str], *, context: ChainContext) -> list[Reference]:
+    """List the atoms of the chain's content that references name, in order.
+
+    Parameters
+    ----------
+    sources
+        The references.
+    context
+        The chain's context.
+
+    Returns
+    -------
+    list[Reference]
+        The atoms of each reference that names the chain's content.
+    """
+
+    return [
+        atom
+        for reference in sources
+        if (found := context.parse(reference)) is not None
+        for atom in context.atoms(found)
+    ]
+
+
+def _spanning_cell(
+    first: Reference, *, answer: ChainAnswer, context: ChainContext
+) -> tuple[int, int, RowAnswer, CellAnswer | None] | None:
+    """Find the first place a table unit of an answer holds a continuing cell.
+
+    Parameters
+    ----------
+    first
+        The continuing cell's earlier cell.
+    answer
+        The answer.
+    context
+        The chain's context.
+
+    Returns
+    -------
+    tuple[int, int, RowAnswer, CellAnswer | None] | None
+        The position of its unit in ``units`` and of its row in the unit's rows,
+        the row, and the answer cell that holds it, or ``None`` for the cell when
+        the row copies a page row whole. ``None`` when no table unit holds it.
+    """
+
+    for index, unit in enumerate(answer.units):
+        for number, row in enumerate([] if unit.table is None else unit.table.rows):
+            copied = [] if row.source is None else [row.source]
+            if first in _source_atoms(copied, context=context):
+                return index, number, row, None
+            for cell in row.cells or []:
+                if first in _source_atoms(cell.sources, context=context):
+                    return index, number, row, cell
+    return None
+
+
+def _spanning_problems(
+    piece: ContinuingPiece,
+    *,
+    answer: ChainAnswer,
+    context: ChainContext,
+    unit: int,
+) -> list[str]:
+    """Tell how the spanning cells of a table piece's continuing cells break it.
+
+    The cell that holds a continuing cell's earlier cell, the spanning cell, sits in
+    the table unit that holds both tables and holds no other cell of the earlier
+    table. It holds the later cell, when one applies and is not left out, right
+    after the earlier cell, so a page row copied whole cannot hold the earlier cell
+    then. Its ``row_span`` reaches its rows on the later page, as
+    `_reach_problems` checks. An earlier cell no table unit holds is left to the
+    ``coverage`` check.
+
+    Parameters
+    ----------
+    piece
+        The piece.
+    answer
+        The answer.
+    context
+        The chain's context.
+    unit
+        The position in ``units`` of the table unit that holds both tables.
+
+    Returns
+    -------
+    list[str]
+        What is wrong, each a clause after the piece's name.
+    """
+
+    problems = []
+    for first, second in _continuing_atoms(piece, context=context):
+        found = _spanning_cell(first, answer=answer, context=context)
+        if found is None:
+            continue
+        index, number, row, cell = found
+        if cell is None:
+            if second is not None:
+                problems.append(
+                    f"{first} goes on past the break with {second}, so a cell of its "
+                    f"own must hold it with {second} right after it, not the copied "
+                    f"row {row.source}"
+                )
+            continue
+        if index != unit:
+            problems.append(
+                f"the cell that holds {first}, which goes on past the break, is in "
+                f"units[{index}], and it must be in units[{unit}], the table unit "
+                "that holds both"
+            )
+        others = [
+            str(atom)
+            for atom in _source_atoms(cell.sources, context=context)
+            if atom.item == first.item and atom != first
+        ]
+        if others:
+            problems.append(
+                f"the cell that holds {first}, which goes on past the break, also "
+                f"holds {', '.join(others)}, and it must hold no other cell of "
+                f"{first.item}"
+            )
+        if second is not None and not _neighbors(cell.sources, str(first), str(second)):
+            problems.append(
+                f"{first} goes on past the break with {second}, so the cell that "
+                f"holds {first} must hold {second} right after it"
+            )
+        table = answer.units[index].table
+        if index == unit and table is not None:
+            problems += _reach_problems(
+                cell, context=context, first=first, number=number, rows=table.rows
+            )
+    return problems
+
+
 def _split_cells(
     piece: ContinuingPiece, *, context: ChainContext
 ) -> list[Reference] | None:
@@ -798,10 +1103,11 @@ def _split_cells(
     -------
     list[Reference] | None
         The cells of the earlier table's last row, then those of the later table's
-        merged row, that the verdicts do not leave out. ``None`` for an
-        ``append_rows`` piece, and for a ``merge_split_row`` piece whose later table
-        has no merged row or whose merged row's cells are all left out, which is
-        checked as an ``append_rows`` piece is.
+        merged row, that the verdicts do not leave out and that no continuing cell
+        of the piece names. ``None`` for an ``append_rows`` piece, and for a
+        ``merge_split_row`` piece whose later table has no merged row or whose
+        merged row's cells are all left out or named, which is checked as an
+        ``append_rows`` piece is.
     """
 
     if piece.join != "merge_split_row":
@@ -809,13 +1115,19 @@ def _split_cells(
     rows = context.merged_rows(piece)
     if rows is None:
         return None
+    named = {
+        atom
+        for pair in _continuing_atoms(piece, context=context)
+        for atom in pair
+        if atom is not None
+    }
     cells = [
         atom
         for item, row in zip((piece.earlier_item, piece.later_item), rows, strict=True)
         for atom in context.atoms(
             Reference(context.items[item][0], item, None, row, None)
         )
-        if atom not in context.left_out_atoms
+        if atom not in context.left_out_atoms and atom not in named
     ]
     if all(cell.item != piece.later_item for cell in cells):
         return None
@@ -823,9 +1135,16 @@ def _split_cells(
 
 
 def _table_join_problems(
-    answer: ChainAnswer, *, context: ChainContext, piece: ContinuingPiece
+    answer: ChainAnswer,
+    *,
+    context: ChainContext,
+    piece: ContinuingPiece,
+    spanning: Collection[Reference],
 ) -> list[str]:
     """Tell how the units break an ``append_rows`` or ``merge_split_row`` piece.
+
+    Which table unit holds both tables, and how its rows hold them, is found without
+    looking at spanning cells, which `_spanning_problems` checks.
 
     Parameters
     ----------
@@ -835,33 +1154,41 @@ def _table_join_problems(
         The chain's context.
     piece
         The piece.
+    spanning
+        The earlier cells of the chain's continuing cells that apply.
 
     Returns
     -------
     list[str]
-        What the first table unit holding both tables gets wrong, or that no table
-        unit holds both, or nothing when it keeps the piece.
+        What the first table unit holding both tables gets wrong, then what the
+        piece's spanning cells get wrong, or that no table unit holds both, or
+        nothing when the units keep the piece.
     """
 
     earlier, later = piece.earlier_item, piece.later_item
     split = _split_cells(piece, context=context)
-    for unit in answer.units:
+    for index, unit in enumerate(answer.units):
         rows = [] if unit.table is None else unit.table.rows
-        sides = [_row_items(row, context=context) for row in rows]
+        sides = [_row_items(row, context=context, spanning=spanning) for row in rows]
         with_earlier = [row for row, items in enumerate(sides) if earlier in items]
         with_later = [row for row, items in enumerate(sides) if later in items]
         if not with_earlier or not with_later:
             continue
+        spans = _spanning_problems(piece, answer=answer, context=context, unit=index)
         if split is not None:
-            return _merged_table_problems(
-                rows, context=context, piece=piece, split=split
+            return (
+                _merged_table_problems(
+                    rows, context=context, piece=piece, spanning=spanning, split=split
+                )
+                + spans
             )
         both = set(with_earlier) & set(with_later)
         if not both and max(with_earlier) < min(with_later):
-            return []
+            return spans
         return [
             f"in the table unit that holds both, {earlier}'s rows come first and no "
-            "row holds cells of both"
+            "row holds cells of both",
+            *spans,
         ]
     return [f"no table unit holds the rows of both {earlier} and {later}"]
 
@@ -1414,6 +1741,15 @@ def check_verdict_joins(
     left, or the verdicts leave out every cell of it, the piece is checked as an
     ``append_rows`` piece is.
 
+    A spanning cell is an answer cell that holds the earlier cell of a continuing
+    cell that applies. The rules above do not look at spanning cells, and the merged
+    row's cells leave out each continuing cell's earlier and later cell. Each
+    spanning cell sits in the table unit that holds both tables, holds no other cell
+    of the earlier table, and holds its later cell, when one applies and is not left
+    out, right after the earlier cell. For each cell of the later table it holds,
+    every row of the unit that holds another cell from that cell's page rows lies
+    within the spanning cell's rows.
+
     A slot with neighbors that no piece joins has a separator. The ends of a piece
     whose text join is ``repeat`` or ``null`` are such neighbors. An answer that
     cannot join the chain passes.
@@ -1436,9 +1772,14 @@ def check_verdict_joins(
         return []
     failures = []
     slots = _slots(answer)
+    spanning = frozenset(
+        first
+        for _, _, piece in context.pieces
+        for first, _ in _continuing_atoms(piece, context=context)
+    )
     for index, position, piece in context.pieces:
         for problem in _piece_join_problems(
-            piece, answer=answer, context=context, slots=slots
+            piece, answer=answer, context=context, slots=slots, spanning=spanning
         ):
             failures.append(
                 _failure(

@@ -611,7 +611,15 @@ A piece of content that carries on from the earlier page to the later page.
   cell's text starts a new line, such as a new bullet or sub-heading, `repeat`
   when the later cell only repeats the earlier cell's text, such as a row label
   printed again, so that the text is kept once, or null when either cell has no
-  text. Null for every other join.
+  text. A cell that `continuing_cells` names as a later cell gets null, since
+  its continuing cell says how it joins. Null for every other join.
+- `continuing_cells` (list of objects
+  ([`decisions[].verdict.pieces[].continuing_cells[]`](#decisionsverdictpiecescontinuing_cells))
+  or null; required): For `append_rows` and `merge_split_row`, each cell of the
+  earlier page's table that goes on past the break and covers rows on the later
+  page, such as a label that spans the rows beside it. Empty when no cell goes
+  on. The first row after the break is still a new row, or the split row's
+  continuation, as the join says. Null for every other join.
 - `earlier_entry` (string or null; required): When the piece ends in a list
   entry on the earlier page, that entry's ID; null otherwise.
 - `earlier_item` (string; required): The ID of the item where the piece ends on
@@ -734,6 +742,25 @@ The writing direction of the PDF's pages.
 - `ranges` (list of objects
   ([`assembly.inputs.profile.writing_direction.ranges[]`](#assemblyinputsprofilewriting_directionranges));
   required): Ranges of pages whose direction differs from `default`.
+
+## `decisions[].verdict.pieces[].continuing_cells[]`
+
+A cell of the earlier page's table that goes on past the break.
+
+- `earlier_cell` (integer; required): The cell's position in its row of the
+  earlier page's table, from 0.
+- `earlier_row` (integer; required): The position of the cell's row in the
+  earlier page's table, from 0. The rows the cell spans reach that table's last
+  row.
+- `later_cell` (integer or null; required): The position, from 0, of the cell
+  under it in the later page's table's first row after the repeated header rows,
+  or null when that row has no cell under it.
+- `text_join` (one of `space`, `no_space`, `dehyphenate`, `newline`, `repeat` or
+  null; required): How the later cell's text joins the earlier cell's text, with
+  the values of `cell_joins`: `space`, `no_space`, `dehyphenate`, `newline`, or
+  `repeat` when the later cell only repeats the earlier cell's text, so that the
+  text is kept once. Null when either cell has no text, or when there is no
+  later cell.
 
 ## `decisions[].verdict.pieces[].markers[]`
 

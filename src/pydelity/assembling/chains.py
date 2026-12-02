@@ -67,6 +67,7 @@ from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
 from pydelity.verifying.schemas import (
     BreakVerdict,
     ContinuationMarker,
+    ContinuingCell,
     ContinuingPiece,
     MismatchedBox,
     TextJoin,
@@ -222,6 +223,31 @@ class _Groups:
         """
 
         self._parent[self._root(second)] = self._root(first)
+
+
+class _SkippedCell(NamedTuple):
+    """A continuing cell assembly skips, with the cell it names that cannot apply.
+
+    Attributes
+    ----------
+    cell
+        That cell's position in its row, from 0.
+    item
+        The ID of the table the cell is named in.
+    position
+        The continuing cell's position in its piece's ``continuing_cells``, from 0.
+    problem
+        What it names and why that cannot apply, such as ``names cell 4 of row 2 of
+        p0003-005, which that table does not have``.
+    row
+        That cell's row's position in its table, from 0.
+    """
+
+    cell: int
+    item: str
+    position: int
+    problem: str
+    row: int
 
 
 def _ancestors(container: str | None, *, parents: Mapping[str, str | None]) -> set[str]:
@@ -616,6 +642,97 @@ def _container_links(
     return links, issues
 
 
+def _continuing_cells(
+    piece: ContinuingPiece, *, earlier: Item, later: Item
+) -> tuple[list[ContinuingCell], list[_SkippedCell]]:
+    """Sort a table piece's continuing cells into those assembly applies and the rest.
+
+    A continuing cell applies when its earlier cell is a cell of the earlier table,
+    its later cell, if it names one, is a cell of the later table's first row after
+    the repeated header rows, and no continuing cell before it that applies names
+    either cell.
+
+    Parameters
+    ----------
+    piece
+        A piece that applies.
+    earlier
+        The item where it ends.
+    later
+        The item where it starts.
+
+    Returns
+    -------
+    tuple[list[ContinuingCell], list[_SkippedCell]]
+        The continuing cells that apply, in order, and each other one. Both are
+        empty unless the piece's join is ``append_rows`` or ``merge_split_row``.
+    """
+
+    if piece.join not in ("append_rows", "merge_split_row"):
+        return [], []
+    earlier_rows, later_rows = _rows(earlier), _rows(later)
+    count = piece.repeated_header_rows or 0
+    later_row = later_rows[count] if 0 <= count < len(later_rows) else []
+    applied: list[ContinuingCell] = []
+    skipped = []
+    named_earlier: dict[tuple[int, int], int] = {}
+    named_later: dict[int, int] = {}
+    for position, cell in enumerate(piece.continuing_cells or []):
+        row, place, below = cell.earlier_row, cell.earlier_cell, cell.later_cell
+        earlier_cell = f"cell {place} of row {row} of {earlier.id}"
+        later_cell = f"cell {below} of row {count} of {later.id}"
+        # The table, row and cell the problem is about, and the problem.
+        skip: tuple[str, int, int, str] | None = None
+        if not 0 <= row < len(earlier_rows) or not 0 <= place < len(earlier_rows[row]):
+            skip = (
+                earlier.id,
+                row,
+                place,
+                f"names {earlier_cell}, which that table does not have",
+            )
+        elif (row, place) in named_earlier:
+            skip = (
+                earlier.id,
+                row,
+                place,
+                f"names {earlier_cell}, which "
+                f"continuing_cells[{named_earlier[row, place]}] names",
+            )
+        elif below is not None and not 0 <= below < len(later_row):
+            skip = (
+                later.id,
+                count,
+                below,
+                f"names {later_cell} as its later cell, but that row, the first "
+                "after the repeated header rows, does not have it",
+            )
+        elif below is not None and below in named_later:
+            skip = (
+                later.id,
+                count,
+                below,
+                f"names {later_cell} as its later cell, which "
+                f"continuing_cells[{named_later[below]}] names",
+            )
+        if skip is None:
+            applied.append(cell)
+            named_earlier[row, place] = position
+            if below is not None:
+                named_later[below] = position
+            continue
+        item_id, at_row, at_cell, problem = skip
+        skipped.append(
+            _SkippedCell(
+                cell=at_cell,
+                item=item_id,
+                position=position,
+                problem=problem,
+                row=at_row,
+            )
+        )
+    return applied, skipped
+
+
 def _count(number: int, noun: str) -> str:
     """Write a count with its noun, adding ``s`` for any number but 1.
 
@@ -981,9 +1098,10 @@ def _joined_text(
 ) -> Text | None:
     """Copy the texts a slot names and join each neighboring pair.
 
-    A pair a piece of the verdicts joins uses the piece's text join or cell join.
-    Any other pair uses the slot's separator. A ``null`` cell join keeps the side
-    that has text, and joins with the separator, or a space, when both have text.
+    A pair a piece of the verdicts joins uses the piece's text join, a cell join or
+    a continuing cell's text join. Any other pair uses the slot's separator. A
+    ``null`` cell join keeps the side that has text, and joins with the separator,
+    or a space, when both have text.
 
     Parameters
     ----------
@@ -1409,11 +1527,15 @@ def _row_drops(
     -------
     tuple[list[LeftOut], list[ReviewIssue]]
         For ``append_rows`` and ``merge_split_row``, the later table's repeated
-        header rows, and for ``merge_split_row`` each cell of the merged row whose
-        cell join is ``repeat``; an issue when the table has fewer rows than the
-        repeated header rows, the rows it has being left out, and an issue when
-        ``cell_joins`` does not give one value per cell of the merged row, the
-        values of the cells that exist being applied.
+        header rows, each later cell of a continuing cell that applies whose text
+        join is ``repeat``, and for ``merge_split_row`` each other cell of the
+        merged row whose cell join is ``repeat``. An issue when the table has fewer
+        rows than the repeated header rows, the rows it has being left out, for
+        each continuing cell that does not apply, when ``cell_joins`` does not give
+        one value per cell of the merged row, the values of the cells that exist
+        being applied, and for each value in ``cell_joins`` that is not null for a
+        later cell a continuing cell names, the continuing cell's text join being
+        applied.
     """
 
     if piece.join not in ("append_rows", "merge_split_row"):
@@ -1438,6 +1560,31 @@ def _row_drops(
         _left_out(pages, cell=None, item=item.id, reason="repeated_header_row", row=row)
         for row in range(count)
     ]
+    cells, skipped = _continuing_cells(
+        piece, earlier=pages.earlier_items[piece.earlier_item], later=item
+    )
+    issues += [
+        pages.skip(
+            f"{name}.continuing_cells[{skip.position}] {skip.problem}, so assembly "
+            "skips the continuing cell",
+            details={
+                "cell": skip.cell,
+                "field": f"{name}.continuing_cells",
+                "item": skip.item,
+                "row": skip.row,
+            },
+            item=skip.item,
+        )
+        for skip in skipped
+    ]
+    later_cells = {
+        cell.later_cell: cell for cell in cells if cell.later_cell is not None
+    }
+    drops += [
+        _left_out(pages, cell=cell, item=item.id, reason="repeat_cell", row=count)
+        for cell, continuing in later_cells.items()
+        if continuing.text_join == "repeat"
+    ]
     if piece.join == "merge_split_row":
         merged = rows[count] if count < len(rows) else []
         joins = piece.cell_joins or []
@@ -1456,10 +1603,26 @@ def _row_drops(
                     item=item.id,
                 )
             )
+        issues += [
+            pages.skip(
+                f"{name} gives cell {cell} of row {count} of {item.id} the cell join "
+                f"{join}, but a continuing cell names that cell, so assembly joins it "
+                "by the continuing cell's text join",
+                details={
+                    "cell": cell,
+                    "field": f"{name}.cell_joins",
+                    "item": item.id,
+                    "row": count,
+                },
+                item=item.id,
+            )
+            for cell, join in enumerate(joins[: len(merged)])
+            if join is not None and cell in later_cells
+        ]
         drops += [
             _left_out(pages, cell=cell, item=item.id, reason="repeat_cell", row=count)
             for cell, join in enumerate(joins[: len(merged)])
-            if join == "repeat"
+            if join == "repeat" and cell not in later_cells
         ]
     return drops, issues
 
@@ -1848,8 +2011,9 @@ class BreakLinks:
         Whether the verdict is a decision, rather than the break's kept verdict.
     drops
         The later page's content the verdict leaves out as repeats: the repeated
-        items of the pieces that apply, the later tables' repeated header rows, and
-        each cell of a merged row whose cell join is ``repeat``.
+        items of the pieces that apply, the later tables' repeated header rows, each
+        cell of a merged row whose cell join is ``repeat``, and each later cell of a
+        continuing cell whose text join is ``repeat``.
     earlier_page_index
         The page before the break (0-based).
     issues
@@ -1956,10 +2120,12 @@ class ChainContext:
 
         The ends of each ``continue_text`` and ``continue_entry`` piece, from
         `ends`, join by the piece's text join when assembly applies it, from
-        `text_join`. For ``merge_split_row``, each cell of the earlier table's last
-        row joins each cell of the later table's merged row by that later cell's
-        value in ``cell_joins``, when it has one. No other pair is here, so the
-        slot's separator joins it.
+        `text_join`. For ``append_rows`` and ``merge_split_row``, the earlier cell
+        of each continuing cell that applies joins its later cell by the continuing
+        cell's text join. For ``merge_split_row``, each other cell of the earlier
+        table's last row joins each other cell of the later table's merged row by
+        that later cell's value in ``cell_joins``, when it has one. No other pair is
+        here, so the slot's separator joins it.
         """
 
         joins: dict[tuple[str, str], TextJoin | None] = {}
@@ -1967,7 +2133,7 @@ class ChainContext:
             how = self.text_join(piece)
             if how is not None:
                 joins[self.ends(piece)] = how
-            elif piece.join == "merge_split_row":
+            elif piece.join in ("append_rows", "merge_split_row"):
                 joins |= self._cell_joins(piece)
         return joins
 
@@ -2027,34 +2193,51 @@ class ChainContext:
     def _cell_joins(
         self, piece: ContinuingPiece
     ) -> dict[tuple[str, str], TextJoin | None]:
-        """Pair the cells a ``merge_split_row`` piece joins with their cell joins.
+        """Pair the cells a table piece joins with how each pair joins.
 
         Parameters
         ----------
         piece
-            The piece.
+            The piece, whose join is ``append_rows`` or ``merge_split_row``.
 
         Returns
         -------
         dict[tuple[str, str], TextJoin | None]
-            Each cell of the earlier table's last row with each cell of the later
-            table's merged row that has a value in ``cell_joins``, and that value.
+            Each continuing cell's earlier cell with its later cell, when it names
+            one, and the continuing cell's text join. For ``merge_split_row``, also
+            each cell of the earlier table's last row with each cell of the later
+            table's merged row that has a value in ``cell_joins``, and that value,
+            leaving out the cells a continuing cell names.
         """
 
+        cells = self.continuing_cells(piece)
+        count = piece.repeated_header_rows or 0
+        joins = {
+            (
+                f"{piece.earlier_item}/r{cell.earlier_row}/c{cell.earlier_cell}",
+                f"{piece.later_item}/r{count}/c{cell.later_cell}",
+            ): cell.text_join
+            for cell in cells
+            if cell.later_cell is not None
+        }
         rows = self.merged_rows(piece)
-        if rows is None:
-            return {}
+        if piece.join != "merge_split_row" or rows is None:
+            return joins
         last, merged = rows
+        named_earlier = {(cell.earlier_row, cell.earlier_cell) for cell in cells}
+        named_later = {cell.later_cell for cell in cells}
         earlier_cells = _rows(self.items[piece.earlier_item][1])[last]
         later_cells = _rows(self.items[piece.later_item][1])[merged]
         values = (piece.cell_joins or [])[: len(later_cells)]
-        return {
+        return joins | {
             (
                 f"{piece.earlier_item}/r{last}/c{earlier}",
                 f"{piece.later_item}/r{merged}/c{later}",
             ): value
             for earlier in range(len(earlier_cells))
+            if (last, earlier) not in named_earlier
             for later, value in enumerate(values)
+            if later not in named_later
         }
 
     def atoms(self, reference: Reference) -> list[Reference]:
@@ -2083,6 +2266,28 @@ class ChainContext:
             for atom in atoms
             if atom.row == reference.row and reference.cell in (None, atom.cell)
         ]
+
+    def continuing_cells(self, piece: ContinuingPiece) -> list[ContinuingCell]:
+        """List the continuing cells of a piece that assembly applies.
+
+        Parameters
+        ----------
+        piece
+            One of `pieces`.
+
+        Returns
+        -------
+        list[ContinuingCell]
+            Its continuing cells that apply, in order, as `apply_verdict` decides
+            them; none unless its join is ``append_rows`` or ``merge_split_row``.
+        """
+
+        cells, _ = _continuing_cells(
+            piece,
+            earlier=self.items[piece.earlier_item][1],
+            later=self.items[piece.later_item][1],
+        )
+        return cells
 
     def ends(self, piece: ContinuingPiece) -> tuple[str, str]:
         """Name where a piece ends on the earlier page and starts on the later page.
@@ -2360,7 +2565,11 @@ def apply_verdict(
     links them as continuing containers. When a table has fewer rows than a piece's
     repeated header rows, the rows it has are left out, and when ``cell_joins`` does
     not give one value per cell of the merged row, the values of the cells that
-    exist apply. A ``continue_text`` or ``continue_entry`` piece whose text join is
+    exist apply. A continuing cell is skipped when it names a cell its table, or its
+    later table's first row after the repeated header rows, does not have, or a cell
+    a continuing cell before it names. A value in ``cell_joins`` that is not null
+    for a later cell a continuing cell names gives way to the continuing cell's text
+    join. A ``continue_text`` or ``continue_entry`` piece whose text join is
     ``repeat`` still links its ends, and its text join is skipped. Each of these is
     also listed.
 

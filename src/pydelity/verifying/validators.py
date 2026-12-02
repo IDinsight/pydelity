@@ -18,7 +18,8 @@ verdict for the break matches the kept verdict.
 
 The comparison of the kept verdict for a break with the verifier's gives one
 difference when only one of them says content continues, one for each piece only one
-of them gives, and one for each compared field that differs in a piece both give.
+of them gives, and one for each compared field that differs in a piece both give,
+counting each cell join and each continuing cell as a field.
 Repeated items, markers, containers, boxes in two forms and the reason are not
 compared.
 
@@ -60,6 +61,7 @@ from pydelity.verifying.schemas import (
     BreakVerdict,
     BreakVerification,
     ContinuationMarker,
+    ContinuingCell,
     ContinuingPiece,
     Join,
     MismatchedBox,
@@ -78,16 +80,19 @@ _JOIN_END_KINDS: dict[Join, frozenset[ItemKind]] = {
 # Which of `_JOIN_ONLY_FIELDS` each join sets. A join leaves the others null, apart
 # from ``continue_entry``, which sets each entry whose end is a list item.
 _JOIN_FIELDS: dict[Join, frozenset[str]] = {
-    "append_rows": frozenset({"repeated_header_rows"}),
+    "append_rows": frozenset({"continuing_cells", "repeated_header_rows"}),
     "continue_entry": frozenset({"text_join"}),
     "continue_text": frozenset({"text_join"}),
-    "merge_split_row": frozenset({"cell_joins", "repeated_header_rows"}),
+    "merge_split_row": frozenset(
+        {"cell_joins", "continuing_cells", "repeated_header_rows"}
+    ),
     "new_entry": frozenset(),
 }
 
 # The piece fields that only some joins use.
 _JOIN_ONLY_FIELDS = (
     "cell_joins",
+    "continuing_cells",
     "earlier_entry",
     "later_entry",
     "repeated_header_rows",
@@ -130,6 +135,7 @@ type _Side = Literal["earlier", "later"]
 type _VerdictField = Literal[
     "cell_joins",
     "continues",
+    "continuing_cells",
     "end",
     "join",
     "piece",
@@ -157,14 +163,17 @@ class _Compared:
     Attributes
     ----------
     cell
-        The cell's position in the merged row, from 0, for one cell's join, else
-        ``None``.
+        The cell's position in the merged row, from 0, for one cell's join, or in
+        its row of the earlier table for one continuing cell, else ``None``.
     field
         The field.
     kept
         The kept verdict's value.
     label
         How messages name the field, such as ``the text join``.
+    row
+        The row's position in the earlier table, from 0, for one continuing cell,
+        else ``None``.
     verifier
         The verifier's value.
     """
@@ -173,6 +182,7 @@ class _Compared:
     field: _VerdictField
     kept: object
     label: str
+    row: int | None = None
     verifier: object
 
 
@@ -488,6 +498,32 @@ def _box_key(box_id: str, page: PageFile) -> str:
     return "item" if box_id in _items(page) else "container"
 
 
+def _cell_at(
+    rows: Sequence[Sequence[TableCell]] | None, *, cell: int | None, row: int
+) -> TableCell | None:
+    """Find a table cell by its row and its position in that row.
+
+    Parameters
+    ----------
+    rows
+        The table's rows, or ``None`` when there is no table.
+    cell
+        The cell's position in its row, from 0, or ``None`` for no cell.
+    row
+        The row's position in the table, from 0.
+
+    Returns
+    -------
+    TableCell | None
+        The cell, or ``None`` when the table, the row or the cell does not exist.
+    """
+
+    if rows is None or cell is None or not 0 <= row < len(rows):
+        return None
+    cells = rows[row]
+    return cells[cell] if 0 <= cell < len(cells) else None
+
+
 def _cell_join_problems(
     piece: _Piece, *, cells: Sequence[TableCell], row: int
 ) -> list[CheckFailure]:
@@ -523,6 +559,29 @@ def _cell_join_problems(
             page=piece.later,
         )
     ]
+
+
+def _cell_join_value(piece: ContinuingPiece, *, cell: int | None) -> TextJoin | None:
+    """Give a cell's value in a piece's ``cell_joins``.
+
+    Parameters
+    ----------
+    piece
+        The piece.
+    cell
+        The cell's position in the merged row, from 0, or ``None`` for no cell.
+
+    Returns
+    -------
+    TextJoin | None
+        The value, or ``None`` when the piece has no cell joins, no cell is given or
+        the list has no value for it.
+    """
+
+    joins = piece.cell_joins
+    if joins is None or cell is None or not 0 <= cell < len(joins):
+        return None
+    return joins[cell]
 
 
 def _cell_join_values(
@@ -749,6 +808,145 @@ def _continues_difference(
     )
 
 
+def _continuing_cell_problems(piece: _Piece) -> list[CheckFailure]:
+    """Check the continuing cells of a table piece against its two tables.
+
+    Parameters
+    ----------
+    piece
+        A piece whose join is ``append_rows`` or ``merge_split_row``.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A ``joins`` failure for each problem `_earlier_cell_problems`,
+        `_later_cell_problems` and `_named_twice_problems` find. Missing tables are
+        left to the other rules of ``joins``, and so are later cells when
+        ``repeated_header_rows`` is out of range.
+    """
+
+    cells = piece.piece.continuing_cells
+    earlier_rows, later_rows = _table_rows(piece.end), _table_rows(piece.start)
+    if not cells or not earlier_rows or later_rows is None:
+        return []
+
+    count = piece.piece.repeated_header_rows or 0
+    later_row = None
+    if 0 <= count <= len(later_rows):
+        later_row = later_rows[count] if count < len(later_rows) else []
+    failures = []
+    for position, cell in enumerate(cells):
+        name = f"{piece.name} continuing_cells[{position}]"
+        failures += _earlier_cell_problems(
+            cell, name=name, piece=piece, rows=earlier_rows
+        )
+        failures += _later_cell_problems(
+            cell, count=count, name=name, piece=piece, row=later_row
+        )
+    return failures + _named_twice_problems(piece, cells=cells, count=count)
+
+
+def _continuing_cell_values(
+    kept: list[ContinuingCell] | None, verifier: list[ContinuingCell] | None
+) -> list[_Compared]:
+    """Pair the continuing cells of two paired pieces for comparison.
+
+    Parameters
+    ----------
+    kept
+        The kept verdict's piece's ``continuing_cells``.
+    verifier
+        The verifier's piece's ``continuing_cells``.
+
+    Returns
+    -------
+    list[_Compared]
+        One value per earlier cell that either list names, its later cell and text
+        join in each verdict or ``None`` where that verdict does not name it, in the
+        kept verdict's order and then the verifier's. One value for the whole list
+        when either list is null.
+    """
+
+    if kept is None or verifier is None:
+        return [
+            _Compared(
+                field="continuing_cells",
+                kept=None if kept is None else [cell.model_dump() for cell in kept],
+                label="the continuing_cells list",
+                verifier=None
+                if verifier is None
+                else [cell.model_dump() for cell in verifier],
+            )
+        ]
+
+    kept_by: dict[tuple[int, int], ContinuingCell] = {}
+    verifier_by: dict[tuple[int, int], ContinuingCell] = {}
+    for cells, found in ((kept, kept_by), (verifier, verifier_by)):
+        for cell in cells:
+            found.setdefault((cell.earlier_row, cell.earlier_cell), cell)
+    return [
+        _Compared(
+            cell=cell,
+            field="continuing_cells",
+            kept=_later_value(kept_by.get((row, cell))),
+            label=f"the continuing cell at row {row}, cell {cell}",
+            row=row,
+            verifier=_later_value(verifier_by.get((row, cell))),
+        )
+        for row, cell in dict.fromkeys([*kept_by, *verifier_by])
+    ]
+
+
+def _continuing_repeat_problems(piece: _Piece) -> list[CheckFailure]:
+    """Check that each continuing cell joined by ``repeat`` repeats its earlier cell.
+
+    Parameters
+    ----------
+    piece
+        The piece.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A ``repeats`` failure for each continuing cell whose text join is
+        ``repeat`` and whose later cell has no text, or text that does not match the
+        earlier cell's text. Cells, rows and tables that do not exist are left to
+        the ``joins`` check.
+    """
+
+    cells = piece.piece.continuing_cells or []
+    earlier_rows, later_rows = _table_rows(piece.end), _table_rows(piece.start)
+    count = piece.piece.repeated_header_rows or 0
+    failures = []
+    for position, cell in enumerate(cells):
+        earlier = _cell_at(earlier_rows, row=cell.earlier_row, cell=cell.earlier_cell)
+        later = _cell_at(later_rows, row=count, cell=cell.later_cell)
+        if cell.text_join != "repeat" or earlier is None or later is None:
+            continue
+        form = comparison_form(later.text or "")
+        printed = comparison_form(earlier.text or "")
+        if form and printed and _repeat_matches(form, printed):
+            continue
+        problem = (
+            f"its text does not match the text of cell {cell.earlier_cell} of row "
+            f"{cell.earlier_row} of {piece.piece.earlier_item}"
+            if form
+            else "that cell has no text"
+        )
+        item = piece.piece.later_item
+        failures.append(
+            _failure(
+                "repeats",
+                f"{piece.name} continuing_cells[{position}] gives cell "
+                f"{cell.later_cell} of row {count} of {item} the text join repeat, but "
+                f"{problem}",
+                details={"cell": cell.later_cell, "item": item, "row": count},
+                page=piece.later,
+            )
+        )
+    return failures
+
+
 def _dice(first: str, second: str) -> float:
     """Measure how alike two texts are by their runs of three characters.
 
@@ -802,6 +1000,7 @@ def _difference(
     """
 
     details: dict[str, object] = {} if value.cell is None else {"cell": value.cell}
+    details |= {} if value.row is None else {"row": value.row}
     details |= {
         "entry": None if where is None else where.earlier_entry,
         "field": value.field,
@@ -846,6 +1045,58 @@ def _duplicates(
         )
         for name, count in counts.items()
         if count > 1
+    ]
+
+
+def _earlier_cell_problems(
+    cell: ContinuingCell,
+    *,
+    name: str,
+    piece: _Piece,
+    rows: Sequence[Sequence[TableCell]],
+) -> list[CheckFailure]:
+    """Check that a continuing cell's earlier cell reaches the earlier table's end.
+
+    Parameters
+    ----------
+    cell
+        The continuing cell.
+    name
+        How messages name it, such as ``piece 1 (p0003-007 to p0004-001)
+        continuing_cells[0]``.
+    piece
+        Its piece.
+    rows
+        The earlier table's rows.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A ``joins`` failure when the earlier table has no such cell, or when the
+        rows the cell spans end before the table's last row.
+    """
+
+    item = piece.piece.earlier_item
+    row, position = cell.earlier_row, cell.earlier_cell
+    found = _cell_at(rows, cell=position, row=row)
+    named = f"{name} names cell {position} of row {row} of {item}"
+    if found is None:
+        message = f"{named}, which {item} does not have"
+    elif row + found.row_span < len(rows):
+        message = (
+            f"{named}, whose rows end at row {row + found.row_span - 1}, but a cell "
+            f"that goes on past the break reaches row {len(rows) - 1}, the last row "
+            f"of {item}"
+        )
+    else:
+        return []
+    return [
+        _failure(
+            "joins",
+            message,
+            details={"cell": position, "item": item, "row": row},
+            page=piece.earlier,
+        )
     ]
 
 
@@ -1343,6 +1594,101 @@ def _join_kind_problems(piece: _Piece) -> list[CheckFailure]:
     ]
 
 
+def _later_cell_problems(
+    cell: ContinuingCell,
+    *,
+    count: int,
+    name: str,
+    piece: _Piece,
+    row: Sequence[TableCell] | None,
+) -> list[CheckFailure]:
+    """Check a continuing cell's later cell and text join.
+
+    Parameters
+    ----------
+    cell
+        The continuing cell.
+    count
+        The piece's repeated header rows, so the later cell is in row ``count``.
+    name
+        How messages name the continuing cell.
+    piece
+        Its piece.
+    row
+        The later table's first row after the repeated header rows, empty when the
+        table has no such row, or ``None`` when ``repeated_header_rows`` is out of
+        range.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A ``joins`` failure when the later cell is not in that row, when the text
+        join is set with no later cell, and, for ``merge_split_row``, when the later
+        cell's value in ``cell_joins`` is not null.
+    """
+
+    item = piece.piece.later_item
+    later = cell.later_cell
+    details: dict[str, object] = {"cell": later, "item": item, "row": count}
+    failures = []
+    if later is None and cell.text_join is not None:
+        failures.append(
+            _failure(
+                "joins",
+                f"{name} has no later cell, so its text_join must be null",
+                details={
+                    "cell": cell.earlier_cell,
+                    "item": piece.piece.earlier_item,
+                    "row": cell.earlier_row,
+                },
+                page=piece.earlier,
+            )
+        )
+    if later is not None and row is not None and not 0 <= later < len(row):
+        failures.append(
+            _failure(
+                "joins",
+                f"{name} names cell {later} as its later cell, but row {count} of "
+                f"{item}, its first row after the repeated header rows, has "
+                f"{len(row)} cells",
+                details=details,
+                page=piece.later,
+            )
+        )
+    value = _cell_join_value(piece.piece, cell=later)
+    if piece.piece.join == "merge_split_row" and value is not None:
+        failures.append(
+            _failure(
+                "joins",
+                f"{name} names cell {later} of row {count} of {item} as its later "
+                f"cell, so that cell's value in cell_joins must be null, not {value}",
+                details=details,
+                page=piece.later,
+            )
+        )
+    return failures
+
+
+def _later_value(cell: ContinuingCell | None) -> dict[str, object] | None:
+    """Give what two verdicts can differ on for one continuing cell.
+
+    Parameters
+    ----------
+    cell
+        The continuing cell, or ``None`` when a verdict does not name its earlier
+        cell.
+
+    Returns
+    -------
+    dict[str, object] | None
+        Its later cell and text join, or ``None``.
+    """
+
+    if cell is None:
+        return None
+    return {"later_cell": cell.later_cell, "text_join": cell.text_join}
+
+
 def _marker_carrier(marker: ContinuationMarker, item: Item | None) -> str | None:
     """Find the text of the item, row or cell that carries a continuation marker.
 
@@ -1598,6 +1944,58 @@ def _mismatched_box_problems(
     return failures
 
 
+def _named_twice_problems(
+    piece: _Piece, *, cells: Sequence[ContinuingCell], count: int
+) -> list[CheckFailure]:
+    """Check that no cell is named in two continuing cells of one piece.
+
+    Parameters
+    ----------
+    piece
+        The piece.
+    cells
+        Its continuing cells.
+    count
+        Its repeated header rows, the row of the later cells.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A ``joins`` failure for each earlier cell named more than once, and for
+        each later cell named more than once.
+    """
+
+    earlier, later = piece.piece.earlier_item, piece.piece.later_item
+    failures = [
+        _failure(
+            "joins",
+            f"{piece.name} names cell {position} of row {row} of {earlier} in "
+            f"{times} continuing cells, and each cell goes on in one at most",
+            details={"cell": position, "item": earlier, "row": row},
+            page=piece.earlier,
+        )
+        for (row, position), times in Counter(
+            (cell.earlier_row, cell.earlier_cell) for cell in cells
+        ).items()
+        if times > 1
+    ]
+    failures += [
+        _failure(
+            "joins",
+            f"{piece.name} names cell {position} of row {count} of {later} as the "
+            f"later cell of {times} continuing cells, and a cell is the later cell of "
+            "one at most",
+            details={"cell": position, "item": later, "row": count},
+            page=piece.later,
+        )
+        for position, times in Counter(
+            cell.later_cell for cell in cells if cell.later_cell is not None
+        ).items()
+        if times > 1
+    ]
+    return failures
+
+
 def _page_ids(page: PageFile) -> frozenset[str]:
     """Collect the IDs of a page's items and containers.
 
@@ -1645,9 +2043,9 @@ def _pair_differences(
     """Compare two paired pieces field by field.
 
     The end, the start and the join are compared first. When the joins are the
-    same, the text join, the cell joins and the number of repeated header rows are
-    compared too. When they differ, the other fields follow from the join and are
-    not compared.
+    same, the text join, the cell joins, the continuing cells and the number of
+    repeated header rows are compared too. When they differ, the other fields follow
+    from the join and are not compared.
 
     Parameters
     ----------
@@ -1663,8 +2061,8 @@ def _pair_differences(
     Returns
     -------
     list[CheckFailure]
-        A difference for each compared field that differs, and for each cell whose
-        join differs.
+        A difference for each compared field that differs, for each cell whose join
+        differs, and for each continuing cell that differs.
     """
 
     compared = [
@@ -1694,6 +2092,9 @@ def _pair_differences(
             )
         )
         compared += _cell_join_values(kept.cell_joins, verifier.cell_joins)
+        compared += _continuing_cell_values(
+            kept.continuing_cells, verifier.continuing_cells
+        )
         compared.append(
             _Compared(
                 field="repeated_header_rows",
@@ -2061,7 +2462,7 @@ def _repeat_note(text_join: TextJoin | None) -> str:
 
     if text_join != "repeat":
         return ""
-    return ". repeat is only for the cell_joins of merge_split_row"
+    return ". repeat is only for cells, in cell_joins and continuing_cells"
 
 
 def _repeat_problems(piece: _Piece, *, printed: Sequence[str]) -> list[CheckFailure]:
@@ -2266,7 +2667,8 @@ def _value(value: object) -> str:
     Returns
     -------
     str
-        The value as text, with a list's values in brackets.
+        The value as text, with a list's values in brackets and an object's fields in
+        braces.
 
     Examples
     --------
@@ -2274,6 +2676,8 @@ def _value(value: object) -> str:
     'null'
     >>> _value(["space", None, "repeat"])
     '[space, null, repeat]'
+    >>> _value({"later_cell": 1, "text_join": None})
+    '{later_cell: 1, text_join: null}'
     >>> _value(1)
     '1'
     """
@@ -2282,6 +2686,9 @@ def _value(value: object) -> str:
         return "null"
     if isinstance(value, list):
         return "[" + ", ".join(_value(part) for part in value) + "]"
+    if isinstance(value, dict):
+        parts = (f"{key}: {_value(part)}" for key, part in value.items())
+        return "{" + ", ".join(parts) + "}"
     return str(value)
 
 
@@ -2516,8 +2923,14 @@ def check_joins(
     ``continue_entry`` joins the last or first entry of a list, and the table joins
     keep ``repeated_header_rows`` and ``cell_joins`` within the later table.
     ``new_entry`` starts in a list, and ends in a list or in a text item, for a list
-    whose part on the earlier page was extracted as text. ``repeat`` joins only the
-    cells of a merged row, and ``newline`` joins code and the cells of a merged row.
+    whose part on the earlier page was extracted as text. ``repeat`` joins only
+    cells, and ``newline`` joins code and cells.
+
+    Each continuing cell of a table join names a cell of the earlier table whose
+    rows reach that table's last row, and a later cell, if any, in the later table's
+    first row after the repeated header rows. Its text join is null when it has no
+    later cell, and no earlier or later cell is named twice. In ``merge_split_row``,
+    a named later cell's value in ``cell_joins`` is null.
 
     Parameters
     ----------
@@ -2541,6 +2954,8 @@ def check_joins(
         rule = _JOIN_RULES.get(piece.piece.join)
         if rule is not None:
             failures += rule(piece)
+        if piece.piece.join in _TABLE_JOINS:
+            failures += _continuing_cell_problems(piece)
     return failures
 
 
@@ -2597,7 +3012,8 @@ def check_repeats(
     ``repeat`` must have text, and that text must match the text of a cell in the
     split row on the earlier page, the earlier table's last row, in the same way.
     Any cell of that row counts, so cells that span differently on the two pages
-    still match.
+    still match. A continuing cell whose text join is ``repeat`` must have a later
+    cell with text that matches its earlier cell's text.
 
     Parameters
     ----------
@@ -2612,7 +3028,9 @@ def check_repeats(
     -------
     list[CheckFailure]
         A failure for each repeated item whose text matches no text on the earlier
-        page, and for each ``repeat`` cell with no text or no matching cell.
+        page, for each ``repeat`` cell with no text or no matching cell, and for
+        each continuing cell joined by ``repeat`` whose later cell does not repeat
+        its earlier cell.
     """
 
     printed = _printed_forms(earlier)
@@ -2620,6 +3038,7 @@ def check_repeats(
     for piece in _pieces(verdict, earlier=earlier, later=later):
         failures += _repeat_problems(piece, printed=printed)
         failures += _repeat_cell_problems(piece)
+        failures += _continuing_repeat_problems(piece)
     return failures
 
 
@@ -2769,7 +3188,9 @@ def compare_verdicts(
     when neither does, nothing else is compared. Otherwise the pieces are paired by
     their end, then by their start. Each piece left unpaired is a difference, the
     kept verdict's first, and each pair is compared field by field in the kept
-    verdict's order. Repeated items, markers, containers, boxes in two forms and the
+    verdict's order. Continuing cells are paired by their earlier cell, and each one
+    whose later cell or text join differs, or that only one verdict names, is a
+    difference. Repeated items, markers, containers, boxes in two forms and the
     reason are not compared.
 
     Parameters

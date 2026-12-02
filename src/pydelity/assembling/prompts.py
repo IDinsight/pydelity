@@ -161,12 +161,13 @@ marker. A cell with no sources is an empty cell.
 
 Joins. A program copies the text of each source and joins neighboring sources. It \
 joins two neighbors as the verdicts say when a piece joins them: the two ends of a \
-continue_text or continue_entry piece by its text_join, and a cell of the earlier \
-table's last row with a cell of the later table's merged row by that later cell's \
-value in cell_joins. It joins any other neighbors with the slot's separator: space, \
-no_space (nothing) or newline (a line break). The two ends of a piece whose \
-text_join is null are such neighbors too. Give a separator whenever a slot has such \
-neighbors, and null otherwise.
+continue_text or continue_entry piece by its text_join, a continuing cell's earlier \
+cell and later cell by the continuing cell's text_join, and any other cell of the \
+earlier table's last row with any other cell of the later table's merged row by that \
+later cell's value in cell_joins. It joins any other neighbors with the slot's \
+separator: space, no_space (nothing) or newline (a line break). The two ends of a \
+piece whose text_join is null are such neighbors too. Give a separator whenever a \
+slot has such neighbors, and null otherwise.
 
 The verdicts' pieces. A piece's end on each page is the list entry named with it; \
 or else, when its item is a list, the list's last entry on the earlier page and its \
@@ -186,6 +187,17 @@ table's sources come first, and the later table's first source comes right after
 earlier table's last. Every other row of the earlier table comes before the merged \
 row, and every other row of the later table comes after it. When every cell of the \
 later table's merged row is left out, keep the rows as for append_rows.
+- continuing_cells, with append_rows and merge_split_row: each names a cell of the \
+earlier table that goes on past the break, such as a label that spans the rows beside \
+it, by earlier_row and earlier_cell, and the cell under it in the later table's first \
+row after the repeated header rows, by later_cell, or null when there is none. Put \
+the earlier cell in a cell of its own, the spanning cell, in the table unit that \
+holds both tables: its sources are the earlier cell, then the later cell when one is \
+named and not left out, then any empty cells of the later table its span covers, and \
+no other cell of the earlier table. Its row_span covers its rows on both pages, so \
+it reaches every row that holds the cells beside it on the later page. Every other \
+cell of the rows after the break stays in those rows, and the merged row of \
+merge_split_row leaves out the earlier and later cell of each continuing cell.
 Line up the columns of tables whose rows have different numbers of cells with \
 col_span and row_span.
 
@@ -249,6 +261,11 @@ def _break_text(context: ChainContext, *, earlier_page_index: int) -> str:
                 "later_entry": piece.later_entry,
                 "text_join": context.text_join(piece),
                 "cell_joins": piece.cell_joins,
+                "continuing_cells": [
+                    cell.model_dump() for cell in context.continuing_cells(piece)
+                ]
+                if piece.continuing_cells is not None
+                else None,
                 "repeated_header_rows": piece.repeated_header_rows,
             }
         )
