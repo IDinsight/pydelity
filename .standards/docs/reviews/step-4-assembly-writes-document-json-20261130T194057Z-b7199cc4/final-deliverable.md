@@ -7,17 +7,44 @@ ReviewKind: FINAL_DELIVERABLE
 # Review Report
 
 `Cycle`: `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`
-`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `IN_PROGRESS` `User Style`: `tony`
+`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `BLOCKED` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
 
 - Cycle mode `STANDARD`, completion policy `FULL_DELIVERABLE`, project mode
-  `BROWNFIELD`. Handoff `RESUME` from `DOCUMENTING`: recovery frame 1 (the
-  eleventh user rework, owner Scoper, `ResumeAt: REVIEWING_FINAL`,
-  `RerunThrough: DOCUMENTING`) was popped at its rerun boundary. Recovery and
-  outstanding obligations are inactive. `BaselineReconciliation` and
-  `PendingVerificationCadence` are `NONE`. `check` passed at entry.
-- **Second assessment (current, 2026-12-02).** HEAD `bf33248` (=
+  `BROWNFIELD`. Handoff `RESUME` from `DOCUMENTING`: recovery frame 1 (owner
+  Documenter, for F-001, `ResumeAt: REVIEWING_FINAL`, `RerunThrough: NONE`) was
+  popped with no rerun. Recovery and outstanding obligations are inactive.
+  `BaselineReconciliation` and `PendingVerificationCadence` are `NONE`. `check`
+  passed at entry (R17).
+- **Third assessment (current, 2026-12-02, re-review of F-001).** HEAD `c37fff1`
+  (= `origin/tz6/step4`), clean working tree. Range `bf33248..c37fff1`:
+  `8906985` (this report and `STATE.md`, routing F-001) and `c37fff1`
+  (Documenter's correction). Changed since the second assessment, by blob ID:
+  `README.md` `f187bfdeae0d`, guides `command-line.md` `604728daa99c`,
+  `configuration.md` `cd3aae4f25e3`, `costs.md` `34c06f7a1b59`, `outputs.md`
+  `d78989f3f873`, `verifiers.md` `5415069994ee` (tree `docs/src/content/docs`
+  `c1c3e45d38b4`), documentation record `ba5ff0f034b3` (`COMPLETE`), `STATE.md`
+  `151429dedc89`. Everything else matches the second assessment's identities:
+  scope, design, plan, verification, implementation review, `CONTEXT.md`,
+  `next_cycle_inputs.md`, `pyproject.toml`, trees `src`, `tests`, `scripts`,
+  `examples`, and `git diff --quiet bf33248 HEAD` over
+  `src tests scripts examples pyproject.toml uv.lock .github docs/src/content/docs/reference docs/package.json`
+  (R21). So R10, R12, R13 and R16 still hold: no code, test, dependency,
+  generator or generated page changed.
+- Real runs: at entry `pydelity-output/` held only `real-0.5.0/` from 2026-12-01
+  (R21). The user then made `real-0.5.0b/default/` (six PDFs) and
+  `real-0.5.0b/verify/` (two PDFs) on 2026-12-02 between 16:47 and 17:03 UTC,
+  after `c37fff1` (16:40 UTC), with the repository's editable install, whose
+  `src` matches every assessed identity. No `translate/` folder and no terminal
+  logs were kept (R22). Later, between 17:27 and 17:35 UTC, the user made
+  `real-0.5.0b/translate/` from copies of two `default/` and both `verify/`
+  folders, with terminal output in `real-0.5.0b/logs/` (R24). HEAD and the tree
+  were unchanged apart from this report and `STATE.md`.
+- Session: this re-review runs in a fresh `/reviewer` conversation holding no
+  authoring history, on Claude Opus 5.5. No subagent was used. Project
+  references loaded: `NONE`.
+- **Second assessment (history, 2026-12-02).** HEAD `bf33248` (=
   `origin/tz6/step4`), clean working tree apart from this report. Git blob IDs,
   first 12 hex digits: scope `84eb3129d34d`, design `270de70455d5`, plan
   `4871fcad928e` (`COMPLETE`), verification `1c3ad191b0c0` (`COMPLETE`, `FULL`,
@@ -65,8 +92,9 @@ ReviewKind: FINAL_DELIVERABLE
 `.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md`
 (third re-review, at `b459d04`) and its Tester references. "Reused" means the
 row's evidence rests on code and tests unchanged since `b459d04`, with the full
-suite passing again here (R10). Guides were read against the code for each row's
-behavior (R5 at `18ed378`; R11 for the pages this rework changed).
+suite passing again here (R10), which still holds at `c37fff1` (R21). Guides
+were read against the code for each row's behavior (R5 at `18ed378`; R11 for the
+pages the eleventh rework changed; R18 for F-001's correction).
 
 | Obligation                                     | Assessed evidence                                                                                                                                                                                                                                                                                           | Current disposition                                                                                                     |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -84,24 +112,25 @@ behavior (R5 at `18ed378`; R11 for the pages this rework changed).
 | AC-067                                         | Implementation review row (Tester EE 14)                                                                                                                                                                                                                                                                    | Supported. Reused.                                                                                                      |
 | AC-068                                         | README intro and bullets, `pyproject.toml` description (R5; unchanged since)                                                                                                                                                                                                                                | Supported.                                                                                                              |
 | AC-069                                         | Manifest `0.4.0`; release-please files, `CHANGELOG.md`, `uv.lock` and `.github/` unchanged from `main` (R16)                                                                                                                                                                                                | Supported for release readiness, as the scope limits in-cycle evidence. The release follows sign-off and merge. See L2. |
-| AC-070                                         | Guides and start pages (R5, R11); docs build and link check (R14)                                                                                                                                                                                                                                           | Supported.                                                                                                              |
+| AC-070                                         | Guides and start pages (R5, R11, R18); docs build and link check (R19)                                                                                                                                                                                                                                      | Supported.                                                                                                              |
 | AC-071                                         | Reference pages regenerated from `HEAD` match the committed pages (R12); guides link to them (R14)                                                                                                                                                                                                          | Supported.                                                                                                              |
 | AC-072                                         | README and docs commands and examples (R5, R11); the changed estimate lines are pydelity's output on the stand-in (documentation record C9)                                                                                                                                                                 | Supported.                                                                                                              |
 | AC-073                                         | `next_cycle_inputs.md` 0.4.0 entry (unchanged since the first assessment, which read it against `c8b8701`)                                                                                                                                                                                                  | Supported.                                                                                                              |
 | AC-074                                         | `next_cycle_inputs.md` diff `18ed378..bf33248` read in full against the scope, design, code and R9 (R16)                                                                                                                                                                                                    | Supported.                                                                                                              |
 | AC-098                                         | Implementation review row (Tester E2, E3, E4, EE 15); R10; `page-extraction.md`, reference `page-json.md` (R11, R12)                                                                                                                                                                                        | Supported by tests and inspection. Real-model confirmation is part of G-1.                                              |
 | AC-099                                         | Implementation review row (Tester E4, EE 15); R10; `translation.md` (R11)                                                                                                                                                                                                                                   | Supported by tests. Real-model confirmation is part of G-1.                                                             |
-| AC-100                                         | R13: assembly's expected cost on copies of the six 2026-12-01 default folders, $1.904975 before page files exist (HEAD) and $1.431096 with page files and verdicts (`e46a527`, whose estimate code equals HEAD's), both within $0.78–$2.33 of $1.545433 spent; implementation review row (Tester EE 16, E1) | Supported.                                                                                                              |
-| AC-101                                         | R11: each of the twelve statements L4 listed, read against the code                                                                                                                                                                                                                                         | Finding F-001 (a) to (d): four statements are still false in a case they cover. The other eight hold.                   |
-| AC-102                                         | `page-extraction.md`, `assembly.md`, `translation.md`, `costs.md` (R11); reference `page-json.md`, `document-json.md`, `cost-jsonl.md` (R12)                                                                                                                                                                | Finding F-001 (e): the decision in assembly's maximum after the verdicts exist. The rest holds.                         |
-| AC-075                                         | 2026-12-01 runs (R9), made before the rework                                                                                                                                                                                                                                                                | Gap G-1. The runs are made again on current code and accepted by the user.                                              |
-| AC-076                                         | 2026-12-01 `verify/` runs (R9)                                                                                                                                                                                                                                                                              | Gap G-1, as above.                                                                                                      |
-| AC-077                                         | 2026-12-01 `translate/` runs (R9)                                                                                                                                                                                                                                                                           | Gap G-1, as above.                                                                                                      |
+| AC-100                                         | R13: assembly's expected cost on copies of the six 2026-12-01 default folders, $1.904975 before page files exist (HEAD) and $1.431096 with page files and verdicts (`e46a527`, whose estimate code equals HEAD's), both within $0.78–$2.33 of $1.545433 spent; implementation review row (Tester EE 16, E1) | Supported. R23 repeats it on the 2026-12-02 runs.                                                                       |
+| AC-101                                         | R11: each of the twelve statements L4 listed, read against the code; R18: statements 7, 8, 11 and 12 as corrected                                                                                                                                                                                           | Supported. F-001 (a) to (d) resolved. All twelve statements hold.                                                       |
+| AC-102                                         | `page-extraction.md`, `assembly.md`, `translation.md`, `costs.md` (R11, R18); reference `page-json.md`, `document-json.md`, `cost-jsonl.md` (R12)                                                                                                                                                           | Supported. F-001 (e) resolved.                                                                                          |
+| AC-075                                         | 2026-12-02 `default/` runs on the current code (R22, R23)                                                                                                                                                                                                                                                   | Runs made and checked; waiting on the user (G-1).                                                                       |
+| AC-076                                         | 2026-12-02 `verify/` runs on the current code (R22, R23)                                                                                                                                                                                                                                                    | Runs made and checked; waiting on the user (G-1).                                                                       |
+| AC-077                                         | 2026-12-02 `translate/` runs on the current code (R24)                                                                                                                                                                                                                                                      | Runs made and checked; waiting on the user (G-1).                                                                       |
 
 ## Checks and Results
 
 R0 to R9 are from the first assessment at `18ed378`, on 2026-12-01; R10 to R16
-are this assessment's, at `bf33248` on 2026-12-02. All from
+are the second assessment's, at `bf33248` on 2026-12-02; R17 to R21 are this
+assessment's, at `c37fff1` on 2026-12-02. All from
 `/Users/tzz/Projects/private/idi/pydelity`, macOS arm64, `.venv` CPython 3.13,
 whose editable install links each module to `src/`. Reviewer diagnostics; they
 do not replace Tester's formal evidence. R1 to R3 are superseded by R10, R12 and
@@ -218,13 +247,176 @@ R14.
   sizes and remaining limits, which folders' page files hold figures, and the
   2026-12-01 runs match. Release-please files, `CHANGELOG.md`, `uv.lock` and
   `.github/` are unchanged from `6875199`.
+- **R17.** `node .standards/bin/check.mjs` at entry: "STANDARDS check passed."
+  (exit 0).
+- **R18.** F-001's correction (`git diff bf33248..c37fff1 -- README.md docs`)
+  read against the code at `c37fff1`, each case for every run it covers:
+  - (a) `assembling/assembly.py`: the record's
+    `verified=config.verify_assembly and all(...)` and `plan_assembly`'s reuse
+    test; `_hold_translations` returns the earlier translation record with only
+    `answers`, `fingerprint` and `inputs` cleared, so `verified` is kept, and
+    `None` when no text keeps a translation; `translating/translation.py`: the
+    record's `verified=config.verify_translation and all(...)` and
+    `plan_translation`'s reuse test. `_plan_translations` batches from the saved
+    answer files, not from the translations the document holds, so "every answer
+    used" means those files. `verifiers.md` and `outputs.md` now match each
+    case. "Turn a verifier on or off later", which `verifiers.md` links to, says
+    the same.
+  - (b) `pipeline/runner.py`: `_ask_before_spending` sets `run.estimated`;
+    `_ask_assembly_model` estimates only while it is unset and adds
+    `_translation_ahead` (every page's stored text) when translation follows;
+    `run_assembly_step` passes `model=None` when nothing is to be asked;
+    `_ask_translation_model` estimates from its plan while `run.estimated` is
+    unset; `_translation_estimate` (for `estimate`) counts every page's stored
+    text whenever assembly would not reuse `document.json`, unless the run
+    pauses first. `costs.md` matches each case.
+  - (c) `Config.model_fields`' only required field is `pdf`;
+    `examples/config.yaml` line 178 and `config.json` line 73 set it to
+    `document.pdf`. The README and `configuration.md` match.
+  - (d) `_open_run` runs `_open`, `_selected_pages`, then `_prepare_folder`
+    before the run exists. With both API keys unset, from `$TMPDIR/fr3`,
+    `env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY .venv/bin/pydelity <repo>/tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf --output-dir $TMPDIR/fr3/out -y`
+    exited 2 with "ANTHROPIC_API_KEY is not set" and left `run.json`,
+    `pdf_facts.json` and `report.html`: a failure after the folder is ready
+    writes both files, as `command-line.md` says. The unwritable folder case is
+    R11's run (exit 1, no `run.json`).
+  - (e) `_assembly_before_verdicts` passes
+    `decision_request_sizes_before_verdicts` (every break, only with page-break
+    verification's verifier on) as `possible_decisions`, which `budget.py`
+    counts in the maximum only; `_planned_estimate` passes no possible decisions
+    and `decision_request_sizes(plan)` over `plan.decisions_to_send` as
+    `decisions`, counted in both totals. `costs.md` matches.
+- **R19.** In `docs/`: `pnpm run build` (37 pages, exit 0),
+  `pnpm run check-links` ("Checked local links and fragments in 37 HTML pages.",
+  exit 0).
+- **R20.** Outside the sandbox, which blocks prek's cache:
+  `.venv/bin/prek run markdownlint-cli2 --all-files` passed;
+  `.venv/bin/prek exec prettier-markdown -- node scripts/format_markdown.mjs`
+  formatted no file (it leaves two earlier STANDARDS records unformatted by
+  design) and the tree stayed clean.
+- **R21.** `git diff --quiet bf33248 HEAD` over the paths named under **Assessed
+  Inputs and Scope** (no change). `grep -rn` over the README and
+  `docs/src/content/docs` outside `reference/` for "false whenever", "every
+  setting at", "settings at their default", "still writes", "decision at each"
+  and `.verified`: only the corrected sentences. `ls pydelity-output/`: only
+  `real-0.5.0`.
+- **R22.** The user's 2026-12-02 runs in `pydelity-output/real-0.5.0b/`, read
+  with scratch `<scratchpad>/runs.py` (not in the repository) and compared with
+  the 2026-12-01 runs. Each `run.json` names its PDF and settings (`default/`:
+  verifiers off, `translate_to` unset, `plain_text` on, pauses off; `verify/`:
+  `verify` on).
+  - Every run `completed` with no error and no warning; `cost.jsonl` has no
+    unpriced request. Every assembly answer passed every check on the first
+    attempt.
+  - Independent accounting from the page files: every item, list entry and table
+    row is placed (a text item and each list entry exactly once) in a unit, the
+    furniture or `left_out`, and no unit names an unknown item or entry. Every
+    single-piece text unit equals its page item's text.
+  - Joins follow the verdicts. W-9 form: the sentence across pages 1–2 and the
+    list across pages 3–4 (a text item on page 3 opens the list as an entry with
+    no marker, its text starting "1—"). CAPS excerpt, both runs: one table
+    across all eight pages, 7 rows; repeated titles and header rows and one
+    repeated cell in `left_out`, two "(contd)" markers listed. W-9 instructions:
+    5 chains in 6 breaks. Slides, Arabic, Chinese and the gazette have no chain.
+    No break's two judgments differed in either `verify/` run (every
+    verification `same`), so no decision ran on real models.
+  - In the W-9 instructions, page 1's lead-in ("...(backup withholding), if:")
+    and page 2's list of four conditions carry a `continue_entry` verdict, the
+    same as on 2026-12-01. This time the chain answer put the lead-in and
+    condition 1 in one text unit and left conditions 2 to 4 as their own list
+    (markers "2.", "3.", "4."). On 2026-12-01 the lead-in became the start of
+    list entry 1 instead. Either way the "1." marker is not kept, as the
+    design's `UnitEntry.marker` rule has it (the first source's marker, none for
+    a text item). The answer passes `verdict_joins`, and assembly's verifier
+    passed it; the design records this as a known limit of `verdict_joins` for
+    list entries.
+  - Outlines: 1 to 28 headings each, every heading unit in the outline or in
+    `heading_left_out` with a fitting reason, and `section_path_text` the same
+    length as `section_path` everywhere.
+  - Plain versions: W-9 form 20 differ from their text; slides, Arabic, Chinese,
+    gazette, W-9 instructions and the default CAPS run none. The `verify/` CAPS
+    run has 17 differing cells, each only with its "•" bullets removed (one
+    other bulleted cell keeps them), the verifier passing both batches. In every
+    CAPS run "Recognises digraphs making /f/" keeps "/f/" in its plain version.
+  - Figure descriptions: the Arabic and Chinese IRS logos have
+    `description_language` `ar` and `zh-Hans` and item language `en` (decision
+    21, as wanted); every other figure's two languages match.
+  - `verified` is `true` in both `verify/` runs, with every answer reviewed and
+    no correction, and `false` in every `default/` run.
+  - Review lists match 2026-12-01's apart from model variation: one fewer or
+    more `text_added` (W-9 form 5 to 6, gazette 6 to 5), and fewer
+    `heading_left_out` (slides, Arabic and Chinese 1 to 0, W-9 form 3 to 2) and
+    `no_matching_label` (slides 1 to 0). Each folder has `report.html`.
+- **R24.** The user's 2026-12-02 translation runs in
+  `pydelity-output/real-0.5.0b/translate/`, read with scratch
+  `<scratchpad>/trans.py` and the four logs in `real-0.5.0b/logs/`, and compared
+  with the 2026-12-01 `translate/` runs.
+  - Arabic and Chinese into English with the verifier off (copies of
+    `default/`), CAPS excerpt and W-9 instructions into French with it on
+    (copies of `verify/`). Each run `completed` with no error or warning, reused
+    every earlier step with no request, and asked only translation's model. No
+    translation answer failed a check or needed a retry.
+  - Every text has a translation and a plain version of it: CAPS 63 texts (46
+    sent, 17 repeats sharing a translation, as `translation.md` says each text
+    and language is sent once), W-9 instructions 237 (226 sent, 11 repeats),
+    Arabic 65 (63 sent, 2 already in English), Chinese 66 (64 sent, 2 already in
+    English).
+  - L6 on real models: the IRS logo's descriptions, `ar` and `zh-Hans`, were
+    sent and came back as "IRS logo: an eagle and scales with an olive branch
+    above the letters IRS" and "IRS logo: an eagle and scales design, with the
+    letters IRS below". On 2026-12-01 both were copied untranslated. The logo's
+    printed "IRS" and the English catalog line are still kept as already in
+    English.
+  - Texts kept unchanged in French: the CAPS "CAPS" header (4), "GRADE R" to
+    "GRADE 3" (8) and page numbers (8); the W-9 instructions' "Department of the
+    Treasury / Internal Revenue Service" inside the logo and page numbers 2
+    to 7. Both match 2026-12-01.
+  - Verifier: `translation.verified` is `true` in both French runs and `false`
+    in both English runs. In the French runs it reviewed every answer (4 and 9)
+    and corrected three translation batches: CAPS's "(homophones)" turned into
+    "(homonymes)", and twice "registered at all times during the tax year"
+    turned into "à tout moment". Each correction is kept. In the W-9
+    instructions, "backup withholding" is now "retenue de sauvegarde" all 37
+    times, where 2026-12-01 split it 25 and 11.
+  - Plain versions of translations: none differs from its translation in any of
+    the four runs, as on 2026-12-01. In CAPS the French line keeps "/f/" and its
+    bullet in both.
+  - Spend against the printed estimate: CAPS $0.64 against about $0.93, W-9
+    instructions $1.54 against $1.90, Arabic $0.19 against $0.25, Chinese $0.18
+    against $0.24 (2026-12-01: $0.52 against $1.15, $1.63 against $2.34, $0.19
+    against $0.35, $0.17 against $0.34). Review lists hold only the earlier
+    steps' issues. Each folder's `report.html` shows the translations.
+- **R23.** `<scratchpad>/est.py` with no API key set: copies each 2026-12-02
+  folder's `pdf_facts.json` (the estimate made at the start of the run) and also
+  `pdf_survey.json` (once the survey exists), then calls `pydelity.estimate`
+  with the run's `verify` and `pause=False`.
+  - `default/`: expected $14.50 at the start ($12.19 with the surveys) against
+    $9.80 spent. Assembly: $1.905 expected against $1.530 spent, within half to
+    one and a half times (slides $0.708 against $0.249, CAPS $0.418 against
+    $0.471, W-9 $0.410 against $0.495, Arabic $0.162 against $0.153, Chinese
+    $0.124 against $0.111, gazette $0.083 against $0.052). The total equals
+    R13's at HEAD, as expected from the same facts and surveys.
+  - `verify/`: expected $12.94 at the start against $8.46 spent; assembly $1.879
+    against $2.265 (CAPS $0.866 against $1.066, W-9 instructions $1.013 against
+    $1.199).
 
 ## Findings
 
 ### F-001 — Five corrected or new doc statements are still false in some cases they cover
 
-`Severity`: `P2` `Status`: `OPEN` `Owner`: `DOCUMENTER` `FailureType`:
+`Severity`: `P2` `Status`: `RESOLVED` `Owner`: `DOCUMENTER` `FailureType`:
 `DOCUMENTATION`
+
+- **Resolution (2026-12-02, at `c37fff1`):** Documenter's correction states (a)
+  to (e) as the code has them: `verifiers.md` and `outputs.md` for `verified`,
+  `costs.md` for translation's estimate and assembly's maximum, the README and
+  `configuration.md` for the example files' `pdf`, and `command-line.md` for the
+  failures before the output folder is ready. Each was rechecked against the
+  code for every case its statement covers (R18), no other page repeats an old
+  claim (R21), and the docs build, link check and markdownlint pass (R19, R20).
+  The code is unchanged, so nothing else the finding touched moved. One wording
+  point in (d) is recorded under L11; it misleads no reader about which runs
+  write the files.
 
 - **Reference:** `AC-101` (statements 7, 8, 11 and 12 of its list) and `AC-102`
   (assembly's estimate after the verdicts exist). Files at `bf33248`:
@@ -295,13 +487,24 @@ R14.
   the pages named, the generated reference pages left as they are unless a
   docstring they render says otherwise.
 
-No other material findings. The implementation review's
+No open findings. The implementation review's
 `.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-001`
 and `#F-002` stay resolved.
 
 ## Questions, Limitations, and Later Dependencies
 
-- **G-1, `AC-075` to `AC-077`: open, owned by the user.** The 2026-12-01 runs
+- **G-1, `AC-075` to `AC-077`: open, owned by the user, recorded in
+  `Active Work.BlockedOn` on 2026-12-02.** Status at the latest check: the
+  `default/`, `verify/` and `translate/` runs on the current code exist and hold
+  up (R22 to R24), so only the user's acceptance remains. For the user's
+  acceptance, beyond what R22 and R24 list: the plain versions of translations
+  never differ from the translations, so the French CAPS line keeps "/f/"; the
+  W-9 instructions' lead-in and its list of conditions came out differently from
+  2026-12-01 (condition 1 joined to the lead-in, conditions 2 to 4 in their own
+  list, no "1." marker either time); the CAPS plain versions keep "/f/" in every
+  run, and in the `verify/` run only drop bullets; no break's judgments
+  differed, so `AC-076`'s decision at such a break was not exercised on real
+  models. None is a defect against the current contract. The 2026-12-01 runs
   were read (R9), and the user raised three issues instead of accepting them:
   L4, L6 and L7, now fixed (rows `AC-098` to `AC-102`). Those runs were made
   before the fixes, and their page files with figures no longer load, so the
@@ -325,12 +528,12 @@ and `#F-002` stay resolved.
   - Still the user's call in acceptance: the CAPS plain versions ("no change",
     the `/f/` cell included) and the Arabic PDF as the two-column right-to-left
     kind.
-  - Next check, once the runs exist: each `run.json` and `document.json`
+  - Check done on 2026-12-02 (R22 to R24): each `run.json` and `document.json`
     (accounting, joins against the verdicts, outline, plain versions,
     translations with each figure description's language, issues, verifier
     outcomes, decisions), the review lists and reports, and `cost.jsonl` against
-    each printed estimate, assembly's above all. Then ask the user to accept the
-    runs or raise issues; the ACs pass only once every raised issue is resolved.
+    each estimate, assembly's above all. The ACs pass only once the user accepts
+    the runs with every raised issue resolved.
 - **L2: release.** Pull request 30 is closed, so the work reaches `main` through
   a new pull request after sign-off and the STANDARDS reset or uninstallation.
   Its squash title must be a non-breaking `feat:` commit for release-please to
@@ -340,11 +543,10 @@ and `#F-002` stay resolved.
   assembly lists `assembly/` and `document.json` as that step's outputs though
   neither was written. Repeats 0.4.0's recorded behavior, writes no wrong file,
   and is recorded in `next_cycle_inputs.md`. Not material under the review bar.
-- **L4: guide statements true only in some cases (partly resolved).** The twelve
+- **L4: guide statements true only in some cases (resolved).** The twelve
   statements the first assessment listed, raised by the user on 2026-12-01 and
-  scoped as `AC-101`. Rechecked against the corrected guides and the code (R11):
-  eight now hold in every case; four do not, and three of those follow this
-  report's own wrong or incomplete wording (F-001).
+  scoped as `AC-101`. Eight held at `bf33248` (R11); the other four held after
+  F-001's correction (R18).
 - **L5: upload expiry range (code, non-material, unchanged).** `_expiry_problem`
   in `config/loading.py` checks `advanced.uploads.expiry_hours` against the
   survey's provider only, while assembly's outline also uploads the PDF. With
@@ -352,25 +554,23 @@ and `#F-002` stay resolved.
   hours, the outline request falls back to sending the PDF inline with an
   `upload_fallback` warning, and the run goes on. Needs mixed providers and a
   non-default expiry.
-- **L6: a figure description's language (resolved in code).** The page file's
-  `Figure` now holds `description_language`, `_figure` gives the description
-  that language and the printed text the item's, and translation compares each
-  text's own language (decision 21; Tester E4 with its control). Confirmation on
-  real models waits on G-1's translation runs.
+- **L6: a figure description's language (resolved).** The page file's `Figure`
+  now holds `description_language`, `_figure` gives the description that
+  language and the printed text the item's, and translation compares each text's
+  own language (decision 21; Tester E4 with its control). On real models the IRS
+  logo's Arabic and Chinese descriptions now come back in English (R24).
+- **L12: the translation summary's "reused" (not material).** The run summary
+  counts as "reused" both texts with a saved translation and repeats of a text
+  sent once in the same run, so a first translation of CAPS reports "17 reused".
+  `translation.md` says each text and language is sent once; no doc says what
+  the summary's "reused" counts. No output or cost is affected.
 - **L7: assembly's estimate (resolved).** The expected cost uses measured answer
   sizes, 3,000 tokens a PDF page for the outline, and a quarter of each possible
   chain before the verdicts exist; the maximum is unchanged (R13, `AC-100`). A
   PDF where most breaks carry content still spends more than expected before its
   verdicts exist, as the design's risks and `next_cycle_inputs.md` say.
-- **L8: markdownlint fails on the documentation record (Documenter, not material
-  under the review bar).** `prek run markdownlint-cli2 --all-files` fails at
-  `bf33248` on two duplicate headings in `.standards/docs/documentation/<id>.md`
-  (R14), though the record's C12 says it passed. CI runs `prek run --all-files`,
-  and the installed pre-commit hook lints every Markdown file, so a commit with
-  Markdown staged fails the hook until the headings differ. The record leaves
-  the repository at the STANDARDS reset or uninstallation before the merge, so
-  no delivered file, run or function is affected. Documenter can make the
-  headings differ in its F-001 pass.
+- **L8: markdownlint on the documentation record (resolved).** The two duplicate
+  headings R14 found now differ, and markdownlint passes on every file (R20).
 - **L9: CI on the current source.** No CI run covers the source since `b50aa19`;
   Linux and Windows rest on CI run `46762502380`, as the implementation review's
   `AC-066` limitation explains. The next pull request's CI runs all three
@@ -404,42 +604,50 @@ and `#F-002` stay resolved.
   page's walkthrough assumes. A run whose `report.html` fails to write logs an
   error and leaves it out. An output folder that can't be created ends with a
   Python traceback (exit 1) rather than a pydelity error; this is 0.4.0's code
-  (`_prepare_folder`), outside this cycle's changes.
+  (`_prepare_folder`), outside this cycle's changes, and `command-line.md` now
+  says so. In that paragraph, "Two failures come before that" counts only the
+  failures between the PDF opening and the folder being ready; an invalid
+  setting or a PDF that can't be opened (exit `2` in the table just above) also
+  comes first and writes neither file. The paragraph's first sentence already
+  limits the files to runs past that point, so no reader is told a wrong
+  outcome. The exit-code table's row for `1` does not name the folder case,
+  which the paragraph under it does (documentation record's note).
 - The implementation review's other limitations (list-entry boundaries in chain
   answers, references with leading zeros, saved answers after the reworks, the
   pause before translation after a later verifier correction, the simplifier
   cost on text already in the target language, OpenAI coverage of the arbiter
   and verifiers) still apply. `next_cycle_inputs.md` records each.
-- Earlier later dependencies: `AC-068` and `AC-070` to `AC-074` resolved by
-  Documenter (rows above); `AC-101` and `AC-102` wait on F-001. `AC-069`'s
-  release follows sign-off and merge.
+- Earlier later dependencies: `AC-068`, `AC-070` to `AC-074`, `AC-101` and
+  `AC-102` resolved by Documenter (rows above). `AC-069`'s release follows
+  sign-off and merge.
 
 ## Progress and Conclusion
 
-- Done this assessment: inputs reconciled against the first assessment's; scope,
-  design, code, tests, verification, implementation review, documentation record
-  and `next_cycle_inputs.md` read for the eleventh rework; tests, lint,
-  reference pages, docs build and links rerun (R10, R12, R14); `AC-100`
-  reproduced (R13); guides checked against the code (R11).
-- The rework's code holds up: `AC-098` to `AC-100` are supported, the suite
-  passes and `AC-100`'s totals reproduce. Rechecked, every assessed identity
-  still matches HEAD `bf33248` and the tree is clean apart from this report.
-- Status `IN_PROGRESS`: F-001 is routed to Documenter with recovery frame 1
-  (`From` and `ResumeAt` `REVIEWING_FINAL`). G-1 stays open: the real runs are
-  the user's, and the code they test does not change with F-001, so they can be
-  made while Documenter works.
-- Next, on `RESUME`: compare every input with the identities above; recheck
-  F-001 (a) to (e) against the corrected pages and the code, and that the
-  correction changes no other statement; rerun the docs build, link check and
-  markdownlint. Then read the new real runs, if made (G-1's next check), and ask
-  the user to accept them and settle G-1's open questions. On acceptance with
-  every raised issue resolved and F-001 resolved, close G-1, set `COMPLETE` and
-  hand off to Synchronizer.
-- Summary: the code changes hold up. A figure's description now keeps its own
-  language, so the IRS logo's Arabic description gets translated, and assembly's
-  estimate now lands within range of what it spends ($1.90 before page files
-  exist, $1.43 after, against $1.55 spent). Eight of the twelve doc fixes you
-  asked for are right. Four, plus one sentence on the new estimate, are still
-  wrong in some cases, three of them because this review's earlier wording was
-  wrong. They go back to Documenter. Your real runs need to be made again on the
-  new code; nothing else blocks them.
+- Done this assessment (third, at `c37fff1`): every input compared with the
+  second assessment's identities, and only the six corrected pages, the
+  documentation record and `STATE.md` changed (R21); F-001 (a) to (e) rechecked
+  against the code and resolved (R18); docs build, links, markdownlint and
+  formatting rerun (R19, R20). Code-side evidence (R10, R12, R13, R16) is kept,
+  since no code, test, dependency, generator or generated page changed.
+- Every current AC from `AC-001` to `AC-102` other than `AC-075` to `AC-077` is
+  supported with current evidence, and no finding is open.
+- Later the same day: the user's `default/` and `verify/` runs on the current
+  code were checked (R22, R23). Nothing in them is a defect; their acceptance is
+  the user's. `AC-100` gains a second measurement: assembly's expected $1.905
+  against $1.530 spent.
+- Then the translation runs were checked (R24). Nothing in them is a defect, and
+  L6 is confirmed on real models.
+- Status `BLOCKED`: G-1 needs only the user's acceptance of the three sets of
+  runs, which no one but the user can give. `Active Work.BlockedOn` holds the
+  question. The gate does not pass until G-1 closes.
+- Next: on the user's answer, compare every input with the identities above. If
+  the user accepts with no issue, close G-1, clear `BlockedOn`, recheck `check`,
+  set `COMPLETE` and hand off to Synchronizer. An issue that needs a change
+  routes to its owner, and the runs it affects are made again.
+- Summary: all three sets of runs came out clean. Every piece of page content is
+  in `document.json` once, joins follow the verdicts, every text has a
+  translation, the IRS logo descriptions now come back in English, and the
+  estimates were close to the spend. What's left is your call on four points:
+  one W-9 instructions list split differently from last time, "/f/" stays in
+  every plain version, no break needed a decision, and the plain versions of
+  translations never change anything.

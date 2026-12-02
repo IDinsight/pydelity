@@ -14,7 +14,8 @@
 `.standards/docs/specs/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
 `Development`:
 `.standards/docs/development/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Final review G-1 (AC-075 to AC-077): the default, verifier and translation runs of 2026-12-02 are checked; accept the three sets of runs or raise issues.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
