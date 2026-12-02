@@ -32,6 +32,11 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
   (`backend/src/kgfeg/document_ir/utils.py` line 134) is ported: one check that
   reports missing, extra and duplicate pieces together. Its stitching of text
   and tables in code is not ported.
+- The eleventh user rework (2026-12-01) adds three corrections after the real
+  runs of 2026-12-01: page extraction records each figure description's
+  language, which assembly and translation then use (`AC-098`, `AC-099`), and
+  assembly's expected cost comes close to what it spends (`AC-100`). Decisions
+  21 and 22 hold them. The rest is Documenter's (`AC-101`, `AC-102`).
 - Design mode: feature. Assembly and translation are bounded capabilities built
   on established structure.
 - No project references exist for any role.
@@ -155,13 +160,15 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
    files it was made from are unchanged (`AC-079`). List entries get IDs
    `<unit id>.<k>` from 1, and each entry lists the page entries or items it
    came from (`AC-015`). Kind, role and label are the earliest item's, and each
-   text's language is its first source's. A unit records each piece's page,
-   item, list entry IDs, page container and box as the page file gives them
-   (`AC-013`). `caption_of` names the unit that holds the captioned item, or is
-   `None` when that item was left out or no item matched. Page furniture (role
-   `artifact`) never joins a chain. It goes to `furniture`, outside the flow,
-   unless `advanced.assembly.keep_page_furniture` is on, which places each
-   furniture unit in the flow where page extraction placed it (`AC-014`).
+   text's language is its first source's, except a figure's description, which
+   carries the page file's description language (decision 21). A unit records
+   each piece's page, item, list entry IDs, page container and box as the page
+   file gives them (`AC-013`). `caption_of` names the unit that holds the
+   captioned item, or is `None` when that item was left out or no item matched.
+   Page furniture (role `artifact`) never joins a chain. It goes to `furniture`,
+   outside the flow, unless `advanced.assembly.keep_page_furniture` is on, which
+   places each furniture unit in the flow where page extraction placed it
+   (`AC-014`).
 8. **One request builds the outline.** It (agent `outliner`) carries the whole
    PDF, attached as the survey attaches it (`attach_pdf`, with the upload reused
    from `uploads.json` while usable), and a text part with the heading units
@@ -345,6 +352,62 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
     `config.survey_model`, so the outline's upload is made, reused and recorded
     for assembly's provider. With the survey's provider, the survey's upload is
     reused.
+21. **A figure's description carries its own language.** The extractor's answer
+    gives each figure `description_language`, the BCP-47 tag of the language it
+    wrote the description in. The item's `language` stays the language of the
+    item's text, which for a figure is the text printed inside it. The
+    extraction rules ask for the description's tag in their paragraph on
+    languages, with the same tag rules as an item's (`mul`, `und`, `zxx`), and
+    name no language. The extraction verifier gets the same rules. The
+    `languages` check also fails a description language that is not a valid tag,
+    so the answer goes back within extraction's check retries, and a final one
+    still failing is kept and listed, as for an item's language. Code puts a
+    valid tag in standard form, as it does an item's, and the page file's
+    `Figure` holds it (`AC-098`). Assembly gives the description's `Text` that
+    language and the figure's printed text the item's. Translation needs no
+    change. It compares each `Text`'s own language with `translate_to`, so a
+    description in a language other than the target is sent, whatever the
+    language of the text inside the figure, and gets a translation and, while
+    `plain_text` is on, a plain version of it (`AC-099`). Extraction's
+    `PROMPT_VERSION` and `PAGE_SCHEMA_VERSION` do not change (a non-goal of the
+    scope). A page file that holds a figure without the new field fails to load,
+    so the run warns `damaged_output` and extracts the page again, and
+    page-break verification and assembly follow through their fingerprints over
+    page-file bytes. A page file with no figure still loads and is reused, since
+    the new rule changes nothing it holds.
+22. **Assembly's expected cost rests on measured sizes, and its maximum does not
+    change.** The default real runs of 2026-12-01 (six PDFs, 35 pages, 29
+    breaks, 3 chains) measured every assembly request: a chain answer took 130
+    to 1,370 output tokens, an outline 200 to 1,480, a batch of plain versions
+    70 to 1,850, and the PDF in the outline request about 1,900 to 6,100 input
+    tokens a page, 2,700 on average. The estimate built so far assumed 4,000,
+    8,000, 4,000 and 7,784, and one chain at every break before the verdicts
+    exist. Its expected cost now uses:
+
+    - `TYPICAL_CHAIN_OUTPUT_TOKENS` 1,000, `TYPICAL_OUTLINE_OUTPUT_TOKENS` 1,500
+      and `TYPICAL_PLAIN_OUTPUT_TOKENS` 1,500. `TYPICAL_DECISION_OUTPUT_TOKENS`
+      stays 4,000, since no real run made a decision.
+    - A new `TYPICAL_PDF_TOKENS_PER_PAGE` of 3,000 for each PDF page a request
+      carries, or the provider profile's `pdf_tokens_per_page` when that is
+      lower. The maximum and `SpendGuard`'s reservation keep the profile's
+      figure, and the survey's estimate does not change (a non-goal of the
+      scope).
+    - Before the verdicts exist, the one two-page chain per break goes to
+      `estimate_assembly` as `possible_chains`, beside `possible_decisions`.
+      Each counts in the expected cost at a new `TYPICAL_CHAIN_BREAK_SHARE` of
+      0.25 of its cost, its verifier request included, and in full in the
+      maximum and the request count. Once the verdicts exist, the plan gives the
+      real chains, which count in full, as now.
+
+    With these rules the six PDFs' assembly estimates total $1.91 before their
+    page files exist and $1.43 once their page files and verdicts exist,
+    computed from the 2026-12-01 output folders against $1.55 spent (`AC-100`).
+    Before page files exist, a share of 0 gives $1.27, a third $2.12 and a half
+    $2.54. The share is a round figure above these runs' 3 chains in 29 breaks,
+    since the W-9 instructions had 5 chains in 6 breaks in the verifier run.
+    Every other part of the estimate stays as it is: the request sizes, the
+    plain-version batches before page files exist, the decisions, the verifier
+    rule and the maximum.
 
 ### Defaults
 
@@ -391,6 +454,7 @@ approval of each of these before the build step that creates it:
 | Checks                | `references`, `kinds`, `coverage`, `verdict_joins`, `tree`, `order`, `headings`, `navigation`, `plain_versions`, `translations`                    |
 | Other review issues   | `chain_split`, `contents_unmatched`, `heading_left_out`, `verdict_not_applied`                                                                     |
 | Output fields         | `Text.plain`, `Text.translation`, `Text.translation_plain`, `cost.jsonl` `target`, and the other `document.json` fields in **`document.json`**     |
+| Page file field       | `description_language` on a figure, in the extractor's answer and the page file (decision 21)                                                      |
 | Python names          | `AssemblyError`, `TranslationError`, `DocumentFile`, modules `assembly.py`, `chains.py`, `translation.py`, constants `DEFAULT_ASSEMBLY_MODEL`, ... |
 
 A renamed item changes no decision here.
@@ -418,6 +482,8 @@ A renamed item changes no decision here.
 - `AC-015`: Decision 7 (`UnitEntry`).
 - `AC-078`: Decision 6 and **Chain answer**.
 - `AC-079`: Decision 7.
+- `AC-098`: Decisions 7 and 21, **Page files** and **`document.json`**
+  (`UnitFigure`).
 - `AC-017`: Decisions 5 and 8. Chain and decision requests show upright images
   rendered by `PdfWorker.page_image` with each page file's `rotation`, boxes on
   the upright grid, and the direction and column order. Text joins come from
@@ -454,6 +520,7 @@ A renamed item changes no decision here.
 - `AC-093`: Decision 13 and **Cost estimate**.
 - `AC-085`: Decision 10.
 - `AC-039`: Decision 10.
+- `AC-099`: Decisions 10 and 21. Translation's code does not change.
 - `AC-040`: Decisions 10 and 15.
 - `AC-041`: Decision 13.
 - `AC-042`: Decision 19.
@@ -468,6 +535,7 @@ A renamed item changes no decision here.
 - `AC-050`: Decision 15.
 - `AC-051`: Decision 16.
 - `AC-052`: Decision 13 and **Cost estimate**.
+- `AC-100`: Decision 22 and **Cost estimate**.
 - `AC-053`: Every request goes through a `LedgerModel` wrapper, whose
   `SpendGuard.reserve` holds each request's highest cost while it runs, so
   concurrent requests are checked together.
@@ -489,6 +557,12 @@ A renamed item changes no decision here.
   writes the guides, README and `artifacts/next_cycle_inputs.md`, using this
   design's contracts.
 - `AC-071`: **Docs generator**.
+- `AC-101`: No architectural impact. Documenter corrects the README and the
+  guides to match the code, which the scope leaves unchanged for these
+  statements. The final review's L4 cites the code behind each one.
+- `AC-102`: Decisions 21 and 22. The field docstrings of **Page files** and
+  `UnitFigure` feed the generated reference pages (**Docs generator**), and
+  Documenter writes the guides from decisions 21 and 22.
 - `AC-075`, `AC-076`, `AC-077`: No architectural impact. They rest on the user's
   review of real runs.
 
@@ -523,6 +597,10 @@ A renamed item changes no decision here.
   `pipeline/runner.py`, `pipeline/schemas.py`, `api.py`, `__init__.py`,
   `cli.py`, `report/html.py`, and `verifying/prompts.py`, whose page text, item
   line and rules become importable by assembling.
+- Page extraction, for decision 21: `extracting/schemas.py` (`AnswerFigure`,
+  `Figure`), `extracting/prompts.py` (the paragraph on languages),
+  `extracting/validators.py` (`check_languages`) and `extracting/extraction.py`
+  (copying the tag into the page file in standard form).
 
 ## Interfaces and Contracts
 
@@ -619,6 +697,18 @@ Code joins the texts of a slot's neighboring sources:
   the slot's first text and after its last stays.
 - A `repeat` cell is left out (decision 4), so its later text is never a source.
 
+### Page files
+
+`AnswerFigure` (the extractor's answer) and `Figure` (the page file) gain
+`description_language: str`, required, between `description` and `text` (fields
+alphabetical). Its docstring says it is the BCP-47 tag of the description's
+language, which can differ from the item's `language`, the language of the text
+printed inside the figure. In the page file it is in standard form when it is a
+valid tag, and as the model gave it otherwise. Nothing else in the page file,
+its `schema_version` (`"1.0"`) or extraction's `PROMPT_VERSION` (1) changes.
+Page-break and chain requests' item lines do not show languages, so they do not
+change.
+
 ### `document.json`
 
 `DocumentFile` (`schema_version` `"1.0"`, `DOCUMENT_SCHEMA_VERSION`). Output
@@ -668,8 +758,9 @@ for a text item), `text`, `sources`. `UnitTable`: `header_rows`,
 `rows: list[list[UnitCell]]`. `UnitCell`: `col_span`, `row_span`,
 `text: Text | None`, `sources`, `figures` (unit IDs). A `Source` is
 `page_index`, `item`, `entry`, `row`, `cell`. `UnitFigure`: `crop`,
-`description`, `text`. `UnitField`: the page file's field values with `Text` for
-prompt, value and options.
+`description` (a `Text` in the page file's `description_language`), `text` (a
+`Text` in the item's `language`). `UnitField`: the page file's field values with
+`Text` for prompt, value and options.
 
 ### Answer files
 
@@ -826,15 +917,20 @@ with a typical answer, plus one verifier request per answer when the verifier is
 on; the maximum is every check retry of each with `max_output_tokens` and the
 earlier answers added to the input. Input is the request's characters over
 `PROMPT_CHARS_PER_TOKEN`, plus one image per page for chains and two for
-decisions, plus the PDF priced as the survey prices it for the outline. At
-assembly's start the sizes come from the page files and verdicts. Earlier in a
-run, before they exist, the estimate assumes one two-page chain per break,
-counts decisions only in the maximum and only when page-break verification's
-verifier is on, and sizes texts from the text layer. Translation is left out
-while `translate_to` is unset (`AC-093`), plain versions while `plain_text` is
-off, and a step the run will not reach is left out. Whether the run reaches
-assembly counts every verdict file page-break verification will write, not only
-those that need a request: it writes one without a request beside a page with no
+decisions, plus the PDF's pages for the outline. Assembly's expected cost counts
+each PDF page at `TYPICAL_PDF_TOKENS_PER_PAGE` (or the profile's
+`pdf_tokens_per_page` when lower) and its maximum at the profile's
+`pdf_tokens_per_page`, the figure the survey's estimate uses (decision 22). At
+assembly's start the sizes come from the page files and verdicts, and every
+chain counts in full. Earlier in a run, before they exist, the estimate takes
+one two-page chain per break as a possible chain, counted in the expected cost
+at `TYPICAL_CHAIN_BREAK_SHARE` of its cost and in full in the maximum, counts
+decisions only in the maximum and only when page-break verification's verifier
+is on, and sizes texts from the text layer. Translation is left out while
+`translate_to` is unset (`AC-093`), plain versions while `plain_text` is off,
+and a step the run will not reach is left out. Whether the run reaches assembly
+counts every verdict file page-break verification will write, not only those
+that need a request: it writes one without a request beside a page with no
 content items, and writing any verdict file pauses the run before assembly while
 `pause` is on (decision 13). So with `pause` on, `estimate()` leaves out
 assembly and translation whenever a break lacks a current verdict file.
@@ -868,7 +964,9 @@ batch, and the settings to change for used-up output tokens.
   each request. Plain-version and translation batches list texts as
   `{"id": ...}` lines, so a stand-in can answer per ID.
 - `chains.py` works on page files and verdicts alone, without requests.
-- Tester owns the stand-in's changes and the canned answers.
+- Tester owns the stand-in's changes and the canned answers, including adding
+  `description_language` to every canned extractor answer with a figure and the
+  page files the tests hold.
 
 ### CI and release
 
@@ -945,6 +1043,11 @@ All requests of a step share one semaphore of `concurrent_requests`, one
 - `AC-078`: A single-page table keeps its page file's rows and spans; a joined
   table has the answer's; no cell's text is copied into a covered position.
 - `AC-079`: Unit IDs are `u-` and the earliest item's ID.
+- `AC-098`: Every figure in a page file has a `description_language` from the
+  extractor's answer, in standard form when valid, and an invalid one fails the
+  `languages` check. In `document.json`, a figure's `description.language` is
+  that tag and its `text.language` is the item's `language`, so the two can
+  differ. A page file holding a figure without the field is not reused.
 - `AC-017`: Every page image sent is rendered upright with the page file's
   rotation.
 - `AC-018`: Assembly completes, listing `verdict_not_applied` where needed, on
@@ -996,6 +1099,10 @@ All requests of a step share one semaphore of `concurrent_requests`, one
   no translator request and no translation estimate; set, each text not already
   in the target language gets one translation, and a plain version while
   `plain_text` is on.
+- `AC-099`: With `translate_to` set, a figure description whose language does
+  not match the target is sent to the translator and gets a translation, and a
+  plain version of it while `plain_text` is on, even when the figure's printed
+  text is in the target language.
 - `AC-041`: With translation on, a run whose assembly made a joiner, arbiter or
   outliner request ends `paused` before translation with `pause` on.
 - `AC-045`–`AC-048`: Verifier requests run only when the step's verifier is on,
@@ -1009,6 +1116,16 @@ All requests of a step share one semaphore of `concurrent_requests`, one
   request is sent past `max_cost` without the decision. With `pause` on and a
   break lacking a current verdict file, including one page-break verification
   writes without a request, `estimate()` leaves out assembly and translation.
+- `AC-100`: With default settings and `pause` off, `estimate()`'s assembly
+  `expected_usd` summed over the six PDFs of the 2026-12-01 default runs, with
+  their facts and surveys, lies between $0.78 and $2.33, both with no page file
+  in the output folders and with each folder's page files and verdict files and
+  no `assembly/` or `document.json`. In both cases the expected cost counts
+  typical outputs of 1,000 (chain), 1,500 (outline), 1,500 (plain-version batch)
+  and 4,000 (decision) tokens, and at most 3,000 input tokens per PDF page.
+  Before the verdicts exist each break's possible chain counts at 0.25 of its
+  cost, and `max_usd` and `requests_max` are what the rules before this change
+  give.
 - `AC-054`, `AC-094`, `AC-056`: Reruns request only answers whose inputs
   changed, or whose verification is missing while the verifier is on.
 - `AC-057`: Each accepted answer is on disk before `document.json` is written,
@@ -1022,6 +1139,9 @@ All requests of a step share one semaphore of `concurrent_requests`, one
 - `AC-068`: The package description names assembly and translation.
 - `AC-071`: The generated reference pages cover every new setting, option,
   function and field, and CI finds them current.
+- `AC-102`: The generated page-file and `document.json` reference pages state
+  that a figure's description carries its own language, which can differ from
+  the language of the text inside the figure.
 
 ## Build Plan
 
@@ -1080,6 +1200,27 @@ All requests of a step share one semaphore of `concurrent_requests`, one
     `assembling/prompts.py`, `pipeline/runner.py`, the generated pages under
     `docs/src/content/docs/reference/`.
 
+11. A figure description's language (decision 21, **Page files**), added after
+    steps 1–10 were built: the field on `AnswerFigure` and `Figure`, the rule in
+    the paragraph on languages, `check_languages`, the copy in standard form,
+    `_figure` giving the description its own language, docstrings, and the
+    generated page-file and `document.json` reference pages made again.
+    `MODIFY`: `extracting/schemas.py`, `extracting/prompts.py`,
+    `extracting/validators.py`, `extracting/extraction.py`,
+    `assembling/chains.py`, `assembling/schemas.py` (the `UnitFigure`
+    docstring), the generated pages under `docs/src/content/docs/reference/`.
+    `CANDIDATE`: `scripts/smoke_installed_wheel.py`, if it builds an extractor
+    answer of its own.
+12. Assembly's expected cost (decision 22, **Cost estimate**), independent of
+    step 11: the measured typical outputs and their comments,
+    `TYPICAL_PDF_TOKENS_PER_PAGE`, `TYPICAL_CHAIN_BREAK_SHARE`,
+    `possible_chains` in `estimate_assembly`, and `_document_before_verdicts`
+    passing the chains before verdicts as possible chains. Docstrings that
+    describe the estimate (`estimate_assembly`, the sizing functions,
+    `aestimate`) follow. `MODIFY`: `costs/budget.py`, `assembling/assembly.py`,
+    `pipeline/runner.py`, and `api.py` where its docstring describes the
+    estimate.
+
 Tester updates the stand-in and writes the tests. Documenter writes the guides,
 README and `artifacts/next_cycle_inputs.md`.
 
@@ -1097,6 +1238,21 @@ README and `artifacts/next_cycle_inputs.md`.
   an output folder made with an earlier build reuses its saved answers and its
   `document.json`, which can hold code whose indentation a join removed or text
   a `repeat` text join dropped. Run such a folder again with `overwrite` on.
+- What stops working with decision 21: a page file holding a figure, written
+  before `description_language` existed, fails to load. A run warns
+  `damaged_output` for it and extracts the page again, then verifies its breaks
+  and assembles again, and `load` raises `OutputError` on such a folder. A page
+  file with no figure is still reused. The scope's assumptions say no page file
+  made before is reused. Reusing one without a figure changes no output, since
+  it holds nothing the new rule asks for, so the design keeps extraction's
+  `PROMPT_VERSION` and page `schema_version`, as the scope's non-goals require,
+  rather than invalidate every page. The real runs for `AC-075` to `AC-077` are
+  made again either way.
+- `AC-100`'s check once page files exist needs page files with
+  `description_language`. The 2026-12-01 folders' page files hold figures, so
+  they fail to load until the runs are made again. The six PDFs' new runs can
+  have different chains, so their estimate can differ from the $1.43 computed
+  here.
 - Only `merge_split_row` gets the stricter `verdict_joins`. A model answer that
   moves list entries away from a `continue_entry` or `new_entry` boundary while
   keeping the two ends as the check requires still passes; the verifier is the
@@ -1121,8 +1277,13 @@ README and `artifacts/next_cycle_inputs.md`.
 - Page-break checks' known limits (`repeats` containment, `repeat` cells matched
   against any cell of the split row) can make assembly drop text a wrong verdict
   names. Assembly applies the verdict and records the drop.
-- The estimate's figures before verdicts exist are rough guesses, and the
-  typical output sizes of each answer kind are unmeasured.
+- Assembly's typical sizes rest on six default runs with Anthropic's model. A
+  PDF where most breaks carry content, such as the W-9 instructions (5 chains in
+  6 breaks), spends more on chains than the expected cost counts before the
+  verdicts exist. The maximum still counts a chain at every break. OpenAI's
+  sizes and a decision's output are unmeasured. The expected cost leaves out
+  Anthropic's cache writes, billed at 1.25 times the input price, which nearly
+  all of assembly's input was in those runs.
 - A model may leave an offered figure unlinked. It stays its own unit in place.
 - `document.json` and the report grow with every cell's `Text`; large PDFs make
   large files.
@@ -1147,3 +1308,15 @@ README and `artifacts/next_cycle_inputs.md`.
   answers short.
 - An upright copy of the PDF for the outline: rejected (see **Risks and
   Follow-up**).
+- Translating every figure description whatever its language: rejected. It sends
+  descriptions already in the target language for translation, and the scope
+  asks for the description's language to be recorded (`AC-098`).
+- `description_language` on every item, so that every page file written before
+  fails to load: rejected. The field belongs with the description, and only a
+  page file with a figure lacks anything.
+- Pricing the outline's PDF from the survey request's tokens in `cost.jsonl`:
+  rejected. The ledger line is missing when the survey ran in another folder or
+  `cost.jsonl` was removed, and another provider counts the PDF differently.
+- A chain count before the verdicts from the survey's continuation notes:
+  rejected. They are free text, and reading them in code would need language
+  rules.
