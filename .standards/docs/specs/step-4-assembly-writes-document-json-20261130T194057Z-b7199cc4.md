@@ -37,6 +37,16 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
   language, which assembly and translation then use (`AC-098`, `AC-099`), and
   assembly's expected cost comes close to what it spends (`AC-100`). Decisions
   21 and 22 hold them. The rest is Documenter's (`AC-101`, `AC-102`).
+- The twelfth user rework (2026-12-02) fixes three faults the extra real runs
+  found on longer curriculum PDFs: a cell that spans rows can go on past a break
+  beside cells that end there (`AC-106`, `AC-107`), a joined unit takes its role
+  and label from a piece of its own kind (`AC-108`), and page extraction places
+  the pictures inside table cells and lists those it leaves out (`AC-103`,
+  `AC-104`, `AC-112`). Decisions 23 to 25 hold them, with build steps 13 to 15.
+  Measured on `data/afrikaans_math_grade_1_term_1.pdf`, the pictures on PDF
+  pages 8, 11 and 212 are placed images 19 to 145 points on their shorter side,
+  and the parts of composite pictures 11 to 15 points. GPF math pages 21–23 and
+  CAPS Grade 3 pages 89–90 place no image.
 - Design mode: feature. Assembly and translation are bounded capabilities built
   on established structure.
 - No project references exist for any role.
@@ -93,17 +103,20 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
      merge into one document container (`AC-025`). Its parent is the document
      container of its first piece's parent.
    - **Drops.** The items in `repeated_items`, the first `repeated_header_rows`
-     rows of the later table, and each cell of the later page's merged row whose
-     cell join is `repeat` are left out (`AC-080`, `AC-022`). Each becomes a
-     `left_out` record with its page, the break and whether the kept verdict or
-     a decision named it.
+     rows of the later table, each cell of the later page's merged row whose
+     cell join is `repeat`, and each later cell of a continuing cell whose text
+     join is `repeat` (decision 23) are left out (`AC-080`, `AC-022`). Each
+     becomes a `left_out` record with its page, the break and whether the kept
+     verdict or a decision named it.
    - **Markers.** Each continuation marker is recorded with its item, row and
      cell, its break, and the unit that ends up holding it.
    - **Offered figures.** On each page of a chain, the figure items that follow
      a table piece of the chain directly in reading order, up to the first item
-     that is not a figure, are offered to that chain's request. The model may
-     show them in a cell of the joined table (`AC-024`). A figure is offered to
-     at most one chain, since it follows one item. Offering moves nothing: an
+     that is not a figure, are offered to that chain's request, except a figure
+     its page file places in a table cell (decision 25), which counts as a
+     figure for this rule but is not offered. The model may show an offered
+     figure in a cell of the joined table (`AC-024`). A figure is offered to at
+     most one chain, since it follows one item. Offering moves nothing: an
      offered figure stays its own unit.
 
    A verdict value code cannot apply is skipped and listed as a
@@ -111,11 +124,17 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
    drop that names page furniture, an item named both as a link end and as a
    repeat (it is kept), more repeated header rows than the table has (the rows
    that exist are dropped), a `cell_joins` list whose length does not match the
-   merged row (the joins for cells that exist apply), and a `repeat` text join
-   on a `continue_text` or `continue_entry` piece. That last piece still links
-   its ends but has no text join, so both texts are kept and joined by the
-   slot's separator (**Joining text**). This keeps assembly running on files
-   that kept failing their checks without losing text (`AC-012`, `AC-018`).
+   merged row (the joins for cells that exist apply), a `repeat` text join on a
+   `continue_text` or `continue_entry` piece, a continuing cell whose earlier
+   cell is not a cell of the earlier table or whose later cell is not a cell of
+   the later table's first row after the repeated header rows, a continuing cell
+   naming an earlier or later cell that an earlier continuing cell of the piece
+   names, and a `cell_joins` value that is not null for a later cell a
+   continuing cell names (the continuing cell's text join applies). The `repeat`
+   text join's piece still links its ends but has no text join, so both texts
+   are kept and joined by the slot's separator (**Joining text**). This keeps
+   assembly running on files that kept failing their checks without losing text
+   (`AC-012`, `AC-018`).
 
 5. **One request per chain, showing its pages, its items and its links.** Each
    chain gets one request (agent `joiner`, `AC-021`). Its content, in order: for
@@ -144,14 +163,16 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
    verdict's text join or cell join where one applies, else with the slot's
    separator (`AC-022`). A table row either copies a page row whole by
    reference, cells and spans as extracted, or lists its cells, each with its
-   references, spans and the offered figures it shows. The model gives the
-   joined table's rows, header row count and spans, and code builds no grid
-   (`AC-078`). Figure, field and formula units name their item whole. The model
-   lines up tables of different widths, joins a two-form box and places offered
-   figures (`AC-024`). Checks (decision 15) send a failing answer back. When
-   retries run out, or the answer says the chain cannot be joined, every item of
-   the chain stays its own unit as its page file gives it, nothing is left out,
-   and one `chain_split` issue is listed (`AC-026`).
+   references, spans and the offered figures it shows, and code adds to each
+   cell the figures page extraction placed in the page cells it holds (decision
+   25). The model gives the joined table's rows, header row count and spans, and
+   code builds no grid (`AC-078`). Figure, field and formula units name their
+   item whole. The model lines up tables of different widths, joins a two-form
+   box and places offered figures (`AC-024`). Checks (decision 15) send a
+   failing answer back. When retries run out, or the answer says the chain
+   cannot be joined, every item of the chain stays its own unit as its page file
+   gives it, nothing is left out, and one `chain_split` issue is listed
+   (`AC-026`).
 7. **Units are copied from the page files, placed by their first piece.** An
    item in no chain becomes one unit as page extraction gave it. Each unit is
    placed where its earliest item is, by page and then by the item's position in
@@ -159,16 +180,17 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
    earliest item, such as `u-p0003-007`. It is the same on every rerun while the
    files it was made from are unchanged (`AC-079`). List entries get IDs
    `<unit id>.<k>` from 1, and each entry lists the page entries or items it
-   came from (`AC-015`). Kind, role and label are the earliest item's, and each
-   text's language is its first source's, except a figure's description, which
-   carries the page file's description language (decision 21). A unit records
-   each piece's page, item, list entry IDs, page container and box as the page
-   file gives them (`AC-013`). `caption_of` names the unit that holds the
-   captioned item, or is `None` when that item was left out or no item matched.
-   Page furniture (role `artifact`) never joins a chain. It goes to `furniture`,
-   outside the flow, unless `advanced.assembly.keep_page_furniture` is on, which
-   places each furniture unit in the flow where page extraction placed it
-   (`AC-014`).
+   came from (`AC-015`). A unit copied from one item takes its kind, role and
+   label. A unit built from a chain answer takes the answer's kind, and the role
+   and label of decision 24. Each text's language is its first source's, except
+   a figure's description, which carries the page file's description language
+   (decision 21). A unit records each piece's page, item, list entry IDs, page
+   container and box as the page file gives them (`AC-013`). `caption_of` names
+   the unit that holds the captioned item, or is `None` when that item was left
+   out or no item matched. Page furniture (role `artifact`) never joins a chain.
+   It goes to `furniture`, outside the flow, unless
+   `advanced.assembly.keep_page_furniture` is on, which places each furniture
+   unit in the flow where page extraction placed it (`AC-014`).
 8. **One request builds the outline.** It (agent `outliner`) carries the whole
    PDF, attached as the survey attaches it (`attach_pdf`, with the upload reused
    from `uploads.json` while usable), and a text part with the heading units
@@ -409,6 +431,118 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
     plain-version batches before page files exist, the decisions, the verifier
     rule and the maximum.
 
+23. **A verdict names the cells that go on past a break, and assembly keeps each
+    one cell.** `ContinuingPiece` gains `continuing_cells`, a list for
+    `append_rows` and `merge_split_row` (empty when no cell goes on) and null
+    for every other join, as `cell_joins` is (`AC-106`). Each `ContinuingCell`
+    names a cell of the earlier table whose rows reach that table's last row, by
+    `earlier_row` and `earlier_cell`, and, in `later_cell`, the cell under it in
+    the later table's first row after the repeated header rows, or null when
+    that row has no cell there. Its `text_join` says how the later cell's text
+    joins the earlier cell's, with the values and meanings of `cell_joins`:
+    `space`, `no_space`, `dehyphenate`, `newline`, `repeat` when the later cell
+    only repeats the earlier cell's text, or null when either has no text or
+    there is no later cell. The piece's join still says what the first row after
+    the break is: a new row (`append_rows`) or the split row's continuation,
+    merged cell by cell (`merge_split_row`). In `merge_split_row`, a later cell
+    that a continuing cell names gets null in `cell_joins`, so one value joins
+    it. The later row is implied, so a verdict cannot name a later cell in the
+    wrong row.
+
+    Page-break verification's checks treat the field as they treat the others.
+    `joins` fails a continuing cell whose earlier cell is not in the earlier
+    table or does not reach its last row (its row plus `row_span` is less than
+    the number of rows), whose later cell is not in the later table's first row
+    after the repeated header rows, whose text join is not null when it has no
+    later cell, and an earlier or later cell named twice, and, in
+    `merge_split_row`, a named later cell whose `cell_joins` value is not null.
+    `repeats` fails a `repeat` later cell whose text is empty or does not match
+    the earlier cell's text, as it does a `repeat` cell join. The verifier's
+    comparison gives one `verdicts_differ` difference for each earlier cell that
+    one verdict names and the other does not, or names with another later cell
+    or text join. The decision at a break whose judgments differ answers in the
+    same format and is checked with the same checks (`AC-027`). The verdict
+    rules explain the field in their paragraph on tables, with a label that
+    spans the rows beside it as the example.
+
+    Assembly applies the field (`AC-107`). The later cell of a `repeat` is left
+    out (decision 4). Otherwise the pair of the earlier cell and the later cell
+    joins by the continuing cell's text join (**Joining text**). The chain
+    request lists `continuing_cells` with each piece. Its rules say that the
+    cell that holds a continuing cell's earlier cell, the spanning cell, sits in
+    the table unit that holds both tables and holds the earlier cell, then the
+    later cell when one is named and not left out, then any of the later table's
+    empty cells its span covers, and no other cell of the earlier table, and
+    that its `row_span` covers its rows on both pages. Every other cell of the
+    rows after the break stays in those rows. `verdict_joins` checks this
+    (**Checks**), and `coverage` still sends back an answer that loses, repeats
+    or adds a piece.
+
+24. **A joined unit takes its role and label from a piece of its own kind.** A
+    unit built from a chain answer takes its role and label from its first
+    piece, in reading order, whose item has the unit's kind, or from its first
+    piece when none has (`AC-108`). A table joined across pages whose first
+    piece is a heading item, a text item, is a table unit with its first table
+    piece's role and label, so the outline request never sees it as a heading
+    and no `section_path` names it. A list joined from a text item and a list
+    item takes the list's role and label. The unit's ID, container and each
+    text's language still come from its earliest piece and its first source, as
+    decision 7 says.
+
+25. **Page extraction places each picture in its table cell, and a hint lists
+    the images inside a table that no figure covers.** The extractor's
+    `AnswerFigure` gains `cell`: the table cell that shows the figure, as an
+    `AnswerFigureCell` with the table item's `table` ref and the `row` and
+    `cell` positions in that table, from 0, or null when no table cell shows it
+    (`AC-103`). The page file's `Figure` gains `cell`, a `FigureCell` with the
+    table's item ID, mapped from the ref as `caption_of` is; a ref that names no
+    item gives null. The extraction rules say, in the figure line of their
+    paragraph on content, that each picture shown inside a table cell is a
+    figure item of its own, after its table in reading order, with its
+    description, its description's language and the text printed in it, and its
+    `cell` set; and that every other figure has `cell` null. The verifier gets
+    the same rules. The `content` check fails a `cell` whose `table` names no
+    table item on the page or whose row or cell that table does not have, and
+    the answer goes back within extraction's check retries, as for any content
+    problem. `item_line` shows a figure's `cell` in its `figure`, so page-break
+    and chain requests see where each picture sits. A figure whose `cell` names
+    a table item and a cell it has is a placed figure.
+
+    In `document.json` each placed figure stays a figure unit where its item is
+    in reading order, and the cell that holds its page cell lists its unit ID in
+    `figures` (`AC-104`). For a table copied from one item, that cell is the
+    copy of the page cell. For a joined table, it is the answer's cell whose
+    sources hold the page cell, or the copy of that cell in a row the answer
+    copies whole. A cell lists the figures its answer gives, then the placed
+    figures of the page cells it holds, in reading order. A placed figure is
+    never offered to a chain (decision 4), and `references` fails a cell's
+    `figures` entry that names one, since code places it. A placed figure whose
+    page cell a verdict leaves out stays its own unit, and no cell lists it.
+
+    `read_page_text` also reads where the page places images: each image
+    placement, inline images included, whose shorter side is at least 18 points
+    on the displayed page, as a box on the upright grid, in `PageText.images`.
+    Smaller images are taken as icons, bullets, checkboxes or parts of a larger
+    picture. A new extraction hint, `images_dropped`, runs last (`AC-112`). For
+    each table item of the answer, it takes each such image whose center lies
+    inside the table's box, leaves out an image whose box holds the whole
+    table's box, such as a scanned page or a background, and gives one
+    difference, with the table's ref and the image's box, for each image whose
+    center no figure item's box covers. A figure covering several images covers
+    each of them. Boxes compare within the tolerance `_CONTAINER_TOLERANCE` that
+    the container checks use. As a hint it never sends the answer back. Its
+    differences go on the review list with the page and the table's item ID, and
+    the verifier's request lists them with the other hints' differences.
+    Pictures the PDF draws as vector graphics are not counted (a non-goal of the
+    scope).
+
+    Extraction's and page-break verification's `PROMPT_VERSION` and the page and
+    break files' `schema_version` stay as they are (the scope's assumptions). A
+    page file holding a figure without `cell`, a verdict file with a piece
+    without `continuing_cells`, and an assembly decision file or a
+    `document.json` holding such a verdict fail to load, so a run warns
+    `damaged_output` and makes them again (**Risks and Follow-up**).
+
 ### Defaults
 
 | Setting                                        | Default | Range                    |
@@ -455,6 +589,9 @@ approval of each of these before the build step that creates it:
 | Other review issues   | `chain_split`, `contents_unmatched`, `heading_left_out`, `verdict_not_applied`                                                                     |
 | Output fields         | `Text.plain`, `Text.translation`, `Text.translation_plain`, `cost.jsonl` `target`, and the other `document.json` fields in **`document.json`**     |
 | Page file field       | `description_language` on a figure, in the extractor's answer and the page file (decision 21)                                                      |
+| Page file fields      | `cell` on a figure, `AnswerFigureCell` and `FigureCell` with `table`, `row` and `cell`, in the extractor's answer and the page file (decision 25)  |
+| Verdict fields        | `continuing_cells` on a piece, `ContinuingCell` with `earlier_row`, `earlier_cell`, `later_cell` and `text_join` (decision 23)                     |
+| Extraction hint       | `images_dropped` (decision 25)                                                                                                                     |
 | Python names          | `AssemblyError`, `TranslationError`, `DocumentFile`, modules `assembly.py`, `chains.py`, `translation.py`, constants `DEFAULT_ASSEMBLY_MODEL`, ... |
 
 A renamed item changes no decision here.
@@ -484,6 +621,10 @@ A renamed item changes no decision here.
 - `AC-079`: Decision 7.
 - `AC-098`: Decisions 7 and 21, **Page files** and **`document.json`**
   (`UnitFigure`).
+- `AC-103`: Decision 25 and **Page files** (`cell`, the extraction rule and the
+  `content` check).
+- `AC-104`: Decisions 4, 6 and 25 and **`document.json`** (`UnitCell.figures`).
+- `AC-112`: Decision 25 and **Review issues** (`images_dropped`).
 - `AC-017`: Decisions 5 and 8. Chain and decision requests show upright images
   rendered by `PdfWorker.page_image` with each page file's `rotation`, boxes on
   the upright grid, and the direction and column order. Text joins come from
@@ -507,6 +648,10 @@ A renamed item changes no decision here.
 - `AC-025`: Decision 4 (containers).
 - `AC-026`: Decisions 6 and 15 and **Checks**.
 - `AC-027`: Decision 3.
+- `AC-106`: Decision 23 and **Verdicts**.
+- `AC-107`: Decisions 4 and 23, **Joining text** and **Checks**
+  (`verdict_joins`, `coverage`).
+- `AC-108`: Decision 24.
 - `AC-028`: Decision 8 and **`document.json`** (`outline`).
 - `AC-081`: Decision 8 and **Outline request**.
 - `AC-030`: Decisions 8 and 15 and **Checks**.
@@ -545,7 +690,7 @@ A renamed item changes no decision here.
 - `AC-057`: Decisions 12 and 17.
 - `AC-058`: Decision 17.
 - `AC-059`: Decision 18.
-- `AC-064`: **Test seams**. Tester writes the tests.
+- `AC-064`, `AC-113`: **Test seams**. Tester writes the tests.
 - `AC-065`: No architectural impact. CI's matrix and required checks stay as
   they are.
 - `AC-066`: **CI and release** (the smoke script runs assembly and translation).
@@ -563,8 +708,15 @@ A renamed item changes no decision here.
 - `AC-102`: Decisions 21 and 22. The field docstrings of **Page files** and
   `UnitFigure` feed the generated reference pages (**Docs generator**), and
   Documenter writes the guides from decisions 21 and 22.
+- `AC-110`: Decisions 23 to 25. The docstrings of `ContinuingCell`,
+  `AnswerFigureCell`, `FigureCell` and `UnitCell.figures`, and the hint's entry,
+  feed the generated reference pages (**Docs generator**), and Documenter writes
+  the guides from decisions 23 to 25.
 - `AC-075`, `AC-076`, `AC-077`: No architectural impact. They rest on the user's
   review of real runs.
+- `AC-111`: No architectural impact. It rests on the user's review of real runs,
+  which need page files and verdicts made with decisions 23 and 25 on the pages
+  concerned (**Risks and Follow-up**).
 
 ## Components
 
@@ -601,6 +753,14 @@ A renamed item changes no decision here.
   `Figure`), `extracting/prompts.py` (the paragraph on languages),
   `extracting/validators.py` (`check_languages`) and `extracting/extraction.py`
   (copying the tag into the page file in standard form).
+- Page extraction, for decision 25: `extracting/schemas.py` (the `cell` models),
+  `extracting/prompts.py` (the figure line of the paragraph on content),
+  `extracting/validators.py` (`check_content` and the `images_dropped` hint),
+  `extracting/text_layer.py` (`PageText.images`), `extracting/extraction.py`
+  (mapping the table ref to its ID), and `verifying/prompts.py` (`item_line`).
+- Page-break verification, for decision 23: `verifying/schemas.py`
+  (`ContinuingCell`), `verifying/validators.py` (`joins`, `repeats` and the
+  comparison) and `verifying/prompts.py` (the verdict rules).
 
 ## Interfaces and Contracts
 
@@ -661,8 +821,9 @@ kept whole.
 `TableAnswer`: `header_rows: int`, `rows: list[RowAnswer]`. `RowAnswer`:
 `source: str | None` (a row reference copied whole) or
 `cells: list[CellAnswer] | None`, one of the two. `CellAnswer`: `sources`,
-`separator`, `col_span: int`, `row_span: int`, `figures: list[str]` (offered or
-member figure items shown in the cell).
+`separator`, `col_span: int`, `row_span: int`, `figures: list[str]` (offered
+figures, and member figure items that page extraction placed in no table cell,
+shown in the cell; code adds the placed figures, decision 25).
 
 References are `<item>`, `<item>.<k>`, `<item>/r<row>` and
 `<item>/r<row>/c<cell>`, with page file IDs and positions from 0. A text slot
@@ -678,8 +839,10 @@ Code joins the texts of a slot's neighboring sources:
   listed, decision 4) or `null`, no verdict joins the pair, so it joins by the
   slot's separator like any other pair. A pair made of a cell of the earlier
   table's last row and a cell of the later table's merged row joins by that
-  later cell's entry in `cell_joins`. Any other pair joins by the slot's
-  separator.
+  later cell's entry in `cell_joins`, unless a continuing cell names either
+  cell. A pair made of a continuing cell's earlier cell and its later cell joins
+  by the continuing cell's `text_join` (decision 23), and a `null` one joins as
+  a `null` cell join does. Any other pair joins by the slot's separator.
 - Where two texts meet, the earlier text loses its trailing whitespace. For
   `space`, `no_space` and `dehyphenate`, which join running text, the later text
   loses its leading whitespace. For `newline`, the later text loses only what
@@ -708,6 +871,37 @@ valid tag, and as the model gave it otherwise. Nothing else in the page file,
 its `schema_version` (`"1.0"`) or extraction's `PROMPT_VERSION` (1) changes.
 Page-break and chain requests' item lines do not show languages, so they do not
 change.
+
+`AnswerFigure` and `Figure` also gain `cell`, required and placed first (fields
+alphabetical), for decision 25:
+
+- `AnswerFigure.cell: AnswerFigureCell | None`. `AnswerFigureCell` holds
+  `cell: int` (the cell's position in its row, from 0), `row: int` (the row's
+  position in the table, from 0) and `table: str` (the table item's ref).
+- `Figure.cell: FigureCell | None`. `FigureCell` holds `cell`, `row` and
+  `table: str`, the table item's ID, such as `p0003-007`. A ref that names no
+  item gives `None`, as `caption_of` does. Positions are kept as the model gave
+  them, so a page file whose kept answer failed `content` can name a cell its
+  table does not have, and assembly then places the figure in no cell.
+- `item_line` writes a figure's `figure` as `description`, `text` and `cell`
+  (`{"table", "row", "cell"}` or `null`).
+
+### Verdicts
+
+`ContinuingPiece` gains `continuing_cells: list[ContinuingCell] | None`, placed
+after `cell_joins` (fields alphabetical), and `_JOIN_FIELDS` sets it for
+`append_rows` and `merge_split_row`. `ContinuingCell` (decision 23):
+
+- `earlier_cell: int` and `earlier_row: int` — the cell of the earlier table, by
+  its row's position in the table and its position in that row, from 0.
+- `later_cell: int | None` — the cell's position, from 0, in the later table's
+  first row after the repeated header rows, or null when that row has no cell
+  under it.
+- `text_join: TextJoin | None` — as a `cell_joins` value, for the later cell.
+
+The break file's `schema_version` (`"1.0"`) and page-break verification's
+`PROMPT_VERSION` (1) do not change. `_break_text` writes each piece's
+`continuing_cells` that apply, after `cell_joins`.
 
 ### `document.json`
 
@@ -756,11 +950,13 @@ field's prompt, value and options. Markers, labels, IDs, LaTeX and
 `UnitEntry`: `id`, `level`, `marker` (the first source entry's, or 0 and `None`
 for a text item), `text`, `sources`. `UnitTable`: `header_rows`,
 `rows: list[list[UnitCell]]`. `UnitCell`: `col_span`, `row_span`,
-`text: Text | None`, `sources`, `figures` (unit IDs). A `Source` is
-`page_index`, `item`, `entry`, `row`, `cell`. `UnitFigure`: `crop`,
-`description` (a `Text` in the page file's `description_language`), `text` (a
-`Text` in the item's `language`). `UnitField`: the page file's field values with
-`Text` for prompt, value and options.
+`text: Text | None`, `sources`, `figures` (the unit IDs of the figures shown in
+the cell: those the chain answer gives, then those page extraction placed in its
+page cells, decision 25). A `Source` is `page_index`, `item`, `entry`, `row`,
+`cell`. `UnitFigure`: `crop`, `description` (a `Text` in the page file's
+`description_language`), `text` (a `Text` in the item's `language`).
+`UnitField`: the page file's field values with `Text` for prompt, value and
+options.
 
 ### Answer files
 
@@ -833,7 +1029,8 @@ plus how to review.
 
 - `references`: every reference parses, names a member atom, row or item of the
   chain or an offered figure in the place its kind allows, and names no left-out
-  piece.
+  piece. A cell's `figures` entry names no figure that page extraction placed in
+  a table cell (decision 25).
 - `kinds`: each unit fills the fields its kind uses and no others, and an `item`
   names an item of the unit's kind.
 - `coverage`: every member atom not left out is used exactly once across the
@@ -855,8 +1052,25 @@ plus how to review.
     and every other row with cells of the later table comes after it.
 
   When the later table has no merged row left, or the verdicts leave out every
-  cell of it, the piece is checked as `append_rows` is. A slot whose neighbors
-  include a pair no verdict joins has a separator.
+  cell of it, the piece is checked as `append_rows` is.
+
+  A table piece's continuing cells that apply (decision 23) add these rules. A
+  spanning cell is an answer cell that holds a continuing cell's earlier cell.
+  The rules above, which table unit holds both tables, the order of its rows, no
+  row mixing the two for `append_rows`, and the merged row, look only at the
+  cells that are not spanning cells, and the merged row's cells leave out each
+  continuing cell's earlier and later cell. Each spanning cell:
+
+  - sits in the table unit that holds both tables;
+  - holds no other cell of the earlier table;
+  - holds its later cell, when one applies and is not left out, right after the
+    earlier cell in its sources;
+  - spans its rows on both pages: for each cell of the later table it holds,
+    every row of the unit that holds another cell from that cell's page rows
+    (its row and the rows its `row_span` covers on its page) lies within the
+    spanning cell's rows, from its own row through `row_span` − 1 rows below.
+
+  A slot whose neighbors include a pair no verdict joins has a separator.
 
 - `tree`, `order`, `headings`, `navigation`: each parent is a node and no parent
   chain loops; each parent comes before its children in reading order; every
@@ -867,6 +1081,9 @@ plus how to review.
   no answer names an unknown ID.
 
 Retry messages list each failure, as `retry_message` does for the other steps.
+Page-break verification's `joins`, `repeats` and comparison gain decision 23's
+rules for `continuing_cells`, and page extraction's `content` check gains
+decision 25's rule for a figure's `cell`.
 
 ### Review issues
 
@@ -881,6 +1098,11 @@ own details. Issues: each kept answer's check failures (decision 15), each
 `verdict_not_applied`, and each `verifier` problem not fixed by a kept
 correction. They are saved in `document.json` and listed in `run.json` and the
 CLI summary (`AC-049`).
+
+`ExtractionHintName` gains `images_dropped` (decision 25). Its issue has step
+`page_extraction`, the page, the table item's ID as `item_id`, and `details`
+holding the table ref and the image box, as the other extraction hints'
+differences do.
 
 ### `cost.jsonl`
 
@@ -967,6 +1189,12 @@ batch, and the settings to change for used-up output tokens.
 - Tester owns the stand-in's changes and the canned answers, including adding
   `description_language` to every canned extractor answer with a figure and the
   page files the tests hold.
+- Decisions 23 and 25 make `cell` required on every figure and
+  `continuing_cells` required on every verdict piece, so Tester adds them to the
+  canned extractor and verifier answers, the decision answers and the page and
+  verdict files the tests hold. `read_page_text` works on a PDF alone, so the
+  `images_dropped` hint is tested with small PDFs that place images inside and
+  outside a table's box.
 
 ### CI and release
 
@@ -979,7 +1207,10 @@ translation with the stand-in on Linux, macOS and Windows (`AC-066`).
 
 `scripts/generate_reference_docs.py` gains reference pages for `document.json`,
 assembly's checks and translation's checks, and adds the new settings, CLI
-options, functions and `cost.jsonl` field to the existing pages (`AC-071`).
+options, functions and `cost.jsonl` field to the existing pages (`AC-071`). The
+page file, verdict and document.json reference pages pick up `cell`,
+`continuing_cells` and their models from the schemas' docstrings, and the
+page-extraction checks page lists `images_dropped` from `HINTS` (`AC-110`).
 
 ## Data and Control Flow
 
@@ -1142,6 +1373,50 @@ All requests of a step share one semaphore of `concurrent_requests`, one
 - `AC-102`: The generated page-file and `document.json` reference pages state
   that a figure's description carries its own language, which can differ from
   the language of the text inside the figure.
+- `AC-103`: Every figure in a page file has `cell`. A picture the extractor's
+  answer places in a table cell is its own figure item, with its description,
+  `description_language` and printed text, and its `cell` names the table item's
+  ID and the cell's `row` and `cell`. A `cell` whose `table` ref names no table
+  item, or whose `row` and `cell` name no cell of it, fails the `content` check.
+  A page file holding a figure without `cell` is not reused.
+- `AC-104`: In `document.json`, each figure a page file places in a cell is a
+  figure unit, offered to no chain request, and the cell holding that page cell
+  lists its unit ID in `figures`, after the figures the chain answer links: for
+  a single-page table, a whole copied row and an answer cell whose sources hold
+  the page cell alike. A cell answer naming such a figure fails `references`.
+- `AC-112`: With page text, a page answer whose table box holds an image of
+  shorter side 18pt or more that no figure box covers lists one `images_dropped`
+  issue with the page, the table item and the image box; the answer is not sent
+  back for it. A figure covering several images lists nothing for any of them,
+  an image whose box holds the whole table box is not counted, a page with no
+  page text lists nothing, and with the verifier on the verifier request lists
+  the issue.
+- `AC-106`: A verdict piece has `continuing_cells`, a list for `append_rows` and
+  `merge_split_row` and null otherwise. `joins` fails a continuing cell naming
+  no cell of the earlier table, an earlier cell that does not reach its last
+  row, a later cell outside the first row after the repeated header rows, a text
+  join with no later cell, a cell named twice, or a named later cell with a
+  `cell_joins` value; `repeats` fails a `repeat` later cell that is empty or
+  differs from the earlier cell. The comparison gives one `verdicts_differ`
+  difference per earlier cell whose continuing cell differs, and the arbiter's
+  decision is checked the same way. A verdict file or decision answer file
+  holding a piece without `continuing_cells` is not reused.
+- `AC-107`: For each continuing cell that applies, the joined table holds one
+  cell with the earlier cell's text, then the later cell's text joined by its
+  text join (or left out on `repeat`), whose `row_span` covers its rows on both
+  pages, while every other cell of the rows after the break stays in those rows.
+  Empty later cells the span covers are its sources and no unit loses them.
+  `verdict_joins` accepts such an answer and fails one where the spanning cell
+  holds another earlier cell, sits apart from the later cell, or ends above a
+  row holding later cells beside it; `coverage` still fails a lost, repeated or
+  added piece.
+- `AC-108`: A unit joined across pages takes its role and label from its first
+  piece whose item has the unit's kind, else its first piece. A table joined
+  across pages whose first piece is a heading item is a table unit with the
+  table pieces' role, no outline node and in no `section_path`.
+- `AC-110`: The generated page-file, verdict, `document.json` and
+  page-extraction checks reference pages describe `cell`, `continuing_cells` and
+  `images_dropped`, and CI finds them current.
 
 ## Build Plan
 
@@ -1220,6 +1495,54 @@ All requests of a step share one semaphore of `concurrent_requests`, one
     `aestimate`) follow. `MODIFY`: `costs/budget.py`, `assembling/assembly.py`,
     `pipeline/runner.py`, and `api.py` where its docstring describes the
     estimate.
+13. Cells that go on past a break (decision 23, **Verdicts**, **Joining text**,
+    **Checks**), added after steps 1–12 were built:
+
+    - page-break verification: `ContinuingCell` and `continuing_cells` on
+      `ContinuingPiece`, its checks in `check_joins` and `check_repeats`, the
+      difference in `compare_verdicts`, and the tables paragraph of the verdict
+      rules;
+    - assembly: `apply_verdict` listing the new `verdict_not_applied` cases,
+      `ChainContext.joins` and `_cell_joins` pairing each continuing cell's
+      earlier and later cell by its text join and leaving those cells out of the
+      split-row pairs, `_row_drops` leaving out a `repeat` later cell,
+      `check_verdict_joins` with the spanning-cell rules, and the chain and
+      decision requests' rules and `_break_text`;
+    - the generated verdict and assembly-checks reference pages made again.
+
+    `MODIFY`: `verifying/schemas.py`, `verifying/validators.py`,
+    `verifying/prompts.py`, `assembling/chains.py`, `assembling/validators.py`,
+    `assembling/prompts.py`, the generated pages under
+    `docs/src/content/docs/reference/`.
+
+14. A joined unit's role and label (decision 24), independent of step 13:
+    `_answer_unit` takes them from the first piece whose item has the unit's
+    kind. `MODIFY`: `assembling/chains.py`.
+15. Pictures in table cells and the `images_dropped` hint (decision 25, **Page
+    files**, **Review issues**), after step 13 since both change
+    `assembling/chains.py`, `assembling/validators.py` and
+    `verifying/prompts.py`:
+
+    - page extraction: `AnswerFigureCell`, `FigureCell` and `cell` on
+      `AnswerFigure` and `Figure`, the figure line of the rules for the
+      extractor and its verifier, `check_content`'s rule, `PageText.images` in
+      `read_page_text`, the hint in `HINTS`, mapping the table ref to its ID in
+      `extraction.py`, `item_line` showing `cell`, and `images_dropped` in
+      `ExtractionHintName`;
+    - assembly: a map from each page cell to the figures placed in it, used by
+      `_table` and `_answer_table` to fill `figures`; `_offered_figures` leaving
+      out placed figures; `check_references` failing a cell figure that names
+      one; the `UnitCell.figures` docstring;
+    - the generated page-file, `document.json` and page-extraction checks
+      reference pages made again.
+
+    `MODIFY`: `extracting/schemas.py`, `extracting/prompts.py`,
+    `extracting/validators.py`, `extracting/text_layer.py`,
+    `extracting/extraction.py`, `verifying/prompts.py`, `review.py`,
+    `assembling/chains.py`, `assembling/validators.py`, `assembling/schemas.py`,
+    the generated pages under `docs/src/content/docs/reference/`. `CANDIDATE`:
+    `scripts/smoke_installed_wheel.py`, if it builds an extractor answer or
+    verdict of its own.
 
 Tester updates the stand-in and writes the tests. Documenter writes the guides,
 README and `artifacts/next_cycle_inputs.md`.
@@ -1288,6 +1611,34 @@ README and `artifacts/next_cycle_inputs.md`.
 - `document.json` and the report grow with every cell's `Text`; large PDFs make
   large files.
 - `verdict_not_applied` cases rest on known input faults; others may exist.
+- What stops working with decisions 23 and 25: a page file holding a figure, a
+  verdict file holding a piece, an assembly decision file holding a piece, and a
+  `document.json` holding such a decision, each written before `cell` or
+  `continuing_cells` existed, fail to load. A run warns `damaged_output` and
+  makes them again, so such a folder pays again for those pages, breaks and
+  decisions, and `load` raises `OutputError` on it. A page file with no figure
+  and a verdict file with no piece are still reused, as extraction's and
+  verification's `PROMPT_VERSION` stay 1.
+- `AC-111`'s reruns need page files and verdicts made with decisions 23 and 25
+  on the pages concerned. A page whose old page file has no figure is reused, so
+  a picture the old answer left out of a table stays missing, and a break whose
+  old verdict has no piece is reused. Run those PDFs with `overwrite` on, or in
+  a new output folder, which pays for every page and break again.
+- The `images_dropped` hint counts only images of shorter side 18pt or more. The
+  2026-12-02 measurements put real pictures at 19pt or more and the parts of
+  composite pictures at 11–15pt, so a very small picture can go unlisted. A
+  picture drawn with vector paths is not an image and is never counted. An image
+  whose box holds the whole table box, such as a page scan or a frame, is
+  skipped.
+- When a continuing cell names no later cell, code cannot tell from the later
+  page how far the span should reach, so `verdict_joins` checks the reach only
+  against the later cells it holds. A model answer that ends the span early then
+  passes, and the verifier is the guard.
+- A placed figure whose page cell the verdicts leave out (a `repeat` cell or a
+  dropped repeated header row) is listed by no cell and stays its own unit in
+  place.
+- A wrong `cell` from the extractor puts the picture in the wrong cell; the
+  `content` check catches only a ref or position that names no cell.
 
 ## Alternatives
 
@@ -1320,3 +1671,19 @@ README and `artifacts/next_cycle_inputs.md`.
 - A chain count before the verdicts from the survey's continuation notes:
   rejected. They are free text, and reading them in code would need language
   rules.
+- Pictures in a cell as a `figures` list on `TableCell`: rejected. The
+  extractor's answer and the page file share the `Table` model, so every cell of
+  every table would carry the field and its tokens, and a picture would lose the
+  item ID, reading order and description fields every other figure has.
+- A check that sends a page answer back for an image no figure covers: rejected
+  by the user's choice (`AC-112`), since composite pictures and decorations make
+  false differences.
+- Replacing `cell_joins` with links from each earlier cell to a later cell:
+  rejected. It would change every split-row verdict to serve the rarer spanning
+  cell.
+- Code that extends a cell's `row_span` across the break by itself: rejected.
+  `AC-078` keeps a joined table's spans as the answer gives them, and code
+  cannot tell which cells go on.
+- Offering placed figures to the chain request so the model links them:
+  rejected. The page file already says where they go, and offering them costs
+  tokens and lets the model move them.
