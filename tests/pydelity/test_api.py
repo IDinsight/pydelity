@@ -345,6 +345,7 @@ def test_load_leaves_out_the_page_files_of_another_pdf(
     pydelity.extract(pdf_path(_SCAN), output_dir="out")
     own = json.loads(Path("out/pages/0000.json").read_text("utf-8"))
     figure = {
+        "cell": None,
         "crop": "figures/p0003-001.png",
         "description": "A seal.",
         "description_language": "en",

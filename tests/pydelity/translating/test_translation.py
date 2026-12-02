@@ -66,6 +66,7 @@ _SENTENCE_CONTINUES = {
     "pieces": [
         {
             "cell_joins": None,
+            "continuing_cells": None,
             "earlier_entry": None,
             "earlier_item": "p0000-002",
             "join": "continue_text",
@@ -339,6 +340,7 @@ def test_a_figure_s_description_in_another_language_is_translated_and_its_text_i
         _item(
             "f1",
             figure={
+                "cell": None,
                 "description": description,
                 "description_language": "AR",
                 "text": "IRS",

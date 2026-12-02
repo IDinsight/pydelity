@@ -1,7 +1,8 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
+`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
+`PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +28,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
-`DEV-017 (a joined unit's role and label from a piece of its kind, AC-108), DEV-018 (continuing_cells, AC-106/AC-107/AC-110) and DEV-019 (figure cells and the images_dropped hint, AC-103/AC-104/AC-112) are done; 116 tests fail or error on verdicts without continuing_cells, figures without cell and PageText without images, replaced contracts for Tester.`
+`Kind`: `FORWARD` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
+`Full reverification of DEV-017 to DEV-019 is complete: AC-103, AC-104, AC-106 to AC-108, AC-112 and AC-113 verified (W01-W33 with controls), AC-110's reference pages current, 116 replaced-contract tests corrected, 400 tests pass on 3.13 and 3.14.`
 
 ## Recovery
 

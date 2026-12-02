@@ -11,6 +11,28 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 
 ## Assessed Inputs
 
+- Fourth reverification (recovery frame 1 from synchronization, owner Scoper,
+  the twelfth user rework, `RerunThrough: REVIEWING_FINAL`, `ResumeAt:
+  SYNCHRONIZING`), after Developer's `FORWARD` handoff: scope
+  `185776a0136ea409` (adds `AC-103`, `AC-104`, `AC-106`–`AC-108` and
+  `AC-110`–`AC-113`, retires `AC-105` and `AC-109`; the other conditions'
+  edits add references only), design `b84040d0d2aa8d44` (decisions 23–25,
+  build steps 13–15), plan `e4b2290b00c7e05d` (`COMPLETE`, DEV-017 to DEV-019
+  `DONE`), context `9556cdc82e3ca38a` (unchanged). Implementation `1c8caa3`
+  (HEAD, clean working tree before Tester's changes): from `64211ab` (the
+  design commit) the source changes only `assembling/chains.py`, `prompts.py`,
+  `schemas.py` and `validators.py`, `extracting/extraction.py`, `prompts.py`,
+  `schemas.py`, `text_layer.py` and `validators.py`, `report/html.py`,
+  `review.py`, and `verifying/prompts.py`, `schemas.py` and `validators.py`,
+  plus eight generated reference pages. `tests/`, `scripts/`,
+  `pyproject.toml`, `uv.lock`, `.github/` and `examples/` are unchanged from
+  `64211ab`, and `costs/`, `pipeline/`, `translating/`,
+  `assembling/assembly.py` and `assembling/llm.py` from `2f35ab8`. At
+  `1c8caa3` the committed tests give 253 passed, 104 failed and 12 errors, the
+  116 the handoff lists (EE 19). Tests assessed: `1c8caa3` plus Tester's
+  changes, SHA-256 `c3073538570f9c36` of `git diff 1c8caa3 -- tests` (11
+  files, 1,517 lines added, 13 removed), not committed. The bullets that
+  follow are earlier passes' inputs, kept as history.
 - Third reverification (recovery frame 1 from final review, owner Scoper, the
   eleventh user rework, `RerunThrough: DOCUMENTING`, `ResumeAt:
   REVIEWING_FINAL`), after Developer's `FORWARD` handoff: scope
@@ -88,9 +110,11 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 ## Acceptance Evidence
 
 Scenario IDs refer to Scenario Budget. "EE n" refers to Execution Evidence.
-Every row holds at `2f35ab8` with tests `cb1cf873c94e5ae3`: the full suite
-passes there (EE 14), and rows whose code a rework changed cite the new
-scenarios. EE 10 and EE 11 were the same for `3196c3f`.
+Every row holds at `1c8caa3` with tests `c3073538570f9c36`: the full suite
+passes there (EE 19), and rows whose code a rework changed cite the new
+scenarios. EE 14 was the same for `2f35ab8`, and EE 10 and EE 11 for
+`3196c3f`. `AC-105` (replaced by `AC-112`) and `AC-109` (replaced by
+`AC-113`) are retired and kept as history only.
 
 | AC / technical criterion | Tests or checks | Disposition and evidence |
 | --- | --- | --- |
@@ -161,16 +185,25 @@ scenarios. EE 10 and EE 11 were the same for `3196c3f`.
 | AC-058 | A17 | Verified. A chain request answered with HTTP 400 stops the run as `failed` naming the chain; the next run asks only for that chain. |
 | AC-059 | H01, H02, H03, `report/test_html.py` no-verifier test | Verified. |
 | AC-064 | every scenario above | Verified for every case it names, with both targeted increases in Scenario Budget, J14 and J15 included for the review's two text-joining failures. |
-| AC-065 | EE 14, inspection of `.github/workflows/ci.yml`, EE 17 | Verified: local runs on 3.13 and 3.14 pass at `2f35ab8`; `ci.yml` (unchanged since `beef245`) runs both; the `main` ruleset still requires "Lint and test" and "TruffleHog secret scan" (EE 17). |
-| AC-066 | EE 14 (macOS, `2f35ab8`), EE 13 (Linux, macOS, Windows in CI, `3196c3f`'s source) | Verified on macOS at `2f35ab8`: 13 of 13 smoke checks through assembly and translation with both providers. Linux and Windows rest on EE 13, reused: since `3196c3f` the source changes only pure-Python logic (a page-file field, its check and copy, a figure's language, the estimate's arithmetic) with no file, path, process or platform code, the smoke script builds no figure, and `scripts/`, `pyproject.toml`, `uv.lock` and `.github/` are unchanged. A CI run on the next pull request re-runs all three on the current source. |
-| AC-067 | EE 14 | Verified on `2f35ab8`: the wheel installs into a fresh environment and imports, and `twine check` passes the wheel and sdist. |
+| AC-065 | EE 19, inspection of `.github/workflows/ci.yml`, EE 17 | Verified: local runs on 3.13 and 3.14 pass at `1c8caa3`; `ci.yml` (unchanged since `beef245`) runs both; the `main` ruleset still requires "Lint and test" and "TruffleHog secret scan" (EE 17). |
+| AC-066 | EE 19 (macOS, `1c8caa3`), EE 13 (Linux, macOS, Windows in CI, `3196c3f`'s source) | Verified on macOS at `1c8caa3`: 13 of 13 smoke checks through assembly and translation with both providers. Linux and Windows rest on EE 13, reused: since `3196c3f` the source changes only pure-Python logic (page-file and verdict fields, their checks and copies, a figure's language, the estimate's arithmetic, image boxes read through PyMuPDF's `get_image_info`, which `read_page_text` already used the module for) with no file, path, process or platform code, and `scripts/`, `pyproject.toml`, `uv.lock` and `.github/` are unchanged. A CI run on the next pull request re-runs all three on the current source. |
+| AC-067 | EE 19 | Verified on `1c8caa3`: the wheel installs into a fresh environment and imports, and `twine check` passes the wheel and sdist. |
 | AC-068 | inspection of `pyproject.toml` | Verified for the package description. README part pending Documenter. |
 | AC-069 | inspection of `.release-please-manifest.json` (`0.4.0`) and `pyproject.toml` (`0.4.0`) | Verified by inspection as for 0.4.0. Pending release after sign-off and merge. |
 | AC-070 | none | Pending Documenter. |
-| AC-071 | EE 14 | Verified for the generated reference pages at `2f35ab8` (no difference after regeneration and formatting). Guide coverage pending Documenter. |
+| AC-071 | EE 19 | Verified for the generated reference pages at `1c8caa3` (no difference after regeneration and formatting). Guide coverage pending Documenter. |
 | AC-072 | none | Pending Documenter: README quick start and examples. |
 | AC-101 | none | Pending Documenter: the README and guides state each listed behavior as the code has it. |
 | AC-102 | EE 14, inspection of the reference pages | Verified for the generated reference pages: `page-json.md` (both figure models), `document-json.md` (`UnitFigure`) and `extraction-checks.md` say a description carries its own language, which can differ from the printed text's, and `cost-jsonl.md` lists `TYPICAL_CHAIN_BREAK_SHARE` and `TYPICAL_PDF_TOKENS_PER_PAGE`; all are current. Pending Documenter: the guides (translation's decision for a description, the estimate before and after the verdicts). |
+| AC-103 | W09, W23–W26; inspection (EE 21) | Verified. W09: the extractor's figure naming row 1, cell 1 of ref `t1` is stored in the page file as `{"cell": 1, "row": 1, "table": "p0000-001"}`, beside its description and language, and the page-break judge's request shows it. W23–W25: `content` fails a cell in a text item, in a row the table lacks and in a cell a row does not list because a span covers it, naming the figure, and passes a cell beside the spanning one. W26: a page file whose figure lacks `cell` is extracted again with a warning, and one with no figure is reused. The rules ask for each picture in a cell as a figure item after its table (EE 21). Controls EE 20. |
+| AC-104 | W09, W10, W11 | Verified. W09: a picture in a one-page table stays a figure unit and the cell holding its page cell lists it. W10: in a table joined across pages, each page's picture is listed by the answer cell whose sources hold its page cell (`[[[], []], [[], ["u-p0000-002"]], [[], ["u-p0001-002"]]]`), and no chain request offers either picture. W11: an answer naming a placed picture in a cell's figures is sent back with `references`, and the program still lists it. Controls EE 20. |
+| AC-106 | W01–W03, W12–W21, W22; inspection (EE 21) | Verified. W01–W03: verdicts with a continuing cell beside a new row (more text, or the label printed again) and beside a split row pass every break check on the first attempt. W12–W17: `joins` fails an earlier cell the table does not have, one whose rows end above the last row, a later cell the first row after the header does not have, a text join with no later cell, an earlier cell named twice, and a value in `cell_joins` for a named later cell, each with its message. W18–W19: `repeats` fails a `repeat` whose later cell is empty or holds other text. W20–W21: the verifier's comparison gives one difference for a continuing cell joined another way or not named. W22: a verdict file whose piece lacks `continuing_cells` is judged again with a warning. A decision at a break whose judgments differ uses page-break verification's agent and checks (EE 21). Controls EE 20. |
+| AC-107 | W01–W07 | Verified. W01, W02: after `append_rows`, the label is one cell with `row_span` 4 holding its text from both pages, joined by `space`, or kept once with the later copy left out as `repeat_cell`; the joiner request carries the continuing cell. W03: after `merge_split_row`, the spanning cell (`row_span` 3) holds the empty cell under it, and the other cells keep their rows. W04–W06: `verdict_joins` sends back a spanning cell that holds another earlier cell, sits apart from its later cell, or ends above rows of the cells beside it; W07: `coverage` sends back one that loses the later cell. Each is accepted when corrected. Controls EE 20. |
+| AC-108 | W08 | Verified. A table joined from a heading item inside a box to a table on the next page is a table unit with role `body` and label `Body`, the outline has one node, the outliner request does not name it, and no `section_path` names it. Control EE 20. |
+| AC-110 | EE 19, inspection of the reference pages | Verified for the generated reference pages at `1c8caa3`: `page-break-json.md` and `page-break-checks.md` give `continuing_cells` and its rules, `assembly-checks.md` the spanning-cell and placed-figure rules, `document-json.md` a unit's role and label from its earliest item of the unit's kind, `page-json.md` and `document-json.md` a figure's `cell` and the cells' figures, and `extraction-checks.md` the `images_dropped` hint; all are current. Pending Documenter: the guides. |
+| AC-111 | none | Pending User: reruns with real Anthropic models of the PDFs and pages the condition names, reviewed and accepted. |
+| AC-112 | W27–W33; inspection (EE 21) | Verified. W27, W28: `read_page_text` keeps images whose shorter side is at least 18 points, on the upright grid, the same boxes for a page shown upright and one shown turned a quarter turn, and leaves out a 17-point-wide image. W29: with the verifier off, an answer leaving out a table's picture is kept on its first answer and lists one `images_dropped` issue with page 0, the table's ID and the image's box. W30: with the verifier on, its request lists that difference under the hints heading, and a passing verdict lists nothing. W31–W33: nothing is listed for one figure covering two images, an image holding the whole table (a scanned page), or an image outside the table. Controls EE 20. |
+| AC-113 | W01–W33, EE 19 | Verified. Every case it names has a scenario: a cell going on with more text beside a new row (W01) and with empty cells under it beside a split row (W03), a joined table from a heading item (W08), pictures in cells on one page (W09) and across pages (W10), and a left-out picture kept and listed without being sent back (W29) beside a figure covering several images (W31) and a scanned page (W32). All run against the stand-in with no network calls to model providers. |
 | AC-073 | none | Pending Documenter: the 0.4.0 entry in `artifacts/next_cycle_inputs.md`. |
 | AC-074 | none | Pending Documenter: this cycle's entry in `artifacts/next_cycle_inputs.md`. |
 | AC-075 | none | Pending User: real run through assembly with default settings, reviewed and accepted. |
@@ -224,17 +257,43 @@ Third user addition (asked and approved by the user on 2026-12-02, during the
 third reverification): a targeted increase of `assembling/chains.py` from 15
 to 16, for E4 only. No other area was increased.
 
+Fourth reverification (2026-12-02). Correcting the 116 tests broken by the
+replaced contracts (required `continuing_cells`, a figure's `cell`,
+`PageText.images`, the hint list ending with `images_dropped`, one `joins`
+message reworded by design) keeps those scenarios' allocations, or none for
+0.4.0 scenarios this cycle never charged; so does adding the new
+"Continuing cells" field to the 0.4.0 break-card test's list of every verdict
+field. New scenarios for the twelfth rework, W01–W33, all done, are in the
+table below. Each is charged to the files whose new behavior it materially
+verifies. W11's check that the program still lists the picture repeats W10's
+behavior and is not charged to `assembling/chains.py`. W29 and W30 reach the
+hint through the unchanged extraction flow and are charged to
+`extracting/validators.py` only.
+
+Fourth user addition (asked and approved by the user on 2026-12-02, during the
+fourth reverification, for the twelfth rework's scenarios only):
+`assembling/chains.py` from 16 to 22 (W01, W02, W03, W08, W09, W10),
+`assembling/validators.py` from 9 to 16 (W01, W03–W07, W11),
+`verifying/validators.py` from 5 to 13 (W01, W03, W12–W21) and
+`extracting/validators.py` from 5 to 9 (W23–W25, W29–W33). No other area was
+increased. The question named "a page without page text" as W33's case; W33
+tests an image outside the table instead, within the same count. With no
+page text there are no image boxes, and the hint, which loops over them, has
+nothing to list by construction; the image outside the table tests a
+condition of the hint that no other scenario reaches.
+
 | Source file | Reused coverage | Active-change allocations | User additions |
 | --- | --- | --- | --- |
-| `assembling/chains.py` | none | J01–J15, E4 (16) | Increase to 13, then 15, then 16 (E4 only), approved by the user |
-| `extracting/extraction.py` | 0.4.0 extraction tests | E4 (1) | none |
-| `extracting/schemas.py` | 0.4.0 extraction tests | E3, E4 (2) | none |
-| `extracting/validators.py` | 0.4.0 validator tests | E2 (1) | none |
+| `assembling/chains.py` | none | J01–J15, E4, W01, W02, W03, W08, W09, W10 (22) | Increase to 13, then 15, then 16 (E4 only), then 22 (twelfth rework), approved by the user |
+| `extracting/extraction.py` | 0.4.0 extraction tests | E4, W09 (2) | none |
+| `extracting/schemas.py` | 0.4.0 extraction tests | E3, E4, W26 (3) | none |
+| `extracting/validators.py` | 0.4.0 validator tests | E2, W23–W25, W29–W33 (9) | Increase to 9 (twelfth rework) approved by the user |
+| `extracting/text_layer.py` | 0.4.0 text-layer test | W27, W28 (2) | none |
 | `assembling/assembly.py` | none | A02, A03, A04, A06, A09, A10, A12–A18, A22, A24 (15) | Increase to 15 approved by the user |
 | `assembling/llm.py` | none | A04, A05, A08, A19, A20, A21, A23, A28 (8) | Increase to 8 approved by the user |
-| `assembling/validators.py` | none | A01, A02, A06, A07, A11, J16–J19 (9) | Increase to 9 approved by the user |
+| `assembling/validators.py` | none | A01, A02, A06, A07, A11, J16–J19, W01, W03–W07, W11 (16) | Increase to 9, then 16 (twelfth rework), approved by the user |
 | `assembling/agents.py` | none | A01, A02, A07, A11 (4) | none |
-| `assembling/prompts.py` | none | A04, A10, A25, J14 (4) | none |
+| `assembling/prompts.py` | none | A04, A10, A25, J14, W01 (5) | none |
 | `translating/translation.py` | none | T01–T04, T15 (5) | none |
 | `translating/validators.py`, `translating/agents.py` | none | T05 (1 each) | none |
 | `translating/llm.py` | none | T06, T07 (2) | none |
@@ -245,11 +304,13 @@ to 16, for E4 only. No other area was increased.
 | `cli.py` | 0.4.0 CLI tests | T12, T13, C01, C02 (4) | none |
 | `config/schemas.py` | example-file test | X02, A27, T11, G01 (two rows) (5) | none |
 | `report/html.py` | 0.4.0 report tests | H01, H02, H03 (3) | none |
-| `verifying/validators.py` | 0.4.0 hint tests | A05 (1) | none |
+| `verifying/validators.py` | 0.4.0 hint tests | A05, W01, W03, W12–W21 (13) | Increase to 13 (twelfth rework) approved by the user |
+| `verifying/prompts.py` | 0.4.0 page-break prompt tests | W09 (1) | none |
+| `verifying/schemas.py` | 0.4.0 page-break tests | W22 (1) | none |
 | `providers/ledger_model.py` | 0.4.0 ledger tests | J01 (1) | none |
 | `providers/uploads.py` | 0.4.0 upload tests | A08 (1) | none |
 | `utils/answers.py` | none | A16, A17 (2) | none |
-| Other changed modules | reused suites | none | none |
+| Other changed modules | reused suites; `extracting/prompts.py`, `assembling/schemas.py`, `review.py` and `report/html.py`'s new line by inspection, doctests and the corrected tests | none | none |
 
 Test paths below are under `tests/pydelity/`. "…" repeats the file above.
 
@@ -333,11 +394,37 @@ Test paths below are under `tests/pydelity/`. "…" repeats the file above.
 | E2 | `languages` check: a description tag in capitals passes, `not a tag` fails naming the item (expanded) | `extracting/test_validators.py::test_languages_check_finds_invalid_tags_and_text_without_a_language` | Done |
 | E3 | A page file whose figure lacks `description_language` is extracted again with a warning; a page file with no figure is reused | `extracting/test_extraction.py::test_a_page_file_whose_figure_has_no_description_language_is_extracted_again` | Done |
 | E4 | English printed text, Arabic description tagged `AR`, translated into English: `ar` in the page file, `ar` and `en` in `document.json`, only the description sent, translation and plain version | `translating/test_translation.py::test_a_figure_s_description_in_another_language_is_translated_and_its_text_is_not` | Done |
+| W01 | A label cell goes on past an `append_rows` break with more text (`space`): break checks pass, the joiner request carries the continuing cell, one cell with `row_span` 4 holds both texts, accepted on the first answer | `assembling/test_chains.py::test_a_cell_that_goes_on_past_a_break_spans_its_rows_on_both_pages` (`more text on the later page`) | Done |
+| W02 | The label printed again (`repeat`): kept once, the later copy left out as `repeat_cell` | `…` (`the label printed again`) | Done |
+| W03 | A label cell goes on beside a `merge_split_row` with an empty cell under it: break checks pass, the spanning cell (`row_span` 3) holds it, the other cells keep their rows | `…::test_a_cell_that_goes_on_beside_a_split_row_spans_the_empty_cell_under_it` | Done |
+| W04 | `verdict_joins`: a spanning cell holding another earlier cell is sent back, then accepted | `…::test_a_spanning_cell_that_breaks_its_rules_is_sent_back_with_what_it_breaks` (`it holds another earlier cell`) | Done |
+| W05 | `verdict_joins`: a spanning cell apart from its later cell | `…` (`it sits apart from its later cell`) | Done |
+| W06 | `verdict_joins`: a spanning cell ending above rows of the cells beside it | `…` (`it ends above rows of the cells beside it`) | Done |
+| W07 | `coverage`: an answer losing the later cell | `…` (`the later cell is lost`) | Done |
+| W08 | A table joined from a heading item is a table unit with its table pieces' role and label, and no outline node or `section_path` entry | `…::test_a_table_joined_from_a_heading_item_is_a_table_unit_and_no_outline_node` | Done |
+| W09 | A picture in a one-page table's cell: the page file's `cell` names the table's ID, the judge request shows it, the cell lists the figure unit | `…::test_a_picture_placed_in_a_table_cell_is_listed_by_that_cell` | Done |
+| W10 | Pictures in a joined table's cells: each listed by the answer cell holding its page cell, neither offered to the chain | `…::test_pictures_placed_in_a_joined_table_s_cells_are_listed_by_the_cells_holding_them` | Done |
+| W11 | `references`: a cell naming a placed picture is sent back, and the program lists it | `…::test_a_cell_naming_a_placed_picture_is_sent_back_and_the_program_lists_it` | Done |
+| W12–W17 | `joins` fails six bad continuing cells, each with its message | `verifying/test_validators.py::test_a_continuing_cell_that_breaks_its_rules_fails_the_joins_check` (six rows) | Done |
+| W18, W19 | `repeats` fails a `repeat` continuing cell whose later cell is empty or holds other text | `…::test_a_continuing_cell_repeat_with_no_text_or_another_text_fails_repeats` (two rows) | Done |
+| W20, W21 | The verifier's comparison gives one difference for a continuing cell joined another way or not named | `…::test_a_continuing_cell_that_differs_is_one_difference` (two rows) | Done |
+| W22 | A verdict file whose piece lacks `continuing_cells` is judged again with a warning | `verifying/test_verification.py::test_a_verdict_file_whose_piece_lacks_continuing_cells_is_judged_again` | Done |
+| W23–W25 | `content` fails a figure's cell in a text item, in a missing row, and in a cell its row does not list; a cell beside a spanning one passes | `extracting/test_validators.py::test_content_check_needs_a_figure_s_cell_to_be_a_cell_of_a_table_item` | Done |
+| W26 | A page file whose figure lacks `cell` is extracted again with a warning; a page file with no figure is reused | `extracting/test_extraction.py::test_a_page_file_whose_figure_has_no_cell_is_extracted_again` | Done |
+| W27, W28 | Image boxes on the upright grid for a page shown upright and turned; a 17-point-wide image left out | `extracting/test_text_layer.py::test_images_are_found_at_their_upright_place_and_narrow_ones_are_left_out` (two rows) | Done |
+| W29 | Verifier off: a picture left out of a table is kept on the first answer and listed as one `images_dropped` issue with the page and table ID | `extracting/test_extraction.py::test_a_picture_left_out_of_a_table_is_listed_or_shown_to_the_verifier` (`no_verifier`) | Done |
+| W30 | Verifier on: its request lists the difference under the hints heading; a passing verdict lists nothing | `…` (`passed`) | Done |
+| W31–W33 | `images_dropped` lists nothing for one figure over two images, an image holding the whole table, and an image outside the table | `extracting/test_validators.py::test_images_dropped_hint_lists_no_covered_whole_page_or_outside_image` (three rows) | Done |
 
 ## Execution Evidence
 
 All commands ran from `/Users/tzz/Projects/private/idi/pydelity`, EE 1–13 on
-2026-12-01 and EE 14–18 on 2026-12-02. EE 1–6 and 9 ran on `990f502` with the
+2026-12-01 and EE 14–21 on 2026-12-02. EE 19–21 are the fourth reverification
+on `1c8caa3` with tests `c3073538570f9c36`; EE 19 supersedes EE 14 as
+evidence for the current source. EE 15 and EE 16 still hold: `costs/`,
+`pipeline/`, `assembling/assembly.py` and `translating/` are unchanged since
+`2f35ab8`, and the functions EE 15 controls (`_figure`, `_language_problems`,
+`_standard_form`) are unchanged. EE 1–6 and 9 ran on `990f502` with the
 Tester test tree; EE 2 (Python 3.13), EE 4, EE 7 and EE 8 ran again on
 `af82b79`. EE 10–12 are the second reverification on `3196c3f` with tests
 `67acfd8ca54afa25`. EE 14–18 are the third reverification on `2f35ab8` with
@@ -589,9 +676,114 @@ unchanged. EE 13 is reused for `AC-066` on Linux and Windows only.
     `_rules`, so the extraction verifier gets the new sentences on a figure's
     two languages, which name no language. `check_languages` stays in
     extraction's checks. The test changes hold no workflow identifiers.
+19. Fourth reverification, `1c8caa3` with tests `c3073538570f9c36`
+    (`git diff 1c8caa3 -- tests`: 1,517 lines added and 13 removed, in
+    `assembling/conftest.py`, `assembling/test_chains.py`,
+    `extracting/conftest.py`, `extracting/test_extraction.py`,
+    `extracting/test_text_layer.py`, `extracting/test_validators.py`,
+    `report/test_html.py`, `test_api.py`, `translating/test_translation.py`,
+    `verifying/test_validators.py` and `verifying/test_verification.py`):
+    - Before any test change: `HEAD`'s committed tests, from a `git archive
+      HEAD` copy in `/tmp/claude-501/refcheck4`, run with this repository's
+      `.venv` (its editable install imports the unchanged `src/`):
+      `.venv/bin/pytest -p no:cacheprovider --numprocesses auto -q` gave 253
+      passed, 104 failed and 12 errors, the 116 the handoff lists. Each is a
+      replaced contract: a table piece without `continuing_cells`, a figure
+      without `cell`, a `PageText` without `images`, a hint list without
+      `images_dropped`, or the reworded `joins` message for a repeat in
+      `cell_joins`. The fixtures and literals gained `continuing_cells` (`[]`
+      for `append_rows` and `merge_split_row`, else null), `"cell": None` and
+      `images=()`, three hint lists gained `images_dropped`, and the message
+      took its new wording; no assertion was weakened. Then 369 passed.
+    - Python 3.13 with W01–W33: `.venv/bin/pytest --numprocesses auto -q -p
+      no:warnings`: 400 passed, 0 failed, 0 skipped. Doctests
+      (`--doctest-modules src`): 52 passed, 1 skipped.
+    - Python 3.14.10: `UV_PROJECT_ENVIRONMENT=/tmp/claude-501/venv-py314 uv run
+      --locked --python 3.14 pytest --numprocesses auto -q -p no:warnings`
+      (outside the sandbox, for the uv cache): 400 passed.
+    - Stability: the full suite passed 400 of 400 five times in a row with
+      `--numprocesses auto`.
+    - Lint: `ruff check`, `ruff format --check` (124 files), `ty check` and
+      `interrogate` (100%) on `scripts src tests` all pass. `ty` first flagged
+      the new `_plan_pages` helper's `list` parameter type, which now takes a
+      `Sequence`.
+    - The runs in EE 19 and EE 20 were on the tests before one move: the
+      new `images_dropped` test in `extracting/test_extraction.py` was then
+      moved, unchanged, to its alphabetical place. On the final tests
+      (`c3073538570f9c36`), the Python 3.13 suite (400 passed), `ruff check`,
+      `ruff format --check` and `ty check` were run again and pass.
+    - Reference pages: `git archive HEAD` into `/tmp/claude-501/refcheck4`,
+      `uv run --locked python scripts/generate_reference_docs.py` there, `git
+      init` there (`prek` needs a repository), then `uv run --locked prek exec
+      prettier-markdown -- prettier --write docs/src/content/docs/reference`
+      (outside the sandbox): no difference from
+      `docs/src/content/docs/reference` at `HEAD` (an untracked local `.claude`
+      folder there is not a page).
+    - Wheel: `uv build --out-dir /tmp/claude-501/smoke-dist4`, then
+      `.venv/bin/python scripts/smoke_installed_wheel.py --wheel
+      /tmp/claude-501/smoke-dist4/pydelity-0.4.0-py3-none-any.whl` (outside the
+      sandbox, for PyPI): exit 0, 13 of 13 checks, each provider's CLI and API
+      runs completing every step through translation with one upload and 8
+      model requests to the stand-in. `uvx --from twine twine check`: wheel and
+      sdist passed. macOS arm64 only.
+20. Negative controls for W01–W33: scratch plugin `negctl_rework12.py` and
+    runner `run_controls.sh` in this session's scratchpad (outside the
+    repository), loaded with `-p negctl_rework12` and chosen by `CONTROL`,
+    each taking out one rule or putting back one behavior from before the
+    rework, over the 31 new test rows. With no control all 31 pass. Each
+    control fails exactly the rows named, for the intended reason (checked on
+    W03, W08, W09, W22 and W29), and no other:
+    - `no_continuing_cells` (assembly applies no continuing cell): W01–W07
+      (W03's table rows differ from the expected rows).
+    - `no_spanning_rules`: W04–W06. `no_reach_rule`: W06.
+    - `first_piece_role` (role and label from the first piece): W08 (role
+      `heading`).
+    - `no_figure_cell` (page files record no cell): W09–W11 (W09's page file
+      holds null). `nothing_placed`: W09–W11. `placed_figure_named_ok`: W11.
+    - `no_earlier_cell_rule`: W12, W13. `no_later_cell_rule`: W14, W15, W17.
+      `no_named_twice_rule`: W16. `no_continuing_repeat_rule`: W18, W19.
+      `continuing_cells_not_compared`: W20, W21.
+    - `old_verdict_loads` (a piece without the field loads): W22 (no warning).
+      `old_page_file_loads` (a figure without `cell` loads): W26.
+    - `no_figure_cell_check`: W23–W25 (one test).
+    - `small_images_kept` (no 18-point floor): W27, W28.
+      `unrotated_image_boxes` (no rotation matrix): W28 only.
+    - `no_images_hint`: W29, W30. `figure_ignored`: W31.
+      `whole_page_image_counts`: W32. `outside_counts`: W33.
+    Three first-draft controls were wrong and were fixed before these
+    results: `pymupdf.Matrix()` is the zero matrix rather than the identity,
+    so it failed W27, W29 and W30 too; the two loader controls rewrote files they
+    did not change, which changed page-file digests and failed W22 under
+    `old_page_file_loads`; and the three hint controls gave a shorter message,
+    which failed W29 and W30.
+21. Inspection, `1c8caa3`:
+    - A decision at a break whose judgments differ (`assembling/llm.py`) uses
+      `create_break_agent` and `run_break_checks`, page-break verification's
+      own rules and checks, so a decision's continuing cells meet W12–W19's
+      rules; `assembling/llm.py` and `assembly.py` are unchanged by the
+      rework.
+    - `extracting/prompts.py`'s rules ask for each picture in a table cell as
+      a figure item after its table, with its cell; `extract_page` and
+      `verify_page` share `_rules`.
+    - `_figure_cell` stores null for a table ref naming no item, as for
+      `caption_of`; `_placed_cells` keeps a figure only when its table, row
+      and cell exist; `_placed_in` lists a placed figure only in a slot whose
+      sources hold its page cell, so one whose page cell a verdict leaves out
+      is listed by no cell. DEV-019 claims these; no scenario covers the last.
+    - Developer's DEV-017 to DEV-019 claims match the code and these results.
+      Its scratch `check_dev_*` scripts are not used as evidence. The test
+      changes hold no workflow identifiers.
 
 ## Open Findings and Dependencies
 
+- Fourth reverification: no defect found. The 116 failing tests were the
+  replaced contracts and are corrected. Linux and Windows smoke runs for the
+  current source wait for the next pull request's CI (see `AC-066`); not a
+  Testing gap. No scenario covers a placed picture whose page cell a verdict
+  leaves out (EE 21, inspection only); no condition requires one.
+- Pending Documenter: `AC-110`'s guides, besides the earlier `AC-068`
+  (README), `AC-070`–`AC-074`, `AC-101` and `AC-102`'s guides. Pending User:
+  `AC-111`, besides `AC-075`–`AC-077`. Pending release: `AC-069`.
 - Third reverification: no defect found. The 20 failing tests were the
   replaced contract and are corrected. Linux and Windows smoke runs for the
   current source wait for the next pull request's CI (see `AC-066`); not a
@@ -609,6 +801,46 @@ unchanged. EE 13 is reused for `AC-066` on Linux and Windows only.
   `AC-069`.
 
 ## Resume or Handoff
+
+### Fourth reverification (complete)
+
+Assignment: `FULL`, target `NONE`, at `1c8caa3` with tests
+`c3073538570f9c36` (uncommitted), as a rerun state of recovery frame 1 (the
+twelfth user rework, owner Scoper, `RerunThrough: REVIEWING_FINAL`,
+`ResumeAt: SYNCHRONIZING`). Mode `REVERIFY`.
+
+Reconciliation:
+
+- The rework adds `continuing_cells` to table pieces (verdict, checks,
+  verifier comparison, report), spanning cells in assembly's prompt, joins
+  and `verdict_joins`, a joined unit's role and label from its own kind, a
+  figure's `cell` (extraction rules, `content`, page file, `item_line`, cell
+  figures in `document.json`, `references`), `PageText.images` and the
+  `images_dropped` hint. Every earlier scenario passes at `1c8caa3` after the
+  116 tests' corrections (EE 19), so their evidence holds. EE 14's suite,
+  lint, reference and wheel results are replaced by EE 19 for the current
+  source; EE 15 and EE 16 still hold.
+- New evidence: W01–W33 with controls (EE 20) and inspection (EE 21), under
+  the user's fourth budget increase. W33 tests an image outside the table in
+  place of the question's "page without page text" (Scenario Budget).
+- Developer's DEV-017 to DEV-019 claims match the code and these results.
+
+Conclusion: Testing is complete for the full assessment (`FULL`, target
+`NONE`) of `1c8caa3`'s source with tests `c3073538570f9c36`. Every current AC
+has current Testing evidence or a recorded later-role dependency: `AC-068`
+README, `AC-070`–`AC-074`, `AC-101`, `AC-102`'s and `AC-110`'s guides
+(Documenter), `AC-075`–`AC-077` and `AC-111` real runs (User) and `AC-069`
+release (after sign-off and merge). No check is unrun, failed or flaky, no
+defect is open, and no question blocks.
+
+Handoff: Implementation Reviewer, review kind `IMPLEMENTATION`, as the next
+rerun state of recovery frame 1, in a session separate from the conversations
+that produced the scope, design, implementation, tests and this report.
+Reviewer checks `AC-103`, `AC-104`, `AC-106`–`AC-108`, `AC-112` and
+`AC-113` against W01–W33 and EE 20, `AC-110`'s reference pages against EE
+19, and the `AC-066` reuse for Linux and Windows. The test changes are not
+committed yet. Scratch plugins and scripts (EE 15, EE 16, EE 20) are outside
+the repository.
 
 ### Third reverification (complete)
 

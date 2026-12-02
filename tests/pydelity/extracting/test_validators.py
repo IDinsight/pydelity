@@ -36,6 +36,7 @@ from pydelity.extracting.validators import (
     check_containers,
     check_content,
     check_form_fields,
+    check_images_dropped,
     check_labels,
     check_languages,
     check_reading_order,
@@ -253,6 +254,48 @@ def _field(
     }
 
 
+def _figure_in(
+    cell: dict[str, object] | None,
+    *,
+    answer_item: Callable[..., AnswerItem],
+    box: list[int],
+    ref: str,
+) -> AnswerItem:
+    """Make a figure item, shown in a table cell or on its own.
+
+    Parameters
+    ----------
+    cell
+        The table cell it is shown in, as the model would send it, or ``None``.
+    answer_item
+        The fixture that builds an item.
+    box
+        Its box on the grid.
+    ref
+        Its ref.
+
+    Returns
+    -------
+    AnswerItem
+        The figure.
+    """
+
+    return answer_item(
+        box=box,
+        figure={
+            "cell": cell,
+            "description": "A drawing of a cat.",
+            "description_language": "en",
+            "text": None,
+        },
+        kind="figure",
+        label="Figure",
+        language=None,
+        ref=ref,
+        text=None,
+    )
+
+
 def _form_field(
     *,
     checked: bool | None = None,
@@ -403,6 +446,7 @@ def test_a_page_answered_as_one_full_page_figure_passes_every_check_and_hint(
     figure = answer_item(
         box=[0, 0, 1000, 1000],
         figure={
+            "cell": None,
             "description": "A photograph of a harbor at dawn.",
             "description_language": "en",
             "text": None,
@@ -430,6 +474,7 @@ def test_a_page_answered_as_one_full_page_figure_passes_every_check_and_hint(
         "form_fields": [],
         "text_dropped": [],
         "text_added": [],
+        "images_dropped": [],
     }
 
 
@@ -517,6 +562,7 @@ def test_artifacts_hint_agrees_when_furniture_is_covered_at_one_of_its_places(
         furniture={
             "R1": ((100, 30, 300, 45), (420, 480, 580, 495), (700, 955, 900, 970))
         },
+        images=(),
         lines=(),
     )
     answer = _answer(
@@ -565,6 +611,7 @@ def test_artifacts_hint_names_uncovered_furniture_and_skips_what_it_cannot_judge
                 (120, 380, 140, 395),
             )
         },
+        images=(),
         lines=(),
     )
     answer = _answer(
@@ -652,6 +699,7 @@ def test_captions_check_needs_each_caption_to_name_a_non_caption_item(
         answer_item(
             box=[100, 100, 900, 500],
             figure={
+                "cell": None,
                 "description": "A bar chart of rainfall by month.",
                 "description_language": "en",
                 "text": None,
@@ -748,7 +796,12 @@ def test_content_check_finds_wrong_fields_for_the_kind_and_bad_table_grids(
         ),
         answer_item(entries=[], kind="list", ref="empty_list", text=None),
         answer_item(
-            figure={"description": "  ", "description_language": "en", "text": None},
+            figure={
+                "cell": None,
+                "description": "  ",
+                "description_language": "en",
+                "text": None,
+            },
             kind="figure",
             label="Figure",
             ref="blank_figure",
@@ -811,6 +864,78 @@ def test_content_check_finds_wrong_fields_for_the_kind_and_bad_table_grids(
     ), found
 
 
+def test_content_check_needs_a_figure_s_cell_to_be_a_cell_of_a_table_item(
+    answer_item: Callable[..., AnswerItem],
+    no_page_text: PageText,
+    page_context: Callable[..., PageContext],
+) -> None:
+    """A figure shown in a table cell names a cell the table item's rows give.
+
+    The table's second row has a cell spanning two rows, so its third row gives one
+    cell. A figure in that cell passes. Figures shown in a text item, in a fourth row
+    and in a second cell of the third row each fail, naming the figure.
+    """
+
+    table = answer_item(
+        box=[100, 300, 900, 700],
+        kind="table",
+        ref="t1",
+        table={
+            "header_rows": 1,
+            "rows": [
+                [_cell("Animal"), _cell("Picture")],
+                [_cell("Cat", row_span=2), _cell(None)],
+                [_cell(None)],
+            ],
+        },
+        text=None,
+    )
+    answer = _answer(
+        answer_item(box=[100, 100, 900, 150], ref="x1"),
+        table,
+        *(
+            _figure_in(
+                {"cell": cell, "row": row, "table": named},
+                answer_item=answer_item,
+                box=[550, 400 + 60 * index, 850, 450 + 60 * index],
+                ref=ref,
+            )
+            for index, (ref, named, row, cell) in enumerate(
+                [
+                    ("good", "t1", 2, 0),
+                    ("in_text", "x1", 0, 0),
+                    ("no_row", "t1", 3, 0),
+                    ("no_cell", "t1", 2, 1),
+                ]
+            )
+        ),
+    )
+
+    failures = check_content(answer, page_context(), no_page_text)
+
+    found = _found(failures)
+    assert _matches(
+        found,
+        [
+            (
+                "in_text",
+                "item 'in_text' is shown in a cell of 'x1', which is not a table "
+                "item on the page",
+            ),
+            (
+                "no_row",
+                "item 'no_row' is shown in row 3, cell 0 of table 't1', which that "
+                "table does not have",
+            ),
+            (
+                "no_cell",
+                "item 'no_cell' is shown in row 2, cell 1 of table 't1', which that "
+                "table does not have",
+            ),
+        ],
+    ), found
+
+
 def test_every_hint_difference_is_a_review_issue_and_never_a_check_failure(
     answer_item: Callable[..., AnswerItem],
     page_context: Callable[..., PageContext],
@@ -842,7 +967,9 @@ def test_every_hint_difference_is_a_review_issue_and_never_a_check_failure(
             )
         ],
     )
-    page_text = PageText(furniture={"R1": ((100, 20, 600, 60),)}, lines=stored)
+    page_text = PageText(
+        furniture={"R1": ((100, 20, 600, 60),)}, images=(), lines=stored
+    )
     answer = _answer(
         answer_item(box=[100, 20, 600, 60], ref="h", text=header),
         answer_item(box=[100, 400, 900, 440], ref="t2", text=stored[2]),
@@ -878,6 +1005,7 @@ def test_every_hint_difference_is_a_review_issue_and_never_a_check_failure(
         ("form_fields", 1),
         ("text_dropped", 1),
         ("text_added", 1),
+        ("images_dropped", 0),
     ]
     assert [(issue.check, issue.item_id) for issue in issues] == [
         ("reading_order", "p0000-003"),
@@ -968,6 +1096,49 @@ def test_form_fields_hint_compares_fillable_fields_with_field_items(
     ), found
 
 
+@pytest.mark.parametrize(
+    ("images", "figure_box"),
+    [
+        (((200, 400, 300, 450), (500, 400, 600, 450)), [150, 350, 650, 500]),
+        (((0, 0, 1000, 1000),), None),
+        (((100, 800, 300, 900),), None),
+    ],
+    ids=["figure_over_two_images", "scanned_page", "outside_the_table"],
+)
+def test_images_dropped_hint_lists_no_covered_whole_page_or_outside_image(
+    answer_item: Callable[..., AnswerItem],
+    figure_box: list[int] | None,
+    images: tuple[tuple[int, ...], ...],
+    page_context: Callable[..., PageContext],
+) -> None:
+    """An image a figure covers, holding the table or outside it is not a difference.
+
+    One figure whose box holds the centers of two images in a table covers both. An
+    image as large as the page, as on a scanned page, holds the whole table. An
+    image whose center lies below the table is not in it.
+    """
+
+    table = answer_item(
+        box=[100, 300, 900, 700],
+        kind="table",
+        ref="t1",
+        table={"header_rows": 0, "rows": [[_cell("Cat"), _cell(None)]]},
+        text=None,
+    )
+    figures = (
+        []
+        if figure_box is None
+        else [_figure_in(None, answer_item=answer_item, box=figure_box, ref="f1")]
+    )
+    page_text = PageText(furniture={}, images=images, lines=())
+
+    differences = check_images_dropped(
+        _answer(table, *figures), page_context(), page_text
+    )
+
+    assert differences == []
+
+
 def test_labels_check_names_misfit_labels_and_lets_other_stand_in_for_missing_ones(
     answer_item: Callable[..., AnswerItem],
     no_page_text: PageText,
@@ -1054,6 +1225,7 @@ def test_languages_check_finds_invalid_tags_and_text_without_a_language(
         answer_item(
             box=[100, 300, 900, 700],
             figure={
+                "cell": None,
                 "description": "A map of the river.",
                 "description_language": "EN",
                 "text": None,
@@ -1067,6 +1239,7 @@ def test_languages_check_finds_invalid_tags_and_text_without_a_language(
         answer_item(
             box=[100, 720, 900, 900],
             figure={
+                "cell": None,
                 "description": "A round seal.",
                 "description_language": "not a tag",
                 "text": "OFFICIAL",
@@ -1297,12 +1470,13 @@ def test_text_hints_are_skipped_when_the_text_layer_cannot_be_compared(
 
     layer = PageText(
         furniture={},
+        images=(),
         lines=(
             "Payments are due by the end of March.",
             "Late payments add a penalty of five percent.",
         ),
     )
-    blank = PageText(furniture={}, lines=("   ", "* * *"))
+    blank = PageText(furniture={}, images=(), lines=("   ", "* * *"))
     partial = _answer(answer_item(text="Payments are due by the end of March."))
     unrelated = _answer(answer_item(text="Bring a packed lunch on Thursday."))
     pages = [

@@ -8,7 +8,10 @@ say.
 """
 
 # Standard Library
+import json
+
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 # Third Party Library
 import pytest
@@ -20,10 +23,35 @@ from pydelity.assembling.schemas import DocumentFile, Unit
 from tests.fixtures.mock_providers import MockProviders, RecordedRequest
 
 
+def _break_checks(earlier_page_index: int) -> list[tuple[str, bool, int]]:
+    """Give each check of a break's verdict file with whether it passed and when.
+
+    Parameters
+    ----------
+    earlier_page_index
+        The page before the break.
+
+    Returns
+    -------
+    list[tuple[str, bool, int]]
+        Each check's name, whether the kept verdict passed it, and the attempts.
+    """
+
+    path = Path(
+        f"out/page_breaks/{earlier_page_index:04d}-{earlier_page_index + 1:04d}.json"
+    )
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    return [
+        (check["name"], check["passed"], check["attempts"])
+        for check in stored["checks"]
+    ]
+
+
 def _cell(
     *sources: str,
     col_span: int = 1,
     figures: Sequence[str] = (),
+    row_span: int = 1,
     separator: str | None = None,
 ) -> dict[str, object]:
     """Write one cell of a table row in a chain answer.
@@ -36,19 +64,21 @@ def _cell(
         How many columns the cell spans.
     figures
         The figure items the cell shows.
+    row_span
+        How many rows the cell spans.
     separator
         What goes between neighboring sources that no verdict joins.
 
     Returns
     -------
     dict[str, object]
-        The cell, spanning one row.
+        The cell.
     """
 
     return {
         "col_span": col_span,
         "figures": list(figures),
-        "row_span": 1,
+        "row_span": row_span,
         "separator": separator,
         "sources": list(sources),
     }
@@ -73,6 +103,98 @@ def _chain(*units: dict[str, object]) -> dict[str, object]:
         "reason": "The content carries on across the break.",
         "units": list(units),
     }
+
+
+def _label_pages(
+    later_label: str | None,
+    *,
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> list[dict[str, object]]:
+    """Write two pages of a plan whose week label spans the rows beside it.
+
+    Parameters
+    ----------
+    later_label
+        The text of the later page's first cell, under the label, which spans the
+        later table's two rows; ``None`` for an empty cell.
+    page_answer
+        The `page_answer` fixture.
+    page_item
+        The `page_item` fixture.
+
+    Returns
+    -------
+    list[dict[str, object]]
+        The page answers. The earlier table has a header row, then ``Week 1``
+        spanning its last two rows beside ``Counting`` and ``Number bonds``. The
+        later table has no header row: ``Shapes`` and ``Patterns`` beside the
+        spanning first cell.
+    """
+
+    return [
+        page_answer(
+            page_item(
+                "table",
+                table=_spanning_table(
+                    [["Week", "Topic"], [("Week 1", 2), "Counting"], ["Number bonds"]]
+                ),
+            )
+        ),
+        page_answer(
+            page_item(
+                "table",
+                table=_spanning_table(
+                    [[(later_label, 2), "Shapes"], ["Patterns"]], header_rows=0
+                ),
+            )
+        ),
+    ]
+
+
+def _pictures_pages(
+    *,
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> list[dict[str, object]]:
+    """Write two pages of a table whose second column shows a picture in each row.
+
+    Parameters
+    ----------
+    page_answer
+        The `page_answer` fixture.
+    page_item
+        The `page_item` fixture.
+
+    Returns
+    -------
+    list[dict[str, object]]
+        The page answers. Each page has a table with the header row ``Animal``,
+        ``Picture`` and one row with an empty picture cell, followed by the figure
+        page extraction placed in that cell.
+    """
+
+    def page(animal: str) -> dict[str, object]:
+        """Write one page of the table."""
+
+        return page_answer(
+            page_item(
+                "table",
+                table=_spanning_table([["Animal", "Picture"], [animal, None]]),
+            ),
+            page_item(
+                "figure",
+                figure={
+                    "cell": {"cell": 1, "row": 1, "table": "t1"},
+                    "description": f"A drawing of a {animal.lower()}.",
+                    "description_language": "en",
+                    "text": None,
+                },
+                label="Figure",
+            ),
+        )
+
+    return [page("Cat"), page("Dog")]
 
 
 def _request_texts(request: RecordedRequest) -> list[str]:
@@ -124,6 +246,40 @@ def _rows(document: DocumentFile, unit_id: str) -> list[list[str | None]]:
         [None if one.text is None else one.text.text for one in row]
         for row in unit.table.rows
     ]
+
+
+def _spanning_table(
+    rows: Sequence[Sequence[str | tuple[str | None, int] | None]],
+    *,
+    header_rows: int = 1,
+) -> dict[str, object]:
+    """Write a page answer's table whose cells can span rows.
+
+    Parameters
+    ----------
+    rows
+        Each row's cells, as the cell's text, ``None`` for an empty cell, or
+        ``(text, row_span)`` for a cell that spans rows. A row leaves out the cells
+        a span from above covers.
+    header_rows
+        How many rows at the top are header rows.
+
+    Returns
+    -------
+    dict[str, object]
+        The table, each cell spanning one column.
+    """
+
+    def cell(value: str | tuple[str | None, int] | None) -> dict[str, object]:
+        """Write one cell."""
+
+        text, span = value if isinstance(value, tuple) else (value, 1)
+        return {"col_span": 1, "row_span": span, "text": text}
+
+    return {
+        "header_rows": header_rows,
+        "rows": [[cell(value) for value in row] for row in rows],
+    }
 
 
 def _split_row_pages(
@@ -291,6 +447,279 @@ def test_a_box_given_as_a_table_and_a_container_joins_into_one_table(
     ] == ["u-p0000-001"]
 
 
+def test_a_cell_naming_a_placed_picture_is_sent_back_and_the_program_lists_it(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """An answer naming a picture page extraction placed in a cell is sent back.
+
+    The later page's picture sits in its table's second cell. The first answer
+    also names it in that cell's figures, so ``references`` fails and the retry
+    says the program lists it. The second answer names no figure and is kept, and
+    the cell still lists the picture.
+    """
+
+    pages = _pictures_pages(page_answer=page_answer, page_item=page_item)
+    verdict = continuing(
+        piece("append_rows", "p0000-001", "p0001-001", repeated_header_rows=1)
+    )
+
+    def answer(figures: Sequence[str]) -> dict[str, object]:
+        """Write the chain answer, naming these figures in the last cell."""
+
+        return _chain(
+            _table_unit(
+                [
+                    {"source": "p0000-001/r0"},
+                    {"source": "p0000-001/r1"},
+                    {
+                        "cells": [
+                            _cell("p0001-001/r1/c0"),
+                            _cell("p0001-001/r1/c1", figures=figures),
+                        ]
+                    },
+                ]
+            )
+        )
+
+    mock, document = assemble_pdf(
+        pages,
+        {0: verdict},
+        chain_answers={"u-p0000-001": [answer(["p0001-002"]), answer([])]},
+    )
+
+    first, second = [request for request in mock.requests if request.agent == "joiner"]
+    sent_back = [text for text in _request_texts(second) if "references:" in text]
+    assert not [text for text in _request_texts(first) if "references:" in text]
+    assert len(sent_back) == 1
+    assert "p0001-002" in sent_back[0]
+    assert "placed in row 1, cell 1 of p0001-001" in sent_back[0]
+    joined = find_unit(document, "u-p0000-001")
+    assert joined.table is not None
+    assert joined.table.rows[2][1].figures == ["u-p0001-002"]
+    (record,) = [
+        answer for answer in document.assembly.answers if answer.kind == "chain"
+    ]
+    assert ("references", True, 2) in [
+        (check.name, check.passed, check.attempts) for check in record.checks
+    ]
+    assert [issue.check for issue in document.issues] == []
+
+
+def test_a_cell_that_goes_on_beside_a_split_row_spans_the_empty_cell_under_it(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """A label going on past a split row spans the empty cell under it.
+
+    The break splits the earlier table's last row, ``Number``, which carries on as
+    ``bonds to ten`` beside an empty cell under the week label. The verdict merges
+    the split row and says the label goes on with no text of its own on the later
+    page. The joined table keeps the label once, spanning its rows on both pages and
+    holding the empty cell, and merges the split row's other cells.
+    """
+
+    pages = [
+        page_answer(
+            page_item(
+                "table",
+                table=_spanning_table(
+                    [["Week", "Topic"], [("Week 1", 2), "Counting"], ["Number"]]
+                ),
+            )
+        ),
+        page_answer(
+            page_item(
+                "table",
+                table=_spanning_table(
+                    [[(None, 2), "bonds to ten"], ["Patterns"]], header_rows=0
+                ),
+            )
+        ),
+    ]
+    verdict = continuing(
+        piece(
+            "merge_split_row",
+            "p0000-001",
+            "p0001-001",
+            cell_joins=[None, "space"],
+            continuing_cells=[
+                {
+                    "earlier_cell": 0,
+                    "earlier_row": 1,
+                    "later_cell": 0,
+                    "text_join": None,
+                }
+            ],
+            repeated_header_rows=0,
+        )
+    )
+    chain = _chain(
+        _table_unit(
+            [
+                {"source": "p0000-001/r0"},
+                {
+                    "cells": [
+                        _cell(
+                            "p0000-001/r1/c0",
+                            "p0001-001/r0/c0",
+                            row_span=3,
+                            separator="space",
+                        ),
+                        _cell("p0000-001/r1/c1"),
+                    ]
+                },
+                {"cells": [_cell("p0000-001/r2/c0", "p0001-001/r0/c1")]},
+                {"source": "p0001-001/r1"},
+            ]
+        )
+    )
+
+    _, document = assemble_pdf(
+        pages, {0: verdict}, chain_answers={"u-p0000-001": chain}
+    )
+
+    assert all(passed and attempts == 1 for _, passed, attempts in _break_checks(0))
+    joined = find_unit(document, "u-p0000-001")
+    assert joined.table is not None
+    assert _rows(document, "u-p0000-001") == [
+        ["Week", "Topic"],
+        ["Week 1", "Counting"],
+        ["Number bonds to ten"],
+        ["Patterns"],
+    ]
+    label = joined.table.rows[1][0]
+    assert label.row_span == 3
+    assert [(one.page_index, one.row, one.cell) for one in label.sources] == [
+        (0, 1, 0),
+        (1, 0, 0),
+    ]
+    (record,) = [
+        answer for answer in document.assembly.answers if answer.kind == "chain"
+    ]
+    assert all(check.passed and check.attempts == 1 for check in record.checks)
+    assert document.left_out == []
+    assert [issue.check for issue in document.issues] == []
+
+
+@pytest.mark.parametrize(
+    ("later_label", "text_join", "label_text", "label_sources", "left_out"),
+    [
+        pytest.param(
+            "and patterns",
+            "space",
+            "Week 1 and patterns",
+            [(0, 1, 0), (1, 0, 0)],
+            [],
+            id="more text on the later page",
+        ),
+        pytest.param(
+            "Week 1",
+            "repeat",
+            "Week 1",
+            [(0, 1, 0)],
+            [(1, "p0001-001", 0, 0, "repeat_cell")],
+            id="the label printed again",
+        ),
+    ],
+)
+def test_a_cell_that_goes_on_past_a_break_spans_its_rows_on_both_pages(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    label_sources: list[tuple[int, int, int]],
+    label_text: str,
+    later_label: str,
+    left_out: list[tuple[int, str, int, int, str]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    text_join: str,
+) -> None:
+    """A week label that spans the rows beside it goes on past the break.
+
+    The later page starts a new row, ``Shapes``, beside the label's continuation.
+    The verdict appends the later rows and says the label goes on. The joiner
+    request lists the continuing cell with the piece. The joined table holds the
+    label in one cell spanning its rows on both pages, joined as the verdict says,
+    and every other cell stays in its row.
+    """
+
+    pages = _label_pages(later_label, page_answer=page_answer, page_item=page_item)
+    verdict = continuing(
+        piece(
+            "append_rows",
+            "p0000-001",
+            "p0001-001",
+            continuing_cells=[
+                {
+                    "earlier_cell": 0,
+                    "earlier_row": 1,
+                    "later_cell": 0,
+                    "text_join": text_join,
+                }
+            ],
+            repeated_header_rows=0,
+        )
+    )
+    label_refs = ["p0000-001/r1/c0", "p0001-001/r0/c0"][: len(label_sources)]
+    chain = _chain(
+        _table_unit(
+            [
+                {"source": "p0000-001/r0"},
+                {
+                    "cells": [
+                        _cell(*label_refs, row_span=4),
+                        _cell("p0000-001/r1/c1"),
+                    ]
+                },
+                {"source": "p0000-001/r2"},
+                {"cells": [_cell("p0001-001/r0/c1")]},
+                {"source": "p0001-001/r1"},
+            ]
+        )
+    )
+
+    mock, document = assemble_pdf(
+        pages, {0: verdict}, chain_answers={"u-p0000-001": chain}
+    )
+
+    assert all(passed and attempts == 1 for _, passed, attempts in _break_checks(0))
+    (request,) = [one for one in mock.requests if one.agent == "joiner"]
+    listed = (
+        '"continuing_cells": [{"earlier_cell": 0, "earlier_row": 1, '
+        f'"later_cell": 0, "text_join": "{text_join}"}}]'
+    )
+    assert any(listed in text for text in _request_texts(request))
+    joined = find_unit(document, "u-p0000-001")
+    assert joined.table is not None
+    assert _rows(document, "u-p0000-001") == [
+        ["Week", "Topic"],
+        [label_text, "Counting"],
+        ["Number bonds"],
+        ["Shapes"],
+        ["Patterns"],
+    ]
+    label = joined.table.rows[1][0]
+    assert label.row_span == 4
+    assert [
+        (one.page_index, one.row, one.cell) for one in label.sources
+    ] == label_sources
+    assert [
+        (record.page_index, record.item, record.row, record.cell, record.reason)
+        for record in document.left_out
+    ] == left_out
+    assert [issue.check for issue in document.issues] == []
+
+
 def test_a_container_across_a_break_becomes_one_container_holding_every_item(  # noqa: PLR0913, PLR0917 - fixtures
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     continuing: Callable[..., dict[str, object]],
@@ -430,6 +859,7 @@ def test_a_figure_after_a_table_is_shown_in_a_cell_and_stays_its_own_unit(  # no
             page_item(
                 "figure",
                 figure={
+                    "cell": None,
                     "description": "A square base.",
                     "description_language": "en",
                     "text": None,
@@ -739,6 +1169,51 @@ def test_a_no_content_break_ends_the_chain_around_an_empty_page(
     assert not [request for request in mock.requests if request.break_index == 0]
 
 
+def test_a_picture_placed_in_a_table_cell_is_listed_by_that_cell(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """A picture in a one-page table's cell stays a figure that the cell lists.
+
+    The page answer places the picture in row 1, cell 1 of its table by the
+    table's ref. The page file names the table by its item ID, the page-break
+    request shows that cell with the figure, and the table unit's cell lists the
+    figure's unit, which stays in the flow after the table.
+    """
+
+    pages = [
+        _pictures_pages(page_answer=page_answer, page_item=page_item)[0],
+        page_answer(page_item(text="The end.")),
+    ]
+
+    mock, document = assemble_pdf(pages)
+
+    stored = json.loads(Path("out/pages/0000.json").read_text(encoding="utf-8"))
+    assert stored["items"][1]["figure"]["cell"] == {
+        "cell": 1,
+        "row": 1,
+        "table": "p0000-001",
+    }
+    (judge,) = [one for one in mock.requests if one.break_index == 0]
+    assert any(
+        '"cell": {"table": "p0000-001", "row": 1, "cell": 1}' in text
+        for text in _request_texts(judge)
+    )
+    table_unit = find_unit(document, "u-p0000-001")
+    assert table_unit.table is not None
+    assert [[one.figures for one in row] for row in table_unit.table.rows] == [
+        [[], []],
+        [[], ["u-p0000-002"]],
+    ]
+    assert [(unit.id, unit.kind) for unit in document.units] == [
+        ("u-p0000-001", "table"),
+        ("u-p0000-002", "figure"),
+        ("u-p0001-001", "text"),
+    ]
+
+
 def test_a_repeat_text_join_on_a_continuing_piece_keeps_both_texts_and_is_listed(  # noqa: PLR0913, PLR0917 - fixtures
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     continuing: Callable[..., dict[str, object]],
@@ -875,6 +1350,139 @@ def test_a_sentence_across_a_break_joins_into_one_unit_with_both_pieces(  # noqa
         if line.agent == "joiner"
     ]
     assert ledger == [("assembly", "joiner", 0, "u-p0000-002")]
+
+
+@pytest.mark.parametrize(
+    ("label_row", "later_row", "check", "problem"),
+    [
+        pytest.param(
+            [
+                _cell(
+                    "p0000-001/r1/c0",
+                    "p0001-001/r0/c0",
+                    "p0000-001/r1/c1",
+                    row_span=4,
+                    separator="space",
+                )
+            ],
+            [_cell("p0001-001/r0/c1")],
+            "verdict_joins",
+            "also holds p0000-001/r1/c1, and it must hold no other cell of p0000-001",
+            id="it holds another earlier cell",
+        ),
+        pytest.param(
+            [_cell("p0000-001/r1/c0", row_span=4), _cell("p0000-001/r1/c1")],
+            [_cell("p0001-001/r0/c0"), _cell("p0001-001/r0/c1")],
+            "verdict_joins",
+            "must hold p0001-001/r0/c0 right after it",
+            id="it sits apart from its later cell",
+        ),
+        pytest.param(
+            [
+                _cell("p0000-001/r1/c0", "p0001-001/r0/c0", row_span=2),
+                _cell("p0000-001/r1/c1"),
+            ],
+            [_cell("p0001-001/r0/c1")],
+            "verdict_joins",
+            "so its row_span must reach them",
+            id="it ends above rows of the cells beside it",
+        ),
+        pytest.param(
+            [_cell("p0000-001/r1/c0", row_span=4), _cell("p0000-001/r1/c1")],
+            [_cell("p0001-001/r0/c1")],
+            "coverage",
+            "p0001-001/r0/c0",
+            id="the later cell is lost",
+        ),
+    ],
+)
+def test_a_spanning_cell_that_breaks_its_rules_is_sent_back_with_what_it_breaks(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    check: str,
+    continuing: Callable[..., dict[str, object]],
+    label_row: list[dict[str, object]],
+    later_row: list[dict[str, object]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    problem: str,
+) -> None:
+    """An answer that keeps a continuing cell the wrong way is sent back.
+
+    The week label goes on past the break with more text, beside a new row. The
+    first answer's cell for the label breaks one rule of a spanning cell, or loses
+    the label's later text, so the named check fails and the retry says what is
+    wrong. The second answer is right and kept.
+    """
+
+    pages = _label_pages("and patterns", page_answer=page_answer, page_item=page_item)
+    verdict = continuing(
+        piece(
+            "append_rows",
+            "p0000-001",
+            "p0001-001",
+            continuing_cells=[
+                {
+                    "earlier_cell": 0,
+                    "earlier_row": 1,
+                    "later_cell": 0,
+                    "text_join": "space",
+                }
+            ],
+            repeated_header_rows=0,
+        )
+    )
+
+    def answer(
+        label: list[dict[str, object]], later: list[dict[str, object]]
+    ) -> dict[str, object]:
+        """Write the chain answer with these cells in the label's row and the next."""
+
+        return _chain(
+            _table_unit(
+                [
+                    {"source": "p0000-001/r0"},
+                    {"cells": label},
+                    {"source": "p0000-001/r2"},
+                    {"cells": later},
+                    {"source": "p0001-001/r1"},
+                ]
+            )
+        )
+
+    right = answer(
+        [
+            _cell("p0000-001/r1/c0", "p0001-001/r0/c0", row_span=4),
+            _cell("p0000-001/r1/c1"),
+        ],
+        [_cell("p0001-001/r0/c1")],
+    )
+
+    mock, document = assemble_pdf(
+        pages,
+        {0: verdict},
+        chain_answers={"u-p0000-001": [answer(label_row, later_row), right]},
+    )
+
+    first, second = [request for request in mock.requests if request.agent == "joiner"]
+    sent_back = [text for text in _request_texts(second) if f"{check}:" in text]
+    assert not [text for text in _request_texts(first) if f"{check}:" in text]
+    assert len(sent_back) == 1
+    assert problem in sent_back[0]
+    assert _rows(document, "u-p0000-001") == [
+        ["Week", "Topic"],
+        ["Week 1 and patterns", "Counting"],
+        ["Number bonds"],
+        ["Shapes"],
+        ["Patterns"],
+    ]
+    (record,) = [
+        answer for answer in document.assembly.answers if answer.kind == "chain"
+    ]
+    assert (check, True, 2) in [
+        (one.name, one.passed, one.attempts) for one in record.checks
+    ]
+    assert [issue.check for issue in document.issues] == []
 
 
 def test_a_split_row_merges_cell_by_cell_with_repeat_and_newline_joins(  # noqa: PLR0913, PLR0917 - fixtures
@@ -1131,6 +1739,84 @@ def test_a_table_across_three_pages_leaves_out_repeated_headers_and_titles(  # n
     assert [node.unit for node in document.outline.nodes] == ["u-p0000-001"]
 
 
+def test_a_table_joined_from_a_heading_item_is_a_table_unit_and_no_outline_node(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """A table whose first piece is a heading item takes the table's role and label.
+
+    A box drawn as a frame on the earlier page holds only its title, extracted as
+    a heading, and the box goes on as a table on the later page. The answer puts
+    the title in the table's first row. The joined unit is a table with the table
+    item's role and label, so the outline request lists only the real heading, the
+    outline has one node, and no unit sits under the table.
+    """
+
+    pages = [
+        page_answer(
+            page_item(label="Heading", role="heading", text="Unit 1"),
+            page_item(
+                container="b1", label="Heading", role="heading", text="Term plan"
+            ),
+            containers=[("b1", "Box")],
+        ),
+        page_answer(
+            page_item("table", table=table([["Week", "Topic"], ["1", "Counting"]])),
+            page_item(text="Teach each topic in order."),
+        ),
+    ]
+    verdict = {
+        "containers": [],
+        "continues": False,
+        "mismatched_boxes": [{"earlier": "p0000-c01", "later": "p0001-001"}],
+        "pieces": [],
+        "reason": "The box carries on, drawn as a frame and then as a table.",
+    }
+    chain = _chain(
+        _table_unit(
+            [
+                {"cells": [_cell("p0000-002", col_span=2)]},
+                {"source": "p0001-001/r0"},
+                {"source": "p0001-001/r1"},
+            ],
+            header_rows=2,
+        )
+    )
+    outline = {
+        "left_out": [],
+        "nodes": [{"parent": None, "unit": "u-p0000-001"}],
+        "unmatched": [],
+    }
+
+    mock, document = assemble_pdf(
+        pages,
+        {0: verdict},
+        chain_answers={"u-p0000-002": chain},
+        outline_answers=[outline],
+    )
+
+    joined = find_unit(document, "u-p0000-002")
+    assert (joined.kind, joined.role, joined.label) == ("table", "body", "Body")
+    assert [(one.page_index, one.item) for one in joined.pieces] == [
+        (0, "p0000-002"),
+        (1, "p0001-001"),
+    ]
+    (request,) = [one for one in mock.requests if one.agent == "outliner"]
+    texts = "\n".join(_request_texts(request))
+    assert "u-p0000-001" in texts
+    assert "u-p0000-002" not in texts
+    assert [node.unit for node in document.outline.nodes] == ["u-p0000-001"]
+    assert [(unit.id, unit.section_path) for unit in document.units] == [
+        ("u-p0000-001", []),
+        ("u-p0000-002", ["u-p0000-001"]),
+        ("u-p0001-002", ["u-p0000-001"]),
+    ]
+    assert [issue.check for issue in document.issues] == []
+
+
 def test_a_table_with_fewer_columns_on_a_later_page_lines_up_by_the_answer_s_spans(  # noqa: PLR0913, PLR0917 - fixtures
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     continuing: Callable[..., dict[str, object]],
@@ -1382,6 +2068,7 @@ def test_each_unit_s_section_path_lists_its_headings_with_their_text(
             page_item(
                 "figure",
                 figure={
+                    "cell": None,
                     "description": "Large lettering.",
                     "description_language": "en",
                     "text": "Part two",
@@ -1416,3 +2103,64 @@ def test_each_unit_s_section_path_lists_its_headings_with_their_text(
         ("u-p0001-001", [], []),
         ("u-p0001-002", ["u-p0001-001"], ["Heading"]),
     ]
+
+
+def test_pictures_placed_in_a_joined_table_s_cells_are_listed_by_the_cells_holding_them(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """Pictures placed in a joined table's cells are listed where their cells go.
+
+    The table goes on with its header row repeated, and each page places a picture
+    in its row's second cell. The joiner request offers neither picture. The answer
+    copies the earlier page's row whole and lists the later page's row cell by
+    cell. Each cell that holds a picture's page cell lists that picture, and both
+    pictures stay figure units in the flow.
+    """
+
+    pages = _pictures_pages(page_answer=page_answer, page_item=page_item)
+    verdict = continuing(
+        piece("append_rows", "p0000-001", "p0001-001", repeated_header_rows=1)
+    )
+    chain = _chain(
+        _table_unit(
+            [
+                {"source": "p0000-001/r0"},
+                {"source": "p0000-001/r1"},
+                {"cells": [_cell("p0001-001/r1/c0"), _cell("p0001-001/r1/c1")]},
+            ]
+        )
+    )
+
+    mock, document = assemble_pdf(
+        pages, {0: verdict}, chain_answers={"u-p0000-001": chain}
+    )
+
+    (request,) = [one for one in mock.requests if one.agent == "joiner"]
+    heading = "Figures offered to the chain on this page, one per line:\n"
+    offered = [
+        text.split(heading)[1] for text in _request_texts(request) if heading in text
+    ]
+    assert offered == ["none", "none"]
+    joined = find_unit(document, "u-p0000-001")
+    assert joined.table is not None
+    assert _rows(document, "u-p0000-001") == [
+        ["Animal", "Picture"],
+        ["Cat", None],
+        ["Dog", None],
+    ]
+    assert [[one.figures for one in row] for row in joined.table.rows] == [
+        [[], []],
+        [[], ["u-p0000-002"]],
+        [[], ["u-p0001-002"]],
+    ]
+    assert [(unit.id, unit.kind) for unit in document.units] == [
+        ("u-p0000-001", "table"),
+        ("u-p0000-002", "figure"),
+        ("u-p0001-002", "figure"),
+    ]
+    assert [issue.check for issue in document.issues] == []

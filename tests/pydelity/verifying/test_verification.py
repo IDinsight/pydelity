@@ -197,6 +197,7 @@ def _joined(earlier_page_index: int, **changes: object) -> dict[str, object]:
 
     piece: dict[str, object] = {
         "cell_joins": None,
+        "continuing_cells": None,
         "earlier_entry": None,
         "earlier_item": f"p{earlier_page_index:04d}-001",
         "join": "continue_text",
@@ -983,6 +984,54 @@ def test_a_refused_verifier_request_keeps_the_judge_s_verdict_for_the_next_run(
     assert (break_file.verdict, break_file.checks) == (saved.verdict, saved.checks)
     assert break_file.verification is not None
     assert break_file.verification.differences == []
+
+
+def test_a_verdict_file_whose_piece_lacks_continuing_cells_is_judged_again(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A verdict file whose pieces lack ``continuing_cells`` is not reused.
+
+    The first break's verdict joins a sentence, and the second break's has no
+    piece. With the field taken out of every piece the first break's file holds,
+    the next run warns and judges that break again, and reuses
+    the second break's file.
+    """
+
+    pdf = blank_pdf(3)
+    mock = _start(
+        mock_providers,
+        survey_answer,
+        break_answers={0: _joined(0), 1: _NOTHING_CONTINUES},
+        pages=_text(3),
+    )
+    pydelity.verify_breaks(pdf, output_dir="out")
+    path = Path("out/page_breaks/0000-0001.json")
+    waiting: list[object] = [stored := json.loads(path.read_text(encoding="utf-8"))]
+    while waiting:
+        value = waiting.pop()
+        if isinstance(value, dict):
+            value.pop("continuing_cells", None)
+            waiting += list(value.values())
+        elif isinstance(value, list):
+            waiting += value
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    before = len(mock.requests)
+
+    with pytest.warns(
+        PydelityWarning, match=r"(?s)continuing_cells.*Field required"
+    ) as caught:
+        verdicts = pydelity.verify_breaks(pdf, output_dir="out")
+
+    assert any(
+        "judging the break after page 1 (pages 1 and 2) again" in str(one.message)
+        for one in caught
+    )
+    assert _sent(mock, start=before) == [("break", 0)]
+    assert [verdict.earlier_page_index for verdict in verdicts] == [0, 1]
+    again = json.loads(path.read_text(encoding="utf-8"))
+    assert again["verdict"]["pieces"][0]["continuing_cells"] is None
 
 
 def test_a_verifier_verdict_that_fails_a_check_is_sent_back_then_compared_as_it_is(

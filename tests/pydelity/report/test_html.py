@@ -43,6 +43,7 @@ _SENTENCE_CONTINUES = {
     "pieces": [
         {
             "cell_joins": None,
+            "continuing_cells": None,
             "earlier_entry": None,
             "earlier_item": "p0000-002",
             "join": "continue_text",
@@ -479,6 +480,7 @@ def test_a_break_card_shows_its_pieces_beside_both_pages_with_links_from_issues(
 
     piece = {
         "cell_joins": None,
+        "continuing_cells": [],
         "earlier_entry": None,
         "earlier_item": "p0000-002",
         "join": "append_rows",
@@ -535,6 +537,7 @@ def test_a_break_card_shows_its_pieces_beside_both_pages_with_links_from_issues(
         ("Join", "append_rows"),
         ("Ends in", "p0000-002"),
         ("Starts in", "p0001-002"),
+        ("Continuing cells", "none"),
         ("Repeated header rows", "1"),
         ("Repeated items", "p0001-001"),
         ("Markers", html_text.escape('"(continued)" on p0001-001')),
@@ -941,6 +944,7 @@ def test_report_draws_extracted_items_numbered_with_links_from_their_issues(
                 box=[100, 200, 900, 650],
                 container="c1",
                 figure={
+                    "cell": None,
                     "description": "A seal.",
                     "description_language": "en",
                     "text": None,

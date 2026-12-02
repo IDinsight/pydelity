@@ -253,6 +253,9 @@ def piece() -> Callable[..., dict[str, object]]:
 
         data: dict[str, object] = {
             "cell_joins": None,
+            "continuing_cells": (
+                [] if join in ("append_rows", "merge_split_row") else None
+            ),
             "earlier_entry": None,
             "earlier_item": earlier_item,
             "join": join,
