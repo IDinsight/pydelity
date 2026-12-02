@@ -55,6 +55,7 @@ from pydelity.extracting.rendering import (
     grid_box_to_points,
 )
 from pydelity.extracting.schemas import (
+    AnswerFigureCell,
     AnswerItem,
     Container,
     Entry,
@@ -62,6 +63,7 @@ from pydelity.extracting.schemas import (
     ExtractionHintResult,
     ExtractionSettings,
     Figure,
+    FigureCell,
     Item,
     PageAnswer,
     PageContext,
@@ -355,6 +357,31 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
     return page_file
 
 
+def _figure_cell(
+    cell: AnswerFigureCell | None, *, item_ids: Mapping[str, str]
+) -> FigureCell | None:
+    """Turn the table cell an answer's figure names into the page file's form.
+
+    Parameters
+    ----------
+    cell
+        The cell the answer gives, or ``None``.
+    item_ids
+        The page's item IDs by ref.
+
+    Returns
+    -------
+    FigureCell | None
+        The cell, naming its table by item ID, with its row and cell as the answer
+        gave them, or ``None`` when there is no cell or its table ref names no
+        item.
+    """
+
+    if cell is None or cell.table not in item_ids:
+        return None
+    return FigureCell(cell=cell.cell, row=cell.row, table=item_ids[cell.table])
+
+
 def _item(
     item: AnswerItem,
     *,
@@ -376,7 +403,7 @@ def _item(
     item_id
         The item's ID.
     item_ids
-        The page's item IDs by ref, for ``caption_of``.
+        The page's item IDs by ref, for ``caption_of`` and a figure's cell.
 
     Returns
     -------
@@ -403,6 +430,7 @@ def _item(
         None
         if item.figure is None
         else Figure(
+            cell=_figure_cell(item.figure.cell, item_ids=item_ids),
             crop=f"{FIGURES_FOLDER_NAME}/{item_id}.png",
             description=item.figure.description,
             description_language=_standard_form(item.figure.description_language),

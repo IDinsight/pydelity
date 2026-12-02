@@ -7,8 +7,8 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 
 `Cycle`: `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -2533,7 +2533,7 @@ was added, so no reinstall.
 
 ### DEV-019 — Pictures in table cells and the `images_dropped` hint
 
-`Status`: `PENDING` `Depends On`: `DEV-018` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-018` `Acceptance`:
 `AC-103, AC-104, AC-110, AC-112`
 
 **Goal**
@@ -2617,6 +2617,116 @@ a page with no page text (nothing listed); the page file's `cell` with the
 table's ID; and `document.json` cell figures for a single-page table, a joined
 table's answer cell and a copied row, a placed figure absent from the chain
 request, and `references` failing a cell answer that names one.
+
+Ran 2026-12-02 from the repo root on HEAD `1836422` (DEV-018 committed), with
+only DEV-019's changes in `src` and `docs`: `git diff -- src docs` (18 files,
+480 insertions, 85 deletions), SHA-256
+`6571947dc274ca35696012764a7703782a7e199d326f22d080f427e44a624d1b`. No module
+was added, so no reinstall.
+
+- `.venv/bin/ruff check scripts src tests`,
+  `.venv/bin/ruff format --check scripts src tests` and
+  `.venv/bin/interrogate scripts src tests` (100%): passed.
+  `.venv/bin/ty check scripts src tests` passes on `src` and `scripts` and
+  reports 6 `missing-argument` errors in Tester's files, each a `PageText(...)`
+  without the now required `images`: `tests/pydelity/extracting/conftest.py:119`
+  (`no_page_text`) and `tests/pydelity/extracting/test_validators.py` lines 516,
+  559, 845, 1298 and 1305.
+- `.venv/bin/python -m pytest -q -p no:cacheprovider --numprocesses auto -rfE`:
+  on HEAD 287 pass and 82 fail (DEV-018's replaced contracts, not yet updated by
+  Tester). After the step 253 pass, 104 fail and 12 error, all from replaced
+  contracts. With `PageText.images`, `AnswerFigure.cell` and `Figure.cell` given
+  defaults for one run, then restored, 85 failed: DEV-018's 82 and 3 that
+  compare the list of extraction hints, which now ends with `images_dropped`
+  (`test_every_hint_difference_is_a_review_issue_and_never_a_check_failure`,
+  `test_a_page_answered_as_one_full_page_figure_passes_every_check_and_hint` and
+  `test_a_page_no_verifier_reviewed_keeps_its_extraction_and_lists_each_difference`).
+  The other 31 come from the new required fields: a `PageText` built without
+  `images` (the `no_page_text` fixture's 12 errors and two tests), and answers
+  or stored page files whose figures lack `cell` (pydantic `Field required`, or
+  the stand-in's answer rejected so the extractor gives no usable answer). The
+  116 IDs are in `dev019_failing_tests.txt` in the session scratchpad. Doctests
+  (`--doctest-modules src`): 52 passed, 1 skipped.
+- `scripts/generate_reference_docs.py`, then the Markdown formatter and
+  markdownlint (outside the sandbox): `page-json.md`, `document-json.md` and
+  `extraction-checks.md` changed as planned, and also `assembly-checks.md` (the
+  `references` rule for placed figures), and `page-break-json.md`,
+  `pdf-survey-json.md` and `run-json.md`, whose review issue `source` list gains
+  `images_dropped`. markdownlint passed.
+- `read_page_text` on `data/afrikaans_math_grade_1_term_1.pdf`, no model
+  request: PDF page 8 places 37 images and keeps 32 (left out: shorter sides
+  13.2, 15.3, 13.2, 10.9 and 10.9 points), page 11 places 67 and keeps 66 (left
+  out: 12.9), page 212 places 6 and keeps 6. On the 2026-12-02 page files of
+  `pydelity-output/real-0.5.0b/extra/afrikaans_math_grade_1_term_1/`, read as
+  raw JSON with their boxes mapped to the grid, the hint lists every kept image
+  under its table: 32 under `p0007-002`, 66 under `p0010-001` and 6 under
+  `p0211-002`, none under `p0211-003`.
+- `check_dev_019.py` in the session scratchpad, a pytest file on Tester's
+  fixtures, run with
+  `.venv/bin/python -m pytest -p tests.conftest -p tests.pydelity.assembling.conftest -p tests.pydelity.extracting.conftest <path> -q -p no:cacheprovider --rootdir=. -s`:
+  7 of 7 passed, with no real request and no cost. It cannot run on HEAD, which
+  has no `cell` or `images`.
+  - `content`: no cell, row 0 cell 1, and row 1 cell 0 of a table whose row 0
+    cell spans two rows pass. A cell naming no item, naming a text item, row 2,
+    and row 1 cell 1 (covered by the span) each fail once, with the messages the
+    design gives.
+  - `_figure_cell` maps ref `t1` to the table's item ID, and a ref naming no
+    item or no cell to null.
+  - A PDF made with PyMuPDF holding a red picture at 200 by 60 points and a blue
+    one 10 points wide, with `/Rotate` 0, 90, 180 and 270, each read with an
+    upright rotation of 0 and of 90: `images` holds one box, the red picture's,
+    equal to the box of its red pixels in the rendered page mapped to the grid,
+    in all 8 cases. The thin picture is left out.
+  - The hint: an uncovered image inside the table gives one difference with
+    `item_ref` `t1` and `box`; a figure over it, an image holding the whole
+    table, an image outside the table and a page with no images give none; two
+    stacked images give two, and one figure over both gives none. It is the last
+    entry of `HINTS`.
+  - Extraction stand-in runs on that PDF with a table over the picture: with no
+    figure and the verifier off, the page file's `hints` hold the difference and
+    its one issue has item ID `p0000-001`; with the verifier on, its request
+    lists the `images_dropped` line and, since it passed the page, the issue is
+    left out as for every hint. Each run makes one extractor request. With a
+    figure naming row 0, cell 1 of `t1`, the page file's figure has `cell`
+    `{table: p0000-001, row: 0, cell: 1}`, no hint difference, and the
+    verifier's request shows the answer's cell with ref `t1`.
+  - Assembly stand-in runs: a single-page table lists `u-p0000-002` in row 1,
+    cell 1, and the figure stays a figure unit. A two-page table joined by
+    `append_rows` with one repeated header row lists `u-p0000-002` in the copied
+    row 1 and `u-p0001-003` in the answer's row 2, cell 1; the figure placed in
+    the later page's repeated header row, which the answer leaves out, is in no
+    cell; all three stay figure units; assembly lists no issue. `item_line`
+    shows `"cell": {"table": "p0000-001", "row": 1, "cell": 1}`. On the rebuilt
+    context `placed` holds the three figures, `offered` is empty, the answer
+    passes every check, and one naming `p0001-003` in a cell's figures fails
+    `references` alone.
+
+**Implementation Notes**
+
+- `PageText.images` is required, like the other fields of `PageText`. Every
+  `PageText` in `src` comes from `read_page_text`, so only Tester's fixtures
+  build one without it.
+- A cell lists placed figures after the figures the answer gives. In a copied
+  row `_table` fills each cell from `ChainContext.placed`; in an answer cell
+  `_placed_in` lists the placed figures of the page cells its sources hold, in
+  reading order. A figure whose `cell` names a table, row or cell that does not
+  exist (kept after the check retries) is not placed, so it may be offered.
+- `_offered_figures` skips a placed figure but keeps the run of figures after a
+  table going, so an unplaced figure after a placed one is still offered.
+- `_figure_problem` in `assembling/validators.py` now takes the reference and
+  checks placed figures first, which keeps `_reference_problem` under ruff's
+  limit on return statements.
+- The extraction verifier reviews the extractor's answer, so its request names
+  the table by ref; page-break and chain requests use `item_line`, which names
+  it by item ID.
+- On the real pages most pictures are placed twice, a box and a slightly smaller
+  box inside it, so the hint lists both. One figure over the picture covers both
+  centers. On answers that give no figure items, as the 2026-12-02 runs did, a
+  page's review list can hold dozens of `images_dropped` issues for one table
+  (66 on PDF page 11).
+- The hint's docstring states the 20 grid units of `_CONTAINER_TOLERANCE` as a
+  number, as the artifacts hint does, since the docstring is published in
+  `extraction-checks.md`.
 
 ## Plan Notes
 
@@ -2780,3 +2890,6 @@ request, and `references` failing a cell answer that names one.
   function, named as `check_text_dropped` is. DEV-017 adds no name. The user
   approved the three steps and these names on 2026-12-02, with the go-ahead to
   start DEV-017.
+- DEV-017 to DEV-019 are done and the plan is `COMPLETE` again. Developer hands
+  to Tester as a downstream rerun under recovery frame 1, whose `RerunThrough`
+  is `REVIEWING_FINAL`.

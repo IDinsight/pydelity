@@ -351,7 +351,8 @@ def item_line(item: Item, page: PageFile) -> str:
     str
         Its ID, kind, role, label, container, caption target and box on the grid,
         then the content fields its kind fills, and any other content field that is
-        set, as the page file has them.
+        set, as the page file has them. A figure gives its description, its text
+        and the table cell it is shown in.
     """
 
     line: dict[str, object] = {
@@ -372,7 +373,17 @@ def item_line(item: Item, page: PageFile) -> str:
         "table": None if item.table is None else _table(item.table),
         "figure": None
         if item.figure is None
-        else {"description": item.figure.description, "text": item.figure.text},
+        else {
+            "description": item.figure.description,
+            "text": item.figure.text,
+            "cell": None
+            if item.figure.cell is None
+            else {
+                "table": item.figure.cell.table,
+                "row": item.figure.cell.row,
+                "cell": item.figure.cell.cell,
+            },
+        },
         "field": None if item.field is None else item.field.model_dump(mode="json"),
     }
     kind_fields = _CONTENT_FIELDS.get(item.kind, ())

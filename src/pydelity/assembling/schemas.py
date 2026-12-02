@@ -351,7 +351,9 @@ class CellAnswer(_Output):
 
     figures: list[str]
     """The IDs of figure items shown in the cell, from the figures offered to the
-    chain or the chain's own figure items; empty when it shows none."""
+    chain or the chain's own figure items that page extraction placed in no table
+    cell; empty when it shows none. The figures placed in the page cells the cell
+    holds are added by code."""
 
     row_span: int
     """How many rows the cell spans: 1 for one row."""
@@ -999,7 +1001,9 @@ class UnitCell(_Output):
     """How many columns the cell spans: 1 for one column."""
 
     figures: list[str]
-    """The IDs of the figure units shown in the cell."""
+    """The IDs of the figure units shown in the cell: those the chain's answer
+    gives, then those page extraction placed in the page cells it holds, in reading
+    order."""
 
     row_span: int
     """How many rows the cell spans: 1 for one row."""

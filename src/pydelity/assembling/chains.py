@@ -325,7 +325,8 @@ def _answer_table(table: TableAnswer, *, context: "ChainContext") -> UnitTable:
     -------
     UnitTable
         The table, with the answer's header rows and spans. A copied row keeps its
-        cells and spans as extracted.
+        cells and spans as extracted. Each cell lists the figures the answer gives,
+        then those page extraction placed in the page cells it holds.
     """
 
     rows = []
@@ -333,14 +334,22 @@ def _answer_table(table: TableAnswer, *, context: "ChainContext") -> UnitTable:
         if row.source is not None:
             reference = context.reference(row.source)
             page_index, item = context.items[reference.item]
-            copied = _table(item.table, item=item, page_index=page_index)
+            copied = _table(
+                item.table, item=item, page_index=page_index, placed=context.placed
+            )
             rows.append([] if copied is None else copied.rows[reference.row or 0])
             continue
         rows.append(
             [
                 UnitCell(
                     col_span=cell.col_span,
-                    figures=[f"u-{figure}" for figure in cell.figures],
+                    figures=[
+                        f"u-{figure}"
+                        for figure in [
+                            *cell.figures,
+                            *_placed_in(cell.sources, context=context),
+                        ]
+                    ],
                     row_span=cell.row_span,
                     sources=[
                         _source(context.reference(source)) for source in cell.sources
@@ -380,7 +389,9 @@ def _answer_unit(
 
     if unit.item is not None:
         page_index, item = context.items[unit.item]
-        return _item_unit(item, containers=containers, page_index=page_index)
+        return _item_unit(
+            item, containers=containers, page_index=page_index, placed=context.placed
+        )
 
     references = [context.reference(source) for source in _unit_references(unit)]
     pieces = _unit_pieces(references, context=context)
@@ -947,7 +958,13 @@ def _item_atoms(item: Item, *, page_index: int) -> list["Reference"]:
     return cells or [Reference(page_index, item.id, None, None, None)]
 
 
-def _item_unit(item: Item, *, containers: Mapping[str, str], page_index: int) -> Unit:
+def _item_unit(
+    item: Item,
+    *,
+    containers: Mapping[str, str],
+    page_index: int,
+    placed: Mapping[str, tuple[str, int, int]],
+) -> Unit:
     """Copy one item into a unit of its own.
 
     Parameters
@@ -958,6 +975,9 @@ def _item_unit(item: Item, *, containers: Mapping[str, str], page_index: int) ->
         The ID of each page container's document container, by page container ID.
     page_index
         The item's page (0-based).
+    placed
+        The figures page extraction placed in a table cell, from `_placed_cells`,
+        which a table's cells list.
 
     Returns
     -------
@@ -992,7 +1012,7 @@ def _item_unit(item: Item, *, containers: Mapping[str, str], page_index: int) ->
         role=item.role,
         section_path=[],
         section_path_text=[],
-        table=_table(item.table, item=item, page_index=page_index),
+        table=_table(item.table, item=item, page_index=page_index, placed=placed),
         text=_optional_text(item.text, language=item.language),
     )
 
@@ -1310,9 +1330,12 @@ def _offered_figures(items: Collection[str], *, page: PageFile) -> list[str]:
     list[str]
         In reading order, the figure items, other than page furniture and the
         chain's own items, that follow one of the chain's table items, up to the
-        first item that is not such a figure.
+        first item that is not such a figure. A figure page extraction placed in a
+        table cell counts as such a figure but is not offered, since code lists it
+        in its cell.
     """
 
+    placed = _placed_cells(page)
     offered = []
     following = False
     for item in page.items:
@@ -1324,7 +1347,8 @@ def _offered_figures(items: Collection[str], *, page: PageFile) -> list[str]:
             and item.kind == ItemKind.FIGURE
             and item.role != ItemRole.ARTIFACT
         ):
-            offered.append(item.id)
+            if item.id not in placed:
+                offered.append(item.id)
         else:
             following = False
     return offered
@@ -1455,6 +1479,60 @@ def _piece_problem(
                 item=item_id,
             )
     return None
+
+
+def _placed_cells(page: PageFile) -> dict[str, tuple[str, int, int]]:
+    """Find the figures page extraction placed in a table cell of one page.
+
+    Parameters
+    ----------
+    page
+        The page file.
+
+    Returns
+    -------
+    dict[str, tuple[str, int, int]]
+        In reading order, each figure item whose cell names a table item of the
+        page and a cell that table has, with the table's ID, the row and the cell.
+    """
+
+    tables = {
+        item.id: _rows(item) for item in page.items if item.kind == ItemKind.TABLE
+    }
+    placed = {}
+    for item in page.items:
+        cell = None if item.figure is None else item.figure.cell
+        if cell is None or cell.table not in tables:
+            continue
+        rows = tables[cell.table]
+        if 0 <= cell.row < len(rows) and 0 <= cell.cell < len(rows[cell.row]):
+            placed[item.id] = (cell.table, cell.row, cell.cell)
+    return placed
+
+
+def _placed_in(sources: Sequence[str], *, context: "ChainContext") -> list[str]:
+    """List the figures placed in the page cells a slot of a chain's answer holds.
+
+    Parameters
+    ----------
+    sources
+        The slot's references.
+    context
+        The chain's context.
+
+    Returns
+    -------
+    list[str]
+        The IDs of the figures page extraction placed in those cells, in reading
+        order.
+    """
+
+    held = {
+        (atom.item, atom.row, atom.cell)
+        for source in sources
+        for atom in context.atoms(context.reference(source))
+    }
+    return [figure for figure, place in context.placed.items() if place in held]
 
 
 def _repeats(
@@ -1686,7 +1764,13 @@ def _source_atom(source: Source) -> "Reference":
     )
 
 
-def _table(table: Table | None, *, item: Item, page_index: int) -> UnitTable | None:
+def _table(
+    table: Table | None,
+    *,
+    item: Item,
+    page_index: int,
+    placed: Mapping[str, tuple[str, int, int]],
+) -> UnitTable | None:
     """Copy a table item's rows and cells into a unit's table, spans as extracted.
 
     Parameters
@@ -1697,22 +1781,30 @@ def _table(table: Table | None, *, item: Item, page_index: int) -> UnitTable | N
         The item.
     page_index
         Its page (0-based).
+    placed
+        The figures page extraction placed in a table cell, each with its table's
+        ID, row and cell, in reading order.
 
     Returns
     -------
     UnitTable | None
-        The table, or ``None`` when the item has none.
+        The table, each cell listing the figures placed in it, or ``None`` when the
+        item has none.
     """
 
     if table is None:
         return None
+    shown: dict[tuple[int, int], list[str]] = {}
+    for figure, (table_id, row, cell) in placed.items():
+        if table_id == item.id:
+            shown.setdefault((row, cell), []).append(f"u-{figure}")
     return UnitTable(
         header_rows=table.header_rows,
         rows=[
             [
                 UnitCell(
                     col_span=cell.col_span,
-                    figures=[],
+                    figures=shown.get((row, position), []),
                     row_span=cell.row_span,
                     sources=[
                         Source(
@@ -2174,6 +2266,20 @@ class ChainContext:
             for piece in link.pieces
             if piece.later_item in self.chain.items
         ]
+
+    @cached_property
+    def placed(self) -> dict[str, tuple[str, int, int]]:
+        """The figures page extraction placed in a table cell on the chain's pages.
+
+        Each figure's ID, in reading order, with its table's ID, row and cell, from
+        `_placed_cells`.
+        """
+
+        return {
+            figure: place
+            for page in self.pages
+            for figure, place in _placed_cells(page).items()
+        }
 
     @cached_property
     def places(self) -> dict[str, tuple[int, int]]:
@@ -2864,14 +2970,20 @@ def item_units(
     -------
     list[Unit]
         One unit per item, page furniture included, ordered by page and then by the
-        item's place in its page's reading order. Captions are not yet linked.
+        item's place in its page's reading order. Captions are not yet linked. A
+        table's cells list the figures page extraction placed in them.
     """
 
-    return [
-        _item_unit(item, containers=containers, page_index=page.page_index)
-        for page in pages
-        for item in page.items
-    ]
+    units = []
+    for page in pages:
+        placed = _placed_cells(page)
+        units += [
+            _item_unit(
+                item, containers=containers, page_index=page.page_index, placed=placed
+            )
+            for item in page.items
+        ]
+    return units
 
 
 def link_captions(units: Sequence[Unit], *, pages: Sequence[PageFile]) -> list[Unit]:

@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -14,8 +14,7 @@
 `.standards/docs/specs/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
 `Development`:
 `.standards/docs/development/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-019 (pictures in table cells and the images_dropped hint)?`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
@@ -28,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Design adds decision 23 (continuing_cells: cells that go on past a break keep one spanning cell, AC-106/AC-107), decision 24 (a joined unit's role and label from a piece of its kind, AC-108) and decision 25 (pictures placed in table cells and the images_dropped hint, AC-103/AC-104/AC-112) with build steps 13 to 15; Developer through final review rerun under frame 1.`
+`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`DEV-017 (a joined unit's role and label from a piece of its kind, AC-108), DEV-018 (continuing_cells, AC-106/AC-107/AC-110) and DEV-019 (figure cells and the images_dropped hint, AC-103/AC-104/AC-112) are done; 116 tests fail or error on verdicts without continuing_cells, figures without cell and PageText without images, replaced contracts for Tester.`
 
 ## Recovery
 

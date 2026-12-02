@@ -39,6 +39,9 @@ items are listed for review as `no_matching_label` instead.
 
 Check that refs are unique and each item holds the content its kind needs.
 
+A figure shown in a table cell names a table item on the page and a cell that
+table has.
+
 ### `languages`
 
 Check that each language tag is valid and every item with text has one.
@@ -103,6 +106,15 @@ Find lines the answer has that the page's text layer does not.
 
 This is a hint. It runs only when the page file's `text_comparison` is
 `compared`.
+
+### `images_dropped`
+
+Find images inside a table that no figure item covers.
+
+This is a hint. An image counts for a table when its center lies inside the
+table's box and its box does not hold the whole table's box, as a scanned page
+or a background does. It is covered when its center lies inside a figure item's
+box. Boxes compare within 20 grid units.
 
 ## How text is compared
 

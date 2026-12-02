@@ -116,8 +116,25 @@ class AnswerEntry(_Output):
     """The entry's text as printed."""
 
 
+class AnswerFigureCell(_Output):
+    """The table cell a figure is shown inside."""
+
+    cell: int
+    """The cell's position in its row, from 0, counting the cells the row lists."""
+
+    row: int
+    """The row's position in the table, from 0."""
+
+    table: str
+    """The ref of the table item."""
+
+
 class AnswerFigure(_Output):
     """A picture, chart, diagram, photo or other image on the page."""
+
+    cell: AnswerFigureCell | None
+    """The table cell the figure is shown inside, or null when no table cell shows
+    it."""
 
     description: str
     """What the figure shows, in the language of the page's text."""
@@ -302,8 +319,27 @@ class ExtractionSettings(_Output):
     """The most tokens one model answer could contain, thinking included."""
 
 
+class FigureCell(_Output):
+    """The table cell a figure is shown inside."""
+
+    cell: int
+    """The cell's position in its row, from 0, counting the cells the row lists."""
+
+    row: int
+    """The row's position in the table, from 0."""
+
+    table: str
+    """The table item's ID, such as ``p0003-007``."""
+
+
 class Figure(_Output):
     """A picture, chart, diagram, photo or other image."""
+
+    cell: FigureCell | None
+    """The table cell the figure is shown inside, or ``None`` when no table cell
+    shows it or the extractor's answer named a table that is not an item. Its row
+    and cell are as the answer gave them, so a page file whose answer failed the
+    ``content`` check can name a cell its table does not have."""
 
     crop: str
     """The figure's image, cut from the page: its path relative to the output folder,

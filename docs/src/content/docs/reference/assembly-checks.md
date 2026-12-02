@@ -50,8 +50,9 @@ Check that every reference names the chain's content where its kind allows.
 A unit's text takes text and code items and list entries, and a list entry or
 table cell also takes table cells. A copied row names a table row, a unit's item
 names an item, and a cell's figures name figure items, of the chain or offered
-to it. An offered figure is named only there. Rows and cells exist in their
-tables, and nothing named is content the verdicts leave out.
+to it, that page extraction placed in no table cell. An offered figure is named
+only there. Rows and cells exist in their tables, and nothing named is content
+the verdicts leave out.
 
 ### `kinds`
 

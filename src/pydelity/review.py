@@ -89,6 +89,7 @@ type ExtractionHintName = Literal[
     "form_fields",
     "text_dropped",
     "text_added",
+    "images_dropped",
 ]
 
 # Page extraction's other review issue, which is recorded without sending the answer

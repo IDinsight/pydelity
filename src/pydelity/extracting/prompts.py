@@ -161,7 +161,11 @@ cell has null text. Numbered or bulleted lines inside a cell stay in that cell. 
 header_rows counts the header rows at the top. The table ends where its grid ends: a \
 heading or paragraph outside the grid is an item of its own.
 - figure items fill figure: what the figure shows, in description, and any text \
-inside it, as printed, in text.
+inside it, as printed, in text. A picture shown inside a table cell is a figure item \
+of its own, after its table in reading order, with its description, its \
+description's language and the text printed in it: set its cell to the table's ref \
+and the positions, from 0, of the row and of the cell in that row's cells. Every \
+other figure has cell null.
 - field items fill field: its type, its printed label or question as prompt, and \
 what is filled in, written or marked on it: value, or checked for a checkbox or radio \
 button. A choice field lists its options.

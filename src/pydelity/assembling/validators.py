@@ -208,22 +208,38 @@ def _failure(
     )
 
 
-def _figure_problem(found: Reference, *, item: Item) -> str | None:
-    """Tell why a cell's figure does not name a figure item, if it does not.
+def _figure_problem(
+    reference: str, *, context: ChainContext, found: Reference | None
+) -> str | None:
+    """Tell why a cell's figure cannot be named there, if it cannot.
 
     Parameters
     ----------
+    reference
+        The reference, as the answer gives it.
+    context
+        The chain's context.
     found
-        The reference.
-    item
-        The item it names.
+        The reference as `ChainContext.parse` reads it, or ``None`` when it names
+        nothing in the chain.
 
     Returns
     -------
     str | None
-        The reason, or ``None`` when it names a figure item.
+        The reason, or ``None`` when it names a figure item of the chain or offered
+        to it that page extraction placed in no table cell.
     """
 
+    if reference in context.placed:
+        table, row, cell = context.placed[reference]
+        return (
+            f"which page extraction placed in row {row}, cell {cell} of {table}, so "
+            "the program lists it in the cell that holds that one; name it in no "
+            "cell's figures"
+        )
+    if found is None:
+        return "which names nothing in the chain"
+    item = context.items[found.item][1]
     if found.entry is not None or found.row is not None:
         return "which is not an item's ID"
     if item.kind != ItemKind.FIGURE:
@@ -736,11 +752,11 @@ def _reference_problem(use: _Use, *, context: ChainContext) -> str | None:
     """
 
     found = context.parse(use.reference)
+    if use.place == "figure":
+        return _figure_problem(use.reference, context=context, found=found)
     if found is None:
         return "which names nothing in the chain"
     item = context.items[found.item][1]
-    if use.place == "figure":
-        return _figure_problem(found, item=item)
     if found.item in context.offered:
         return (
             "which is a figure offered to the chain, so it can be named only in a "
@@ -1608,8 +1624,9 @@ def check_references(answer: ChainAnswer, context: ChainContext) -> list[CheckFa
     A unit's text takes text and code items and list entries, and a list entry or
     table cell also takes table cells. A copied row names a table row, a unit's item
     names an item, and a cell's figures name figure items, of the chain or offered
-    to it. An offered figure is named only there. Rows and cells exist in their
-    tables, and nothing named is content the verdicts leave out.
+    to it, that page extraction placed in no table cell. An offered figure is named
+    only there. Rows and cells exist in their tables, and nothing named is content
+    the verdicts leave out.
 
     Parameters
     ----------

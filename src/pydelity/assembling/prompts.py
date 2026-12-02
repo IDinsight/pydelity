@@ -209,7 +209,9 @@ Offered figures. A figure that directly follows one of the chain's tables on its
 is offered to the chain. When the image shows it inside a cell of the table, such as \
 a picture in a row, give its ID in that cell's figures. An offered figure stays a \
 unit of its own, so name it nowhere else. A cell can also show one of the chain's own \
-figure items, which are units of their own too.
+figure items, which are units of their own too. A figure item whose figure gives a \
+cell is already shown in that table cell: the program lists it in the cell that \
+holds that one, so name it in no cell's figures.
 
 When the chain cannot be joined. If the pages show that the verdicts link content \
 that does not read as one, set joined to false, give no units, and say why in reason. \
