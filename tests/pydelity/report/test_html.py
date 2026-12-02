@@ -940,7 +940,11 @@ def test_report_draws_extracted_items_numbered_with_links_from_their_issues(
             item(
                 box=[100, 200, 900, 650],
                 container="c1",
-                figure={"description": "A seal.", "text": None},
+                figure={
+                    "description": "A seal.",
+                    "description_language": "en",
+                    "text": None,
+                },
                 kind="figure",
                 label="Figure",
                 language=None,

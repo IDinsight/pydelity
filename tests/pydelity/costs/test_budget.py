@@ -22,14 +22,16 @@ from pydantic_ai.usage import RequestUsage
 # Package Library
 import pydelity
 
-from pydelity.config.schemas import ModelPrices
+from pydelity.config.schemas import Config, ModelPrices
 from pydelity.costs.budget import (
     TYPICAL_OUTPUT_TOKENS,
     TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS,
+    AssemblyRequestSize,
     SpendGuard,
+    estimate_assembly,
 )
 from pydelity.costs.pricing import price_response
-from pydelity.costs.schemas import MaxCostWarning
+from pydelity.costs.schemas import MaxCostWarning, StepEstimate
 from pydelity.errors import BudgetExceededError, PydelityWarning
 from pydelity.providers.profiles import PROFILES
 from tests.fixtures.mock_providers import MockProviders
@@ -112,6 +114,47 @@ def test_a_cache_price_of_zero_is_priced_as_zero() -> None:
 
     assert priced["free"] == (Decimal(2), "config")
     assert priced["unset"] == (Decimal(6), "config")
+
+
+def test_a_possible_chain_counts_at_a_quarter_expected_and_in_full_at_most(
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """Before the verdicts exist, a possible chain counts at a quarter of a chain.
+
+    With assembly's verifier on, a possible chain's expected cost, its verifier
+    request included, is a quarter of the same request counted as a chain. Its
+    maximum and its count of requests at most are the chain's in full.
+    """
+
+    config = Config(pdf=pdf_path(_SCAN), verify=True)
+    size = AssemblyRequestSize(answered=False, chars=20_000, images=2, pdf_pages=0)
+
+    def estimate(*, possible: bool, sizes: list[AssemblyRequestSize]) -> StepEstimate:
+        """Estimate assembly for one request, as a chain or as a possible chain."""
+
+        return estimate_assembly(
+            chains=[] if possible else sizes,
+            config=config,
+            decisions=[],
+            outline=None,
+            plain=[],
+            possible_chains=sizes if possible else [],
+            possible_decisions=[],
+        )
+
+    chain = estimate(possible=False, sizes=[size])
+    possible_chain = estimate(possible=True, sizes=[size])
+
+    assert (chain.verifier, possible_chain.verifier) == (True, True)
+    assert chain.expected_usd is not None
+    assert possible_chain.expected_usd is not None
+    assert possible_chain.expected_usd > 0
+    assert possible_chain.expected_usd * 4 == chain.expected_usd
+    assert (possible_chain.max_usd, possible_chain.requests_max) == (
+        chain.max_usd,
+        chain.requests_max,
+    )
+    assert not possible_chain.reused
 
 
 def test_a_request_that_would_go_over_max_cost_stops_before_it_is_sent(

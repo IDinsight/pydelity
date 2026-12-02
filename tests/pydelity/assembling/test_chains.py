@@ -429,7 +429,11 @@ def test_a_figure_after_a_table_is_shown_in_a_cell_and_stays_its_own_unit(  # no
             page_item("table", table=table([["Base", "Square"]], header_rows=0)),
             page_item(
                 "figure",
-                figure={"description": "A square base.", "text": None},
+                figure={
+                    "description": "A square base.",
+                    "description_language": "en",
+                    "text": None,
+                },
                 label="Figure",
             ),
         ),
@@ -1377,7 +1381,11 @@ def test_each_unit_s_section_path_lists_its_headings_with_their_text(
         page_answer(
             page_item(
                 "figure",
-                figure={"description": "Large lettering.", "text": "Part two"},
+                figure={
+                    "description": "Large lettering.",
+                    "description_language": "en",
+                    "text": "Part two",
+                },
                 label="Heading",
                 role="heading",
             ),

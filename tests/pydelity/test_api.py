@@ -344,7 +344,12 @@ def test_load_leaves_out_the_page_files_of_another_pdf(
     mock_providers(**canned_answers(_SCAN))
     pydelity.extract(pdf_path(_SCAN), output_dir="out")
     own = json.loads(Path("out/pages/0000.json").read_text("utf-8"))
-    figure = {"crop": "figures/p0003-001.png", "description": "A seal.", "text": None}
+    figure = {
+        "crop": "figures/p0003-001.png",
+        "description": "A seal.",
+        "description_language": "en",
+        "text": None,
+    }
     for index, with_figure in ((3, True), (4, False)):
         other = json.loads(json.dumps(own))
         other["inputs"]["pdf_sha256"] = "0" * 64

@@ -11,6 +11,27 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 
 ## Assessed Inputs
 
+- Third reverification (recovery frame 1 from final review, owner Scoper, the
+  eleventh user rework, `RerunThrough: DOCUMENTING`, `ResumeAt:
+  REVIEWING_FINAL`), after Developer's `FORWARD` handoff: scope
+  `96be954a588230a2` (adds `AC-098` to `AC-102`; no other condition changed
+  meaning), design `239d3a5416481a2c` (decisions 21 and 22, **Page files**,
+  **Cost estimate**, build steps 11 and 12, criteria for `AC-098`, `AC-099`,
+  `AC-100`, `AC-102`), plan `15c5e4aee6ed6b97` (`COMPLETE`, DEV-015 and
+  DEV-016 `DONE`), context `9556cdc82e3ca38a` (unchanged). Implementation
+  `2f35ab8` (HEAD, clean working tree): from `beef245` the source changes only
+  `extracting/schemas.py`, `prompts.py`, `validators.py`, `extraction.py`,
+  `assembling/chains.py` (`_figure`), `costs/budget.py`, `pipeline/runner.py`
+  (`_assembly_before_verdicts`, `_planned_estimate`), and docstrings in
+  `assembling/assembly.py`, `assembling/schemas.py` and `config/schemas.py`;
+  Documenter's `18ed378` and the docs in `e46a527` and `2f35ab8` change the
+  README, guides and generated reference pages. `tests/`, `scripts/`,
+  `pyproject.toml`, `uv.lock`, `.github/` and `examples/` are unchanged from
+  `beef245`. At `2f35ab8` the suite gives 346 passed and 20 failed, every
+  failure a test whose figure has no `description_language` (the replaced
+  contract the handoff names). The real-run folders in
+  `pydelity-output/real-0.5.0/default/` (git-ignored) are read for `AC-100`.
+  The bullets that follow are earlier passes' inputs, kept as history.
 - Second reverification (recovery frame 1 from implementation review, owner
   Architect, `RerunThrough: TESTING`, `ResumeAt: REVIEWING_IMPLEMENTATION`):
   scope `41773f28d32f413a` (unchanged, so the acceptance set is unchanged),
@@ -67,8 +88,9 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 ## Acceptance Evidence
 
 Scenario IDs refer to Scenario Budget. "EE n" refers to Execution Evidence.
-Every row holds at `3196c3f`: the full suite passes there (EE 10), and rows
-whose code the rework changed cite the new scenarios.
+Every row holds at `2f35ab8` with tests `cb1cf873c94e5ae3`: the full suite
+passes there (EE 14), and rows whose code a rework changed cite the new
+scenarios. EE 10 and EE 11 were the same for `3196c3f`.
 
 | AC / technical criterion | Tests or checks | Disposition and evidence |
 | --- | --- | --- |
@@ -89,6 +111,7 @@ whose code the rework changed cite the new scenarios.
 | AC-015 | J04 | Verified. Entry IDs are the unit's ID and the entry's place (`u-p0000-001.2`); the joined entry's sources name both page entries. |
 | AC-078 | J02, J03, J07, A19 | Verified, including tables of different widths lined up by the answer's spans. |
 | AC-079 | J01, `test_runner.py` rerun test | Verified. |
+| AC-098 | E4, E2, E3; inspection (EE 18) | Verified. E4: the extractor's `AR` is stored as `ar` in the page file beside the item's `en`, and in `document.json` the description is `ar` and the printed text `en`. E2: the `languages` check passes `EN` and fails `not a tag`, naming the item. E3: a page file whose figure lacks the field is extracted again with a `damaged_output` warning naming it; a page file with no figure is reused. A failing description tag goes back and is then kept and listed through the generic check retries, which `test_an_answer_failing_a_check_is_sent_back_then_kept_with_its_failure_listed` covers. Controls EE 15. |
 | AC-017 | A23, A24 | Verified. Chain and decision images are upright for rotated pages; a right-to-left document follows the page files' order. |
 | AC-018 | J12, J14 | Verified. A verdict naming a missing item is not applied, `verdict_not_applied` is listed, and the run completes. A kept `continue_text` piece with `text_join: repeat` keeps both texts joined by the slot's separator and is listed `verdict_not_applied` for `pieces[0].text_join`. |
 | AC-019 | inspection (EE 9) | Verified by inspection. |
@@ -114,6 +137,7 @@ whose code the rework changed cite the new scenarios.
 | AC-093 | T14; no translator request in every run without `translate_to` | Verified. |
 | AC-085 | T01, T12, T13 | Verified. |
 | AC-039 | T02 | Verified. |
+| AC-099 | E4 | Verified. With `translate_to` `en`, the translator gets only the Arabic description, which gets its translation and a plain version of it; the English printed text keeps itself. Control EE 15. |
 | AC-040 | T05 | Verified. |
 | AC-041 | T08 | Verified. |
 | AC-042 | T09 | Verified. |
@@ -128,6 +152,7 @@ whose code the rework changed cite the new scenarios.
 | AC-050 | A01, A05, A11, T05 | Verified. No retry message cites a hint, and a decision differing from a hint is kept with no second request. |
 | AC-051 | J01, A27, X02, `test_runner.py` ledger test, T01 | Verified. |
 | AC-052 | X03, T14, B01, A26, X01, A29 | Verified. A29: with `pause` on and a verdict page-break verification will write without a request, `estimate()` leaves out assembly and translation; once it exists, both are estimated. Control EE 11. |
+| AC-100 | EE 16 (real-run measurement); E1; inspection of `costs/budget.py` | Verified. Assembly's expected cost over the six 2026-12-01 default runs at `2f35ab8`: $1.904975 before page files exist and $1.431100 once page files and verdicts exist, both within $0.78–$2.33 of the $1.545433 spent. `max_usd` and `requests_max` equal the rules before the change for every folder in both forms. E1: a possible chain counts at a quarter of a chain in the expected cost, verifier included, and in full at most. The constants are 1,000, 1,500, 1,500, 4,000, 3,000 and 0.25 as the design gives. Control EE 15. |
 | AC-053 | A26 | Verified for the question before the first assembly request. Concurrent requests share the run's `SpendGuard`, whose concurrent checks the reused extraction tests cover (inspection of `assembly.py`). |
 | AC-054 | `test_runner.py` rerun test; A16 | Verified. An unchanged rerun asks nothing; a changed page re-joins only the chains holding its items. |
 | AC-094 | T03, T04 | Verified. |
@@ -136,14 +161,16 @@ whose code the rework changed cite the new scenarios.
 | AC-058 | A17 | Verified. A chain request answered with HTTP 400 stops the run as `failed` naming the chain; the next run asks only for that chain. |
 | AC-059 | H01, H02, H03, `report/test_html.py` no-verifier test | Verified. |
 | AC-064 | every scenario above | Verified for every case it names, with both targeted increases in Scenario Budget, J14 and J15 included for the review's two text-joining failures. |
-| AC-065 | EE 10, inspection of `.github/workflows/ci.yml`, EE 12 | Verified: local runs on 3.13 and 3.14 pass; `ci.yml` (unchanged) runs both; the `main` ruleset requires "Lint and test" and "TruffleHog secret scan" (EE 12). |
-| AC-066 | EE 10 (macOS), EE 13 (Linux, macOS, Windows in CI) | Verified on Linux, macOS and Windows: the smoke script passes 13 of 13 checks through assembly and translation with both providers on the wheel built from `3196c3f`'s source, locally on macOS and in CI's `wheel` job on `ubuntu-latest`, `macos-latest` and `windows-latest`. |
-| AC-067 | EE 10 | Verified on `3196c3f`: the wheel installs into a fresh environment and imports, and `twine check` passes the wheel and sdist. |
+| AC-065 | EE 14, inspection of `.github/workflows/ci.yml`, EE 17 | Verified: local runs on 3.13 and 3.14 pass at `2f35ab8`; `ci.yml` (unchanged since `beef245`) runs both; the `main` ruleset still requires "Lint and test" and "TruffleHog secret scan" (EE 17). |
+| AC-066 | EE 14 (macOS, `2f35ab8`), EE 13 (Linux, macOS, Windows in CI, `3196c3f`'s source) | Verified on macOS at `2f35ab8`: 13 of 13 smoke checks through assembly and translation with both providers. Linux and Windows rest on EE 13, reused: since `3196c3f` the source changes only pure-Python logic (a page-file field, its check and copy, a figure's language, the estimate's arithmetic) with no file, path, process or platform code, the smoke script builds no figure, and `scripts/`, `pyproject.toml`, `uv.lock` and `.github/` are unchanged. A CI run on the next pull request re-runs all three on the current source. |
+| AC-067 | EE 14 | Verified on `2f35ab8`: the wheel installs into a fresh environment and imports, and `twine check` passes the wheel and sdist. |
 | AC-068 | inspection of `pyproject.toml` | Verified for the package description. README part pending Documenter. |
 | AC-069 | inspection of `.release-please-manifest.json` (`0.4.0`) and `pyproject.toml` (`0.4.0`) | Verified by inspection as for 0.4.0. Pending release after sign-off and merge. |
 | AC-070 | none | Pending Documenter. |
-| AC-071 | EE 10 | Verified for the generated reference pages at `3196c3f`, `assembly-checks.md` included (current after regeneration and formatting). Guide coverage pending Documenter. |
+| AC-071 | EE 14 | Verified for the generated reference pages at `2f35ab8` (no difference after regeneration and formatting). Guide coverage pending Documenter. |
 | AC-072 | none | Pending Documenter: README quick start and examples. |
+| AC-101 | none | Pending Documenter: the README and guides state each listed behavior as the code has it. |
+| AC-102 | EE 14, inspection of the reference pages | Verified for the generated reference pages: `page-json.md` (both figure models), `document-json.md` (`UnitFigure`) and `extraction-checks.md` say a description carries its own language, which can differ from the printed text's, and `cost-jsonl.md` lists `TYPICAL_CHAIN_BREAK_SHARE` and `TYPICAL_PDF_TOKENS_PER_PAGE`; all are current. Pending Documenter: the guides (translation's decision for a description, the estimate before and after the verdicts). |
 | AC-073 | none | Pending Documenter: the 0.4.0 entry in `artifacts/next_cycle_inputs.md`. |
 | AC-074 | none | Pending Documenter: this cycle's entry in `artifacts/next_cycle_inputs.md`. |
 | AC-075 | none | Pending User: real run through assembly with default settings, reviewed and accepted. |
@@ -168,9 +195,41 @@ second reverification): a targeted increase for the review corrections only,
 limited to `assembling/chains.py` 15 (J14, J15), `assembling/validators.py` 9
 (J16–J19) and `pipeline/runner.py` 6 (A29). No other area was increased.
 
+Third reverification (2026-12-02). Correcting the 20 tests whose figures lack
+`description_language` (the replaced contract) keeps those scenarios'
+allocations, or none for 0.4.0 scenarios this cycle never charged. New scenarios
+for the eleventh rework, all done:
+
+- E1 (`costs/budget.py`, 5th of 5): before the verdicts, a possible chain
+  counts at a quarter of a chain in the expected cost, its verifier request
+  included, and in full in the maximum and the request count. Calls
+  `estimate_assembly` directly, so `pipeline/runner.py` (at its approved 6) is
+  not charged; the runner's passing of possible chains is covered by the
+  real-run measurement.
+- E2 (`extracting/validators.py`, 1st): the `languages` check passes a valid
+  description tag in any case and fails an invalid one, naming the item.
+- E3 (`extracting/schemas.py`, 1st): a page file whose figure has no
+  `description_language` is extracted again with a warning, and a page file
+  with no figure is reused.
+- E4 (`assembling/chains.py` 16th, under the third user addition,
+  `extracting/extraction.py` 1st, `extracting/schemas.py` 2nd): a figure whose printed text is English and
+  whose description is Arabic (tag `AR`), translated into English: the page
+  file holds `ar`, `document.json`'s description is `ar` and its printed text
+  `en`, the translator gets the description and not the printed text, and the
+  description gets a translation and a plain version of it. Translation's code
+  is unchanged and the comparison it exercises is T02's, so
+  `translating/translation.py` is not charged.
+
+Third user addition (asked and approved by the user on 2026-12-02, during the
+third reverification): a targeted increase of `assembling/chains.py` from 15
+to 16, for E4 only. No other area was increased.
+
 | Source file | Reused coverage | Active-change allocations | User additions |
 | --- | --- | --- | --- |
-| `assembling/chains.py` | none | J01–J15 (15) | Increase to 13, then to 15, approved by the user |
+| `assembling/chains.py` | none | J01–J15, E4 (16) | Increase to 13, then 15, then 16 (E4 only), approved by the user |
+| `extracting/extraction.py` | 0.4.0 extraction tests | E4 (1) | none |
+| `extracting/schemas.py` | 0.4.0 extraction tests | E3, E4 (2) | none |
+| `extracting/validators.py` | 0.4.0 validator tests | E2 (1) | none |
 | `assembling/assembly.py` | none | A02, A03, A04, A06, A09, A10, A12–A18, A22, A24 (15) | Increase to 15 approved by the user |
 | `assembling/llm.py` | none | A04, A05, A08, A19, A20, A21, A23, A28 (8) | Increase to 8 approved by the user |
 | `assembling/validators.py` | none | A01, A02, A06, A07, A11, J16–J19 (9) | Increase to 9 approved by the user |
@@ -181,7 +240,7 @@ limited to `assembling/chains.py` 15 (J14, J15), `assembling/validators.py` 9
 | `translating/llm.py` | none | T06, T07 (2) | none |
 | `translating/prompts.py` | none | T01, T10 (2) | none |
 | `pipeline/runner.py` | 0.4.0 runner tests | X01, A15, A17, A26, T08, A29 (6) | Increase to 6 approved by the user |
-| `costs/budget.py` | 0.4.0 estimate tests | X03, A26, T14, B01 (4) | none |
+| `costs/budget.py` | 0.4.0 estimate tests | X03, A26, T14, B01, E1 (5) | none |
 | `api.py` | 0.4.0 API tests | T09, P01, P02, P03 (4) | none |
 | `cli.py` | 0.4.0 CLI tests | T12, T13, C01, C02 (4) | none |
 | `config/schemas.py` | example-file test | X02, A27, T11, G01 (two rows) (5) | none |
@@ -270,16 +329,22 @@ Test paths below are under `tests/pydelity/`. "…" repeats the file above.
 | X01 | Fourth CLI run assembles after the pause and lists its issue (expanded) | `test_cli.py::test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment` | Done |
 | X02 | `--verify` adds assembly's verifier requests (expanded) | `test_cli.py::test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate` | Done |
 | X03 | Estimate rows for assembly with and without its verifier (expanded) | `costs/test_budget.py::test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_run` | Done |
+| E1 | A possible chain counts at a quarter of a chain in the expected cost, verifier included, and in full in `max_usd` and `requests_max` | `costs/test_budget.py::test_a_possible_chain_counts_at_a_quarter_expected_and_in_full_at_most` | Done |
+| E2 | `languages` check: a description tag in capitals passes, `not a tag` fails naming the item (expanded) | `extracting/test_validators.py::test_languages_check_finds_invalid_tags_and_text_without_a_language` | Done |
+| E3 | A page file whose figure lacks `description_language` is extracted again with a warning; a page file with no figure is reused | `extracting/test_extraction.py::test_a_page_file_whose_figure_has_no_description_language_is_extracted_again` | Done |
+| E4 | English printed text, Arabic description tagged `AR`, translated into English: `ar` in the page file, `ar` and `en` in `document.json`, only the description sent, translation and plain version | `translating/test_translation.py::test_a_figure_s_description_in_another_language_is_translated_and_its_text_is_not` | Done |
 
 ## Execution Evidence
 
-All commands ran from `/Users/tzz/Projects/private/idi/pydelity` on 2026-12-01.
-EE 1–6 and 9 ran on `990f502` with the Tester test tree; EE 2 (Python 3.13),
-EE 4, EE 7 and EE 8 ran again on `af82b79`. EE 10–12 are the second
-reverification on `3196c3f` with tests `67acfd8ca54afa25`; they supersede EE 2,
-EE 3, EE 4, EE 5, EE 7 and EE 8 as evidence for the current source. EE 6 and EE
-9 still hold: their tests and inspected prompts and code are unchanged, apart
-from the chain rules and `_join`, which EE 11 covers.
+All commands ran from `/Users/tzz/Projects/private/idi/pydelity`, EE 1–13 on
+2026-12-01 and EE 14–18 on 2026-12-02. EE 1–6 and 9 ran on `990f502` with the
+Tester test tree; EE 2 (Python 3.13), EE 4, EE 7 and EE 8 ran again on
+`af82b79`. EE 10–12 are the second reverification on `3196c3f` with tests
+`67acfd8ca54afa25`. EE 14–18 are the third reverification on `2f35ab8` with
+tests `cb1cf873c94e5ae3`; EE 14 supersedes EE 2–5, 7, 8 and 10 as evidence for
+the current source, and EE 17 supersedes EE 12. EE 6, EE 9 and EE 11 still
+hold: their tests and the prompts and code they inspect or control are
+unchanged. EE 13 is reused for `AC-066` on Linux and Windows only.
 
 1. Baseline at `990f502`, before any test change:
    `.venv/bin/pytest --numprocesses auto -p no:cacheprovider -q` gave 259
@@ -436,7 +501,103 @@ from the chain rules and `_join`, which EE 11 covers.
     `Lint and test (Python 3.13)`, `Test (Python 3.14)`, the "Lint and test"
     gate, "TruffleHog secret scan" and "Build the docs" passed.
 
+14. Third reverification on `2f35ab8` with tests `cb1cf873c94e5ae3` (SHA-256 of
+    `git diff 2f35ab8 -- tests`: 230 lines added, 15 removed, in
+    `assembling/test_chains.py`, `costs/test_budget.py`,
+    `extracting/test_extraction.py`, `extracting/test_validators.py`,
+    `report/test_html.py`, `test_api.py` and `translating/test_translation.py`),
+    2026-12-02:
+    - Before any test change: `.venv/bin/pytest --numprocesses auto -p
+      no:cacheprovider -q` gave 346 passed, 20 failed, the 20 the handoff names,
+      each a figure without `description_language`. The 11 figure literals in
+      those tests gained `"description_language": "en"`, the language of their
+      English descriptions; no assertion changed. Then 366 passed.
+    - Python 3.13 with E1–E4: same command, 369 passed, 0 failed, 0 skipped.
+      Doctests (`--doctest-modules src`): 51 passed, 1 skipped.
+    - Python 3.14.10: `UV_PROJECT_ENVIRONMENT=/tmp/claude-501/venv-py314 uv run
+      --locked --python 3.14 pytest --numprocesses auto -p no:cacheprovider -q`
+      (outside the sandbox): 369 passed; doctests 51 passed, 1 skipped. The
+      environment's editable install links each module to `src/`.
+    - Stability: `tests/pydelity/extracting`, `assembling`, `translating`,
+      `costs`, `report` and `test_api.py` passed 180 of 180 five times in a row
+      with `--numprocesses auto`.
+    - Lint: `ruff check`, `ruff format --check` (124 files), `ty check` and
+      `interrogate` (100%) on `scripts src tests` all pass.
+    - Reference pages: `git archive HEAD` into `/tmp/claude-501/refcheck3`,
+      `scripts/generate_reference_docs.py` there, then `uv run --locked prek
+      exec prettier-markdown -- prettier --write` on its reference pages
+      (outside the sandbox): no difference from
+      `docs/src/content/docs/reference` at `HEAD` (an untracked local `.claude`
+      folder there is not a page).
+    - Wheel: `uv build --out-dir /tmp/claude-501/smoke-dist3`, then
+      `.venv/bin/python scripts/smoke_installed_wheel.py --wheel
+      /tmp/claude-501/smoke-dist3/pydelity-0.4.0-py3-none-any.whl` (outside the
+      sandbox, for PyPI): exit 0, 13 of 13 checks, each provider's CLI and API
+      runs completing every step through translation with one upload and 8
+      model requests to the stand-in. `uvx --from twine twine check`: wheel and
+      sdist passed. macOS arm64 only.
+15. Negative controls for E1–E4: scratch plugin `negctl_rework11.py` in this
+    session's scratchpad (outside the repository), loaded with `-p
+    negctl_rework11` and chosen by `CONTROL`, each putting back one behavior
+    from before `2f35ab8`. Each test fails under its control for the intended
+    reason, and all four pass with no control:
+    - `share_one` (a possible chain counted in full) fails E1: the quarter's
+      four times no longer equals a chain's expected cost.
+    - `no_description_check` (the item's tag only) fails E2: no failure for
+      `seal`.
+    - `missing_field_loads` (a figure without the field loads) fails E3: no
+      warning and no new extraction.
+    - `item_language_for_description` (the description in the item's language)
+      fails E4: no translator request.
+    - `no_standard_form` (tags copied as given) fails E4: the page file holds
+      `AR`.
+16. `AC-100` measurement, scratch scripts `ac100_measure.py` and
+    `ac100_patched.py` in this session's scratchpad, run with no API key set
+    and with `PYTHONPATH` set to `git archive` copies of `src/` at `2f35ab8`,
+    `e46a527` and `beef245` (each run printed its `pydelity.__file__` from that
+    copy). Each copies the six folders of
+    `pydelity-output/real-0.5.0/default/` (made with default settings and
+    `pause` off, as their `run.json` records) and calls `pydelity.aestimate`
+    with the run's PDF, default settings and `pause=False`. No request is made.
+    - Spend: the folders' `cost.jsonl` assembly lines total $1.545433.
+    - Before page files exist (only `pdf_facts.json` and `pdf_survey.json`):
+      `2f35ab8` $1.904975 (slides 0.708, CAPS excerpt 0.418, W-9 0.410, Arabic
+      0.162, Chinese 0.124, gazette 0.083); `beef245` $7.762356.
+    - Once page files and verdicts exist: `2f35ab8` cannot read the folders'
+      page files that hold figures (no `description_language`), so
+      `ac100_patched.py` gives each such figure the item's language (or
+      `und`), 20 figures in four folders, and refreshes each verdict file's
+      page-file digests and fingerprint with pydelity's `_break_fingerprint`.
+      The survey, extraction and page-break steps are then reused, and
+      assembly's expected cost totals $1.431100 (0.275, 0.432, 0.432, 0.108,
+      0.102, 0.082). `e46a527`, whose estimate code is the same as
+      `2f35ab8`'s (`git diff e46a527 2f35ab8` is empty for `costs/`,
+      `pipeline/`, `assembling/assembly.py` and `api.py`), gives $1.431096 on
+      the unpatched copies. `beef245`: $3.560856. Run on the unpatched copies,
+      `2f35ab8` re-extracts the four folders' pages in its estimate and totals
+      $1.941015.
+    - `max_usd` and `requests_max` at `e46a527` equal `beef245`'s for every
+      folder in both forms.
+    - Developer's plan gives the second total as $1.433096; its per-PDF figures
+      add up to $1.431, as here. The difference is in the plan's sum only.
+17. `gh api repos/IDinsight/pydelity/rules/branches/main` (outside the
+    sandbox): required checks "Lint and test" and "TruffleHog secret scan".
+    `.github/` is unchanged since `beef245`. Draft pull request 30 is closed at
+    `b50aa19` and CI runs only on pull requests to `main`, so no CI run exists
+    for `2f35ab8`.
+18. Inspection: `verify_page` and `extract_page` both build their rules with
+    `_rules`, so the extraction verifier gets the new sentences on a figure's
+    two languages, which name no language. `check_languages` stays in
+    extraction's checks. The test changes hold no workflow identifiers.
+
 ## Open Findings and Dependencies
+
+- Third reverification: no defect found. The 20 failing tests were the
+  replaced contract and are corrected. Linux and Windows smoke runs for the
+  current source wait for the next pull request's CI (see `AC-066`); not a
+  Testing gap.
+- Pending Documenter: `AC-101`, and `AC-102`'s guides, besides the earlier
+  `AC-068` (README), `AC-070`, `AC-071` (guides) and `AC-072`–`AC-074`.
 
 - Corrected and verified at `3196c3f`: ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-001 (J14) and
   ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-002 (J15), and the review's `estimate()` (A29) and `verdict_joins` (J16–J19)
@@ -448,6 +609,43 @@ from the chain rules and `_join`, which EE 11 covers.
   `AC-069`.
 
 ## Resume or Handoff
+
+### Third reverification (complete)
+
+Assignment: `FULL`, target `NONE`, at `2f35ab8` with tests
+`cb1cf873c94e5ae3` (uncommitted), as a rerun state of recovery frame 1
+(`RerunThrough: DOCUMENTING`, `ResumeAt: REVIEWING_FINAL`). Mode `REVERIFY`.
+
+Reconciliation:
+
+- The rework changes extraction (a required `description_language` on
+  figures, its rule, check and copy in standard form), `_figure` in
+  `chains.py`, and the estimate (`costs/budget.py`, `pipeline/runner.py`).
+  Every earlier scenario passes at `2f35ab8` after the 20 tests' figures gained
+  the field (EE 14), so their evidence holds. EE 10's suite, lint, reference
+  and wheel results are replaced by EE 14 for the current source; EE 11 and
+  EE 6 still hold, since their tests and the code they control are unchanged.
+- New evidence: E1–E4 with controls (EE 15) and the real-run measurement
+  (EE 16), under the user's third budget increase (E4).
+- Developer's DEV-015 and DEV-016 claims match the code and these results.
+  Its scratch `check_dev_015.py`, `check_dev_015_direct.py` and
+  `check_dev_016.py` are not used as evidence.
+
+Conclusion: Testing is complete for the full assessment (`FULL`, target
+`NONE`) of `2f35ab8`'s source with tests `cb1cf873c94e5ae3`. Every current AC
+has current Testing evidence or a recorded later-role dependency: `AC-068`
+README, `AC-070`–`AC-074`, `AC-101` and `AC-102`'s guides (Documenter),
+`AC-075`–`AC-077` real runs (User) and `AC-069` release (after sign-off and
+merge). No check is unrun, failed or flaky, no defect is open, and no question
+blocks.
+
+Handoff: Implementation Reviewer, review kind `IMPLEMENTATION`, as the next
+rerun state of recovery frame 1, in a session separate from the conversations
+that produced the scope, design, implementation, tests and this report.
+Reviewer checks `AC-098` and `AC-099` against E2–E4, `AC-100` against EE 16
+and E1, and the `AC-066` reuse for Linux and Windows. The test changes are not
+committed yet. Scratch plugins and scripts (EE 15, EE 16) are outside the
+repository.
 
 ### Second reverification (complete)
 

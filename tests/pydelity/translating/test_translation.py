@@ -311,6 +311,79 @@ def test_a_changed_target_language_replaces_the_translations_without_assembling(
     assert [line.step for line in result.ledger[len(first.ledger) :]] == ["translation"]
 
 
+def test_a_figure_s_description_in_another_language_is_translated_and_its_text_is_not(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A figure's description keeps its own language, apart from its printed text.
+
+    The figure's printed text is English and its description Arabic, tagged ``AR``
+    by the extractor. The page file stores the tag in standard form, and in
+    ``document.json`` the description is Arabic and the printed text English.
+    Translated into English, only the description is sent, and it gets a
+    translation and a plain version of it, while the printed text keeps itself.
+    """
+
+    description = "شعار دائري لمصلحة الضرائب"
+    labels = [
+        *_LABELS,
+        {
+            "description": "Pictures and logos.",
+            "kinds": ["figure"],
+            "name": "Figure",
+            "role": "body",
+        },
+    ]
+    items = [
+        _item(
+            "f1",
+            figure={
+                "description": description,
+                "description_language": "AR",
+                "text": "IRS",
+            },
+            kind="figure",
+            label="Figure",
+            top=100,
+        ),
+        _item("t1", text="The form starts here.", top=400),
+    ]
+    mock = mock_providers(
+        answers=[survey_answer(labels=labels)],
+        page_answers={
+            0: {"extractor": {"column_order": None, "containers": [], "items": items}}
+        },
+        plain_texts={f"[en] {description}": "A round seal of the tax office."},
+    )
+
+    result = pydelity.run(
+        blank_pdf(1), output_dir="out", pause=False, translate_to="en"
+    )
+
+    stored = json.loads(Path("out/pages/0000.json").read_text(encoding="utf-8"))
+    figure_item = stored["items"][0]
+    assert (figure_item["language"], figure_item["figure"]["description_language"]) == (
+        "en",
+        "ar",
+    )
+    (request,) = _with_agent(mock, "translator")
+    assert _texts_sent(request) == [description]
+    assert result.document is not None
+    (unit,) = [unit for unit in result.document.units if unit.figure is not None]
+    assert unit.figure is not None
+    assert unit.figure.text is not None
+    assert (unit.figure.description.language, unit.figure.text.language) == (
+        "ar",
+        "en",
+    )
+    assert (
+        unit.figure.description.translation,
+        unit.figure.description.translation_plain,
+    ) == (f"[en] {description}", "A round seal of the tax office.")
+    assert unit.figure.text.translation == "IRS"
+
+
 def test_a_text_already_in_the_target_language_is_copied_not_sent(
     blank_pdf: Callable[..., Path],
     mock_providers: Callable[..., MockProviders],

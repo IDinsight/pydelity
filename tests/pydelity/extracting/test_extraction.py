@@ -224,7 +224,11 @@ def _figure_page(answer_item: Callable[..., AnswerItem]) -> dict[str, object]:
     return _answer(
         answer_item(
             box=[0, 0, 1000, 1000],
-            figure={"description": "A photograph.", "text": None},
+            figure={
+                "description": "A photograph.",
+                "description_language": "en",
+                "text": None,
+            },
             kind="figure",
             label="Figure",
             language=None,
@@ -669,6 +673,44 @@ def test_a_page_file_naming_a_missing_crop_is_extracted_again(
     assert not any(leftover.exists() for leftover in leftovers)
 
 
+def test_a_page_file_whose_figure_has_no_description_language_is_extracted_again(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """A figure without its description's language makes the page file damaged.
+
+    The warning names the missing field, only that page is extracted again, and its
+    new page file holds the language. The page file of a page with no figure is
+    reused.
+    """
+
+    pdf = _blank_pdf(pages=2)
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels, artifacts=[])],
+        page_answers={
+            0: {"extractor": _figure_page(answer_item)},
+            1: {"extractor": _answer(answer_item())},
+        },
+    )
+    pydelity.extract(pdf, output_dir="out")
+    first_page = Path("out/pages/0000.json")
+    second_page = Path("out/pages/0001.json")
+    stored = json.loads(first_page.read_text(encoding="utf-8"))
+    del stored["items"][0]["figure"]["description_language"]
+    first_page.write_text(json.dumps(stored), encoding="utf-8")
+    second_before = second_page.read_bytes()
+    before = len(_page_requests(mock))
+
+    with pytest.warns(PydelityWarning, match=r"description_language: Field required"):
+        pydelity.extract(pdf, output_dir="out")
+
+    assert _page_requests(mock)[before:] == [(0, "extractor")]
+    again = json.loads(first_page.read_text(encoding="utf-8"))
+    assert again["items"][0]["figure"]["description_language"] == "en"
+    assert second_page.read_bytes() == second_before
+
+
 def test_a_page_no_verifier_reviewed_keeps_its_extraction_and_lists_each_difference(
     answer_item: Callable[..., AnswerItem],
     log_messages: list[tuple[str, str]],
@@ -761,7 +803,11 @@ def test_an_answer_becomes_a_page_file_with_ids_points_and_links(
         answer_item(
             box=[150, 250, 850, 600],
             container="c1",
-            figure={"description": "A bar chart.", "text": None},
+            figure={
+                "description": "A bar chart.",
+                "description_language": "en",
+                "text": None,
+            },
             kind="figure",
             label="Figure",
             language=None,
@@ -1494,7 +1540,11 @@ def test_the_same_answer_gives_the_same_items_and_containers_again(
         answer_item(
             box=[150, 250, 850, 600],
             container="c1",
-            figure={"description": "A seal.", "text": "OFFICIAL"},
+            figure={
+                "description": "A seal.",
+                "description_language": "en",
+                "text": "OFFICIAL",
+            },
             kind="figure",
             label="Figure",
             ref="f1",

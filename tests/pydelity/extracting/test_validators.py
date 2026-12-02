@@ -402,7 +402,11 @@ def test_a_page_answered_as_one_full_page_figure_passes_every_check_and_hint(
 
     figure = answer_item(
         box=[0, 0, 1000, 1000],
-        figure={"description": "A photograph of a harbor at dawn.", "text": None},
+        figure={
+            "description": "A photograph of a harbor at dawn.",
+            "description_language": "en",
+            "text": None,
+        },
         kind="figure",
         label="Figure",
         language=None,
@@ -647,7 +651,11 @@ def test_captions_check_needs_each_caption_to_name_a_non_caption_item(
     answer = _answer(
         answer_item(
             box=[100, 100, 900, 500],
-            figure={"description": "A bar chart of rainfall by month.", "text": None},
+            figure={
+                "description": "A bar chart of rainfall by month.",
+                "description_language": "en",
+                "text": None,
+            },
             kind="figure",
             label="Figure",
             language=None,
@@ -740,7 +748,7 @@ def test_content_check_finds_wrong_fields_for_the_kind_and_bad_table_grids(
         ),
         answer_item(entries=[], kind="list", ref="empty_list", text=None),
         answer_item(
-            figure={"description": "  ", "text": None},
+            figure={"description": "  ", "description_language": "en", "text": None},
             kind="figure",
             label="Figure",
             ref="blank_figure",
@@ -1032,9 +1040,11 @@ def test_languages_check_finds_invalid_tags_and_text_without_a_language(
     no_page_text: PageText,
     page_context: Callable[..., PageContext],
 ) -> None:
-    """Each item with text needs a valid BCP-47 tag.
+    """Each item with text, and each figure's description, needs a valid BCP-47 tag.
 
-    A figure without text needs no language.
+    A figure without text needs no language. A description language given in
+    capitals is valid. A description language that is not a tag fails, even when
+    the item's own language is valid.
     """
 
     answer = _answer(
@@ -1043,11 +1053,28 @@ def test_languages_check_finds_invalid_tags_and_text_without_a_language(
         answer_item(box=[100, 220, 900, 270], language=None, ref="untagged"),
         answer_item(
             box=[100, 300, 900, 700],
-            figure={"description": "A map of the river.", "text": None},
+            figure={
+                "description": "A map of the river.",
+                "description_language": "EN",
+                "text": None,
+            },
             kind="figure",
             label="Figure",
             language=None,
             ref="map",
+            text=None,
+        ),
+        answer_item(
+            box=[100, 720, 900, 900],
+            figure={
+                "description": "A round seal.",
+                "description_language": "not a tag",
+                "text": "OFFICIAL",
+            },
+            kind="figure",
+            label="Figure",
+            language="en",
+            ref="seal",
             text=None,
         ),
     )
@@ -1060,6 +1087,11 @@ def test_languages_check_finds_invalid_tags_and_text_without_a_language(
         [
             ("bad_tag", "has the language 'not a tag', which is not a valid BCP-47"),
             ("untagged", "item 'untagged' has text but no language"),
+            (
+                "seal",
+                "item 'seal' has the description language 'not a tag', which is "
+                "not a valid BCP-47 tag",
+            ),
         ],
     ), found
 
