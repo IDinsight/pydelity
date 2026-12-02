@@ -2,12 +2,12 @@
 title: Your first run
 description:
   Run pydelity on a PDF from the command line, check the survey, extract the
-  pages, verify the page breaks and find the results.
+  pages, verify the page breaks, assemble the document and find the results.
 ---
 
 This page follows one PDF from the command line through the survey, page
-extraction and page-break verification. You need pydelity installed and your API
-key set, as in [Install pydelity](../install/).
+extraction, page-break verification and assembly. You need pydelity installed
+and your API key set, as in [Install pydelity](../install/).
 
 ## Run the survey
 
@@ -96,9 +96,9 @@ step in one go next time, add `--no-pause`.
 [Extract pages](../../guides/page-extraction/) covers both.
 
 To have a verifier, a second request to the same model, review the survey and
-each page against the PDF and judge each page break a second time, add
-`--verify`. It adds about as much again to each step's cost. See
-[Review answers with a verifier](../../guides/verifiers/).
+each page against the PDF, judge each page break a second time and review each
+of assembly's answers, add `--verify`. It adds about as much again to each
+step's cost. See [Review answers with a verifier](../../guides/verifiers/).
 
 pydelity extracts up to 8 pages at the same time. When page extraction is done,
 the run stops again, before page-break verification:
@@ -129,7 +129,56 @@ skips this step and says which pages are missing. See
 
 When the run ends, it prints a summary: how the run ended, what each step did
 and cost, how many review issues it found with the first few listed, and the
-files it wrote.
+files it wrote. It stops before assembly:
+
+```text
+Paused after page-break verification wrote new verdict files. Check page_breaks/ and report.html, then run pydelity again to assemble the document, or pass --no-pause (pause=False in Python) to run every step at once.
+```
+
+Reload `report.html`. Below the pages, each page break now has a card with its
+two pages side by side, the items the verdict joins marked on them and the
+verdict beside them. Assembly joins what the verdicts link, so check them before
+you go on.
+
+## Assemble the document
+
+Run the same command a fourth time:
+
+```sh
+pydelity document.pdf
+```
+
+pydelity reuses the survey, the page files and the verdicts, estimates assembly
+and asks again. For the same form:
+
+```text
+16:04:50 | INFO     | Assembly cost estimate: about $0.31, at most $4.83 (up to 6 requests to anthropic:claude-opus-5-5)
+```
+
+Assembly joins the pages into `document.json`, the whole PDF as one document in
+reading order. A model joins each paragraph, list or table that a verdict links
+across a page break, nests the headings into an outline and writes a plain
+version of each text. Code copies the text from the page files and checks each
+answer. See [Assemble the document](../../guides/assembly/).
+
+## Translate the document
+
+To add a translation of each text to `document.json`, name a language with
+`--translate-to`, here French:
+
+```sh
+pydelity document.pdf --translate-to fr
+```
+
+pydelity reuses the document and translates it, after its own estimate:
+
+```text
+16:04:51 | INFO     | Translation cost estimate: about $0.25, at most $4.64 (up to 6 requests to anthropic:claude-opus-5-5)
+```
+
+If you add `--translate-to` on the run that assembles the document, that run
+stops after assembly so you can check the document before you pay to translate
+it. See [Translate the document](../../guides/translation/).
 
 ## Find the results
 
@@ -138,8 +187,11 @@ The output folder now holds:
 | File              | What it holds                                                         |
 | ----------------- | --------------------------------------------------------------------- |
 | `report.html`     | The results as a page to open in a browser                            |
+| `document.json`   | The whole PDF as one document in reading order                        |
 | `pages/`          | One page file per extracted page, such as `pages/0000.json`           |
 | `page_breaks/`    | One verdict file per page break, such as `page_breaks/0000-0001.json` |
+| `assembly/`       | Assembly's model answers, which later runs reuse                      |
+| `translation/`    | Translation's model answers, when you translate                       |
 | `figures/`        | An image of each figure the pages hold                                |
 | `pdf_facts.json`  | What pydelity measured in the PDF before calling a model              |
 | `pdf_survey.json` | The survey's checked answer: page numbers, rotation, regions          |
@@ -148,22 +200,23 @@ The output folder now holds:
 | `uploads.json`    | The PDF's upload to the provider, so later runs can reuse it          |
 | `report/pages/`   | The page images the report shows                                      |
 
-Reload `report.html`. Below the pages, each page break now has a card with its
-two pages side by side, the items the verdict joins marked on them and the
-verdict beside them. Start with the review issues. Each one links to its page,
-item or page break. [Read the outputs](../../guides/outputs/) explains each file
-and what to check.
+Reload `report.html`. Its Document section shows the outline and each unit in
+reading order, with its plain version and translation. Start with the review
+issues. Each one links to its page, item, page break or unit.
+[Read the outputs](../../guides/outputs/) explains each file and what to check.
 
 ## Run it again
 
-Running the same command again reuses the survey, every page file and every
-verdict and costs nothing, as long as the PDF and the settings that affect them
-are unchanged. [Rerun and resume](../../guides/reruns/) explains when pydelity
-redoes a step, a page or a page break.
+Running the same command again reuses the survey, every page file, every verdict
+and `document.json` and costs nothing, as long as the PDF and the settings that
+affect them are unchanged. [Rerun and resume](../../guides/reruns/) explains
+when pydelity redoes a step, a page, a page break or an answer.
 
 ## Next
 
 - [Extract pages](../../guides/page-extraction/)
 - [Verify page breaks](../../guides/page-breaks/)
+- [Assemble the document](../../guides/assembly/)
+- [Translate the document](../../guides/translation/)
 - [Use pydelity from Python](../../guides/python/)
 - [Keep settings in a file](../../guides/configuration/)

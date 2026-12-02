@@ -8,18 +8,21 @@ description:
 Every run writes to one output folder, `pydelity-output/<PDF name>/` unless you
 set `output_dir`.
 
-| File              | What it holds                                                         | Reference                                           |
-| ----------------- | --------------------------------------------------------------------- | --------------------------------------------------- |
-| `report.html`     | The results as a page to open in a browser                            |                                                     |
-| `report/`         | The report's page images and their list                               |                                                     |
-| `run.json`        | The latest run: settings, status, cost, warnings and review list      | [run.json](../../reference/run-json/)               |
-| `pdf_facts.json`  | What pydelity measured in the PDF                                     | [pdf_facts.json](../../reference/pdf-facts-json/)   |
-| `pdf_survey.json` | The survey's checked answer                                           | [pdf_survey.json](../../reference/pdf-survey-json/) |
-| `pages/`          | One page file per extracted page, such as `pages/0003.json`           | [Page file](../../reference/page-json/)             |
-| `figures/`        | An image of each figure, such as `figures/p0003-004.png`              | [Page file](../../reference/page-json/#itemsfigure) |
-| `page_breaks/`    | One verdict file per page break, such as `page_breaks/0003-0004.json` | [Verdict file](../../reference/page-break-json/)    |
-| `cost.jsonl`      | One line per model request, from every run                            | [cost.jsonl](../../reference/cost-jsonl/)           |
-| `uploads.json`    | The PDF's uploads to providers                                        | [uploads.json](../../reference/uploads-json/)       |
+| File              | What it holds                                                         | Reference                                                   |
+| ----------------- | --------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `report.html`     | The results as a page to open in a browser                            |                                                             |
+| `report/`         | The report's page images and their list                               |                                                             |
+| `run.json`        | The latest run: settings, status, cost, warnings and review list      | [run.json](../../reference/run-json/)                       |
+| `pdf_facts.json`  | What pydelity measured in the PDF                                     | [pdf_facts.json](../../reference/pdf-facts-json/)           |
+| `pdf_survey.json` | The survey's checked answer                                           | [pdf_survey.json](../../reference/pdf-survey-json/)         |
+| `pages/`          | One page file per extracted page, such as `pages/0003.json`           | [Page file](../../reference/page-json/)                     |
+| `figures/`        | An image of each figure, such as `figures/p0003-004.png`              | [Page file](../../reference/page-json/#itemsfigure)         |
+| `page_breaks/`    | One verdict file per page break, such as `page_breaks/0003-0004.json` | [Verdict file](../../reference/page-break-json/)            |
+| `document.json`   | The whole PDF as one document, with its translations if any           | [document.json](../../reference/document-json/)             |
+| `assembly/`       | Assembly's model answers, one file each                               | [document.json](../../reference/document-json/#assembly)    |
+| `translation/`    | Translation's model answers, one file each                            | [document.json](../../reference/document-json/#translation) |
+| `cost.jsonl`      | One line per model request, from every run                            | [cost.jsonl](../../reference/cost-jsonl/)                   |
+| `uploads.json`    | The PDF's uploads to providers                                        | [uploads.json](../../reference/uploads-json/)               |
 
 Pages in the JSON files are numbered by `page_index`, which starts at 0, so the
 PDF's first page is page 0 and its page file is `pages/0000.json`. The `pages`
@@ -34,13 +37,16 @@ the folder back as objects. See [Use pydelity from Python](../python/).
 Open `report.html` in any browser. It shows:
 
 - how the run went, what it cost and its warnings
-- the review list, by step, with links to each issue's page and item
+- the review list, by step, with links to each issue's page and item, page break
+  or unit
 - the survey's results: page numbering, rotation, writing direction, languages,
   labels and page furniture, and what the survey's verifier found, or that no
   verifier ran
 - the measured facts
 - each page as an image
 - each page break's verdict, beside its two pages
+- the document: its outline, its units in reading order and what assembly and
+  translation found
 
 On a page that hasn't been extracted, the image shows the survey's regions and
 any form fields. On an extracted page, it shows every item as a box numbered in
@@ -64,6 +70,19 @@ matches the kept verdict, with each difference when it doesn't, or that no
 verifier ran. A break where a page has no content items says that no request was
 made. Each review issue about a break links to its card.
 
+Below the page breaks, the "Document" section starts with counts: the units in
+the reading flow and how many are joined across pages, the decisions, the chains
+joined and split, the outline's headings and what it left out or didn't match,
+how many texts have a plain version and how many of those differ from the text,
+the translations, the page furniture, containers, markers and repeats left out,
+and what the verifier found. Then come the outline as a nested list, and one
+card per unit in reading order, with its ID, kind, role, label, pages, container
+and section, its content, its plain version and translation, the page items it
+came from and its review issues. Page furniture, decisions, containers,
+continuation markers and the content left out as repeats follow, then a table of
+the model answers with each answer's checks, its verifier's review and its file.
+Each review issue of assembly or translation links to its unit's card.
+
 The report is a single page with no scripts, and it loads nothing from the
 internet. It shows images from the `report/` and `figures/` folders next to it,
 so keep them together if you move or share the report.
@@ -72,15 +91,19 @@ so keep them together if you move or share the report.
 
 `run.json` describes the latest run on the folder:
 
-- `status`: `completed`, `paused` (stopped after a new survey, or after page
-  extraction wrote new page files, to be checked), `failed`, `stopped`,
-  `interrupted`, or `running` while the run is going
+- `status`: `completed`, `paused` (stopped to be checked after a new survey,
+  after page extraction wrote new page files, after page-break verification
+  wrote new verdict files, or after assembly asked for a decision, chain or
+  outline before translation), `failed`, `stopped`, `interrupted`, or `running`
+  while the run is going
 - `error`: why the run failed or stopped, if it did
 - `steps`: what each step did, such as `completed`, `reused` or `skipped` (a
-  step after a pause, or page-break verification when a page has no current page
-  file), and how many requests it made. Page extraction says how many pages were
-  selected, extracted and reused, and page-break verification (`page_breaks`)
-  how many breaks the PDF has and how many were judged and reused.
+  step after a pause, or page-break verification, assembly and translation when
+  a page has no current page file), and how many requests it made. Page
+  extraction says how many pages were selected, extracted and reused, and
+  page-break verification (`page_breaks`) how many breaks the PDF has and how
+  many were judged and reused. `assembly` and `translation` appear when the run
+  reaches them, and `translation` only while `translate_to` is set.
 - `settings`: the settings the run used (never your API key)
 - `cost`: what the run and the whole folder have spent. See
   [Control costs](../costs/#what-a-run-spent).
@@ -94,9 +117,9 @@ Each warning has a `code`:
 
 | Code                  | Meaning                                                                   |
 | --------------------- | ------------------------------------------------------------------------- |
-| `damaged_output`      | A saved file couldn't be read, so its step or page ran again              |
+| `damaged_output`      | A saved file couldn't be read, so its step, page or answer was made again |
 | `max_cost_exceeded`   | The run could go over `max_cost`                                          |
-| `missing_page_files`  | Some pages have no current page file, so no page break was judged         |
+| `missing_page_files`  | Some pages have no current page file, so nothing was judged or assembled  |
 | `other_pdf_in_folder` | The folder held results for another PDF, which this run replaced          |
 | `probe_unavailable`   | pydelity couldn't read the PDF's bookmarks, form fields or structure tags |
 | `unpriced_model`      | pydelity has no price for the model, so its costs aren't recorded         |
@@ -106,11 +129,13 @@ Each warning has a `code`:
 
 The review list in `run.json` holds everything a person should check: the
 survey's issues first, then each selected page's issues in page order, then each
-page break's issues in break order. Each issue names the `step` (`survey`,
-`extraction` or `page_breaks`) and the `check` that found it, the `page_index`
-it is on (or `null`), the `item_id` it is about (or `null`), a `message` and the
-values involved in `details`. For a page break, `page_index` is the page before
-the break, and the message names both pages, such as `pages 4 and 5: ...`.
+page break's issues in break order, then the document's, assembly's before
+translation's. Each issue names the `step` (`survey`, `extraction`,
+`page_breaks`, `assembly` or `translation`) and the `check` that found it, the
+`page_index` it is on (or `null`), the `item_id` it is about (or `null`), a
+`message` and the values involved in `details`. For a page break, `page_index`
+is the page before the break, and the message names both pages, such as
+`pages 4 and 5: ...`.
 
 **Checks the survey's answer still fails.** pydelity checks every survey answer,
 for example that page ranges don't overlap and that every repeated line is
@@ -221,6 +246,33 @@ break in the report to see which reading is right. See
 kind, the item gets the label `other`, and the page gets one `no_matching_label`
 issue for each such role and kind.
 
+**What assembly found.** Assembly's issues name the answer file in
+`details.file` and the answer's kind (`chain`, `decision`, `outline` or `plain`)
+in `details.kind`:
+
+- `chain_split`: the verdicts link items that assembly couldn't join, because
+  the model said they don't read as one or its answer still failed a check, so
+  each item is a unit of its own. `details` hold the chain's `items`, its
+  `pages` and the `unit` it would have made.
+- `heading_left_out`: a heading unit the outline leaves out, such as the title
+  of a box, with the model's reason
+- `contents_unmatched`: a contents-page entry or a bookmark that matches no
+  heading in the outline, with the model's reason
+- `verdict_not_applied`: a value in a break's verdict that names content its
+  page doesn't have, so assembly skipped it
+- the checks a decision, the outline or a batch of plain versions still fails,
+  such as `tree` or `plain_versions`, and the problems assembly's verifier found
+  when its correction wasn't used (`verifier`)
+
+The [assembly checks](../../reference/assembly-checks/) reference lists them
+all. See [Assemble the document](../assembly/).
+
+**What translation found.** Translation's issues are the checks a batch of
+translations or of their plain versions still fails (`translations` and
+`plain_versions`), such as a text the model gave no translation, and the
+problems translation's verifier found when its correction wasn't used. See the
+[translation checks](../../reference/translation-checks/) reference.
+
 Where a page number, a rotation or an item matters for your work, check the page
 in the report.
 
@@ -281,6 +333,39 @@ the fourth and fifth pages.
 
 Every verdict file the verifier ran on keeps both verdicts and their
 differences, so you can count how often the two verdicts differ.
+
+## document.json
+
+`document.json` holds the whole PDF as one document. It is written when assembly
+runs, and written again when translation runs.
+
+- `units`: the reading flow, the document's units in reading order. Each unit
+  has an `id` such as `u-p0003-007`, a `kind`, `role` and `label`, its content
+  in the field its kind uses, and `pieces`, the page items it was made from,
+  with their page and box. [Assemble the document](../assembly/#what-you-get)
+  describes them.
+- `furniture`: the page furniture, such as running headers and page numbers,
+  outside the reading flow
+- `outline`: the headings as a tree, in `nodes`, with the heading units it
+  leaves out and the contents entries and bookmarks it doesn't match
+- `containers`, `markers` and `left_out`: the boxes, the continuation markers
+  and the content left out as repeats
+- `decisions`: the decisions at breaks whose two verdicts differ
+- `issues`: the document's review issues, the same ones `run.json` lists
+- `assembly`: what the document was made from (`inputs`), its `fingerprint`,
+  each model answer with its checks and verifier review (`answers`), and whether
+  the verifier reviewed every answer (`verified`)
+- `translation`: the language, when the translations were made, what they were
+  made from and each model answer, or `null` when the document holds no
+  translations
+
+To read the text in reading order, go through `units` in order. A unit's text is
+in `text.text` for text, code and formulas, in each entry's `text.text` for a
+list, and in each cell's `text.text` for a table. Every such text object also
+holds `plain`, `translation` and `translation_plain`, or `null` where there is
+none. `section_path_text` gives the headings a unit sits under as printed. To
+find where a unit came from, look up each of its `pieces` in the page files and
+in the report.
 
 ## pdf_facts.json
 

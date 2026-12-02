@@ -14,8 +14,8 @@ the verdict in code and saves it as one verdict file per break in
 break a second time without seeing the first verdict, and pydelity compares the
 two verdicts.
 
-Page-break verification changes no page file. It records what later steps need
-to join the pages into one document.
+Page-break verification changes no page file. It records what assembly needs to
+join the pages into one document. See [Assemble the document](../assembly/).
 
 ## What you get
 
@@ -79,7 +79,7 @@ such as running headers and page numbers, is never joined to content. A footer
 at the bottom of one page and a header at the top of the next don't stop content
 from continuing.
 
-The verdict spells out the join, so that later steps can join the text in any
+The verdict spells out the join, so that assembly can join the text in any
 script without knowing the language. The files are named after the break's two
 page indexes, so the break between the first and second pages is
 `page_breaks/0000-0001.json`. [Read the outputs](../outputs/#verdict-files)
@@ -102,11 +102,13 @@ again has both of its breaks judged again. So check the extracted pages in
 again. The next run reuses the survey and the page files and goes on to
 page-break verification.
 
-A new PDF therefore takes three runs: the survey, page extraction, then
-page-break verification. To run every step without stopping, turn the pause off
-with `--no-pause` (`-np`), `pause: false` in a config file or `pause=False` in
-Python. A run that reuses every page file never pauses before page-break
-verification.
+A new PDF therefore takes four runs: the survey, page extraction, page-break
+verification, then assembly. A run in which page-break verification writes new
+verdict files stops before assembly, so you can check the verdicts. See
+[Check the verdicts first](../assembly/#check-the-verdicts-first). To run every
+step without stopping, turn the pause off with `--no-pause` (`-np`),
+`pause: false` in a config file or `pause=False` in Python. A run that reuses
+every page file never pauses before page-break verification.
 [Check the survey first](../page-extraction/#check-the-survey-first) covers the
 pause after the survey.
 
@@ -123,11 +125,12 @@ page has no current page file, pydelity extracts the selected pages, sends no
 page-break request and warns you:
 
 ```text
-Page-break verification needs a current page file for every page, and page 2 has none. Run pydelity again without --pages (pages in the config file), or with pages that include it, to verify the page breaks.
+Page-break verification and assembly need a current page file for every page, and page 2 has none. Run pydelity again without --pages (pages in the config file), or with pages that include it, to verify the page breaks and assemble the document.
 ```
 
-The run still completes, and `run.json` records page-break verification as
-`skipped`. pydelity never extracts the other pages on its own to fill the gaps.
+The run still completes, and `run.json` records page-break verification and
+assembly as `skipped`. pydelity never extracts the other pages on its own to
+fill the gaps.
 
 Pages extracted by earlier runs count. If earlier runs left a current page file
 for every page you leave out, a run with `pages` set judges every break in the
@@ -136,7 +139,7 @@ with the pause off, the second run judges all 19 breaks.
 
 With `overwrite`, only the pages extracted in this run are current, so
 `overwrite` with `pages` set never judges breaks. A PDF with one page has no
-breaks, so the step makes no request and the run completes.
+breaks, so the step makes no request, and assembly comes next.
 
 To try page-break verification on part of a long PDF, make a shorter copy of the
 PDF that holds only those pages, and run pydelity on the copy.
@@ -334,16 +337,18 @@ and its repeated header rows. Repeated items, markers, containers, boxes in two
 forms and the reason are not compared. Boxes in two forms are listed from both
 verdicts instead. See [A box in two forms](#a-box-in-two-forms).
 
-The first verdict is always the one kept. When the two verdicts match, the
-comparison adds nothing to the review list. When they differ, each difference
-goes on the review list as a `verdicts_differ` issue for a person to check, and
-no third request settles it. Both verdicts come from the same model and can
-share its mistakes, so a match doesn't prove the verdict right. Checks the
-second verdict still fails after its retries are saved in the verdict file and
-not listed, because only the kept verdict is used. The verdict file keeps the
-second verdict and the differences, and says when no verifier ran.
-[Review answers with a verifier](../verifiers/) shows how to turn it on and what
-it costs.
+The verdict file always keeps the first verdict. When the two verdicts match,
+the comparison adds nothing to the review list. When they differ, each
+difference goes on the review list as a `verdicts_differ` issue for a person to
+check. Assembly then asks its model to decide the break before it joins
+anything, and uses that decision in place of the first verdict. See
+[Breaks whose verdicts differ](../assembly/#breaks-whose-verdicts-differ). Both
+verdicts come from the same model and can share its mistakes, so a match doesn't
+prove the verdict right. Checks the second verdict still fails after its retries
+are saved in the verdict file and not listed, because only the kept verdict is
+used. The verdict file keeps the second verdict and the differences, and says
+when no verifier ran. [Review answers with a verifier](../verifiers/) shows how
+to turn it on and what it costs.
 
 ## Breaks run at the same time
 

@@ -37,8 +37,8 @@ All the settings for a pydelity run.
   1 as a PDF viewer shows them, such as `1-5,8`; every page if unset. The survey
   always reads every page.
 
-  Page-break verification runs only when every page has an up-to-date page file,
-  from this run or an earlier one.
+  Page-break verification and assembly run only when every page has an
+  up-to-date page file, from this run or an earlier one.
 
 - `pause` (boolean; default `true`): Whether to stop after a step that wrote new
   output, so it can be checked before the next step is paid for. After assembly,

@@ -14,18 +14,20 @@ and error.
 
 ## The functions
 
-| Function         | What it does                                                                                              | Needs an API key | Calls a model |
-| ---------------- | --------------------------------------------------------------------------------------------------------- | ---------------- | ------------- |
-| `ameasure`       | Measures the PDF and saves `pdf_facts.json`                                                               | No               | No            |
-| `aestimate`      | Estimates what a run would cost, and writes nothing                                                       | No               | No            |
-| `asurvey`        | Runs the survey and saves `pdf_survey.json`, with no `run.json` or report                                 | Yes              | Yes           |
-| `aextract`       | Runs the survey if needed, then extracts the selected pages, with no `run.json` or report                 | Yes              | Yes           |
-| `averify_breaks` | Runs the survey and page extraction if needed, then judges every page break, with no `run.json` or report | Yes              | Yes           |
-| `arun`           | Runs everything the command does and returns all of it                                                    | Yes              | Yes           |
-| `load`           | Reads an existing output folder back as Python objects                                                    | No               | No            |
+| Function         | What it does                                                                                                   | Needs an API key | Calls a model |
+| ---------------- | -------------------------------------------------------------------------------------------------------------- | ---------------- | ------------- |
+| `ameasure`       | Measures the PDF and saves `pdf_facts.json`                                                                    | No               | No            |
+| `aestimate`      | Estimates what a run would cost, and writes nothing                                                            | No               | No            |
+| `asurvey`        | Runs the survey and saves `pdf_survey.json`, with no `run.json` or report                                      | Yes              | Yes           |
+| `aextract`       | Runs the survey if needed, then extracts the selected pages, with no `run.json` or report                      | Yes              | Yes           |
+| `averify_breaks` | Runs the survey and page extraction if needed, then judges every page break, with no `run.json` or report      | Yes              | Yes           |
+| `aassemble`      | Runs the earlier steps if needed, then assembles `document.json`, with no `run.json` or report                 | Yes              | Yes           |
+| `atranslate`     | Runs assembly and the steps before it if needed, then translates `document.json`, with no `run.json` or report | Yes              | Yes           |
+| `arun`           | Runs everything the command does and returns all of it                                                         | Yes              | Yes           |
+| `load`           | Reads an existing output folder back as Python objects                                                         | No               | No            |
 
-`ameasure`, `aestimate`, `asurvey`, `aextract`, `averify_breaks` and `arun`
-reuse saved results the same way the command does. See
+`ameasure`, `aestimate`, `asurvey`, `aextract`, `averify_breaks`, `aassemble`,
+`atranslate` and `arun` reuse saved results the same way the command does. See
 [Rerun and resume](../reruns/).
 
 ## Async and sync
@@ -49,11 +51,12 @@ asyncio.run(main())
 ```
 
 Each async function also has a sync version, named without the `a`: `measure`,
-`estimate`, `survey`, `extract`, `verify_breaks` and `run`. They take the same
-arguments and return the same results, for code that doesn't use `async`. They
-start their own event loop, so they raise `RuntimeError` where one is already
-running, as in Jupyter or inside an `async def` function. `load` has only a sync
-version, because it reads files only.
+`estimate`, `survey`, `extract`, `verify_breaks`, `assemble`, `translate` and
+`run`. They take the same arguments and return the same results, for code that
+doesn't use `async`. They start their own event loop, so they raise
+`RuntimeError` where one is already running, as in Jupyter or inside an
+`async def` function. `load` has only a sync version, because it reads files
+only.
 
 ## Run pydelity
 
@@ -78,9 +81,11 @@ for issue in result.record.review:
 `arun` behaves like the command. A run that makes a new survey stops before page
 extraction, with status `paused`, so you can check the survey first. A run in
 which page extraction writes new page files stops before page-break verification
-in the same way. A paused run returns normally, and nothing is raised. Call
-`arun` again to go on to the next step, or pass `pause=False` to run every step
-in one call:
+in the same way, and a run in which page-break verification writes new verdict
+files stops before assembly. With `translate_to` set, a run in which assembly
+asked the model for a decision, a chain or the outline stops before translation.
+A paused run returns normally, and nothing is raised. Call `arun` again to go on
+to the next step, or pass `pause=False` to run every step in one call:
 
 ```python
 import pydelity
@@ -88,7 +93,7 @@ import pydelity
 result = await pydelity.arun("document.pdf", pause=False, pages="1-5,8")
 ```
 
-`arun` returns a `RunResult` with seven parts:
+`arun` returns a `RunResult` with eight parts:
 
 - `record`: the contents of `run.json`
 - `facts`: the contents of `pdf_facts.json`
@@ -96,6 +101,8 @@ result = await pydelity.arun("document.pdf", pause=False, pages="1-5,8")
 - `pages`: the page files of the pages the run selected, in page order
 - `breaks`: the verdict files of every page break, in break order, or an empty
   list when the run didn't reach page-break verification or skipped it
+- `document`: the contents of `document.json`, or `None` when the run didn't
+  reach assembly or skipped it
 - `ledger`: the lines of `cost.jsonl`, one per model request
 - `output_dir`: the output folder
 
@@ -166,6 +173,62 @@ also returns an empty list for a PDF with one page. See
 [Verify page breaks](../page-breaks/), and the
 [verdict file reference](../../reference/page-break-json/) for every field.
 
+## Assemble the document
+
+`aassemble` runs assembly on its own. It reuses the saved survey, page files and
+verdict files that still fit, or makes them first, and never pauses. It returns
+the document, the contents of `document.json`:
+
+```python
+import pydelity
+
+document = await pydelity.aassemble("document.pdf")
+if document is not None:
+    for unit in document.units:
+        # Each unit: its ID, what it is and the pages it was made from.
+        print(unit.id, unit.kind, unit.role, unit.pages, unit.section_path_text)
+        if unit.text is not None:
+            print("  ", unit.text.text)
+            print("   plain:", unit.text.plain)
+        for entry in unit.entries or []:
+            print("   -", entry.id, entry.text.text)
+    for node in document.outline.nodes:
+        print("heading", node.unit, "under", node.parent)
+```
+
+A table unit's rows are in `unit.table.rows`, each cell with its `text`, and a
+figure's image is in `unit.figure.crop`. `document.furniture` holds the page
+furniture and `document.issues` the review issues. Every page of the PDF needs a
+current page file. With `pages` set, the document is assembled only when every
+other page has one from an earlier run. Otherwise `aassemble` issues a warning
+that names the pages without one and returns `None`. See
+[Assemble the document](../assembly/), and the
+[document.json reference](../../reference/document-json/) for every field.
+
+To turn plain versions off, pass `plain_text=False`. The plain versions the
+document already holds are kept.
+
+## Translate the document
+
+`atranslate` translates the document into the language `translate_to` names. It
+reuses or makes the document first, as `aassemble` does, and never pauses:
+
+```python
+import pydelity
+
+document = await pydelity.atranslate("document.pdf", translate_to="fr")
+if document is not None:
+    print(document.translation.language)  # "fr"
+    for unit in document.units:
+        if unit.text is not None:
+            print(unit.text.text, "->", unit.text.translation)
+```
+
+It raises a `ConfigError` when `translate_to` is not set, and returns `None`
+when a page has no current page file, as `aassemble` does. Leaving
+`translate_to` unset in a later run keeps the translations the document holds.
+See [Translate the document](../translation/).
+
 ## Pass settings
 
 Settings can come from keyword arguments, a config file or both. Keyword
@@ -189,6 +252,11 @@ result = await pydelity.arun(
 
 # Have a verifier check each step's answer, at extra cost.
 result = await pydelity.arun("document.pdf", verify=True)
+
+# Translate the document into Spanish, with no plain versions.
+result = await pydelity.arun(
+    "document.pdf", translate_to="es", plain_text=False, pause=False
+)
 ```
 
 [Review answers with a verifier](../verifiers/) shows how to turn on one step's
@@ -215,12 +283,14 @@ for step in estimate.steps:
     print(step.name, step.verifier, step.pages, step.breaks, step.expected_usd)
 ```
 
-The estimate covers the steps the run would do. Before a survey exists, a run
-with the pause on would stop after the survey, so its estimate covers only the
+The estimate covers the steps the run would do, from the survey to translation.
+A step the run wouldn't reach is left out. Before a survey exists, a run with
+the pause on would stop after the survey, so its estimate covers only the
 survey. Pass `pause=False`, as above, to include the later steps. Page-break
-verification is left out when a page would have no current page file, as can
-happen with `pages` set. `expected_usd` and `max_usd` are `None` when pydelity
-has no price for the model.
+verification and assembly are left out when a page would have no current page
+file, as can happen with `pages` set. Translation is in the estimate only while
+`translate_to` is set. `expected_usd` and `max_usd` are `None` when pydelity has
+no price for the model.
 
 ## Read an earlier run
 
@@ -238,6 +308,8 @@ for page in result.pages:
     print(page.page_index, len(page.items), reviewed)
 for page_break in result.breaks:
     print(page_break.earlier_page_index, page_break.verdict.continues)
+if result.document is not None:
+    print(len(result.document.units), "units")
 ```
 
 A part is `None`, or an empty list for `pages` and `breaks`, when its files are
@@ -247,7 +319,8 @@ earlier, wider `pages` selection. It leaves out page files of another PDF that
 ran in the folder, and it is empty when the folder has no `pdf_facts.json`.
 `breaks` holds the verdict files, in break order, made from the page files that
 `pages` holds. A verdict made from a page file that has since been replaced is
-left out.
+left out. `document` holds `document.json` only when it was made from every page
+file and verdict file that `pages` and `breaks` hold, and is `None` otherwise.
 
 ## Run several PDFs at once
 
@@ -268,10 +341,12 @@ for result in results:
     print(result.output_dir, result.record.status)
 ```
 
-Each run extracts up to `advanced.extraction.concurrent_pages` pages, and judges
-up to `advanced.page_breaks.concurrent_breaks` page breaks, at once, so two runs
-together send up to twice as many requests. Lower `concurrent_pages` and
-`concurrent_breaks` if your provider account has low rate limits.
+Each run extracts up to `advanced.extraction.concurrent_pages` pages, judges up
+to `advanced.page_breaks.concurrent_breaks` page breaks, and sends up to
+`advanced.assembly.concurrent_requests` and
+`advanced.translation.concurrent_requests` of assembly's and translation's
+requests at once, so two runs together send up to twice as many requests. Lower
+these settings if your provider account has low rate limits.
 
 Don't start two runs on the same output folder at once. pydelity does not detect
 it, and the two runs can overwrite each other's files.
@@ -281,17 +356,19 @@ it, and the two runs can overwrite each other's files.
 Every error pydelity raises on purpose is a `pydelity.PydelityError`, so one
 `except` clause catches them all. Each kind also has its own class:
 
-| Error                 | When                                                                                                 |
-| --------------------- | ---------------------------------------------------------------------------------------------------- |
-| `ConfigError`         | A setting is invalid, such as a PDF path that doesn't exist, or the config file can't be read        |
-| `PdfError`            | The PDF is empty, password-protected or can't be opened                                              |
-| `MissingApiKeyError`  | The API key for a step's model provider is not set                                                   |
-| `BudgetExceededError` | The run could go over `max_cost` and `allow_over_max_cost` is not set                                |
-| `ProviderError`       | The provider rejected a request or kept failing after its retries                                    |
-| `SurveyError`         | The survey's model or its verifier refused, ran out of output tokens or never gave a usable answer   |
-| `ExtractionError`     | A page's model or its verifier refused, ran out of output tokens or never gave a usable answer       |
-| `PageBreakError`      | A page break's model or its verifier refused, ran out of output tokens or never gave a usable answer |
-| `OutputError`         | `load` can't read the output folder, or a run finds a damaged line in `cost.jsonl` before its last   |
+| Error                 | When                                                                                                                                                             |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ConfigError`         | A setting is invalid, such as a PDF path that doesn't exist, or the config file can't be read                                                                    |
+| `PdfError`            | The PDF is empty, password-protected or can't be opened                                                                                                          |
+| `MissingApiKeyError`  | The API key for a step's model provider is not set                                                                                                               |
+| `BudgetExceededError` | The run could go over `max_cost` and `allow_over_max_cost` is not set                                                                                            |
+| `ProviderError`       | The provider rejected a request or kept failing after its retries                                                                                                |
+| `SurveyError`         | The survey's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                               |
+| `ExtractionError`     | A page's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                                   |
+| `PageBreakError`      | A page break's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                             |
+| `AssemblyError`       | Assembly's model or its verifier refused, ran out of output tokens or never gave a usable answer, or the document wouldn't hold every piece of page content once |
+| `TranslationError`    | Translation's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                              |
+| `OutputError`         | `load` can't read the output folder, or a run finds a damaged line in `cost.jsonl` before its last                                                               |
 
 ```python
 import pydelity
@@ -307,9 +384,11 @@ except pydelity.PydelityError as error:
 `ProviderError` keeps the provider's own message in `provider_message`, and the
 HTTP status in `status_code`. An error from page extraction names the page. A
 `PageBreakError` names the break, and a `ProviderError` from page-break
-verification names the page before the break. Page files and verdict files
-written before the error stay saved, and the next run makes only the ones still
-missing.
+verification names the page before the break. An `AssemblyError` or
+`TranslationError` names the request's role and what it was about, such as a
+chain, the outline or a batch of texts. Page files, verdict files and model
+answers written before the error stay saved, and the next run makes only the
+ones still missing.
 
 ## Warnings
 

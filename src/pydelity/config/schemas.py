@@ -510,8 +510,8 @@ class Config(BaseModel):
     """The pages to extract, numbered from 1 as a PDF viewer shows them, such as
     ``1-5,8``; every page if unset. The survey always reads every page.
 
-    Page-break verification runs only when every page has an up-to-date page file,
-    from this run or an earlier one.
+    Page-break verification and assembly run only when every page has an
+    up-to-date page file, from this run or an earlier one.
     """
 
     pause: bool = True

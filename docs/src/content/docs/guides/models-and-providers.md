@@ -11,9 +11,8 @@ pydelity works with models from Anthropic and OpenAI. You pick one with the
 
 ## Choose a model
 
-The survey, page extraction and page-break verification all use
-`anthropic:claude-opus-5-5` by default. To use an OpenAI model, name it with the
-`openai:` prefix:
+Every step uses `anthropic:claude-opus-5-5` by default. To use an OpenAI model,
+name it with the `openai:` prefix:
 
 ```sh
 pydelity document.pdf --model openai:gpt-6.2-astra
@@ -26,9 +25,11 @@ result = await pydelity.arun("document.pdf", model="openai:gpt-6.2-astra")
 ```
 
 `model` sets the model for every step. To use a different model for page
-extraction or page-break verification only, set `advanced.extraction.model` or
-`advanced.page_breaks.model` in a config file or from Python. That step then
-uses it in place of `model`, and the other steps still use `model`:
+extraction, page-break verification, assembly or translation only, set
+`advanced.extraction.model`, `advanced.page_breaks.model`,
+`advanced.assembly.model` or `advanced.translation.model` in a config file or
+from Python. That step then uses it in place of `model`, and the other steps
+still use `model`:
 
 ```yaml
 model: anthropic:claude-opus-5-5
@@ -39,11 +40,12 @@ advanced:
 
 pydelity sends the model ID to the provider exactly as you give it. It keeps no
 list of models, so you can use any model ID your provider accepts. The survey's
-model must read PDFs, and page extraction's and page-break verification's must
-read images. Every step's model must support the `effort` setting
-(`advanced.survey.effort`, `advanced.extraction.effort` and
-`advanced.page_breaks.effort`). An older model that doesn't fails with the
-provider's error.
+model must read PDFs, page extraction's and page-break verification's must read
+images, and assembly's must read both. Translation sends only text. Every step's
+model must support the `effort` setting (`advanced.survey.effort`,
+`advanced.extraction.effort`, `advanced.page_breaks.effort`,
+`advanced.assembly.effort` and `advanced.translation.effort`). An older model
+that doesn't fails with the provider's error.
 
 Each provider needs its own API key: `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. A
 run that uses both providers needs both keys. See
@@ -96,17 +98,46 @@ For page-break verification, each request carries one break:
 - with page-break verification's verifier on, the same request sent a second
   time, with nothing from the first verdict
 
-Page-break verification sends neither the PDF nor any text stored in it. No
-request asks a model to change its answer to match a hint. Run with `--verbose`
-to see the text sent with the survey.
+Page-break verification sends neither the PDF nor any text stored in it.
+
+For assembly, each request is one of four kinds:
+
+- a decision, at a break whose two verdicts differ: the break's request as
+  page-break verification sends it, with both verdicts
+- a chain of items that the verdicts link across pages: an image of each of the
+  chain's pages, turned upright, the chain's items on them with their IDs, boxes
+  and content, and what each verdict says about them
+- the outline: the whole PDF, with the heading units, the contents-page units,
+  the PDF's bookmarks and the survey's profile as hints that the PDF overrides
+- plain versions: a batch of the document's texts, each with its language
+
+Each carries pydelity's instructions for assembly and your
+`advanced.assembly.instructions`, if you set them. Only the outline's request
+carries the PDF, and none sends the text stored in the PDF. With assembly's
+verifier on, a second request sends the same request again with the answer and
+the checks it still fails.
+
+For translation, each request carries a batch of the document's texts in reading
+order, each with its language, pydelity's instructions and your
+`advanced.translation.instructions`, if you set them. A second kind of request
+asks for the plain versions of a batch of translations. Translation sends no
+image and no PDF. With translation's verifier on, a second request sends the
+same request again with the answer.
+
+No request asks a model to change its answer to match a hint. Run with
+`--verbose` to see the text sent with the survey.
 
 ## How long the provider keeps your PDF
 
 pydelity uploads the PDF to your provider account's file storage once for the
 survey, then points each survey request at the upload. It records the upload in
 `uploads.json` in the output folder, and later runs reuse it while at least an
-hour is left before it expires. Page extraction and page-break verification send
-their page images inside each request and upload nothing.
+hour is left before it expires. Assembly's outline request points at an upload
+to assembly's provider, so it reuses the survey's upload when both use the same
+provider, and uploads the PDF to the other provider when they don't. Page
+extraction, page-break verification and assembly's other requests send their
+page images inside each request and upload nothing, and translation sends only
+text.
 
 By default the provider keeps the PDF for as long as it allows:
 
@@ -129,10 +160,10 @@ upload sooner, delete it in your provider's console or through its files API,
 using the `file_id` in `uploads.json`. Uploads count toward your organization's
 file storage with the provider.
 
-If the upload fails, pydelity warns you and sends the PDF inside each survey
-request instead, for the rest of the run. Two upload errors stop the run,
-because the request would fail the same way: an invalid API key, and a PDF the
-provider rejects as too large.
+If the upload fails, pydelity warns you and sends the PDF inside each request of
+that step instead. Two upload errors stop the run, because the request would
+fail the same way: an invalid API key, and a PDF the provider rejects as too
+large.
 
 ## Large PDFs
 
@@ -147,7 +178,10 @@ your provider's documentation for its current limits on PDF size and pages.
 Page extraction sends up to three page images in each request, or up to five
 with `advanced.extraction.neighbor_pages` set to 2, and page-break verification
 sends two. Each image is sized to fit both providers' image limits, so the PDF's
-length doesn't matter there.
+length doesn't matter there. Assembly's outline request carries the whole PDF,
+as the survey does. A chain request carries one image for each page the chain
+spans, so a table or list that runs over many pages makes a large request, which
+the provider can reject.
 
 ## Failed requests and retries
 
@@ -159,22 +193,25 @@ After the last retry, the run fails with a `ProviderError`.
 How long pydelity waits for one request is set per step:
 `advanced.survey.request_timeout_seconds` (900 seconds by default, which leaves
 room for a long PDF), `advanced.extraction.request_timeout_seconds` (600 seconds
-by default, for one page) and `advanced.page_breaks.request_timeout_seconds`
-(600 seconds by default, for one break).
+by default, for one page), `advanced.page_breaks.request_timeout_seconds` (600
+seconds by default, for one break), `advanced.assembly.request_timeout_seconds`
+(900 seconds by default, for the outline over the whole PDF or a long chain) and
+`advanced.translation.request_timeout_seconds` (600 seconds by default, for one
+batch of texts).
 
 Page extraction sends up to 8 pages' requests at the same time
-(`advanced.extraction.concurrent_pages`), and page-break verification up to 8
-breaks' requests (`advanced.page_breaks.concurrent_breaks`). If your provider
-account has low rate limits, runs can fail with rate-limit errors after the
-retries. Lower `concurrent_pages` or `concurrent_breaks` to send fewer requests
-at once.
+(`advanced.extraction.concurrent_pages`), page-break verification up to 8
+breaks' requests (`advanced.page_breaks.concurrent_breaks`), and assembly and
+translation up to 8 requests each (`advanced.assembly.concurrent_requests` and
+`advanced.translation.concurrent_requests`). If your provider account has low
+rate limits, runs can fail with rate-limit errors after the retries. Lower these
+settings to send fewer requests at once.
 
 A request that times out on pydelity's side may still finish at the provider,
 and the provider may still bill it. pydelity never sees what such a request
 used, so it is missing from `cost.jsonl`. With retries, each timed-out attempt
-can add cost of this kind. The same goes for page and page-break requests still
-in flight when a run stops. If you see timeouts, check your provider's usage
-page.
+can add cost of this kind. The same goes for requests still in flight when a run
+stops. If you see timeouts, check your provider's usage page.
 
 ## When the survey fails
 
@@ -237,3 +274,40 @@ pydelity sends it back up to `advanced.page_breaks.check_retries` times, then
 keeps the last verdict and puts what is still wrong on the review list. A
 difference from the survey's start markers is never sent back and never fails a
 break. See [How a verdict is checked](../page-breaks/#how-a-verdict-is-checked).
+
+## When assembly fails
+
+An assembly request fails in the same ways: the model refuses, its answer runs
+out of output tokens (raise `advanced.assembly.max_output_tokens`, or lower
+`advanced.assembly.effort`), or it never gives an answer in the form pydelity
+expects. A provider error that lasts through the retries fails it too.
+
+When a request fails, the run stops: requests still in progress are canceled and
+no new one starts. The command shows the error and exits with code 1. In Python,
+the error is an `AssemblyError` or a `ProviderError`. An `AssemblyError` names
+the request's role (`arbiter`, `joiner`, `outliner`, `simplifier` or `verifier`)
+and what it was about: a break, a chain, the outline or a batch of texts. No
+`document.json` is written, and an earlier one stays as it was. The answers
+already saved in `assembly/` stay, and the next run asks only for the rest.
+
+An answer that fails one of the
+[assembly checks](../../reference/assembly-checks/) is not a failure. pydelity
+sends it back up to `advanced.assembly.check_retries` times. Then a chain stays
+split, and the outline, a decision or a batch of plain versions is used with
+what is still wrong on the review list. See
+[How an answer is checked](../assembly/#how-an-answer-is-checked).
+
+Assembly also fails, with an `AssemblyError`, when the assembled document would
+leave out, add or repeat a piece of a page file. The error names those pieces.
+
+## When translation fails
+
+A translation request fails in the same ways, and the run stops with a
+`ProviderError` or a `TranslationError`. A `TranslationError` names the
+request's role (`translator`, `simplifier` or `verifier`) and its batch. Raise
+`advanced.translation.max_output_tokens` if a batch runs out of output tokens.
+`document.json` keeps what assembly wrote, and the answers already saved in
+`translation/` stay for the next run. A batch that fails the
+[translation checks](../../reference/translation-checks/) is sent back up to
+`advanced.translation.check_retries` times, then used with what is still wrong
+on the review list.
