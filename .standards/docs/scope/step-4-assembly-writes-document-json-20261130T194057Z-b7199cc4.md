@@ -200,8 +200,12 @@ the release.
 - A pass that extracts pages again before assembly, and assembly or translation
   changing page files or verdict files.
 - Changing what the survey, page extraction and page-break verification produce,
-  beyond the pause after page-break verification. Their limitations and the
+  beyond the pause after page-break verification and the language of each
+  figure's description in the page files (`AC-098`). Their limitations and the
   risks in `artifacts/next_cycle_inputs.md` stay open.
+- Changing the code behind the statements `AC-101` lists. The docs change to
+  match the code, except where `AC-098` to `AC-100` change the code.
+- A closer estimate for translation or for the other steps.
 - Verifiers that redo the work without seeing the first answer and compare, and
   a separate model, effort or other model setting for a verifier.
 - Translating into more than one language in one run, and translating page
@@ -310,6 +314,12 @@ box, for any script, layout and writing direction.
   another cell's span is never filled with copied text.
 - `AC-079`: Each unit has an ID that stays the same on every rerun while the
   page files and verdicts it was made from don't change.
+- `AC-098`: Page extraction records in the page files the language of each
+  figure's description, as it records the language of each item's text, and the
+  description in `document.json` carries that language (the user's choice on
+  2026-12-02). A description can carry a different language from the text
+  printed inside its figure, such as an Arabic description of a logo whose
+  letters are English.
 - `AC-017`: Assembly handles every writing direction and rotation page
   extraction handles: right-to-left and vertical text, pages whose rotation
   attribute is 90, 180 or 270, and content turned sideways on pages whose
@@ -482,6 +492,9 @@ joined across pages translated as one unit.
   translated as one unit.
 - `AC-039`: Text whose language tag already names the target language is not
   sent for translation.
+- `AC-099`: A figure's description whose language is not the target language is
+  translated, and `document.json` holds its translation, even when the text
+  printed inside the figure is in the target language.
 - `AC-040`: Code checks each translation answer: every text sent gets exactly
   one translation, and a list or table keeps its entries and cells. A failing
   answer goes back within translation's check retries, and a final answer still
@@ -559,6 +572,16 @@ failure and a report a person can check the document in.
   do, each verifier only when it will run, and leave a step out when the run
   will not reach it. A run whose first request is an assembly or translation
   request shows the estimate and asks before that request.
+- `AC-100`: Assembly's expected cost (the estimate's "about" figure) is close to
+  what assembly spends (the user's choice on 2026-12-02). For the six PDFs of
+  the default real runs of 2026-12-01 (the slide deck, the W-9 form, the CAPS
+  excerpt, IRS Publication 1 in Arabic and in Chinese, and the Japanese
+  gazette), with the settings those runs used (default settings with pauses off)
+  and their surveys, it totals between half and one and a half times their
+  measured assembly spend of $1.55, that is between $0.78 and $2.33. This holds
+  both before their page files exist and once their page files and verdicts
+  exist. The estimate's maximum ("at most") still counts every request assembly
+  could make, each with every check retry.
 - `AC-053`: No run takes the output folder's recorded spend over `max_cost`
   through assembly or translation requests without the warning and, in the CLI,
   the question, or in Python, the caller's permission. This holds when several
@@ -676,6 +699,32 @@ inputs.
   checks and hints, and they match the code.
 - `AC-072`: The README's quick start and every command and code example in the
   README and the docs match 0.5.0's behavior.
+- `AC-101`: The README and the docs site state each of these behaviors as
+  0.5.0's code has it, in every case the statement covers (the user's request of
+  2026-12-01):
+  - which of assembly's review issues carry `details.file` and `details.kind`,
+    and every case in which assembly raises `verdict_not_applied`;
+  - that the outline's checks account for every heading unit, and what happens
+    to a contents entry the outline answer neither matches nor lists;
+  - the whitespace code trims where it joins two texts;
+  - which failures left in a plain-version or translation batch go on the review
+    list and which stay only in the answer's record;
+  - how `run.json`'s `steps` lists assembly and translation when a run pauses
+    before them;
+  - that, with `plain_text` on, a text already in the target language still goes
+    to translation for the plain version of its translation;
+  - when translation's estimate counts every page's stored text;
+  - that `verified` is also false when a step's verifier is off;
+  - when a run with `--translate-to` stops after assembly;
+  - that `--no-plain-text` keeps the plain versions `document.json` holds;
+  - which failed runs write `run.json` and `report.html`, a `--pages` value past
+    the last page included;
+  - what the example config files hold beyond every setting at its default.
+- `AC-102`: The docs and the generated reference pages describe the language
+  each figure description carries in the page files and `document.json`, how
+  translation decides whether to translate a description, and how assembly's
+  estimate counts its requests before the page files and verdicts exist and
+  after.
 - `AC-073`: In `artifacts/next_cycle_inputs.md`, the 0.4.0 entry says its
   records are at `c8b8701` (`git fetch origin pull/24/head`) and that it was
   released through pull requests 24 and 25, the loose end about release-please
@@ -781,9 +830,17 @@ only a consumer that reads a table one row at a time needs them.
 - The step 3 design's statement that assembly follows the kept verdict and never
   uses the verifier's is replaced by the decision at a break whose judgments
   differ (`AC-027`).
-- No code or real run has joined a chain with a model request yet, so its
-  request size, cost and failure rate are unmeasured, and the estimate's first
-  numbers for assembly and translation are guesses until the real runs.
+- The real runs of 2026-12-01 measured assembly's requests: the six default runs
+  spent $1.55 on assembly (3 `joiner`, 6 `outliner` and 10 `simplifier`
+  requests, each passing on the first attempt, with 3 chains in 32 breaks)
+  against $7.76 estimated before their page files existed and $3.56 once their
+  verdicts existed. Translation's estimates ran about twice its spend and stay
+  as they are.
+- Page files made before page extraction records each description's language are
+  not reused, so every output folder made before, those of the real runs
+  included, extracts its pages again, and page-break verification and assembly
+  follow. The real runs for `AC-075` to `AC-077` are made again, about $20 at
+  the 2026-12-01 runs' spend.
 - With the pauses on, a new PDF takes four runs (survey, page extraction,
   page-break verification, assembly), and five with translation on, unless the
   user turns pauses off.
