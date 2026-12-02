@@ -892,9 +892,9 @@ def assembly_checks_page() -> _Page:
             _prose(
                 "Every review issue of assembly has ``assembly`` as its ``step`` and "
                 "is listed in ``document.json``'s ``issues``, before translation's. "
-                "Its ``details`` name the answer file in ``assembly/`` as ``file`` "
-                "and the answer's ``kind``: ``chain``, ``decision``, ``outline`` or "
-                "``plain``."
+                "The ``details`` of each issue except ``verdict_not_applied`` name "
+                "the answer file in ``assembly/`` as ``file`` and the answer's "
+                "``kind``: ``chain``, ``decision``, ``outline`` or ``plain``."
             ),
             "## Checks on a chain's answer",
             *chain_checks,

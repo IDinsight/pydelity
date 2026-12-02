@@ -253,7 +253,7 @@ result = await pydelity.arun(
 # Have a verifier check each step's answer, at extra cost.
 result = await pydelity.arun("document.pdf", verify=True)
 
-# Translate the document into Spanish, with no plain versions.
+# Translate the document into Spanish without making plain versions.
 result = await pydelity.arun(
     "document.pdf", translate_to="es", plain_text=False, pause=False
 )

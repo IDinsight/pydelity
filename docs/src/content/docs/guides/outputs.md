@@ -102,8 +102,10 @@ so keep them together if you move or share the report.
   a page has no current page file), and how many requests it made. Page
   extraction says how many pages were selected, extracted and reused, and
   page-break verification (`page_breaks`) how many breaks the PDF has and how
-  many were judged and reused. `assembly` and `translation` appear when the run
-  reaches them, and `translation` only while `translate_to` is set.
+  many were judged and reused. A run lists every step up to the last one it is
+  to run, so a run that pauses lists the steps after the pause as `skipped`.
+  `translation` is listed only while `translate_to` is set. A run that fails or
+  stops lists no step after the one it ended in.
 - `settings`: the settings the run used (never your API key)
 - `cost`: what the run and the whole folder have spent. See
   [Control costs](../costs/#what-a-run-spent).
@@ -246,9 +248,9 @@ break in the report to see which reading is right. See
 kind, the item gets the label `other`, and the page gets one `no_matching_label`
 issue for each such role and kind.
 
-**What assembly found.** Assembly's issues name the answer file in
-`details.file` and the answer's kind (`chain`, `decision`, `outline` or `plain`)
-in `details.kind`:
+**What assembly found.** Each of assembly's issues, except
+`verdict_not_applied`, names its answer file in `details.file` and the answer's
+kind (`chain`, `decision`, `outline` or `plain`) in `details.kind`:
 
 - `chain_split`: the verdicts link items that assembly couldn't join, because
   the model said they don't read as one or its answer still failed a check, so
@@ -258,11 +260,16 @@ in `details.kind`:
   of a box, with the model's reason
 - `contents_unmatched`: a contents-page entry or a bookmark that matches no
   heading in the outline, with the model's reason
-- `verdict_not_applied`: a value in a break's verdict that names content its
-  page doesn't have, so assembly skipped it
+- `verdict_not_applied`: a value in a break's verdict that assembly skipped, or
+  applied only in part, such as a piece that names content its page doesn't
+  have. No answer file goes with it. `details` hold the break's `pages`, the
+  `verdict` the value is in (`kept` or `decision`), its `field` and the IDs it
+  names. [Repeats and markers](../assembly/#repeats-and-markers) lists every
+  case.
 - the checks a decision, the outline or a batch of plain versions still fails,
   such as `tree` or `plain_versions`, and the problems assembly's verifier found
-  when its correction wasn't used (`verifier`)
+  when its correction wasn't used (`verifier`). For a batch of plain versions,
+  only the failures about a text the document holds go on the list.
 
 The [assembly checks](../../reference/assembly-checks/) reference lists them
 all. See [Assemble the document](../assembly/).
@@ -270,7 +277,8 @@ all. See [Assemble the document](../assembly/).
 **What translation found.** Translation's issues are the checks a batch of
 translations or of their plain versions still fails (`translations` and
 `plain_versions`), such as a text the model gave no translation, and the
-problems translation's verifier found when its correction wasn't used. See the
+problems translation's verifier found when its correction wasn't used. Only the
+failures about a text the document holds go on the list. See the
 [translation checks](../../reference/translation-checks/) reference.
 
 Where a page number, a rotation or an item matters for your work, check the page
@@ -354,7 +362,7 @@ runs, and written again when translation runs.
 - `issues`: the document's review issues, the same ones `run.json` lists
 - `assembly`: what the document was made from (`inputs`), its `fingerprint`,
   each model answer with its checks and verifier review (`answers`), and whether
-  the verifier reviewed every answer (`verified`)
+  the verifier was on and reviewed every answer (`verified`)
 - `translation`: the language, when the translations were made, what they were
   made from and each model answer, or `null` when the document holds no
   translations

@@ -36,7 +36,7 @@ pydelity document.pdf --verify
 # Translate document.json into French.
 pydelity document.pdf --translate-to fr
 
-# Give the text in document.json no plain versions.
+# Make no new plain versions. Those document.json already holds are kept.
 pydelity document.pdf --no-plain-text
 
 # Write the results to a folder of your choice.
@@ -58,9 +58,11 @@ before paying for page extraction. The second run reuses the survey, extracts
 the pages and stops again, so you can check them before paying for page-break
 verification. The third run judges the page breaks and stops again, so you can
 check the verdicts before paying for assembly. The fourth run assembles the
-document. With `--translate-to`, a fifth run translates it, after you check the
-document. Add `--no-pause` (or `-np`) to do everything in one run.
-[Check the survey first](../page-extraction/#check-the-survey-first),
+document. With `--translate-to`, the fourth run also stops after assembly when
+assembly asked the model to decide a break, join a chain or make the outline, so
+you can check the document, and a fifth run translates it. Otherwise the fourth
+run translates the document too. Add `--no-pause` (or `-np`) to do everything in
+one run. [Check the survey first](../page-extraction/#check-the-survey-first),
 [Check the page files first](../page-breaks/#check-the-page-files-first),
 [Check the verdicts first](../assembly/#check-the-verdicts-first) and
 [Check the document first](../translation/#check-the-document-first) explain
@@ -174,4 +176,6 @@ Once the PDF is open, a run that stops or fails still writes `run.json` and
 `report.html`, and keeps whatever it finished, including every page file,
 verdict file and model answer of assembly and translation already written.
 Running the same command again picks up from there. See
-[Rerun and resume](../reruns/).
+[Rerun and resume](../reruns/). A `--pages` value past the PDF's last page is
+the exception. It ends with a settings error (exit code `2`) before the output
+folder is created or changed, and writes no `run.json` or `report.html`.

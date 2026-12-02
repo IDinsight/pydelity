@@ -158,8 +158,8 @@ Python. The plain versions `document.json` already holds are kept. See
 Yes. Set `translate_to` to a language tag, such as `--translate-to fr`. Each
 text in `document.json` then gets its translation beside it, in `translation`,
 and the translation's plain version in `translation_plain`. Text already in that
-language is copied, not sent. Translation is off by default. See
-[Translate the document](../guides/translation/).
+language is copied as its translation, not translated. Translation is off by
+default. See [Translate the document](../guides/translation/).
 
 ### What happens to the translations when I turn translation off?
 

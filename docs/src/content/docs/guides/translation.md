@@ -62,11 +62,18 @@ checks and its verifier's review. `section_path_text` has no translation, so
 look up a heading's translation in its unit. See the
 [document.json reference](../../reference/document-json/#translation).
 
-A text already in the language you ask for is not sent. Its translation is a
-copy of the text. pydelity compares the text's language, from page extraction,
-with `translate_to` by language and script, so `fr-CA` text counts as `fr`, and
-Serbian in Cyrillic doesn't count as `sr-Latn`. A text with no language is
-always sent.
+A text already in the language you ask for is not sent for translation. Its
+translation is a copy of the text. While `plain_text` is on, that copy still
+goes out for its plain version, as every translation does. pydelity compares the
+text's language, from page extraction, with `translate_to` by language and
+script, so `fr-CA` text counts as `fr`, and Serbian in Cyrillic doesn't count as
+`sr-Latn`. A text with no language is always sent.
+
+Each text is compared on its own language. A figure's description has the
+language page extraction gave the description, which can differ from the
+language of the text printed inside the figure. So with `translate_to: en`, an
+Arabic description of a logo whose letters are English is sent and gets a
+translation, and the logo's English text is copied.
 
 ## Check the document first
 
@@ -144,9 +151,11 @@ Code checks that every text sent gets one translation, and no other text does.
 Nothing in code checks what a translation says. A batch that fails the check
 goes back to the model with the failures listed, up to
 `advanced.translation.check_retries` times (2 by default). Then the last answer
-is used, and each failure goes on the review list. A text the model misses has
-no translation (`null`). The plain versions of translations get assembly's
-`plain_versions` check. See the
+is used, and each failure about a text the document holds goes on the review
+list. Any other failure, such as a translation for an ID the batch didn't send,
+stays only in the answer's `checks` in `translation.answers`. A text the model
+misses has no translation (`null`). The plain versions of translations get
+assembly's `plain_versions` check. See the
 [translation checks](../../reference/translation-checks/) reference.
 
 Translation's verifier is off by default. Turn it on with `verify` (`--verify`)

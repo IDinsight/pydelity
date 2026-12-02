@@ -22,8 +22,10 @@ setting with its type, default and meaning.
 The repository's
 [`examples/`](https://github.com/IDinsight/pydelity/tree/main/examples) folder
 holds `config.yaml` and `config.json`. Each lists every setting at its default
-value, with the YAML file explaining each one in a comment. Copy one next to
-your PDFs, delete the settings you don't need to change and edit the rest.
+value, with the YAML file explaining each one in a comment. Each also holds a
+placeholder price under `advanced.models`, for a model ID that doesn't exist, to
+show the format. Copy one next to your PDFs, delete the settings you don't need
+to change, including the placeholder price, and edit the rest.
 
 A small config file might look like this:
 

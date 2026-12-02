@@ -44,7 +44,7 @@ A rule marked as a design choice was an Architect's rather than the user's, and
 a later Architect may revisit it.
 
 Assembly and translation (step 4's cycle, the user's choices from 2026-11-29 to
-2026-12-01). They replace the brief's assembly row in its step table ("Agreed
+2026-12-02). They replace the brief's assembly row in its step table ("Agreed
 design directions") and its "Step 4 (assembly) design points":
 
 - The model decides how the document fits together, and code keeps the books.
@@ -86,6 +86,19 @@ design directions") and its "Step 4 (assembly) design points":
   (`--translate-to`/`-t`) names a BCP-47 language, one language at a time. Text
   already in that language is copied, not sent. Turning translation off keeps
   the translations `document.json` already holds.
+- A figure's description carries its own language (2026-12-02). Page extraction
+  records it in the page file's `Figure` as `description_language`, the language
+  the model wrote the description in, apart from the item's `language`, which is
+  the language of the text printed inside the figure. Assembly gives the
+  description's `Text` that language, and translation compares each text's own
+  language with `translate_to`, so an Arabic description of a logo whose letters
+  are English is translated into English.
+- Assembly's expected cost is to be close to what assembly spends (2026-12-02):
+  between half and one and a half times the measured spend of the 2026-12-01
+  default runs, before the page files exist and once they and the verdicts
+  exist. Its maximum still counts every request assembly could make, each with
+  every check retry. Closer estimates for translation and the other steps were
+  left out.
 - Assembly's and translation's verifiers review each answer and may return a
   full correction, kept when it passes every check.
 - pydelity is for general PDF use. `document.json` has no KGForEdGlobal fields,
@@ -281,7 +294,9 @@ The code and the docs site's reference pages describe 0.5.0 in full, and the
   items it came from, with their boxes), `section_path`, `section_path_text` and
   its content: `text`, `entries`, `table`, `figure` or `field`. A table's cells
   hold their spans and sources. Every text is a `Text` with `text` as printed,
-  `language`, `plain`, `translation` and `translation_plain`.
+  `language`, `plain`, `translation` and `translation_plain`. A figure's
+  description has its own language, which can differ from the language of the
+  text printed inside the figure.
 - **Inputs are not guaranteed to follow their rules.** A chain whose answer
   still fails a check after every retry, or that the model says it can't join,
   stays split as the page files give it (`chain_split`). An outline still
@@ -352,7 +367,9 @@ The code and the docs site's reference pages describe 0.5.0 in full, and the
   Anthropic without verifiers ($1.81 survey, $16.79 page extraction, $9.75
   page-break verification). In 0.4.0, the survey, page extraction and page-break
   verification of six PDFs cost $8.80 on Anthropic without verifiers, against
-  estimates of $12.62 (see **Observations left for later**).
+  estimates of $12.62. In step 4's runs of 2026-12-01, every step on the same
+  six PDFs cost $9.90 on Anthropic without verifiers, assembly $1.55 of it (see
+  **Observations left for later**).
 
 ## KGForEdGlobal sources
 
@@ -428,12 +445,18 @@ KGForEdGlobal's side (the user's choice, 2026-11-30).
   sizes allow text for one neighboring page on each side, so at `neighbor_pages`
   2 they count up to about 350 characters a request too few, and at 0 a few
   hundred too many. It counts each request's images at the setting. Before the
-  page files and verdicts exist, assembly's estimate assumes one chain across
-  each break's two pages and counts each page's stored text for the plain
-  versions, and before `document.json` exists, translation's counts each page's
-  stored text, so both run low on a scanned PDF. The typical size of each kind
-  of assembly and translation answer is unmeasured. Spend control measures each
-  real request, so `max_cost` still holds.
+  verdicts exist, assembly's estimate counts a two-page chain at every break, a
+  quarter of it in the expected cost and all of it in the maximum, so a document
+  where most breaks carry content, such as the W-9 instructions (5 chains in 6
+  breaks), costs more than expected. Before the page files exist, assembly's
+  estimate counts each page's stored text for the plain versions, and before
+  `document.json` exists, translation's counts each page's stored text, so both
+  run low on a scanned PDF. Assembly's expected answer sizes, the 3,000 tokens a
+  page for the PDF in the outline request and the size of a plain-version
+  answer, which translation's estimate also uses, come from the 2026-12-01
+  Anthropic runs. A decision's answer, a translation's answer and every answer
+  on OpenAI are unmeasured. Spend control measures each real request, so
+  `max_cost` still holds.
 - Prompted output on Anthropic has no grammar behind it, so an answer that is
   not valid JSON costs a retry and, on the last attempt, stops the run. A dense
   page can exceed 32,000 output tokens at effort `high` and stop the run with
@@ -532,7 +555,12 @@ KGForEdGlobal's side (the user's choice, 2026-11-30).
   folder. Assembly's `PROMPT_VERSION` stayed 1 through step 4's reworks, so a
   folder made with an earlier build of step 4 reuses its saved answers and
   `document.json`, which can hold text a `repeat` text join dropped or code
-  whose indentation a join removed. Run such a folder again with `overwrite`.
+  whose indentation a join removed. Run such a folder again with `overwrite`. A
+  page file holding a figure and written before `description_language` existed
+  fails to load, so a run warns `damaged_output`, extracts the page again and
+  follows through page-break verification and assembly, and `load_run` raises
+  `OutputError` on its folder. Extraction's `PROMPT_VERSION` stayed 1, so a page
+  file with no figure is reused.
 - One run per output folder at a time, which is not detected. On Windows,
   `os.replace` fails while another program holds the target open. Large PDFs
   make large reports and large `document.json` files, which hold a `Text` for
@@ -715,13 +743,79 @@ review's R9 to R12 and L3):
   not say which checks failed, so the cause is unknown. The kept answers pass
   every check.
 
+From step 4's real runs of 2026-12-01 (its final review's R9), made before a
+figure's description had its own language and before assembly's estimate used
+measured sizes:
+
+- The user ran step 4 at `18ed378` on Anthropic models into
+  `pydelity-output/real-0.5.0/`: default settings with pauses off on the six
+  PDFs of 0.4.0's runs (`default/`), verifiers on for the CAPS excerpt and the
+  W-9 instructions (`verify/`), and translation on copies of those folders
+  (`translate/`): the Arabic and Chinese PDFs into English with the verifier
+  off, and the CAPS excerpt and the W-9 instructions into French with verifiers
+  on. Every run completed, and every item and list entry is in one unit,
+  furniture entry or `left_out` record.
+- Joins followed the verdicts. The W-9 form joined a sentence across pages 1–2
+  and a list across pages 3–4. The CAPS excerpt (rotation 90 on every page)
+  became one table across all eight pages, 7 rows from 16 page rows, with the 7
+  repeated titles and header rows and the "PHONICS (contd)" cell in `left_out`.
+  The slides, the Arabic and the Chinese PDFs had no chain. With verifiers, the
+  W-9 instructions joined 5 chains in 6 breaks. In no run did a break's two
+  judgments differ, so no decision ran, and the decision path rests on the
+  tests.
+- The default runs' outlines held 1 to 28 headings, `section_path_text` agreed
+  with `section_path`, and each left out 1 to 3 headings with a fitting reason.
+  The CAPS excerpt's verifier run had no heading unit, so no outline request
+  ran.
+- Plain versions: every text has one. In the default runs, 19 differ from their
+  text, all on the W-9 form (footnote marks and asterisks removed), and the
+  model answered "no change" for all 46 CAPS texts, the cell with "/f/"
+  included. The W-9 instructions' verifier run made 225, none different from its
+  text. The prompts leave the choice to the model, and whether this is enough is
+  the user's call in acceptance.
+- Review lists without verifiers, against 0.4.0's runs with the same extraction
+  code: equal for the slides, the Arabic PDF, the gazette and the CAPS excerpt
+  (none), the W-9 form's `text_added` rose from 1 to 5, the Chinese PDF's from
+  none to 1, and the slides gained `no_matching_label` 1, besides each run's
+  `heading_left_out`.
+- Translation read sound against the source. Numbers carried over in every text.
+  Into French, the verifier rejected three batches of the W-9 instructions for
+  real errors (a dropped "beginning", a custodial account called a deposit
+  account, and "dealer" given the word for "broker"), and each correction passed
+  and was kept. Terms vary between batches: "backup withholding" became "retenue
+  de sauvegarde" 25 times and "retenue de réserve" 11 times, and the CAPS grades
+  are "grades" in the table and "classes" in the page footers.
+- The IRS logo's description, written in Arabic or Chinese, was copied
+  untranslated into English, because it took the language of the letters "IRS"
+  inside the logo. 0.5.0 gives a description its own language, so it is now
+  translated.
+- A paragraph that carries on into the next column of the same page stays two
+  units (the Chinese PDF's page 2 splits one word across two), since assembly
+  joins only across page breaks.
+- Page files read the Arabic PDF as right to left with no column order. Whether
+  it serves as the two-column right-to-left PDF for acceptance is the user's
+  call.
+- Spend against the printed estimate, default runs: slides $3.19 ($8.63), W-9
+  form $2.51 ($3.98), CAPS excerpt $2.19 ($4.64), Arabic $0.92 ($1.34), Chinese
+  $0.84 ($1.19), gazette $0.25 ($0.60), $9.90 in all against $20.38. Assembly
+  cost $1.55 against $7.76, with 3 `joiner`, 6 `outliner` and 10 `simplifier`
+  requests, each passing every check on the first attempt. 0.5.0's estimate
+  gives these runs $1.91 for assembly before the page files exist and $1.43 once
+  they and the verdicts exist. With verifiers, the CAPS excerpt cost $3.45
+  (about $9.31 estimated) and the W-9 instructions $4.40 (about $9.24).
+  Translation cost $0.19 and $0.17 into English (about $0.35 and $0.34) and
+  $0.52 and $1.63 into French with verifiers (about $1.15 and $2.34).
+- The page files holding a figure (on the slides, the Arabic and Chinese PDFs,
+  the gazette and the W-9 instructions) fail to load in 0.5.0, so a run in these
+  folders extracts those pages again and assembles again. The CAPS excerpt and
+  the W-9 form have no figure. The runs are made again for acceptance.
+
 ## Loose ends
 
-- Step 4's real runs of assembly and translation, and the user's acceptance of
+- Step 4's runs made again after these changes, and the user's acceptance of
   them, are read in its final review, after this file was written. Add their
-  results here (review lists, what the joins, outlines, plain versions and
-  translations got right or wrong, and spend against the estimate) in the next
-  cycle, from step 4's records.
+  results here (what differs from the 2026-12-01 runs, and spend against the
+  estimate) in the next cycle, from step 4's records.
 - After the merge, check that release-please opens the 0.5.0 release pull
   request (tag `v0.5.0`) from the `0.4.0` manifest, and that merging it
   publishes 0.5.0 to PyPI and the docs site. The squash-merge title must be a

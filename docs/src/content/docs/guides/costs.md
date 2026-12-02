@@ -34,13 +34,13 @@ Page-break verification cost estimate: about $0.14, at most $2.49 (1 break, up t
 then assembly's:
 
 ```text
-Assembly cost estimate: about $0.31, at most $4.83 (up to 6 requests to anthropic:claude-opus-5-5)
+Assembly cost estimate: about $0.10, at most $4.83 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 and, with `--translate-to fr`, translation's:
 
 ```text
-Translation cost estimate: about $0.25, at most $4.64 (up to 6 requests to anthropic:claude-opus-5-5)
+Translation cost estimate: about $0.20, at most $4.64 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 - **About** is the likely cost. For the survey, that is one request with an
@@ -71,14 +71,24 @@ a page has no content items needs no request and costs nothing.
 
 Assembly's estimate counts the requests with no saved answer to reuse: each
 decision and chain with its page images, the outline with the whole PDF, and the
-texts to send for their plain versions. Before the page files and verdicts
-exist, it assumes one chain across each break's two pages, and counts each
-page's stored text for the plain versions. With page-break verification's
-verifier on, its maximum also counts a decision at each break. Translation's
-estimate counts the texts with no saved translation, or, before `document.json`
-exists, every page's stored text. On a scanned PDF with little stored text,
-these early estimates count only a small allowance per page, so they can be low.
-Each estimate is a rough guide, and real costs can differ.
+texts to send for their plain versions. Once the verdicts exist, it counts each
+chain they link. Before the page files and verdicts exist, it can't tell which
+breaks carry content across, so it counts a possible chain across each break's
+two pages. Most breaks join nothing, so the likely cost counts a quarter of each
+possible chain's cost, and the maximum counts all of it. It also counts each
+page's stored text for the plain versions then. The outline's PDF counts 3,000
+tokens a page in the likely cost, or the provider's own figure when that is
+lower, and the provider's figure in the maximum. The survey's estimate uses the
+provider's figure for both. With page-break verification's verifier on,
+assembly's maximum also counts a decision at each break.
+
+Translation's estimate counts the texts with no saved translation. When assembly
+will make `document.json` again in the same run, as it does before
+`document.json` exists, translation's estimate counts every page's stored text
+instead, so it can be higher than what translation sends. Where an estimate
+counts a page's stored text, a scanned page with little stored text gets only a
+small allowance, so the estimate can be low. Each estimate is a rough guide, and
+real costs can differ.
 
 The estimate covers only the steps the run will reach. A run that pauses after
 the survey shows only the survey's estimate, and a run that pauses after page
@@ -265,7 +275,7 @@ uses it. A cache price of `0` counts as free.
   `advanced.translation.verify`. The survey's verifier sends the whole PDF
   again, and page-break verification's sends each break's request again.
 - Turn plain versions off with `--no-plain-text` if you don't need them. For the
-  form above, that lowered assembly's estimate to about $0.23 and translation's
+  form above, that lowered assembly's estimate to about $0.06 and translation's
   to about $0.17.
 - Try a cheaper model for one step, such as `advanced.extraction.model`,
   `advanced.assembly.model` or `advanced.translation.model`. Compare the

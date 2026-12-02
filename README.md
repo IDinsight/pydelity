@@ -122,8 +122,9 @@ pydelity document.pdf --translate-to fr
 To extract only some pages, add `--pages 1-5,8`. Page-break verification and
 assembly need every page extracted, so they wait until each page has a page
 file. To run every step without stopping, add `--no-pause`. To have a verifier
-check each step's answer, at extra cost, add `--verify`. To leave out the plain
-versions, add `--no-plain-text`. Run `pydelity --help` for the options.
+check each step's answer, at extra cost, add `--verify`. To stop making plain
+versions, add `--no-plain-text`. The plain versions `document.json` already
+holds are kept. Run `pydelity --help` for the options.
 
 From Python:
 
@@ -170,7 +171,8 @@ function also has a sync version, named without the `a`, such as
 You can keep settings in a JSON or YAML file and pass it with
 `pydelity --config config.yaml`. The
 [`examples/`](https://github.com/IDinsight/pydelity/tree/main/examples) folder
-has a file in each format with every setting at its default value. Copy one and
+has a file in each format with every setting at its default value, and a
+placeholder price under `advanced.models` to change or remove. Copy one and
 change what you need.
 
 ## Learn more

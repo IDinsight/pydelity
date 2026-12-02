@@ -25,10 +25,18 @@ item has:
   `artifact` for page furniture such as running headers and page numbers
 - a `label`, one of the labels the survey found for this PDF
 - a `bbox`: its box in points on the page as displayed, from the top-left corner
+- a `language`: the BCP-47 tag of its text's language, such as `en` or `ar`, or
+  `null` for an item with no text
 - its content: the text as printed, in its own script and untranslated; a list's
   entries; a table's rows and cells, with cells that span rows or columns; a
   formula's LaTeX; a code block's exact spacing; a field's value or whether it
-  is checked; and for a figure, a description and an image of it in `figures/`
+  is checked; and for a figure, any text printed inside it, a description of
+  what it shows and an image of it in `figures/`
+
+A figure's `language` is the language of the text printed inside it. Its
+description has its own language in `description_language`, the language the
+model wrote the description in. The two can differ, such as an Arabic
+description of a logo whose letters are English.
 
 Bordered or shaded boxes on the page are recorded as containers. Items inside a
 box keep their own kind and role and name the box they sit in. A caption names
@@ -273,12 +281,12 @@ both.
 
 **Checks** test the answer against itself, the survey's labels and the page:
 that every label fits the survey's labels and the item's role and kind, that
-each item holds the content its kind needs, that every item with text has a
-valid language tag, that boxes are well formed, sit on the page and aren't
-shared, and that containers and captions point at items that exist. An answer
-that fails a check goes back to the model with the failures listed. When retries
-run out, pydelity keeps the last answer, puts each check it still fails on the
-review list and goes on with the run.
+each item holds the content its kind needs, that every item with text and every
+figure's description has a valid language tag, that boxes are well formed, sit
+on the page and aren't shared, and that containers and captions point at items
+that exist. An answer that fails a check goes back to the model with the
+failures listed. When retries run out, pydelity keeps the last answer, puts each
+check it still fails on the review list and goes on with the run.
 
 **Hints** compare the answer with what pydelity measured in the PDF or the
 survey found:

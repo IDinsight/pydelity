@@ -152,7 +152,7 @@ pydelity reuses the survey, the page files and the verdicts, estimates assembly
 and asks again. For the same form:
 
 ```text
-16:04:50 | INFO     | Assembly cost estimate: about $0.31, at most $4.83 (up to 6 requests to anthropic:claude-opus-5-5)
+16:04:50 | INFO     | Assembly cost estimate: about $0.10, at most $4.83 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 Assembly joins the pages into `document.json`, the whole PDF as one document in
@@ -173,12 +173,14 @@ pydelity document.pdf --translate-to fr
 pydelity reuses the document and translates it, after its own estimate:
 
 ```text
-16:04:51 | INFO     | Translation cost estimate: about $0.25, at most $4.64 (up to 6 requests to anthropic:claude-opus-5-5)
+16:04:51 | INFO     | Translation cost estimate: about $0.20, at most $4.64 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 If you add `--translate-to` on the run that assembles the document, that run
-stops after assembly so you can check the document before you pay to translate
-it. See [Translate the document](../../guides/translation/).
+stops after assembly when assembly asked the model to decide a break, join a
+chain or make the outline, so you can check the document before you pay to
+translate it. For this form, whose headings need an outline, it stops. See
+[Translate the document](../../guides/translation/).
 
 ## Find the results
 

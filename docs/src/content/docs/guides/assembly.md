@@ -92,7 +92,9 @@ what pydelity adds to it:
 
 `text` is the text as printed, `language` its language from page extraction,
 `plain` its plain version and `translation` and `translation_plain` its
-translation and the translation's plain version. See
+translation and the translation's plain version. A figure's description has the
+language page extraction gave the description, and the text printed inside the
+figure has the figure item's language, so the two can differ. See
 [Plain versions](#plain-versions) and [Translate the document](../translation/).
 
 Beside the units, `document.json` holds:
@@ -133,8 +135,10 @@ before you pay for assembly. Then run the same command again. The next run
 reuses the survey, the page files and the verdicts and goes on to assembly.
 
 A new PDF therefore takes four runs: the survey, page extraction, page-break
-verification, then assembly. With `translate_to` set, a fifth run translates the
-document. See
+verification, then assembly. With `translate_to` set, the run that assembles the
+document also translates it, unless assembly asked the model for a decision, a
+chain or the outline. Then that run stops before translation, and a fifth run
+translates the document. See
 [Translate the document](../translation/#check-the-document-first). To run every
 step without stopping, turn the pause off with `--no-pause` (`-np`),
 `pause: false` in a config file or `pause=False` in Python. A run that reuses
@@ -242,9 +246,12 @@ an item, `p0003-007.2` for a list entry, `p0003-007/r2` for a table row and
 `p0003-007/r2/c1` for a cell. It never types out the text. Code copies the text
 of each reference from the page files, so the document's text is the text page
 extraction read, and joins neighboring texts as the verdicts say: with a space,
-with no space, by removing a line-end hyphen, or on a new line for code, which
-keeps the later line's indentation. Where no verdict joins two texts, the answer
-gives the separator. Code changes no other character of a copied text.
+with no space, by removing a line-end hyphen, or on a new line for code. Where
+no verdict joins two texts, the answer gives the separator. Where two texts
+meet, code removes the whitespace at the end of the earlier text and at the
+start of the later one, line breaks included. A join on a new line removes only
+the blank lines at the start of the later text, so its first line keeps its
+indentation. Code changes no other character of a copied text.
 
 A table that carries on is one table, with its rows in order and a row cut by
 the break merged into one row. A box that page extraction read as a table on one
@@ -286,9 +293,23 @@ Continuation markers, such as "(continued)", stay in the text as printed.
 `markers` lists each one with the item and the unit that holds it, so you can
 remove them if you need to.
 
-A value in a verdict that names an item, entry or container its page doesn't
-have, or that links content to page furniture, can't be applied. Assembly skips
-it and lists it as a `verdict_not_applied` issue.
+Some values in a verdict can't be applied as they are. Assembly skips each one,
+or applies the part it can, and lists it as a `verdict_not_applied` issue:
+
+- a piece, a continuing container, a repeat or a marker that names an item, list
+  entry, container, row or cell its page doesn't have, or a marker that gives a
+  row without a cell or a cell without a row. A skipped piece takes its repeats
+  and markers with it.
+- a piece or a repeat that names page furniture
+- a repeat that is also where a piece starts, which assembly keeps as content
+- more repeated header rows than the table has, so assembly leaves out only the
+  rows the table has
+- `cell_joins` that don't give one join for each cell of the merged row, so
+  assembly applies the joins of the cells that exist
+- the text join `repeat` on a piece that continues a text or a list entry, so
+  assembly keeps both texts, joined by the separator the chain's answer gives
+- a box in two forms that names something other than a table or a container, or
+  page furniture, or that is a table on both pages
 
 ## Page furniture
 
@@ -314,7 +335,9 @@ that heads a section in `outline.nodes`, with the heading it sits under as its
 `parent`. It lists each heading unit that heads no section, such as the title of
 a box or a table, in `outline.left_out`, and each contents entry or bookmark
 that matches no heading in `outline.unmatched`. Each of these goes on the review
-list as a `heading_left_out` or `contents_unmatched` issue.
+list as a `heading_left_out` or `contents_unmatched` issue. Code checks that the
+outline accounts for every heading unit, but not every contents entry or
+bookmark, so an entry that the model neither matches nor lists gets no issue.
 
 The outline's request uploads the PDF to assembly's provider, or reuses the
 upload that the survey made when both use the same provider. See
@@ -360,15 +383,18 @@ Code checks each answer against the request it answers. The
 For a chain, the checks test that every reference names one of the chain's
 items, that each unit's content fits its kind, that every piece of the chain's
 content is in one unit, once, and that the units keep what the verdicts say. For
-the outline, they test that the nodes form a tree in reading order and that
-every heading unit and contents entry is accounted for. For plain versions, they
-test that every text sent gets one plain version.
+the outline, they test that the nodes form a tree in reading order, that every
+heading unit is a node or left out, once, and that each unmatched entry names a
+contents-page unit, entry or row, or a bookmark. For plain versions, they test
+that every text sent gets one plain version.
 
 An answer that fails a check goes back to the model with the failures listed, up
 to `advanced.assembly.check_retries` times (2 by default). What happens when
 retries run out depends on the answer. A chain stays split. The outline and a
-batch of plain versions are used, and each failure goes on the review list. A
-decision is used, and each failure goes on the review list.
+decision are used, and each failure goes on the review list. A batch of plain
+versions is used, and each failure about a text the document holds goes on the
+review list. Any other failure, such as a plain version for an ID the batch
+didn't send, stays only in the answer's `checks` in `assembly.answers`.
 
 Before `document.json` is written, code checks that every piece of page content
 is in one place in the document: in a unit, in page furniture or among the

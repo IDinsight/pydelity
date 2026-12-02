@@ -261,12 +261,12 @@ most $2.49, and with its verifier:
 Page-break verification with its verifier cost estimate: about $0.29, at most $4.99 (1 break, up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
-Assembly's estimate was about $0.31, at most $4.83, and translation's into
-French about $0.25, at most $4.64. With their verifiers:
+Assembly's estimate was about $0.10, at most $4.83, and translation's into
+French about $0.20, at most $4.64. With their verifiers:
 
 ```text
-Assembly with its verifier cost estimate: about $0.68, at most $10.43 (up to 12 requests to anthropic:claude-opus-5-5)
-Translation with its verifier cost estimate: about $0.55, at most $10.05 (up to 12 requests to anthropic:claude-opus-5-5)
+Assembly with its verifier cost estimate: about $0.20, at most $10.43 (up to 12 requests to anthropic:claude-opus-5-5)
+Translation with its verifier cost estimate: about $0.44, at most $10.05 (up to 12 requests to anthropic:claude-opus-5-5)
 ```
 
 `pydelity.aestimate` gives the same figures without an API key, and each step's
@@ -304,8 +304,10 @@ covers verifier requests like any other. See [Control costs](../costs/).
   each check's result on it (`checks`) and each way it differs from the kept
   verdict (`differences`), so you can count how often the two verdicts differ.
   In `document.json`, each entry of `assembly.answers` and `translation.answers`
-  has a `verification`, `null` when no verifier reviewed the answer, and
-  `verified` says whether the verifier reviewed every answer used.
+  has a `verification`, `null` when no verifier reviewed the answer.
+  `assembly.verified` and `translation.verified` are `true` only when the step's
+  verifier is on and reviewed every answer used, so they are `false` whenever
+  the verifier is off.
 - **The costs.** Each line of `cost.jsonl` names the request's `agent`:
   `surveyor` or `verifier` for the survey, `extractor` or `verifier` for page
   extraction, `judge` or `verifier` for page-break verification, `arbiter`,
