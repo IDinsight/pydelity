@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `SCOPING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `USER_REWORK` `From`: `SYNCHRONIZING` `FailureType`: `SCOPING` `Reason`:
-`User asked to fix three issues from the extra real runs in this cycle: row-spanning cells across page breaks, a joined table's heading role and pictures dropped from table cells.`
+`Kind`: `RESUME` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
+`Scope replaces AC-105 with AC-112 (pictures left out of a table are a page extraction hint, listed only) and AC-109 with AC-113; frame 2 closes and Architect designs AC-103 to AC-113 under frame 1.`
 
 ## Recovery
 
@@ -38,7 +38,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 `From`: `SYNCHRONIZING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
 `Twelfth user rework: fix row-spanning cells across page breaks, a joined table's heading role and pictures dropped from table cells.`
-`ResumeAt`: `SYNCHRONIZING` `RerunThrough`: `NONE`
+`ResumeAt`: `SYNCHRONIZING` `RerunThrough`: `REVIEWING_FINAL`
 
 ## Outstanding Obligations
 

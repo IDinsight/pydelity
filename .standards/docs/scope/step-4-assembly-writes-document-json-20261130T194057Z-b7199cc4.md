@@ -56,6 +56,14 @@ API, the pauses between steps, the cost estimate and spend control, resume, an
 opt-in verifier for each step, the review list and HTML report, tests, docs and
 the release.
 
+Extra real runs on longer curriculum PDFs on 2026-12-02 found three faults that
+this cycle also fixes (the user's choice on 2026-12-02). A table cell that spans
+rows, such as a row label, could not go on past a page break while the rest of
+its row ended there, so rows after the break lost it. A table joined across
+pages whose first piece was a heading became a heading unit and an outline node.
+Page extraction could leave the pictures inside table cells out of its answer,
+and no check noticed.
+
 ## Constraints
 
 - Baseline: pydelity 0.4.0 on `main` (`9fc81bd`, pull request 24, and `6875199`,
@@ -200,9 +208,20 @@ the release.
 - A pass that extracts pages again before assembly, and assembly or translation
   changing page files or verdict files.
 - Changing what the survey, page extraction and page-break verification produce,
-  beyond the pause after page-break verification and the language of each
-  figure's description in the page files (`AC-098`). Their limitations and the
-  risks in `artifacts/next_cycle_inputs.md` stay open.
+  beyond the pause after page-break verification, the language of each figure's
+  description in the page files (`AC-098`), the pictures inside table cells
+  (`AC-103`, `AC-112`) and the verdict for a cell that goes on past a break
+  (`AC-106`). Their limitations and the risks in
+  `artifacts/next_cycle_inputs.md` stay open.
+- Noticing a picture inside a table that the PDF draws as vector graphics rather
+  than placing as an image. Page extraction still keeps such a picture in its
+  cell when it gives it, but no hint lists one left out.
+- A check that sends a page answer back for leaving out a picture inside a table
+  (the user's choice on 2026-12-02). The extraction prompt asks for every such
+  picture (`AC-103`), and a hint lists the ones still left out (`AC-112`).
+- Making the runs the user accepted for `AC-075` to `AC-077` again for the three
+  faults of 2026-12-02. `AC-111`'s reruns confirm the fixes (the user's choice
+  on 2026-12-02).
 - Changing the code behind the statements `AC-101` lists. The docs change to
   match the code, except where `AC-098` to `AC-100` change the code.
 - A closer estimate for translation or for the other steps.
@@ -320,6 +339,21 @@ box, for any script, layout and writing direction.
   2026-12-02). A description can carry a different language from the text
   printed inside its figure, such as an Arabic description of a logo whose
   letters are English.
+- `AC-103`: Page extraction gives each picture shown inside a table cell as a
+  figure item, with its description, its description's language and the text
+  printed in it, as for any figure, and the page file records which cell of
+  which table shows it (the user's choice on 2026-12-02).
+- `AC-104`: In `document.json`, each picture that a page file places in a table
+  cell is a figure unit that the cell lists, for a table on one page and a table
+  joined across pages alike, so the picture stays with its row.
+- `AC-112`: A page extraction hint compares the images the PDF places inside
+  each of the answer's tables, such as pictures in cells, with the answer's
+  figures (the user's choice on 2026-12-02). Each image that no figure covers
+  goes on the review list with its page and table, and the answer is never sent
+  back for it. With page extraction's verifier on, its request lists these
+  differences as it lists the other hints' differences. A figure that covers
+  several images counts for each of them, and a page whose one image holds the
+  whole table, such as a scanned page, lists nothing.
 - `AC-017`: Assembly handles every writing direction and rotation page
   extraction handles: right-to-left and vertical text, pages whose rotation
   attribute is 90, 180 or 270, and content turned sideways on pages whose
@@ -392,6 +426,29 @@ loses, changes or adds content.
   within assembly's check retries, and a final decision still failing a check is
   kept and listed. Assembly joins by the decision, and `document.json` records
   it with its reason.
+- `AC-106`: At a break inside a table, page-break verification's verdict can say
+  that some cells reaching the bottom of the earlier page's table go on past the
+  break and cover rows of the later page, such as a label that spans the rows
+  beside it, while the other cells of their rows end at the break (the user's
+  choice on 2026-12-02). The first row after the break is then a new row, or a
+  split row merged cell by cell as before. The later page may print more text
+  for a cell that goes on, which joins it by a text join, or leave the cells
+  under it empty. Page-break verification's checks, its verifier's comparison
+  and assembly's decision at a break whose judgments differ (`AC-027`) handle
+  such cells as they handle the verdict's other joins.
+- `AC-107`: Assembly joins a table at such a break so that each cell that goes
+  on is one cell in `document.json` whose row span covers its rows on both
+  pages, holding its text from both pages joined as the kept verdict or
+  assembly's decision at the break says, while every row after the break keeps
+  its other cells (the user's choice on 2026-12-02). The later page's empty
+  cells that the span covers are accounted for by it. Code's check accepts such
+  an answer and still sends back one that loses, repeats or adds a piece.
+- `AC-108`: A unit joined across pages takes its role and label from its pieces
+  of the unit's own kind where it has any (the user's choice on 2026-12-02). A
+  table joined across pages whose first piece is a heading item, such as a box
+  title the model puts in the table's first row, is a table unit with its table
+  pieces' role and label. It is not a heading unit or an outline node, and no
+  unit's `section_path` names it.
 
 **Depends on:** 2.
 
@@ -645,6 +702,14 @@ on every Python version and platform the release supports.
   rule for a narrowed `pages` selection, the pauses, reuse and re-joining after
   one page changes, an interrupted run, spend control, the stop on a failed
   request, `load` and the report.
+- `AC-113`: Automated tests, with both providers' responses mocked and no
+  network calls to model providers, also cover a cell that goes on past a break
+  with more text on the later page and with empty cells under it, beside a new
+  row and beside a split row; a table joined across pages whose first piece is a
+  heading item; pictures in table cells on one page and in a table joined across
+  pages; and a page answer that leaves out a picture inside a table, kept and
+  listed without being sent back, beside a figure covering several images and a
+  scanned page, which list nothing.
 - `AC-065`: CI runs the tests on Python 3.13 and Python 3.14, and "Lint and
   test" and "TruffleHog secret scan" still gate merges to `main`.
 - `AC-066`: On Linux, macOS and Windows, the built wheel installs with pip, and
@@ -725,6 +790,11 @@ inputs.
   translation decides whether to translate a description, and how assembly's
   estimate counts its requests before the page files and verdicts exist and
   after.
+- `AC-110`: The docs and the generated reference pages describe how a verdict
+  says that a cell goes on past a break and how assembly joins it, where a unit
+  joined across pages takes its role and label, how page files and
+  `document.json` record the pictures inside table cells, and how page
+  extraction lists the images inside a table that no figure covers.
 - `AC-073`: In `artifacts/next_cycle_inputs.md`, the 0.4.0 entry says its
   records are at `c8b8701` (`git fetch origin pull/24/head`) and that it was
   released through pull requests 24 and 25, the loose end about release-please
@@ -759,6 +829,18 @@ mocked tests cannot show.
   Anthropic models on PDFs and a target language of their choice, reviews the
   translations and their plain versions, and accepts them, with every issue they
   raise resolved.
+- `AC-111`: The user reruns, with real Anthropic models, the Global Proficiency
+  Frameworks for Mathematics and for Reading (`data/gpf_math.pdf`,
+  `data/gpf_reading.pdf`), the Afrikaans Grade 1 maths guide
+  (`data/afrikaans_math_grade_1_term_1.pdf`) and the CAPS English Home Language
+  Grade 3 guide (`data/caps_english_hl_grade_3_fs.pdf`), and accepts the pages
+  where the three faults of 2026-12-02 showed, with every issue they raise
+  resolved (the user's choice on 2026-12-02): GPF math PDF pages 21–23 and GPF
+  reading's split rows beside spanning cells, such as PDF pages 19–20, where the
+  rows after each break keep the cells that span them; Afrikaans PDF pages 10–11
+  and CAPS Grade 3 PDF pages 89–90, where each joined table is a table unit and
+  no outline node; and Afrikaans PDF pages 8, 11 and 212, where the pictures sit
+  in the cells that show them.
 
 **Depends on:** 1–8.
 
@@ -807,6 +889,15 @@ only a consumer that reads a table one row at a time needs them.
 - `AC-084`: Removed with filled-down tables.
 - `AC-036`: Removed with the `fill_down` setting.
 
+On 2026-12-02 the user made the comparison of a table's images with the answer's
+figures a hint, listed on the review list only, instead of a check that sends
+the answer back.
+
+- `AC-105`: Replaced by `AC-112`. A picture left out of a table is listed, and
+  the answer is not sent back.
+- `AC-109`: Replaced by `AC-113`, whose test of a page answer that leaves out a
+  picture expects it listed and not sent back.
+
 ## Assumptions
 
 - Architect decides, with names left for the user's approval: `document.json`'s
@@ -844,3 +935,11 @@ only a consumer that reads a table one row at a time needs them.
 - With the pauses on, a new PDF takes four runs (survey, page extraction,
   page-break verification, assembly), and five with translation on, unless the
   user turns pauses off.
+- Architect decides, with names left for the user's approval: how a verdict
+  names the cells that go on past a break, how a page file names the pictures a
+  cell shows, and which images the hint of `AC-112` counts, such as a size below
+  which an image is not a picture.
+- The prompt versions stay at 1, so page files and verdicts made before these
+  fixes are reused unless a run sets `overwrite` or the design makes them fail
+  to load. The reruns for `AC-111` need page files and verdicts made with the
+  fixes on the pages concerned.
