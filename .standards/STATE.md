@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,12 +27,20 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `RESUME` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
-`Documentation for the eleventh user rework is complete (AC-101's twelve statements, AC-102's guides, quoted estimates, next_cycle_inputs.md with the 2026-12-01 real runs); recovery frame 1 popped at its rerun boundary, resuming the final review.`
+`Kind`: `FAILURE` `From`: `REVIEWING_FINAL` `FailureType`: `DOCUMENTATION`
+`Reason`:
+`Final review F-001: four AC-101 statements (verified, translation's estimate, example files' pdf, an output folder that can't be created) and AC-102's decision in assembly's maximum are still false in some cases they cover.`
 
 ## Recovery
 
-`Active`: `false`
+`Active`: `true`
+
+### Frame 1
+
+`From`: `REVIEWING_FINAL` `Owner`: `DOCUMENTING` `FailureType`: `DOCUMENTATION`
+`Reason`:
+`Final review F-001: four AC-101 statements (verified, translation's estimate, example files' pdf, an output folder that can't be created) and AC-102's decision in assembly's maximum are still false in some cases they cover.`
+`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 
