@@ -305,9 +305,15 @@ covers verifier requests like any other. See [Control costs](../costs/).
   verdict (`differences`), so you can count how often the two verdicts differ.
   In `document.json`, each entry of `assembly.answers` and `translation.answers`
   has a `verification`, `null` when no verifier reviewed the answer.
-  `assembly.verified` and `translation.verified` are `true` only when the step's
-  verifier is on and reviewed every answer used, so they are `false` whenever
-  the verifier is off.
+  `assembly.verified` is `true` only when assembly's verifier was on in the run
+  that assembled the document and every answer used has a verifier review. A
+  later run that reuses the assembled document keeps the value, so it can stay
+  `true` in a run with the verifier off (see
+  [Turn a verifier on or off later](#turn-a-verifier-on-or-off-later)).
+  `translation.verified` works the same way for the run that made the
+  translations. When assembly makes `document.json` again and keeps the earlier
+  translations, `translation.verified` also keeps its value until translation
+  runs again.
 - **The costs.** Each line of `cost.jsonl` names the request's `agent`:
   `surveyor` or `verifier` for the survey, `extractor` or `verifier` for page
   extraction, `judge` or `verifier` for page-break verification, `arbiter`,

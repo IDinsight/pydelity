@@ -362,7 +362,8 @@ runs, and written again when translation runs.
 - `issues`: the document's review issues, the same ones `run.json` lists
 - `assembly`: what the document was made from (`inputs`), its `fingerprint`,
   each model answer with its checks and verifier review (`answers`), and whether
-  the verifier was on and reviewed every answer (`verified`)
+  the verifier was on in the run that assembled the document and reviewed every
+  answer (`verified`)
 - `translation`: the language, when the translations were made, what they were
   made from and each model answer, or `null` when the document holds no
   translations

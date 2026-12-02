@@ -171,7 +171,8 @@ function also has a sync version, named without the `a`, such as
 You can keep settings in a JSON or YAML file and pass it with
 `pydelity --config config.yaml`. The
 [`examples/`](https://github.com/IDinsight/pydelity/tree/main/examples) folder
-has a file in each format with every setting at its default value, and a
+has a file in each format. Each sets `pdf`, which has no default, to
+`document.pdf`, lists every other setting at its default value, and holds a
 placeholder price under `advanced.models` to change or remove. Copy one and
 change what you need.
 

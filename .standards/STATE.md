@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,20 +27,12 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FAILURE` `From`: `REVIEWING_FINAL` `FailureType`: `DOCUMENTATION`
-`Reason`:
-`Final review F-001: four AC-101 statements (verified, translation's estimate, example files' pdf, an output folder that can't be created) and AC-102's decision in assembly's maximum are still false in some cases they cover.`
+`Kind`: `RESUME` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
+`Final review F-001 corrected in the guides and README; no rerun needed, so frame 1 is popped and the final review resumes.`
 
 ## Recovery
 
-`Active`: `true`
-
-### Frame 1
-
-`From`: `REVIEWING_FINAL` `Owner`: `DOCUMENTING` `FailureType`: `DOCUMENTATION`
-`Reason`:
-`Final review F-001: four AC-101 statements (verified, translation's estimate, example files' pdf, an output folder that can't be created) and AC-102's decision in assembly's maximum are still false in some cases they cover.`
-`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `NONE`
+`Active`: `false`
 
 ## Outstanding Obligations
 

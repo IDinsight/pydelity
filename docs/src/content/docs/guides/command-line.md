@@ -172,10 +172,12 @@ different names or set `--output-dir` for each.
 | `3`   | The run stopped: you answered no, or input is not a terminal and `--yes` was not given                                                                                                                 | Run again, with `--yes` in a script                                                      |
 | `130` | You pressed Ctrl+C                                                                                                                                                                                     | Run again to continue                                                                    |
 
-Once the PDF is open, a run that stops or fails still writes `run.json` and
-`report.html`, and keeps whatever it finished, including every page file,
-verdict file and model answer of assembly and translation already written.
-Running the same command again picks up from there. See
-[Rerun and resume](../reruns/). A `--pages` value past the PDF's last page is
-the exception. It ends with a settings error (exit code `2`) before the output
-folder is created or changed, and writes no `run.json` or `report.html`.
+Once the PDF is open and the output folder is ready, a run that stops or fails
+still writes `run.json` and `report.html`, and keeps whatever it finished,
+including every page file, verdict file and model answer of assembly and
+translation already written. Running the same command again picks up from there.
+See [Rerun and resume](../reruns/). Two failures come before that and write no
+`run.json` or `report.html`. A `--pages` value past the PDF's last page ends
+with a settings error (exit code `2`) before the output folder is created or
+changed. An output folder that can't be created, such as one whose path runs
+through a file, ends with Python's error for it (exit code `1`).

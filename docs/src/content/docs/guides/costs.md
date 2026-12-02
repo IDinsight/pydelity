@@ -79,16 +79,23 @@ possible chain's cost, and the maximum counts all of it. It also counts each
 page's stored text for the plain versions then. The outline's PDF counts 3,000
 tokens a page in the likely cost, or the provider's own figure when that is
 lower, and the provider's figure in the maximum. The survey's estimate uses the
-provider's figure for both. With page-break verification's verifier on,
-assembly's maximum also counts a decision at each break.
+provider's figure for both. With page-break verification's verifier on and
+before the verdicts exist, assembly's maximum also counts a decision at each
+break, since any break's two judgments could differ. Once the verdicts exist,
+both the likely cost and the maximum count a decision only at each break whose
+two judgments differ.
 
 Translation's estimate counts the texts with no saved translation. When assembly
-will make `document.json` again in the same run, as it does before
-`document.json` exists, translation's estimate counts every page's stored text
-instead, so it can be higher than what translation sends. Where an estimate
-counts a page's stored text, a scanned page with little stored text gets only a
-small allowance, so the estimate can be low. Each estimate is a rough guide, and
-real costs can differ.
+will write a new `document.json` and the estimate is made before it does,
+translation's estimate counts every page's stored text instead, so it can be
+higher than what translation sends. The estimate is made before then by
+`aestimate` or `estimate`, by an earlier step of the run that sends requests, or
+by assembly before its first request. When assembly makes `document.json` again
+from saved answers alone, it sends no request and makes no estimate. Translation
+then makes its estimate from the new `document.json` and counts only the texts
+with no saved translation. Where an estimate counts a page's stored text, a
+scanned page with little stored text gets only a small allowance, so the
+estimate can be low. Each estimate is a rough guide, and real costs can differ.
 
 The estimate covers only the steps the run will reach. A run that pauses after
 the survey shows only the survey's estimate, and a run that pauses after page

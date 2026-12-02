@@ -13,7 +13,38 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 
 ## Assessed Inputs and Boundary
 
-This pass (2026-12-02, the eleventh user rework):
+Final-review correction (2026-12-02, current):
+
+- Workflow: `STANDARD`, `FULL_DELIVERABLE`, `DOCUMENTING`, handoff `FAILURE`
+  from `REVIEWING_FINAL` (`FailureType: DOCUMENTATION`), recovery frame 1 active
+  (`Owner: DOCUMENTING`, `ResumeAt: REVIEWING_FINAL`, `RerunThrough: NONE`), no
+  outstanding obligations. `check` passed at entry. Documenter owns the frame.
+- Choices: `AUTONOMOUS` and `ACTIVE_CHANGE` kept; the invocation selected user
+  style `tony` again.
+- Contract inputs at HEAD `8906985`, unchanged at completion (git blob IDs,
+  first 12 hex digits): scope `84eb3129d34d`, design `270de70455d5`, plan
+  `4871fcad928e`, verification `1c3ad191b0c0`, implementation review
+  `a73cd96d0ecb`, final review `4d54d19cd9a4` (`IN_PROGRESS`, its finding and L8
+  read), `.standards/CONTEXT.md` `f334dfab526c`. Trees `src` `55ba96452170` and
+  `examples` `6b29ffdb7f15`, both as the final review assessed them.
+- Code read for this pass: `assembling/assembly.py` `b85dc342ec5c`,
+  `assembling/schemas.py` `c9cfed84390b`, `translating/translation.py`
+  `c3860b3d0644`, `pipeline/runner.py` `d77f9a768a58`, `costs/budget.py`
+  `750820e45574`, `config/schemas.py` `64bbba509357`, `examples/config.yaml`
+  `f9cc96f19001`, `examples/config.json` `ae873a302c93`.
+- Documentation inputs before editing: the files as at `8906985`, with the blob
+  IDs the finding names (`README.md` `dfd259de65c8`, `verifiers.md`
+  `9c117144fdaa`, `costs.md` `317898ee9ee4`, `command-line.md` `a91a5a804616`,
+  `configuration.md` `fc0945e7f77e`) and `outputs.md` `d3c6dd07408e`. Nothing
+  outside this record and those six files changed since the eleventh rework pass
+  apart from the final review report.
+- Editing boundary: as in the earlier passes. No docstring or generated page
+  changed in this pass.
+- Styles: `styles/universal.md` `19cc923ea184`, user style `tony.md`
+  `fe0837c6a97b`. `styles/python.md` not loaded, since no Python example or
+  docstring changed. Project references: `NONE`.
+
+Eleventh rework pass (2026-12-02):
 
 - Workflow: `STANDARD`, `FULL_DELIVERABLE`, `DOCUMENTING`, handoff `FORWARD`
   from `REVIEWING_IMPLEMENTATION`, recovery frame 1 active (`Owner: SCOPING`,
@@ -45,7 +76,7 @@ This pass (2026-12-02, the eleventh user rework):
 - Styles: `styles/universal.md` `19cc923ea184`, user style `tony.md`
   `fe0837c6a97b`, `styles/python.md` `0903dbe34f84`. Project references: `NONE`.
 
-Earlier pass (2026-12-01):
+First pass (2026-12-01):
 
 - Workflow: `STANDARD`, `FULL_DELIVERABLE`, `DOCUMENTING`, handoff `FORWARD`
   from `REVIEWING_IMPLEMENTATION`, recovery inactive, no outstanding
@@ -86,7 +117,82 @@ Earlier pass (2026-12-01):
 
 ## Documentation Work and Evidence
 
-### This pass (2026-12-02)
+### Final-review correction (2026-12-02)
+
+Outputs, by git blob ID of the saved file after the final format run:
+`README.md` `f187bfdeae0d`, and the guides `command-line.md` `604728daa99c`,
+`configuration.md` `cd3aae4f25e3`, `costs.md` `34c06f7a1b59`, `outputs.md`
+`d78989f3f873`, `verifiers.md` `5415069994ee`. Each was read back after saving
+(`git diff`). The final review's
+`.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/final-deliverable.md#F-001`
+cases, each checked against the code named (C16):
+
+- **(a) `verified`, `AC-101` statement 8.** `verifiers.md` now says
+  `assembly.verified` is `true` only when assembly's verifier was on in the run
+  that assembled the document and every answer used has a verifier review, that
+  a later run reusing the assembled document keeps the value, so it can stay
+  `true` with the verifier off, that `translation.verified` works the same way
+  for the run that made the translations, and that it keeps its value when
+  assembly makes `document.json` again and keeps the earlier translations, until
+  translation runs again. It links to "Turn a verifier on or off later", which
+  already says turning a verifier off keeps the outputs made with it.
+  `outputs.md`'s `assembly` bullet now says the verifier was on in the run that
+  assembled the document. Code: `plan_assembly`'s reuse test
+  (`saved.assembly.verified or not config.verify_assembly`), the new record's
+  `verified=config.verify_assembly and all(...)`, `_hold_translations` (keeps
+  the earlier record with only `answers`, `fingerprint` and `inputs` cleared),
+  `plan_translation`'s reuse test and translation's record. The docstrings that
+  render into `reference/document-json.md` ("Whether assembly's verifier was on
+  and reviewed every model answer used") describe the run that made the record
+  and stay as they are.
+- **(b) Translation's estimate, `AC-101` statement 7.** `costs.md` now says it
+  counts every page's stored text when assembly will write a new `document.json`
+  and the estimate is made before that, names where that happens (`aestimate` or
+  `estimate`, an earlier step that sends requests, assembly before its first
+  request), and that when assembly makes `document.json` again from saved
+  answers alone it makes no estimate, so translation estimates from the new
+  document and counts only texts with no saved translation. Code:
+  `_translation_estimate`, `_ask_assembly_model` (estimate only while
+  `run.estimated` is false, translation added through `_translation_ahead`),
+  `run_assembly_step`'s `model=None` path, `_ask_translation_model`,
+  `_ask_before_spending` (sets `run.estimated`).
+- **(c) Example files, `AC-101` statement 12.** `README.md` and
+  `configuration.md` now say each file sets `pdf`, which has no default, to
+  `document.pdf`, lists every other setting at its default value and holds the
+  placeholder price. Evidence: C18.
+- **(d) Failed runs, `AC-101` statement 11.** `command-line.md` now says a run
+  writes `run.json` and `report.html` on stopping or failing once the PDF is
+  open and the output folder is ready, and names the two failures before that
+  which write neither: a `--pages` value past the last page (exit 2, before the
+  folder is created or changed) and an output folder that can't be created
+  (Python's error, exit 1). Code: `_open_run` (`_open`, `_selected_pages`, then
+  `_prepare_folder`, before the run record exists). Evidence: C17, and C10 for
+  `--pages`.
+- **(e) Assembly's maximum, `AC-102`.** `costs.md` now says the maximum counts a
+  decision at each break only before the verdicts exist, with page-break
+  verification's verifier on, and that once they exist both the likely cost and
+  the maximum count a decision only at each break whose two judgments differ.
+  Code: `decision_request_sizes_before_verdicts` (every break, only with
+  `verify_page_breaks`), `_assembly_before_verdicts` (passes them as
+  `possible_decisions`), `_planned_estimate` (`possible_decisions=[]`,
+  `decisions=decision_request_sizes(plan)`), `decision_request_sizes`
+  (`plan.decisions_to_send`), and the expected-cost loop in `budget.py`, which
+  counts `decisions` in full and leaves `possible_decisions` to the maximum.
+- **Other statements.** A search of the README, guides, start pages and FAQ for
+  the same claims (stored text in the estimate, the example files' defaults,
+  writing `run.json` on failure, a decision at each break, `verified`) finds no
+  other copy (C22). The surrounding sentences in each edited paragraph are
+  unchanged.
+- **The final review's L8.** This record's duplicate headings now differ, and
+  markdownlint passes on every file (C21).
+- ACs: `AC-101` and `AC-102` now have every statement the finding named stated
+  as the code has it. The other ACs' dispositions below are unchanged, since no
+  other page changed.
+
+### Eleventh rework (2026-12-02)
+
+Statements 7, 8, 11 and 12 below and the sentence on assembly's maximum under
+`AC-102` are superseded by the final-review correction above.
 
 Outputs, by git blob ID of the saved file after the final format run:
 `README.md` `dfd259de65c8`, `artifacts/next_cycle_inputs.md` `948f579fff2e`,
@@ -193,7 +299,7 @@ after saving (`git diff`).
   and Tester (verification and implementation review above). The docs describe
   them in the pages named under `AC-102`.
 
-### Earlier pass (2026-12-01)
+### First pass (2026-12-01)
 
 Outputs, by git blob ID (first 12 hex digits) of the saved file after the final
 format run:
@@ -343,7 +449,48 @@ the code as described above:
 
 ## Checks and Applicability
 
-### This pass (2026-12-02)
+### Checks for the final-review correction (2026-12-02)
+
+All from the repository root on macOS arm64 at HEAD `8906985` with the edits
+above. `prek` and `pnpm` ran outside the sandbox, which blocks `~/.cache/prek`'s
+lock.
+
+- **C16.** Code read for (a) to (e), at the identities under **Assessed Inputs
+  and Boundary**: the functions named under each case above.
+- **C17.** With `$TMPDIR/doc12/afile` an empty file,
+  `ANTHROPIC_API_KEY="[API_KEY]" .venv/bin/pydelity tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf --output-dir $TMPDIR/doc12/afile/out -y`:
+  exit 1, a Python traceback ending in
+  `NotADirectoryError: [Errno 20] Not a directory`, and `$TMPDIR/doc12` still
+  holds only `afile`, so no `run.json` or `report.html`.
+- **C18.** A scratch script on stdin (not in the repository) listed
+  `Config.model_fields` that are required (`['pdf']`), read
+  `examples/config.yaml` and `config.json` (both `pdf: document.pdf`), replaced
+  `pdf` with the fixture PDF, validated each with `Config` and compared the
+  result with `Config(pdf=...)`'s defaults. The only difference in each file is
+  the placeholder price `anthropic:your-model-id` under `advanced.models`.
+- **C19.**
+  `.venv/bin/prek exec prettier-markdown -- node scripts/format_markdown.mjs`
+  (the pinned Prettier, as `just lint` runs it): the first run formatted
+  `configuration.md` and `costs.md`; a second run formatted none.
+- **C20.** In `docs/`: `pnpm install --frozen-lockfile` (exit 0),
+  `pnpm run build` (37 pages, exit 0), `pnpm run check-links` ("Checked local
+  links and fragments in 37 HTML pages.", exit 0).
+- **C21.** `.venv/bin/prek run markdownlint-cli2 --all-files`, after this record
+  was saved: result under **Resume and Conclusion**.
+- **C22.** On the 43 added lines of `git diff -U0 -- README.md docs`:
+  `grep -E "step [0-9]|AC-[0-9]|DEV-[0-9]|F-00|KGForEdGlobal|2026-|STANDARDS|\bcycle\b"`,
+  `grep -wiE "exactly|simply|just|ever|basically|actually|really|wins?|trips?"`
+  and `grep -E ";|: [a-z]"`: no hit. `grep -rn` over the README, guides, start
+  pages and FAQ for "stored text", "every setting at", "default value", "still
+  writes", "decision at each" and "false whenever": only the edited sentences
+  and unrelated uses of "stored text" (the PDF's text layer).
+- **C23.** `node .standards/bin/check.mjs`: result under **Resume and
+  Conclusion**.
+
+### Checks for the eleventh rework (2026-12-02)
+
+C12's markdownlint result was recorded before this record's last save, which
+added the duplicate headings the final review's R14 found (L8). C21 replaces it.
 
 All from the repository root on macOS arm64 at HEAD `9452a14` with the edits
 above. `prek` and `pnpm` ran outside the sandbox, which blocks `~/.cache/prek`'s
@@ -395,7 +542,7 @@ lock.
   W-9 instructions (4), and none on the CAPS excerpt or the W-9 form.
 - **C15.** `node .standards/bin/check.mjs`: passed after this record was saved.
 
-### Earlier pass (2026-12-01)
+### Checks for the first pass (2026-12-01)
 
 All from the repository root on macOS arm64 at HEAD `d6f88d4` with the edits
 above, on 2026-12-01. `prek` and `pnpm` ran outside the sandbox, which blocks
@@ -460,11 +607,17 @@ merge.
 
 ## Discrepancies, Dependencies, and Remaining Work
 
-No discrepancy is open, and none blocks the documentation.
+No discrepancy is open, and none blocks the documentation. The final review's
+finding is corrected in the pages it names (final-review correction above); it
+stays open in the review report until Reviewer rechecks it.
 
 Non-blocking notes for the final review:
 
-- Boundary: this pass edited the prose literal in
+- Final-review correction: the exit-code table's row for `1` lists the run's own
+  failures and still does not name an output folder that can't be created. The
+  paragraph under the table now gives that case and its exit code. The final
+  review's L11 items outside the finding are unchanged.
+- Boundary (eleventh rework pass): that pass edited the prose literal in
   `scripts/generate_reference_docs.py` (no logic change) and regenerated
   `reference/assembly-checks.md` from it, rather than editing the generated page
   (C11, C13).
@@ -493,18 +646,33 @@ next cycle, which its "Loose ends" asks for.
 
 ## Resume and Conclusion
 
-- Reopened 2026-12-02 for the eleventh user rework, as the last rerun state of
-  recovery frame 1 (`RerunThrough: DOCUMENTING`, `ResumeAt: REVIEWING_FINAL`).
-  Done: `AC-101` (all twelve L4 statements), `AC-102`'s guides, the estimate
-  lines quoted in the docs, and `next_cycle_inputs.md` for the rework and the
-  2026-12-01 real runs, with checks C9 to C15. Every input identity under
-  **Assessed Inputs and Boundary** matched at completion.
+- Reopened 2026-12-02 for
+  `.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/final-deliverable.md#F-001`,
+  routed with recovery frame 1 (`From` and `ResumeAt` `REVIEWING_FINAL`,
+  `RerunThrough: NONE`, owner Documenter). Done: (a) to (e) corrected in
+  `verifiers.md`, `outputs.md`, `costs.md`, `README.md`, `configuration.md` and
+  `command-line.md`, the record's duplicate headings (L8), and checks C16 to
+  C23. C21: `prek run markdownlint-cli2 --all-files` passed. C23: `check.mjs`
+  passed. Every input identity under **Assessed Inputs and Boundary** matched at
+  completion.
+- Rerun plan: the correction changes only those pages. The final review is the
+  interrupted state and rechecks the finding on resume. No synchronization
+  record exists yet, so no other produced work depends on the changed pages, and
+  no rerun is needed. Frame 1 is popped and the workflow resumes at
+  `REVIEWING_FINAL` with handoff `RESUME`.
+- Status `COMPLETE`. Blocking question: `NONE`.
+- Eleventh rework pass, reopened 2026-12-02 for the eleventh user rework, as the
+  last rerun state of recovery frame 1 (`RerunThrough: DOCUMENTING`,
+  `ResumeAt: REVIEWING_FINAL`). Done: `AC-101` (all twelve L4 statements),
+  `AC-102`'s guides, the estimate lines quoted in the docs, and
+  `next_cycle_inputs.md` for the rework and the 2026-12-01 real runs, with
+  checks C9 to C15. Every input identity under **Assessed Inputs and Boundary**
+  matched at completion.
 - Earlier pass (2026-12-01), done: every Documenter AC (`AC-068`, `AC-070` to
   `AC-074`) had saved changes and checks C1 to C8; this pass rechecked them.
 - Boundary note (earlier pass): an unpinned Prettier run touched `AGENTS.md`,
   `CLAUDE.md`, `artifacts/design_brief.md` and `next_cycle_inputs.md` early on;
   all four were restored with `git checkout --` before any edit to them, and
   only the pinned run was used afterward.
-- Status `COMPLETE`. The rerun boundary is reached, so frame 1 is popped and the
-  workflow resumes at the final review (`REVIEWING_FINAL`, handoff `RESUME`).
-- Blocking question: `NONE`.
+- That pass ended `COMPLETE` at the rerun boundary of the earlier frame 1, which
+  was popped for a resume at the final review.
