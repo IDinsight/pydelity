@@ -5,7 +5,7 @@ description:
   with, how the verifier's verdict is compared with the judge's, and how a box
   in two forms is listed.
 sidebar:
-  order: 13
+  order: 14
 ---
 
 <!-- Generated from pydelity's code by scripts/generate_reference_docs.py. Run `just docs-reference` instead of editing this file. -->
@@ -64,8 +64,14 @@ uses and leaves the others null. `continue_text` joins two items of one kind,
 `continue_entry` joins the last or first entry of a list, and the table joins
 keep `repeated_header_rows` and `cell_joins` within the later table. `new_entry`
 starts in a list, and ends in a list or in a text item, for a list whose part on
-the earlier page was extracted as text. `repeat` joins only the cells of a
-merged row, and `newline` joins code and the cells of a merged row.
+the earlier page was extracted as text. `repeat` joins only cells, and `newline`
+joins code and cells.
+
+Each continuing cell of a table join names a cell of the earlier table whose
+rows reach that table's last row, and a later cell, if any, in the later table's
+first row after the repeated header rows. Its text join is null when it has no
+later cell, and no earlier or later cell is named twice. In `merge_split_row`, a
+named later cell's value in `cell_joins` is null.
 
 ### `furniture`
 
@@ -90,7 +96,8 @@ contains the other in comparison form. A cell of a merged row whose cell join is
 `repeat` must have text, and that text must match the text of a cell in the
 split row on the earlier page, the earlier table's last row, in the same way.
 Any cell of that row counts, so cells that span differently on the two pages
-still match.
+still match. A continuing cell whose text join is `repeat` must have a later
+cell with text that matches its earlier cell's text.
 
 ### `markers`
 
@@ -129,17 +136,21 @@ When only one verdict says content continues, that is the one difference, and
 when neither does, nothing else is compared. Otherwise the pieces are paired by
 their end, then by their start. Each piece left unpaired is a difference, the
 kept verdict's first, and each pair is compared field by field in the kept
-verdict's order. Repeated items, markers, containers, boxes in two forms and the
+verdict's order. Continuing cells are paired by their earlier cell, and each one
+whose later cell or text join differs, or that only one verdict names, is a
+difference. Repeated items, markers, containers, boxes in two forms and the
 reason are not compared.
 
 ### `verdicts_differ`
 
 Each way the verifier's verdict differs from the judge's is a review issue. Its
 `details` hold the `field` that differs, one of `cell_joins`, `continues`,
-`end`, `join`, `piece`, `repeated_header_rows`, `start`, `text_join`, each
-verdict's value as `kept` and `verifier`, the `item` and `entry` where the piece
-ends on the page before the break, null when no piece applies, and the `cell` of
-one cell's join. The verdict file's `verification` keeps each difference.
+`continuing_cells`, `end`, `join`, `piece`, `repeated_header_rows`, `start`,
+`text_join`, each verdict's value as `kept` and `verifier`, the `item` and
+`entry` where the piece ends on the page before the break, null when no piece
+applies, the `cell` of one cell's join, and the `row` and `cell` of one
+continuing cell's cell in the earlier page's table. The verdict file's
+`verification` keeps each difference.
 
 ## Boxes in two forms
 

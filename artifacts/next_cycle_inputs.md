@@ -1,7 +1,7 @@
-# pydelity: inputs for assembly (step 4)
+# pydelity: inputs for the domain schema (step 5)
 
-Three pipeline steps are built, in four STANDARDS cycles, and a fifth cycle
-changed the survey and page extraction:
+Four pipeline steps and an optional translation step are built, in five
+STANDARDS cycles, and a sixth cycle changed the survey and page extraction:
 
 - The survey (step 1), released as 0.1.0 and 0.1.1. Cycle
   `build-the-pydelity-pipeline-and-its-20261117T153947Z-a967fe4c`, with its
@@ -16,9 +16,15 @@ changed the survey and page extraction:
   `build-step-3-page-break-verification-of-20261122T170208Z-00fe2896`, with its
   records in commit `5dd1686` (`git fetch origin pull/21/head`).
 - The survey check `artifact_label`, a label sentence in page extraction's
-  instructions and the `advanced.extraction.neighbor_pages` setting, for release
-  as 0.4.0. Cycle
+  instructions and the `advanced.extraction.neighbor_pages` setting, released as
+  0.4.0 through pull requests 24 and 25. Cycle
   `survey-artifact-role-check-layout-rule-20261130T162335Z-06d56ab8`, with its
+  records in commit `c8b8701` (`git fetch origin pull/24/head`). They end at the
+  final review. Synchronization then passed and the user signed off on
+  2026-11-30, but neither was committed, so `STATE.md` there still reads
+  `SYNCHRONIZING`.
+- Assembly (step 4) and translation, for release as 0.5.0. Cycle
+  `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`, with its
   records in the last commit of branch `tz6/step4` before STANDARDS is
   uninstalled.
 
@@ -29,7 +35,7 @@ in git history, under `.standards/docs/` at those commits.
 step's design points (options only for step 3), known defects in the source
 code, evidence E1–E23 and the KGForEdGlobal consumer contract. Where the brief
 and this file disagree, this file is newer, and the brief's points for steps 1
-to 3 are history. The user styles, which hold the code conventions, are in
+to 4 are history. The user styles, which hold the code conventions, are in
 `artifacts/user-styles/`. Nothing here is an acceptance condition.
 
 ## User decisions that apply to later steps
@@ -37,18 +43,104 @@ to 3 are history. The user styles, which hold the code conventions, are in
 A rule marked as a design choice was an Architect's rather than the user's, and
 a later Architect may revisit it.
 
-Assembly (step 4), the user's direction after page-break verification's real
-runs (2026-11-29):
+Assembly and translation (step 4's cycle, the user's choices from 2026-11-29 to
+2026-12-03). They replace the brief's assembly row in its step table ("Agreed
+design directions") and its "Step 4 (assembly) design points":
 
-- Assembly joins what crosses pages with the model, in one call for each chain
-  of pieces that the verdicts join across consecutive breaks, and code checks
-  each answer against the page files. See **Pushed to later steps**.
-- No pass extracts pages again before assembly, a box that a verdict records in
-  two forms included.
-- This departs from the brief, whose step table ("Agreed design directions")
-  joins pieces in code and whose "Step 4 (assembly) design points" call the
-  model only for the outline and the grouping columns. Step 4's Scoper and
-  Architect revise both.
+- The model decides how the document fits together, and code keeps the books.
+  Code gathers each request's inputs, follows the verdicts' links into chains,
+  copies what needs no decision, checks each answer against the page files and
+  verdicts, and records where each piece came from. It decides nothing about how
+  text, lists, tables or headings fit together, or what a plain version says.
+  KGForEdGlobal stitches in code, which made its stitching complex and brittle.
+- The model points, and code copies. Assembly's model names page content by
+  item, list entry, table row and cell (`p0003-007`, `p0003-007.2`,
+  `p0003-007/r2`, `p0003-007/r2/c1`), and code copies the text from the page
+  files. A model writes text only where it is new: plain versions, translations
+  and reasons.
+- Assembly never edits a kept piece. A piece is kept word for word, or left out
+  as a repeat a verdict names and recorded in `left_out`. A continuation marker
+  such as "(contd)" stays in its text, and `markers` lists it.
+- One request joins each chain of pieces that the verdicts link across
+  consecutive breaks, a chain the verdict already says how to join included. No
+  pass extracts pages again before assembly. Tables, their columns, repeated
+  header rows and split rows are the model's to join, with no table rebuilding
+  in code.
+- At a break where page-break verification's verifier ran and its judgment
+  differs from the kept verdict, one request sees both judgments and the two
+  pages and decides the break, and assembly joins by that decision.
+- A unit around a `no_content` break stays split. A "continued on the next page"
+  note stays as printed, where page extraction put it, and no step is to remove
+  it.
+- One request builds the outline from the heading units, contents pages,
+  bookmarks, the survey's profile and the whole PDF, sent as the survey sends it
+  rather than as an upright copy. Contents pages and bookmarks are hints.
+- Each unit has `section_path_text` beside `section_path`: each heading's text
+  as printed, or its label when it has none, copied with no request and with no
+  plain version or translation of its own (2026-12-01).
+- Plain versions are on by default (`plain_text`, `--no-plain-text`/`-npt`). The
+  model writes them, the prompts state the general aim with no particular mark
+  or example, and code checks only that each text gets one. Turning `plain_text`
+  off keeps the plain versions `document.json` already holds.
+- Translation is off by default and runs after assembly when `translate_to`
+  (`--translate-to`/`-t`) names a BCP-47 language, one language at a time. Text
+  already in that language is copied, not sent. Turning translation off keeps
+  the translations `document.json` already holds.
+- A figure's description carries its own language (2026-12-02). Page extraction
+  records it in the page file's `Figure` as `description_language`, the language
+  the model wrote the description in, apart from the item's `language`, which is
+  the language of the text printed inside the figure. Assembly gives the
+  description's `Text` that language, and translation compares each text's own
+  language with `translate_to`, so an Arabic description of a logo whose letters
+  are English is translated into English.
+- Assembly's expected cost is to be close to what assembly spends (2026-12-02):
+  between half and one and a half times the measured spend of the 2026-12-01
+  default runs, before the page files exist and once they and the verdicts
+  exist. Its maximum still counts every request assembly could make, each with
+  every check retry. Closer estimates for translation and the other steps were
+  left out.
+- Assembly's default output-token limit is the most the default model gives in
+  one answer, so that long PDFs finish with the default settings (2026-12-03).
+  `advanced.assembly.max_output_tokens` defaults to 128,000, Claude Opus 5.5's
+  maximum, whatever the model, and a model that gives fewer needs it lowered.
+  One setting covers every assembly request, chains and plain versions included
+  (a design choice). Assembly's requests stream, as Anthropic asks for a large
+  `max_tokens`, and `advanced.assembly.request_timeout_seconds`, 3,600 by
+  default, limits each wait for the next part of an answer rather than the whole
+  answer (design choices). Translation's and the earlier steps' limits stay at
+  32,000, and their requests are not streamed. An outline too long for one
+  answer still stops the run (see **Pushed to later steps**).
+- A table cell that spans rows can go on past a page break while the rows beside
+  it end there, such as a construct label in a curriculum table (2026-12-02). A
+  verdict's `append_rows` or `merge_split_row` piece names each such cell in
+  `continuing_cells`, with the cell under it on the later page and how their
+  texts join, and assembly keeps it as one cell whose `row_span` covers its rows
+  on every page. Code checks such a cell page by page and by rows, so a label
+  over several breaks, a label inside another label and a label in a row split
+  at the break before or after each keep one cell, and the verifiers guard the
+  model errors that keep every piece's text.
+- A unit joined across pages takes its role and label from its first piece of
+  the unit's own kind, or its first piece when none has it (2026-12-02). A
+  joined table whose first piece is a heading, such as a box title the model
+  puts in the table's first row, is a table unit and never an outline node.
+- Page extraction gives each picture shown inside a table cell as a figure item
+  of its own, after its table, with `cell` naming the table, row and cell
+  (2026-12-02). In `document.json` it stays a figure unit, and the cell that
+  holds its page cell lists it in `figures`. The `images_dropped` hint lists the
+  images the PDF places inside a table that no figure covers, and the user chose
+  a hint on the review list over a check that sends the answer back. Pictures
+  drawn as vector graphics are not counted.
+- Assembly's and translation's verifiers review each answer and may return a
+  full correction, kept when it passes every check.
+- pydelity is for general PDF use. `document.json` has no KGForEdGlobal fields,
+  segment IDs or written mapping, and any adapter comes later on KGForEdGlobal's
+  side.
+- Grouping columns and filled-down views of tables moved to later steps (see
+  **Pushed to later steps**).
+- Release 0.5.0. Names the user approved include the step nouns `assembly` and
+  `translation`, `document.json`, `assemble`/`aassemble`,
+  `translate`/`atranslate`, `advanced.assembly.keep_page_furniture`,
+  `translate_to` and `plain_text`.
 
 Acceptance and reviews:
 
@@ -57,14 +149,16 @@ Acceptance and reviews:
   fillable form, a slide deck or image-heavy PDF, and CAPS. Cost is reported
   with no pass/fail target, and there is no parity target with KGForEdGlobal.
   The survey and page extraction were accepted on Anthropic and OpenAI runs.
-  Page-break verification, and 0.4.0's changes (the user's choice, 2026-11-30),
-  are accepted on Anthropic runs only, with mocked tests showing that every
-  request works with OpenAI. Ask the user which providers step 4's runs use.
+  Page-break verification, 0.4.0's changes and assembly and translation (the
+  user's choices, 2026-11-30) are accepted on Anthropic runs only, with mocked
+  tests showing that every request works with OpenAI. Ask the user which
+  providers step 5's runs use.
 - Reviews raise only major issues: on input the release targets, a finding must
   make the delivered output wrong, lose money, fail a run, or break a function
   the acceptance review relies on. Smaller problems are recorded as limitations.
-  Page extraction's, page-break verification's and 0.4.0's reviews kept this
-  bar. Ask the user whether step 4's reviews keep it.
+  Page extraction's, page-break verification's, 0.4.0's and step 4's reviews
+  kept this bar (confirmed for step 4 on 2026-11-30). Ask the user whether step
+  5's reviews keep it.
 
 Design rules:
 
@@ -106,10 +200,10 @@ Design rules:
   `<step>/validators.py` for what code can decide, and the step's verifier for
   what code cannot judge. A verifier is a second request to the step's own model
   with that step's instructions only. It runs on all of the step's work or none
-  of it. The survey's and page extraction's verifiers may return a full
-  correction, kept when it passes every check. Page-break verification's
-  verifier judges each break again without seeing the first verdict, and code
-  compares the two.
+  of it. The survey's, page extraction's, assembly's and translation's verifiers
+  may return a full correction, kept when it passes every check. Page-break
+  verification's verifier judges each break again without seeing the first
+  verdict, and code compares the two.
 - One structured-output mode per model for every request: prompted output on
   Anthropic, and native output on OpenAI for models that support it (prompted
   otherwise). Anthropic compiles native output into a grammar whose limits page
@@ -124,25 +218,31 @@ Design rules:
   over it, the CLI asks (at most once per run, a design choice), and Python
   callers pass `allow_over_max_cost=True` or get `BudgetExceededError`. That
   question can come partway through a run.
-- PDF transport, whenever a step sends the PDF: upload it with the provider's
-  file API, reuse the upload recorded in `uploads.json` while it is usable, and
-  send it inside the request only when the upload path fails.
+- PDF transport, whenever a step sends the PDF (the survey and assembly's
+  outline): upload it with the provider's file API, reuse the upload recorded in
+  `uploads.json` while it is usable, and send it inside the request only when
+  the upload path fails.
 - Every Python function that measures, estimates or runs has an async version
   named with an `a` prefix. `load` stays sync (a design choice). The docs lead
   with the async functions.
 - PyMuPDF 2.x is the PDF library, chosen for fixes that include `get_pixmap`
   hangs (#5082, and #5125 on heavily tagged pages), and the user accepted its
   AGPL-3.0 license (pydelity stays MIT). PyMuPDF is not safe across threads, so
-  page extraction and page-break verification make their PyMuPDF calls on a
-  worker thread (`PdfWorker`).
+  page extraction, page-break verification and assembly make their PyMuPDF calls
+  on a worker thread (`PdfWorker`).
 - No backwards compatibility while pydelity has no public users: no aliases,
   deprecation warnings, migrations or defaults kept for old files.
   `PROBE_VERSION`, each `PROMPT_VERSION` and every output `schema_version` stay
   at their first value, so real runs after a prompt change use new output
   folders or `--overwrite`. 0.4.0 changed the survey's and page extraction's
-  instructions and kept them all at 1 (the user's choice, 2026-11-30). When to
-  raise them, and when to start keeping backwards compatibility, is open, likely
-  once pydelity has public users.
+  instructions and kept them all at 1 (the user's choice, 2026-11-30).
+  Assembly's and translation's versions start at 1 (`"1.0"` for `document.json`)
+  and stayed there through the user's reworks of step 4, `section_path_text`
+  included (2026-12-01). The reworks of 2026-12-02 kept page extraction's and
+  page-break verification's versions at 1 too, though they added
+  `description_language` and `cell` to page files and `continuing_cells` to
+  verdicts. When to raise them, and when to start keeping backwards
+  compatibility, is open, likely once pydelity has public users.
 - `advanced.extraction.neighbor_pages` sets how many pages before and after its
   own page each page extraction request shows: a whole number from 0 to 2,
   default 1, one number for both sides, with 0 turning the neighboring pages
@@ -154,11 +254,11 @@ Names and interface:
 
 - Names of settings, CLI options, files and folders are the user's to approve
   before the build step that creates them. Each step gets one folder under
-  `src/pydelity/` named with an "-ing" word, and `assembling/`, `proposing/` and
-  `projecting/` come next. Inside it, `agents.py`, `llm.py`, `prompts.py`,
-  `validators.py` and `schemas.py` sit beside the step's own module. Outputs,
-  logs and estimates name a step with a noun (`survey`, `extraction`,
-  `page_breaks`).
+  `src/pydelity/` named with an "-ing" word. `assembling/` and `translating/`
+  are built, and `proposing/` and `projecting/` come next. Inside it,
+  `agents.py`, `llm.py`, `prompts.py`, `validators.py` and `schemas.py` sit
+  beside the step's own module. Outputs, logs and estimates name a step with a
+  noun (`survey`, `extraction`, `page_breaks`, `assembly`, `translation`).
 - Every CLI option has a short form, and there is no `--quiet`.
 - Shipped code, config, docstrings and docs never mention the development
   process: no dates, DEV or AC IDs, cycles, STANDARDS roles, KGForEdGlobal, or
@@ -212,98 +312,121 @@ later steps** settle the others.
 - **8.** A user-supplied domain schema does not seed page-profile labels, so
   changing it reruns only steps 5–6.
 
-## What step 4 builds on
+## What step 5 builds on
 
-The code and the docs site's reference pages describe 0.4.0 in full. What step 4
-most needs to know:
+The code and the docs site's reference pages describe 0.5.0 in full, and the
+`document.json` reference describes every field. What step 5 most needs to know:
 
-- **Inputs are not guaranteed to follow their rules.** Step 4 reads
-  `pages/<NNNN>.json` (`PageFile` in `extracting/schemas.py`) and
-  `page_breaks/<NNNN>-<NNNN>.json` (`BreakFile` in `verifying/schemas.py`). When
-  check retries run out, the last answer or verdict is kept with its failures.
-  In a page file, `container` and `caption_of` are `null` when the model's ref
-  matched nothing, and `column_order` can disagree with the writing direction.
-  Read each file's `checks`, `hints` and `issues` rather than assume the shape.
-  The survey's profile can have overlapping ranges, ranges past the PDF, an
-  artifact mapping that misses, repeats or invents IDs, and page furniture with
-  no label of role `artifact` (`artifact_label` failed in `pdf_survey.json`'s
-  `checks`). `page_context` in `extracting/extraction.py` resolves the ranges
-  and the mapping for a page.
-- **What a verdict holds.** `verdict` (`BreakVerdict`) gives `continues`, the
-  `pieces` that carry on (end and start items or list entries, `join`,
-  `text_join`, `cell_joins`, `repeated_header_rows`, `repeated_items` and
-  continuation `markers`), the `containers` that carry on, `mismatched_boxes`
-  and a `reason`. A break where a page has no content items is written with no
-  request and `judgment` `no_content`. With the verifier on, `verification`
-  holds a second judgment, and the first is kept even when the two differ.
-  Breaks are judged only between consecutive pages, and only when every page has
-  a current page file.
-- **Item IDs can change.** IDs follow reading-order position (`p0003-007`, list
-  entries `<item id>.<k>`, containers `p<NNNN>-c<nn>`). A page extracted again
-  can number its items differently, and both breaks next to it are judged again,
-  so an output that cites item IDs must depend on the files it read.
-- **Positions and roles.** Page furniture is extracted as items with role
-  `artifact` where a reader meets them, and captions name what they caption in
-  `caption_of`. Boxes are `[x0, y0, x1, y1]` in points on the displayed page,
-  origin top left.
+- **`document.json` is the input.** `DocumentFile` in `assembling/schemas.py`
+  holds the units in reading order (`units`), the page furniture apart from them
+  (`furniture`, unless `keep_page_furniture` puts it in the reading flow), the
+  `outline`, the `containers` that cross pages, the `decisions` made at breaks
+  whose judgments differ, what was `left_out` as a repeat, the continuation
+  `markers`, the review `issues`, and the `assembly` and `translation` records
+  with every model answer and its checks. A unit has an `id` (`u-` and its
+  earliest item's ID), `kind`, `role`, `label`, `pages`, `pieces` (the page
+  items it came from, with their boxes), `section_path`, `section_path_text` and
+  its content: `text`, `entries`, `table`, `figure` or `field`. A table's cells
+  hold their spans and sources. Every text is a `Text` with `text` as printed,
+  `language`, `plain`, `translation` and `translation_plain`. A figure's
+  description has its own language, which can differ from the language of the
+  text printed inside the figure. A table cell lists in `figures` the figure
+  units it shows, each also a unit of its own, and a cell can span rows on
+  several pages. A joined unit's role and label come from its first piece of the
+  unit's own kind.
+- **Inputs are not guaranteed to follow their rules.** A chain whose answer
+  still fails a check after every retry, or that the model says it can't join,
+  stays split as the page files give it (`chain_split`). An outline still
+  failing a check is kept and listed. A text can have no plain version or
+  translation (`null`). A verdict assembly can't apply is listed
+  (`verdict_not_applied`). The page files and verdicts behind the document keep
+  their own faults when their check retries run out, such as a `container` or
+  `caption_of` that is `null`, a `column_order` against the writing direction,
+  or a survey profile with overlapping ranges or no furniture label. Read
+  `issues` and each answer's `checks` rather than assume the shape.
+- **Text is kept as printed.** `text` is page extraction's text word for word,
+  continuation markers and marks included, and a plain version sits beside it
+  without replacing it. A check that a value matches the PDF word for word, such
+  as `x-verbatim`, compares with `text`.
+- **IDs can change.** Item IDs follow reading-order position (`p0003-007`, list
+  entries `<item id>.<k>`, containers `p<NNNN>-c<nn>`), a unit takes its
+  earliest item's ID, and a list entry its unit's ID and position
+  (`u-p0003-007.2`). A page extracted again can number its items differently, so
+  an output that cites unit or item IDs must depend on the `document.json` it
+  read.
+- **Positions and roles.** Boxes are `[x0, y0, x1, y1]` in points on the
+  displayed page, origin top left. Page furniture has role `artifact`, contents
+  pages role `navigation`, and captions name what they caption in `caption_of`.
 - **Reuse.** A fingerprint covers what an output is made from and nothing more,
   so a changed input reruns its own outputs and everything downstream, and
-  nothing else. **Risks** and **Observations left for later** name inputs it
-  leaves out, such as a neighboring page's rotation. No verifier switch is in a
-  fingerprint. While a step's verifier is on, an output no verifier reviewed is
-  made again, except that page-break verification keeps the judge's verdict and
-  adds only the second judgment.
+  nothing else. `document.json`'s covers every page file and verdict file, the
+  survey's profile, the PDF's bookmarks and assembly's model, settings,
+  instructions and prompt version, and translation's covers assembly's
+  fingerprint and translation's own inputs. Each decision, chain, outline,
+  plain-version and translation answer is saved in `assembly/` or `translation/`
+  under its own fingerprint, so a rerun asks only about what changed. **Risks**
+  and **Observations left for later** name inputs a fingerprint leaves out, such
+  as a neighboring page's rotation. No verifier switch is in a fingerprint.
+  While a step's verifier is on, an output no verifier reviewed is made again,
+  except that page-break verification keeps the judge's verdict and adds only
+  the second judgment, and assembly and translation keep their saved answers and
+  add only the review.
 - **Images and text.** `PdfWorker.page_image` and `PdfWorker.crop` draw page
   images, with the 0–1000 grid mapping in `extracting/rendering.py`.
   `extracting/text_layer.py` normalizes stored text for comparison (NFKC,
   case-folded, only letters, marks and digits, compared as character trigrams).
 - **Extending the pipeline.** A new step adds its name to `StepName` and its
-  check and hint names to `IssueName` in `review.py`, names its agents in
-  `cost.jsonl` (today `surveyor`, `extractor`, `judge` and `verifier`), and adds
-  its estimate to `costs/budget.py`, its settings under `advanced.<step>`, its
-  guide and its generated reference pages (CI fails on stale ones).
+  check and issue names to `review.py`, names its agents in `cost.jsonl` (today
+  `surveyor`, `extractor`, `judge`, `arbiter`, `joiner`, `outliner`,
+  `simplifier`, `translator` and `verifier`, each line with the request's
+  `target`), and adds its estimate to `costs/budget.py`, its settings under
+  `advanced.<step>`, a pause after it when a later step follows, its guide and
+  its generated reference pages (CI fails on stale ones).
 - **Tests.** `tests/fixtures/mock_providers.py` is a stand-in Anthropic and
   OpenAI server that routes answers by request text: `Page index <i> (` for a
-  page, `Page break between page indexes <i> and` for a break, and
-  `The extraction to review:` or `The survey answer to review:` for a verifier.
-  The texts that name a neighboring page keep "page index" in lower case, so the
-  page route never matches them. A break's judge and verifier send the same
-  request, so they take that break's answers in turn. Only
-  `irs_form_1040a_1965_scan` has canned answer files, so step 4 needs answers
-  for the PDFs it tests. Content continues across breaks in
-  `irs_w9_instructions.pdf` (sentences cross PDF pages 2–3, 4–5 and 6–7) and in
-  the CAPS excerpt's tables.
+  page, `Page break between page indexes <i> and` for a break,
+  `Chain <unit id> across page indexes` for a chain,
+  `Break to decide between page indexes <i> and` for a decision,
+  `Outline of the document's headings.` for the outline, `Plain versions, batch`
+  and `Translation into <tag>, batch` for batches of texts, and
+  `The extraction to review:`, `The survey answer to review:` or
+  `The answer to review:` for a verifier. The texts that name a neighboring page
+  keep "page index" in lower case, so the page route never matches them. A
+  break's judge and verifier send the same request, so they take that break's
+  answers in turn. Only `irs_form_1040a_1965_scan` has canned answer files, one
+  per step under `tests/fixtures/`, so step 5 needs answers for the PDFs it
+  tests. Content continues across breaks in `irs_w9_instructions.pdf` (sentences
+  cross PDF pages 2–3, 4–5 and 6–7) and in the CAPS excerpt's tables.
 - **Real-run costs.** In 0.2.0's acceptance runs (5 PDFs, 18 pages), the surveys
   and page extraction cost $0.79 and $2.09 on Anthropic without verifiers and
   $1.58 and $3.39 with them, and $1.78 and $3.00 on OpenAI without verifiers and
   $2.03 and $4.16 with them. In 0.3.0, the 120-page GPF math PDF cost $28.34 on
   Anthropic without verifiers ($1.81 survey, $16.79 page extraction, $9.75
-  page-break verification).
+  page-break verification). In 0.4.0, the survey, page extraction and page-break
+  verification of six PDFs cost $8.80 on Anthropic without verifiers, against
+  estimates of $12.62. In step 4's runs of 2026-12-01, every step on the same
+  six PDFs cost $9.90 on Anthropic without verifiers, assembly $1.55 of it, and
+  in the runs of 2026-12-02 $9.80, assembly $1.53 of it (see **Observations left
+  for later**).
 
 ## KGForEdGlobal sources
 
 KGForEdGlobal (`/Users/tzz/Projects/private/idi/KGForEdGlobal`) is read-only.
-Assembly's source is `backend/src/kgfeg/document_ir/` (such as
-`stitch_segments.py`) and `backend/src/kgfeg/entries/stitch_document_ir.py`. It
-targets pydantic-ai 1.63.0 and PyMuPDF 1.26.7, so ported code needs updating for
-PydanticAI 2.69 or later (output retries are `Agent(retries={"output": n})`) and
-PyMuPDF 2.1 or later.
+Its assembly code is `backend/src/kgfeg/document_ir/` (such as
+`stitch_segments.py`) and `backend/src/kgfeg/entries/stitch_document_ir.py`.
+Step 4 did not port its stitching of text and tables, since the model joins each
+chain. KGForEdGlobal targets pydantic-ai 1.63.0 and PyMuPDF 1.26.7, so any code
+ported from it needs updating for PydanticAI 2.69 or later (output retries are
+`Agent(retries={"output": n})`) and PyMuPDF 2.1 or later.
 
-## Pipeline outcomes for steps 4–6
+## Pipeline outcomes for steps 5 and 6
 
-Scoped before the pipeline was split into one cycle per step.
+Scoped before the pipeline was split into one cycle per step. Assembly (step 4)
+is built, and **User decisions** records where it departs from the outcome first
+scoped for it. The KGForEdGlobal compatibility outcome is dropped:
+`document.json` is not shaped to KGForEdGlobal, and any adapter comes later on
+KGForEdGlobal's side (the user's choice, 2026-11-30).
 
-- Assembly (step 4): `document.json` with a `schema_version`, every item
-  accounted for exactly once, joins only where verdicts say so, per-item
-  provenance kept, and artifacts out of the reading flow unless
-  `keep_headers_footers` is set. It drops the repeated header rows and repeated
-  items a verdict names and folds its continuation markers ("(contd)",
-  "continued", the brief's E9) into the original label. The pieces of a box that
-  crosses pages join into one container. An outline tree of headings, with
-  `section_path` as outline ancestors outermost first. Contents-page mismatches
-  and cross-page role or kind inconsistencies go on the review list. Each list
-  item gets an ID, and table grids mark spans as spans, plus a filled-down view
-  for grouped tables unless `fill_down` is off.
 - Domain schema (step 5): without a user schema, `schema_proposed.json` (`x-key`
   on every array of objects with required key fields, `x-verbatim` only on
   strings, a place for content that is not a main record) and `schema_notes.md`
@@ -314,21 +437,6 @@ Scoped before the pipeline was split into one cycle per step.
   their key paths, arrays follow document order, and conflicting values go on
   the review list. A coverage report lists uncited content items, verbatim
   retries and merge conflicts.
-- KGForEdGlobal compatibility: segment IDs follow today's recipe and are stable
-  across reruns, boxes are in PDF points, and an item ID to segment ID lookup is
-  included. `document.json` holds the data an adapter needs for each KG field in
-  use today and for CAPS requirement boxes, with a written mapping of where each
-  comes from. KGForEdGlobal reads those boxes as one-column tables, while page
-  extraction gives a box's title and heading row as a table where the box starts
-  and its body mostly as a container, so the adapter builds the one-column table
-  from those parts. Each KGForEdGlobal `TextUnit` needs a BCP-47 `language`,
-  which page items with text already carry. KGForEdGlobal's KG stage loads
-  `stitching/document_ir.json` with `extra="forbid"` models, so even a top-level
-  `schema_version` fails there, and reading pydelity's output needs
-  KGForEdGlobal-side changes outside pydelity's cycles. The brief's field-use
-  counts are lines matching a substring. Lines matching the whole word are fewer
-  for `segment_id` (38, not 223), `section_path` (23, not 72), `grid_sources`
-  (46, not 53) and `columns_signature` (19, not 31).
 - Each later step extends the cross-cutting outcomes (configuration, CLI and
   library use, cost and spend controls, resume, providers and tests, the review
   list and HTML report, user docs) to its own outputs.
@@ -338,9 +446,10 @@ Scoped before the pipeline was split into one cycle per step.
 - The PDF path is the only required input. Configuration is one optional JSON or
   YAML file with an `advanced:` section, and a normal run resumes. The domain
   schema is JSON Schema data with `x-key` and `x-verbatim`, never Python source.
-  Consumer-specific needs go in `document.json` fields or the consumer's
-  adapter. Automated tests mock every model call and make no network calls to
-  providers. Target maturity is Level 3 (internally testable).
+  pydelity's outputs are not shaped to any one consumer, and consumer-specific
+  needs go in the consumer's adapter. Automated tests mock every model call and
+  make no network calls to providers. Target maturity is Level 3 (internally
+  testable).
 - The repo setup stays as it is unless a cycle needs a change. "Lint and test"
   and "TruffleHog secret scan" stay required checks on `main`.
 - Non-goals: any change to KGForEdGlobal; KG, Learning Component and Learning
@@ -355,12 +464,43 @@ Scoped before the pipeline was split into one cycle per step.
   reject adaptive thinking, `effort` or `reasoning_effort`, or an OpenAI model
   without `detail: "original"`, fail with the provider's error.
 - A request that times out or is canceled on pydelity's side may still be billed
-  at the provider, with no ledger line, and concurrent requests multiply it.
-- Eight concurrent requests (`concurrent_pages`, `concurrent_breaks`) can hit
-  low provider rate limits. Lowering them is the remedy.
-- A step that streams should add a test of `LedgerModel` on streamed requests,
-  which nothing covers yet. Non-streaming requests with a large
-  `max_output_tokens` need an explicit request timeout.
+  at the provider, with no ledger line, and concurrent requests multiply it. An
+  assembly request that stops after its streamed answer has started gets a
+  ledger line with the usage the stream gave until then, which can be less than
+  the provider bills.
+- Eight concurrent requests (`concurrent_pages`, `concurrent_breaks`, and
+  `concurrent_requests` for assembly and translation) can hit low provider rate
+  limits. Lowering them is the remedy.
+- Only assembly streams. A later step that raises its output limit can stream
+  the same way, through the event stream handler `run_agent` passes and
+  `LedgerModel.request_stream`, which step 4's tests cover on both providers.
+  Non-streaming requests with a large `max_output_tokens` need an explicit
+  request timeout, and Anthropic's SDK refuses a non-streamed request it expects
+  to take over about 10 minutes unless the timeout is set. The SDKs retry a
+  streamed request only before its answer starts, so a stream that drops part
+  way stops the run with `ProviderError`, and the next run asks that request
+  again. A connection that hangs with nothing sent waits up to
+  `request_timeout_seconds` for each attempt, an hour for assembly, and is tried
+  `provider_retries` more times.
+- The output part of assembly's maximum is four times what it was at the 32,000
+  limit. Each answer counts three attempts of 128,000 output tokens, $7.68 at
+  Claude Opus 5.5's price, and before the page files exist a possible chain
+  counts at every break, so CAPS Grade 3's 141 breaks count over $1,000 of
+  output against about $270 before. On the stand-in form, assembly's "at most"
+  went from $4.83 to $18.65. The expected cost does not change. With `max_cost`
+  set, a run asks or stops sooner, and up to `concurrent_requests` assembly
+  requests each hold their reserve at once.
+- With the default model, assembly's default limit is already its maximum, so
+  the advice in the error for used-up output tokens, to raise
+  `advanced.assembly.max_output_tokens`, can't help there. For a Claude model
+  whose maximum PydanticAI holds below the setting (64,000 for Claude Opus 4.5,
+  Sonnet 4.5 and Haiku 4.5), PydanticAI lowers each request's limit, and an
+  answer that uses it up stops the run with the error naming the setting's own
+  value. Other models get the setting as it is, and a provider that rejects it
+  stops the run with `ProviderError`. A PydanticAI release that changes those
+  maxima changes which models get which. Whether a real 128,000-token answer
+  finishes inside an hour for each wait rests on CAPS Grade 3's run (see **Loose
+  ends**).
 - Two runs in one process can run PyMuPDF on two threads at once (each has its
   own `PdfWorker`, and the report and the probe use `asyncio.to_thread`). It has
   not been seen to fail.
@@ -372,8 +512,19 @@ Scoped before the pipeline was split into one cycle per step.
   request too few for a profile with many labels (12 on GPF reading). Those
   sizes allow text for one neighboring page on each side, so at `neighbor_pages`
   2 they count up to about 350 characters a request too few, and at 0 a few
-  hundred too many. It counts each request's images at the setting. Spend
-  control measures each real request, so `max_cost` still holds.
+  hundred too many. It counts each request's images at the setting. Before the
+  verdicts exist, assembly's estimate counts a two-page chain at every break, a
+  quarter of it in the expected cost and all of it in the maximum, so a document
+  where most breaks carry content, such as the W-9 instructions (5 chains in 6
+  breaks), costs more than expected. Before the page files exist, assembly's
+  estimate counts each page's stored text for the plain versions, and before
+  `document.json` exists, translation's counts each page's stored text, so both
+  run low on a scanned PDF. Assembly's expected answer sizes, the 3,000 tokens a
+  page for the PDF in the outline request and the size of a plain-version
+  answer, which translation's estimate also uses, come from the 2026-12-01
+  Anthropic runs. A decision's answer, a translation's answer and every answer
+  on OpenAI are unmeasured. Spend control measures each real request, so
+  `max_cost` still holds.
 - Prompted output on Anthropic has no grammar behind it, so an answer that is
   not valid JSON costs a retry and, on the last attempt, stops the run. A dense
   page can exceed 32,000 output tokens at effort `high` and stop the run with
@@ -388,6 +539,7 @@ Scoped before the pipeline was split into one cycle per step.
   difference off the list, visible only in the output's `hints`. Without
   verifiers, which is the default, nothing beyond the checks and hints catches
   missed or merged items, a wrong reading order or boxes on the wrong content.
+  Nothing in code checks what a plain version or a translation says.
 - Page extraction's rules that a one-column bordered or shaded box is a
   container, and that a box or table carrying on across pages takes one form on
   every page, are in its instructions only, and no check enforces them. Each
@@ -417,11 +569,12 @@ Scoped before the pipeline was split into one cycle per step.
   extraction design's figure of about 4,700 input tokens for one full-size page
   image on Anthropic, each step of the setting adds about 9,600 input tokens to
   every extractor and extraction verifier request, and 0.3.0's real runs cost
-  more than that figure predicted. A request at 2 carries up to 5 images, and
-  pydelity checks no per-model image limit. Each page is rendered again for
-  every request that shows it, up to five times at 2. Smaller neighboring page
-  images, which would cut the cost, are not built. The estimate before each run
-  counts every image a request carries.
+  more than that figure predicted. 0.4.0's real runs measured about 4,800 input
+  tokens a page image. A request at 2 carries up to 5 images, and pydelity
+  checks no per-model image limit. Each page is rendered again for every request
+  that shows it, up to five times at 2. Smaller neighboring page images, which
+  would cut the cost, are not built. The estimate before each run counts every
+  image a request carries.
 - One changed word in a long line stays within the text hints' tolerance, so
   such misreadings don't reach the review list. The 2026-11-22 runs had a few in
   Arabic and Japanese.
@@ -435,9 +588,106 @@ Scoped before the pipeline was split into one cycle per step.
 - Every repeated line (up to 1,000) goes with the survey request. The survey's
   region boxes are often off, and page boxes rest on the models (see **Pushed to
   later steps**).
+- Every chain makes a request, a sentence the verdict already says how to join
+  included. A chain across many pages sends one image per page, and a provider
+  can reject a long one as too large, which stops the run with `ProviderError`.
+  No windowing exists (see **Pushed to later steps**).
+- Plain versions cost output tokens for every text, even one that needs no
+  change (`null`), and translation's plain versions send the translated text
+  again. A text already in the target language is copied as its translation but
+  still goes to translation's simplifier for a plain version, though assembly
+  made one for the same text, which costs extra on a document mostly in that
+  language.
+- The outline request carries the PDF as the survey sends it, so a page whose
+  content is turned sideways shows sideways there, though its headings' text and
+  boxes are given upright. A page with a rotation attribute shows upright only
+  if the provider applies the attribute. The user chose this on 2026-11-30 over
+  a second upload of an upright copy.
+- Assembly applies a verdict as it stands. Page-break verification's known check
+  limits (under **Observations left for later**) can let a wrong verdict
+  through, and assembly then drops the text it names as a repeat, recorded only
+  in `left_out`.
+- The chain checks hold a `merge_split_row` answer to the verdict's merged row,
+  but a model answer that moves list entries away from a `continue_entry` or
+  `new_entry` boundary while keeping the two ends in place still passes. The
+  verifier is the guard there.
+- A model may leave a figure offered to a chain unlinked. It stays its own unit
+  in place.
+- Answer files are never removed except by `overwrite`, so `assembly/` and
+  `translation/` grow across reruns with changed inputs.
+- No test sends assembly's arbiter or a verifier request to OpenAI, and step 4's
+  real runs use Anthropic only. Their output types transform cleanly for
+  OpenAI's strict mode and use the same agent factory as the tested requests.
+- 0.5.0 can't read a `cost.jsonl` written by 0.4.0, whose lines have no
+  `target`, so it raises `OutputError` on a 0.4.0 output folder. Use a new
+  folder. Assembly's `PROMPT_VERSION` stayed 1 through step 4's reworks, so a
+  folder made with an earlier build of step 4 reuses its saved answers and
+  `document.json`, which can hold text a `repeat` text join dropped or code
+  whose indentation a join removed. Run such a folder again with `overwrite`. A
+  page file holding a figure and written before `description_language` existed
+  fails to load, so a run warns `damaged_output`, extracts the page again and
+  follows through page-break verification and assembly, and `load_run` raises
+  `OutputError` on its folder. Extraction's `PROMPT_VERSION` stayed 1, so a page
+  file with no figure is reused. In the same way, a page file holding a figure,
+  a verdict file holding a piece, an assembly decision file holding a piece and
+  a `document.json` holding such a decision fail to load when written before
+  `cell` and `continuing_cells` existed, and are made again. A page file with no
+  figure and a verdict file with no piece are reused, so a picture an old answer
+  left out of a table stays missing. A folder whose verdicts were made after
+  `continuing_cells` existed but before the spanning-cell checks were revised
+  (`c5fdd7a`) reuses those verdicts and its chain answers, so a chain whose
+  correct answer the old checks rejected stays split. Run such folders again
+  with `overwrite`. A folder assembled before a label in a split row could go on
+  past another break as one cell (`91d6d0c`) reuses its `document.json`, since
+  its fingerprint holds no code version, so such a chain stays split. Removing
+  `document.json` and `assembly/` from a copy of the folder makes assembly ask
+  every chain again while it reuses the survey, page files and verdicts.
+  Removing only `document.json` checks the saved answers again with no request,
+  so the chain joins only if its saved answer passes. Raising assembly's output
+  limit to 128,000 asks every saved assembly answer again, since
+  `max_output_tokens` is among each answer's inputs, while a config file that
+  sets the old value keeps it.
+- Code can't tell a page table's columns, so assembly's checks of a cell that
+  goes on past a break look at rows only. These model errors keep every piece's
+  text and pass, and the verifier is the guard: a spanning cell that also takes
+  the label above it, or a cell of another column right above or under its
+  cells; one that takes the cell beside it in the first row after a break when
+  its continuing cell names no later cell; one that takes a cell of another
+  column of a split row within its rows in place of the label's cell there; a
+  span that ends early below that row when no later cell is named; and a label
+  split into two cells at a middle page that gives its column one cell per row,
+  or at a split row, such as the first page's label in its own cell of the
+  merged row beside a cell that holds the label's other pages. When the earlier
+  page gives a label's text over an empty earlier cell, the later page's
+  reprinted label can't be a `repeat`, so the label shows twice in the cell. A
+  continuing cell whose earlier cell the verdicts leave out other than as the
+  `repeat` later cell of a continuing cell at the break before, such as a split
+  row's label printed again as a `repeat`, stands on no cell. Its later cell
+  joins the text before it by the slot's separator, and the cell that holds it
+  is checked as a spanning cell. When the verdicts keep no later cell either,
+  the continuing cell is not checked. Page-break verification's `joins` check
+  skips the continuing cells of a table item with no rows, which page
+  extraction's `content` check already fails, and assembly then skips each one
+  that names a missing cell as `verdict_not_applied`.
+- A wrong `cell` from the extractor puts a picture in the wrong cell. The
+  `content` check catches only a table, row or cell that doesn't exist. A placed
+  picture whose page cell the verdicts leave out as a repeat, or that a chain
+  answer puts in a list entry, is listed by no cell and stays its own unit. One
+  with role `artifact` is listed by its cell while its unit sits in `furniture`,
+  unless `keep_page_furniture` is on.
+- `images_dropped` counts only images whose shorter side is 18 points or more.
+  On the Afrikaans Grade 1 maths guide, the pictures were 19 to 107 points on
+  their shorter side and the parts of composite pictures 11 to 15, so a very
+  small picture can go unlisted. A picture drawn with vector paths is never
+  counted, and nothing notes a left-out picture outside a table. PyMuPDF gives
+  an image's whole placement, not the part a clipping path shows, so a cropped
+  picture covered by a figure can still be listed, and a large image clipped to
+  a small window can be skipped as holding the whole table. The hint never sends
+  a page back, so a left-out picture is only listed.
 - One run per output folder at a time, which is not detected. On Windows,
   `os.replace` fails while another program holds the target open. Large PDFs
-  make large reports.
+  make large reports and large `document.json` files, which hold a `Text` for
+  every table cell.
 
 ## Observations left for later
 
@@ -463,20 +713,39 @@ From the verifier cycle's reviews:
   count, so an out-of-range one links nowhere in the report.
 - The CLI reference's exit code `0` leaves out a paused run, and a run stopped
   at the spending question lists `pages/` and `figures/` before they exist.
+  Since 0.5.0, a run stopped there before assembly also lists `assembly/` and
+  `document.json` among the assembly step's outputs in `run.json` and the
+  summary, though neither was written, because `runner.py` adds them before
+  asking.
+
+From step 4's reviews (limits that rest on a model error, none seen in a real
+answer):
+
+- A chain answer reference written with leading zeros, such as
+  `p0000-001/r02/c1`, is read as row 2, cell 1, but the verdict's cell joins are
+  keyed by `p0000-001/r2/c1`. A merged cell named that way and given a separator
+  gets the separator instead of its cell join, such as "inter- national" for
+  "international". No text is lost.
+- The pause before translation follows a joiner, arbiter or outliner request. A
+  verifier turned on later whose correction changes a join does not pause the
+  run before translation, which then translates the corrected text.
+- The run summary's "reused" count for translation also counts repeats of a text
+  sent once in the same run, so a first translation of the CAPS excerpt reports
+  "17 reused". No output or cost is affected.
 
 From page-break verification's reviews (limits of the checks, none of which
 makes a verdict wrong unless the model has already erred):
 
 - `repeats` accepts containment either way and of any length, so a wrongly named
   repeated item passes when its text contains a short text printed on page N,
-  such as a page number, or is contained in a longer one, and assembly would
-  drop it with no review line. A verifier doesn't help, since the comparison of
-  two verdicts leaves out repeated items.
+  such as a page number, or is contained in a longer one, and assembly drops it,
+  recorded only in `document.json`'s `left_out`. A verifier doesn't help, since
+  the comparison of two verdicts leaves out repeated items.
 - `repeats` skips repeated items with no text, such as a table or list named as
   repeated.
 - `repeats` matches a `repeat` cell against any cell of the split row on page N,
   so it can pass a wrong `repeat` when another cell of that row has similar
-  text, and assembly would drop that cell's text.
+  text, and assembly drops that cell's text, recorded only in `left_out`.
 - `duplicates` is per item. When page N's last list entry carries on as a text
   item and the list goes on as a separate list item on page N+1, the correct
   verdict needs two pieces ending in the same list item and fails `duplicates`.
@@ -541,9 +810,9 @@ From the user's real runs:
 - In the GPF math run with the neighboring pages, page extraction left out the
   six small illustrations on page index 32 (PDF page 33), which an earlier run
   gave as figures, and nothing noted it, since `text_dropped` covers text only.
-  One page in one run does not tie it to the neighboring pages. A check that
-  compares the images a PDF places on a page with its figure items could catch
-  it.
+  One page in one run does not tie it to the neighboring pages. Since 0.5.0 the
+  `images_dropped` hint lists an image inside a table that no figure covers. A
+  left-out picture outside any table is still not noted.
 - On the whole CAPS PDF, the neighboring pages and the one-form rule cut the
   breaks where a box is a table on one page and a container on the other from 8
   to none without verifiers and from 13 to 3 with them (0065-0066, 0085-0086 and
@@ -559,11 +828,258 @@ From the user's real runs:
   adds no model call. One pair of runs can't separate its effect from run-to-run
   variation, so whether it cuts boxes in two forms is not known.
 
+From 0.4.0's real runs, which the user accepted on 2026-11-30 (its final
+review's R9 to R12 and L3):
+
+- The user ran 0.4.0 at `a5882e1` on Anthropic models into
+  `pydelity-output/real-0.4.0/`: default settings on the slides, the W-9, the
+  CAPS excerpt, the Arabic and the Chinese PDFs and the Japanese gazette;
+  `neighbor_pages` 0 on the CAPS excerpt and the slides and 2 on the CAPS
+  excerpt, each from a copy of the default run's survey; and the gazette with
+  verifiers. Every run completed. Every survey listed page furniture with a
+  label of role `artifact` and passed all eight checks on the first attempt, the
+  gazette's included, and no run listed `no_matching_label`. So no real run sent
+  an answer back for `artifact_label`, and that path rests on mocked tests.
+- Review lists without verifiers: slides `text_dropped` 4 (the footer line on
+  four slides), W-9 `text_added` 1, Arabic `text_dropped` 12 and `text_added`
+  10, gazette `form_fields` 1, `text_dropped` 1 and `text_added` 6, CAPS excerpt
+  and Chinese none. The gazette with verifiers had none. Against 0.3.0 with one
+  page on each side, the lists were equal (Arabic, CAPS, Chinese) or shorter
+  (the slides lost `reading_order` 1, and the W-9's `text_added` fell from 6 to
+  1).
+- Neighboring pages: on the CAPS excerpt, an extractor request took about 10,400
+  input tokens at 0, 15,300 to 20,200 at 1 and 20,200 to 29,900 at 2, by
+  distance from the ends, about 4,800 tokens a page image. The CAPS excerpt's
+  text was the same at 0, 1 and 2, one table a page as in 0.3.0, so these runs
+  don't show the setting's or the label sentence's effect on boxes in two forms.
+  The slides at 0 differed from 1 on three slides, only in line breaks and how
+  contact lines were grouped.
+- Spend against the printed estimate, default runs: slides $3.11 ($5.46), W-9
+  $2.16 ($2.44), CAPS excerpt $1.73 ($2.90), Arabic $0.90 ($0.78), Chinese $0.69
+  ($0.72), gazette $0.21 ($0.32), $8.80 in all against $12.62. The Arabic
+  extraction went over ($0.66 against $0.37, with one retry), as the estimate
+  counts too few tokens for non-Latin text. Page extraction on the CAPS excerpt
+  cost $0.61, $0.96 and $1.20 at 0, 1 and 2 ($1.08, $1.38 and $1.59 estimated),
+  and on the slides $0.97 at 0 and $1.84 at 1 ($1.90 and $2.53). The gazette
+  with verifiers cost $0.36 ($0.64). All runs cost $11.94. No `max_cost` was
+  set, so spend control was not exercised.
+- Page extraction's check retries rose on the slides, from 4 in 0.3.0 to 11 at 1
+  and 3 at 0, adding about $0.19 to the default run, and its requests rose on
+  the W-9 (6 to 7) and the Arabic and Chinese PDFs (2 to 3). The INFO log does
+  not say which checks failed, so the cause is unknown. The kept answers pass
+  every check.
+
+From step 4's real runs of 2026-12-01 (its final review's R9), made before a
+figure's description had its own language and before assembly's estimate used
+measured sizes:
+
+- The user ran step 4 at `18ed378` on Anthropic models into
+  `pydelity-output/real-0.5.0/`: default settings with pauses off on the six
+  PDFs of 0.4.0's runs (`default/`), verifiers on for the CAPS excerpt and the
+  W-9 instructions (`verify/`), and translation on copies of those folders
+  (`translate/`): the Arabic and Chinese PDFs into English with the verifier
+  off, and the CAPS excerpt and the W-9 instructions into French with verifiers
+  on. Every run completed, and every item and list entry is in one unit,
+  furniture entry or `left_out` record.
+- Joins followed the verdicts. The W-9 form joined a sentence across pages 1–2
+  and a list across pages 3–4. The CAPS excerpt (rotation 90 on every page)
+  became one table across all eight pages, 7 rows from 16 page rows, with the 7
+  repeated titles and header rows and the "PHONICS (contd)" cell in `left_out`.
+  The slides, the Arabic and the Chinese PDFs had no chain. With verifiers, the
+  W-9 instructions joined 5 chains in 6 breaks. In no run did a break's two
+  judgments differ, so no decision ran, and the decision path rests on the
+  tests.
+- The default runs' outlines held 1 to 28 headings, `section_path_text` agreed
+  with `section_path`, and each left out 1 to 3 headings with a fitting reason.
+  The CAPS excerpt's verifier run had no heading unit, so no outline request
+  ran.
+- Plain versions: every text has one. In the default runs, 19 differ from their
+  text, all on the W-9 form (footnote marks and asterisks removed), and the
+  model answered "no change" for all 46 CAPS texts, the cell with "/f/"
+  included. The W-9 instructions' verifier run made 225, none different from its
+  text. The prompts leave the choice to the model, and whether this is enough is
+  the user's call in acceptance.
+- Review lists without verifiers, against 0.4.0's runs with the same extraction
+  code: equal for the slides, the Arabic PDF, the gazette and the CAPS excerpt
+  (none), the W-9 form's `text_added` rose from 1 to 5, the Chinese PDF's from
+  none to 1, and the slides gained `no_matching_label` 1, besides each run's
+  `heading_left_out`.
+- Translation read sound against the source. Numbers carried over in every text.
+  Into French, the verifier rejected three batches of the W-9 instructions for
+  real errors (a dropped "beginning", a custodial account called a deposit
+  account, and "dealer" given the word for "broker"), and each correction passed
+  and was kept. Terms vary between batches: "backup withholding" became "retenue
+  de sauvegarde" 25 times and "retenue de réserve" 11 times, and the CAPS grades
+  are "grades" in the table and "classes" in the page footers.
+- The IRS logo's description, written in Arabic or Chinese, was copied
+  untranslated into English, because it took the language of the letters "IRS"
+  inside the logo. 0.5.0 gives a description its own language, so it is now
+  translated.
+- A paragraph that carries on into the next column of the same page stays two
+  units (the Chinese PDF's page 2 splits one word across two), since assembly
+  joins only across page breaks.
+- Page files read the Arabic PDF as right to left with no column order. Whether
+  it serves as the two-column right-to-left PDF for acceptance is the user's
+  call.
+- Spend against the printed estimate, default runs: slides $3.19 ($8.63), W-9
+  form $2.51 ($3.98), CAPS excerpt $2.19 ($4.64), Arabic $0.92 ($1.34), Chinese
+  $0.84 ($1.19), gazette $0.25 ($0.60), $9.90 in all against $20.38. Assembly
+  cost $1.55 against $7.76, with 3 `joiner`, 6 `outliner` and 10 `simplifier`
+  requests, each passing every check on the first attempt. 0.5.0's estimate
+  gives these runs $1.91 for assembly before the page files exist and $1.43 once
+  they and the verdicts exist. With verifiers, the CAPS excerpt cost $3.45
+  (about $9.31 estimated) and the W-9 instructions $4.40 (about $9.24).
+  Translation cost $0.19 and $0.17 into English (about $0.35 and $0.34) and
+  $0.52 and $1.63 into French with verifiers (about $1.15 and $2.34).
+- The page files holding a figure (on the slides, the Arabic and Chinese PDFs,
+  the gazette and the W-9 instructions) fail to load in 0.5.0, so a run in these
+  folders extracts those pages again and assembles again. The CAPS excerpt and
+  the W-9 form have no figure. The runs are made again for acceptance.
+
+From step 4's runs of 2026-12-02 (its final review's R22 to R25), made on the
+code the final review assessed at `c37fff1`, after a figure's description had
+its own language and assembly's estimate used measured sizes, and before the
+fixes for cells that go on past a break, joined roles and pictures in table
+cells. The user accepted all three sets on 2026-12-02:
+
+- The user ran into `pydelity-output/real-0.5.0b/`: default settings with pauses
+  off on the six PDFs (`default/`), verifiers on for the CAPS excerpt and the
+  W-9 instructions (`verify/`), and translation on copies of those folders
+  (`translate/`): the Arabic and Chinese PDFs into English with the verifier
+  off, and the CAPS excerpt and the W-9 instructions into French with it on.
+  Every run completed with no error or warning, every assembly answer passed
+  every check on the first attempt, and every item, list entry and table row is
+  in one place.
+- Joins followed the verdicts, as on 2026-12-01: the W-9 form's sentence across
+  pages 1–2 and list across pages 3–4, the CAPS excerpt as one table of 7 rows
+  across all eight pages, and 5 chains in 6 breaks in the W-9 instructions. No
+  break's two judgments differed, so no decision ran on real models.
+- In the W-9 instructions, page 1's lead-in ("...(backup withholding), if:") and
+  page 2's list of four conditions carry a `continue_entry` verdict. This time
+  the chain answer put the lead-in and condition 1 in one text unit and left
+  conditions 2 to 4 as their own list. On 2026-12-01 the lead-in became the
+  start of list entry 1. The "1." marker is not kept either way, since a unit
+  entry takes its first source's marker and a text item has none. The answer
+  passes `verdict_joins`, and the user accepted it.
+- Plain versions: 20 differ from their text on the W-9 form and none on the
+  other default runs. In the CAPS excerpt's verifier run, 17 cells differ only
+  by their "•" bullets removed. "/f/" stays in every CAPS plain version.
+- The IRS logo's descriptions carry `ar` and `zh-Hans` with item language `en`,
+  and translation into English now translates them. `verified` is `true` in both
+  `verify/` runs and `false` in every `default/` run.
+- Review lists match 2026-12-01's apart from model variation (one more or fewer
+  `text_added`, fewer `heading_left_out` and `no_matching_label`).
+- Translation: every text has a translation and its plain version. The verifier
+  corrected three French batches, one on "(homophones)" in the CAPS excerpt and
+  two on "registered at all times during the tax year" in the W-9 instructions,
+  and "backup withholding" is "retenue de sauvegarde" all 37 times. No plain
+  version of a translation differs from its translation.
+- Spend against the estimate: the default runs cost $9.80 against $14.50
+  estimated at the start ($12.19 once the surveys exist), assembly $1.53 against
+  $1.91 expected (slides $0.25 against $0.71, CAPS excerpt $0.47 against $0.42,
+  W-9 form $0.50 against $0.41). The verifier runs cost $8.46 against $12.94,
+  assembly $2.27 against $1.88. Translation cost $0.64 against about $0.93 for
+  the CAPS excerpt and $1.54 against $1.90 for the W-9 instructions into French,
+  and $0.19 and $0.18 against $0.25 and $0.24 for the Arabic and Chinese PDFs
+  into English.
+
+From step 4's extra runs of 2026-12-02, on the imnci PDF, the Global Proficiency
+Frameworks for Mathematics and for Reading (`data/gpf_math.pdf`, 183 pages, and
+`data/gpf_reading.pdf`, 194 pages), the CAPS English Home Language Grade 3 guide
+(`data/caps_english_hl_grade_3_fs.pdf`) and the Afrikaans Grade 1 maths guide
+(`data/afrikaans_math_grade_1_term_1.pdf`, 257 pages). They found three faults,
+which 0.5.0 fixes (see **User decisions**). Reruns of the pages concerned with
+the fixes are read in step 4's final review:
+
+- Cells that span rows across a break. GPF math hit it at 2 of its 35 split
+  rows, both in Table 3. At PDF pages 21–22 the model cut the N5 and N5.1 spans
+  from three rows to two and left "relative magnitude", the end of N5.1's text,
+  in a cell of its own, so N5.1.3 lost N5 and N5.1. At pages 22–23 the verdict
+  merged the separate rows M1.2.2 and M1.2.3 into one cell with one set of grade
+  marks, and M1.2.3 to M1.2.9 lost M1 and M1.2. GPF reading hit it at 5 of its
+  56 split rows, each a real split row beside spanning cells that go on empty,
+  and the model ended 12 spans at the break, such as at pages 19–20, where
+  R1.3.2 and R1.3.3 lost R1 and R1.3. No text was lost. The verdicts could only
+  merge whole rows, and assembly's check allowed one row with cells from both
+  pages.
+- A joined table's role. On the Afrikaans guide, the "Kontrolelys • Checklist"
+  box on PDF page 10 and the table that carries it on to page 11 became one
+  table with role `heading`, from its first piece, a heading item. The outline
+  made it a node, so the 14 units under it had "heading", its label, as the last
+  `section_path_text` entry. CAPS Grade 3 had one more at PDF pages 89–90, which
+  the outline left out.
+- Pictures inside table cells. On the Afrikaans guide, page extraction left out
+  all 7 pictures in the support materials table on PDF page 8 (its English
+  version on page 9 kept them), all 19 in the manipulatives checklist on page
+  11, and the row of resource pictures in the week 10 table on page 212, which
+  came out as one empty cell. Only the QR card's printed text on page 8 was
+  flagged, by `text_dropped`. The pictures on those pages are placed images 19
+  to 107 points on their shorter side, and the parts of composite pictures 11 to
+  15 points. GPF math pages 21–23 and CAPS Grade 3 pages 89–90 place no image.
+
+From step 4's reruns of 2026-12-03 (its final review's R35 to R38), made with
+`overwrite` and pauses off into the same `extra/` folders on the code with those
+fixes. They cost $49.55 (GPF math), $48.13 (GPF reading), $60.52 (Afrikaans) and
+$37.27 (CAPS Grade 3):
+
+- GPF math, GPF reading and the Afrikaans guide show the fixes, and the user
+  accepted their pages on 2026-12-03. Each of GPF math's 70 and GPF reading's 20
+  cells that go on past a break is one cell whose rows cover the first row after
+  the break, and none of their joined tables has role `heading`. At GPF math PDF
+  pages 21–22, the verdict reads page 22's top strip, which holds only "relative
+  magnitude", as a new row and not as the rest of N5.1.3's row, so the table
+  holds one empty row inside the N5 and N5.1 spans. Nothing is lost, and the
+  user accepted it as it is. On the Afrikaans guide, 88 pictures on 26 pages sit
+  in their table cells, and `images_dropped` lists none.
+- No real run shows the joined-role fix. Afrikaans PDF pages 10–11 and CAPS
+  Grade 3 PDF pages 89–90 joined nothing this time, so the fix rests on the
+  tests.
+- CAPS Grade 3's overview table at PDF pages 28–35 stayed eight tables, with a
+  `chain_split` issue. Its row split at PDF pages 31–32 holds the label READING
+  AND VIEWING, which goes on past the break at pages 32–33, and assembly's check
+  rejected every answer for that shape. 0.5.0 fixes it, so such a label is one
+  cell over all its pages (see **User decisions**).
+- An `overwrite` run still warns `damaged_output` for each saved file that an
+  earlier build wrote and that no longer loads, 323 on GPF math, since saved
+  files are loaded before `overwrite` is checked. The run makes each file again,
+  as the warning says.
+
+From the CAPS Grade 3 rerun of 2026-12-03 on the code that keeps a label in a
+split row as one cell (step 4's final review, R46 to R48), into the copy
+`real-0.5.0b/extra/caps_english_hl_grade_3_split_rows/`:
+
+- The PDF had been saved again by macOS that day, so the run warned
+  `other_pdf_in_folder` and made every step again. It cost $37.08 (survey $1.81,
+  extraction $19.08, page breaks $11.08, assembly $5.11) and stopped with
+  `AssemblyError`, because the outline used all 32,000 output tokens. No
+  `document.json` was written, and the chain and plain-version answers stayed in
+  `assembly/`.
+- Its 17 chains each joined and passed every check on the first attempt. The
+  overview table at PDF pages 28–35 is one table on a real model, with READING
+  AND VIEWING one cell holding its text from PDF pages 31 to 33, beside the
+  merged row of PDF pages 31–32. PDF pages 89–90 joined nothing again.
+- The outline's answer lists each heading unit as a node or as left out with a
+  reason, so its size follows the number of heading units, about 780 on CAPS
+  Grade 3 (62 nodes and 719 left out in the earlier 2026-12-03 rerun). Outline
+  output tokens in the real runs: CAPS Grade 3 26,331, 29,302 and 32,000 (cut
+  off), the Afrikaans guide 21,482 and 12,261, imnci 18,537, GPF reading 4,884
+  and 6,034, GPF math 2,455 and 2,267, and every PDF of 16 pages or fewer under
+  1,900. The design had sized the outline only on PDFs of 16 pages or fewer.
+  0.5.0 raises assembly's limit to 128,000 (see **User decisions**).
+
 ## Loose ends
 
-- After the merge, check that release-please opens the 0.4.0 release pull
-  request (tag `v0.4.0`) from the `0.3.0` manifest, and that merging it
-  publishes 0.4.0 to PyPI and the docs site, as it did for 0.3.0.
+- CAPS Grade 3 run through assembly with the default settings and the 128,000
+  limit, and the user's acceptance of its PDF pages 28–35 and 89–90, are read in
+  step 4's final review, after this file was written. The 2026-12-03 rerun
+  stopped at the outline (see **Observations left for later**). Its copy can
+  reuse the survey, page files and verdicts, and every assembly answer is asked
+  again, about $5 to $8, since the limit is among each answer's inputs. Add the
+  result here in the next cycle, from step 4's records.
+- After the merge, check that release-please opens the 0.5.0 release pull
+  request (tag `v0.5.0`) from the `0.4.0` manifest, and that merging it
+  publishes 0.5.0 to PyPI and the docs site. The squash-merge title must be a
+  `feat:` Conventional Commit for release-please to propose 0.5.0.
 - Node `24.22.3` is kept by hand in two hooks in `.pre-commit-config.yaml` and
   in `docs.yml`. `docs/package.json`'s `engines.node` follows the locked Astro's
   minimum.
@@ -579,56 +1095,43 @@ From the user's real runs:
 Work moved out of a step, naming the step that picks it up. Add to this list
 whenever work is moved out of the current step.
 
-- **Joining each chain of pieces with one model call (assembly, step 4).** The
-  verdicts of consecutive breaks link pieces into chains, such as a grade table
-  that runs across several pages. Assembly sends each chain's page images and
-  items to the model in one call, and the model returns the joined unit. It
-  lines up tables of different widths, drops a header row that a later page
-  prints again, joins a box recorded in `mismatched_boxes`, and places figures
-  that page extraction put after a table. **Observations left for later** has
-  examples of each. Code checks each answer against the page files. Every item
-  of the chain must be used once, text and cell text must be kept word for word,
-  and nothing may be added. A chain that fails a check, or that the model can't
-  join, goes on assembly's review list and stays split.
-- **Applying the verdicts (assembly, step 4).**
-  - A `repeat` cell join, such as a row label printed again as "PHONICS
-    (contd)", keeps the earlier cell's text once and drops the later cell's text
-    with its marker.
-  - A `newline` cell join, where the later cell starts a new bullet or
-    sub-heading, joins the two texts on a new line.
-  - A `no_content` break has a blank page, or one with only page furniture, on
-    one side. Whether a unit that continues around that page is joined across it
-    is open.
-  - At a break whose two verdicts differ (`verdicts_differ`), whether assembly
-    joins by the kept verdict, waits for a person, or does something else is
-    open.
-  - Content that continues between pages that do not follow each other, such as
-    text that jumps to a later page or a table interrupted by a full-page
-    figure, gets no verdict (assembly or later).
-  - The verdict does not name a "continued on the next page" note on page N, so
-    assembly would keep it in the joined text (assembly or page-break
-    verification, not yet scheduled).
-- **Translation (after assembly, step 4 or later).** An optional step that
-  translates extracted text into a target language the user sets, worth having
-  for other uses though KGForEdGlobal does not translate. A run for
-  KGForEdGlobal leaves it off. Translating after assembly keeps text continued
-  across a break as one unit.
-- **Per-step settings (each later step).** As page extraction has:
-  - a pause after the step when it wrote new output, so the user can check it
-    before paying for the next, under the one `pause` setting
-    (`--no-pause`/`-np` turns every pause off). Page-break verification, the
-    last step so far, has no pause after it yet.
+- **A setting to stop a run after `document.json` (domain schema, step 5).** A
+  default run goes through every step (the brief's open question 1). Step 4 left
+  the setting out, since assembly and translation were the last steps.
+- **Per-step settings (domain schema and projection).** As every step from page
+  extraction to translation has:
+  - a pause after the step when it wrote new output and a later step follows, so
+    the user can check it before paying for the next, under the one `pause`
+    setting (`--no-pause`/`-np` turns every pause off)
   - an optional `advanced.<step>.model`, else the global `model`, else the
     step's own default constant in `providers/profiles.py`
     (`anthropic:claude-opus-5-5`), with `advanced.<step>.effort` defaulting to
     `high`
   - a verifier, off by default, turned on by `verify` (`--verify`/`-vf`) or by
     `advanced.<step>.verify` (`null` follows `verify`, no CLI option), with a
-    `Config.verify_<step>` property, `verification: null` in the step's outputs
-    when no verifier ran, and an estimate that prices the verifier only when it
-    runs
+    `Config.verify_<step>` property, and an estimate that prices the verifier
+    only when it runs
   - `advanced.<step>.instructions`, from the config file or Python with no CLI
     option, sent only to that step's models
+- **Content that continues between pages that do not follow each other (after
+  assembly, not yet scheduled).** Text that jumps to a later page, or a table
+  interrupted by a full-page figure, gets no verdict, since breaks are judged
+  only between consecutive pages. A unit around a blank page, or one with only
+  page furniture, is the same case: the verdicts on both sides are `no_content`,
+  and assembly leaves the unit split (the user's choice, 2026-11-30).
+- **Joining very long chains in windows (assembly, not yet scheduled).** A chain
+  request sends one image per page, so a chain across many pages can be too
+  large for the provider and stop the run. Joining it in overlapping windows
+  would avoid that.
+- **An outline longer than one answer (assembly, not yet scheduled).** The
+  outline's answer grows with the number of heading units, and one answer of the
+  default model holds at most 128,000 output tokens. A PDF whose outline needs
+  more stops the run with `AssemblyError`. Splitting the outline across requests
+  would avoid that. Step 4's scope left it out.
+- **Translation and its plain version in one request (translation, not yet
+  scheduled).** Translation's plain-version requests send the translated text
+  again. Asking for both in one request would save that input, and so would
+  reusing assembly's plain version for a text already in the target language.
 - **Structure tags as evidence (page-break verification, not yet scheduled).**
   The brief's option A. Tags exist on some PDFs only, `pdf_facts.json`'s
   structure summary holds counts and flags but no tags, and nothing links tags
@@ -658,3 +1161,31 @@ whenever work is moved out of the current step.
   fixes them. Its guards would check each fix again, keep the original when the
   fix is worse, record each decision, send the fix to the step that owns the
   output, and run the later steps again.
+- **Filled-down views of grouped tables (a later step or an adapter, not yet
+  scheduled).** Where a row label such as "PHONICS" covers the blank cells below
+  it, a copy of the table with the label repeated into each row lets a program
+  read each row on its own. Assembly leaves it out (the user's choice,
+  2026-11-30): only a consumer that reads a table one row at a time needs it,
+  steps 5 and 6 send the model whole boxes or sections, and on CAPS
+  KGForEdGlobal's fill-down changed 0 of 52 tables (the brief's E11). Whoever
+  picks it up has the model decide the grouping.
+- **Sharing page images between chains in the prompt cache (assembly, not yet
+  scheduled).** Each chain request starts with text about the chain, so chains
+  on the same pages share no cached prefix, and each one pays Anthropic's cache
+  write (1.25× the input price) for the same images. Sending the page images
+  first with only page-level text, then a cache point, then the chain's items
+  and the verdicts' text, lets the other chains on those pages read the images
+  from the cache (0.05× on Opus 5.5). The first chain of each page set has to go
+  before the others, since a cache entry can be read only once the response that
+  writes it starts. For three chains on two pages on Opus 5.5, the images cost
+  about $0.05 instead of $0.14. Limits:
+  - Chains on overlapping but different page sets share nothing.
+  - A page set with several chains takes two rounds of requests instead of one.
+  - The item lists no longer sit right before their images, so answers need a
+    real-model check.
+
+  Measure how often chains share a page set on real documents before taking it
+  up. The user chose on 2026-11-30 to leave it for later. A related point: the
+  cache point at the end of each chain request charges the write on every first
+  answer. On Opus 5.5 that pays off only when chains average about one retry for
+  every four.

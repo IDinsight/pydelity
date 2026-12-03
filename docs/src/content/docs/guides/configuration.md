@@ -21,9 +21,12 @@ setting with its type, default and meaning.
 
 The repository's
 [`examples/`](https://github.com/IDinsight/pydelity/tree/main/examples) folder
-holds `config.yaml` and `config.json`. Each lists every setting at its default
-value, with the YAML file explaining each one in a comment. Copy one next to
-your PDFs, delete the settings you don't need to change and edit the rest.
+holds `config.yaml` and `config.json`. Each sets `pdf`, which has no default, to
+`document.pdf`, and lists every other setting at its default value, with the
+YAML file explaining each one in a comment. Each also holds a placeholder price
+under `advanced.models`, for a model ID that doesn't exist, to show the format.
+Copy one next to your PDFs, delete the settings you don't need to change,
+including the placeholder price, and edit the rest.
 
 A small config file might look like this:
 
@@ -97,42 +100,64 @@ anything is sent.
 Settings under `advanced:` tune each step and how pydelity talks to the models.
 Most runs never need them.
 
-| Setting                                        | Default | What it changes                                                          |
-| ---------------------------------------------- | ------- | ------------------------------------------------------------------------ |
-| `advanced.extraction.check_retries`            | `2`     | How often a model may try again after failing the page checks            |
-| `advanced.extraction.concurrent_pages`         | `8`     | How many pages are extracted at the same time, from 1 to 32              |
-| `advanced.extraction.effort`                   | `high`  | How hard the models think: `low`, `medium` or `high`                     |
-| `advanced.extraction.instructions`             | not set | What is unusual about the PDF, in your words, for page extraction        |
-| `advanced.extraction.max_output_tokens`        | `32000` | The longest answer a model may give for one page, thinking included      |
-| `advanced.extraction.model`                    | not set | The model for page extraction only, in place of `model`                  |
-| `advanced.extraction.neighbor_pages`           | `1`     | How many pages on each side of a page its requests show, from 0 to 2     |
-| `advanced.extraction.request_timeout_seconds`  | `600`   | How long to wait for one page request                                    |
-| `advanced.extraction.verify`                   | not set | Turns page extraction's verifier on or off, in place of `verify`         |
-| `advanced.models`                              | none    | Your own prices for a model                                              |
-| `advanced.page_breaks.check_retries`           | `2`     | How often a model may try again after failing the page-break checks      |
-| `advanced.page_breaks.concurrent_breaks`       | `8`     | How many page breaks are judged at the same time, from 1 to 32           |
-| `advanced.page_breaks.effort`                  | `high`  | How hard the models think: `low`, `medium` or `high`                     |
-| `advanced.page_breaks.instructions`            | not set | What is unusual about the PDF's page breaks, in your words               |
-| `advanced.page_breaks.max_output_tokens`       | `32000` | The longest answer a model may give for one break, thinking included     |
-| `advanced.page_breaks.model`                   | not set | The model for page-break verification only, in place of `model`          |
-| `advanced.page_breaks.request_timeout_seconds` | `600`   | How long to wait for one page-break request                              |
-| `advanced.page_breaks.verify`                  | not set | Turns page-break verification's verifier on or off, in place of `verify` |
-| `advanced.provider_retries`                    | `2`     | Retries after a temporary provider failure, such as a timeout            |
-| `advanced.survey.check_retries`                | `2`     | How often the model may try again after failing the survey checks        |
-| `advanced.survey.effort`                       | `high`  | How hard the model thinks: `low`, `medium` or `high`                     |
-| `advanced.survey.instructions`                 | not set | What is unusual about the PDF, in your words, for the survey             |
-| `advanced.survey.max_output_tokens`            | `32000` | The longest answer the model may give, thinking included                 |
-| `advanced.survey.request_timeout_seconds`      | `900`   | How long to wait for one survey request                                  |
-| `advanced.survey.verify`                       | not set | Turns the survey's verifier on or off, in place of `verify`              |
-| `advanced.uploads.expiry_hours`                | not set | How long the provider keeps the PDF uploaded for the survey              |
+| Setting                                        | Default  | What it changes                                                             |
+| ---------------------------------------------- | -------- | --------------------------------------------------------------------------- |
+| `advanced.assembly.check_retries`              | `2`      | How often a model may try again after failing assembly's checks             |
+| `advanced.assembly.concurrent_requests`        | `8`      | How many of assembly's requests run at the same time, from 1 to 32          |
+| `advanced.assembly.effort`                     | `high`   | How hard the model thinks: `low`, `medium` or `high`                        |
+| `advanced.assembly.instructions`               | not set  | What is unusual about the PDF's structure or notation, in your words        |
+| `advanced.assembly.keep_page_furniture`        | `false`  | Keeps page furniture in the reading flow of `document.json`                 |
+| `advanced.assembly.max_output_tokens`          | `128000` | The longest answer a model may give for one request, thinking included      |
+| `advanced.assembly.model`                      | not set  | The model for assembly only, in place of `model`                            |
+| `advanced.assembly.request_timeout_seconds`    | `3600`   | How long to wait for each part of one of assembly's answers                 |
+| `advanced.assembly.verify`                     | not set  | Turns assembly's verifier on or off, in place of `verify`                   |
+| `advanced.extraction.check_retries`            | `2`      | How often a model may try again after failing the page checks               |
+| `advanced.extraction.concurrent_pages`         | `8`      | How many pages are extracted at the same time, from 1 to 32                 |
+| `advanced.extraction.effort`                   | `high`   | How hard the models think: `low`, `medium` or `high`                        |
+| `advanced.extraction.instructions`             | not set  | What is unusual about the PDF, in your words, for page extraction           |
+| `advanced.extraction.max_output_tokens`        | `32000`  | The longest answer a model may give for one page, thinking included         |
+| `advanced.extraction.model`                    | not set  | The model for page extraction only, in place of `model`                     |
+| `advanced.extraction.neighbor_pages`           | `1`      | How many pages on each side of a page its requests show, from 0 to 2        |
+| `advanced.extraction.request_timeout_seconds`  | `600`    | How long to wait for one page request                                       |
+| `advanced.extraction.verify`                   | not set  | Turns page extraction's verifier on or off, in place of `verify`            |
+| `advanced.models`                              | none     | Your own prices for a model                                                 |
+| `advanced.page_breaks.check_retries`           | `2`      | How often a model may try again after failing the page-break checks         |
+| `advanced.page_breaks.concurrent_breaks`       | `8`      | How many page breaks are judged at the same time, from 1 to 32              |
+| `advanced.page_breaks.effort`                  | `high`   | How hard the models think: `low`, `medium` or `high`                        |
+| `advanced.page_breaks.instructions`            | not set  | What is unusual about the PDF's page breaks, in your words                  |
+| `advanced.page_breaks.max_output_tokens`       | `32000`  | The longest answer a model may give for one break, thinking included        |
+| `advanced.page_breaks.model`                   | not set  | The model for page-break verification only, in place of `model`             |
+| `advanced.page_breaks.request_timeout_seconds` | `600`    | How long to wait for one page-break request                                 |
+| `advanced.page_breaks.verify`                  | not set  | Turns page-break verification's verifier on or off, in place of `verify`    |
+| `advanced.provider_retries`                    | `2`      | Retries after a temporary provider failure, such as a timeout               |
+| `advanced.survey.check_retries`                | `2`      | How often the model may try again after failing the survey checks           |
+| `advanced.survey.effort`                       | `high`   | How hard the model thinks: `low`, `medium` or `high`                        |
+| `advanced.survey.instructions`                 | not set  | What is unusual about the PDF, in your words, for the survey                |
+| `advanced.survey.max_output_tokens`            | `32000`  | The longest answer the model may give, thinking included                    |
+| `advanced.survey.request_timeout_seconds`      | `900`    | How long to wait for one survey request                                     |
+| `advanced.survey.verify`                       | not set  | Turns the survey's verifier on or off, in place of `verify`                 |
+| `advanced.translation.check_retries`           | `2`      | How often a model may try again after failing translation's checks          |
+| `advanced.translation.concurrent_requests`     | `8`      | How many of translation's requests run at the same time, from 1 to 32       |
+| `advanced.translation.effort`                  | `high`   | How hard the model thinks: `low`, `medium` or `high`                        |
+| `advanced.translation.instructions`            | not set  | What the translation should keep or how it should read, in your words       |
+| `advanced.translation.max_output_tokens`       | `32000`  | The longest answer a model may give for one batch, thinking included        |
+| `advanced.translation.model`                   | not set  | The model for translation only, in place of `model`                         |
+| `advanced.translation.request_timeout_seconds` | `600`    | How long to wait for one of translation's requests                          |
+| `advanced.translation.verify`                  | not set  | Turns translation's verifier on or off, in place of `verify`                |
+| `advanced.uploads.expiry_hours`                | not set  | How long the provider keeps the PDF uploaded for the survey and the outline |
 
 Lowering `effort` or `check_retries` makes a run cheaper and faster, and can
-make the answer less reliable. [Extract pages](../page-extraction/) covers page
-extraction's settings and instructions, [Verify page breaks](../page-breaks/)
-covers page-break verification's,
-[Review answers with a verifier](../verifiers/) covers `verify` and each step's
-override, [Models and providers](../models-and-providers/) covers retries and
-uploads, and [Control costs](../costs/) covers prices.
+make the answer less reliable. Assembly allows longer answers than the other
+steps, since its outline answer lists every heading in the PDF.
+[Choose the model](../assembly/#choose-the-model) says when to lower
+`advanced.assembly.max_output_tokens`. [Extract pages](../page-extraction/)
+covers page extraction's settings and instructions,
+[Verify page breaks](../page-breaks/) covers page-break verification's,
+[Assemble the document](../assembly/) covers assembly's and `plain_text`,
+[Translate the document](../translation/) covers translation's and
+`translate_to`, [Review answers with a verifier](../verifiers/) covers `verify`
+and each step's override, [Models and providers](../models-and-providers/)
+covers retries and uploads, and [Control costs](../costs/) covers prices.
 
 On the command line, advanced settings can only come from a config file. In
 Python, pass them as a nested mapping:

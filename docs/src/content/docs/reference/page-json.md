@@ -93,7 +93,7 @@ How the page's kept answer compares with one hint.
   found; empty when it agrees. A review issue made from a difference names its
   item by ID in `item_id`.
 - `name` (one of `reading_order`, `artifacts`, `form_fields`, `text_dropped`,
-  `text_added`; required): The hint.
+  `text_added`, `images_dropped`; required): The hint.
 
 ## `image`
 
@@ -121,16 +121,20 @@ What a page's extraction depends on, which its fingerprint covers.
 
 A problem a person should review.
 
-- `check` (one of `ids`, `continues`, `duplicates`, `joins`, `furniture`,
-  `header_rows`, `repeats`, `markers` or `verdicts_differ` or `start_markers` or
+- `check` (one of `references`, `kinds`, `coverage`, `verdict_joins`, `tree`,
+  `order`, `headings`, `navigation`, `plain_versions` or one of `chain_split`,
+  `contents_unmatched`, `heading_left_out`, `verdict_not_applied` or one of
+  `ids`, `continues`, `duplicates`, `joins`, `furniture`, `header_rows`,
+  `repeats`, `markers` or `verdicts_differ` or `start_markers` or
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
-  `form_fields`, `text_dropped`, `text_added` or `no_matching_label` or one of
-  `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
-  `writing_direction`, `languages`, `artifact_label` or one of
-  `rotation_differs`, `page_number_differs` or `verifier`; required): What found
-  the problem: a check, a hint or another source. `step` says whose, since two
-  steps can have checks and hints of the same name.
+  `form_fields`, `text_dropped`, `text_added`, `images_dropped` or
+  `no_matching_label` or one of `labels`, `regions`, `rotation`,
+  `page_numbering`, `artifacts`, `writing_direction`, `languages`,
+  `artifact_label` or one of `rotation_differs`, `page_number_differs` or one of
+  `translations`, `plain_versions` or `verifier`; required): What found the
+  problem: a check, a hint or another source. `step` says whose, since two steps
+  can have checks and hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
@@ -148,8 +152,8 @@ A problem a person should review.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies. For page-break verification, it is the
   page before the break.
-- `step` (one of `survey`, `extraction`, `page_breaks`; required): The step
-  whose check found the problem.
+- `step` (one of `survey`, `extraction`, `page_breaks`, `assembly`,
+  `translation`; required): The step whose check found the problem.
 
 ## `items[]`
 
@@ -312,9 +316,18 @@ A form field: a place on a form for a value, a mark or a signature.
 
 A picture, chart, diagram, photo or other image.
 
+- `cell` (object ([`items[].figure.cell`](#itemsfigurecell)) or null; required):
+  The table cell the figure is shown inside, or `None` when no table cell shows
+  it or the extractor's answer named a table that is not an item. Its row and
+  cell are as the answer gave them, so a page file whose answer failed the
+  `content` check can name a cell its table does not have.
 - `crop` (string; required): The figure's image, cut from the page: its path
   relative to the output folder, such as `figures/p0003-004.png`.
 - `description` (string; required): What the figure shows.
+- `description_language` (string; required): The BCP-47 tag of the description's
+  language, in standard form when it is a valid tag and as the model gave it
+  otherwise. It can differ from the item's `language`, which is the language of
+  the text printed inside the figure.
 - `text` (string or null; required): Any text inside the figure, as printed, or
   `None`.
 
@@ -379,6 +392,15 @@ A repeated line that appears on the page, with what the survey decided it is.
 - `use` (one of `artifact`, `content`, `unclassified`; required): Whether the
   survey decided the line is page furniture (`artifact`), content (`content`),
   or neither (`unclassified`).
+
+## `items[].figure.cell`
+
+The table cell a figure is shown inside.
+
+- `cell` (integer; required): The cell's position in its row, from 0, counting
+  the cells the row lists.
+- `row` (integer; required): The row's position in the table, from 0.
+- `table` (string; required): The table item's ID, such as `p0003-007`.
 
 ## `items[].table.rows[][]`
 
@@ -477,7 +499,23 @@ One item of a list.
 
 A picture, chart, diagram, photo or other image on the page.
 
+- `cell` (object
+  ([`verification.verdict.corrected.items[].figure.cell`](#verificationverdictcorrecteditemsfigurecell))
+  or null; required): The table cell the figure is shown inside, or null when no
+  table cell shows it.
 - `description` (string; required): What the figure shows, in the language of
   the page's text.
+- `description_language` (string; required): The BCP-47 tag of the language the
+  description is written in, such as `en` or `ar`. It can differ from the item's
+  language, which is the language of the text printed inside the figure.
 - `text` (string or null; required): Any text inside the figure, as printed;
   null when there is none.
+
+## `verification.verdict.corrected.items[].figure.cell`
+
+The table cell a figure is shown inside.
+
+- `cell` (integer; required): The cell's position in its row, from 0, counting
+  the cells the row lists.
+- `row` (integer; required): The row's position in the table, from 0.
+- `table` (string; required): The ref of the table item.

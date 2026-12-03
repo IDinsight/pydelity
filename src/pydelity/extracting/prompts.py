@@ -161,7 +161,11 @@ cell has null text. Numbered or bulleted lines inside a cell stay in that cell. 
 header_rows counts the header rows at the top. The table ends where its grid ends: a \
 heading or paragraph outside the grid is an item of its own.
 - figure items fill figure: what the figure shows, in description, and any text \
-inside it, as printed, in text.
+inside it, as printed, in text. A picture shown inside a table cell is a figure item \
+of its own, after its table in reading order, with its description, its \
+description's language and the text printed in it: set its cell to the table's ref \
+and the positions, from 0, of the row and of the cell in that row's cells. Every \
+other figure has cell null.
 - field items fill field: its type, its printed label or question as prompt, and \
 what is filled in, written or marked on it: value, or checked for a checkbox or radio \
 button. A choice field lists its options.
@@ -198,7 +202,9 @@ top.
 Languages. Give each item that has text the BCP-47 tag of the language its text is \
 in, such as en or ar: mul when one item mixes languages, und when you cannot tell, \
 zxx for content in no language, such as code or numbers alone. An item without text \
-has language null.
+has language null. For a figure, language is the language of the text printed inside \
+it. Give the language you wrote its description in, by the same rules, in \
+description_language.
 
 Boxes. Give each item's and container's box as [x0, y0, x1, y1] on a grid of {GRID} \
 units across and {GRID} down the page image, measured from its top-left corner, \

@@ -1,5 +1,16 @@
 {
   "advanced": {
+    "assembly": {
+      "check_retries": 2,
+      "concurrent_requests": 8,
+      "effort": "high",
+      "instructions": null,
+      "keep_page_furniture": false,
+      "max_output_tokens": 128000,
+      "model": null,
+      "request_timeout_seconds": 3600,
+      "verify": null
+    },
     "extraction": {
       "check_retries": 2,
       "concurrent_pages": 8,
@@ -38,6 +49,16 @@
       "request_timeout_seconds": 900,
       "verify": null
     },
+    "translation": {
+      "check_retries": 2,
+      "concurrent_requests": 8,
+      "effort": "high",
+      "instructions": null,
+      "max_output_tokens": 32000,
+      "model": null,
+      "request_timeout_seconds": 600,
+      "verify": null
+    },
     "uploads": {
       "expiry_hours": null
     }
@@ -50,5 +71,7 @@
   "pages": null,
   "pause": true,
   "pdf": "document.pdf",
+  "plain_text": true,
+  "translate_to": null,
   "verify": false
 }

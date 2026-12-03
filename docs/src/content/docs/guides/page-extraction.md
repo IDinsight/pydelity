@@ -25,10 +25,25 @@ item has:
   `artifact` for page furniture such as running headers and page numbers
 - a `label`, one of the labels the survey found for this PDF
 - a `bbox`: its box in points on the page as displayed, from the top-left corner
+- a `language`: the BCP-47 tag of its text's language, such as `en` or `ar`, or
+  `null` for an item with no text
 - its content: the text as printed, in its own script and untranslated; a list's
   entries; a table's rows and cells, with cells that span rows or columns; a
   formula's LaTeX; a code block's exact spacing; a field's value or whether it
-  is checked; and for a figure, a description and an image of it in `figures/`
+  is checked; and for a figure, any text printed inside it, a description of
+  what it shows and an image of it in `figures/`
+
+A figure's `language` is the language of the text printed inside it. Its
+description has its own language in `description_language`, the language the
+model wrote the description in. The two can differ, such as an Arabic
+description of a logo whose letters are English.
+
+A picture shown inside a table cell, such as a photo in a row of a materials
+list, is a figure item of its own, after its table in reading order. Its
+`figure.cell` names the cell by the table's item ID (`table`) and the positions,
+from 0, of the row in the table (`row`) and of the cell in that row (`cell`). A
+row counts only the cells it lists, not those another cell's span covers. Every
+other figure has `cell` set to `null`.
 
 Bordered or shaded boxes on the page are recorded as containers. Items inside a
 box keep their own kind and role and name the box they sit in. A caption names
@@ -273,12 +288,13 @@ both.
 
 **Checks** test the answer against itself, the survey's labels and the page:
 that every label fits the survey's labels and the item's role and kind, that
-each item holds the content its kind needs, that every item with text has a
-valid language tag, that boxes are well formed, sit on the page and aren't
-shared, and that containers and captions point at items that exist. An answer
-that fails a check goes back to the model with the failures listed. When retries
-run out, pydelity keeps the last answer, puts each check it still fails on the
-review list and goes on with the run.
+each item holds the content its kind needs, that every item with text and every
+figure's description has a valid language tag, that boxes are well formed, sit
+on the page and aren't shared, that containers and captions point at items that
+exist, and that a figure shown in a table cell names a table on the page and a
+row and cell that table has. An answer that fails a check goes back to the model
+with the failures listed. When retries run out, pydelity keeps the last answer,
+puts each check it still fails on the review list and goes on with the run.
 
 **Hints** compare the answer with what pydelity measured in the PDF or the
 survey found:
@@ -293,6 +309,9 @@ survey found:
   answer doesn't have, and lines of the answer that the stored text doesn't
   have. See
   [Text compared with the PDF's stored text](#text-compared-with-the-pdfs-stored-text).
+- `images_dropped`: images the PDF places inside a table that no figure item
+  covers, such as pictures in a table's cells that the answer left out. See
+  [Pictures inside tables](#pictures-inside-tables).
 
 Measurements and the survey can be wrong, so the model's reading of the page
 image decides. A difference from a hint is never sent back to the model and
@@ -330,6 +349,28 @@ wrong.
 
 Pages whose stored text is missing, garbled or mostly unlike the answer skip the
 comparison, and the page file's `text_comparison` says why.
+
+## Pictures inside tables
+
+A model can leave the pictures in a table's cells out of its answer. To find
+them, pydelity reads where the PDF places images on the page and compares them
+with the answer's figures. For each table in the answer, it takes each image
+whose center lies inside the table's box, and lists each one whose center no
+figure item's box covers as an `images_dropped` difference, with the table's
+item and the image's box. A figure that covers several images, such as one
+picture made of parts, covers each of them.
+
+The comparison leaves out:
+
+- images whose shorter side is under 18 points, which are taken as icons,
+  bullets, checkboxes or parts of a larger picture
+- an image whose box holds the whole table, such as a scanned page or a
+  background
+- pictures the PDF draws as vector graphics rather than placing as an image
+
+It uses each image's whole placement, not the part a clipping path shows, so a
+cropped picture can be listed although a figure covers what shows of it. Like
+the other hints, a difference never sends the answer back.
 
 ## Pages run at the same time
 

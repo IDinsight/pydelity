@@ -1,0 +1,919 @@
+"""Tests for translation: each text of ``document.json`` in the language asked for."""
+
+# Standard Library
+import asyncio
+import json
+
+from collections.abc import Callable
+from pathlib import Path
+
+# Package Library
+import pydelity
+
+from pydelity.assembling.chains import unit_texts
+from pydelity.assembling.schemas import DocumentFile, Text
+from tests.fixtures.mock_providers import MISSING, MockProviders, RecordedRequest
+
+# The sentence that starts at the end of the first page and carries on at the top of
+# the second, as one text once joined.
+_FOX = "The quick brown fox jumps over the dog."
+
+# A text already in French, the language most tests translate into.
+_FRENCH = "Bonjour tout le monde."
+
+# The survey's labels: one for content of every kind that can continue, and one for
+# page furniture.
+_LABELS = [
+    {
+        "description": "Running text, code, lists and tables.",
+        "kinds": ["code", "list", "table", "text"],
+        "name": "Body",
+        "role": "body",
+    },
+    {
+        "description": "Running headers and page numbers.",
+        "kinds": ["text"],
+        "name": "Page furniture",
+        "role": "artifact",
+    },
+]
+
+# The texts of the two-page document that translation sends: the list's two entries,
+# the joined sentence, the table's four cells and the page number. The French text is
+# not sent.
+_SENT_COUNT = 8
+
+# The joiner's answer for the sentence: the two items, joined as the verdict says.
+_SENTENCE_CHAIN = {
+    "joined": True,
+    "reason": "The sentence reads on across the pages.",
+    "units": [
+        {
+            "entries": None,
+            "item": None,
+            "kind": "text",
+            "table": None,
+            "text": {"separator": None, "sources": ["p0000-002", "p0001-001"]},
+        }
+    ],
+}
+
+# The verdict that the first page's sentence carries on at the top of the second page.
+_SENTENCE_CONTINUES = {
+    "containers": [],
+    "continues": True,
+    "mismatched_boxes": [],
+    "pieces": [
+        {
+            "cell_joins": None,
+            "continuing_cells": None,
+            "earlier_entry": None,
+            "earlier_item": "p0000-002",
+            "join": "continue_text",
+            "later_entry": None,
+            "later_item": "p0001-001",
+            "markers": [],
+            "repeated_header_rows": None,
+            "repeated_items": [],
+            "text_join": "space",
+        }
+    ],
+    "reason": "The sentence carries on at the top of the next page.",
+}
+
+
+def _item(
+    ref: str, *, kind: str = "text", top: int, **fields: object
+) -> dict[str, object]:
+    """Write one item of a page answer, body text in English unless ``fields`` say.
+
+    Parameters
+    ----------
+    ref
+        The item's reference on its page, such as ``t1``.
+    kind
+        The item's kind.
+    top
+        The top of its box, on the page's grid.
+    **fields
+        Fields to replace, such as ``text``, ``entries`` or ``role``.
+
+    Returns
+    -------
+    dict[str, object]
+        The item, as JSON-ready data.
+    """
+
+    item: dict[str, object] = {
+        "box": [100, top, 900, top + 80],
+        "caption_of": None,
+        "container": None,
+        "entries": None,
+        "field": None,
+        "figure": None,
+        "kind": kind,
+        "label": "Body",
+        "language": "en",
+        "latex": None,
+        "ref": ref,
+        "role": "body",
+        "table": None,
+        "text": None,
+    }
+    return item | fields
+
+
+def _start(
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+    **options: object,
+) -> MockProviders:
+    """Start the stand-in for a two-page document whose sentence crosses the break.
+
+    The first page has a list of two entries, the start of the sentence and its
+    page number as page furniture. The second page has the end of the sentence, a
+    table of two rows and two columns, and a text already in French.
+
+    Parameters
+    ----------
+    mock_providers
+        The fixture that starts the stand-in.
+    survey_answer
+        The fixture that writes a survey answer.
+    **options
+        Other options of the stand-in, such as ``translation_texts``.
+
+    Returns
+    -------
+    MockProviders
+        The started stand-in.
+    """
+
+    first = [
+        _item(
+            "t1",
+            entries=[
+                {"level": 0, "marker": "-", "text": "Red"},
+                {"level": 0, "marker": "-", "text": "Blue"},
+            ],
+            kind="list",
+            top=100,
+        ),
+        _item("t2", text="The quick brown fox", top=300),
+        _item("t3", label="Page furniture", role="artifact", text="Page 1", top=850),
+    ]
+    table = {
+        "header_rows": 1,
+        "rows": [
+            [{"col_span": 1, "row_span": 1, "text": text} for text in row]
+            for row in (["Name", "Score"], ["Ana", "9"])
+        ],
+    }
+    second = [
+        _item("t1", text="jumps over the dog.", top=100),
+        _item("t2", kind="table", table=table, top=300),
+        _item("t3", language="fr", text=_FRENCH, top=600),
+    ]
+    return mock_providers(
+        answers=[survey_answer(labels=_LABELS)],
+        break_answers={0: _SENTENCE_CONTINUES},
+        chain_answers={"u-p0000-002": _SENTENCE_CHAIN},
+        page_answers={
+            index: {
+                "extractor": {"column_order": None, "containers": [], "items": items}
+            }
+            for index, items in enumerate((first, second))
+        },
+        **options,
+    )
+
+
+def _texts(document: DocumentFile) -> list[Text]:
+    """List every text of a document: its units' texts, then its page furniture's.
+
+    Parameters
+    ----------
+    document
+        The document.
+
+    Returns
+    -------
+    list[Text]
+        Each text, list entries and table cells included.
+    """
+
+    return [
+        text
+        for unit in [*document.units, *document.furniture]
+        for text in unit_texts(unit)
+    ]
+
+
+def _texts_sent(request: RecordedRequest) -> list[str]:
+    """Read the texts a translation or plain-version request lists.
+
+    Parameters
+    ----------
+    request
+        The request.
+
+    Returns
+    -------
+    list[str]
+        Each text listed, in order, or none when the request lists none.
+    """
+
+    heading = "The texts, one per line:\n"
+
+    def find(value: object) -> list[str]:
+        """Find the texts in one part of the request's body."""
+
+        if isinstance(value, str) and heading in value:
+            lines = value.split(heading, 1)[1].splitlines()
+            return [str(json.loads(line)["text"]) for line in lines if line.strip()]
+        parts: list[object] = []
+        if isinstance(value, dict):
+            parts = list(value.values())
+        elif isinstance(value, list):
+            parts = list(value)
+        for part in parts:
+            found = find(part)
+            if found:
+                return found
+        return []
+
+    return find(request.body)
+
+
+def _with_agent(
+    mock: MockProviders, agent: str, *, start: int = 0
+) -> list[RecordedRequest]:
+    """List the model requests one agent sent, in order.
+
+    Parameters
+    ----------
+    mock
+        The stand-in.
+    agent
+        The agent, such as ``translator``.
+    start
+        How many of the stand-in's requests to skip, such as the count before a run.
+
+    Returns
+    -------
+    list[RecordedRequest]
+        The agent's requests after the first ``start``.
+    """
+
+    return [
+        request
+        for request in mock.requests[start:]
+        if request.route == "model" and request.agent == agent
+    ]
+
+
+def test_a_changed_target_language_replaces_the_translations_without_assembling(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A new ``translate_to`` translates again into it and asks assembly for nothing.
+
+    Every text gets its German translation in place of its French one, the French
+    text is sent this time, and the only requests are translation's.
+    """
+
+    mock = _start(mock_providers, survey_answer)
+    pdf = blank_pdf(2)
+    first = pydelity.run(
+        pdf, output_dir="out", pause=False, plain_text=False, translate_to="fr"
+    )
+    before = len(mock.requests)
+
+    result = pydelity.run(
+        pdf, output_dir="out", pause=False, plain_text=False, translate_to="de"
+    )
+
+    assert {request.agent for request in mock.requests[before:]} == {"translator"}
+    (request,) = _with_agent(mock, "translator", start=before)
+    assert _FRENCH in _texts_sent(request)
+    assert result.record is not None
+    assert [(step.name, step.status) for step in result.record.steps][-2:] == [
+        ("assembly", "reused"),
+        ("translation", "completed"),
+    ]
+    assert result.document is not None
+    assert result.document.translation is not None
+    assert result.document.translation.language == "de"
+    texts = _texts(result.document)
+    assert [text.translation for text in texts] == [
+        f"[de] {text.text}" for text in texts
+    ]
+    assert [line.step for line in result.ledger[len(first.ledger) :]] == ["translation"]
+
+
+def test_a_figure_s_description_in_another_language_is_translated_and_its_text_is_not(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A figure's description keeps its own language, apart from its printed text.
+
+    The figure's printed text is English and its description Arabic, tagged ``AR``
+    by the extractor. The page file stores the tag in standard form, and in
+    ``document.json`` the description is Arabic and the printed text English.
+    Translated into English, only the description is sent, and it gets a
+    translation and a plain version of it, while the printed text keeps itself.
+    """
+
+    description = "شعار دائري لمصلحة الضرائب"
+    labels = [
+        *_LABELS,
+        {
+            "description": "Pictures and logos.",
+            "kinds": ["figure"],
+            "name": "Figure",
+            "role": "body",
+        },
+    ]
+    items = [
+        _item(
+            "f1",
+            figure={
+                "cell": None,
+                "description": description,
+                "description_language": "AR",
+                "text": "IRS",
+            },
+            kind="figure",
+            label="Figure",
+            top=100,
+        ),
+        _item("t1", text="The form starts here.", top=400),
+    ]
+    mock = mock_providers(
+        answers=[survey_answer(labels=labels)],
+        page_answers={
+            0: {"extractor": {"column_order": None, "containers": [], "items": items}}
+        },
+        plain_texts={f"[en] {description}": "A round seal of the tax office."},
+    )
+
+    result = pydelity.run(
+        blank_pdf(1), output_dir="out", pause=False, translate_to="en"
+    )
+
+    stored = json.loads(Path("out/pages/0000.json").read_text(encoding="utf-8"))
+    figure_item = stored["items"][0]
+    assert (figure_item["language"], figure_item["figure"]["description_language"]) == (
+        "en",
+        "ar",
+    )
+    (request,) = _with_agent(mock, "translator")
+    assert _texts_sent(request) == [description]
+    assert result.document is not None
+    (unit,) = [unit for unit in result.document.units if unit.figure is not None]
+    assert unit.figure is not None
+    assert unit.figure.text is not None
+    assert (unit.figure.description.language, unit.figure.text.language) == (
+        "ar",
+        "en",
+    )
+    assert (
+        unit.figure.description.translation,
+        unit.figure.description.translation_plain,
+    ) == (f"[en] {description}", "A round seal of the tax office.")
+    assert unit.figure.text.translation == "IRS"
+
+
+def test_a_text_already_in_the_target_language_is_copied_not_sent(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A text whose language tag names the target language is not translated.
+
+    The French text is in no translation request and keeps itself as its
+    translation, while every English text is sent.
+    """
+
+    mock = _start(mock_providers, survey_answer)
+
+    result = pydelity.run(
+        blank_pdf(2), output_dir="out", pause=False, plain_text=False, translate_to="fr"
+    )
+
+    (request,) = _with_agent(mock, "translator")
+    sent = _texts_sent(request)
+    assert _FRENCH not in sent
+    assert len(sent) == _SENT_COUNT
+    assert result.document is not None
+    (french,) = [text for text in _texts(result.document) if text.language == "fr"]
+    assert french.translation == _FRENCH
+    assert all(
+        text.translation == f"[fr] {text.text}"
+        for text in _texts(result.document)
+        if text.language == "en"
+    )
+
+
+def test_a_translation_answer_missing_a_text_is_sent_back_then_kept_and_listed(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """An answer that leaves out a text goes back; the last one is kept and listed.
+
+    The model never translates the page number. Each retry message names the
+    missing ID and cites no hint. After the check retries the answer is kept, the
+    page number has no translation, the check failure is a review issue on its unit,
+    and the run completes.
+    """
+
+    mock = _start(mock_providers, survey_answer, translation_texts={"Page 1": MISSING})
+
+    result = pydelity.run(
+        blank_pdf(2), output_dir="out", pause=False, plain_text=False, translate_to="fr"
+    )
+
+    first, *retries = _with_agent(mock, "translator")
+    assert len(retries) == 2
+    for request in retries:
+        body = json.dumps(request.body, ensure_ascii=False)
+        assert "has no translation. Give every ID listed" in body
+        assert "hint" not in body.lower()
+    assert "has no translation" not in json.dumps(first.body)
+    assert result.record is not None
+    assert result.record.status == "completed"
+    assert result.document is not None
+    (furniture,) = result.document.furniture
+    assert furniture.text is not None
+    assert (furniture.text.translation, furniture.text.translation_plain) == (
+        None,
+        None,
+    )
+    (issue,) = [issue for issue in result.record.review if issue.step == "translation"]
+    assert (issue.check, issue.page_index, issue.item_id) == (
+        "translations",
+        0,
+        "p0000-003",
+    )
+    assert issue.details["unit"] == "u-p0000-003"
+    assert issue in result.document.issues
+
+
+def test_a_translation_left_without_a_plain_version_is_listed(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A translation the plain-version answers keep missing is listed; the run goes on.
+
+    The page number's translation never gets a plain version, so its batch is sent
+    three times, the translation stays without one, and translation lists the
+    missed text on its unit while every other translation has its plain version.
+    """
+
+    _start(mock_providers, survey_answer, plain_texts={"[fr] Page 1": MISSING})
+
+    result = pydelity.run(
+        blank_pdf(2), output_dir="out", pause=False, translate_to="fr"
+    )
+
+    assert result.record is not None
+    assert result.record.status == "completed"
+    plain_lines = [
+        line
+        for line in result.ledger
+        if (line.step, line.agent) == ("translation", "simplifier")
+    ]
+    assert len(plain_lines) == 3
+    assert result.document is not None
+    (furniture,) = result.document.furniture
+    assert furniture.text is not None
+    assert (furniture.text.translation, furniture.text.translation_plain) == (
+        "[fr] Page 1",
+        None,
+    )
+    others = [text for text in _texts(result.document) if text is not furniture.text]
+    assert all(text.translation_plain is not None for text in others)
+    (issue,) = [issue for issue in result.record.review if issue.step == "translation"]
+    assert (issue.check, issue.details["unit"]) == ("plain_versions", "u-p0000-003")
+
+
+def test_a_translation_verifier_correction_that_passes_the_check_is_used(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """With translation's verifier on, its full correction replaces the answer.
+
+    The verifier reviews the translator's answer and returns every translation
+    again. The document holds the corrected translations, the answer's record says
+    the correction was applied, nothing is listed, and the translations count as
+    verified.
+    """
+
+    corrected = {
+        "texts": [
+            {"id": f"t{number}", "translation": f"Corrected {number}"}
+            for number in range(1, _SENT_COUNT + 1)
+        ]
+    }
+    verdict = {
+        "corrected": corrected,
+        "passed": False,
+        "problems": [{"description": "Each text is left in English.", "ref": "t1"}],
+    }
+    mock = _start(
+        mock_providers, survey_answer, answer_verdicts={"translator": verdict}
+    )
+
+    result = pydelity.run(
+        blank_pdf(2),
+        advanced={"translation": {"verify": True}},
+        output_dir="out",
+        pause=False,
+        plain_text=False,
+        translate_to="fr",
+    )
+
+    (review,) = _with_agent(mock, "verifier")
+    assert review.reviews == "translator"
+    assert result.document is not None
+    record = result.document.translation
+    assert record is not None
+    assert record.verified
+    (answer,) = record.answers
+    assert answer.verification is not None
+    assert (answer.verification.passed, answer.verification.correction_applied) == (
+        False,
+        True,
+    )
+    translations = {
+        text.translation for text in _texts(result.document) if text.language == "en"
+    }
+    assert translations == {
+        f"Corrected {number}" for number in range(1, _SENT_COUNT + 1)
+    }
+    assert not [
+        issue for issue in result.document.issues if issue.step == "translation"
+    ]
+
+
+def test_a_translation_verifier_problem_without_a_correction_is_listed(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A problem the verifier finds and does not correct is a review issue.
+
+    The translations stay as the translator gave them, and the problem is listed on
+    the unit of the text it names, the first text sent.
+    """
+
+    problem = "The word fox is left in English."
+    verdict = {
+        "corrected": None,
+        "passed": False,
+        "problems": [{"description": problem, "ref": "t1"}],
+    }
+    mock = _start(
+        mock_providers, survey_answer, answer_verdicts={"translator": verdict}
+    )
+
+    result = pydelity.run(
+        blank_pdf(2),
+        advanced={"translation": {"verify": True}},
+        output_dir="out",
+        pause=False,
+        plain_text=False,
+        translate_to="fr",
+    )
+
+    assert [request.reviews for request in _with_agent(mock, "verifier")] == [
+        "translator"
+    ]
+    assert result.document is not None
+    assert all(
+        text.translation == f"[fr] {text.text}"
+        for text in _texts(result.document)
+        if text.language == "en"
+    )
+    record = result.document.translation
+    assert record is not None
+    (answer,) = record.answers
+    assert answer.verification is not None
+    assert (answer.verification.passed, answer.verification.correction_applied) == (
+        False,
+        False,
+    )
+    assert result.record is not None
+    (issue,) = [issue for issue in result.record.review if issue.step == "translation"]
+    assert issue.check == "verifier"
+    assert f"verifier: {problem}" in issue.message
+    assert (issue.page_index, issue.details["unit"]) == (0, "u-p0000-001")
+
+
+def test_a_run_pauses_after_assembly_before_translation(
+    blank_pdf: Callable[..., Path],
+    log_messages: list[tuple[str, str]],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """With translation on, a run whose assembly joined a chain stops before it.
+
+    The earlier steps are made first without a run. The run that assembles pauses,
+    says how to go on and sends nothing to translation. The next run reuses
+    ``document.json`` and goes straight on to translation.
+    """
+
+    mock = _start(mock_providers, survey_answer)
+    pdf = blank_pdf(2)
+    pydelity.verify_breaks(pdf, output_dir="out")
+
+    paused = pydelity.run(pdf, output_dir="out", plain_text=False, translate_to="fr")
+
+    assert paused.record is not None
+    assert paused.record.status == "paused"
+    assert [(step.name, step.status) for step in paused.record.steps][-2:] == [
+        ("assembly", "completed"),
+        ("translation", "skipped"),
+    ]
+    assert [request.target for request in _with_agent(mock, "joiner")] == [
+        "u-p0000-002"
+    ]
+    assert not _with_agent(mock, "translator")
+    messages = [message for _, message in log_messages]
+    assert any(
+        "Paused after assembly wrote a new document. Check document.json" in message
+        and "run pydelity again to translate the document" in message
+        for message in messages
+    )
+
+    resumed = pydelity.run(pdf, output_dir="out", plain_text=False, translate_to="fr")
+
+    assert resumed.record is not None
+    assert resumed.record.status == "completed"
+    assert [(step.name, step.status) for step in resumed.record.steps][-2:] == [
+        ("assembly", "reused"),
+        ("translation", "completed"),
+    ]
+    assert len(_with_agent(mock, "joiner")) == 1
+    assert len(_with_agent(mock, "translator")) == 1
+
+
+def test_translate_runs_every_step_without_pausing_and_then_reuses_the_document(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """``translate`` runs the steps it needs at once; ``atranslate`` then reuses them.
+
+    The first call surveys, extracts, verifies the break, assembles and translates,
+    with no pause, ``run.json`` or report. The second call sends nothing and returns
+    the same translations.
+    """
+
+    mock = _start(mock_providers, survey_answer)
+    pdf = blank_pdf(2)
+
+    document = pydelity.translate(pdf, output_dir="out", translate_to="fr")
+
+    assert isinstance(document, DocumentFile)
+    assert {request.agent for request in mock.requests if request.route == "model"} >= {
+        "surveyor",
+        "extractor",
+        "joiner",
+        "translator",
+    }
+    assert all(text.translation is not None for text in _texts(document))
+    assert not Path("out/run.json").exists()
+    assert not Path("out/report.html").exists()
+    before = len(mock.requests)
+
+    again = asyncio.run(pydelity.atranslate(pdf, output_dir="out", translate_to="fr"))
+
+    assert len(mock.requests) == before
+    assert again is not None
+    assert [text.translation for text in _texts(again)] == [
+        text.translation for text in _texts(document)
+    ]
+
+
+def test_translation_instructions_reach_only_translation_s_requests(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """``advanced.translation.instructions`` go to translation's model and verifier.
+
+    The translator's requests, the requests for the translations' plain versions
+    and the verifier's reviews of both carry the instructions. The survey, page
+    extraction, page-break verification and assembly, its plain versions included,
+    get none of them.
+    """
+
+    instructions = "Keep the colors in English."
+    mock = _start(mock_providers, survey_answer)
+
+    pydelity.run(
+        blank_pdf(2),
+        advanced={"translation": {"instructions": instructions, "verify": True}},
+        output_dir="out",
+        pause=False,
+        translate_to="fr",
+    )
+
+    requests = [request for request in mock.requests if request.route == "model"]
+
+    def of_translation(request: RecordedRequest) -> bool:
+        """Tell whether a request is translation's, by its agent and its texts."""
+
+        if request.agent in ("translator", "verifier"):
+            return True
+        sent = _texts_sent(request)
+        return request.agent == "simplifier" and all(
+            text.startswith("[fr] ") or text == _FRENCH for text in sent
+        )
+
+    carrying = [
+        instructions in json.dumps(request.body, ensure_ascii=False)
+        for request in requests
+    ]
+    assert carrying == [of_translation(request) for request in requests]
+    reviewed = {request.reviews for request in requests if request.agent == "verifier"}
+    assert reviewed == {"simplifier", "translator"}
+    assert any(request.agent == "joiner" for request in requests)
+    assert (
+        sum(
+            request.agent == "simplifier" and not of_translation(request)
+            for request in requests
+        )
+        == 1
+    )
+
+
+def test_translation_off_keeps_the_translations_and_on_again_reuses_them(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """Turning translation off keeps the translations; turning it on asks for none.
+
+    With translation off, new assembly instructions make assembly write the
+    document again. Each unchanged text keeps its translation, and nothing is sent
+    for translation. Turned on again into the same language, translation reuses
+    the saved answers and sends nothing.
+    """
+
+    mock = _start(mock_providers, survey_answer)
+    pdf = blank_pdf(2)
+    first = pydelity.run(
+        pdf, output_dir="out", pause=False, plain_text=False, translate_to="fr"
+    )
+    assert first.document is not None
+    translations = [text.translation for text in _texts(first.document)]
+    assert all(translations)
+    before = len(mock.requests)
+    changed = {"assembly": {"instructions": "Keep each list entry whole."}}
+
+    off = pydelity.run(
+        pdf, advanced=changed, output_dir="out", pause=False, plain_text=False
+    )
+
+    assert [request.agent for request in mock.requests[before:]] == ["joiner"]
+    assert off.document is not None
+    assert [text.translation for text in _texts(off.document)] == translations
+    assert off.document.translation is not None
+    assert off.document.translation.language == "fr"
+    assert off.record is not None
+    assert [step.name for step in off.record.steps][-1] == "assembly"
+    before = len(mock.requests)
+
+    on = pydelity.run(
+        pdf,
+        advanced=changed,
+        output_dir="out",
+        pause=False,
+        plain_text=False,
+        translate_to="fr",
+    )
+
+    assert mock.requests[before:] == []
+    assert on.document is not None
+    assert [text.translation for text in _texts(on.document)] == translations
+    assert on.record is not None
+    assert [(step.name, step.status) for step in on.record.steps][-1] == (
+        "translation",
+        "completed",
+    )
+
+
+def test_translation_on_translates_every_text_once_with_plain_versions(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """``translate_to`` gives every text its translation and a plain version of it.
+
+    The sentence joined across the break is sent as one text. List entries, table
+    cells and page furniture are sent too. Each translation then gets a plain
+    version from a plain-version request listing the translations, and the
+    document and the cost ledger record translation's answers.
+    """
+
+    mock = _start(
+        mock_providers,
+        survey_answer,
+        plain_texts={"[fr] Page 1": "Page 1 in plain words"},
+    )
+
+    result = pydelity.run(
+        blank_pdf(2), output_dir="out", pause=False, translate_to="fr"
+    )
+
+    (request,) = _with_agent(mock, "translator")
+    assert request.target == "batch 1"
+    sent = _texts_sent(request)
+    assert _FOX in sent
+    assert "The quick brown fox" not in sent
+    assert {"Red", "Blue", "Name", "Score", "Ana", "9", "Page 1"} <= set(sent)
+    plain_requests = _with_agent(mock, "simplifier")
+    assert len(plain_requests) == 2
+    assert "[fr] Page 1" in _texts_sent(plain_requests[-1])
+    assert result.document is not None
+    texts = _texts(result.document)
+    assert all(
+        text.translation is not None and text.translation_plain is not None
+        for text in texts
+    )
+    (sentence,) = [unit for unit in result.document.units if unit.joined]
+    assert sentence.text is not None
+    assert sentence.text.translation == f"[fr] {_FOX}"
+    (furniture,) = result.document.furniture
+    assert furniture.text is not None
+    assert (furniture.text.translation, furniture.text.translation_plain) == (
+        "[fr] Page 1",
+        "Page 1 in plain words",
+    )
+    record = result.document.translation
+    assert record is not None
+    assert record.language == "fr"
+    assert sorted(answer.kind for answer in record.answers) == ["plain", "translation"]
+    assert sorted(
+        (line.agent, line.target)
+        for line in result.ledger
+        if line.step == "translation"
+    ) == [("simplifier", "batch 1"), ("translator", "batch 1")]
+    assert result.record is not None
+    assert [(step.name, step.status) for step in result.record.steps][-1] == (
+        "translation",
+        "completed",
+    )
+
+
+def test_translation_s_model_setting_chooses_its_model_and_effort(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """``advanced.translation.model`` and ``effort`` apply to translation alone.
+
+    Translation's requests, plain versions included, go to OpenAI's model at low
+    effort, and its ledger lines name that model. Every other step keeps its
+    default Anthropic model.
+    """
+
+    mock = _start(mock_providers, survey_answer)
+
+    result = pydelity.run(
+        blank_pdf(2),
+        advanced={"translation": {"effort": "low", "model": "openai:gpt-6.2-astra"}},
+        output_dir="out",
+        pause=False,
+        translate_to="fr",
+    )
+
+    requests = [request for request in mock.requests if request.route == "model"]
+    translation = [request for request in requests if request.provider == "openai"]
+    assert [request.agent for request in translation] == ["translator", "simplifier"]
+    assert all(
+        request.body["model"] == "gpt-6.2-astra"
+        and request.body["reasoning"] == {"effort": "low"}
+        for request in translation
+    )
+    assert {
+        request.agent for request in requests if request.provider == "anthropic"
+    } >= {
+        "joiner",
+        "simplifier",
+    }
+    assert {
+        (line.step, line.provider, line.model)
+        for line in result.ledger
+        if line.step in ("assembly", "translation")
+    } == {
+        ("assembly", "anthropic", "claude-opus-5-5"),
+        ("translation", "openai", "gpt-6.2-astra"),
+    }
