@@ -1358,8 +1358,10 @@ def page_break_checks_page() -> _Page:
                 "review issue. Its ``details`` hold the ``field`` that differs, one "
                 f"of {fields}, each verdict's value as ``kept`` and ``verifier``, the "
                 "``item`` and ``entry`` where the piece ends on the page before the "
-                "break, null when no piece applies, and the ``cell`` of one cell's "
-                "join. The verdict file's ``verification`` keeps each difference."
+                "break, null when no piece applies, the ``cell`` of one cell's "
+                "join, and the ``row`` and ``cell`` of one continuing cell's cell "
+                "in the earlier page's table. The verdict file's ``verification`` "
+                "keeps each difference."
             ),
             "## Boxes in two forms",
             _prose(

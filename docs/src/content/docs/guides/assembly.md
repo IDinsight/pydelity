@@ -28,7 +28,10 @@ runs over a page break is one text unit, and a table that carries on over three
 pages is one table unit. Each unit holds:
 
 - its ID, `u-` and the ID of its earliest item, such as `u-p0003-007`
-- its `kind`, `role` and `label`, from its earliest item
+- its `kind`, `role` and `label`. A unit made from one item has that item's. A
+  unit built from a chain's answer has the kind the answer gives it, and the
+  role and label of its earliest item of that kind, or of its earliest item when
+  none has that kind.
 - its content, in the one field its kind uses: `text` for text and code,
   `entries` for a list, `table` for a table, `figure`, `field`, or `latex` and
   `text` for a formula
@@ -43,6 +46,22 @@ A list entry's ID is its unit's ID and its position from 1, such as
 `u-p0003-007.2`. A table unit has `header_rows` and rows of cells, with
 `col_span` and `row_span` as in HTML. A figure unit points at its image in
 `figures/`.
+
+A table joined across pages whose first piece is a heading, such as a box title
+the model puts in the table's first row, is a table unit with its table pieces'
+role and label. The outline never takes it for a heading, and no unit's
+`section_path` names it.
+
+A table cell lists the figure units it shows in `figures`. For a table joined
+across pages, these are first the pictures the model places in the cell, then
+the pictures page extraction placed in the page cells it holds (see
+[Extract pages](../page-extraction/#what-you-get)). For a table on one page,
+they are the pictures page extraction placed in that cell. Each picture stays a
+figure unit of its own, where its item is in reading order, after its table. A
+picture whose page cell a verdict leaves out as a repeat, or whose page cell the
+model puts in a list entry, is listed by no cell. A picture with role `artifact`
+is listed by its cell, and its unit sits in `furniture` unless
+`keep_page_furniture` is on.
 
 Every string of the document's words is an object with the text as printed and
 what pydelity adds to it:
@@ -233,7 +252,7 @@ request carries:
   turned it
 - the chain's items on each page, with their IDs, kinds, roles, boxes and
   content, the containers that hold them and any figure that follows one of its
-  tables
+  tables and that page extraction placed in no table cell
 - what each break's verdict says about the chain: its pieces and their joins,
   its boxes in two forms, the content it names as repeats and its markers
 - pydelity's instructions for assembly and your `advanced.assembly.instructions`
@@ -257,6 +276,15 @@ A table that carries on is one table, with its rows in order and a row cut by
 the break merged into one row. A box that page extraction read as a table on one
 page and as a container on the other is joined into one table. The model decides
 how the columns of the parts line up.
+
+A cell that a verdict says goes on past the break (`continuing_cells`), such as
+a label that spans the rows beside it, is one cell in the joined table. Its
+`row_span` covers its rows on both pages, and its text from both pages joins as
+the verdict says. A label printed again under it, which the verdict joins by
+`repeat`, is left out as a repeat, and the later page's empty cells under it are
+part of it. Every row after the break keeps its other cells. A label that goes
+on past several breaks is one cell over all its pages, and a label inside
+another label keeps a cell of its own.
 
 If the model says that the chain's items don't read as one, or its answer still
 fails a check after its retries, the chain stays split. Each of its items is
@@ -284,10 +312,11 @@ makes no decision.
 
 A verdict can name content on the later page that repeats the earlier page, such
 as a table's header rows printed again, a title printed again above a long
-table, or a row label printed again in a split row. Assembly holds such content
-once. It lists each piece it leaves out in `left_out`, with the item, row or
-cell and why, and keeps it out of the units. A repeat that is also where content
-continues is kept.
+table, a row label printed again in a split row, or a label printed again under
+a cell that goes on past the break. Assembly holds such content once. It lists
+each piece it leaves out in `left_out`, with the item, row or cell and why, and
+keeps it out of the units. A repeat that is also where content continues is
+kept.
 
 Continuation markers, such as "(continued)", stay in the text as printed.
 `markers` lists each one with the item and the unit that holds it, so you can
@@ -306,6 +335,11 @@ or applies the part it can, and lists it as a `verdict_not_applied` issue:
   rows the table has
 - `cell_joins` that don't give one join for each cell of the merged row, so
   assembly applies the joins of the cells that exist
+- a cell join for a later cell that a continuing cell names, which assembly
+  joins by the continuing cell's text join instead
+- a continuing cell that names a cell the earlier table doesn't have, a later
+  cell that isn't in the later table's first row after the repeated header rows,
+  or a cell that an earlier continuing cell of the piece already names
 - the text join `repeat` on a piece that continues a text or a list entry, so
   assembly keeps both texts, joined by the separator the chain's answer gives
 - a box in two forms that names something other than a table or a container, or
@@ -382,11 +416,18 @@ Code checks each answer against the request it answers. The
 [assembly checks](../../reference/assembly-checks/) reference lists them all.
 For a chain, the checks test that every reference names one of the chain's
 items, that each unit's content fits its kind, that every piece of the chain's
-content is in one unit, once, and that the units keep what the verdicts say. For
-the outline, they test that the nodes form a tree in reading order, that every
-heading unit is a node or left out, once, and that each unmatched entry names a
-contents-page unit, entry or row, or a bookmark. For plain versions, they test
-that every text sent gets one plain version.
+content is in one unit, once, and that the units keep what the verdicts say. A
+cell's `figures` may not name a picture page extraction placed in a table cell,
+since code lists those itself. For a cell that goes on past a break, they test
+page by page that it is one cell holding the label's cells from each page, and
+that its rows cover every row beside it. Code can't tell a table's columns from
+the page files, so it checks these cells by rows only. Some wrong answers that
+keep every piece's text still pass, such as a label split into two cells at a
+middle page. Assembly's verifier is the guard there. For the outline, they test
+that the nodes form a tree in reading order, that every heading unit is a node
+or left out, once, and that each unmatched entry names a contents-page unit,
+entry or row, or a bookmark. For plain versions, they test that every text sent
+gets one plain version.
 
 An answer that fails a check goes back to the model with the failures listed, up
 to `advanced.assembly.check_retries` times (2 by default). What happens when

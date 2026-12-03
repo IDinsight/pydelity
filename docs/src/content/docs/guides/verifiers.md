@@ -195,12 +195,12 @@ For assembly and translation:
 Which issues go on the review list depends on whether a verifier ran and what it
 decided. For the survey and page extraction:
 
-| Issue                                                                                                           | No verifier | Passed, or correction kept | Problems, correction not kept |
-| --------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------- | ----------------------------- |
-| A check that the kept answer still fails, in the survey or on a page                                            | Listed      | Listed                     | Listed                        |
-| The survey's differences from the measured facts (`rotation_differs`, `page_number_differs`)                    | Listed      | Not listed                 | Listed                        |
-| A page's differences from its hints (`reading_order`, `artifacts`, `form_fields`, `text_dropped`, `text_added`) | Listed      | Not listed                 | Listed                        |
-| Each problem the verifier found (`verifier`)                                                                    | —           | Not listed                 | Listed                        |
+| Issue                                                                                                                             | No verifier | Passed, or correction kept | Problems, correction not kept |
+| --------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------- | ----------------------------- |
+| A check that the kept answer still fails, in the survey or on a page                                                              | Listed      | Listed                     | Listed                        |
+| The survey's differences from the measured facts (`rotation_differs`, `page_number_differs`)                                      | Listed      | Not listed                 | Listed                        |
+| A page's differences from its hints (`reading_order`, `artifacts`, `form_fields`, `text_dropped`, `text_added`, `images_dropped`) | Listed      | Not listed                 | Listed                        |
+| Each problem the verifier found (`verifier`)                                                                                      | —           | Not listed                 | Listed                        |
 
 For page-break verification:
 
@@ -247,18 +247,18 @@ verifier was about $0.24, at most $2.53, and with one:
 Survey with its verifier cost estimate: about $0.47, at most $5.46 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
-Page extraction's estimate for both pages was about $0.27, at most $4.94, and
+Page extraction's estimate for both pages was about $0.27, at most $4.95, and
 with its verifier:
 
 ```text
-Extraction with its verifier cost estimate: about $0.54, at most $10.67 (2 pages, up to 12 requests to anthropic:claude-opus-5-5)
+Extraction with its verifier cost estimate: about $0.55, at most $10.68 (2 pages, up to 12 requests to anthropic:claude-opus-5-5)
 ```
 
-Page-break verification's estimate for the form's one break was about $0.14, at
-most $2.49, and with its verifier:
+Page-break verification's estimate for the form's one break was about $0.15, at
+most $2.50, and with its verifier:
 
 ```text
-Page-break verification with its verifier cost estimate: about $0.29, at most $4.99 (1 break, up to 6 requests to anthropic:claude-opus-5-5)
+Page-break verification with its verifier cost estimate: about $0.29, at most $5.01 (1 break, up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 Assembly's estimate was about $0.10, at most $4.83, and translation's into

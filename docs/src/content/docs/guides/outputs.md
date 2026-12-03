@@ -64,11 +64,12 @@ the items and containers the verdict names: where each piece ends and starts,
 the repeated items, the items that carry a continuation marker, the containers
 that continue, and the table and the container of each box in two forms. Beside
 them are whether content continues, each piece's join, text join or cell joins,
-repeated header rows, repeated items and markers, the continuing containers, the
-boxes in two forms, the verdict's reason, and whether the verifier's verdict
-matches the kept verdict, with each difference when it doesn't, or that no
-verifier ran. A break where a page has no content items says that no request was
-made. Each review issue about a break links to its card.
+its cells that go on past the break, repeated header rows, repeated items and
+markers, the continuing containers, the boxes in two forms, the verdict's
+reason, and whether the verifier's verdict matches the kept verdict, with each
+difference when it doesn't, or that no verifier ran. A break where a page has no
+content items says that no request was made. Each review issue about a break
+links to its card.
 
 Below the page breaks, the "Document" section starts with counts: the units in
 the reading flow and how many are joined across pages, the decisions, the chains
@@ -197,6 +198,10 @@ model's reading:
   field item gives a value other than the one the PDF stores.
 - `text_dropped` and `text_added`: a line of the PDF's stored text isn't in the
   answer, or a line of the answer isn't in the stored text.
+- `images_dropped`: an image the PDF places inside a table that no figure item
+  covers. `item_id` is the table's item ID, and `details.box` gives the image's
+  box on the 0–1000 grid of the upright page image. See
+  [Pictures inside tables](../page-extraction/#pictures-inside-tables).
 
 These are listed on every page no verifier reviewed. On a page the verifier
 reviewed, they are listed only when it didn't pass the page and its correction
@@ -235,13 +240,17 @@ problems and its correction isn't kept, each problem goes on the list as a
 verification's verifier on, each way its verdict differs from the kept verdict
 goes on the list as a `verdicts_differ` issue. `details.field` names what
 differs, which is `continues`, a `piece` only one verdict has, or a piece's
-`end`, `start`, `join`, `text_join`, `cell_joins` or `repeated_header_rows`.
-`details.kept` and `details.verifier` hold each verdict's value, and
-`details.item` and `details.entry` name where the piece ends on the earlier
-page. When both verdicts give a split row the same number of cell joins, each
-cell whose join differs is its own issue, and `details.cell` gives the cell's
-position in its row, from 0. The kept verdict is the first one, so check the
-break in the report to see which reading is right. See
+`end`, `start`, `join`, `text_join`, `cell_joins`, `continuing_cells` or
+`repeated_header_rows`. `details.kept` and `details.verifier` hold each
+verdict's value, and `details.item` and `details.entry` name where the piece
+ends on the earlier page. When both verdicts give a split row the same number of
+cell joins, each cell whose join differs is its own issue, and `details.cell`
+gives the cell's position in its row, from 0. Each cell that goes on past the
+break and that only one verdict names, or that the two verdicts join to a
+different later cell or with a different text join, is its own issue too.
+`details.row` and `details.cell` then give that cell's row in the earlier page's
+table and its position in that row, from 0. The kept verdict is the first one,
+so check the break in the report to see which reading is right. See
 [Judge each break twice](../page-breaks/#judge-each-break-twice).
 
 **Content no label fits.** When the survey gave no label for an item's role and
@@ -372,9 +381,10 @@ To read the text in reading order, go through `units` in order. A unit's text is
 in `text.text` for text, code and formulas, in each entry's `text.text` for a
 list, and in each cell's `text.text` for a table. Every such text object also
 holds `plain`, `translation` and `translation_plain`, or `null` where there is
-none. `section_path_text` gives the headings a unit sits under as printed. To
-find where a unit came from, look up each of its `pieces` in the page files and
-in the report.
+none. A table cell lists the IDs of the figure units it shows in `figures`, and
+each of those figures is also a unit of its own. `section_path_text` gives the
+headings a unit sits under as printed. To find where a unit came from, look up
+each of its `pieces` in the page files and in the report.
 
 ## pdf_facts.json
 

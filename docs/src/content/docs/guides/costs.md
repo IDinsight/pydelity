@@ -22,13 +22,13 @@ Spent so far in this output folder: $0.00; max_cost: not set
 on the next run, page extraction's:
 
 ```text
-Extraction cost estimate: about $0.27, at most $4.94 (2 pages, up to 6 requests to anthropic:claude-opus-5-5)
+Extraction cost estimate: about $0.27, at most $4.95 (2 pages, up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 and, on the run after that, page-break verification's, for the form's one break:
 
 ```text
-Page-break verification cost estimate: about $0.14, at most $2.49 (1 break, up to 3 requests to anthropic:claude-opus-5-5)
+Page-break verification cost estimate: about $0.15, at most $2.50 (1 break, up to 3 requests to anthropic:claude-opus-5-5)
 ```
 
 then assembly's:

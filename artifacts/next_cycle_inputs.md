@@ -99,6 +99,25 @@ design directions") and its "Step 4 (assembly) design points":
   exist. Its maximum still counts every request assembly could make, each with
   every check retry. Closer estimates for translation and the other steps were
   left out.
+- A table cell that spans rows can go on past a page break while the rows beside
+  it end there, such as a construct label in a curriculum table (2026-12-02). A
+  verdict's `append_rows` or `merge_split_row` piece names each such cell in
+  `continuing_cells`, with the cell under it on the later page and how their
+  texts join, and assembly keeps it as one cell whose `row_span` covers its rows
+  on every page. Code checks such a cell page by page and by rows, so a label
+  over several breaks and a label inside another label each keep one cell, and
+  the verifiers guard the model errors that keep every piece's text.
+- A unit joined across pages takes its role and label from its first piece of
+  the unit's own kind, or its first piece when none has it (2026-12-02). A
+  joined table whose first piece is a heading, such as a box title the model
+  puts in the table's first row, is a table unit and never an outline node.
+- Page extraction gives each picture shown inside a table cell as a figure item
+  of its own, after its table, with `cell` naming the table, row and cell
+  (2026-12-02). In `document.json` it stays a figure unit, and the cell that
+  holds its page cell lists it in `figures`. The `images_dropped` hint lists the
+  images the PDF places inside a table that no figure covers, and the user chose
+  a hint on the review list over a check that sends the answer back. Pictures
+  drawn as vector graphics are not counted.
 - Assembly's and translation's verifiers review each answer and may return a
   full correction, kept when it passes every check.
 - pydelity is for general PDF use. `document.json` has no KGForEdGlobal fields,
@@ -207,7 +226,10 @@ Design rules:
   instructions and kept them all at 1 (the user's choice, 2026-11-30).
   Assembly's and translation's versions start at 1 (`"1.0"` for `document.json`)
   and stayed there through the user's reworks of step 4, `section_path_text`
-  included (2026-12-01). When to raise them, and when to start keeping backwards
+  included (2026-12-01). The reworks of 2026-12-02 kept page extraction's and
+  page-break verification's versions at 1 too, though they added
+  `description_language` and `cell` to page files and `continuing_cells` to
+  verdicts. When to raise them, and when to start keeping backwards
   compatibility, is open, likely once pydelity has public users.
 - `advanced.extraction.neighbor_pages` sets how many pages before and after its
   own page each page extraction request shows: a whole number from 0 to 2,
@@ -296,7 +318,10 @@ The code and the docs site's reference pages describe 0.5.0 in full, and the
   hold their spans and sources. Every text is a `Text` with `text` as printed,
   `language`, `plain`, `translation` and `translation_plain`. A figure's
   description has its own language, which can differ from the language of the
-  text printed inside the figure.
+  text printed inside the figure. A table cell lists in `figures` the figure
+  units it shows, each also a unit of its own, and a cell can span rows on
+  several pages. A joined unit's role and label come from its first piece of the
+  unit's own kind.
 - **Inputs are not guaranteed to follow their rules.** A chain whose answer
   still fails a check after every retry, or that the model says it can't join,
   stays split as the page files give it (`chain_split`). An outline still
@@ -368,8 +393,9 @@ The code and the docs site's reference pages describe 0.5.0 in full, and the
   page-break verification). In 0.4.0, the survey, page extraction and page-break
   verification of six PDFs cost $8.80 on Anthropic without verifiers, against
   estimates of $12.62. In step 4's runs of 2026-12-01, every step on the same
-  six PDFs cost $9.90 on Anthropic without verifiers, assembly $1.55 of it (see
-  **Observations left for later**).
+  six PDFs cost $9.90 on Anthropic without verifiers, assembly $1.55 of it, and
+  in the runs of 2026-12-02 $9.80, assembly $1.53 of it (see **Observations left
+  for later**).
 
 ## KGForEdGlobal sources
 
@@ -560,7 +586,47 @@ KGForEdGlobal's side (the user's choice, 2026-11-30).
   fails to load, so a run warns `damaged_output`, extracts the page again and
   follows through page-break verification and assembly, and `load_run` raises
   `OutputError` on its folder. Extraction's `PROMPT_VERSION` stayed 1, so a page
-  file with no figure is reused.
+  file with no figure is reused. In the same way, a page file holding a figure,
+  a verdict file holding a piece, an assembly decision file holding a piece and
+  a `document.json` holding such a decision fail to load when written before
+  `cell` and `continuing_cells` existed, and are made again. A page file with no
+  figure and a verdict file with no piece are reused, so a picture an old answer
+  left out of a table stays missing. A folder whose verdicts were made after
+  `continuing_cells` existed but before the spanning-cell checks were revised
+  (`c5fdd7a`) reuses those verdicts and its chain answers, so a chain whose
+  correct answer the old checks rejected stays split. Run such folders again
+  with `overwrite`.
+- Code can't tell a page table's columns, so assembly's checks of a cell that
+  goes on past a break look at rows only. These model errors keep every piece's
+  text and pass, and the verifier is the guard: a spanning cell that also takes
+  the label above it, or a cell of another column right above or under its
+  cells; one that takes the cell beside it in the first row after a break when
+  its continuing cell names no later cell; a span that ends early below that row
+  when no later cell is named; and a label split into two cells at a middle page
+  that gives its column one cell per row. When the earlier page gives a label's
+  text over an empty earlier cell, the later page's reprinted label can't be a
+  `repeat`, so the label shows twice in the cell. A continuing cell whose
+  earlier cell the verdicts leave out other than as the `repeat` later cell of a
+  continuing cell at the break before stands on no cell, is not checked, and its
+  later cell joins by the slot's separator. Page-break verification's `joins`
+  check skips the continuing cells of a table item with no rows, which page
+  extraction's `content` check already fails, and assembly then skips each one
+  that names a missing cell as `verdict_not_applied`.
+- A wrong `cell` from the extractor puts a picture in the wrong cell. The
+  `content` check catches only a table, row or cell that doesn't exist. A placed
+  picture whose page cell the verdicts leave out as a repeat, or that a chain
+  answer puts in a list entry, is listed by no cell and stays its own unit. One
+  with role `artifact` is listed by its cell while its unit sits in `furniture`,
+  unless `keep_page_furniture` is on.
+- `images_dropped` counts only images whose shorter side is 18 points or more.
+  On the Afrikaans Grade 1 maths guide, the pictures were 19 to 145 points on
+  their shorter side and the parts of composite pictures 11 to 15, so a very
+  small picture can go unlisted. A picture drawn with vector paths is never
+  counted, and nothing notes a left-out picture outside a table. PyMuPDF gives
+  an image's whole placement, not the part a clipping path shows, so a cropped
+  picture covered by a figure can still be listed, and a large image clipped to
+  a small window can be skipped as holding the whole table. The hint never sends
+  a page back, so a left-out picture is only listed.
 - One run per output folder at a time, which is not detected. On Windows,
   `os.replace` fails while another program holds the target open. Large PDFs
   make large reports and large `document.json` files, which hold a `Text` for
@@ -606,6 +672,9 @@ answer):
 - The pause before translation follows a joiner, arbiter or outliner request. A
   verifier turned on later whose correction changes a join does not pause the
   run before translation, which then translates the corrected text.
+- The run summary's "reused" count for translation also counts repeats of a text
+  sent once in the same run, so a first translation of the CAPS excerpt reports
+  "17 reused". No output or cost is affected.
 
 From page-break verification's reviews (limits of the checks, none of which
 makes a verdict wrong unless the model has already erred):
@@ -684,9 +753,9 @@ From the user's real runs:
 - In the GPF math run with the neighboring pages, page extraction left out the
   six small illustrations on page index 32 (PDF page 33), which an earlier run
   gave as figures, and nothing noted it, since `text_dropped` covers text only.
-  One page in one run does not tie it to the neighboring pages. A check that
-  compares the images a PDF places on a page with its figure items could catch
-  it.
+  One page in one run does not tie it to the neighboring pages. Since 0.5.0 the
+  `images_dropped` hint lists an image inside a table that no figure covers. A
+  left-out picture outside any table is still not noted.
 - On the whole CAPS PDF, the neighboring pages and the one-form rule cut the
   breaks where a box is a table on one page and a container on the other from 8
   to none without verifiers and from 13 to 3 with them (0065-0066, 0085-0086 and
@@ -810,12 +879,94 @@ measured sizes:
   folders extracts those pages again and assembles again. The CAPS excerpt and
   the W-9 form have no figure. The runs are made again for acceptance.
 
+From step 4's runs of 2026-12-02 (its final review's R22 to R25), made on the
+code the final review assessed at `c37fff1`, after a figure's description had
+its own language and assembly's estimate used measured sizes, and before the
+fixes for cells that go on past a break, joined roles and pictures in table
+cells. The user accepted all three sets on 2026-12-02:
+
+- The user ran into `pydelity-output/real-0.5.0b/`: default settings with pauses
+  off on the six PDFs (`default/`), verifiers on for the CAPS excerpt and the
+  W-9 instructions (`verify/`), and translation on copies of those folders
+  (`translate/`): the Arabic and Chinese PDFs into English with the verifier
+  off, and the CAPS excerpt and the W-9 instructions into French with it on.
+  Every run completed with no error or warning, every assembly answer passed
+  every check on the first attempt, and every item, list entry and table row is
+  in one place.
+- Joins followed the verdicts, as on 2026-12-01: the W-9 form's sentence across
+  pages 1–2 and list across pages 3–4, the CAPS excerpt as one table of 7 rows
+  across all eight pages, and 5 chains in 6 breaks in the W-9 instructions. No
+  break's two judgments differed, so no decision ran on real models.
+- In the W-9 instructions, page 1's lead-in ("...(backup withholding), if:") and
+  page 2's list of four conditions carry a `continue_entry` verdict. This time
+  the chain answer put the lead-in and condition 1 in one text unit and left
+  conditions 2 to 4 as their own list. On 2026-12-01 the lead-in became the
+  start of list entry 1. The "1." marker is not kept either way, since a unit
+  entry takes its first source's marker and a text item has none. The answer
+  passes `verdict_joins`, and the user accepted it.
+- Plain versions: 20 differ from their text on the W-9 form and none on the
+  other default runs. In the CAPS excerpt's verifier run, 17 cells differ only
+  by their "•" bullets removed. "/f/" stays in every CAPS plain version.
+- The IRS logo's descriptions carry `ar` and `zh-Hans` with item language `en`,
+  and translation into English now translates them. `verified` is `true` in both
+  `verify/` runs and `false` in every `default/` run.
+- Review lists match 2026-12-01's apart from model variation (one more or fewer
+  `text_added`, fewer `heading_left_out` and `no_matching_label`).
+- Translation: every text has a translation and its plain version. The verifier
+  corrected three French batches, one on "(homophones)" in the CAPS excerpt and
+  two on "registered at all times during the tax year" in the W-9 instructions,
+  and "backup withholding" is "retenue de sauvegarde" all 37 times. No plain
+  version of a translation differs from its translation.
+- Spend against the estimate: the default runs cost $9.80 against $14.50
+  estimated at the start ($12.19 once the surveys exist), assembly $1.53 against
+  $1.91 expected (slides $0.25 against $0.71, CAPS excerpt $0.47 against $0.42,
+  W-9 form $0.50 against $0.41). The verifier runs cost $8.46 against $12.94,
+  assembly $2.27 against $1.88. Translation cost $0.64 against about $0.93 for
+  the CAPS excerpt and $1.54 against $1.90 for the W-9 instructions into French,
+  and $0.19 and $0.18 against $0.25 and $0.24 for the Arabic and Chinese PDFs
+  into English.
+
+From step 4's extra runs of 2026-12-02, on the imnci PDF, the Global Proficiency
+Frameworks for Mathematics and for Reading (`data/gpf_math.pdf`, 183 pages, and
+`data/gpf_reading.pdf`, 194 pages), the CAPS English Home Language Grade 3 guide
+(`data/caps_english_hl_grade_3_fs.pdf`) and the Afrikaans Grade 1 maths guide
+(`data/afrikaans_math_grade_1_term_1.pdf`, 257 pages). They found three faults,
+which 0.5.0 fixes (see **User decisions**). Reruns of the pages concerned with
+the fixes are read in step 4's final review:
+
+- Cells that span rows across a break. GPF math hit it at 2 of its 35 split
+  rows, both in Table 3. At PDF pages 21–22 the model cut the N5 and N5.1 spans
+  from three rows to two and left "relative magnitude", the end of N5.1's text,
+  in a cell of its own, so N5.1.3 lost N5 and N5.1. At pages 22–23 the verdict
+  merged the separate rows M1.2.2 and M1.2.3 into one cell with one set of grade
+  marks, and M1.2.3 to M1.2.9 lost M1 and M1.2. GPF reading hit it at 5 of its
+  56 split rows, each a real split row beside spanning cells that go on empty,
+  and the model ended 12 spans at the break, such as at pages 19–20, where
+  R1.3.2 and R1.3.3 lost R1 and R1.3. No text was lost. The verdicts could only
+  merge whole rows, and assembly's check allowed one row with cells from both
+  pages.
+- A joined table's role. On the Afrikaans guide, the "Kontrolelys • Checklist"
+  box on PDF page 10 and the table that carries it on to page 11 became one
+  table with role `heading`, from its first piece, a heading item. The outline
+  made it a node, so the 14 units under it had "heading", its label, as the last
+  `section_path_text` entry. CAPS Grade 3 had one more at PDF pages 89–90, which
+  the outline left out.
+- Pictures inside table cells. On the Afrikaans guide, page extraction left out
+  all 7 pictures in the support materials table on PDF page 8 (its English
+  version on page 9 kept them), all 19 in the manipulatives checklist on page
+  11, and the row of resource pictures in the week 10 table on page 212, which
+  came out as one empty cell. Only the QR card's printed text on page 8 was
+  flagged, by `text_dropped`. The pictures on those pages are placed images 19
+  to 145 points on their shorter side, and the parts of composite pictures 11 to
+  15 points. GPF math pages 21–23 and CAPS Grade 3 pages 89–90 place no image.
+
 ## Loose ends
 
-- Step 4's runs made again after these changes, and the user's acceptance of
-  them, are read in its final review, after this file was written. Add their
-  results here (what differs from the 2026-12-01 runs, and spend against the
-  estimate) in the next cycle, from step 4's records.
+- Step 4's reruns of GPF math, GPF reading, the Afrikaans Grade 1 maths guide
+  and CAPS Grade 3 with the fixes for cells that go on past a break, joined
+  roles and pictures in table cells, and the user's acceptance of the pages
+  where the faults showed, are read in its final review, after this file was
+  written. Add their results here in the next cycle, from step 4's records.
 - After the merge, check that release-please opens the 0.5.0 release pull
   request (tag `v0.5.0`) from the `0.4.0` manifest, and that merging it
   publishes 0.5.0 to PyPI and the docs site. The squash-merge title must be a
@@ -924,62 +1075,3 @@ whenever work is moved out of the current step.
   cache point at the end of each chain request charges the write on every first
   answer. On Opus 5.5 that pays off only when chains average about one retry for
   every four.
-
-- **Table cells that span rows across a page break (page-break verification and
-  assembly, not yet scheduled).** A cell that spans several rows, such as a
-  construct or subconstruct label in a curriculum table, can be cut by a page
-  break while the rows beside it end on the page before. Neither step can join
-  such a cell:
-  - A verdict's `merge_split_row` merges the whole last row before the break
-    with the whole first row after it, and its prompt asks for a `newline` cell
-    join when the later cell starts a new line. A verdict can't say that only
-    the spanning cells go on and the next row is new.
-  - Assembly's prompt and `verdict_joins` allow exactly one row with cells from
-    both pages, holding only those two rows' cells. Carrying a spanning cell
-    that starts in an earlier row past the break, to join the later text to it
-    or to take in the later page's empty cells under it, makes a second such
-    row, so the check rejects the correct answer.
-
-  The 2026-12-02 run on the Global Proficiency Framework for Mathematics
-  (`data/gpf_math.pdf`, 183 pages) hit this at 2 of its 35 split rows, both in
-  Table 3. At PDF pages 21–22 the model cut the N5 and N5.1 spans from three
-  rows to two and left "relative magnitude", the end of N5.1's text, in a cell
-  of its own, so N5.1.3 lost N5 and N5.1. At pages 22–23 the verdict merged the
-  separate rows M1.2.2 and M1.2.3 into one cell with one set of grade marks
-  (grades 4–9, where the PDF gives 8–9 and 4–7), and M1.2.3 to M1.2.9 lost M1
-  and M1.2. The run on the Global Proficiency Framework for Reading
-  (`data/gpf_reading.pdf`, 194 pages) hit it at 5 of its 56 split rows. Each is
-  a real split row beside spanning cells that go on empty, and the model ended
-  12 spans at the break, so rows after it lost their construct or subconstruct,
-  such as R1.3.2 and R1.3.3 at pages 19–20, which lost R1 and R1.3. No text was
-  lost in either run. The fix needs a verdict join for a spanning cell that goes
-  on, and an assembly prompt and check that let the later text join that cell
-  and keep its span. The user chose on 2026-12-02 to leave it for later.
-
-- **A joined unit's role and label (assembly, not yet scheduled).** A unit
-  joined across pages takes its role and label from its first piece
-  (`_answer_unit` in `assembling/chains.py`). When a chain's table starts with a
-  heading item, such as a box title the model puts in the table's first row, the
-  table gets role `heading` and label `heading`, and the outline can use it as a
-  section heading. In the 2026-12-02 run on
-  `data/afrikaans_math_grade_1_term_1.pdf` (257 pages), the "Kontrolelys •
-  Checklist" box on PDF page 10 and the table that carries it on to page 11
-  became one table with role `heading`. The outline made it a node, so the 14
-  units under it have "heading", its label, as the last `section_path_text`
-  entry instead of the box's title. The CAPS Grade 3 run
-  (`data/caps_english_hl_grade_3_fs.pdf`) has one more at PDF pages 89–90, which
-  the outline left out. Taking the role and label from a piece of the unit's own
-  kind, such as the table piece for a table, where there is one, would fix both.
-  The user chose on 2026-12-02 to leave it for later.
-- **Pictures inside table cells (page extraction, not yet scheduled).** The
-  extractor sometimes leaves the pictures in a table's cells out of its answer,
-  and no check notices. `text_dropped` catches only text printed in a picture
-  that the text layer also holds. In the 2026-12-02 Afrikaans run this happened
-  on 3 of 257 pages. PDF page 8 lost all 7 pictures in its support materials
-  table, while its English version on page 9 kept them as figures. Page 11 lost
-  all 19 pictures in the manipulatives checklist, and page 212 lost the row of
-  resource pictures in the week 10 table, which came out as one empty cell. Only
-  the QR card's printed text on page 8 was flagged. A check that compares the
-  large images the PDF places on a page with the answer's figures could send
-  such an answer back, though one figure often covers several images. The user
-  chose on 2026-12-02 to leave it for later.

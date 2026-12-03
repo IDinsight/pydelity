@@ -55,6 +55,21 @@ body text and a footnote that both carry on. Each piece names:
   - `repeat`: the later cell only repeats the earlier cell's text, such as a row
     label printed again with "(continued)", so the text is kept once
   - `null`: either cell has no text
+- for `append_rows` and `merge_split_row`, each cell of the earlier page's table
+  that goes on past the break and covers rows on the later page, while the other
+  cells of its rows end there (`continuing_cells`), such as a label that spans
+  the rows beside it. The list is empty when no cell goes on. The first row
+  after the break is still a new row or the split row's continuation, as the
+  join says. Each entry names:
+  - the cell, by its row in the earlier table (`earlier_row`) and its position
+    in that row (`earlier_cell`), from 0. Its rows reach the earlier table's
+    last row.
+  - the cell under it in the later table's first row after the repeated header
+    rows (`later_cell`), or `null` when that row has no cell there
+  - how the later cell's text joins the earlier cell's (`text_join`), with the
+    values of `cell_joins`, including `repeat` for a label printed again, or
+    `null` when either cell has no text or there is no later cell. In a split
+    row, that later cell gets `null` in `cell_joins`.
 - for a table, how many rows at the top of the later page's table repeat the
   earlier table's header (`repeated_header_rows`), `0` when none do
 - the items above the continued unit on the later page that repeat what the
@@ -247,6 +262,14 @@ page starts a new line, such as a new bullet or sub-heading. When a line of the
 cell's text runs across the break, the cell joins as text does, with `space`,
 `no_space` or `dehyphenate`.
 
+A cell that spans several rows, such as a section label beside its rows, can go
+on past the break while the rows beside it end there. The instructions ask the
+model to list such a cell in `continuing_cells`, whether the later page prints
+more of its text, prints it again or leaves the cells under it empty. When a
+page gives the label's column as one cell per row, such as its text over empty
+cells, the model names the cell in the table's last row, even when it is empty,
+since that is the cell that reaches the last row.
+
 Code can't check these rules. It would need to know how each language ends a
 sentence and marks a bullet or sub-heading, and a page file gives each item one
 box, not one per line or row, so it doesn't show where a line stops or how much
@@ -276,10 +299,16 @@ kinds, that no piece ends or starts in page furniture, that the header rows a
 verdict counts as repeated match the earlier table's header, that each repeated
 item matches text printed on the earlier page, that each `repeat` cell matches a
 cell of the split row on the earlier page, and that each marker's text is in the
-item or cell that carries it. A verdict that fails a check goes back to the
-model with the failures listed, up to `advanced.page_breaks.check_retries` times
-(2 by default). When retries run out, pydelity keeps the last verdict, puts each
-check it still fails on the review list and goes on with the run.
+item or cell that carries it. For each cell that goes on past the break, they
+test that its rows reach the earlier table's last row, that its later cell is in
+the later table's first row after the repeated header rows, that it has no text
+join without a later cell, that no earlier or later cell is named twice, that a
+split row gives its later cell `null` in `cell_joins`, and that a later cell
+joined by `repeat` matches the earlier cell's text. A verdict that fails a check
+goes back to the model with the failures listed, up to
+`advanced.page_breaks.check_retries` times (2 by default). When retries run out,
+pydelity keeps the last verdict, puts each check it still fails on the review
+list and goes on with the run.
 
 **The hint** compares the verdict with what the survey found. `start_markers`
 flags a piece whose start on the later page begins with one of the survey's
@@ -332,10 +361,12 @@ verdict, its check failures or its hint differences. The second verdict goes
 through the same checks and retries.
 
 pydelity then compares the two verdicts on whether anything continues and, for
-each piece, where it ends and starts, its join, its text join, its cell joins
-and its repeated header rows. Repeated items, markers, containers, boxes in two
-forms and the reason are not compared. Boxes in two forms are listed from both
-verdicts instead. See [A box in two forms](#a-box-in-two-forms).
+each piece, where it ends and starts, its join, its text join, its cell joins,
+its cells that go on past the break and its repeated header rows. A cell that
+goes on is compared by its later cell and text join. Repeated items, markers,
+containers, boxes in two forms and the reason are not compared. Boxes in two
+forms are listed from both verdicts instead. See
+[A box in two forms](#a-box-in-two-forms).
 
 The verdict file always keeps the first verdict. When the two verdicts match,
 the comparison adds nothing to the review list. When they differ, each

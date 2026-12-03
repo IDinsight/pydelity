@@ -148,8 +148,9 @@ Each way the verifier's verdict differs from the judge's is a review issue. Its
 `continuing_cells`, `end`, `join`, `piece`, `repeated_header_rows`, `start`,
 `text_join`, each verdict's value as `kept` and `verifier`, the `item` and
 `entry` where the piece ends on the page before the break, null when no piece
-applies, and the `cell` of one cell's join. The verdict file's `verification`
-keeps each difference.
+applies, the `cell` of one cell's join, and the `row` and `cell` of one
+continuing cell's cell in the earlier page's table. The verdict file's
+`verification` keeps each difference.
 
 ## Boxes in two forms
 
