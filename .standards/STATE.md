@@ -14,7 +14,8 @@
 `.standards/docs/specs/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
 `Development`:
 `.standards/docs/development/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`AC-111: rerun GPF math, GPF reading, the Afrikaans Grade 1 maths guide and CAPS Grade 3 with real Anthropic models at d2435b8 or later, then accept the pages where the three faults showed or raise issues; no rerun on the fixed code exists yet (final review G-2).`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

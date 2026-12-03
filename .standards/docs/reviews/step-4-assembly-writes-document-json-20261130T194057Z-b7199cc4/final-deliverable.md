@@ -7,17 +7,57 @@ ReviewKind: FINAL_DELIVERABLE
 # Review Report
 
 `Cycle`: `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`
-`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `COMPLETE` `User Style`: `tony`
+`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `BLOCKED` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
 
-- Cycle mode `STANDARD`, completion policy `FULL_DELIVERABLE`, project mode
-  `BROWNFIELD`. Handoff `RESUME` from `DOCUMENTING`: recovery frame 1 (owner
-  Documenter, for F-001, `ResumeAt: REVIEWING_FINAL`, `RerunThrough: NONE`) was
-  popped with no rerun. Recovery and outstanding obligations are inactive.
+- **Fourth assessment (current, 2026-12-02, the twelfth user rework).** Cycle
+  mode `STANDARD`, completion policy `FULL_DELIVERABLE`, project mode
+  `BROWNFIELD`. Handoff `FORWARD` from `DOCUMENTING`. Recovery frame 1 (the
+  twelfth user rework, from `SYNCHRONIZING`, owner Scoper,
+  `ResumeAt: SYNCHRONIZING`, `RerunThrough: REVIEWING_FINAL`) is active, and
+  this review is its last rerun state. Outstanding obligations are inactive.
   `BaselineReconciliation` and `PendingVerificationCadence` are `NONE`. `check`
-  passed at entry (R17).
-- **Third assessment (current, 2026-12-02, re-review of F-001).** HEAD `c37fff1`
+  at entry reported nine problems, all in this report: `COMPLETE` without
+  `AC-103`, `AC-104`, `AC-106` to `AC-108` and `AC-110` to `AC-113` (R26). This
+  assessment reconciles them.
+- HEAD `d2435b8` (Documenter's commit, made by the user during this review;
+  `STATE.md` and the outputs were staged at entry with the same content), clean
+  working tree. Git blob IDs, first 12 hex digits: scope `9e8c67902e96`, design
+  `a66d140c2c70`, plan `6e9a60b501b2` (`COMPLETE`, `AFTER_IMPLEMENTATION`),
+  verification `fb54c7fb9ae6` (`COMPLETE`, `REVERIFY`, `FULL`), implementation
+  review `813b12b17807` (`COMPLETE`, fifth re-review at `8030c1d`),
+  documentation record `cee75873f2f2` (`COMPLETE`), `.standards/CONTEXT.md`
+  `f334dfab526c`. Deliverable: `README.md` `f187bfdeae0d` (unchanged),
+  `artifacts/next_cycle_inputs.md` `db1a81055d8a`, guides `assembly.md`
+  `ea599e2851c3`, `costs.md` `8fb002c06b39`, `outputs.md` `7f9f7261370d`,
+  `page-breaks.md` `255eb3592106`, `page-extraction.md` `a9b1ae2eeb31`,
+  `verifiers.md` `9f4cd13f1d96`, `start/first-survey.md` `ad6ddb07ca0d`,
+  reference `page-break-checks.md` `efba0bc09d14`,
+  `scripts/generate_reference_docs.py` `3a41a4c4109f`; trees `src`
+  `1e44e3cc2b42`, `tests` `62eecf16c5d5`, `scripts` `d32b6dd52a8c`, `examples`
+  `6b29ffdb7f15`, `docs/src/content/docs` `3a081705bfc5`. Each output's blob ID
+  equals the one the documentation record gives.
+- Range: `1796771` (this report's pass before the rework) to `d2435b8`. Commits:
+  `6cdcf89` (`next_cycle_inputs.md`, the three entries), `5d94404` (scope:
+  `AC-103` to `AC-113`, `AC-105` and `AC-109` retired), `64211ab` and `23f3e6c`
+  (design: decisions 23 to 25), `49b6350`, `1836422`, `1c8caa3`, `c5fdd7a`
+  (source and generated reference pages), `8445816`, `8030c1d` (tests),
+  `c28bcb7`, `9c1574c` (implementation review), `e5d2829` (plan), `d2435b8`
+  (docs, documentation record, `STATE.md`). `src`, `tests`, `pyproject.toml`,
+  `uv.lock`, `.github`, `examples` and `README.md` are unchanged from `8030c1d`,
+  the implementation review's assessed head; `scripts/` changed only in one
+  prose literal (R27).
+- Real runs: every run folder under `pydelity-output/` predates the fixes. The
+  newest, `real-0.5.0b/extra/` (imnci, GPF math, GPF reading, CAPS Grade 3, the
+  Afrikaans guide), were made between 13:00 and 15:06 local time on 2026-12-02,
+  before `1836422` (17:06) and `c5fdd7a` (20:44); they are the runs that found
+  the three faults. No `run.json` is newer than `c5fdd7a` (R34).
+- Session: this assessment runs in a fresh `/reviewer` conversation holding no
+  authoring history, on Claude Opus 5.5; the authoring models are not recorded
+  and the client gives no session metadata. No subagent was used. Project
+  references loaded: `NONE`.
+- **Third assessment (history, 2026-12-02, re-review of F-001).** HEAD `c37fff1`
   (= `origin/tz6/step4`), clean working tree. Range `bf33248..c37fff1`:
   `8906985` (this report and `STATE.md`, routing F-001) and `c37fff1`
   (Documenter's correction). Changed since the second assessment, by blob ID:
@@ -93,11 +133,14 @@ ReviewKind: FINAL_DELIVERABLE
 
 "Implementation review" means
 `.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md`
-(third re-review, at `b459d04`) and its Tester references. "Reused" means the
-row's evidence rests on code and tests unchanged since `b459d04`, with the full
-suite passing again here (R10), which still holds at `c37fff1` (R21). Guides
-were read against the code for each row's behavior (R5 at `18ed378`; R11 for the
-pages the eleventh rework changed; R18 for F-001's correction).
+(fifth re-review, at `8030c1d`) and its Tester references. "Reused" means the
+row's evidence rests on code and tests unchanged since `8030c1d`, with the full
+suite passing again here at `d2435b8` (R27). The twelfth rework changed page
+extraction, page-break verification and assembly code; the implementation review
+reassessed every row against it, and rows it did not touch keep their earlier
+disposition. Guides were read against the code for each row's behavior (R5 at
+`18ed378`; R11 for the eleventh rework's pages; R18 for F-001's correction; R31
+for the twelfth rework's pages).
 
 | Obligation                                                                             | Assessed evidence                                                                                                                                                                                                                                                                                           | Current disposition                                                                                                     |
 | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -110,34 +153,43 @@ pages the eleventh rework changed; R18 for F-001's correction).
 | AC-039, AC-040, AC-041, AC-042, AC-043, AC-044, AC-085, AC-091, AC-093                 | Implementation review rows; R10; `translation.md` (R11)                                                                                                                                                                                                                                                     | Supported. Reused. AC-039 now holds per text, a figure's description included.                                          |
 | AC-045, AC-046, AC-047, AC-048                                                         | Implementation review rows; R10; `verifiers.md` (R11)                                                                                                                                                                                                                                                       | Supported. Reused.                                                                                                      |
 | AC-049, AC-050, AC-051, AC-052, AC-053, AC-054, AC-056, AC-057, AC-058, AC-059, AC-094 | Implementation review rows; R10; R13 (estimate); `costs.md`, `reruns.md`, `outputs.md` (R11)                                                                                                                                                                                                                | Supported. Reused.                                                                                                      |
-| AC-064                                                                                 | Implementation review row; R10 (369 passed)                                                                                                                                                                                                                                                                 | Supported. Reused.                                                                                                      |
+| AC-064                                                                                 | Implementation review row; R27 (412 passed)                                                                                                                                                                                                                                                                 | Supported. Reused.                                                                                                      |
 | AC-065, AC-066                                                                         | CI on pull request 30 at `b50aa19` (R4); implementation review's `AC-066` limitation; R10, R12, R14 locally                                                                                                                                                                                                 | Supported. No CI run covers the source since `b50aa19`; see L9.                                                         |
 | AC-067                                                                                 | Implementation review row (Tester EE 14)                                                                                                                                                                                                                                                                    | Supported. Reused.                                                                                                      |
 | AC-068                                                                                 | README intro and bullets, `pyproject.toml` description (R5; unchanged since)                                                                                                                                                                                                                                | Supported.                                                                                                              |
 | AC-069                                                                                 | Manifest `0.4.0`; release-please files, `CHANGELOG.md`, `uv.lock` and `.github/` unchanged from `main` (R16)                                                                                                                                                                                                | Supported for release readiness, as the scope limits in-cycle evidence. The release follows sign-off and merge. See L2. |
-| AC-070                                                                                 | Guides and start pages (R5, R11, R18); docs build and link check (R19)                                                                                                                                                                                                                                      | Supported.                                                                                                              |
-| AC-071                                                                                 | Reference pages regenerated from `HEAD` match the committed pages (R12); guides link to them (R14)                                                                                                                                                                                                          | Supported.                                                                                                              |
-| AC-072                                                                                 | README and docs commands and examples (R5, R11); the changed estimate lines are pydelity's output on the stand-in (documentation record C9)                                                                                                                                                                 | Supported.                                                                                                              |
+| AC-070                                                                                 | Guides and start pages (R5, R11, R18, R31); docs build and link check (R29)                                                                                                                                                                                                                                 | Supported.                                                                                                              |
+| AC-071                                                                                 | Reference pages regenerated from `d2435b8` match the committed pages (R28); guides link to them (R29)                                                                                                                                                                                                       | Supported.                                                                                                              |
+| AC-072                                                                                 | README and docs commands and examples (R5, R11, R31); the changed estimate lines are pydelity's output on the stand-in (documentation record C9, C25), in the range R33 measures                                                                                                                            | Supported.                                                                                                              |
 | AC-073                                                                                 | `next_cycle_inputs.md` 0.4.0 entry (unchanged since the first assessment, which read it against `c8b8701`)                                                                                                                                                                                                  | Supported.                                                                                                              |
-| AC-074                                                                                 | `next_cycle_inputs.md` diff `18ed378..bf33248` read in full against the scope, design, code and R9 (R16)                                                                                                                                                                                                    | Supported.                                                                                                              |
+| AC-074                                                                                 | `next_cycle_inputs.md` diffs `18ed378..bf33248` (R16) and `9c1574c..d2435b8` (R32) read in full against the scope, design, code and R22 to R24                                                                                                                                                              | Supported. See L13 for one number carried from the design.                                                              |
+| AC-103                                                                                 | Implementation review row (Tester W09, W23–W26); R27; `page-extraction.md` (R31)                                                                                                                                                                                                                            | Supported. Reused. Not yet seen on real models: G-2.                                                                    |
+| AC-104                                                                                 | Implementation review row (Tester W09–W11); R27; `assembly.md`, `outputs.md` against `_table`, `_answer_table`, `_placed_in` (R31)                                                                                                                                                                          | Supported. Reused. Not yet seen on real models: G-2.                                                                    |
+| AC-106                                                                                 | Implementation review row (Tester W01–W03, W12–W22, S03, S06); R27; `page-breaks.md`, `outputs.md`, reference `page-break-checks.md` (R28, R31)                                                                                                                                                             | Supported. Reused. Not yet seen on real models: G-2.                                                                    |
+| AC-107                                                                                 | Implementation review row (Tester W01–W07, S01–S12; its two spanning-cell findings resolved); R27; `assembly.md` (R31)                                                                                                                                                                                      | Supported. Reused. Not yet seen on real models: G-2.                                                                    |
+| AC-108                                                                                 | Implementation review row (Tester W08); R27; `assembly.md` against `_answer_unit` (R31)                                                                                                                                                                                                                     | Supported. Reused. Not yet seen on real models: G-2.                                                                    |
+| AC-110                                                                                 | `page-breaks.md`, `assembly.md`, `page-extraction.md`, `outputs.md`, `verifiers.md` (R31); reference pages (R28)                                                                                                                                                                                            | Supported.                                                                                                              |
+| AC-111                                                                                 | None: no rerun exists on code with the fixes (R34)                                                                                                                                                                                                                                                          | **Gap**, needs the user's reruns and acceptance: G-2.                                                                   |
+| AC-112                                                                                 | Implementation review row (Tester W27–W33); R27; `page-extraction.md` "Pictures inside tables", `outputs.md`, `verifiers.md` against `check_images_dropped` and `read_page_text` (R31)                                                                                                                      | Supported. Reused. Not yet seen on real models: G-2.                                                                    |
+| AC-113                                                                                 | Implementation review row (Tester W01–W33, S01–S12); R27                                                                                                                                                                                                                                                    | Supported. Reused.                                                                                                      |
 | AC-098                                                                                 | Implementation review row (Tester E2, E3, E4, EE 15); R10; `page-extraction.md`, reference `page-json.md` (R11, R12)                                                                                                                                                                                        | Supported. Confirmed on real models (R22); the user accepted the runs (G-1).                                            |
 | AC-099                                                                                 | Implementation review row (Tester E4, EE 15); R10; `translation.md` (R11)                                                                                                                                                                                                                                   | Supported. Confirmed on real models (R24); the user accepted the runs (G-1).                                            |
 | AC-100                                                                                 | R13: assembly's expected cost on copies of the six 2026-12-01 default folders, $1.904975 before page files exist (HEAD) and $1.431096 with page files and verdicts (`e46a527`, whose estimate code equals HEAD's), both within $0.78–$2.33 of $1.545433 spent; implementation review row (Tester EE 16, E1) | Supported. R23 repeats it on the 2026-12-02 runs.                                                                       |
 | AC-101                                                                                 | R11: each of the twelve statements L4 listed, read against the code; R18: statements 7, 8, 11 and 12 as corrected                                                                                                                                                                                           | Supported. F-001 (a) to (d) resolved. All twelve statements hold.                                                       |
 | AC-102                                                                                 | `page-extraction.md`, `assembly.md`, `translation.md`, `costs.md` (R11, R18); reference `page-json.md`, `document-json.md`, `cost-jsonl.md` (R12)                                                                                                                                                           | Supported. F-001 (e) resolved.                                                                                          |
-| AC-075                                                                                 | 2026-12-02 `default/` runs on the current code (R22, R23)                                                                                                                                                                                                                                                   | Supported. The user accepted the runs on 2026-12-02 (G-1).                                                              |
-| AC-076                                                                                 | 2026-12-02 `verify/` runs on the current code (R22, R23)                                                                                                                                                                                                                                                    | Supported. The user accepted the runs on 2026-12-02 (G-1).                                                              |
-| AC-077                                                                                 | 2026-12-02 `translate/` runs on the current code (R24)                                                                                                                                                                                                                                                      | Supported. The user accepted the runs on 2026-12-02 (G-1).                                                              |
+| AC-075                                                                                 | 2026-12-02 `default/` runs at `c37fff1` (R22, R23)                                                                                                                                                                                                                                                          | Supported. The user accepted the runs on 2026-12-02 (G-1); the scope keeps them for the twelfth rework.                 |
+| AC-076                                                                                 | 2026-12-02 `verify/` runs at `c37fff1` (R22, R23)                                                                                                                                                                                                                                                           | Supported. The user accepted the runs on 2026-12-02 (G-1); the scope keeps them for the twelfth rework.                 |
+| AC-077                                                                                 | 2026-12-02 `translate/` runs at `c37fff1` (R24)                                                                                                                                                                                                                                                             | Supported. The user accepted the runs on 2026-12-02 (G-1); the scope keeps them for the twelfth rework.                 |
 
 ## Checks and Results
 
 R0 to R9 are from the first assessment at `18ed378`, on 2026-12-01; R10 to R16
-are the second assessment's, at `bf33248` on 2026-12-02; R17 to R21 are this
-assessment's, at `c37fff1` on 2026-12-02. All from
-`/Users/tzz/Projects/private/idi/pydelity`, macOS arm64, `.venv` CPython 3.13,
-whose editable install links each module to `src/`. Reviewer diagnostics; they
-do not replace Tester's formal evidence. R1 to R3 are superseded by R10, R12 and
-R14.
+are the second assessment's, at `bf33248` on 2026-12-02; R17 to R25 are the
+third assessment's, at `c37fff1` and `6660dc7` on 2026-12-02; R26 to R34 are the
+fourth assessment's, below. All from `/Users/tzz/Projects/private/idi/pydelity`,
+macOS arm64, `.venv` CPython 3.13, whose editable install links each module to
+`src/`. Reviewer diagnostics; they do not replace Tester's formal evidence. R1
+to R3 are superseded by R10, R12 and R14.
 
 - **R0.** `node .standards/bin/check.mjs`: "STANDARDS check passed." (exit 0).
 - **R1.** (superseded by R10) 366 passed; doctests 49 passed, 1 skipped; ruff,
@@ -413,6 +465,93 @@ R14.
   the handoff first flagged 27 IDs the table covered only as ranges (such as
   `AC-001`–`AC-010`); with each ID written out it passed (exit 0).
 
+Fourth assessment, 2026-12-02, at `d2435b8`, same machine and `.venv`. R26 to
+R34 supersede R10, R12, R14, R19 and R20 for the current content.
+
+- **R26.** `node .standards/bin/check.mjs` at entry: nine problems, each this
+  report being `COMPLETE` without one of `AC-103`, `AC-104`, `AC-106`, `AC-107`,
+  `AC-108`, `AC-110`, `AC-111`, `AC-112`, `AC-113`. No problem in any other
+  file.
+- **R27.** `git diff --quiet 8030c1d HEAD` over
+  `src tests pyproject.toml uv.lock .github examples README.md`: no change.
+  `git diff --stat 8030c1d HEAD -- scripts`: `generate_reference_docs.py` only,
+  4 added and 2 removed lines, all inside one prose literal.
+  `.venv/bin/pytest --numprocesses auto -p no:cacheprovider -q`: 412 passed (70
+  warnings), exit 0. `--doctest-modules src`: 52 passed, 1 skipped, exit 0.
+  `ruff check`, `ruff format --check` (124 files), `ty check` on
+  `scripts src tests`, `interrogate src` (100%): exit 0.
+- **R28.** `git archive HEAD` into `$TMPDIR/fr4/ref`,
+  `scripts/generate_reference_docs.py` there ("Wrote 16 reference pages"),
+  Prettier 3.10.1 from prek's cache on the reference folder, `diff -r` against
+  the working tree: no difference apart from the untracked `reference/.claude`
+  editor folder.
+- **R29.** In `docs/`: `pnpm run build` (37 pages, exit 0),
+  `pnpm run check-links` ("Checked local links and fragments in 37 HTML
+  pages.").
+- **R30.** Outside the sandbox, which blocks prek's cache:
+  `.venv/bin/prek run markdownlint-cli2 --all-files` passed; the tree stayed
+  clean.
+- **R31.** `git diff 9c1574c d2435b8` of each changed guide, the start page, the
+  generator literal and `page-break-checks.md`, read against the code at
+  `d2435b8`, each statement for every case it covers:
+  - Role and label: `_answer_unit` takes them from the first piece in reading
+    order whose item has the unit's kind, else the first piece; a one-item unit
+    goes through `_item_unit`. `assembly.md` matches.
+  - Cell `figures`: `_answer_table` lists the answer's figures, then
+    `_placed_in` the cell's sources; a copied row and a one-page table use
+    `_table`, which lists the figures placed in each cell. `_offered_figures`
+    skips placed figures while letting them continue the run after a table.
+    `assembly.md` and `outputs.md` match, and so do the cases listed by no cell
+    and the `artifact` case, as the design's risks give them.
+  - Continuing cells in verdicts: `ContinuingPiece.continuing_cells` (null for
+    other joins), `_earlier_cell_problems`, `_later_cell_problems`,
+    `_named_twice_problems`, the `merge_split_row` `null` rule and
+    `_continuing_repeat_problems` give the checks `page-breaks.md` lists.
+    `_pair_differences` compares continuing cells only when the two joins match,
+    by earlier cell, on `later_cell` and `text_join` (`_later_value`), with
+    `row` and `cell` in the details, as `page-breaks.md`, `outputs.md` and the
+    regenerated `page-break-checks.md` say. Two paired pieces with the same
+    table join and a null list arise only from a verdict that fails its checks.
+  - Assembly's join and its skips: `_continuing_cells` skips the three cases
+    `assembly.md` lists; the spanning-cell checks are described as the
+    implementation review found them, the label split at a middle page included.
+  - `images_dropped`: `read_page_text` keeps image placements whose shorter side
+    on the displayed page is at least 18 points (`_MIN_IMAGE_SIDE`), boxes
+    through the page's rotation matrix; `check_images_dropped` counts an image
+    whose center lies in the table's box unless the table's box lies inside it,
+    and treats it as covered when its center lies in a figure's box.
+    `page-extraction.md`, `outputs.md` and `verifiers.md` match, the clipping
+    limit included. `figure.cell` and the `content` check follow `FigureCell`
+    and `_figure_cell_problem`.
+  - `first-survey.md`, `costs.md`, `verifiers.md`: only the estimate lines
+    changed (R33).
+- **R32.** `next_cycle_inputs.md` diff `9c1574c..d2435b8` read in full against
+  the scope, the design's decisions 23 to 25 and risks, R22 to R24 and this
+  report's L12: the three decisions, the versions note, the old-files risk, the
+  spanning-cell, placed-figure and `images_dropped` limits, the 2026-12-02 runs
+  and their spend, and the extra runs' faults all match. Scoper's three entries
+  are gone from "Pushed to later steps" and "Loose ends" points at `AC-111`.
+  With `$TMPDIR/fr4/imgs.py` (PyMuPDF `get_image_info`, boxes through the
+  rotation matrix): the Afrikaans guide's PDF pages 8, 11 and 212 place 37, 67
+  and 6 images, whose shorter sides run from 10.9 to 107.1 points (parts 10.9 to
+  15.3, pictures from 19.4); GPF math PDF pages 21–23 and CAPS Grade 3 PDF pages
+  89–90 place none. See L13.
+- **R33.** With no API key set, from `$TMPDIR/fr4/est`,
+  `pydelity.estimate(<repo>/tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf, output_dir=..., pause=False)`:
+  extraction about $0.277, at most $4.958 (2 pages, 6 requests), page-break
+  verification about $0.149, at most $2.512. These are made before any survey
+  exists, so they don't reproduce the docs' lines, which come after the stand-in
+  survey (documentation record C25), but they fall in the same range. The
+  estimate code is unchanged since the implementation review.
+- **R34.** `find . -name run.json -newer <2026-12-02 20:44>` outside `.venv`:
+  none. `real-0.5.0b/extra/` holds the runs of 13:00–15:06; their page files for
+  the Afrikaans guide's PDF pages 8, 11 and 212 (`pages/0007.json`, `0010.json`,
+  `0211.json`) hold no figure. Page files with a figure, verdicts with a piece
+  and the chain answers built on them fail to load or no longer match and are
+  made again, while a page file with no figure is reused (design,
+  `next_cycle_inputs.md` Risks). Spend in those folders' `cost.jsonl`: GPF math
+  $47.77, GPF reading $47.82, Afrikaans $57.90, CAPS Grade 3 $37.08.
+
 ## Findings
 
 ### F-001 — Five corrected or new doc statements are still false in some cases they cover
@@ -500,12 +639,30 @@ R14.
   the pages named, the generated reference pages left as they are unless a
   docstring they render says otherwise.
 
-No open findings. The implementation review's
+No open findings. The fourth assessment found **no material findings** in the
+twelfth rework's docs, `next_cycle_inputs.md` or code-side evidence. The
+implementation review's four findings, from
 `.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-001`
-and `#F-002` stay resolved.
+on, stay resolved.
 
 ## Questions, Limitations, and Later Dependencies
 
+- **G-2, `AC-111`: open, blocking (matches `Active Work.BlockedOn`).** No rerun
+  exists on code with the three fixes (R34), so nothing shows yet on real models
+  that GPF math PDF pages 21–23 and GPF reading's split rows such as PDF pages
+  19–20 keep their spanning labels, that Afrikaans PDF pages 10–11 and CAPS
+  Grade 3 PDF pages 89–90 give table units and no outline node, and that
+  Afrikaans PDF pages 8, 11 and 212 place their pictures in their cells.
+  Consequence: the final-deliverable gate cannot pass. Required user action:
+  rerun the four PDFs with real Anthropic models at `d2435b8` or later and
+  accept those pages, or raise issues. A run on a copy of each `extra/` folder
+  without `overwrite` makes again every page file with a figure and every
+  verdict with a piece, but reuses the Afrikaans page files for PDF pages 8, 11
+  and 212, which hold no figure, so those pictures would stay missing unless
+  those three page files are removed or the run uses `overwrite`. The earlier
+  runs spent about $190 on the four PDFs together. Next check: read the new
+  folders' page files, verdicts and `document.json` on the named pages, as R22
+  did.
 - **G-1, `AC-075` to `AC-077`: closed 2026-12-02.** The user accepted all three
   sets of 2026-12-02 runs on the current code (`real-0.5.0b/default/`, `verify/`
   and `translate/`) and raised no issue. The four points put to the user were
@@ -599,16 +756,52 @@ and `#F-002` stay resolved.
   limits the files to runs past that point, so no reader is told a wrong
   outcome. The exit-code table's row for `1` does not name the folder case,
   which the paragraph under it does (documentation record's note).
+- **L13: two small record points (not material).** The design's context and
+  `next_cycle_inputs.md` (Risks and the extra runs) say the Afrikaans guide's
+  pictures are "19 to 145 points on their shorter side". The shorter sides run
+  to 107.1 points; 144.5 is the largest longer side (R32). The lower bound,
+  which the 18-point rule rests on, is right, so no reader is misled about which
+  pictures the hint counts. Separately, `page-extraction.md` says a picture in a
+  table cell comes after its table in reading order; the prompt asks for that
+  and no check enforces it, and assembly places such a picture by its `cell`
+  wherever it sits, so nothing in `document.json` depends on it.
+- **The twelfth rework's limits.** The implementation review's limitations (a
+  label split into two cells at a middle page, `joins` skipping a table item
+  with no rows, clipped images in `images_dropped`, a placed `artifact` figure,
+  a placed figure in a list entry) are stated in the guides where a user needs
+  them and in `next_cycle_inputs.md` Risks (R31, R32).
 - The implementation review's other limitations (list-entry boundaries in chain
   answers, references with leading zeros, saved answers after the reworks, the
   pause before translation after a later verifier correction, the simplifier
   cost on text already in the target language, OpenAI coverage of the arbiter
   and verifiers) still apply. `next_cycle_inputs.md` records each.
-- Earlier later dependencies: `AC-068`, `AC-070` to `AC-074`, `AC-101` and
-  `AC-102` resolved by Documenter (rows above). `AC-069`'s release follows
-  sign-off and merge.
+- Earlier later dependencies: `AC-068`, `AC-070` to `AC-074`, `AC-101`, `AC-102`
+  and `AC-110` resolved by Documenter (rows above). `AC-111` is G-2. `AC-069`'s
+  release follows sign-off and merge.
 
 ## Progress and Conclusion
+
+- **Fourth assessment (current, 2026-12-02, at `d2435b8`).** Done: every input
+  identified (Assessed Inputs); code and tests unchanged since the
+  implementation review's `8030c1d`, suite, doctests and lint pass (R27);
+  reference pages regenerate identically (R28); docs build, links and
+  markdownlint pass (R29, R30); the twelfth rework's guide changes read against
+  the code (R31) and `next_cycle_inputs.md` against the records and the PDFs
+  (R32); the estimate lines checked (R33). No material finding.
+- Every current AC is supported with current evidence except `AC-111`, which has
+  none: the user's reruns on the fixed code do not exist yet (G-2). That is a
+  material gap, so the gate does not pass. Status `BLOCKED`, with
+  `Active Work.BlockedOn` set to G-2's question. Recovery frame 1 stays active.
+- Next action: once the user reports the reruns, check that inputs still match
+  this assessment's identities, read the new folders on the pages `AC-111`
+  names, record the user's acceptance or route any issue to its owner, then on a
+  pass pop frame 1 and hand off `RESUME` to `SYNCHRONIZING`.
+- Summary: the docs for the three fixes are accurate and the code checks still
+  pass, but the review can't finish until you rerun GPF math, GPF reading, the
+  Afrikaans guide and CAPS Grade 3 on the fixed code and look at the pages where
+  the faults showed.
+
+Third assessment (history):
 
 - Done this assessment (third, at `c37fff1`): every input compared with the
   second assessment's identities, and only the six corrected pages, the
@@ -629,9 +822,10 @@ and `#F-002` stay resolved.
   supported. Every current AC from `AC-001` to `AC-102` is supported with
   current evidence. No finding is open, no material gap remains, and no
   obligation or recovery frame is active.
-- Status `COMPLETE`: the final-deliverable gate passes. `Active Work.BlockedOn`
-  is cleared and the work hands off `FORWARD` to `SYNCHRONIZING`;
-  `node .standards/bin/check.mjs` passed after the handoff was written.
+- Status then `COMPLETE`: the final-deliverable gate passed.
+  `Active Work.BlockedOn` was cleared and the work handed off `FORWARD` to
+  `SYNCHRONIZING`; `node .standards/bin/check.mjs` passed after the handoff was
+  written. The twelfth user rework reopened this report.
 - Remaining limitations (L2, L3, L5, L9 to L12 and the implementation review's)
   are recorded above; none is material under the review bar. L12 is new in this
   review and not yet in `next_cycle_inputs.md`.
