@@ -7,7 +7,7 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 
 `Cycle`: `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`PROPOSED` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
 `NONE`
 
 ## Implementation Contract
@@ -17,7 +17,7 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 - `Architecture`:
   `.standards/docs/specs/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
 - `Request`:
-  `Build assembly, which reads every page file and verdict and writes document.json (chains joined by one model request each with code copying the text, decisions at breaks whose judgments differ, an outline, plain versions), and translation after it, off by default; give both the settings, pauses, estimate, spend control, reuse, opt-in verifiers, review list, report, Python functions, smoke test and reference pages, ready for release 0.5.0. The eleventh user rework adds a figure description's own language in page files and document.json, and an assembly estimate built on measured sizes. The twelfth adds cells that span rows past a break, a joined unit's role and label from a piece of its own kind, and pictures placed in table cells with a hint for those left out.`
+  `Build assembly, which reads every page file and verdict and writes document.json (chains joined by one model request each with code copying the text, decisions at breaks whose judgments differ, an outline, plain versions), and translation after it, off by default; give both the settings, pauses, estimate, spend control, reuse, opt-in verifiers, review list, report, Python functions, smoke test and reference pages, ready for release 0.5.0. The eleventh user rework adds a figure description's own language in page files and document.json, and an assembly estimate built on measured sizes. The twelfth adds cells that span rows past a break, a joined unit's role and label from a piece of its own kind, and pictures placed in table cells with a hint for those left out. The fourth implementation re-review's two spanning-cell findings restate those checks page by page.`
 
 ## Build Steps
 
@@ -2728,6 +2728,107 @@ was added, so no reinstall.
   number, as the artifacts hint does, since the docstring is published in
   `extraction-checks.md`.
 
+### DEV-020 — Spanning cells checked page by page
+
+`Status`: `PENDING` `Depends On`: `DEV-019` `Acceptance`: `AC-106, AC-107`
+
+**Goal**
+
+Build the design's build step 16 (decision 23 as revised, **Joining text**,
+**Checks**) for findings
+`.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-003`
+and
+`.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-004`
+of the fourth implementation re-review: `verdict_joins` accepts nested labels
+that start in different rows and a label over several breaks whose middle page
+gives its column as one cell per row, and fails the wrong answers the review
+listed as limitations of the same rules.
+
+**Affected Area**
+
+`src/pydelity/assembling/chains.py` (`ChainContext.stands_on`, `joins`,
+`_cell_joins`), `src/pydelity/assembling/validators.py` (`check_verdict_joins`
+and its helpers `_continuing_atoms`, `_spanning_cell`, `_spanning_problems`,
+`_reach_problems`, `_split_cells`, `_table_join_problems`),
+`src/pydelity/assembling/prompts.py` (the `continuing_cells` item of the chain
+rules), `src/pydelity/verifying/prompts.py` (the paragraph on cells that go on),
+and the generated `docs/src/content/docs/reference/assembly-checks.md`.
+
+**Expected Outcome**
+
+- `ChainContext.stands_on(cell)` gives the earlier cell a continuing cell stands
+  on: its own earlier cell when the verdicts keep it; when they leave it out as
+  the `repeat` later cell of a continuing cell at the break before, the cell
+  that one stands on; otherwise `None`. `joins` pairs that cell with the
+  continuing cell's later cell by its text join, so a label reprinted on a
+  middle page joins the next page's text to the cell that printed it first.
+- `verdict_joins` checks spanning cells as **Checks** says. A spanning cell is
+  an answer cell that holds a cell a continuing cell stands on, and it carries
+  every continuing cell that stands on a cell it holds. Its page cells are the
+  cells it holds and the left-out later cells of the continuing cells it
+  carries. It fails when a copied row holds a cell a continuing cell stands on
+  (with or without a later cell), and when a spanning cell sits outside the
+  table unit that holds both tables of a piece it carries, holds a cell of
+  another table, misses a named later cell that is kept, lists one table's
+  sources apart or out of page order, holds page cells of one table that do not
+  lie one under another (a left-out later cell first), or has a `row_span` that
+  misses a row of that table unit holding a cell outside spanning cells from a
+  page cell's rows, or, for a continuing cell naming no later cell, from the
+  later table's first row after the repeated header rows. Other spanning cells
+  never count for the reach, so a label inside another keeps its own cell. A
+  continuing cell that stands on no cell is not checked. When spanning cells
+  hold every kept cell of one table, the table unit that holds both is the one
+  holding them and the other table's rows. `coverage` and the other rules do not
+  change.
+- The chain rules' `continuing_cells` item says what decision 23 says: one
+  spanning cell per label in the table unit that holds both tables, its sources
+  page by page and top to bottom on each page, over any number of breaks whether
+  a middle page gives the column as one cell or one per row, a label inside
+  another with a spanning cell of its own, a `row_span` that covers its rows on
+  every page, and every other cell in its own row. The verdict rules' paragraph
+  on cells that go on adds that when a page gives a label's column as one cell
+  per row, the continuing cell names the cell in the table's last row, even when
+  it is empty. Both steps' `PROMPT_VERSION` stays 1, and the
+  `check_verdict_joins` docstring, published as `assembly-checks.md`, follows
+  the new rules.
+- What changes for saved work: answers the old rules accepted now fail, such as
+  a copied page row holding a label with no later cell, a spanning cell placed a
+  row below its earlier rows or holding a cell beside it, and a label split into
+  two cells around a `repeat` on a middle page. Saved verdicts and chain answers
+  are reused, since the prompt versions stay 1, so a folder made at `8445816` or
+  later keeps the chains the old rules split until it is rerun with `overwrite`
+  (the design's risk).
+- Try it, free: `.venv/bin/python -m pytest -q -p no:cacheprovider` and the
+  scratchpad script `check_dev_020.py` that the step report names. The user's
+  reruns on real PDFs belong to `AC-111`.
+
+**Self-Check**
+
+The lint commands; pytest and doctests compared by test ID with a run before the
+step, newly failing tests listed as replaced contracts for Tester; the reference
+generator, Markdown formatter and markdownlint, with only `assembly-checks.md`
+changing; and `check_dev_020.py` in the session scratchpad, on Tester's fixtures
+with the stand-in joiner, with no real request:
+
+- Nested labels that start in different rows (an outer label over rows 1–3 and
+  an inner one in row 3, both going on): the right answer passes and the
+  document joins the table with spans 5 and 3; one whose outer cell holds the
+  inner label fails.
+- Three pages whose middle page gives the label's column as one empty cell per
+  row: one spanning cell over the three pages passes; the Reviewer's four-break
+  probe joins into one table.
+- The review's limitations: a `repeat` later cell whose spanning cell ends at
+  the break, a spanning cell holding a cell beside it, a spanning cell placed a
+  row below its earlier rows, and a label in two cells around a `repeat` on a
+  middle page each fail; the right answer to the last passes and joins the third
+  page's text to the first page's cell; a `merge_split_row` later table whose
+  only kept content is the spanning cell passes.
+- A copied row holding a label with no later cell fails, and the DEV-018 cases
+  (one label, labels starting in one row, `repeat`, empty later cells) still
+  pass.
+- The Reviewer's reproducers in `/tmp/claude-501/rv12-a/test_rv_assembly.py`
+  rerun, with their results recorded.
+
 ## Plan Notes
 
 - Project references loaded: `NONE` (`.standards/project-references/` does not
@@ -2893,3 +2994,18 @@ was added, so no reinstall.
 - DEV-017 to DEV-019 are done and the plan is `COMPLETE` again. Developer hands
   to Tester as a downstream rerun under recovery frame 1, whose `RerunThrough`
   is `REVIEWING_FINAL`.
+- DEV-020 was added on 2026-12-02 as a downstream rerun under recovery frame 2
+  (the fourth implementation re-review's
+  `.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-003`
+  and
+  `.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-004`,
+  owned by Architect, `ResumeAt` `REVIEWING_IMPLEMENTATION`, `RerunThrough`
+  `TESTING`), for the design's build step 16. It replaces the spanning-cell
+  rules DEV-018 built, so DEV-018's notes that the reach counts spanning cells
+  and that a copied row passes with no later cell no longer hold. DEV-018 is not
+  reopened: its verdict field, page-break checks, drops and joins still meet
+  their outcomes, and DEV-020 holds the revised check. Developer had no
+  unfinished assignment when the frame was pushed, so no suspended assignment is
+  saved. No module is added, so no reinstall is needed. Developer plans no real
+  model run. Developer's proposal for the user's approval:
+  `ChainContext.stands_on`.

@@ -14,7 +14,8 @@
 `.standards/docs/specs/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
 `Development`:
 `.standards/docs/development/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Approve the development plan's new step DEV-020 (build step 16, the spanning-cell checks restated page by page) and its name ChainContext.stands_on.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
