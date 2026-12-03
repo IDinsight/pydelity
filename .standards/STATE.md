@@ -1,8 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
-`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
-`PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -28,8 +27,9 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
-`Full reverification of DEV-017 to DEV-019 is complete: AC-103, AC-104, AC-106 to AC-108, AC-112 and AC-113 verified (W01-W33 with controls), AC-110's reference pages current, 116 replaced-contract tests corrected, 400 tests pass on 3.13 and 3.14.`
+`Kind`: `FAILURE` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`:
+`ARCHITECTURE` `Reason`:
+`The verdict_joins spanning-cell rules reject correct answers, so the chain stays split, for nested labels that start in different rows (implementation review F-003, GPF math PDF pages 22-23) and for a label over more than one break whose middle page gives its column as one empty cell per row (F-004).`
 
 ## Recovery
 
@@ -40,6 +40,13 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `SYNCHRONIZING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
 `Twelfth user rework: fix row-spanning cells across page breaks, a joined table's heading role and pictures dropped from table cells.`
 `ResumeAt`: `SYNCHRONIZING` `RerunThrough`: `REVIEWING_FINAL`
+
+### Frame 2
+
+`From`: `REVIEWING_IMPLEMENTATION` `Owner`: `ARCHITECTING` `FailureType`:
+`ARCHITECTURE` `Reason`:
+`The verdict_joins spanning-cell rules reject correct answers, so the chain stays split, for nested labels that start in different rows (implementation review F-003, GPF math PDF pages 22-23) and for a label over more than one break whose middle page gives its column as one empty cell per row (F-004).`
+`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 
