@@ -1,12 +1,16 @@
 """``report.html``, the page that shows a run's results.
 
-It shows the run, its cost and review issues, the profile, the facts, the pages and
-the page breaks. Each extracted page shows its items and containers drawn over the
-page image, beside a list of its items. Other pages show the survey's regions and the
-form fields. Each page break shows its two pages with the items and containers its
-verdict names drawn over them, and the verdict below. It is static HTML with its
-stylesheet inlined, so it runs no JavaScript and loads nothing from elsewhere. Every
-string taken from the PDF, the settings or the model is HTML-escaped.
+It shows the run, its cost and review issues, the profile, the facts, the pages, the
+page breaks and the document. Each extracted page shows its items and containers
+drawn over the page image, beside a list of its items. Other pages show the survey's
+regions and the form fields. Each page break shows its two pages with the items and
+containers its verdict names drawn over them, and the verdict below. The document
+shows its units in reading order, each joined unit with the pages it spans, its page
+furniture, containers, continuation markers and the content left out as repeats,
+with each assembly issue, such as a chain that stays split, on its unit. It is static
+HTML with its stylesheet inlined, so it runs no JavaScript and loads nothing from
+elsewhere. Every string taken from the PDF, the settings or the model is
+HTML-escaped.
 """
 
 # Standard Library
@@ -20,6 +24,24 @@ from importlib.resources import files
 from pathlib import Path
 
 # Package Library
+from pydelity.assembling.chains import unit_texts
+from pydelity.assembling.schemas import (
+    AnswerRecord,
+    BreakDecision,
+    DocumentContainer,
+    DocumentFile,
+    LeftOut,
+    MarkerRecord,
+    Outline,
+    Text,
+    Unit,
+    UnitCell,
+    UnitEntry,
+    UnitField,
+    UnitFigure,
+    UnitTable,
+    VerifierOutcome,
+)
 from pydelity.costs.budget import format_usd
 from pydelity.extracting.schemas import (
     Container,
@@ -50,17 +72,27 @@ from pydelity.verifying.schemas import (
     BreakVerdict,
     BreakVerification,
     ContinuationMarker,
+    ContinuingCell,
     ContinuingPiece,
 )
+
+# Assembly's name in the review issues.
+_ASSEMBLY_STEP = "assembly"
 
 # Page-break verification's name in the review issues.
 _BREAKS_STEP = "page_breaks"
 
+# Translation's name in the review issues. It comes before `_STEP_TITLES` and
+# `_UNIT_STEPS`, which use it.
+_TRANSLATION_STEP = "translation"
+
 # Each step's heading in the review section, by the step's name in the review issues.
 _STEP_TITLES = {
+    _ASSEMBLY_STEP: "Assembly",
     _BREAKS_STEP: "Page-break verification",
     "extraction": "Page extraction",
     "survey": "Survey",
+    _TRANSLATION_STEP: "Translation",
 }
 
 # What a page file's text comparison status means, for the page's findings.
@@ -71,6 +103,10 @@ _TEXT_COMPARISON = {
     "text_layer_mismatch": "no, the stored text shares too little with the items' text",
 }
 
+# The steps whose review issues are about the document's units, by their names in
+# the review issues.
+_UNIT_STEPS = frozenset({_ASSEMBLY_STEP, _TRANSLATION_STEP})
+
 # The report's file name in the output folder.
 REPORT_FILE_NAME = "report.html"
 
@@ -79,6 +115,95 @@ class _Html(str):
     """Markup built in this module, which `_table` puts in a cell as it is."""
 
     __slots__ = ()
+
+
+def _answer_verifier_text(outcome: VerifierOutcome | None) -> str:
+    """Say what assembly's verifier made of a model answer.
+
+    Parameters
+    ----------
+    outcome
+        The verifier's outcome on the answer, or ``None`` when no verifier ran.
+
+    Returns
+    -------
+    str
+        ``passed``, the problems it found and whether its correction was kept, or
+        ``no verifier ran``.
+    """
+
+    if outcome is None:
+        return "no verifier ran"
+    if outcome.passed:
+        return "passed"
+    count = len(outcome.problems)
+    problems = f"{count} problem{'' if count == 1 else 's'}"
+    if outcome.correction_applied:
+        return f"found {problems} and its correction was kept"
+    return f"found {problems}, listed for review"
+
+
+def _answers_table(answers: list[AnswerRecord]) -> str:
+    """List the model answers the document was built from, with the verifier's outcome.
+
+    Parameters
+    ----------
+    answers
+        The answers, in the order ``document.json`` lists them.
+
+    Returns
+    -------
+    str
+        A ``table`` element.
+    """
+
+    rows = []
+    for answer in answers:
+        failed = [str(result.name) for result in answer.checks if not result.passed]
+        rows.append(
+            [
+                answer.kind,
+                "" if answer.page_index is None else str(answer.page_index + 1),
+                answer.target or "",
+                "failed: " + ", ".join(failed) if failed else "passed",
+                _answer_verifier_text(answer.verification),
+                answer.file,
+            ]
+        )
+    return _table(
+        caption=None,
+        headers=["Kind", "First page", "About", "Checks", "Verifier", "Answer file"],
+        rows=rows,
+    )
+
+
+def _answers_verifier(answers: list[AnswerRecord]) -> str:
+    """Count what a step's verifier made of the answers a document was built from.
+
+    Parameters
+    ----------
+    answers
+        The step's answer records.
+
+    Returns
+    -------
+    str
+        Such as ``6 of 6 answers reviewed: 4 passed, 1 corrected, 1 listed for
+        review``, or ``no verifier ran``.
+    """
+
+    outcomes = [
+        answer.verification for answer in answers if answer.verification is not None
+    ]
+    if not outcomes:
+        return "no verifier ran"
+    corrected = sum(outcome.correction_applied for outcome in outcomes)
+    passed = sum(outcome.passed for outcome in outcomes)
+    return (
+        f"{len(outcomes)} of {len(answers)} answers reviewed: {passed} passed, "
+        f"{corrected} corrected, {len(outcomes) - passed - corrected} listed for "
+        "review"
+    )
 
 
 def _box(*, bbox: Sequence[float], kind: str, label: str, page: PageFacts) -> str:
@@ -318,6 +443,7 @@ def _break_labels(
     ...     pieces=[
     ...         ContinuingPiece(
     ...             cell_joins=None,
+    ...             continuing_cells=None,
     ...             earlier_entry=None,
     ...             earlier_item="p0000-009",
     ...             join="continue_text",
@@ -501,6 +627,106 @@ def _container_box(container: Container, *, flagged: bool, page_file: PageFile) 
     )
 
 
+def _container_link(container_id: str) -> str:
+    """Link to a document container's row in the document section.
+
+    Parameters
+    ----------
+    container_id
+        The document container's ID.
+
+    Returns
+    -------
+    str
+        An ``a`` element showing the ID.
+    """
+
+    escaped = _escape(container_id)
+    return f'<a class="ref" href="#container-{escaped}">{escaped}</a>'
+
+
+def _containers_table(containers: list[DocumentContainer], *, boxed: set[int]) -> str:
+    """List the document's containers, each with the page containers it joins.
+
+    Parameters
+    ----------
+    containers
+        The document containers.
+    boxed
+        The pages whose boxes the report draws, which links can go to.
+
+    Returns
+    -------
+    str
+        A ``table`` element.
+    """
+
+    rows = [
+        [
+            _Html(
+                f'<span id="container-{_escape(container.id)}">'
+                f"{_escape(container.id)}</span>"
+            ),
+            container.label,
+            ", ".join(str(index + 1) for index in container.pages),
+            _Html(
+                ", ".join(
+                    _page_item_link(
+                        piece.container, boxed=boxed, page_index=piece.page_index
+                    )
+                    for piece in container.pieces
+                )
+            ),
+            _Html(
+                "-"
+                if container.container is None
+                else _container_link(container.container)
+            ),
+        ]
+        for container in containers
+    ]
+    return _table(
+        caption=None,
+        headers=["ID", "Label", "Pages", "Page containers", "Inside"],
+        rows=rows,
+    )
+
+
+def _continuing_cell_text(cell: ContinuingCell) -> str:
+    """Describe a cell that goes on past a break and how it joins the cell under it.
+
+    Parameters
+    ----------
+    cell
+        The continuing cell.
+
+    Returns
+    -------
+    str
+        Such as ``row 2, cell 0 to cell 0 (space)``, or ``row 2, cell 0 to no cell``.
+
+    Examples
+    --------
+    >>> _continuing_cell_text(
+    ...     ContinuingCell(
+    ...         earlier_cell=0, earlier_row=2, later_cell=0, text_join="space"
+    ...     )
+    ... )
+    'row 2, cell 0 to cell 0 (space)'
+    >>> _continuing_cell_text(
+    ...     ContinuingCell(
+    ...         earlier_cell=1, earlier_row=3, later_cell=None, text_join=None
+    ...     )
+    ... )
+    'row 3, cell 1 to no cell'
+    """
+
+    earlier = f"row {cell.earlier_row}, cell {cell.earlier_cell}"
+    if cell.later_cell is None:
+        return f"{earlier} to no cell"
+    return f"{earlier} to cell {cell.later_cell} ({cell.text_join or 'none'})"
+
+
 def _cost_section(record: RunRecord) -> str:
     """Show what the run cost, by step, and what the output folder has spent.
 
@@ -538,6 +764,61 @@ def _cost_section(record: RunRecord) -> str:
     )
 
 
+def _decisions_table(decisions: list[BreakDecision], *, boxed: set[int]) -> str:
+    """List the decisions at breaks whose two judgments differ.
+
+    Parameters
+    ----------
+    decisions
+        The decisions, in break order.
+    boxed
+        The pages whose boxes the report draws, which links can go to.
+
+    Returns
+    -------
+    str
+        A ``table`` element.
+    """
+
+    rows = []
+    for decision in decisions:
+        earlier = decision.earlier_page_index
+        verdict = decision.verdict
+        pieces = "; ".join(
+            f"{_escape(piece.join)}: "
+            + _page_item_link(piece.earlier_item, boxed=boxed, page_index=earlier)
+            + " to "
+            + _page_item_link(piece.later_item, boxed=boxed, page_index=earlier + 1)
+            for piece in verdict.pieces
+        )
+        failed = [str(result.name) for result in decision.checks if not result.passed]
+        rows.append(
+            [
+                _Html(
+                    f'<a class="ref" href="#{_break_anchor(earlier)}">{earlier + 1} '
+                    f"and {earlier + 2}</a>"
+                ),
+                "yes" if verdict.continues else "no",
+                _Html(pieces or "none"),
+                verdict.reason,
+                "failed: " + ", ".join(failed) if failed else "passed",
+                decision.file,
+            ]
+        )
+    return _table(
+        caption=None,
+        headers=[
+            "Break between pages",
+            "Content continues",
+            "Pieces",
+            "Reason",
+            "Checks",
+            "Answer file",
+        ],
+        rows=rows,
+    )
+
+
 def _definitions(items: list[tuple[str, str]]) -> str:
     """List terms and their values.
 
@@ -556,6 +837,150 @@ def _definitions(items: list[tuple[str, str]]) -> str:
         f"<dt>{_escape(term)}</dt><dd>{_escape(value)}</dd>" for term, value in items
     )
     return f"<dl>{body}</dl>"
+
+
+def _document_answers(document: DocumentFile) -> list[str]:
+    """Show the model answers assembly and translation used, a table for each step.
+
+    Parameters
+    ----------
+    document
+        The document.
+
+    Returns
+    -------
+    list[str]
+        A heading and table for assembly's answers, then for translation's, each
+        left out when the step used no answer.
+    """
+
+    parts = []
+    if document.assembly.answers:
+        parts += ["<h3>Model answers</h3>", _answers_table(document.assembly.answers)]
+    translation = document.translation
+    if translation is not None and translation.answers:
+        parts += ["<h3>Translation answers</h3>", _answers_table(translation.answers)]
+    return parts
+
+
+def _document_section(
+    document: DocumentFile,
+    *,
+    boxed: set[int],
+    item_units: dict[str, str],
+    review: list[ReviewIssue],
+) -> str:
+    """Show the document, its units and what assembly and translation found.
+
+    Parameters
+    ----------
+    document
+        The document.
+    boxed
+        The pages whose boxes the report draws, which links can go to.
+    item_units
+        The ID of the unit that holds each page item, by the item's ID.
+    review
+        The run's review issues. An assembly or translation issue goes on its unit's
+        card.
+
+    Returns
+    -------
+    str
+        The section's HTML.
+    """
+
+    translation = document.translation
+    language = None if translation is None else translation.language
+    by_unit: defaultdict[str, list[ReviewIssue]] = defaultdict(list)
+    for issue in review:
+        unit_id = _issue_unit(issue, item_units=item_units)
+        if unit_id is not None:
+            by_unit[unit_id].append(issue)
+
+    def cards(units: list[Unit]) -> str:
+        """List units as cards, in order."""
+
+        entries = "".join(
+            _unit_card(
+                unit, boxed=boxed, issues=by_unit.get(unit.id, []), language=language
+            )
+            for unit in units
+        )
+        return f'<ol class="items">{entries}</ol>' if entries else "<p>None.</p>"
+
+    furniture = (
+        "kept in the reading flow"
+        if document.assembly.inputs.keep_page_furniture
+        else f"{len(document.furniture)} units outside the reading flow"
+    )
+    chains = sum(answer.kind == "chain" for answer in document.assembly.answers)
+    split = sum(issue.check == "chain_split" for issue in document.issues)
+    outline = document.outline
+    texts = [
+        text
+        for unit in document.units + document.furniture
+        for text in unit_texts(unit)
+    ]
+    held = [text for text in texts if text.plain is not None]
+    changed = sum(text.plain != text.text for text in held)
+    counts = [
+        ("Units in the reading flow", str(len(document.units))),
+        ("Units joined across pages", str(sum(unit.joined for unit in document.units))),
+        ("Decisions at breaks whose judgments differ", str(len(document.decisions))),
+        ("Chains", f"{chains}: {chains - split} joined, {split} split"),
+        (
+            "Outline",
+            f"{len(outline.nodes)} headings, {len(outline.left_out)} heading units "
+            f"left out, {len(outline.unmatched)} contents entries or bookmarks "
+            "unmatched",
+        ),
+        (
+            "Plain versions",
+            f"{len(held)} of {len(texts)} texts, {changed} different from the text",
+        ),
+        *_translation_counts(document, texts=texts),
+        ("Page furniture", furniture),
+        ("Containers", str(len(document.containers))),
+        ("Continuation markers", str(len(document.markers))),
+        ("Left out as repeats", str(len(document.left_out))),
+        ("Verifier", _answers_verifier(document.assembly.answers)),
+        ("Assembled", f"{document.assembly.assembled_at:%Y-%m-%d %H:%M:%S} UTC"),
+    ]
+    parts = [
+        _definitions(counts),
+        "<h3>Outline</h3>",
+        _outline_part(
+            outline,
+            units={unit.id: unit for unit in document.units + document.furniture},
+        ),
+        "<h3>Units in reading order</h3>",
+        cards(document.units),
+    ]
+    if document.furniture:
+        parts += ["<h3>Page furniture</h3>", cards(document.furniture)]
+    if document.decisions:
+        parts += [
+            "<h3>Decisions at breaks whose judgments differ</h3>",
+            _decisions_table(document.decisions, boxed=boxed),
+        ]
+    if document.containers:
+        parts += [
+            "<h3>Containers</h3>",
+            _containers_table(document.containers, boxed=boxed),
+        ]
+    if document.markers:
+        parts += [
+            "<h3>Continuation markers</h3>",
+            _markers_table(document.markers, boxed=boxed),
+        ]
+    if document.left_out:
+        parts += [
+            "<h3>Left out as repeats</h3>",
+            _left_out_table(document.left_out, boxed=boxed),
+        ]
+    parts += _document_answers(document)
+    return _section("document", "Document", "".join(parts))
 
 
 def _entries_list(entries: list[Entry], *, attributes: str) -> str:
@@ -822,6 +1247,31 @@ def _issue_list(issues: list[ReviewIssue]) -> str:
     return f"<ul>{rows}</ul>"
 
 
+def _issue_unit(issue: ReviewIssue, *, item_units: dict[str, str]) -> str | None:
+    """Find the unit an assembly or translation issue is about.
+
+    Parameters
+    ----------
+    issue
+        The review issue.
+    item_units
+        The ID of the unit that holds each page item, by the item's ID.
+
+    Returns
+    -------
+    str | None
+        The ``unit`` in the issue's details, or else the unit that holds the item it
+        names; ``None`` for an issue of another step, and when no unit applies.
+    """
+
+    if issue.step not in _UNIT_STEPS:
+        return None
+    unit_id = issue.details.get("unit")
+    if isinstance(unit_id, str):
+        return unit_id
+    return None if issue.item_id is None else item_units.get(issue.item_id)
+
+
 def _item_box(item: Item, *, flagged: bool, number: int, page_file: PageFile) -> str:
     """Draw an item's box over its page image, numbered in reading order.
 
@@ -989,6 +1439,48 @@ def _item_table(table: Table, *, attributes: str) -> str:
     )
 
 
+def _left_out_table(left_out: list[LeftOut], *, boxed: set[int]) -> str:
+    """List the content the verdicts leave out as repeats, each with its break.
+
+    Parameters
+    ----------
+    left_out
+        The left-out content, in page order.
+    boxed
+        The pages whose boxes the report draws, which links can go to.
+
+    Returns
+    -------
+    str
+        A ``table`` element.
+    """
+
+    rows = []
+    for record in left_out:
+        place = _page_item_link(record.item, boxed=boxed, page_index=record.page_index)
+        if record.row is not None:
+            place += f", row {record.row}"
+        if record.cell is not None:
+            place += f", cell {record.cell}"
+        earlier = record.earlier_page_index
+        rows.append(
+            [
+                str(record.page_index + 1),
+                _Html(place),
+                record.reason.replace("_", " "),
+                _Html(
+                    f'<a class="ref" href="#{_break_anchor(earlier)}">{earlier + 1} '
+                    f"and {earlier + 2}</a>"
+                ),
+            ]
+        )
+    return _table(
+        caption=None,
+        headers=["Page", "Item", "Why", "Break between pages"],
+        rows=rows,
+    )
+
+
 def _list(items: list[str]) -> str:
     """List plain-text items.
 
@@ -1034,6 +1526,110 @@ def _marker_text(marker: ContinuationMarker) -> str:
         cell = "" if marker.cell is None else f", cell {marker.cell}"
         place = f"row {marker.row}{cell} of {marker.item}"
     return f'"{marker.text}" on {place}'
+
+
+def _markers_table(markers: list[MarkerRecord], *, boxed: set[int]) -> str:
+    """List the continuation markers, each with its item, unit and break.
+
+    Parameters
+    ----------
+    markers
+        The markers.
+    boxed
+        The pages whose boxes the report draws, which links can go to.
+
+    Returns
+    -------
+    str
+        A ``table`` element.
+    """
+
+    rows = []
+    for marker in markers:
+        place = _page_item_link(marker.item, boxed=boxed, page_index=marker.page_index)
+        if marker.row is not None:
+            place += f", row {marker.row}"
+        if marker.cell is not None:
+            place += f", cell {marker.cell}"
+        earlier = marker.earlier_page_index
+        rows.append(
+            [
+                marker.text,
+                str(marker.page_index + 1),
+                _Html(place),
+                _Html("left out" if marker.unit is None else _unit_link(marker.unit)),
+                _Html(
+                    f'<a class="ref" href="#{_break_anchor(earlier)}">{earlier + 1} '
+                    f"and {earlier + 2}</a>"
+                ),
+            ]
+        )
+    return _table(
+        caption=None,
+        headers=["Marker", "Page", "Item", "Unit", "Break between pages"],
+        rows=rows,
+    )
+
+
+def _outline_part(outline: Outline, *, units: dict[str, Unit]) -> str:
+    """Show the outline as a nested list, with what it leaves out or cannot match.
+
+    Parameters
+    ----------
+    outline
+        The outline.
+    units
+        Every unit in the document, by ID, for each heading's text.
+
+    Returns
+    -------
+    str
+        The nested list, each heading linked to its unit's card, then the heading
+        units left out and the refs that match no heading, each with its reason.
+    """
+
+    nodes = {node.unit for node in outline.nodes}
+    children: defaultdict[str | None, list[str]] = defaultdict(list)
+    for node in outline.nodes:
+        parent = node.parent if node.parent in nodes else None
+        children[parent].append(node.unit)
+    shown: set[str] = set()
+
+    def branch(unit_ids: list[str]) -> str:
+        """List headings not shown yet, each with the headings under it."""
+
+        items = []
+        for unit_id in unit_ids:
+            if unit_id in shown:
+                continue
+            shown.add(unit_id)
+            unit = units.get(unit_id)
+            text = "" if unit is None or unit.text is None else unit.text.text
+            items.append(
+                f"<li>{_unit_link(unit_id)} {_escape(text)}"
+                f"{branch(children[unit_id])}</li>"
+            )
+        return f"<ol>{''.join(items)}</ol>" if items else ""
+
+    # A heading whose parents loop is under no top-level heading, so it is listed
+    # after them.
+    parts = [
+        branch(children[None])
+        + branch([node.unit for node in outline.nodes if node.unit not in shown])
+        or "<p>None.</p>"
+    ]
+    if outline.left_out:
+        rows = "".join(
+            f"<li>{_unit_link(left.unit)}: {_escape(left.reason)}</li>"
+            for left in outline.left_out
+        )
+        parts.append(f"<p>Heading units left out:</p><ul>{rows}</ul>")
+    if outline.unmatched:
+        parts.append(
+            "<p>Contents entries and bookmarks that match no heading:</p>"
+            + _list([f"{ref.ref}: {ref.reason}" for ref in outline.unmatched])
+        )
+    return "".join(parts)
 
 
 def _page_card(
@@ -1167,6 +1763,27 @@ def _page_heading(index: int) -> str:
     return f"Page {index + 1} (index {index})"
 
 
+def _page_item_link(item_id: str, *, boxed: set[int], page_index: int) -> str:
+    """Link to an item's or page container's box, when the report draws its page.
+
+    Parameters
+    ----------
+    item_id
+        The item's or page container's ID.
+    boxed
+        The pages whose boxes the report draws.
+    page_index
+        The page it is on.
+
+    Returns
+    -------
+    str
+        An ``a`` element showing the ID, or the escaped ID alone.
+    """
+
+    return _item_link(item_id) if page_index in boxed else _escape(item_id)
+
+
 def _page_text(index: int | None) -> str:
     """Write a page index, or a dash when there is none.
 
@@ -1203,8 +1820,9 @@ def _pages_section(
     pages
         The page files of the selected pages.
     review
-        The run's review issues. A break's issues go on its own card, not on its
-        pages' cards.
+        The run's review issues, without the assembly issues about a unit, which go
+        on the unit's card. A break's issues go on its own card, not on its pages'
+        cards.
     survey
         The survey, if any.
 
@@ -1281,6 +1899,9 @@ def _piece_entry(piece: ContinuingPiece, *, number: int) -> str:
     if piece.cell_joins is not None:
         joins = ", ".join(str(join or "none") for join in piece.cell_joins)
         lines.append(("Cell joins", joins or "none"))
+    if piece.continuing_cells is not None:
+        cells = "; ".join(map(_continuing_cell_text, piece.continuing_cells))
+        lines.append(("Continuing cells", cells or "none"))
     if piece.repeated_header_rows is not None:
         lines.append(("Repeated header rows", str(piece.repeated_header_rows)))
     lines += [
@@ -1391,21 +2012,24 @@ def _repeated_lines_table(facts: Facts, *, survey: PdfSurvey | None) -> str:
     )
 
 
-def _review_row(issue: ReviewIssue) -> list[str]:
+def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
     """Write a review issue's row in the review section, linked to where it is.
 
-    A break's issue links to the break's card. Any other issue links to its page and
-    to the box it names.
+    A break's issue links to the break's card, and an assembly or translation issue
+    to its page and to its unit's card when a unit applies. Any other issue links to
+    its page and to the box it names.
 
     Parameters
     ----------
     issue
         The issue.
+    item_units
+        The ID of the unit that holds each page item, by the item's ID.
 
     Returns
     -------
     list[str]
-        The issue's check, page or pages, item and message.
+        The issue's check, page or pages, item or unit, and message.
     """
 
     index, item_id = issue.page_index, issue.item_id
@@ -1420,17 +2044,23 @@ def _review_row(issue: ReviewIssue) -> list[str]:
         if index is None
         else f'<a class="ref" href="#page-{index}">{index + 1} (index {index})</a>'
     )
+    if issue.step in _UNIT_STEPS:
+        unit_id = _issue_unit(issue, item_units=item_units)
+        unit = _Html("-" if unit_id is None else _unit_link(unit_id))
+        return [issue.check, page, unit, issue.message]
     item = _Html("-" if item_id is None else _item_link(item_id))
     return [issue.check, page, item, issue.message]
 
 
-def _review_section(review: list[ReviewIssue]) -> str:
+def _review_section(review: list[ReviewIssue], *, item_units: dict[str, str]) -> str:
     """Show the review issues, counted by check, then by step and page.
 
     Parameters
     ----------
     review
         The run's review issues.
+    item_units
+        The ID of the unit that holds each page item, by the item's ID.
 
     Returns
     -------
@@ -1450,12 +2080,13 @@ def _review_section(review: list[ReviewIssue]) -> str:
             key=lambda issue: -1 if issue.page_index is None else issue.page_index,
         )
         place = "Pages" if step == _BREAKS_STEP else "Page"
+        part = "Unit" if step in _UNIT_STEPS else "Item"
         parts.append(
             f"<h3>{_escape(_STEP_TITLES.get(step, step))}</h3>"
             + _table(
                 caption=None,
-                headers=["Check", place, "Item", "Issue"],
-                rows=[_review_row(issue) for issue in issues],
+                headers=["Check", place, part, "Issue"],
+                rows=[_review_row(issue, item_units=item_units) for issue in issues],
             )
         )
     return _section("review", "Review issues", "".join(parts))
@@ -1588,6 +2219,364 @@ def _table(*, caption: str | None, headers: list[str], rows: list[list[str]]) ->
     return f"<table>{title}<thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
 
 
+def _text_attributes(text: Text) -> str:
+    """Write the direction and language attributes for a text of the document.
+
+    Parameters
+    ----------
+    text
+        The text.
+
+    Returns
+    -------
+    str
+        ``dir="auto"``, with the text's language when it has one.
+    """
+
+    language = "" if text.language is None else f' lang="{_escape(text.language)}"'
+    return f' dir="auto"{language}'
+
+
+def _translation_counts(
+    document: DocumentFile, *, texts: list[Text]
+) -> list[tuple[str, str]]:
+    """Count the document's translations, for the document's counts.
+
+    Parameters
+    ----------
+    document
+        The document.
+    texts
+        Every text of the document.
+
+    Returns
+    -------
+    list[tuple[str, str]]
+        The translations' term and value, such as ``34 of 35 texts into fr, 30 with
+        a plain version``, then what translation's verifier made of its answers;
+        empty when the document has no translations.
+    """
+
+    translation = document.translation
+    if translation is None:
+        return []
+    held = sum(text.translation is not None for text in texts)
+    plain = sum(text.translation_plain is not None for text in texts)
+    made = f"{translation.translated_at:%Y-%m-%d %H:%M:%S} UTC"
+    return [
+        (
+            "Translations",
+            f"{held} of {len(texts)} texts into {translation.language}, {plain} with "
+            f"a plain version, made {made}",
+        ),
+        ("Translation verifier", _answers_verifier(translation.answers)),
+    ]
+
+
+def _unit_card(
+    unit: Unit, *, boxed: set[int], issues: list[ReviewIssue], language: str | None
+) -> str:
+    """Show one unit: its ID, kind, role, label and pages, its content and its pieces.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+    boxed
+        The pages whose boxes the report draws, which links can go to.
+    issues
+        The assembly and translation issues about the unit.
+    language
+        The language of the document's translations, as a BCP-47 tag; ``None`` when
+        the document has none.
+
+    Returns
+    -------
+    str
+        An ``li`` element, with an anchor that links to the unit go to.
+    """
+
+    unit_id = _escape(unit.id)
+    numbers = ", ".join(str(index + 1) for index in unit.pages)
+    pages = f"page {numbers}" if len(unit.pages) == 1 else f"pages {numbers}"
+    about = [str(unit.kind), str(unit.role), unit.label, pages]
+    meta = f"<strong>{unit_id}</strong>, {_escape(', '.join(about))}"
+    if unit.joined:
+        meta += ", joined across pages"
+    if unit.container is not None:
+        meta += f", in container {_container_link(unit.container)}"
+    if unit.caption_of is not None:
+        meta += f", caption of {_unit_link(unit.caption_of)}"
+    if unit.section_path:
+        meta += ", in section " + " / ".join(map(_unit_link, unit.section_path))
+    pieces = ", ".join(
+        _page_item_link(piece.item, boxed=boxed, page_index=piece.page_index)
+        for piece in unit.pieces
+    )
+    flags = (
+        '<div class="item-issues"><p>Review issues:</p>'
+        + _list([issue.message for issue in issues])
+        + "</div>"
+        if issues
+        else ""
+    )
+    return (
+        f'<li class="item" id="unit-{unit_id}"><p class="item-meta">{meta}</p>'
+        f"{_unit_content(unit)}{_unit_plain(unit)}"
+        f"{_unit_translation(unit, language=language)}"
+        f'<p class="item-meta">From {pieces}</p>{flags}</li>'
+    )
+
+
+def _unit_content(unit: Unit) -> str:
+    """Show a unit's content: its text, entries, table, field or figure.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+
+    Returns
+    -------
+    str
+        The content's HTML, with each text's language and its own writing direction.
+    """
+
+    parts: list[str] = []
+    text = unit.text
+    if text is not None and unit.kind == ItemKind.CODE:
+        parts.append(
+            f"<pre{_text_attributes(text)}><code>{_escape(text.text)}</code></pre>"
+        )
+    elif text is not None:
+        parts.append(
+            f'<p class="item-text"{_text_attributes(text)}>{_escape(text.text)}</p>'
+        )
+    if unit.latex is not None:
+        parts.append(f'<p><code dir="ltr">{_escape(unit.latex)}</code></p>')
+    if unit.entries:
+        parts.append(_unit_entries(unit.entries))
+    if unit.table is not None:
+        parts.append(_unit_table(unit.table))
+    if unit.field is not None:
+        parts.append(_unit_field(unit.field))
+    if unit.figure is not None:
+        parts.append(_unit_figure(unit.figure))
+    return "".join(parts)
+
+
+def _unit_entries(entries: list[UnitEntry]) -> str:
+    """Show a list unit's entries, each with its printed marker and its nesting.
+
+    Parameters
+    ----------
+    entries
+        The entries, in reading order.
+
+    Returns
+    -------
+    str
+        A ``ul`` element.
+    """
+
+    rows = "".join(
+        f'<li style="--level:{entry.level}"{_text_attributes(entry.text)}>'
+        + (
+            f'<span class="marker">{_escape(entry.marker)}</span> '
+            if entry.marker
+            else ""
+        )
+        + f"{_escape(entry.text.text)}</li>"
+        for entry in entries
+    )
+    return f'<ul class="entries">{rows}</ul>'
+
+
+def _unit_field(field: UnitField) -> str:
+    """Show a form field unit's type, prompt and value.
+
+    Parameters
+    ----------
+    field
+        The field's content.
+
+    Returns
+    -------
+    str
+        A ``dl`` element.
+    """
+
+    lines = [("Field type", str(field.field_type))]
+    if field.prompt is not None:
+        lines.append(("Prompt", field.prompt.text))
+    if field.checked is not None:
+        lines.append(("Marked", "yes" if field.checked else "no"))
+    if field.value is not None or field.checked is None:
+        lines.append(("Value", "empty" if field.value is None else field.value.text))
+    if field.options:
+        lines.append(("Options", ", ".join(option.text for option in field.options)))
+    if field.fillable_name is not None:
+        lines.append(("Fillable field", field.fillable_name))
+    return _definitions(lines)
+
+
+def _unit_figure(figure: UnitFigure) -> str:
+    """Show a figure unit's crop, its description and any text inside it.
+
+    Parameters
+    ----------
+    figure
+        The figure's content.
+
+    Returns
+    -------
+    str
+        The figure's HTML.
+    """
+
+    description = figure.description
+    text = (
+        f'<p class="item-text"{_text_attributes(figure.text)}>'
+        f"{_escape(figure.text.text)}</p>"
+        if figure.text is not None
+        else ""
+    )
+    return (
+        f'<img class="crop" src="{_escape(figure.crop)}" '
+        f'alt="{_escape(description.text)}" loading="lazy">'
+        f"<p{_text_attributes(description)}>{_escape(description.text)}</p>{text}"
+    )
+
+
+def _unit_plain(unit: Unit) -> str:
+    """Show the plain versions of a unit's texts that differ from the texts.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+
+    Returns
+    -------
+    str
+        Each different text and its plain version, once each, in the unit's order,
+        or nothing when no plain version differs.
+    """
+
+    rows = "".join(
+        dict.fromkeys(
+            f"<li{_text_attributes(text)}>{_escape(text.text)} &rarr; "
+            f"{_escape(text.plain)}</li>"
+            for text in unit_texts(unit)
+            if text.plain is not None and text.plain != text.text
+        )
+    )
+    return (
+        f'<div class="item-plain"><p>Plain versions:</p><ul>{rows}</ul></div>'
+        if rows
+        else ""
+    )
+
+
+def _unit_link(unit_id: str) -> str:
+    """Link to a unit's card in the document section.
+
+    Parameters
+    ----------
+    unit_id
+        The unit's ID.
+
+    Returns
+    -------
+    str
+        An ``a`` element showing the ID.
+    """
+
+    escaped = _escape(unit_id)
+    return f'<a class="ref" href="#unit-{escaped}">{escaped}</a>'
+
+
+def _unit_table(table: UnitTable) -> str:
+    """Show a table unit as an HTML table, with its spans, header rows and figures.
+
+    Every row goes in one row group, with header-row cells as ``th``, as in
+    `_item_table`.
+
+    Parameters
+    ----------
+    table
+        The table's content.
+
+    Returns
+    -------
+    str
+        A ``table`` element.
+    """
+
+    def cell_html(cell: UnitCell, *, header: bool) -> str:
+        """Write one cell, with its spans, its text and links to its figures."""
+
+        tag = "th" if header else "td"
+        spans = (f' colspan="{cell.col_span}"' if cell.col_span > 1 else "") + (
+            f' rowspan="{cell.row_span}"' if cell.row_span > 1 else ""
+        )
+        scope = ' scope="col"' if header else ""
+        text = cell.text
+        attributes = "" if text is None else _text_attributes(text)
+        content = [] if text is None else [_escape(text.text)]
+        content += [_unit_link(figure) for figure in cell.figures]
+        return f"<{tag}{scope}{spans}{attributes}>{' '.join(content)}</{tag}>"
+
+    rows = [
+        "<tr>"
+        + "".join(cell_html(cell, header=number < table.header_rows) for cell in row)
+        + "</tr>"
+        for number, row in enumerate(table.rows)
+    ]
+    return f'<table class="item-table"><tbody>{"".join(rows)}</tbody></table>'
+
+
+def _unit_translation(unit: Unit, *, language: str | None) -> str:
+    """Show the translations of a unit's texts, each with its plain version.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+    language
+        The language of the translations, as a BCP-47 tag; ``None`` when the
+        document has none.
+
+    Returns
+    -------
+    str
+        Each translation, once each, in the unit's order, followed by its plain
+        version when that differs, or nothing when the unit holds no translation.
+    """
+
+    if language is None:
+        return ""
+    rows = "".join(
+        dict.fromkeys(
+            f'<li dir="auto" lang="{_escape(language)}">{_escape(text.translation)}'
+            + (
+                f" &rarr; {_escape(text.translation_plain)}"
+                if text.translation_plain not in {None, text.translation}
+                else ""
+            )
+            + "</li>"
+            for text in unit_texts(unit)
+            if text.translation is not None
+        )
+    )
+    return (
+        f'<div class="item-translation"><p>Translation into {_escape(language)}:</p>'
+        f"<ul>{rows}</ul></div>"
+        if rows
+        else ""
+    )
+
+
 def _verifier_text(verification: PageVerification | SurveyVerification | None) -> str:
     """Say what the verifier made of the survey or a page.
 
@@ -1650,6 +2639,9 @@ class ReportInputs:
     breaks: list[BreakFile]
     """The verdicts, in break order."""
 
+    document: DocumentFile | None
+    """The document, if the run assembled or reused one."""
+
     facts: PdfFacts | None
     """The facts, if the run measured or reused them."""
 
@@ -1683,13 +2675,22 @@ def write_report(inputs: ReportInputs) -> Path:
         The report's path.
     """
 
-    record, survey = inputs.record, inputs.survey
+    record, survey, document = inputs.record, inputs.survey, inputs.document
+    item_units = (
+        {}
+        if document is None
+        else {
+            piece.item: unit.id
+            for unit in [*document.units, *document.furniture]
+            for piece in unit.pieces
+        }
+    )
     parts = [
         _run_header(record, breaks=inputs.breaks, pages=inputs.pages, survey=survey),
         "<main>",
         _cost_section(record),
         _warnings_section(record),
-        _review_section(record.review),
+        _review_section(record.review, item_units=item_units),
     ]
     if survey is not None:
         parts.append(_profile_section(survey))
@@ -1701,7 +2702,11 @@ def write_report(inputs: ReportInputs) -> Path:
                 facts=facts.facts,
                 manifest=inputs.manifest,
                 pages=inputs.pages,
-                review=record.review,
+                review=[
+                    issue
+                    for issue in record.review
+                    if _issue_unit(issue, item_units=item_units) is None
+                ],
                 survey=survey,
             )
         )
@@ -1710,6 +2715,19 @@ def write_report(inputs: ReportInputs) -> Path:
             inputs.breaks, manifest=inputs.manifest, pages=inputs.break_pages
         )
     )
+    if document is not None:
+        # Links go to the item boxes of the extracted pages the pages section shows.
+        shown = {image.index for image in inputs.manifest.pages}
+        boxed = (
+            set()
+            if inputs.facts is None
+            else {page.page_index for page in inputs.pages} & shown
+        )
+        parts.append(
+            _document_section(
+                document, boxed=boxed, item_units=item_units, review=record.review
+            )
+        )
     parts.append("</main>")
 
     stylesheet = files("pydelity.report").joinpath("report.css").read_text("utf-8")

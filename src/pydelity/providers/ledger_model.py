@@ -4,9 +4,9 @@ Every model pydelity builds is wrapped in a `LedgerModel`. Before a request is s
 it asks the run's ``max_cost`` guard whether the request may go ahead, and the guard
 holds the request's highest possible cost until the request ends. After a response
 arrives, it prices the response's usage and appends a line to the output folder's
-``cost.jsonl``, with the step, page and agent the request belongs to. A request that
-the provider fails or rejects, after the SDK's retries, raises
-`pydelity.errors.ProviderError`.
+``cost.jsonl``, with the step, page and agent the request belongs to. A streamed
+request is priced and recorded once its stream closes. A request that the provider
+fails or rejects, after the SDK's retries, raises `pydelity.errors.ProviderError`.
 """
 
 # Standard Library
@@ -273,7 +273,8 @@ class LedgerContext:
     agent
         The step's agent that makes the requests, such as ``extractor``; ``None`` for
         the step's own wrapper, which sends no request itself. Each request goes
-        through a wrapper from `LedgerModel.for_agent` or `LedgerModel.for_page`.
+        through a wrapper from `LedgerModel.for_agent`, `LedgerModel.for_page` or
+        `LedgerModel.for_target`.
     guard
         The run's ``max_cost`` guard.
     ledger_path
@@ -287,6 +288,9 @@ class LedgerContext:
         The run that makes the requests.
     step
         The step that makes them, such as ``survey``.
+    target
+        What the requests are about within the step and page, such as a unit's ID, or
+        ``None`` when the page, or the whole PDF, says what they are about.
     """
 
     agent: str | None
@@ -296,6 +300,7 @@ class LedgerContext:
     pdf: PdfInfo | None
     run_id: str
     step: str
+    target: str | None
 
 
 class LedgerModel(WrapperModel):
@@ -341,7 +346,8 @@ class LedgerModel(WrapperModel):
         ------
         RuntimeError
             If the wrapper names no agent, so a request through it could not be
-            recorded with its agent. Requests go through `for_agent` or `for_page`.
+            recorded with its agent. Requests go through `for_agent`, `for_page` or
+            `for_target`.
         """
 
         agent = self._context.agent
@@ -353,12 +359,13 @@ class LedgerModel(WrapperModel):
         return agent
 
     def _label(self) -> str:
-        """Name the requests' step, and their page and agent when they have them.
+        """Name the requests' step, and their page, agent and target where they apply.
 
         Returns
         -------
         str
-            Such as ``Survey, surveyor`` or ``Extraction, page 4 (index 3), verifier``.
+            Such as ``Survey, surveyor``, ``Extraction, page 4 (index 3), verifier``
+            or ``Assembly, page 4 (index 3), joiner, u-p0003-007``.
         """
 
         context = self._context
@@ -367,10 +374,16 @@ class LedgerModel(WrapperModel):
             parts.append(f"page {context.page_index + 1} (index {context.page_index})")
         if context.agent is not None:
             parts.append(context.agent)
+        if context.target is not None:
+            parts.append(context.target)
         return ", ".join(parts)
 
     def _provider_error(
-        self, error: ModelAPIError, messages: Sequence[ModelMessage]
+        self,
+        error: ModelAPIError,
+        messages: Sequence[ModelMessage],
+        *,
+        answer_started: bool,
     ) -> ProviderError:
         """Turn a failed request's error into a `ProviderError`.
 
@@ -380,14 +393,18 @@ class LedgerModel(WrapperModel):
             The error PydanticAI raised, after the SDK's retries.
         messages
             The messages the request sent, to tell whether it carried the PDF.
+        answer_started
+            Whether the request failed after its streamed answer had started. The
+            SDKs do not retry such a request.
 
         Returns
         -------
         ProviderError
             The error, with a message that names the provider and model, then the
-            provider's message, the page and agent when the request was about one
-            page, the PDF when the request carried it, and, for a temporary failure,
-            the retries made.
+            provider's message, the page, agent and target when the request was
+            about one page or target, the PDF when the request carried it, and
+            either that the answer stopped part way or, for a temporary failure, the
+            retries made.
         """
 
         choice = self._choice
@@ -396,7 +413,7 @@ class LedgerModel(WrapperModel):
         temporary = _is_temporary(error)
 
         sentences = [f"{choice.setting}: {_sentence(provider_message)}"]
-        if self._context.page_index is not None:
+        if self._context.page_index is not None or self._context.target is not None:
             sentences.append(f"The request was for {self._label().lower()}.")
         pdf = self._context.pdf
         documents = sum(
@@ -409,7 +426,12 @@ class LedgerModel(WrapperModel):
             sentences.append(
                 f"The request carried {pdf.name} ({pages}, {pdf.bytes:,} bytes)."
             )
-        if temporary:
+        if answer_started:
+            sentences.append(
+                "The answer stopped part way. A request is not retried once its "
+                "answer has started."
+            )
+        elif temporary:
             retries = self._config.advanced.provider_retries
             word = "retry" if retries == 1 else "retries"
             sentences.append(
@@ -457,6 +479,7 @@ class LedgerModel(WrapperModel):
             run_id=self._context.run_id,
             schema_version=LEDGER_SCHEMA_VERSION,
             step=self._context.step,
+            target=self._context.target,
             timestamp=datetime.now(UTC),
         )
         append_entry(entry=entry, path=self._context.ledger_path)
@@ -564,6 +587,48 @@ class LedgerModel(WrapperModel):
             context=replace(self._context, agent=agent, page_index=page_index),
         )
 
+    def for_target(
+        self, *, agent: str, page_index: int | None, target: str
+    ) -> "LedgerModel":
+        """Wrap the same provider model for one agent's requests about one target.
+
+        A target is what the requests are about when their page does not say, such as
+        the unit a chain of pages joins into or a batch of texts. The new wrapper
+        shares the provider model, its SDK client, the step's PDF and the run's
+        ``max_cost`` guard, and counts its own requests.
+
+        Parameters
+        ----------
+        agent
+            The step's agent that makes the requests, such as ``joiner``.
+        page_index
+            The page the requests are about (0-based), such as a chain's first page,
+            or ``None`` when no single page applies, such as for a batch of texts.
+        target
+            What the requests are about, such as ``u-p0003-007`` or ``batch 2``.
+
+        Returns
+        -------
+        LedgerModel
+            The wrapper for that agent and target.
+
+        Examples
+        --------
+        ::
+
+            joiner = model.for_target(agent="joiner", page_index=3,
+                                      target="u-p0003-007")
+        """
+
+        return LedgerModel(
+            self.wrapped,
+            choice=self._choice,
+            config=self._config,
+            context=replace(
+                self._context, agent=agent, page_index=page_index, target=target
+            ),
+        )
+
     async def request(
         self,
         messages: list[ModelMessage],
@@ -610,7 +675,9 @@ class LedgerModel(WrapperModel):
                     messages, model_settings, model_request_parameters
                 )
             except ModelAPIError as error:
-                raise self._provider_error(error, messages) from error
+                raise self._provider_error(
+                    error, messages, answer_started=False
+                ) from error
             self._record(response)
         return response
 
@@ -622,7 +689,13 @@ class LedgerModel(WrapperModel):
         model_request_parameters: ModelRequestParameters,
         run_context: RunContext[Any] | None = None,
     ) -> AsyncGenerator[StreamedResponse]:
-        """Check ``max_cost``, stream the response, and record it once it ends.
+        """Check ``max_cost``, stream the response, and record it when its stream ends.
+
+        The response is recorded once, when its stream closes, as `request` records
+        an unstreamed one. That includes a stream that the run or the provider stops
+        while it is open, with the usage the stream gave until then, since the
+        provider may charge for it. A request that fails before its stream opens is
+        not recorded.
 
         Parameters
         ----------
@@ -646,7 +719,8 @@ class LedgerModel(WrapperModel):
             If the request could take the folder over ``max_cost`` and the decision
             is no; nothing is sent.
         ProviderError
-            If the provider fails or rejects the request after the SDK's retries.
+            If the provider fails or rejects the request after the SDK's retries, or
+            the stream fails part way, which is not retried.
         RuntimeError
             If the wrapper names no agent; nothing is sent.
         """
@@ -659,11 +733,16 @@ class LedgerModel(WrapperModel):
             parameters=model_request_parameters,
         )
         async with self._context.guard.reserve(upper_bound):
+            stream: StreamedResponse | None = None
             try:
                 async with super().request_stream(
                     messages, model_settings, model_request_parameters, run_context
                 ) as stream:
-                    yield stream
+                    try:
+                        yield stream
+                    finally:
+                        self._record(stream.get())
             except ModelAPIError as error:
-                raise self._provider_error(error, messages) from error
-            self._record(stream.get())
+                raise self._provider_error(
+                    error, messages, answer_started=stream is not None
+                ) from error

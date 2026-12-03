@@ -2,8 +2,8 @@
 
 [![Docstring coverage](https://raw.githubusercontent.com/IDinsight/pydelity/main/interrogate_badge.svg)](https://interrogate.readthedocs.io/)
 
-pydelity reads a PDF with Anthropic or OpenAI models and turns it into
-structured JSON in three steps:
+pydelity reads a PDF with Anthropic or OpenAI models and turns it into one
+structured JSON document in reading order. It works in steps:
 
 - **The survey** records how the PDF's pages are laid out: page numbers,
   rotation, writing direction, languages and the lines that repeat on many
@@ -14,18 +14,25 @@ structured JSON in three steps:
 - **Page-break verification** looks at each pair of pages that follow each other
   and decides whether content carries on across the break, such as a sentence, a
   list or a table, and how the two parts join.
+- **Assembly** joins the pages into `document.json`, the whole PDF as one
+  document. It joins each paragraph, list or table that runs over a page break,
+  nests the headings into an outline and gives each text a plain version without
+  the marks and notation that annotate it. The model says how the content joins,
+  and code copies the text from the pages, so the text stays as page extraction
+  read it.
+- **Translation**, when you ask for it, adds a translation of each text to
+  `document.json`.
 
 Each step has an optional verifier, a second request to the same model. For the
 survey and page extraction, it reviews the step's answer against the PDF and may
 correct it. For page-break verification, it judges each break a second time
 without seeing the first verdict, and each way the two verdicts differ goes on
-the review list. Verifiers are off unless you turn them on, because each one
-adds cost.
+the review list. For assembly and translation, it reviews each answer and may
+correct it. Verifiers are off unless you turn them on, because each one adds
+cost.
 
 pydelity saves the results as JSON, with a list of things a person should check,
-and an HTML report you can open in a browser. These are the first steps of a
-longer pipeline that will turn a PDF into faithful, structured JSON. Later
-releases join the pages into one document.
+and an HTML report you can open in a browser.
 
 - Docs: <https://idinsight.github.io/pydelity/>
 - Source code: <https://github.com/IDinsight/pydelity>
@@ -94,16 +101,30 @@ pydelity document.pdf
 ```
 
 Run it a third time to verify the page breaks. It reuses the survey and the page
-files and asks again:
+files, asks again and stops so you can check the verdicts:
 
 ```sh
 pydelity document.pdf
 ```
 
-To extract only some pages, add `--pages 1-5,8`. Page-break verification needs
-every page extracted, so it waits until each page has a page file. To run every
-step without stopping, add `--no-pause`. To have a verifier check each step's
-answer, at extra cost, add `--verify`. Run `pydelity --help` for the options.
+Run it a fourth time to assemble the document. It writes `document.json`:
+
+```sh
+pydelity document.pdf
+```
+
+To translate the document too, name a language with `--translate-to`:
+
+```sh
+pydelity document.pdf --translate-to fr
+```
+
+To extract only some pages, add `--pages 1-5,8`. Page-break verification and
+assembly need every page extracted, so they wait until each page has a page
+file. To run every step without stopping, add `--no-pause`. To have a verifier
+check each step's answer, at extra cost, add `--verify`. To stop making plain
+versions, add `--no-plain-text`. The plain versions `document.json` already
+holds are kept. Run `pydelity --help` for the options.
 
 From Python:
 
@@ -127,6 +148,12 @@ async def main() -> None:
     for page_break in result.breaks:
         print(page_break.earlier_page_index, page_break.verdict.continues)
 
+    # The document's units in reading order, with each text's plain version.
+    if result.document is not None:
+        for unit in result.document.units:
+            if unit.text is not None:
+                print(unit.id, unit.kind, unit.text.text, unit.text.plain)
+
     # Each issue is something a person should check.
     for issue in result.record.review:
         print(issue.step, issue.page_index, issue.message)
@@ -144,17 +171,19 @@ function also has a sync version, named without the `a`, such as
 You can keep settings in a JSON or YAML file and pass it with
 `pydelity --config config.yaml`. The
 [`examples/`](https://github.com/IDinsight/pydelity/tree/main/examples) folder
-has a file in each format with every setting at its default value. Copy one and
+has a file in each format. Each sets `pdf`, which has no default, to
+`document.pdf`, lists every other setting at its default value, and holds a
+placeholder price under `advanced.models` to change or remove. Copy one and
 change what you need.
 
 ## Learn more
 
 - [Your first run](https://idinsight.github.io/pydelity/start/first-survey/)
-  walks through the survey, page extraction, page-break verification and the
-  output files.
+  walks through the survey, page extraction, page-break verification, assembly
+  and the output files.
 - The [guides](https://idinsight.github.io/pydelity/guides/configuration/) cover
   settings, the command line, Python, page extraction, page-break verification,
-  verifiers, models, costs, reruns and outputs.
+  assembly, translation, verifiers, models, costs, reruns and outputs.
 - The [reference](https://idinsight.github.io/pydelity/reference/configuration/)
   lists every setting, option, function and output field.
 - [Contributing](https://idinsight.github.io/pydelity/contributing/development/)

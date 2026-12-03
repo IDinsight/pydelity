@@ -34,9 +34,11 @@ from pydelity.errors import (
 )
 from pydelity.pipeline.runner import SUMMARY_LOG_KEY
 from pydelity.providers.profiles import (
+    DEFAULT_ASSEMBLY_MODEL,
     DEFAULT_EXTRACTION_MODEL,
     DEFAULT_PAGE_BREAKS_MODEL,
     DEFAULT_SURVEY_MODEL,
+    DEFAULT_TRANSLATION_MODEL,
 )
 
 if TYPE_CHECKING:
@@ -228,10 +230,12 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
             help="The model for every step, as <provider>:<model-id> with provider "
             "anthropic or openai. If unset, the survey uses "
             f"{DEFAULT_SURVEY_MODEL}, page extraction uses "
-            f"{DEFAULT_EXTRACTION_MODEL} and page-break verification uses "
-            f"{DEFAULT_PAGE_BREAKS_MODEL}. advanced.extraction.model and "
-            "advanced.page_breaks.model in the config file override it for page "
-            "extraction and page-break verification.",
+            f"{DEFAULT_EXTRACTION_MODEL}, page-break verification uses "
+            f"{DEFAULT_PAGE_BREAKS_MODEL}, assembly uses {DEFAULT_ASSEMBLY_MODEL} "
+            f"and translation uses {DEFAULT_TRANSLATION_MODEL}. "
+            "advanced.extraction.model, advanced.page_breaks.model, "
+            "advanced.assembly.model and advanced.translation.model in the config "
+            "file override it for their step.",
             metavar="MODEL",
             show_default=False,
         ),
@@ -273,6 +277,27 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
                 "Have a verifier check each step's answer, at extra cost. Page breaks "
                 "are judged a second time and the two verdicts compared."
             ),
+            show_default=False,
+        ),
+    ] = None,
+    translate_to: Annotated[
+        str | None,
+        typer.Option(
+            "--translate-to",
+            "-t",
+            help="Translate the text in document.json into this language, as a "
+            "BCP-47 tag such as fr; no translation if unset.",
+            metavar="TAG",
+            show_default=False,
+        ),
+    ] = None,
+    no_plain_text: Annotated[
+        bool | None,
+        typer.Option(
+            "--no-plain-text",
+            "-npt",
+            help="Give the text in document.json no new plain versions. Plain "
+            "versions it already holds are kept.",
             show_default=False,
         ),
     ] = None,
@@ -330,6 +355,10 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
         output.
     verify
         Whether a verifier checks each step's answer.
+    translate_to
+        The language to translate ``document.json``'s text into, as a BCP-47 tag.
+    no_plain_text
+        Whether to give the text in ``document.json`` no new plain versions.
     yes
         Whether to go ahead without asking.
     verbose
@@ -358,6 +387,8 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
         "overwrite": overwrite,
         "pages": pages,
         "pause": False if no_pause else None,
+        "plain_text": False if no_plain_text else None,
+        "translate_to": translate_to,
         "verify": verify,
     }
     settings = {name: value for name, value in given.items() if value is not None}

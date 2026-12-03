@@ -50,8 +50,13 @@ _DIRECTIONS = {
     "ttb": "The survey found the page written top to bottom, in vertical columns.",
 }
 
+# The version of the prompt. Increase it whenever the text of the instructions or of
+# the page text changes, so a saved verdict file made with the older prompt is made
+# again.
+PROMPT_VERSION = 1
+
 # The rules a verdict follows.
-_RULES = f"""\
+VERDICT_RULES = f"""\
 What you get. Each of the two pages comes as an upright image, after a text that \
 lists the page's containers and items as another model extracted them, in reading \
 order, each with its ID. Boxes are [x0, y0, x1, y1] on a grid of {GRID} units across \
@@ -87,26 +92,28 @@ text_join, and the entry at each end that is a list.
 - new_entry: a list carries on with a new entry, which starts in a list on the page \
 after the break. It ends in the list on the page before the break, or in a text item \
 when that page's part of the list was extracted as text, such as its first entry.
-- append_rows: a table carries on with new rows. Set repeated_header_rows.
+- append_rows: a table carries on with new rows. Set repeated_header_rows and \
+continuing_cells.
 - merge_split_row: a table carries on, and the break cuts its last row on the page \
 before the break, which goes on in the first row on the page after the break after \
-any repeated header rows. Set repeated_header_rows and cell_joins.
+any repeated header rows. Set repeated_header_rows, cell_joins and \
+continuing_cells.
 Figures, form fields and formulas never carry on. Set to null every field that a \
 piece's join does not use.
 
-Text joins. text_join, and each value of cell_joins, says how two pieces of text \
-join:
+Text joins. text_join, each value of cell_joins, and the text_join of each \
+continuing cell say how two pieces of text join:
 - space: the script separates the two pieces with a space.
 - no_space: the script writes nothing between them, or the break falls inside a word \
 that has no hyphen at the end of the earlier piece.
 - dehyphenate: a word broken with a hyphen at the end of the earlier piece carries \
 on, and the hyphen is removed.
-- newline: the later piece carries on, on a new line. Use it only for code in \
-text_join and for cells in cell_joins.
+- newline: the later piece carries on, on a new line. Use it only for code in a \
+piece's text_join and for cells.
 - repeat: the cell on the page after the break only repeats the text of the cell \
 above it, such as a row label printed again, with or without a continuation marker, \
-so the text is kept once. Use it in cell_joins only, and never give such a cell a \
-text join that would print its text twice.
+so the text is kept once. Use it for cells only, and never give such a cell a text \
+join that would print its text twice.
 For merge_split_row, give cell_joins one value per cell of the merged row on the page \
 after the break, in the row's cell order: how that cell's text joins the text of the \
 cell it continues in the split row, repeat when it only repeats that text, or null \
@@ -142,6 +149,22 @@ left for more rows in the direction the table's rows follow. The page's margin a
 page furniture are not blank space. This does not change whether the table carries \
 on, or its repeated items and markers.
 
+Cells that go on. A cell of the earlier table whose rows reach that table's last row \
+can go on past the break and cover rows on the page after the break, while the other \
+cells of its rows end at the break, such as a label that spans the rows beside it. \
+For append_rows and merge_split_row, list each such cell in continuing_cells, and \
+leave the list empty when no cell goes on. Name the cell by earlier_row and \
+earlier_cell. When a page gives such a label's column as one cell per row, such as \
+its text over empty cells or only empty cells, name the cell in the table's last row, \
+even when it is empty, since that is the cell that reaches the last row. In \
+later_cell, give the position of the cell under it in the later table's first row \
+after the repeated header rows, or null when that row has no cell there. In \
+text_join, say how that later cell's text joins the earlier cell's text, repeat when \
+it only repeats that text, or null when either cell has no text or there is no later \
+cell. The first row after the break is still a new row for append_rows, or the split \
+row's continuation for merge_split_row. For merge_split_row, give each later cell \
+that a continuing cell names null in cell_joins.
+
 Repeated items. Items on the page after the break, before the content that carries \
 on, that repeat what the page before the break printed for that content, such as a \
 repeated title, go in the piece's repeated_items.
@@ -166,11 +189,6 @@ Nothing carrying on is a valid answer. Set continues to true when you list at le
 one piece, and to false with no pieces when nothing carries on. Decide from what the \
 pages show, and in reason quote the text that decides it."""
 
-# The version of the prompt. Increase it whenever the text of the instructions or of
-# the page text changes, so a saved verdict file made with the older prompt is made
-# again.
-PROMPT_VERSION = 1
-
 
 def _box(bbox: Sequence[float], page: PageFile) -> list[int]:
     """Map a box in points on the displayed page to the upright image's grid.
@@ -190,32 +208,6 @@ def _box(bbox: Sequence[float], page: PageFile) -> list[int]:
 
     return points_box_to_grid(
         bbox, height_pt=page.height_pt, rotation=page.rotation, width_pt=page.width_pt
-    )
-
-
-def _container_line(container: Container, page: PageFile) -> str:
-    """Write one container as a line of JSON.
-
-    Parameters
-    ----------
-    container
-        The container.
-    page
-        Its page file.
-
-    Returns
-    -------
-    str
-        Its ID, label, outer container and box on the grid.
-    """
-
-    return _json(
-        {
-            "id": container.id,
-            "label": container.label,
-            "container": container.container,
-            "box": _box(container.bbox, page),
-        }
     )
 
 
@@ -239,140 +231,6 @@ def _entry(entry: Entry) -> dict[str, object]:
         "marker": entry.marker,
         "text": entry.text,
     }
-
-
-def _hints(context: BreakContext) -> str:
-    """Write the survey's hints about how content continues across pages.
-
-    Parameters
-    ----------
-    context
-        The break's context.
-
-    Returns
-    -------
-    str
-        The heading, the continuation notes and the start markers, each list being
-        ``none`` when the survey gave none.
-    """
-
-    notes = [f"- {note}" for note in context.continuation_notes]
-    markers = [
-        f"- {_json(marker.text)}: {marker.description}"
-        for marker in context.start_markers
-    ]
-    return (
-        "Hints from the survey, which read the whole PDF. They describe the whole PDF, "
-        "can be wrong, and the pages override them. Their page numbers are page "
-        "indexes, which start at 0.\n"
-        "How content continues from one page to the next:\n"
-        + ("\n".join(notes) or "none")
-        + "\nStart markers, text that marks where a new unit of content starts:\n"
-        + ("\n".join(markers) or "none")
-    )
-
-
-def _item_line(item: Item, page: PageFile) -> str:
-    """Write one item as a line of JSON.
-
-    Parameters
-    ----------
-    item
-        The item.
-    page
-        Its page file.
-
-    Returns
-    -------
-    str
-        Its ID, kind, role, label, container, caption target and box on the grid,
-        then the content fields its kind fills, and any other content field that is
-        set, as the page file has them.
-    """
-
-    line: dict[str, object] = {
-        "id": item.id,
-        "kind": item.kind.value,
-        "role": item.role.value,
-        "label": item.label,
-        "container": item.container,
-        "caption_of": item.caption_of,
-        "box": _box(item.bbox, page),
-    }
-    content: dict[str, object] = {
-        "text": item.text,
-        "latex": item.latex,
-        "entries": None
-        if item.entries is None
-        else [_entry(entry) for entry in item.entries],
-        "table": None if item.table is None else _table(item.table),
-        "figure": None
-        if item.figure is None
-        else {"description": item.figure.description, "text": item.figure.text},
-        "field": None if item.field is None else item.field.model_dump(mode="json"),
-    }
-    kind_fields = _CONTENT_FIELDS.get(item.kind, ())
-    for name, value in content.items():
-        if value is not None or name in kind_fields:
-            line[name] = value
-    return _json(line)
-
-
-def _json(value: object) -> str:
-    """Write a value as one line of JSON, keeping every script as it is.
-
-    Parameters
-    ----------
-    value
-        The value.
-
-    Returns
-    -------
-    str
-        The JSON.
-    """
-
-    return json.dumps(value, ensure_ascii=False)
-
-
-def _page_text(page: PageFile, *, side: str) -> str:
-    """Write what is sent about one page of the break before its image.
-
-    Parameters
-    ----------
-    page
-        The page file.
-    side
-        ``before`` or ``after``, the page's side of the break.
-
-    Returns
-    -------
-    str
-        The page's index and number, the turn applied to its image, the writing
-        direction the survey found, its column order when set, and its containers
-        and items, one per line.
-    """
-
-    rotation = (
-        f"The image was turned {page.rotation} degrees clockwise to show the page "
-        "upright."
-        if page.rotation
-        else "The image shows the page as it is displayed."
-    )
-    about = [rotation, _DIRECTIONS[page.inputs.context.writing_direction]]
-    if page.column_order is not None:
-        about.append(_COLUMN_ORDERS[page.column_order])
-    containers = [_container_line(container, page) for container in page.containers]
-    items = [_item_line(item, page) for item in page.items]
-    return (
-        f"The page {side} the break: page index {page.page_index}, page "
-        f"{page.page_number}. Its image follows this text.\n"
-        + " ".join(about)
-        + "\nContainers, one per line:\n"
-        + ("\n".join(containers) or "none")
-        + "\nItems in reading order, one per line:\n"
-        + ("\n".join(items) or "none")
-    )
 
 
 def _table(table: Table) -> dict[str, object]:
@@ -404,32 +262,6 @@ def _table(table: Table) -> dict[str, object]:
     return {"header_rows": table.header_rows, "rows": rows}
 
 
-def _with_user_instructions(system_message: str, instructions: str | None) -> str:
-    """Add the user's instructions at the end of a system message, when there are any.
-
-    Parameters
-    ----------
-    system_message
-        pydelity's instructions.
-    instructions
-        The user's page-break verification instructions, or ``None``.
-
-    Returns
-    -------
-    str
-        The system message, ending with the user's instructions under a heading
-        that says they add to pydelity's rules.
-    """
-
-    if not instructions:
-        return system_message
-    return (
-        system_message
-        + "\n\nThe user's instructions for this PDF's page breaks follow. They add to "
-        f"the rules above and do not replace them.\n{instructions}"
-    )
-
-
 @dataclass(frozen=True)
 class BreakPrompts:
     """The instructions and text parts of one page-break request.
@@ -448,6 +280,137 @@ class BreakPrompts:
     earlier_text: str
     later_text: str
     system_message: str
+
+
+def break_page_text(page: PageFile, *, side: str) -> str:
+    """Write what is sent about one page of the break before its image.
+
+    Parameters
+    ----------
+    page
+        The page file.
+    side
+        ``before`` or ``after``, the page's side of the break.
+
+    Returns
+    -------
+    str
+        The page's index and number, the turn applied to its image, the writing
+        direction the survey found, its column order when set, and its containers
+        and items, one per line.
+    """
+
+    containers = [container_line(container, page) for container in page.containers]
+    items = [item_line(item, page) for item in page.items]
+    return (
+        f"The page {side} the break: page index {page.page_index}, page "
+        f"{page.page_number}. Its image follows this text.\n"
+        + page_about(page)
+        + "\nContainers, one per line:\n"
+        + ("\n".join(containers) or "none")
+        + "\nItems in reading order, one per line:\n"
+        + ("\n".join(items) or "none")
+    )
+
+
+def container_line(container: Container, page: PageFile) -> str:
+    """Write one container as a line of JSON.
+
+    Parameters
+    ----------
+    container
+        The container.
+    page
+        Its page file.
+
+    Returns
+    -------
+    str
+        Its ID, label, outer container and box on the grid.
+    """
+
+    return json_line(
+        {
+            "id": container.id,
+            "label": container.label,
+            "container": container.container,
+            "box": _box(container.bbox, page),
+        }
+    )
+
+
+def item_line(item: Item, page: PageFile) -> str:
+    """Write one item as a line of JSON.
+
+    Parameters
+    ----------
+    item
+        The item.
+    page
+        Its page file.
+
+    Returns
+    -------
+    str
+        Its ID, kind, role, label, container, caption target and box on the grid,
+        then the content fields its kind fills, and any other content field that is
+        set, as the page file has them. A figure gives its description, its text
+        and the table cell it is shown in.
+    """
+
+    line: dict[str, object] = {
+        "id": item.id,
+        "kind": item.kind.value,
+        "role": item.role.value,
+        "label": item.label,
+        "container": item.container,
+        "caption_of": item.caption_of,
+        "box": _box(item.bbox, page),
+    }
+    content: dict[str, object] = {
+        "text": item.text,
+        "latex": item.latex,
+        "entries": None
+        if item.entries is None
+        else [_entry(entry) for entry in item.entries],
+        "table": None if item.table is None else _table(item.table),
+        "figure": None
+        if item.figure is None
+        else {
+            "description": item.figure.description,
+            "text": item.figure.text,
+            "cell": None
+            if item.figure.cell is None
+            else {
+                "table": item.figure.cell.table,
+                "row": item.figure.cell.row,
+                "cell": item.figure.cell.cell,
+            },
+        },
+        "field": None if item.field is None else item.field.model_dump(mode="json"),
+    }
+    kind_fields = _CONTENT_FIELDS.get(item.kind, ())
+    for name, value in content.items():
+        if value is not None or name in kind_fields:
+            line[name] = value
+    return json_line(line)
+
+
+def json_line(value: object) -> str:
+    """Write a value as one line of JSON, keeping every script as it is.
+
+    Parameters
+    ----------
+    value
+        The value.
+
+    Returns
+    -------
+    str
+        The JSON.
+    """
+
+    return json.dumps(value, ensure_ascii=False)
 
 
 def judge_break(
@@ -476,9 +439,9 @@ def judge_break(
         earlier_text=(
             f"Page break between page indexes {first} and {second} (pages {first + 1} "
             f"and {second + 1} of {context.page_count})\n\n"
-            + _page_text(earlier, side="before")
+            + break_page_text(earlier, side="before")
         ),
-        later_text=_page_text(later, side="after"),
+        later_text=break_page_text(later, side="after"),
         system_message=judge_instructions(context),
     )
 
@@ -503,9 +466,100 @@ def judge_instructions(context: BreakContext) -> str:
         "page after it, and how each piece joins. A program joins the two pages' "
         "items from your verdict. It knows no language, so your verdict must say "
         "everything it needs.\n\n"
-        f"{_RULES}\n\n"
+        f"{VERDICT_RULES}\n\n"
         "Your answer is checked by code for consistency, and you will be told what "
         "to fix if a check fails.\n\n"
-        f"{_hints(context)}"
+        f"{survey_hints(context)}"
     )
-    return _with_user_instructions(system_message, context.instructions)
+    return with_user_instructions(
+        system_message, context.instructions, subject="page breaks"
+    )
+
+
+def page_about(page: PageFile) -> str:
+    """Say how a page's image was turned and how the page is read.
+
+    Parameters
+    ----------
+    page
+        The page file.
+
+    Returns
+    -------
+    str
+        The turn applied to its image, the writing direction the survey found and its
+        column order when set, as sentences.
+    """
+
+    rotation = (
+        f"The image was turned {page.rotation} degrees clockwise to show the page "
+        "upright."
+        if page.rotation
+        else "The image shows the page as it is displayed."
+    )
+    about = [rotation, _DIRECTIONS[page.inputs.context.writing_direction]]
+    if page.column_order is not None:
+        about.append(_COLUMN_ORDERS[page.column_order])
+    return " ".join(about)
+
+
+def survey_hints(context: BreakContext) -> str:
+    """Write the survey's hints about how content continues across pages.
+
+    Parameters
+    ----------
+    context
+        The break's context.
+
+    Returns
+    -------
+    str
+        The heading, the continuation notes and the start markers, each list being
+        ``none`` when the survey gave none.
+    """
+
+    notes = [f"- {note}" for note in context.continuation_notes]
+    markers = [
+        f"- {json_line(marker.text)}: {marker.description}"
+        for marker in context.start_markers
+    ]
+    return (
+        "Hints from the survey, which read the whole PDF. They describe the whole PDF, "
+        "can be wrong, and the pages override them. Their page numbers are page "
+        "indexes, which start at 0.\n"
+        "How content continues from one page to the next:\n"
+        + ("\n".join(notes) or "none")
+        + "\nStart markers, text that marks where a new unit of content starts:\n"
+        + ("\n".join(markers) or "none")
+    )
+
+
+def with_user_instructions(
+    system_message: str, instructions: str | None, *, subject: str
+) -> str:
+    """Add the user's instructions at the end of a system message, when there are any.
+
+    Parameters
+    ----------
+    system_message
+        pydelity's instructions.
+    instructions
+        The user's instructions for the step, or ``None``.
+    subject
+        What the step does to the PDF, such as ``page breaks`` or ``assembly``, for
+        the heading.
+
+    Returns
+    -------
+    str
+        The system message, ending with the user's instructions under a heading
+        that says they add to pydelity's rules.
+    """
+
+    if not instructions:
+        return system_message
+    return (
+        system_message
+        + f"\n\nThe user's instructions for this PDF's {subject} follow. They add to "
+        f"the rules above and do not replace them.\n{instructions}"
+    )

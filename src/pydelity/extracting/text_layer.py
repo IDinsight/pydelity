@@ -7,7 +7,9 @@ also quotes the stored lines that a text difference is about. Page extraction's 
 hints compare the text layer's lines with the items' text to find text the answer
 dropped or added. The text layer also shows where the page furniture the survey
 found sits on the page, from the stored text alone, so the furniture hint compares
-boxes rather than text. A hint difference never sends an answer back.
+boxes rather than text. Read with it, the page's image placements show where its
+pictures sit, so a hint can list a picture inside a table that no figure item holds. A
+hint difference never sends an answer back.
 
 Text is compared as overlapping runs of three characters, after Unicode NFKC
 normalization and case folding, keeping only letters, marks and digits. Spaces,
@@ -35,6 +37,11 @@ from pydelity.utils.text import normalize_line
 
 # The Unicode categories kept for comparison: letters, marks and numbers.
 _KEPT_CATEGORIES = ("L", "M", "N")
+
+# The shorter side, in points on the displayed page, an image placement needs to
+# count as a picture. Smaller images are taken as icons, bullets, checkboxes or parts
+# of a larger picture.
+_MIN_IMAGE_SIDE = 18
 
 # How far apart, in line thicknesses, two pieces of text along one writing direction
 # may be and still count as one line.
@@ -118,6 +125,11 @@ class PageText:
     the box of each line that holds it, by repeated line ID. A furniture line the
     page's stored text does not hold is absent."""
 
+    images: tuple[tuple[int, ...], ...]
+    """The box on the upright image's grid of each image the page places, inline
+    images included, whose shorter side is at least 18 points on the displayed
+    page."""
+
     lines: tuple[str, ...]
     """The page's text-layer lines, from `read_lines`."""
 
@@ -180,11 +192,12 @@ def read_lines(document: pymupdf.Document, *, page_index: int) -> list[str]:
 
 
 def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageText:
-    """Read a page's text-layer lines and find where its page furniture sits.
+    """Read a page's text-layer lines and find where its page furniture and images sit.
 
     Each line the survey classed as page furniture is looked for among the page's
     lines as the survey's probe reads them, by the same normalized form, so stored
-    text is only ever matched with stored text. Run it on the PyMuPDF worker
+    text is only ever matched with stored text. Each image placement whose shorter
+    side is at least 18 points is kept. Run it on the PyMuPDF worker
     (`pydelity.extracting.rendering.PdfWorker.call`).
 
     Parameters
@@ -197,7 +210,8 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
     Returns
     -------
     PageText
-        The page's lines and the grid boxes of its furniture lines.
+        The page's lines and the grid boxes of its furniture lines and of its
+        images.
     """
 
     wanted = {
@@ -205,9 +219,10 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
         for line in context.repeated_lines
         if line.use == "artifact" and line.normalized
     }
+    page = document[context.page_index]
     furniture: defaultdict[str, list[tuple[int, ...]]] = defaultdict(list)
     if wanted:
-        for text, rect in line_boxes(document[context.page_index]):
+        for text, rect in line_boxes(page):
             line_id = wanted.get(normalize_line(text))
             if line_id is not None:
                 box = points_box_to_grid(
@@ -217,8 +232,22 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
                     width_pt=context.width_pt,
                 )
                 furniture[line_id].append(tuple(box))
+    images = []
+    for info in page.get_image_info():
+        # PyMuPDF gives the box on the unrotated page.
+        rect = pymupdf.Rect(info["bbox"]) * page.rotation_matrix
+        if rect.is_empty or min(rect.width, rect.height) < _MIN_IMAGE_SIDE:
+            continue
+        box = points_box_to_grid(
+            [rect.x0, rect.y0, rect.x1, rect.y1],
+            height_pt=context.height_pt,
+            rotation=context.rotation,
+            width_pt=context.width_pt,
+        )
+        images.append(tuple(box))
     return PageText(
         furniture={line_id: tuple(boxes) for line_id, boxes in furniture.items()},
+        images=tuple(images),
         lines=tuple(read_lines(document, page_index=context.page_index)),
     )
 

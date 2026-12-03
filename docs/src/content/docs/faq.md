@@ -91,7 +91,7 @@ For each break between two pages that follow each other, a verdict on whether
 content carries on across it, such as a sentence, a list entry or a table, and
 how the two parts join: with a space, with no space or by removing a hyphen, and
 for a table, how many header rows the next page repeats. The verdict names the
-items by their IDs in the page files, and later steps use it to join the pages
+items by their IDs in the page files, and assembly uses it to join the pages
 into one document. Each verdict goes into its own file in `page_breaks/`. See
 [Verify page breaks](../guides/page-breaks/).
 
@@ -112,6 +112,62 @@ and skips page-break verification. Run again without `pages`, or with pages that
 include the missing ones. A PDF with one page has no page breaks. See
 [Every page needs a page file](../guides/page-breaks/#every-page-needs-a-page-file).
 
+## About assembly
+
+### What does assembly give me?
+
+`document.json`, the whole PDF as one document in reading order. A paragraph,
+list or table that runs over a page break becomes one unit, and a table header
+printed again on each page is kept once. Each unit keeps the page items it was
+made from, with their pages and boxes. The headings form an outline, and each
+unit lists the headings it sits under in `section_path` and `section_path_text`.
+Page furniture, such as running headers and page numbers, is kept apart from the
+reading flow. See [Assemble the document](../guides/assembly/).
+
+### Why did my run stop after page-break verification?
+
+By default, a run in which page-break verification writes new verdict files
+stops before assembly, so you can check the verdicts before paying for assembly.
+Run the same command again to assemble the document, or add `--no-pause` to run
+every step at once. See
+[Check the verdicts first](../guides/assembly/#check-the-verdicts-first).
+
+### Does the model change the text when it joins the pages?
+
+No. Assembly's model says which pieces of page content join and how, by their
+IDs, and never types out the text. Code copies the text from the page files and
+joins it as the page-break verdicts say, with a space, with no space, by
+removing a line-end hyphen or on a new line. See
+[How the pages are joined](../guides/assembly/#how-the-pages-are-joined).
+
+### What is a plain version?
+
+The same text without the marks and notation that annotate it, such as
+`Digraphs that make the f sound` for `Digraphs that make the /f/ sound`. Every
+text in `document.json` keeps the text as printed and gets its plain version
+beside it, in `plain`. Describe a notation to drop or keep in
+`advanced.assembly.instructions`. To turn plain versions off, use
+`--no-plain-text`, `plain_text: false` in a config file or `plain_text=False` in
+Python. The plain versions `document.json` already holds are kept. See
+[Plain versions](../guides/assembly/#plain-versions).
+
+## About translation
+
+### Can pydelity translate the document?
+
+Yes. Set `translate_to` to a language tag, such as `--translate-to fr`. Each
+text in `document.json` then gets its translation beside it, in `translation`,
+and the translation's plain version in `translation_plain`. Text already in that
+language is copied as its translation, not translated. Translation is off by
+default. See [Translate the document](../guides/translation/).
+
+### What happens to the translations when I turn translation off?
+
+They stay. A run without `translate_to` keeps the translations `document.json`
+holds for each text that has not changed. A run with another language replaces
+them with translations into that language. See
+[Change the language or turn it off](../guides/translation/#change-the-language-or-turn-it-off).
+
 ## Verifiers
 
 ### Can pydelity double-check the model's answers?
@@ -123,9 +179,11 @@ against the PDF and may correct it. They look for mistakes code can't find, such
 as a label that doesn't fit, a missed item or a wrong reading order. Page-break
 verification's verifier judges each page break a second time without seeing the
 first verdict, and each way the two verdicts differ goes on the review list.
-Verifiers are off by default because each one adds cost. The survey's verifier
-sends the whole PDF again, page extraction's adds a request for every page, and
-page-break verification's a request for every page break. Without them, every
+Assembly's and translation's verifiers review each of their answers and may
+correct them. Verifiers are off by default because each one adds cost. The
+survey's verifier sends the whole PDF again, page extraction's adds a request
+for every page, page-break verification's a request for every page break, and
+assembly's and translation's a request for every answer. Without them, every
 difference from what pydelity measured goes on the review list. See
 [Review answers with a verifier](../guides/verifiers/).
 
@@ -156,16 +214,23 @@ start, and your `advanced.page_breaks.instructions` if you set them. The
 survey's and page extraction's verifiers, when they are on, also get the step's
 answer to review, the checks it still fails and its differences from the hints.
 Page-break verification's verifier gets the same request as the first judgment,
-sent again. Only send a PDF that you're allowed to share with your provider. See
+sent again. For assembly: images of the pages of each chain of items that runs
+across pages, with those items and the verdicts, the whole PDF for the outline
+with the headings, contents pages, bookmarks and the survey's profile as hints,
+the document's texts for their plain versions, and your
+`advanced.assembly.instructions` if you set them. For translation: the
+document's texts and your `advanced.translation.instructions` if you set them.
+Only send a PDF that you're allowed to share with your provider. See
 [What is sent to the provider](../guides/models-and-providers/#what-is-sent-to-the-provider).
 
 ### How long does the provider keep my PDF?
 
-pydelity uploads the PDF to your provider account's file storage for the survey.
-By default Anthropic keeps it for 90 days and OpenAI for 30 days. Set
-`advanced.uploads.expiry_hours` to keep it for less time. Page extraction and
-page-break verification send page images inside each request and upload nothing.
-See
+pydelity uploads the PDF to your provider account's file storage for the survey,
+and for assembly's outline when assembly uses another provider. By default
+Anthropic keeps it for 90 days and OpenAI for 30 days. Set
+`advanced.uploads.expiry_hours` to keep it for less time. Page extraction,
+page-break verification and assembly's other requests send page images inside
+each request, and translation sends only text. See
 [How long the provider keeps your PDF](../guides/models-and-providers/#how-long-the-provider-keeps-your-pdf).
 
 ### Can I use pydelity without an API key?
@@ -189,10 +254,15 @@ default, so its cost grows with the number of pages you select.
 request shows. See
 [Choose the neighboring pages](../guides/page-extraction/#choose-the-neighboring-pages).
 Page-break verification makes one request per page break, each with two page
-images. Turning on the verifiers adds a request for the survey, each page and
-each page break, which about doubles the cost. On the command line pydelity then
-asks whether to go ahead. In Python, `pydelity.aestimate` shows the estimate
-without an API key. See [The estimate](../guides/costs/#the-estimate).
+images. Assembly makes one request per chain of items that runs across pages,
+one for the outline and one per batch of texts for plain versions. Translation
+makes one request per batch of texts and, while `plain_text` is on, one per
+batch of translations for their plain versions. Turning on the verifiers adds a
+request for the survey, each page, each page break and each of assembly's and
+translation's answers, which about doubles the cost. On the command line
+pydelity then asks whether to go ahead. In Python, `pydelity.aestimate` shows
+the estimate without an API key. See
+[The estimate](../guides/costs/#the-estimate).
 
 ### Does running it again cost money again?
 
@@ -206,7 +276,9 @@ changes, and a page break is judged again only when one of its two page files or
 something else it depends on changes. Turning the survey's or page extraction's
 verifier on redoes the saved outputs that no verifier reviewed. Turning
 page-break verification's verifier on keeps each saved verdict and asks only for
-its second judgment. See [What gets reused](../guides/reruns/#what-gets-reused).
+its second judgment. Assembly and translation save each model answer, and a run
+asks again only about what changed. See
+[What gets reused](../guides/reruns/#what-gets-reused).
 
 ### How do I cap what a PDF can cost?
 
@@ -241,9 +313,9 @@ directly in a notebook cell. The sync versions, such as `pydelity.run`, raise
 ### A run stopped partway. Is my work lost?
 
 No. `run.json` records how the run ended and why, and anything already finished
-stays saved, including every page file and verdict file written before the run
-stopped. Run the same command again to continue. pydelity redoes only what is
-missing. See
+stays saved, including every page file, verdict file and model answer of
+assembly and translation written before the run stopped. Run the same command
+again to continue. pydelity redoes only what is missing. See
 [After a run that stopped or failed](../guides/reruns/#after-a-run-that-stopped-or-failed).
 
 ### Can I run pydelity on several PDFs at once?

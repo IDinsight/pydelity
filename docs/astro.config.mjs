@@ -8,7 +8,7 @@ export default defineConfig({
     starlight({
       title: "pydelity",
       description:
-        "Survey any PDF, extract each page's content in reading order and verify its page breaks with Anthropic or OpenAI models, as JSON with a list of things to review.",
+        "Survey any PDF, extract its pages, verify its page breaks, assemble it into one JSON document in reading order and translate it with Anthropic or OpenAI models, with a list of things to review.",
       favicon: "/favicon.svg",
       social: [
         {
@@ -49,6 +49,8 @@ export default defineConfig({
             "guides/python",
             "guides/page-extraction",
             "guides/page-breaks",
+            "guides/assembly",
+            "guides/translation",
             "guides/verifiers",
             "guides/models-and-providers",
             "guides/costs",
