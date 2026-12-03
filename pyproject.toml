@@ -16,11 +16,11 @@ dev = [
     "pytest-cov==7.1.0",
     "pytest-randomly==5.1.0",
     "pytest-xdist==3.8.0",
-    "ruff==0.17.5",
+    "ruff==0.17.6",
     "rust-just==1.59.0",
     "twine==7.0.0",
-    "ty==0.0.105",
-    "zizmor==1.32.0",
+    "ty==0.0.109",
+    "zizmor==1.33.1",
 ]
 
 [project]
