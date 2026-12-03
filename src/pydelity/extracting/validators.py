@@ -2,18 +2,20 @@
 
 Pydantic checks only the answer's shape. The checks test the answer against itself
 and the page's profile. Labels fit the profile, each item holds the content its kind
-needs and has a language when it holds text, boxes are well formed and on the page,
-no two items share a box, and containers and captions point at real items. While
-retries remain, an answer that fails a check is sent back to the model.
+needs and has a language when it holds text, a figure shown in a table cell names a
+cell of a table item on the page, boxes are well formed and on the page, no two items
+share a box, and containers and captions point at real items. While retries remain,
+an answer that fails a check is sent back to the model.
 
 The hints compare the answer with what code measured or the survey found about the
 page. They compare the reading order with the writing direction the survey found,
 the page furniture the survey found with items of role artifact, and the page's
 fillable form fields with its field items. On a page with a readable text layer, two
 more hints compare the items' text with it, as runs of three characters, to find
-text the answer dropped or added in any script. These measurements can be wrong, and
-the model's reading of the page image decides. A hint difference never sends an
-answer back. The page file records it, and the review list shows it unless a
+text the answer dropped or added in any script. The last hint lists the images the
+PDF places inside a table that no figure item covers. These measurements can be
+wrong, and the model's reading of the page image decides. A hint difference never
+sends an answer back. The page file records it, and the review list shows it unless a
 verifier passed the page or its correction was kept.
 
 The checks and hints use positions, names, Unicode forms and values only, never word
@@ -419,6 +421,44 @@ def _field_mismatch(
     )
 
 
+def _figure_cell_problem(
+    item: AnswerItem, *, items: Mapping[str, AnswerItem]
+) -> str | None:
+    """Tell why the table cell a figure is shown in is not on the page, if it is not.
+
+    Parameters
+    ----------
+    item
+        An item of the answer.
+    items
+        The answer's items by ref, the first item for a ref used twice.
+
+    Returns
+    -------
+    str | None
+        The problem, as a clause after the item's name, or ``None`` when the item
+        names no cell or names a cell of a table item on the page.
+    """
+
+    cell = None if item.figure is None else item.figure.cell
+    if cell is None:
+        return None
+    table = items.get(cell.table)
+    if table is None or table.kind != ItemKind.TABLE or table.table is None:
+        return (
+            f"is shown in a cell of {cell.table!r}, which is not a table item on the "
+            "page"
+        )
+    rows = table.table.rows
+    if not 0 <= cell.row < len(rows) or not 0 <= cell.cell < len(rows[cell.row]):
+        return (
+            f"is shown in row {cell.row}, cell {cell.cell} of table {cell.table!r}, "
+            "which that table does not have; rows and cells count from 0, and a row "
+            "lists only the cells it gives, not those another cell's span covers"
+        )
+    return None
+
+
 def _has_text(item: AnswerItem) -> bool:
     """Tell whether an item holds any text, and so needs a language.
 
@@ -559,6 +599,40 @@ def _label_fits(item: AnswerItem, label: Label, labels: Sequence[Label]) -> bool
     if label.role == item.role and item.kind in label.kinds:
         return True
     return label.name.casefold() == _OTHER_LABEL and not _matching_labels(item, labels)
+
+
+def _language_problems(item: AnswerItem) -> list[str]:
+    """Find what is wrong with an item's language tags.
+
+    Parameters
+    ----------
+    item
+        The item.
+
+    Returns
+    -------
+    list[str]
+        One message for an invalid language tag or for text with no language, and
+        one for a figure's description language that is not a valid tag; empty
+        when the tags are fine.
+    """
+
+    problems = []
+    if item.language is not None and not is_language_tag(item.language):
+        problems.append(
+            f"item {item.ref!r} has the language {item.language!r}, which is not "
+            'a valid BCP-47 tag, such as "en" or "ar"'
+        )
+    elif item.language is None and _has_text(item):
+        problems.append(f"item {item.ref!r} has text but no language")
+    figure = item.figure
+    if figure is not None and not is_language_tag(figure.description_language):
+        problems.append(
+            f"item {item.ref!r} has the description language "
+            f"{figure.description_language!r}, which is not a valid BCP-47 tag, such "
+            'as "en" or "ar"'
+        )
+    return problems
 
 
 def _layer_trigrams(
@@ -1026,6 +1100,9 @@ def check_content(
 ) -> list[CheckFailure]:
     """Check that refs are unique and each item holds the content its kind needs.
 
+    A figure shown in a table cell names a table item on the page and a cell that
+    table has.
+
     Parameters
     ----------
     answer
@@ -1039,7 +1116,8 @@ def check_content(
     -------
     list[CheckFailure]
         One failure per ref used more than once, then one per problem with an
-        item's content.
+        item's content, then one per figure whose cell is not a cell of a table
+        item on the page.
     """
 
     counts = Counter(
@@ -1066,6 +1144,19 @@ def check_content(
         )
         for item in answer.items
         for problem in _item_content_problems(item)
+    ]
+    items: dict[str, AnswerItem] = {}
+    for item in answer.items:
+        items.setdefault(item.ref, item)
+    failures += [
+        _failure(
+            "content",
+            f"item {item.ref!r} {problem}",
+            context=context,
+            item_ref=item.ref,
+        )
+        for item in answer.items
+        if (problem := _figure_cell_problem(item, items=items)) is not None
     ]
     return failures
 
@@ -1132,6 +1223,58 @@ def check_form_fields(
     return failures
 
 
+def check_images_dropped(
+    answer: PageAnswer, context: PageContext, page_text: PageText
+) -> list[CheckFailure]:
+    """Find images inside a table that no figure item covers.
+
+    This is a hint. An image counts for a table when its center lies inside the
+    table's box and its box does not hold the whole table's box, as a scanned page
+    or a background does. It is covered when its center lies inside a figure item's
+    box. Boxes compare within 20 grid units.
+
+    Parameters
+    ----------
+    answer
+        The model's answer.
+    context
+        The page's context, for its index.
+    page_text
+        The page's text layer, for the boxes of its images.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One difference per table and image that counts for it and that no figure
+        covers, naming the table and giving the image's box on the grid in
+        ``details["box"]``.
+    """
+
+    figures = [item.box for item in answer.items if item.kind == ItemKind.FIGURE]
+    failures = []
+    for table in answer.items:
+        if table.kind != ItemKind.TABLE:
+            continue
+        for image in page_text.images:
+            center = _center(image)
+            if (
+                not _covers(table.box, center)
+                or _inside(table.box, image)
+                or any(_covers(figure, center) for figure in figures)
+            ):
+                continue
+            failure = _failure(
+                "images_dropped",
+                f"table {table.ref!r} holds an image at {list(image)} on the grid "
+                "that no figure item covers",
+                context=context,
+                item_ref=table.ref,
+            )
+            failure.details["box"] = list(image)
+            failures.append(failure)
+    return failures
+
+
 def check_labels(
     answer: PageAnswer, context: PageContext, page_text: PageText
 ) -> list[CheckFailure]:
@@ -1194,6 +1337,9 @@ def check_languages(
 ) -> list[CheckFailure]:
     """Check that each language tag is valid and every item with text has one.
 
+    A figure's description language is checked too. It can differ from the item's
+    language, which is the language of the text printed inside the figure.
+
     Parameters
     ----------
     answer
@@ -1206,23 +1352,16 @@ def check_languages(
     Returns
     -------
     list[CheckFailure]
-        One failure per invalid tag and per item with text but no language.
+        One failure per invalid tag, per item with text but no language, and per
+        figure whose description language is not a valid tag.
     """
 
     failures = []
     for item in answer.items:
-        if item.language is not None and not is_language_tag(item.language):
-            message = (
-                f"item {item.ref!r} has the language {item.language!r}, which is not "
-                'a valid BCP-47 tag, such as "en" or "ar"'
-            )
-        elif item.language is None and _has_text(item):
-            message = f"item {item.ref!r} has text but no language"
-        else:
-            continue
-        failures.append(
+        failures += [
             _failure("languages", message, context=context, item_ref=item.ref)
-        )
+            for message in _language_problems(item)
+        ]
     return failures
 
 
@@ -1428,6 +1567,7 @@ HINTS: dict[ExtractionHintName, Check] = {
     "form_fields": check_form_fields,
     "text_dropped": check_text_dropped,
     "text_added": check_text_added,
+    "images_dropped": check_images_dropped,
 }
 
 

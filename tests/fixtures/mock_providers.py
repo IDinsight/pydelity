@@ -15,19 +15,40 @@ when its text holds the extraction to review, for the verifier. A page-break req
 whose text names its break with ``Page break between page indexes N and``, gets that
 break's next answer, since the judge's and the verifier's requests are the same. A
 page's or break's answers do not depend on how its requests interleave with other
-pages' and breaks'. The answer `REFUSAL` makes the reply a refusal with no text, and
-`OUTPUT_LIMIT` a reply cut off at the output token limit. An upload succeeds and gets
-a new file ID. A model
+pages' and breaks'.
+
+Assembly's and translation's requests are told apart by their first line. A chain
+request (``Chain <unit id> across page indexes``) gets that chain's next answer, a
+decision request (``Break to decide between page indexes N and``) that break's next
+decision, and the outline request (``Outline of the document's headings.``) the next
+outline answer. A plain-version request (``Plain versions, batch``) and a translation
+request (``Translation into <tag>, batch``) list their texts as JSON lines with IDs.
+Unless the caller gives answers for them, the reply gives each text ID the plain
+version the caller set for its text, or null (no change), and the translation the
+caller set for its text, or the text after ``[<tag>] ``. A request whose text holds
+"The answer to review:" is that step's verifier, and gets the caller's next verdict on
+the agent whose answer it reviews, or a verdict that passes the answer.
+
+The answer `REFUSAL` makes the reply a refusal with no text, and `OUTPUT_LIMIT` a reply
+cut off at the output token limit. An upload succeeds and gets a new file ID. A model
 request that names a file ID the server does not hold gets HTTP 404 naming that ID,
 which is how the providers answer once an upload has expired. Faults the caller adds
 make requests fail; temporary ones (408, 409, 429 and 5xx) carry a ``retry-after-ms``
 header of one millisecond, which both SDKs honor, so retries do not wait. Every request
-is logged without its headers, so no key is ever recorded.
+is logged without its headers, apart from the read timeout the SDK states in one, so
+no key is ever recorded.
 
-The bodies follow the response types of the installed ``anthropic`` and ``openai``
-SDKs (``Message``, ``FileMetadata``, ``Response`` and ``FileObject``) and their error
-format. The module uses the standard library only, so a script can start the server
-with any Python, before pydelity is installed.
+A model request with ``"stream": true`` gets the same reply as server-sent events:
+Anthropic's Messages stream (``message_start`` to ``message_stop``) or OpenAI's
+Responses stream (``response.created`` to ``response.completed`` or
+``response.incomplete``), with the reply's text in several pieces and its usage in the
+events that carry usage. A stream the caller asks to drop stops part way and the
+connection closes, as a dropped connection does.
+
+The bodies follow the response and stream event types of the installed ``anthropic``
+and ``openai`` SDKs (``Message``, ``FileMetadata``, ``Response`` and ``FileObject``)
+and their error format. The module uses the standard library only, so a script can
+start the server with any Python, before pydelity is installed.
 
 Examples
 --------
@@ -41,13 +62,16 @@ In Python::
 From the command line, at the repository root, with an answer file such as
 ``tests/fixtures/survey_answers/irs_form_1040a_1965_scan.json``, for page
 extraction a page answers file such as
-``tests/fixtures/extraction_answers/irs_form_1040a_1965_scan.json`` and, for
-page-break verification, a break answers file such as
-``tests/fixtures/break_answers/irs_form_1040a_1965_scan.json``::
+``tests/fixtures/extraction_answers/irs_form_1040a_1965_scan.json``, for
+page-break verification a break answers file such as
+``tests/fixtures/break_answers/irs_form_1040a_1965_scan.json`` and, for assembly, an
+assembly answers file such as
+``tests/fixtures/assembly_answers/irs_form_1040a_1965_scan.json``::
 
     python -m tests.fixtures.mock_providers --answer <answer JSON file> \
         --page-answers <page answers JSON file> \
-        --break-answers <break answers JSON file>
+        --break-answers <break answers JSON file> \
+        --assembly-answers <assembly answers JSON file>
 """
 
 # Standard Library
@@ -72,6 +96,10 @@ from types import TracebackType
 from typing import Literal, Self, cast
 from urllib.parse import urlsplit
 
+# Text that only assembly's and translation's verifier requests hold: the heading of
+# the answer they review.
+_ANSWER_VERIFIER_TEXT = "The answer to review:"
+
 # Anthropic's error type for each HTTP status that has its own type in the SDK. Other
 # statuses get ``invalid_request_error`` below 500 and ``api_error`` from 500.
 _ANTHROPIC_ERROR_TYPES = {
@@ -88,14 +116,34 @@ _ANTHROPIC_ERROR_TYPES = {
 # its break.
 _BREAK_LINE = re.compile(r"Page break between page indexes (\d+) and ")
 
+# The line that starts the text of each chain request, naming the chain's unit.
+_CHAIN_LINE = re.compile(r"Chain (u-\S+) across page indexes \d+ to \d+\.")
+
+# The line that starts the text of each decision request, naming the page before its
+# break.
+_DECISION_LINE = re.compile(r"Break to decide between page indexes (\d+) and ")
+
 # The lowest HTTP status code of a server error, which the SDKs retry.
 _FIRST_SERVER_ERROR_CODE = 500
 
 # The interface the server listens on.
 _HOST = "127.0.0.1"
 
+# The most characters of a reply's text that one streamed event carries.
+_MAX_PIECE_CHARACTERS = 64
+
+# The line that starts the text of the outline request.
+_OUTLINE_LINE = "Outline of the document's headings."
+
 # The line that starts the text of each page extraction request, naming its page.
 _PAGE_LINE = re.compile(r"Page index (\d+) \(")
+
+# The verdict an assembly or translation verifier request gets when the caller gave
+# none: the answer passes.
+_PASSED: dict[str, object] = {"corrected": None, "passed": True, "problems": []}
+
+# The line that starts the text of each plain-version request, naming its batch.
+_PLAIN_LINE = re.compile(r"Plain versions, batch (\d+) of \d+\.")
 
 # How often the server checks whether it was asked to stop, so stopping takes at most
 # this long.
@@ -108,6 +156,17 @@ _SURVEY_VERIFIER_TEXT = "The survey answer to review:"
 # HTTP status codes below 500 that the SDKs treat as temporary and retry.
 _TEMPORARY_STATUS_CODES = frozenset({408, 409, 429})
 
+# The streamed events that carry a piece of a reply's text.
+_TEXT_EVENTS = frozenset({"content_block_delta", "response.output_text.delta"})
+
+# The line before the texts of a plain-version or translation request, one JSON line
+# each.
+_TEXTS_HEADING = "The texts, one per line:\n"
+
+# The line that starts the text of each translation request, naming the language and
+# the batch.
+_TRANSLATION_LINE = re.compile(r"Translation into ([^,\s]+), batch (\d+) of \d+\.")
+
 # Text that only page extraction's verifier requests hold: the heading of the
 # extraction it reviews.
 _VERIFIER_TEXT = "The extraction to review:"
@@ -117,6 +176,10 @@ DEFAULT_INPUT_TOKENS = 3_000
 
 # The output tokens each model reply reports, unless the caller gives another figure.
 DEFAULT_OUTPUT_TOKENS = 600
+
+# A plain version or translation that makes the reply leave its text's ID out, as a
+# model that misses a text would.
+MISSING = "<mock provider: missing>"
 
 # An answer that makes the reply stop with no text because the model used all its
 # output tokens: Anthropic's ``max_tokens`` stop reason, or an OpenAI response left
@@ -131,11 +194,24 @@ PLACEHOLDER_KEY = "mock-provider-placeholder"
 # reason, or an OpenAI response left incomplete by its content filter.
 REFUSAL = "<mock provider: refusal>"
 
-# Which agent a model request of the survey or page extraction comes from:
-# ``surveyor`` or ``verifier`` for the survey, ``extractor`` or ``verifier`` for page
-# extraction. Page-break verification's judge and verifier send the same request, so
-# its requests have no agent here.
-type Agent = Literal["extractor", "surveyor", "verifier"]
+# One server-sent event of a streamed reply: its event name and its JSON data.
+type _Event = tuple[str, dict[str, object]]
+
+# Which agent a model request comes from: ``surveyor`` or ``verifier`` for the survey,
+# ``extractor`` or ``verifier`` for page extraction, ``arbiter``, ``joiner``,
+# ``outliner``, ``simplifier`` or ``verifier`` for assembly, and ``translator``,
+# ``simplifier`` or ``verifier`` for translation. Page-break verification's judge and
+# verifier send the same request, so its requests have no agent here.
+type Agent = Literal[
+    "arbiter",
+    "extractor",
+    "joiner",
+    "outliner",
+    "simplifier",
+    "surveyor",
+    "translator",
+    "verifier",
+]
 
 # An answer to a model request: JSON data, sent as JSON, or text, sent as it is.
 type Answer = Mapping[str, object] | str
@@ -177,6 +253,33 @@ class _Handler(BaseHTTPRequestHandler):
 
     protocol_version = "HTTP/1.1"
 
+    def _send_events(self, reply: "_Reply") -> None:
+        """Send a streamed reply as server-sent events, one chunk each.
+
+        A reply that drops part way sends its first ``drop_after`` events, then the
+        connection closes without the chunk that ends the reply.
+
+        Parameters
+        ----------
+        reply
+            The reply, with its events.
+        """
+
+        self.send_response(reply.status)
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        for count, (name, data) in enumerate(reply.events or ()):
+            if count == reply.drop_after:
+                self.wfile.flush()
+                self.close_connection = True
+                return
+            event = f"event: {name}\ndata: {json.dumps(data)}\n\n".encode()
+            self.wfile.write(f"{len(event):x}\r\n".encode() + event + b"\r\n")
+            self.wfile.flush()
+        self.wfile.write(b"0\r\n\r\n")
+
     def do_POST(self) -> None:
         """Read a POST request, get the stand-in's reply and send it."""
 
@@ -187,7 +290,11 @@ class _Handler(BaseHTTPRequestHandler):
             body=body,
             content_type=self.headers.get("Content-Type", ""),
             path=self.path,
+            read_timeout=self.headers.get("x-stainless-read-timeout"),
         )
+        if reply.events is not None:
+            self._send_events(reply)
+            return
 
         data = json.dumps(reply.payload).encode()
         self.send_response(reply.status)
@@ -222,6 +329,14 @@ class _Reply:
 
     status: int
     """The HTTP status."""
+
+    drop_after: int | None = None
+    """For a streamed reply that stops part way, how many events are sent before the
+    connection closes; otherwise ``None``."""
+
+    events: tuple[_Event, ...] | None = None
+    """For a streamed reply, the events to send in place of the JSON body; otherwise
+    ``None``."""
 
     headers: dict[str, str] = field(default_factory=dict)
     """Headers besides ``Content-Type`` and ``Content-Length``."""
@@ -278,6 +393,15 @@ class _Target:
     page_index: int | None
     """For a page extraction request, the page it is about; otherwise ``None``."""
 
+    reviews: Agent | None
+    """For an assembly or translation verifier request, the agent whose answer it
+    reviews; otherwise ``None``."""
+
+    target: str | None
+    """For an assembly or translation request, what it is about: the chain's unit ID,
+    ``break <i>`` for the decision on the break after page index i, ``outline``, or
+    ``batch <n>`` for a plain-version or translation batch; otherwise ``None``."""
+
 
 def _answer_list(given: Answer | Sequence[Answer]) -> list[str]:
     """Write one answer, or a list of answers, as the texts replies carry.
@@ -313,6 +437,79 @@ def _answer_text(answer: Answer) -> str:
     """
 
     return answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
+
+
+def _anthropic_events(message: Mapping[str, object]) -> list[_Event]:
+    """Write a ``Message`` body as the events of Anthropic's Messages stream.
+
+    The first event carries the message with no content and the input usage, as the
+    API's ``message_start`` does, and ``message_delta`` carries the stop reason and
+    the output tokens.
+
+    Parameters
+    ----------
+    message
+        The ``Message`` body an unstreamed reply would carry.
+
+    Returns
+    -------
+    list[_Event]
+        The events, in order.
+    """
+
+    usage = cast("dict[str, object]", message["usage"])
+    blocks = cast("list[dict[str, object]]", message["content"])
+    opening = dict(message) | {
+        "content": [],
+        "stop_reason": None,
+        "stop_sequence": None,
+        "usage": usage | {"output_tokens": 1},
+    }
+    events: list[_Event] = [
+        ("message_start", {"message": opening, "type": "message_start"})
+    ]
+    for index, block in enumerate(blocks):
+        events.append(
+            (
+                "content_block_start",
+                {
+                    "content_block": {"citations": None, "text": "", "type": "text"},
+                    "index": index,
+                    "type": "content_block_start",
+                },
+            )
+        )
+        if index == 0:
+            events.append(("ping", {"type": "ping"}))
+        events.extend(
+            (
+                "content_block_delta",
+                {
+                    "delta": {"text": piece, "type": "text_delta"},
+                    "index": index,
+                    "type": "content_block_delta",
+                },
+            )
+            for piece in _pieces(str(block["text"]))
+        )
+        events.append(
+            ("content_block_stop", {"index": index, "type": "content_block_stop"})
+        )
+    events.append(
+        (
+            "message_delta",
+            {
+                "delta": {
+                    "stop_reason": message["stop_reason"],
+                    "stop_sequence": None,
+                },
+                "type": "message_delta",
+                "usage": {"output_tokens": usage["output_tokens"]},
+            },
+        )
+    )
+    events.append(("message_stop", {"type": "message_stop"}))
+    return events
 
 
 def _anthropic_file(*, fields: dict[str, str], upload: dict[str, object]) -> _Reply:
@@ -391,6 +588,38 @@ def _anthropic_message(*, answer: str, model: str, usage: tuple[int, int]) -> _R
         },
     }
     return _Reply(payload=payload, status=200)
+
+
+def _assembly_target(text: str) -> tuple[Agent, str] | None:
+    """Tell which assembly or translation agent a model request is for, from its text.
+
+    Parameters
+    ----------
+    text
+        The request's JSON body, as text.
+
+    Returns
+    -------
+    tuple[Agent, str] | None
+        The agent whose request it is, or whose answer a verifier request reviews, and
+        what the request is about. ``None`` for a request of an earlier step.
+    """
+
+    match = _CHAIN_LINE.search(text)
+    if match is not None:
+        return "joiner", match[1]
+    match = _DECISION_LINE.search(text)
+    if match is not None:
+        return "arbiter", f"break {match[1]}"
+    if _OUTLINE_LINE in text:
+        return "outliner", "outline"
+    match = _PLAIN_LINE.search(text)
+    if match is not None:
+        return "simplifier", f"batch {match[1]}"
+    match = _TRANSLATION_LINE.search(text)
+    if match is not None:
+        return "translator", f"batch {match[2]}"
+    return None
 
 
 def _error(*, message: str, provider: Provider, status: int) -> _Reply:
@@ -507,6 +736,115 @@ def _next_answer[Key](
     count = sent[key]
     sent[key] += 1
     return given[min(count, len(given) - 1)]
+
+
+def _openai_events(response: Mapping[str, object]) -> list[_Event]:
+    """Write a Responses API ``Response`` body as the events of its stream.
+
+    The first events carry the response in progress, with no output and no usage, as
+    the API's ``response.created`` and ``response.in_progress`` do. The last carries
+    the whole response, usage included: ``response.completed``, or
+    ``response.incomplete`` for a response left incomplete.
+
+    Parameters
+    ----------
+    response
+        The ``Response`` body an unstreamed reply would carry.
+
+    Returns
+    -------
+    list[_Event]
+        The events, in order, each with its ``sequence_number``.
+    """
+
+    started = dict(response) | {
+        "incomplete_details": None,
+        "output": [],
+        "status": "in_progress",
+        "usage": None,
+    }
+    events: list[_Event] = [
+        ("response.created", {"response": started, "type": "response.created"}),
+        ("response.in_progress", {"response": started, "type": "response.in_progress"}),
+    ]
+    items = cast("list[dict[str, object]]", response["output"])
+    for output_index, item in enumerate(items):
+        events.append(
+            (
+                "response.output_item.added",
+                {
+                    "item": item | {"content": [], "status": "in_progress"},
+                    "output_index": output_index,
+                    "type": "response.output_item.added",
+                },
+            )
+        )
+        parts = cast("list[dict[str, object]]", item["content"])
+        for content_index, part in enumerate(parts):
+            place = {
+                "content_index": content_index,
+                "item_id": item["id"],
+                "output_index": output_index,
+            }
+            events.append(
+                (
+                    "response.content_part.added",
+                    place
+                    | {
+                        "part": part | {"text": ""},
+                        "type": "response.content_part.added",
+                    },
+                )
+            )
+            events.extend(
+                (
+                    "response.output_text.delta",
+                    place
+                    | {
+                        "delta": piece,
+                        "logprobs": [],
+                        "type": "response.output_text.delta",
+                    },
+                )
+                for piece in _pieces(str(part["text"]))
+            )
+            events.append(
+                (
+                    "response.output_text.done",
+                    place
+                    | {
+                        "logprobs": [],
+                        "text": part["text"],
+                        "type": "response.output_text.done",
+                    },
+                )
+            )
+            events.append(
+                (
+                    "response.content_part.done",
+                    place | {"part": part, "type": "response.content_part.done"},
+                )
+            )
+        events.append(
+            (
+                "response.output_item.done",
+                {
+                    "item": item,
+                    "output_index": output_index,
+                    "type": "response.output_item.done",
+                },
+            )
+        )
+    last = (
+        "response.incomplete"
+        if response["status"] == "incomplete"
+        else "response.completed"
+    )
+    events.append((last, {"response": dict(response), "type": last}))
+    return [
+        (name, data | {"sequence_number": number})
+        for number, (name, data) in enumerate(events)
+    ]
 
 
 def _openai_file(*, fields: dict[str, str], upload: dict[str, object]) -> _Reply:
@@ -651,6 +989,25 @@ def _parse_upload(*, body: bytes, content_type: str) -> dict[str, object]:
     return {"fields": fields, **summary}
 
 
+def _pieces(text: str) -> list[str]:
+    """Cut a reply's text into the pieces its streamed events carry.
+
+    Parameters
+    ----------
+    text
+        The text.
+
+    Returns
+    -------
+    list[str]
+        Pieces of at most `_MAX_PIECE_CHARACTERS` characters, in order, or no pieces
+        for empty text.
+    """
+
+    size = _MAX_PIECE_CHARACTERS
+    return [text[start : start + size] for start in range(0, len(text), size)]
+
+
 def _request_target(body: Mapping[str, object]) -> _Target:
     """Tell which step, agent and page a model request is for.
 
@@ -668,15 +1025,117 @@ def _request_target(body: Mapping[str, object]) -> _Target:
     """
 
     text = json.dumps(body, ensure_ascii=False)
+    found = _assembly_target(text)
+    if found is not None:
+        worker, about = found
+        reviewing = _ANSWER_VERIFIER_TEXT in text
+        return _Target(
+            agent="verifier" if reviewing else worker,
+            break_index=None,
+            page_index=None,
+            reviews=worker if reviewing else None,
+            target=about,
+        )
     match = _BREAK_LINE.search(text)
     if match is not None:
-        return _Target(agent=None, break_index=int(match[1]), page_index=None)
+        return _Target(
+            agent=None,
+            break_index=int(match[1]),
+            page_index=None,
+            reviews=None,
+            target=None,
+        )
     match = _PAGE_LINE.search(text)
     if match is not None:
         agent: Agent = "verifier" if _VERIFIER_TEXT in text else "extractor"
-        return _Target(agent=agent, break_index=None, page_index=int(match[1]))
+        return _Target(
+            agent=agent,
+            break_index=None,
+            page_index=int(match[1]),
+            reviews=None,
+            target=None,
+        )
     agent = "verifier" if _SURVEY_VERIFIER_TEXT in text else "surveyor"
-    return _Target(agent=agent, break_index=None, page_index=None)
+    return _Target(
+        agent=agent, break_index=None, page_index=None, reviews=None, target=None
+    )
+
+
+def _sent_texts(body: Mapping[str, object]) -> list[dict[str, object]]:
+    """Read the texts a plain-version or translation request lists.
+
+    Parameters
+    ----------
+    body
+        The model request's JSON body.
+
+    Returns
+    -------
+    list[dict[str, object]]
+        Each text's ``id``, ``language`` and ``text``, in the order the request lists
+        them, or an empty list when the request lists none.
+    """
+
+    for value in _strings(body):
+        if _TEXTS_HEADING in value:
+            lines = value.split(_TEXTS_HEADING, 1)[1].splitlines()
+            return [json.loads(line) for line in lines if line.strip()]
+    return []
+
+
+def _streamed(*, drop: bool, provider: Provider, reply: _Reply) -> _Reply:
+    """Turn a model request's reply into the same reply as a stream.
+
+    Parameters
+    ----------
+    drop
+        Whether the stream stops part way: after its first piece of text, or after
+        its first event when it has no text.
+    provider
+        The provider whose stream format to use.
+    reply
+        The reply an unstreamed request would get, with status 200.
+
+    Returns
+    -------
+    _Reply
+        The reply, with its events.
+    """
+
+    write = _anthropic_events if provider == "anthropic" else _openai_events
+    events = write(reply.payload)
+    first_text = next(
+        (count for count, (name, _) in enumerate(events) if name in _TEXT_EVENTS), 0
+    )
+    return _Reply(
+        drop_after=first_text + 1 if drop else None,
+        events=tuple(events),
+        payload=reply.payload,
+        status=reply.status,
+    )
+
+
+def _strings(value: object) -> list[str]:
+    """Find every string in a request body, at any depth.
+
+    Parameters
+    ----------
+    value
+        The parsed JSON body, or any part of it.
+
+    Returns
+    -------
+    list[str]
+        The strings, in the order they appear.
+    """
+
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in _strings(item)]
+    if isinstance(value, list):
+        return [text for item in value for text in _strings(item)]
+    return []
 
 
 @dataclass(frozen=True)
@@ -684,8 +1143,8 @@ class RecordedRequest:
     """One request the server received, without its headers."""
 
     agent: Agent | None
-    """For a model request of the survey or page extraction, the agent it came from;
-    otherwise ``None``."""
+    """For a model request of any step but page-break verification, the agent it came
+    from; otherwise ``None``."""
 
     body: dict[str, object]
     """The JSON body of a model request. For an upload, its ``fields`` and the file's
@@ -704,17 +1163,36 @@ class RecordedRequest:
     """The provider the path belongs to, or ``None`` for a path the server does not
     answer."""
 
+    read_timeout: float | None
+    """The read timeout in seconds that the SDK gave the request, from its
+    ``x-stainless-read-timeout`` header, or ``None`` without that header."""
+
+    reviews: Agent | None
+    """For an assembly or translation verifier request, the agent whose answer it
+    reviews; otherwise ``None``."""
+
     route: Route | None
     """What the request did, or ``None`` for a path the server does not answer."""
 
     status: int
     """The HTTP status the server replied with."""
 
+    target: str | None
+    """For an assembly or translation request, what it is about: the chain's unit ID,
+    ``break <i>`` for the decision on the break after page index i, ``outline``, or
+    ``batch <n>`` for a plain-version or translation batch; otherwise ``None``."""
+
     @property
     def file_ids(self) -> list[str]:
         """The file IDs a model request names, in order."""
 
         return _file_ids(self.body) if self.route == "model" else []
+
+    @property
+    def streamed(self) -> bool:
+        """Whether a model request asked for its reply as a stream."""
+
+        return self.route == "model" and self.body.get("stream") is True
 
 
 class MockProviders:
@@ -726,6 +1204,41 @@ class MockProviders:
         The survey answers, as dicts (sent as JSON) or as text (sent as it is). Each
         model request that names no page or break gets the next one; once they run
         out, the last one repeats.
+    answer_verdicts
+        The verdicts of assembly's and translation's verifiers, by the agent whose
+        answer they review (``arbiter``, ``joiner``, ``outliner``, ``simplifier`` or
+        ``translator``): one verdict, or a list whose next item each verifier request
+        for that agent gets, the last one repeating. A verifier request with none here
+        gets a verdict that passes the answer.
+    chain_answers
+        Assembly's chain answers, by the chain's unit ID, such as ``u-p0000-018``: one
+        answer, or a list whose next item each request for that chain gets, the last
+        one repeating. A chain request without an answer here gets HTTP 400.
+    decision_answers
+        Assembly's decisions, by the index of the page before the decided break: one
+        answer, or a list whose next item each request for that break gets, the last
+        one repeating. A decision request without an answer here gets HTTP 400.
+    outline_answers
+        Assembly's outline answers. Each outline request gets the next one; once they
+        run out, the last one repeats. An outline request with none here gets HTTP
+        400.
+    plain_answers
+        Answers for plain-version requests, of assembly and translation alike. Each
+        gets the next one, the last one repeating. With none here, the reply gives
+        each text ID its text's plain version from ``plain_texts``.
+    plain_texts
+        Plain versions by text, for the replies made when ``plain_answers`` is empty.
+        A text found here gets its plain version, or no entry at all when it is
+        `MISSING`, and any other text gets null (no change).
+    translation_answers
+        Answers for translation requests. Each gets the next one, the last one
+        repeating. With none here, the reply gives each text ID its translation from
+        ``translation_texts``.
+    translation_texts
+        Translations by text, for the replies made when ``translation_answers`` is
+        empty. A text found here gets its translation, or no entry at all when it is
+        `MISSING`, and any other text gets the text after ``[<tag>] ``, where
+        ``<tag>`` is the language the request names.
     page_answers
         Page extraction's answers, by page index and then agent (``extractor`` or
         ``verifier``): one answer, or a list whose next item each request for that
@@ -769,21 +1282,44 @@ class MockProviders:
     def __init__(  # noqa: PLR0913 - one argument per option of the stand-in
         self,
         *,
+        answer_verdicts: Mapping[str, Answer | Sequence[Answer]] | None = None,
         answers: Sequence[Answer],
         break_answers: Mapping[int, Answer | Sequence[Answer]] | None = None,
+        chain_answers: Mapping[str, Answer | Sequence[Answer]] | None = None,
+        decision_answers: Mapping[int, Answer | Sequence[Answer]] | None = None,
         delay_seconds: float = 0.0,
         input_tokens: int = DEFAULT_INPUT_TOKENS,
+        outline_answers: Sequence[Answer] = (),
         output_tokens: int = DEFAULT_OUTPUT_TOKENS,
         page_answers: Mapping[int, Mapping[str, Answer | Sequence[Answer]]]
         | None = None,
+        plain_answers: Sequence[Answer] = (),
+        plain_texts: Mapping[str, str] | None = None,
         port: int = 0,
         survey_verdicts: Sequence[Answer] = (),
+        translation_answers: Sequence[Answer] = (),
+        translation_texts: Mapping[str, str] | None = None,
         verbose: bool = False,
     ) -> None:
         """Hold the answers and settings; nothing listens until `start`."""
 
         if not answers and not page_answers and not break_answers:
             raise ValueError("MockProviders needs at least one answer")
+        step_answers: dict[tuple[str, str | None], list[str]] = {
+            ("verifier", agent): _answer_list(given)
+            for agent, given in (answer_verdicts or {}).items()
+        }
+        step_answers.update(
+            (("joiner", unit), _answer_list(given))
+            for unit, given in (chain_answers or {}).items()
+        )
+        step_answers.update(
+            (("arbiter", f"break {int(index)}"), _answer_list(given))
+            for index, given in (decision_answers or {}).items()
+        )
+        step_answers[("outliner", "outline")] = _answer_list(outline_answers)
+        step_answers[("simplifier", None)] = _answer_list(plain_answers)
+        step_answers[("translator", None)] = _answer_list(translation_answers)
         self._answers = [_answer_text(item) for item in answers]
         self._answers_sent = 0
         self._break_answers: dict[int, list[str]] = {
@@ -791,6 +1327,7 @@ class MockProviders:
             for index, given in (break_answers or {}).items()
         }
         self._break_answers_sent: Counter[int] = Counter()
+        self._drops: int | None = 0
         self._in_flight = 0
         self._max_in_flight = 0
         self._page_answers: dict[tuple[int, str], list[str]] = {
@@ -799,6 +1336,9 @@ class MockProviders:
             for agent, given in by_agent.items()
         }
         self._page_answers_sent: Counter[tuple[int, str]] = Counter()
+        self._plain_texts = dict(plain_texts or {})
+        self._step_answers = step_answers
+        self._step_answers_sent: Counter[tuple[str, str | None]] = Counter()
         self._faults: list[_Fault] = []
         self._files: dict[Provider, set[str]] = {"anthropic": set(), "openai": set()}
         self._lock = threading.Lock()
@@ -809,6 +1349,7 @@ class MockProviders:
         self._survey_verdicts = [_answer_text(item) for item in survey_verdicts]
         self._survey_verdicts_sent = 0
         self._thread: threading.Thread | None = None
+        self._translation_texts = dict(translation_texts or {})
         self._usage = (input_tokens, output_tokens)
         self.delay_seconds = delay_seconds
         self.verbose = verbose
@@ -845,7 +1386,9 @@ class MockProviders:
 
         self.stop()
 
-    def _answer(self, *, body: bytes, content_type: str, path: str) -> _Reply:
+    def _answer(
+        self, *, body: bytes, content_type: str, path: str, read_timeout: str | None
+    ) -> _Reply:
         """Answer one POST request and log it; the handler calls this for each request.
 
         Parameters
@@ -856,6 +1399,8 @@ class MockProviders:
             The request's ``Content-Type``.
         path
             The request's path, with any query string.
+        read_timeout
+            The request's ``x-stainless-read-timeout`` header, if it has one.
 
         Returns
         -------
@@ -863,6 +1408,7 @@ class MockProviders:
             The reply to send.
         """
 
+        timeout = None if read_timeout is None else float(read_timeout)
         target = _ROUTES.get(urlsplit(path).path)
         if target is None:
             reply = _Reply(
@@ -877,8 +1423,11 @@ class MockProviders:
                         page_index=None,
                         path=path,
                         provider=None,
+                        read_timeout=timeout,
+                        reviews=None,
                         route=None,
                         status=404,
+                        target=None,
                     )
                 )
             return reply
@@ -920,8 +1469,11 @@ class MockProviders:
                     page_index=None if target is None else target.page_index,
                     path=path,
                     provider=provider,
+                    read_timeout=timeout,
+                    reviews=None if target is None else target.reviews,
                     route=route,
                     status=reply.status,
+                    target=None if target is None else target.target,
                 )
             )
         return reply
@@ -940,10 +1492,11 @@ class MockProviders:
         -------
         _Reply
             HTTP 404 naming the first file ID the server does not hold, or else the
-            break's next answer for a page-break request, the page's answer for a page
-            extraction request, the next survey verdict for a survey verifier
-            request, or the next survey answer. HTTP 400 when there is no such
-            answer.
+            answer for an assembly or translation request, the break's next answer
+            for a page-break request, the page's answer for a page extraction
+            request, the next survey verdict for a survey verifier request, or the
+            next survey answer, as a stream when the request asks for one. HTTP 400
+            when there is no such answer.
         """
 
         missing = [
@@ -958,7 +1511,9 @@ class MockProviders:
 
         target = _request_target(body)
         agent = target.agent
-        if target.break_index is not None:
+        if target.target is not None:
+            answer, wanted = self._step_answer(body=body, target=target)
+        elif target.break_index is not None:
             answer = _next_answer(
                 answers=self._break_answers,
                 key=target.break_index,
@@ -983,9 +1538,54 @@ class MockProviders:
                 message=f"No {wanted} (mock provider)", provider=provider, status=400
             )
         model = str(body.get("model", "mock-model"))
-        if provider == "anthropic":
-            return _anthropic_message(answer=answer, model=model, usage=self._usage)
-        return _openai_response(answer=answer, model=model, usage=self._usage)
+        make = _anthropic_message if provider == "anthropic" else _openai_response
+        reply = make(answer=answer, model=model, usage=self._usage)
+        if body.get("stream") is not True:
+            return reply
+        return _streamed(drop=self._take_drop(), provider=provider, reply=reply)
+
+    def _step_answer(
+        self, *, body: Mapping[str, object], target: _Target
+    ) -> tuple[str | None, str]:
+        """Answer an assembly or translation request. Call with the lock held.
+
+        Parameters
+        ----------
+        body
+            The request's JSON body.
+        target
+            The request's agent and what it is about.
+
+        Returns
+        -------
+        tuple[str | None, str]
+            The answer, or ``None`` when the caller gave none for a chain, decision or
+            outline request, and what was wanted, for the error message.
+        """
+
+        agent = str(target.agent)
+        if agent == "verifier":
+            verdict = _next_answer(
+                answers=self._step_answers,
+                key=(agent, target.reviews),
+                sent=self._step_answers_sent,
+            )
+            return (_answer_text(_PASSED) if verdict is None else verdict), "verdict"
+        if agent in ("simplifier", "translator"):
+            given = _next_answer(
+                answers=self._step_answers,
+                key=(agent, None),
+                sent=self._step_answers_sent,
+            )
+            return (
+                self._texts_answer(agent=agent, body=body) if given is None else given
+            ), agent
+        answer = _next_answer(
+            answers=self._step_answers,
+            key=(agent, target.target),
+            sent=self._step_answers_sent,
+        )
+        return answer, f"{agent} answer for {target.target}"
 
     def _survey_answer(self) -> str | None:
         """Take the next survey answer. Call with the lock held.
@@ -1018,6 +1618,21 @@ class MockProviders:
         self._survey_verdicts_sent += 1
         return verdict
 
+    def _take_drop(self) -> bool:
+        """Use up one of the streams to drop. Call with the lock held.
+
+        Returns
+        -------
+        bool
+            Whether the stream being answered stops part way.
+        """
+
+        if self._drops == 0:
+            return False
+        if self._drops is not None:
+            self._drops -= 1
+        return True
+
     def _take_fault(self, route: Route) -> _Fault | None:
         """Use up one request of the first fault on a route. Call with the lock held.
 
@@ -1039,6 +1654,48 @@ class MockProviders:
                 fault.remaining -= 1
             return fault
         return None
+
+    def _texts_answer(self, *, agent: str, body: Mapping[str, object]) -> str:
+        """Make the reply to a plain-version or translation request from its texts.
+
+        Parameters
+        ----------
+        agent
+            ``simplifier`` or ``translator``.
+        body
+            The request's JSON body.
+
+        Returns
+        -------
+        str
+            The answer as JSON: each text ID with its plain version or translation,
+            leaving out the IDs whose text the caller marked `MISSING`.
+        """
+
+        texts = [(str(sent["id"]), str(sent["text"])) for sent in _sent_texts(body)]
+        if agent == "simplifier":
+            plain = self._plain_texts
+            return _answer_text(
+                {
+                    "texts": [
+                        {"id": text_id, "plain": plain.get(text)}
+                        for text_id, text in texts
+                        if plain.get(text) != MISSING
+                    ]
+                }
+            )
+        match = _TRANSLATION_LINE.search(json.dumps(body, ensure_ascii=False))
+        tag = "?" if match is None else match[1]
+        given = self._translation_texts
+        return _answer_text(
+            {
+                "texts": [
+                    {"id": text_id, "translation": given.get(text, f"[{tag}] {text}")}
+                    for text_id, text in texts
+                    if given.get(text) != MISSING
+                ]
+            }
+        )
 
     def _upload_reply(self, *, body: dict[str, object], provider: Provider) -> _Reply:
         """Accept an upload that no fault stops. Call with the lock held.
@@ -1111,6 +1768,24 @@ class MockProviders:
         """The value for ``ANTHROPIC_BASE_URL``."""
 
         return f"{self.url}/anthropic"
+
+    def drop_streams(self, *, times: int | None = 1) -> None:
+        """Make streamed replies stop part way, as a dropped connection does.
+
+        Each such reply sends its events up to its first piece of text, or only its
+        first event when it has no text, then the connection closes before the reply
+        ends. Faults the caller adds still apply first. Requests that are not
+        streamed are answered whole.
+
+        Parameters
+        ----------
+        times
+            How many streamed replies stop part way, or ``None`` for every streamed
+            reply from now on.
+        """
+
+        with self._lock:
+            self._drops = times
 
     def environment(self) -> dict[str, str]:
         """Environment variables that send both SDKs to this server.
@@ -1246,6 +1921,14 @@ def main(argv: Sequence[str] | None = None) -> None:
         type=Path,
     )
     parser.add_argument(
+        "--assembly-answers",
+        help=(
+            "JSON file with assembly's answers: chain answers by unit ID, decisions "
+            "by the index of the page before the break, and the outline answer"
+        ),
+        type=Path,
+    )
+    parser.add_argument(
         "--break-answers",
         help=(
             "JSON file with page-break verification's answers, by the index of the "
@@ -1274,12 +1957,18 @@ def main(argv: Sequence[str] | None = None) -> None:
         if arguments.break_answers is not None
         else None
     )
+    assembly_answers = (
+        read_assembly_answers(arguments.assembly_answers)
+        if arguments.assembly_answers is not None
+        else {}
+    )
     with MockProviders(
         answers=[answer],
         break_answers=break_answers,
         page_answers=page_answers,
         port=arguments.port,
         verbose=True,
+        **assembly_answers,  # ty: ignore[invalid-argument-type]
     ) as mock:
         print(f"ANTHROPIC_BASE_URL={mock.anthropic_base_url}")
         print(f"OPENAI_BASE_URL={mock.openai_base_url}")
@@ -1289,6 +1978,35 @@ def main(argv: Sequence[str] | None = None) -> None:
                 time.sleep(1)
         except KeyboardInterrupt:
             pass
+
+
+def read_assembly_answers(path: Path) -> dict[str, object]:
+    """Read an assembly answers file: chain answers, decisions and outline answers.
+
+    Parameters
+    ----------
+    path
+        A JSON file with ``chains`` (answers by the chain's unit ID), ``decisions``
+        (answers by the index of the page before the break) and ``outline`` (one
+        answer or a list), each optional. Each value is an answer or a list of
+        answers, which the requests get in the order they arrive.
+
+    Returns
+    -------
+    dict[str, object]
+        `MockProviders`' ``chain_answers``, ``decision_answers`` and
+        ``outline_answers``, as keyword arguments.
+    """
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    outline = data.get("outline", [])
+    return {
+        "chain_answers": dict(data.get("chains", {})),
+        "decision_answers": {
+            int(index): given for index, given in data.get("decisions", {}).items()
+        },
+        "outline_answers": outline if isinstance(outline, list) else [outline],
+    }
 
 
 def read_break_answers(path: Path) -> dict[int, Answer | list[Answer]]:

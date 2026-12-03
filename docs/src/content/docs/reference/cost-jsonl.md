@@ -4,7 +4,7 @@ description:
   The fields of cost.jsonl and of the cost estimate, and the figures the
   estimate uses.
 sidebar:
-  order: 9
+  order: 10
 ---
 
 <!-- Generated from pydelity's code by scripts/generate_reference_docs.py. Run `just docs-reference` instead of editing this file. -->
@@ -36,13 +36,17 @@ One model request that returned a response, as a line of `cost.jsonl`.
   `None` when unpriced.
 - `provider` (string; required): The provider, `anthropic` or `openai`.
 - `request` (integer; required): The request's number, from 1, among this run's
-  requests by the same step, page and agent.
+  requests by the same step, page, agent and target.
 - `response_model` (string or null; required): The model name the provider
   reported, which may carry a date or version.
 - `run_id` (string; required): The run that made the request.
 - `schema_version` (string; required): The version of this line's schema,
   `"MAJOR.MINOR"`.
 - `step` (string; required): The step that made the request, such as `survey`.
+- `target` (string or null; required): What the request was about within its
+  step and page, when the page does not say: for assembly, the unit ID of a
+  chain's request and of its verifier's, and `batch <n>` for a batch of plain
+  versions or translations; `None` otherwise.
 - `timestamp` (date and time (ISO 8601); required): When the response arrived
   (UTC).
 
@@ -103,14 +107,42 @@ The figures the cost estimate and the `max_cost` checks use.
 - `TYPICAL_BREAK_OUTPUT_TOKENS` = `4000`: The output tokens of a typical
   page-break verdict, thinking included, for the estimate. The judge's and the
   verifier's verdicts are alike.
+- `TYPICAL_CHAIN_BREAK_SHARE` = `Decimal('0.25')`: The share of a possible
+  chain's cost that assembly's expected cost counts before the verdicts exist,
+  when the estimate sizes one chain across each page break. Most breaks join
+  nothing. Six real runs with Anthropic's model had 3 chains in 29 breaks, and
+  one PDF of mostly running text had 5 chains in 6 breaks.
+- `TYPICAL_CHAIN_OUTPUT_TOKENS` = `1000`: The output tokens of a typical chain
+  answer, thinking included, for the estimate. Six real runs with Anthropic's
+  model gave 130 to 1,370 tokens a chain.
+- `TYPICAL_DECISION_OUTPUT_TOKENS` = `4000`: The output tokens of a typical
+  decision on a break whose two judgments differ, thinking included, for the
+  estimate. A decision is a page-break verdict, so it is set to the same value
+  as one.
+- `TYPICAL_OUTLINE_OUTPUT_TOKENS` = `1500`: The output tokens of a typical
+  outline, thinking included, for the estimate. Six real runs with Anthropic's
+  model gave 200 to 1,480 tokens an outline.
 - `TYPICAL_OUTPUT_TOKENS` = `8000`: The output tokens of a typical survey
   answer, thinking included, for the estimate.
 - `TYPICAL_PAGE_OUTPUT_TOKENS` = `4000`: The output tokens of a typical page
   extraction, thinking included, before the page's text is counted, for the
   estimate.
+- `TYPICAL_PDF_TOKENS_PER_PAGE` = `3000`: The input tokens of a typical PDF page
+  in assembly's outline request, for the expected cost. Six real runs with
+  Anthropic's model gave about 1,900 to 6,100 tokens a page, 2,700 on average.
+  The expected cost uses the provider's `pdf_tokens_per_page` instead when that
+  is lower, and the maximum always uses the provider's figure.
+- `TYPICAL_PLAIN_OUTPUT_TOKENS` = `1500`: The output tokens of a typical batch
+  of plain versions, thinking included, for the estimate of assembly and of
+  translation. Most texts need no change and are answered with null. Six real
+  runs of assembly with Anthropic's model gave 70 to 1,850 tokens a batch.
 - `TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS` = `6000`: The output tokens of a
   typical verdict on the survey, thinking included, for the estimate: three
   quarters of a typical survey answer, as for a page.
+- `TYPICAL_TRANSLATION_OUTPUT_TOKENS` = `8000`: The output tokens of a typical
+  batch of translations, thinking included, for the estimate. It is not measured
+  yet. A batch's answer gives each of its texts again in the other language, so
+  it is set to the same value as a survey answer.
 - `TYPICAL_VERDICT_OUTPUT_TOKENS` = `3000`: The output tokens of a typical
   verdict on a page, thinking included, for the estimate.
 

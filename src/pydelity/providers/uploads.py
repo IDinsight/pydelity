@@ -3,7 +3,9 @@
 The PDF is uploaded once through the provider's Files API and kept there until the
 provider's expiry (``advanced.uploads.expiry_hours``, or the provider's maximum).
 ``uploads.json`` in the output folder records each upload, and a later run reuses it
-while at least an hour is left. Uploads are free, so they are not in ``cost.jsonl``.
+while at least an hour is left. Each step uploads to its own model's provider, so a
+step whose model is on the survey's provider reuses the survey's upload. Uploads are
+free, so they are not in ``cost.jsonl``.
 
 When the upload fails, the PDF is sent inside each request instead, for the rest of the
 step. Two upload errors stop the run instead, because the request would fail the same
@@ -33,7 +35,7 @@ from pydantic_ai.models.openai import OpenAIResponsesModel
 from pydelity.config.schemas import Config
 from pydelity.errors import ProviderError
 from pydelity.providers.ledger_model import LedgerModel
-from pydelity.providers.profiles import PdfTransport
+from pydelity.providers.profiles import ModelChoice, PdfTransport
 from pydelity.providers.schemas import Upload, Uploads
 from pydelity.schema_versions import UPLOADS_SCHEMA_VERSION
 from pydelity.utils.coroutines import warn
@@ -117,7 +119,11 @@ def _describe_expiry(expires_at: datetime | None) -> str:
 
 
 def _provider_error(
-    error: anthropic.APIError | openai.APIError, *, config: Config, pdf: PdfInfo
+    error: anthropic.APIError | openai.APIError,
+    *,
+    choice: ModelChoice,
+    config: Config,
+    pdf: PdfInfo,
 ) -> ProviderError:
     """Turn a failed upload's SDK error into a `ProviderError`.
 
@@ -125,8 +131,10 @@ def _provider_error(
     ----------
     error
         The SDK's error, after its retries.
+    choice
+        The step's model.
     config
-        The run's settings, for the model and the retry count.
+        The run's settings, for the retry count.
     pdf
         The PDF the upload carried.
 
@@ -137,7 +145,6 @@ def _provider_error(
         and, for a temporary failure, the retries made.
     """
 
-    choice = config.survey_model
     provider_message = error.message
     body = error.body
     if isinstance(body, dict):
@@ -246,6 +253,7 @@ def _record_upload(path: Path, upload: Upload) -> None:
 
 async def _upload(
     *,
+    choice: ModelChoice,
     client: anthropic.AsyncAnthropic | openai.AsyncOpenAI,
     data: bytes,
     config: Config,
@@ -255,6 +263,9 @@ async def _upload(
 
     Parameters
     ----------
+    choice
+        The step's model, whose provider decides the longest expiry and the file's
+        purpose.
     client
         The provider's SDK client.
     data
@@ -270,7 +281,7 @@ async def _upload(
         The provider's file ID, and when the file expires.
     """
 
-    profile = config.survey_model.profile
+    profile = choice.profile
     hours = config.advanced.uploads.expiry_hours or profile.max_upload_expiry_hours
     seconds = hours * 3600
     file = (pdf.name, data, _PDF_MEDIA_TYPE)
@@ -289,12 +300,19 @@ async def _upload(
 
 
 async def _upload_or_fall_back(
-    *, config: Config, model: LedgerModel, output_folder: Path, pdf: PdfInfo
+    *,
+    choice: ModelChoice,
+    config: Config,
+    model: LedgerModel,
+    output_folder: Path,
+    pdf: PdfInfo,
 ) -> "PdfAttachment":
     """Upload the PDF and record it, or fall back to sending it in each request.
 
     Parameters
     ----------
+    choice
+        The step's model, whose provider gets the upload.
     config
         The run's settings.
     model
@@ -315,14 +333,13 @@ async def _upload_or_fall_back(
         If the provider rejects the upload for an invalid API key or as too large.
     """
 
-    choice = config.survey_model
     data = await asyncio.to_thread(pdf.path.read_bytes)
     try:
         file_id, expires_at = await _upload(
-            client=_client(model), config=config, data=data, pdf=pdf
+            choice=choice, client=_client(model), config=config, data=data, pdf=pdf
         )
     except (anthropic.APIError, openai.APIError) as error:
-        failure = _provider_error(error, config=config, pdf=pdf)
+        failure = _provider_error(error, choice=choice, config=config, pdf=pdf)
         if failure.status_code in _STOP_STATUS_CODES:
             raise failure from error
         warn(
@@ -399,16 +416,24 @@ class PdfAttachment:
 
 
 async def attach_pdf(
-    *, config: Config, model: LedgerModel, output_folder: Path, pdf: PdfInfo
+    *,
+    choice: ModelChoice,
+    config: Config,
+    model: LedgerModel,
+    output_folder: Path,
+    pdf: PdfInfo,
 ) -> PdfAttachment:
     """Reuse the PDF's upload, upload it, or fall back to sending it in each request.
 
-    A recorded upload of the same PDF on the same provider is reused while at least
-    `REUSE_MIN_REMAINING` is left before it expires. A damaged ``uploads.json`` is
-    treated as empty, with a warning.
+    A recorded upload of the same PDF on the step's provider is reused while at
+    least `REUSE_MIN_REMAINING` is left before it expires, so a step whose model is
+    on the survey's provider reuses the survey's upload. A damaged ``uploads.json``
+    is treated as empty, with a warning.
 
     Parameters
     ----------
+    choice
+        The step's model, whose provider gets the upload.
     config
         The run's settings.
     model
@@ -436,7 +461,7 @@ async def attach_pdf(
             code="damaged_output",
             details={"file": UPLOADS_FILE_NAME},
         )
-    provider = config.survey_model.provider
+    provider = choice.provider
     now = datetime.now(UTC)
     for record in records:
         if (record.provider, record.pdf_sha256) != (provider, pdf.sha256):
@@ -451,7 +476,11 @@ async def attach_pdf(
             )
             return PdfAttachment.uploaded(record)
     return await _upload_or_fall_back(
-        config=config, model=model, output_folder=output_folder, pdf=pdf
+        choice=choice,
+        config=config,
+        model=model,
+        output_folder=output_folder,
+        pdf=pdf,
     )
 
 
@@ -482,9 +511,10 @@ def is_missing_file(error: ProviderError, attachment: PdfAttachment) -> bool:
     )
 
 
-async def replace_missing_upload(
+async def replace_missing_upload(  # noqa: PLR0913 - the step's model and the PDF
     *,
     attachment: PdfAttachment,
+    choice: ModelChoice,
     config: Config,
     model: LedgerModel,
     output_folder: Path,
@@ -499,6 +529,8 @@ async def replace_missing_upload(
     ----------
     attachment
         The attachment whose file the provider no longer has.
+    choice
+        The step's model, whose provider gets the upload.
     config
         The run's settings.
     model
@@ -524,10 +556,14 @@ async def replace_missing_upload(
         "{provider} no longer has {file_id}; uploading {name} again",
         file_id=file_id,
         name=pdf.name,
-        provider=config.survey_model.provider,
+        provider=choice.provider,
     )
     return await _upload_or_fall_back(
-        config=config, model=model, output_folder=output_folder, pdf=pdf
+        choice=choice,
+        config=config,
+        model=model,
+        output_folder=output_folder,
+        pdf=pdf,
     )
 
 

@@ -29,13 +29,14 @@ from pydelity.surveying.probe import probe_pdf
 from pydelity.surveying.schemas import Facts
 from tests.fixtures.mock_providers import (
     MockProviders,
+    read_assembly_answers,
     read_break_answers,
     read_page_answers,
 )
 
 # The canned answers for committed test PDFs, in files named after the PDF: the
-# survey's answer, page extraction's answers by page and agent, and page-break
-# verification's answers by break and agent.
+# survey's answer, page extraction's answers by page and agent, page-break
+# verification's answers by break and agent, and assembly's answers.
 _FIXTURES_DIR = Path(__file__).absolute().parent / "fixtures"
 
 # The committed test PDFs (see SOURCES.md there).
@@ -147,17 +148,19 @@ def canned_answers() -> Callable[[str], dict[str, object]]:
     """Return a function that gives a test PDF's canned answers for the stand-in.
 
     The survey's answer gives the profile whose labels the page answers use, every
-    page answer passes page extraction's checks against it, and every break answer
-    names items of those page answers.
+    page answer passes page extraction's checks against it, every break answer names
+    items of those page answers, and the outline answer names the heading units
+    assembly makes from them.
 
     Returns
     -------
     Callable[[str], dict[str, object]]
         Takes the PDF's file name in ``tests/fixtures/pdfs`` and returns
         `MockProviders`' ``answers`` (the survey's answer), ``page_answers`` (the
-        extraction and verifier answers for each page) and ``break_answers`` (the
-        answer for each break, which the judge and the verifier both get), as
-        keyword arguments.
+        extraction and verifier answers for each page), ``break_answers`` (the
+        answer for each break, which the judge and the verifier both get), and
+        ``chain_answers``, ``decision_answers`` and ``outline_answers``, as keyword
+        arguments.
     """
 
     def answers(name: str) -> dict[str, object]:
@@ -169,7 +172,13 @@ def canned_answers() -> Callable[[str], dict[str, object]]:
         )
         pages = read_page_answers(_FIXTURES_DIR / "extraction_answers" / file_name)
         breaks = read_break_answers(_FIXTURES_DIR / "break_answers" / file_name)
-        return {"answers": [survey], "break_answers": breaks, "page_answers": pages}
+        assembly = read_assembly_answers(_FIXTURES_DIR / "assembly_answers" / file_name)
+        return {
+            "answers": [survey],
+            "break_answers": breaks,
+            "page_answers": pages,
+            **assembly,
+        }
 
     return answers
 

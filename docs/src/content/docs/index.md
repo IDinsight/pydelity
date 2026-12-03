@@ -1,9 +1,9 @@
 ---
 title: pydelity
 description:
-  Survey any PDF, extract each page's content and verify its page breaks with
-  Anthropic or OpenAI models, on the way from a PDF to faithful, structured
-  JSON.
+  Survey any PDF, extract each page's content, verify its page breaks, assemble
+  it into one document and translate it with Anthropic or OpenAI models, as
+  faithful, structured JSON.
 ---
 
 pydelity turns PDFs into structured JSON with Anthropic or OpenAI models. It
@@ -18,14 +18,21 @@ works in steps:
 - **Page-break verification** looks at each pair of pages that follow each other
   and decides whether content carries on across the break, such as a sentence, a
   list or a table, and how the two parts join.
+- **Assembly** joins the pages into one document, `document.json`, in reading
+  order. It joins what the page-break verdicts link, such as a paragraph or
+  table that runs over a page break, nests the headings into an outline and
+  gives each text a plain version without the marks and notation that annotate
+  it.
+- **Translation**, when you ask for it, adds a translation of each text to
+  `document.json`.
 
 Each step has an optional verifier, a second request to the same model. For the
 survey and page extraction, it reviews the step's answer against the PDF and may
 correct it. For page-break verification, it judges each break a second time
 without seeing the first verdict, and each way the two verdicts differ goes on
-the review list. Verifiers are off unless you turn them on, because each one
-adds cost. Every step keeps a list of things for a person to review. Later
-releases add the steps that join the pages into one document.
+the review list. For assembly and translation, it reviews each answer and may
+correct it. Verifiers are off unless you turn them on, because each one adds
+cost. Every step keeps a list of things for a person to review.
 
 ## Quickstart
 
@@ -68,6 +75,17 @@ releases add the steps that join the pages into one document.
 
 8. Reload `report.html` to see each page break's verdict beside its two pages.
 
+9. Run the same command a fourth time to assemble the document. pydelity reuses
+   the earlier steps' outputs, shows what assembly will likely cost and asks
+   again. It writes `pydelity-output/document/document.json`.
+
+10. Reload `report.html` to see the document's units in reading order, its
+    outline and its plain versions.
+
+To translate the document too, add `--translate-to` and a language tag, such as
+`pydelity document.pdf --translate-to fr`. To run every step at once, add
+`--no-pause`.
+
 See [Install pydelity](start/install/) for other ways to install and the
 platforms PyMuPDF doesn't support, and [Your first run](start/first-survey/) for
 a walkthrough.
@@ -77,14 +95,17 @@ a walkthrough.
 - [Install pydelity](start/install/): install it on Windows, macOS or Linux and
   set an API key.
 - [Your first run](start/first-survey/): follow a PDF from the command line
-  through the survey, page extraction and page-break verification to the report.
+  through the survey, page extraction, page-break verification and assembly to
+  the report.
 - Guides: keep [settings](guides/configuration/) in a file, use the
   [command line](guides/command-line/) or [Python](guides/python/),
   [extract pages](guides/page-extraction/),
-  [verify page breaks](guides/page-breaks/), turn on
-  [verifiers](guides/verifiers/), choose [models](guides/models-and-providers/),
-  control [costs](guides/costs/), rerun and resume [runs](guides/reruns/), and
-  read the [output files](guides/outputs/).
+  [verify page breaks](guides/page-breaks/),
+  [assemble the document](guides/assembly/),
+  [translate it](guides/translation/), turn on [verifiers](guides/verifiers/),
+  choose [models](guides/models-and-providers/), control [costs](guides/costs/),
+  rerun and resume [runs](guides/reruns/), and read the
+  [output files](guides/outputs/).
 - [Reference](reference/configuration/): look up exact setting names, files and
   fields.
 - [FAQ](faq/): get short answers to common questions, including what each step

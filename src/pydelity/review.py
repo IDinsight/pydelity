@@ -3,10 +3,12 @@
 A step's checks find problems in a model's answer, and its hints compare the answer
 with what pydelity measured or the survey found. Checks still failing on the kept
 answer, and hint differences that no verifier accepted, become review issues. So do
-the problems the survey's and page extraction's verifiers find when their
-corrections are not kept, and the ways page-break verification's two judgments of a
-break differ. Each step saves its own issues with its output, and ``run.json`` lists
-them all. The check and hint names are part of the ``run.json`` contract.
+the problems the verifiers of the survey, page extraction, assembly and translation
+find when their corrections are not kept, the ways page-break verification's two
+judgments of a break differ, and what assembly could not do or the outline's model
+reported. Each
+step saves its own issues with its output, and ``run.json`` lists them all. The
+check and hint names are part of the ``run.json`` contract.
 """
 
 # Standard Library
@@ -14,6 +16,32 @@ from typing import Literal
 
 # Third Party Library
 from pydantic import BaseModel, ConfigDict
+
+# Assembly's checks on each answer, in the order they run: on each chain's answer,
+# on the outline and on each batch of plain versions. A failure may send the answer
+# back. A decision at a break whose two judgments differ runs page-break
+# verification's checks instead.
+type AssemblyCheckName = Literal[
+    "references",
+    "kinds",
+    "coverage",
+    "verdict_joins",
+    "tree",
+    "order",
+    "headings",
+    "navigation",
+    "plain_versions",
+]
+
+# Assembly's other review issues, which never send an answer back: a chain left
+# split, a contents-page entry or bookmark that matches no heading in the outline, a
+# heading the outline leaves out, and a verdict value assembly could not apply.
+type AssemblyIssueName = Literal[
+    "chain_split",
+    "contents_unmatched",
+    "heading_left_out",
+    "verdict_not_applied",
+]
 
 # Page-break verification's checks on each verdict, in the order they run. A failure
 # may send the verdict back.
@@ -61,6 +89,7 @@ type ExtractionHintName = Literal[
     "form_fields",
     "text_dropped",
     "text_added",
+    "images_dropped",
 ]
 
 # Page extraction's other review issue, which is recorded without sending the answer
@@ -69,7 +98,9 @@ type ExtractionIssueName = Literal["no_matching_label"]
 
 # The name of what found a review issue, in any step.
 type IssueName = (
-    BreakCheckName
+    AssemblyCheckName
+    | AssemblyIssueName
+    | BreakCheckName
     | BreakComparisonName
     | BreakHintName
     | BreakIssueName
@@ -78,11 +109,14 @@ type IssueName = (
     | ExtractionIssueName
     | SurveyCheckName
     | SurveyHintName
+    | TranslationCheckName
     | VerifierIssueName
 )
 
 # The steps whose problems go on the review list.
-type StepName = Literal["survey", "extraction", "page_breaks"]
+type StepName = Literal[
+    "survey", "extraction", "page_breaks", "assembly", "translation"
+]
 
 # The survey's checks, C1 to C8 in order.
 type SurveyCheckName = Literal[
@@ -100,8 +134,13 @@ type SurveyCheckName = Literal[
 # the order they run. A difference never sends the answer back.
 type SurveyHintName = Literal["rotation_differs", "page_number_differs"]
 
-# A problem the survey's or page extraction's verifier found whose correction was not
-# kept.
+# Translation's checks on each answer, in the order they run: on each batch of
+# translations and on each batch of their plain versions. A failure may send the
+# answer back.
+type TranslationCheckName = Literal["translations", "plain_versions"]
+
+# A problem the verifier of the survey, page extraction, assembly or translation found
+# whose correction was not kept.
 type VerifierIssueName = Literal["verifier"]
 
 

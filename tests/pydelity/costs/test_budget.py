@@ -22,14 +22,16 @@ from pydantic_ai.usage import RequestUsage
 # Package Library
 import pydelity
 
-from pydelity.config.schemas import ModelPrices
+from pydelity.config.schemas import Config, ModelPrices
 from pydelity.costs.budget import (
     TYPICAL_OUTPUT_TOKENS,
     TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS,
+    AssemblyRequestSize,
     SpendGuard,
+    estimate_assembly,
 )
 from pydelity.costs.pricing import price_response
-from pydelity.costs.schemas import MaxCostWarning
+from pydelity.costs.schemas import MaxCostWarning, StepEstimate
 from pydelity.errors import BudgetExceededError, PydelityWarning
 from pydelity.providers.profiles import PROFILES
 from tests.fixtures.mock_providers import MockProviders
@@ -112,6 +114,47 @@ def test_a_cache_price_of_zero_is_priced_as_zero() -> None:
 
     assert priced["free"] == (Decimal(2), "config")
     assert priced["unset"] == (Decimal(6), "config")
+
+
+def test_a_possible_chain_counts_at_a_quarter_expected_and_in_full_at_most(
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """Before the verdicts exist, a possible chain counts at a quarter of a chain.
+
+    With assembly's verifier on, a possible chain's expected cost, its verifier
+    request included, is a quarter of the same request counted as a chain. Its
+    maximum and its count of requests at most are the chain's in full.
+    """
+
+    config = Config(pdf=pdf_path(_SCAN), verify=True)
+    size = AssemblyRequestSize(answered=False, chars=20_000, images=2, pdf_pages=0)
+
+    def estimate(*, possible: bool, sizes: list[AssemblyRequestSize]) -> StepEstimate:
+        """Estimate assembly for one request, as a chain or as a possible chain."""
+
+        return estimate_assembly(
+            chains=[] if possible else sizes,
+            config=config,
+            decisions=[],
+            outline=None,
+            plain=[],
+            possible_chains=sizes if possible else [],
+            possible_decisions=[],
+        )
+
+    chain = estimate(possible=False, sizes=[size])
+    possible_chain = estimate(possible=True, sizes=[size])
+
+    assert (chain.verifier, possible_chain.verifier) == (True, True)
+    assert chain.expected_usd is not None
+    assert possible_chain.expected_usd is not None
+    assert possible_chain.expected_usd > 0
+    assert possible_chain.expected_usd * 4 == chain.expected_usd
+    assert (possible_chain.max_usd, possible_chain.requests_max) == (
+        chain.max_usd,
+        chain.requests_max,
+    )
+    assert not possible_chain.reused
 
 
 def test_a_request_that_would_go_over_max_cost_stops_before_it_is_sent(
@@ -355,8 +398,9 @@ def test_estimate_writes_nothing_and_a_reusable_survey_costs_nothing(
 
     Before the first run, the survey would pause the run, so only the survey is
     estimated. After a run through every step with the verifiers on, the survey,
-    every page file and every verdict file are reused, so no step's figures include
-    a verifier. The estimate also reports the folder's spend so far.
+    every page file, every verdict file and assembly's answers are reused, so no
+    step's figures include a verifier. The estimate also reports the folder's spend
+    so far.
     """
 
     mock = mock_providers(**canned_answers(_SCAN), survey_verdicts=[survey_verdict()])
@@ -383,6 +427,7 @@ def test_estimate_writes_nothing_and_a_reusable_survey_costs_nothing(
         ("survey", True, False),
         ("extraction", True, False),
         ("page_breaks", True, False),
+        ("assembly", True, False),
     ]
     assert (after.expected_usd, after.max_usd, after.over_max_cost) == (0, 0, False)
     assert run.record is not None
@@ -507,18 +552,68 @@ def test_the_check_before_spending_counts_the_verifier_only_when_it_runs(
     assert projected[0] < projected[1]
 
 
+def test_the_estimate_adds_translation_only_with_translate_to_and_its_verifier_when_on(
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    survey_answer: Callable[..., dict],
+) -> None:
+    """Translation is estimated only when ``translate_to`` is set.
+
+    Without it, the estimate ends with assembly. With it, translation comes last,
+    counting a batch of translations and a batch of their plain versions with
+    their check retries, and doubling its requests only when its verifier is on.
+    The run's figures are the steps' sums.
+    """
+
+    mock = mock_providers(answers=[survey_answer()])
+    pdf = pdf_path(_SCAN)
+
+    estimates = [
+        pydelity.estimate(pdf, output_dir="out", pause=False),
+        pydelity.estimate(pdf, output_dir="out", pause=False, translate_to="fr"),
+        pydelity.estimate(
+            pdf, output_dir="out", pause=False, translate_to="fr", verify=True
+        ),
+    ]
+
+    assert mock.requests == []
+    assert [[step.name for step in estimate.steps] for estimate in estimates] == [
+        ["survey", "extraction", "page_breaks", "assembly"],
+        ["survey", "extraction", "page_breaks", "assembly", "translation"],
+        ["survey", "extraction", "page_breaks", "assembly", "translation"],
+    ]
+    without, with_verifier = (estimate.steps[-1] for estimate in estimates[1:])
+    assert [
+        (step.model, step.pages, step.breaks, step.requests_max, step.verifier)
+        for step in (without, with_verifier)
+    ] == [
+        ("anthropic:claude-opus-5-5", None, None, 6, False),
+        ("anthropic:claude-opus-5-5", None, None, 12, True),
+    ]
+    assert without.expected_usd is not None
+    assert without.max_usd is not None
+    assert with_verifier.expected_usd is not None
+    assert with_verifier.max_usd is not None
+    assert 0 < without.expected_usd < with_verifier.expected_usd
+    assert 0 < without.max_usd < with_verifier.max_usd
+    assert estimates[0].expected_usd is not None
+    assert estimates[1].expected_usd == estimates[0].expected_usd + without.expected_usd
+
+
 def test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_run(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
     survey_answer: Callable[..., dict],
 ) -> None:
-    """Without the pause, the estimate adds page extraction and page-break verification.
+    """Without the pause, the estimate adds the later steps the run will reach.
 
-    Each page counts its extraction requests with their check retries, and each
-    break its page-break requests with theirs, with each step's verifier requests
-    only when the verifier is on, which the step's estimate says. With only page 2
+    Each page counts its extraction requests with their check retries, each break
+    its page-break requests with theirs, and assembly a chain for the break, the
+    outline and the plain versions with theirs, with each step's verifier requests
+    only when the verifier is on, which the step's estimate says. With the
+    verifiers on, assembly also counts a decision for the break. With only page 2
     selected, page 1 would have no page file, so the run would judge no break and
-    the estimate leaves page-break verification out. The run's figures are the
+    not assemble, and the estimate leaves both steps out. The run's figures are the
     steps' sums.
     """
 
@@ -535,8 +630,8 @@ def test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_
 
     assert mock.requests == []
     assert [[step.name for step in estimate.steps] for estimate in estimates] == [
-        ["survey", "extraction", "page_breaks"],
-        ["survey", "extraction", "page_breaks"],
+        ["survey", "extraction", "page_breaks", "assembly"],
+        ["survey", "extraction", "page_breaks", "assembly"],
         ["survey", "extraction"],
         ["survey", "extraction"],
     ]
@@ -569,13 +664,61 @@ def test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_
         ("anthropic:claude-opus-5-5", None, 1, 3, False),
         ("anthropic:claude-opus-5-5", None, 1, 6, True),
     ]
-    for without, with_verifier in (pages[:2], pages[2:], breaks):
+    assembly = [estimate.steps[3] for estimate in estimates[:2]]
+    # Three answers with three attempts each, and with the verifiers on a decision
+    # too and a verifier request for each attempt of each of the four.
+    assert [
+        (step.model, step.pages, step.breaks, step.requests_max, step.verifier)
+        for step in assembly
+    ] == [
+        ("anthropic:claude-opus-5-5", None, None, 9, False),
+        ("anthropic:claude-opus-5-5", None, None, 24, True),
+    ]
+    for without, with_verifier in (pages[:2], pages[2:], breaks, assembly):
         assert without.expected_usd is not None
         assert without.max_usd is not None
         assert with_verifier.expected_usd is not None
         assert with_verifier.max_usd is not None
         assert without.expected_usd < with_verifier.expected_usd
         assert without.max_usd < with_verifier.max_usd
+
+
+def test_the_estimate_leaves_plain_versions_out_with_plain_text_off(
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    survey_answer: Callable[..., dict],
+) -> None:
+    """With ``plain_text`` off, assembly and translation count no plain versions.
+
+    Each step loses the batch of plain versions and its check retries, three
+    requests each, and costs less, while the earlier steps' figures stay the same.
+    """
+
+    mock = mock_providers(answers=[survey_answer()])
+    pdf = pdf_path(_SCAN)
+
+    plain = pydelity.estimate(pdf, output_dir="out", pause=False, translate_to="fr")
+    no_plain = pydelity.estimate(
+        pdf, output_dir="out", pause=False, plain_text=False, translate_to="fr"
+    )
+
+    assert mock.requests == []
+    assert [(step.name, step.requests_max) for step in plain.steps[3:]] == [
+        ("assembly", 9),
+        ("translation", 6),
+    ]
+    assert [(step.name, step.requests_max) for step in no_plain.steps[3:]] == [
+        ("assembly", 6),
+        ("translation", 3),
+    ]
+    for with_plain, without in zip(plain.steps[3:], no_plain.steps[3:], strict=True):
+        assert with_plain.expected_usd is not None
+        assert with_plain.max_usd is not None
+        assert without.expected_usd is not None
+        assert without.max_usd is not None
+        assert 0 < without.expected_usd < with_plain.expected_usd
+        assert 0 < without.max_usd < with_plain.max_usd
+    assert no_plain.steps[:3] == plain.steps[:3]
 
 
 @pytest.mark.parametrize(("neighbor_pages", "images"), [(0, 5), (2, 19)])

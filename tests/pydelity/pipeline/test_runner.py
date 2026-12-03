@@ -161,9 +161,10 @@ def test_a_rerun_with_unchanged_inputs_reuses_everything(
 ) -> None:
     """A rerun whose inputs match measures nothing and sends nothing.
 
-    The survey, every page file and every verdict file are reused. Settings outside
-    their inputs, such as ``max_cost``, the provider retries, the request timeouts
-    and how many pages or breaks run at once, may change without a rerun.
+    The survey, every page file, every verdict file and ``document.json`` are
+    reused. Settings outside their inputs, such as ``max_cost``, the provider
+    retries, the request timeouts and how many pages, breaks or assembly requests
+    run at once, may change without a rerun.
     """
 
     mock = mock_providers(**canned_answers(_SCAN))
@@ -173,6 +174,7 @@ def test_a_rerun_with_unchanged_inputs_reuses_everything(
     second = pydelity.run(
         pdf_path(_SCAN),
         advanced={
+            "assembly": {"concurrent_requests": 1, "request_timeout_seconds": 60},
             "extraction": {"concurrent_pages": 1, "request_timeout_seconds": 60},
             "page_breaks": {"concurrent_breaks": 1, "request_timeout_seconds": 60},
             "provider_retries": 5,
@@ -182,7 +184,7 @@ def test_a_rerun_with_unchanged_inputs_reuses_everything(
         output_dir="out",
     )
 
-    assert requests_after_first == 4
+    assert requests_after_first == 6
     assert _model_requests(mock) == requests_after_first
     assert first.facts is not None
     assert second.facts is not None
@@ -191,8 +193,10 @@ def test_a_rerun_with_unchanged_inputs_reuses_everything(
     assert second.pages == first.pages
     assert len(first.breaks) == 1
     assert second.breaks == first.breaks
+    assert first.document is not None
+    assert second.document == first.document
     assert second.record is not None
-    survey_step, extraction_step, breaks_step = second.record.steps
+    survey_step, extraction_step, breaks_step, assembly_step = second.record.steps
     assert (
         survey_step.status,
         survey_step.requests,
@@ -214,6 +218,11 @@ def test_a_rerun_with_unchanged_inputs_reuses_everything(
     assert breaks_step.breaks is not None
     assert breaks_step.breaks.model_dump() == {"judged": 0, "reused": 1, "total": 1}
     assert breaks_step.outputs == ["page_breaks/"]
+    assert (assembly_step.name, assembly_step.status, assembly_step.requests) == (
+        "assembly",
+        "reused",
+        0,
+    )
     assert second.record.cost.run_usd == 0
 
 
@@ -341,7 +350,8 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
     With page extraction's verifier on, a verifier problem about an item is a review
     issue naming the step, the page and the item's ID. Each page request and
     page-break request is a ledger line with its page and agent (a break's earlier
-    page), and a warning issued during page extraction names that step.
+    page), each of assembly's requests a line with its agent, and a warning issued
+    during page extraction names that step.
     """
 
     answers = canned_answers(_SCAN)
@@ -355,11 +365,7 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
     page_answers[1] = page_answers[1] | {
         "verifier": {"corrected": None, "passed": False, "problems": [problem]}
     }
-    mock_providers(
-        answers=answers["answers"],
-        break_answers=answers["break_answers"],
-        page_answers=page_answers,
-    )
+    mock_providers(**answers)
 
     advanced = {"extraction": {"verify": True}}
     first = pydelity.run(
@@ -367,13 +373,15 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
     )
 
     assert first.record is not None
-    (issue,) = first.record.review
+    issue, left_out = first.record.review
     assert (issue.step, issue.check, issue.page_index, issue.item_id) == (
         "extraction",
         "verifier",
         1,
         "p0001-001",
     )
+    # The canned outline leaves the form's tax year out, which assembly reports.
+    assert (left_out.step, left_out.check) == ("assembly", "heading_left_out")
     assert issue.message == "verifier: The first box is ticked on the page."
     # Pages run at the same time, so their ledger lines can come in any order.
     assert sorted(
@@ -385,20 +393,26 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
         ("extraction", 1, "verifier"),
     ]
     assert [
-        (entry.step, entry.page_index, entry.agent) for entry in first.ledger[5:]
+        (entry.step, entry.page_index, entry.agent) for entry in first.ledger[5:6]
     ] == [("page_breaks", 0, "judge")]
+    assert sorted((entry.step, entry.agent) for entry in first.ledger[6:]) == [
+        ("assembly", "outliner"),
+        ("assembly", "simplifier"),
+    ]
     cost = first.record.cost
-    assert set(cost.by_step) == {"survey", "extraction", "page_breaks"}
+    assert set(cost.by_step) == {"survey", "extraction", "page_breaks", "assembly"}
     assert sum(cost.by_step.values()) == cost.run_usd
     assert [step.cost_usd for step in first.record.steps] == [
         cost.by_step["survey"],
         cost.by_step["extraction"],
         cost.by_step["page_breaks"],
+        cost.by_step["assembly"],
     ]
     extraction = first.record.steps[1]
     assert extraction.outputs == ["pages/", "figures/"]
     assert extraction.pdf_transport is None
     assert first.record.steps[2].outputs == ["page_breaks/"]
+    assert first.record.steps[3].outputs == ["assembly/", "document.json"]
     Path("out/pages/0000.json").write_text("{", encoding="utf-8")
 
     with pytest.warns(PydelityWarning, match="extracting page 1"):
@@ -407,7 +421,7 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
     assert second.record is not None
     (warning,) = second.record.warnings
     assert (warning.code, warning.step) == ("damaged_output", "extraction")
-    survey_step, extraction_step, breaks_step = second.record.steps
+    survey_step, extraction_step, breaks_step, assembly_step = second.record.steps
     assert survey_step.status == "reused"
     assert extraction_step.pages is not None
     assert extraction_step.pages.model_dump() == {
@@ -418,4 +432,6 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
     # Page 1 was extracted again, so the run pauses before page-break verification.
     assert second.record.status == "paused"
     assert (breaks_step.status, breaks_step.breaks) == ("skipped", None)
-    assert second.record.review == first.record.review
+    assert assembly_step.status == "skipped"
+    # Assembly did not run, so the issue from the earlier document.json is not listed.
+    assert second.record.review == [issue]
