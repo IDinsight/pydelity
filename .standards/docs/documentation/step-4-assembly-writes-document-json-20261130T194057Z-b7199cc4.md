@@ -13,7 +13,52 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 
 ## Assessed Inputs and Boundary
 
-Split-row label rerun pass (2026-12-03, current):
+Thirteenth rework pass (2026-12-03, current):
+
+- Workflow: `STANDARD`, `FULL_DELIVERABLE`, `DOCUMENTING`, handoff `FORWARD`
+  from `REVIEWING_IMPLEMENTATION`. Recovery frame 1 (`Owner: SCOPING`, `From`
+  and `ResumeAt: SYNCHRONIZING`, `RerunThrough: REVIEWING_FINAL`) and frame 2
+  (`Owner: SCOPING`, the thirteenth user rework, `From` and
+  `ResumeAt: REVIEWING_FINAL`, `RerunThrough: DOCUMENTING`) are active, no
+  outstanding obligations. Documenter is frame 2's last rerun state, so the full
+  gate applies. `check` at entry reported only that this `COMPLETE` record did
+  not account for the new `AC-114` to `AC-117`, which this pass addresses.
+- Choices: `AUTONOMOUS` and `ACTIVE_CHANGE` kept; the invocation selected user
+  style `tony` again.
+- Contract inputs at HEAD `e8b7859`, tree clean before editing (git blob IDs,
+  first 12 hex digits): scope `964fffd4276e` (revised in `c969ff1`: `AC-114` to
+  `AC-117`, a constraint, two non-goals, three notes), design `34b55863ce26`
+  (revised in `2e642e6`: decision 26, **Defaults**, **Settings**, **Requests**,
+  criteria for `AC-114` to `AC-116`, build step 18, risks, alternatives), plan
+  `b6d8cec05a96` (`COMPLETE`, DEV-022), verification `3458e3005178` (`COMPLETE`,
+  V01 to V09, EE 30 to EE 35), implementation review `e5b3794ca2bf` (`COMPLETE`,
+  seventh re-review; its note for this rerun and its two limitations read),
+  final review `cfa899acff16` (`BLOCKED`; R45 to R48 and G-2 read),
+  `.standards/CONTEXT.md` `f334dfab526c`. Trees: `src` `eb42f36123ad`,
+  `examples` `052d3ecc02e1`, `scripts` `d32b6dd52a8c`, reference pages
+  `9f81f3d7d891`.
+- Code read for this pass: `config/schemas.py` `126946e19c78`
+  (`AssemblyConfig.max_output_tokens` and `request_timeout_seconds`),
+  `assembling/llm.py` `7c859d1b4bc7` (`run_agent`, `_ignore_events`, the error
+  for used-up output tokens), `providers/ledger_model.py` `7017ff5f4577`
+  (`request_stream`, `_provider_error`'s `answer_started`), `costs/budget.py`
+  `750820e45574` (`estimate_assembly`'s `longest` and `min(longest, typical)`),
+  `providers/factory.py` (`max_tokens` from the step's setting), and
+  PydanticAI's `profiles/anthropic.py` (`anthropic_max_output_tokens`, lowering
+  a `max_tokens` above it).
+- Documentation inputs before editing: the files as `c9d436b` saved them
+  (`assembly.md` `5a49964e963e`, `next_cycle_inputs.md` `aa17a3a004e0`, the
+  other guides as at `d2435b8`). Comparison range: `c9d436b` (the split-row
+  rerun's commit) to `e8b7859`. Among documentation files only the generated
+  `reference/configuration.md` and the example config files changed, from the
+  docstrings (Developer, `5d31512`).
+- Editing boundary: as in the earlier passes. No docstring, generator literal or
+  generated page changed in this pass.
+- Styles: `styles/universal.md` `19cc923ea184`, user style `tony.md`
+  `fe0837c6a97b`. `styles/python.md` not loaded, since no Python example or
+  docstring changed. Project references: `NONE`.
+
+Split-row label rerun pass (2026-12-03):
 
 - Workflow: `STANDARD`, `FULL_DELIVERABLE`, `DOCUMENTING`, handoff `FORWARD`
   from `REVIEWING_IMPLEMENTATION`. Recovery frame 1 (`Owner: SCOPING`, `From`
@@ -189,6 +234,92 @@ First pass (2026-12-01):
   exist).
 
 ## Documentation Work and Evidence
+
+### Thirteenth rework (2026-12-03)
+
+Outputs, by git blob ID of the saved file after the final format run:
+`artifacts/next_cycle_inputs.md` `4112d1d8427d`, `start/first-survey.md`
+`240b6017dd7c`, and the guides `assembly.md` `b4f3d3fd61a1`, `configuration.md`
+`ed3b1d9b408d`, `costs.md` `b1d66f580d3b`, `models-and-providers.md`
+`b6f657fbe13f`, `verifiers.md` `557eb5a37a19`. Each was read back after saving
+(`git diff`). Where this entry changes a statement in an earlier entry below,
+this one is current.
+
+- **`AC-116`** (assembly's limit, its source, lowering it, and the estimate and
+  reserve that follow it). Checked against decision 26 and the code named (C38):
+  - `assembly.md` "Choose the model" gains a paragraph. Each assembly answer may
+    hold up to 128,000 output tokens, thinking included, which is
+    `advanced.assembly.max_output_tokens`. The default is the most
+    `anthropic:claude-opus-5-5` gives in one answer and is the same with any
+    model. A model that gives fewer needs the setting lowered to its maximum.
+    Otherwise its provider can reject the request, or the request goes out at
+    the model's own maximum (PydanticAI lowers a `max_tokens` above a Claude
+    model's maximum) and an answer that uses that up stops the run. The
+    estimate's maximum and the spend held against `max_cost` count the setting
+    for each assembly request (`estimate_assembly`'s `longest`, `SpendGuard`'s
+    reserve, Tester V09). A second paragraph says the requests stream and the
+    timeout limits each wait, and links to the provider guide.
+  - `configuration.md`'s table gives `128000` and `3600`, with the timeout's
+    meaning as each part of an answer, and a sentence after the table points to
+    "Choose the model" for when to lower the limit.
+  - `costs.md`: the "At most" bullet says each step's answers may be as long as
+    its `max_output_tokens` (128,000 for assembly, 32,000 for the others by
+    default), so assembly's maximum is far higher than its likely cost, and the
+    likely cost counts typical answers, changing with the setting only below
+    that (`min(longest, typical)`). The `max_cost` bullet says the most a
+    request could cost counts an answer of the step's `max_output_tokens`, so
+    during assembly a run can count as possibly over `max_cost` while its spend
+    is far below it.
+  - `models-and-providers.md` "When assembly fails" no longer advises raising
+    the limit first. It says to lower `effort`, and that the error's advice to
+    raise `max_output_tokens` helps only with a model that gives more than the
+    setting, since the default is already the default model's maximum (the error
+    text in `run_agent`, the design's risk).
+- **`AC-115`'s user-facing effects** (behavior is Developer's and Tester's).
+  `models-and-providers.md` "Failed requests and retries" says assembly's
+  requests stream, that one that fails after its answer has started is not tried
+  again and stops the run with a `ProviderError` saying so, with the next run
+  asking again (`_provider_error`, Tester V06 and V07, the review's Q1 and Q2),
+  and that assembly's timeout, 3,600 seconds, bounds each wait and not the whole
+  answer, with the model sending nothing while it thinks (the docstring, the
+  review's Q3 and Q4). The sentence on unrecorded spend now says that an
+  assembly request stopped after its answer started is recorded with the tokens
+  reported until then (`request_stream`'s `finally`), here and in `costs.md`
+  "What a run spent".
+- **`AC-072`** (examples match 0.5.0). The assembly estimate lines in
+  `first-survey.md`, `costs.md` and `verifiers.md` are pydelity's own output at
+  `e8b7859` (C39). The `--no-plain-text` sentence in `costs.md` quotes only the
+  likely costs, which are unchanged.
+- **`AC-074`** (this cycle in `next_cycle_inputs.md`). "User decisions" gains
+  the decision of 2026-12-03 (the default model's maximum as assembly's default,
+  one setting, streamed requests and the timeout's meaning as design choices,
+  other steps unchanged), and its date range ends 2026-12-03. Risks: the
+  unrecorded-spend bullet adds streamed assembly requests; the streaming bullet
+  now says only assembly streams, how a later step can, the non-streamed timeout
+  rule, and the retry and hang limits; new bullets give the maximum's growth
+  ($7.68 an answer, CAPS Grade 3 over $1,000 against about $270, $4.83 to $18.65
+  on the stand-in) and what happens with models that give fewer tokens; the
+  old-files bullet adds that every saved assembly answer is asked again.
+  "Observations left for later" gains the CAPS Grade 3 rerun (R46 to R48: its
+  spend, the stop at 32,000, the overview table joined on a real model, outline
+  sizes across the real runs). "Loose ends" now points at the CAPS Grade 3 run
+  with the 128,000 limit. "Pushed to later steps" gains an outline longer than
+  one answer, which the scope's non-goal leaves out (C42).
+- **`AC-114`, `AC-115`, `AC-117`**: behavior and the user's run. `AC-114` and
+  `AC-115` are Developer's and Tester's (verification and implementation review
+  at the identities above), described in the pages named under `AC-116` and
+  `AC-115` above. `AC-117` is the user's CAPS Grade 3 run, read at the final
+  review, and `next_cycle_inputs.md` points at it.
+- **`AC-068`, `AC-070`, `AC-071`, `AC-073`, `AC-101`, `AC-102`, `AC-110`**:
+  rechecked. The README makes no claim on assembly's limit, timeout or ledger,
+  so it is unchanged. `costs.md`'s account of assembly's estimate before and
+  after the verdicts (`AC-102`) holds, since `budget.py` is unchanged. A search
+  of the README, guides, start pages and FAQ for assembly's old limit, timeout
+  and estimate figures, and for claims on timed-out requests and the ledger,
+  finds only the edited sentences (C42). The reference pages regenerate
+  unchanged (C40), and the build and link check pass (C41).
+- The other ACs keep the dispositions in the earlier entries, since their
+  conditions and the pages describing them are unchanged.
 
 ### Split-row label rerun (2026-12-03)
 
@@ -685,6 +816,60 @@ the code as described above:
 
 ## Checks and Applicability
 
+### Checks for the thirteenth rework (2026-12-03)
+
+All from the repository root on macOS arm64 at HEAD `e8b7859` with the edits
+above. `prek` and `pnpm` ran outside the sandbox, which blocks `~/.cache/prek`'s
+lock.
+
+- **C38.** Code read for `AC-116`, `AC-115` and `AC-074`, at the identities
+  under **Assessed Inputs and Boundary**: the functions named there.
+- **C39.** Stand-in runs:
+  `/private/tmp/claude-501/s/528638669030/scratchpad/stand_in_runs.py` (a copy
+  of C32's script, not in the repository) runs `.venv/bin/pydelity <pdf> --yes`
+  six times into `$TMPDIR/doc15/run`, the sixth with `-t fr`. All exited 0.
+  Survey, extraction, page-break and translation lines as in C32; assembly
+  "about $0.10, at most $18.65 (up to 6 requests …)" (was $4.83). Estimate-only
+  runs on copies of that folder, with a placeholder key, base URLs
+  `http://127.0.0.1:9` and stdin `/dev/null`, each exit 3 with nothing sent:
+  without `document.json`, `assembly/` and `translation/` and with
+  `advanced.assembly.verify: true`, "Assembly with its verifier cost estimate:
+  about $0.20, at most $40.38 (up to 12 requests …)" (was $10.43); the same
+  without the config and with `--no-plain-text`, assembly "about $0.06, at most
+  $9.42" (was $2.51); without `translation/`, with
+  `advanced.translation.verify: true` and `-t fr`, translation "about $0.44, at
+  most $10.05", and with `--no-plain-text -t fr` "about $0.17, at most $2.32",
+  both unchanged. The guides quote these lines. The survey, extraction and
+  page-break verifier lines were not measured again, since DEV-022 changed no
+  code of those steps (C25's lines stand).
+- **C40.** `.venv/bin/python scripts/generate_reference_docs.py` ("Wrote 16
+  reference pages"), then the pinned Prettier: `git status` shows no change
+  under `reference/`.
+- **C41.** In `docs/`, after the last edit: `pnpm run build` (37 pages, exit 0),
+  `pnpm run check-links` ("Checked local links and fragments in 37 HTML pages.",
+  exit 0).
+- **C42.**
+  `.venv/bin/prek exec prettier-markdown -- node scripts/format_markdown.mjs`:
+  the first run formatted `next_cycle_inputs.md` and `configuration.md` (the
+  table's widened default column), the last formatted none.
+  `.venv/bin/prek run markdownlint-cli2 --all-files`: Passed. On the 114 added
+  lines of `git diff -U0 -- README.md docs` (most of them the realigned table):
+  `grep -E "step [0-9]|AC-[0-9]|DEV-[0-9]|F-00|KGForEdGlobal|2026-|STANDARDS|\bcycle\b"`
+  and
+  `grep -wiE "exactly|simply|just|ever|basically|actually|really|wins?|trips?"`
+  find nothing, and `grep -E "; |: [a-z]"` finds only the quoted estimate lines.
+  `grep -rn` over the README and `docs/src/content/docs` outside `reference/`
+  for `4.83`, `10.43`, `2.51`, `32,000`, `32000`, `900`, `max_output_tokens`,
+  `request_timeout`, `timed out`, `in flight` and `in progress when` finds only
+  the edited sentences, statements about other steps, the `costs.md` sentences
+  on canceled requests, and the rerun statements that count assembly's
+  `max_output_tokens` among its inputs, which still hold. `next_cycle_inputs.md`
+  claims checked by inspection against the scope (`AC-114` to `AC-117`, its
+  constraint, non-goals and notes), decision 26 and its risks, the final
+  review's R46 to R48 and the implementation review's seventh re-review.
+- **C43.** `node .standards/bin/check.mjs`: result under **Resume and
+  Conclusion**.
+
 ### Checks for the split-row label rerun (2026-12-03)
 
 All from the repository root on macOS arm64 at HEAD `2b0d2c9` with the edits
@@ -936,6 +1121,16 @@ above).
 
 Non-blocking notes for the final review:
 
+- Thirteenth rework: the error for used-up output tokens still advises raising
+  `advanced.assembly.max_output_tokens`, which cannot help at the default
+  model's maximum. The design records this as a risk and keeps the error, which
+  is Developer's. `models-and-providers.md` says when the advice helps and
+  points to lowering `effort`.
+- Thirteenth rework: the guides state the provider-side facts the design rests
+  on (the default model's 128,000 maximum, the time Anthropic's SDK expects such
+  an answer to take) as the design and the reviews read them. The live provider
+  page was not fetched (the implementation review's limitation), and whether a
+  real answer that long finishes in time rests on the user's run for `AC-117`.
 - Split-row label rerun: no page other than `assembly.md` and
   `next_cycle_inputs.md` states what DEV-021 changed. `page-breaks.md` and
   `outputs.md` describe continuing cells in verdicts, which DEV-021 leaves as
@@ -986,12 +1181,30 @@ Non-blocking notes for the final review:
   `next_cycle_inputs.md` records it.
 
 Dependencies: `AC-075`, `AC-076` and `AC-077` were accepted at the final review
-(its G-1). `AC-111` is the user's: CAPS Grade 3's assembly, asked again on
-`91d6d0c` or later, and the acceptance of its PDF pages 28–35 and 89–90 are read
-at the final review (its G-2). Their result goes into `next_cycle_inputs.md` in
-the next cycle, which its "Loose ends" asks for.
+(its G-1). `AC-111` and `AC-117` are the user's: CAPS Grade 3 run through
+assembly on `e8b7859` or later with the default settings, and the acceptance of
+its PDF pages 28–35 and 89–90, are read at the final review (its G-2). Their
+result goes into `next_cycle_inputs.md` in the next cycle, which its "Loose
+ends" asks for.
 
 ## Resume and Conclusion
+
+- Thirteenth rework pass, 2026-12-03, the last rerun state of recovery frame 2
+  (`Owner: SCOPING`, the thirteenth user rework, `From` and
+  `ResumeAt: REVIEWING_FINAL`, `RerunThrough: DOCUMENTING`), with frame 1 under
+  it. Done: `AC-116` and `AC-074` with saved changes, `AC-115`'s user-facing
+  effects, the estimate lines for `AC-072`, the rechecks of `AC-068`, `AC-070`,
+  `AC-071`, `AC-073`, `AC-101`, `AC-102` and `AC-110`, and checks C38 to C43.
+  C42: markdownlint passed after this record was saved. C43: `check.mjs` passed.
+  Every input identity under **Assessed Inputs and Boundary** matched at
+  completion (HEAD `e8b7859`, only the seven outputs and this record changed).
+- Rerun boundary: this is frame 2's `RerunThrough`, so with the full gate
+  passed, frame 2 is popped and the workflow resumes at `REVIEWING_FINAL` with
+  handoff `RESUME`. The final review reads these pages again and the user's CAPS
+  Grade 3 run for `AC-111` and `AC-117`. Frame 1 stays, with the final review as
+  its last rerun state, and resumes `SYNCHRONIZING` when the final review
+  passes.
+- Status `COMPLETE`. Blocking question: `NONE`.
 
 - Split-row label rerun pass, 2026-12-03, the last rerun state of recovery frame
   2 (`Owner: ARCHITECTING`, `From` and `ResumeAt: REVIEWING_FINAL`,

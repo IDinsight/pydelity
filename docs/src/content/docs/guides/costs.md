@@ -34,7 +34,7 @@ Page-break verification cost estimate: about $0.15, at most $2.50 (1 break, up t
 then assembly's:
 
 ```text
-Assembly cost estimate: about $0.10, at most $4.83 (up to 6 requests to anthropic:claude-opus-5-5)
+Assembly cost estimate: about $0.10, at most $18.65 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 and, with `--translate-to fr`, translation's:
@@ -56,7 +56,11 @@ Translation cost estimate: about $0.20, at most $4.64 (up to 6 requests to anthr
   doubled each step's likely cost. See
   [Review answers with a verifier](../verifiers/#what-a-verifier-costs).
 - **At most** is the worst case: every check retry used, each answer as long as
-  allowed. Most runs cost far less.
+  allowed. Most runs cost far less. Each step's answers may be as long as its
+  `max_output_tokens`, 128,000 tokens for assembly and 32,000 for the other
+  steps by default, so assembly's maximum is far higher than its likely cost.
+  The likely cost counts answers of typical length, so it changes with
+  `max_output_tokens` only when the setting is lower than that.
 
 The survey's estimate counts the PDF's pages and the text sent with it. Page
 extraction's counts each page's image, the images of the neighboring pages its
@@ -159,7 +163,10 @@ model request:
 - **Before each request**, it adds the most that request could cost to what has
   been spent and to the most that the requests still in progress could cost.
   This holds when several pages are extracted, several breaks judged or several
-  of assembly's or translation's requests sent at the same time.
+  of assembly's or translation's requests sent at the same time. The most a
+  request could cost counts an answer of its step's `max_output_tokens`, 128,000
+  tokens for each of assembly's requests by default, so during assembly a run
+  can count as possibly over `max_cost` while its spend is still far below it.
 
 When the run could go over the limit, pydelity warns you and then:
 
@@ -223,7 +230,9 @@ field.
 
 The ledger only knows what the provider reported. A request that timed out on
 pydelity's side, or that was still in progress when the run stopped, may still
-have been billed, with no line in `cost.jsonl`. See
+have been billed, with no line in `cost.jsonl`. An assembly request that stopped
+after its answer had started has a line with the tokens the provider reported
+until then. See
 [Failed requests and retries](../models-and-providers/#failed-requests-and-retries).
 
 ## Prices

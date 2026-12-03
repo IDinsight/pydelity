@@ -152,7 +152,7 @@ pydelity reuses the survey, the page files and the verdicts, estimates assembly
 and asks again. For the same form:
 
 ```text
-16:04:50 | INFO     | Assembly cost estimate: about $0.10, at most $4.83 (up to 6 requests to anthropic:claude-opus-5-5)
+16:04:50 | INFO     | Assembly cost estimate: about $0.10, at most $18.65 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 Assembly joins the pages into `document.json`, the whole PDF as one document in

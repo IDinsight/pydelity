@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,9 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`: `NONE`
-`Reason`:
-`Implementation review passes the thirteenth rework (DEV-022) with no material findings; Documenter reruns under frame 2 (AC-116 guides), then final review resumes.`
+`Kind`: `RESUME` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
+`Documenter passes the thirteenth rework (AC-116 guides, next_cycle_inputs.md) at frame 2's rerun boundary; frame 2 popped, final review resumes.`
 
 ## Recovery
 
@@ -40,12 +39,6 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `SYNCHRONIZING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
 `Twelfth user rework: fix row-spanning cells across page breaks, a joined table's heading role and pictures dropped from table cells.`
 `ResumeAt`: `SYNCHRONIZING` `RerunThrough`: `REVIEWING_FINAL`
-
-### Frame 2
-
-`From`: `REVIEWING_FINAL` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
-`Thirteenth user rework: a higher assembly output-token default so long PDFs finish with the default settings.`
-`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
 
 ## Outstanding Obligations
 

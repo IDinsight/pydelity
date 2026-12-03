@@ -203,6 +203,23 @@ must read images and PDFs. See
 [Choose a model](../models-and-providers/#choose-a-model) for model IDs and API
 keys.
 
+Each of assembly's answers may hold up to 128,000 output tokens, thinking
+included. This is `advanced.assembly.max_output_tokens`, and its default is the
+most that `anthropic:claude-opus-5-5` gives in one answer, so a long answer,
+such as the outline of a PDF with hundreds of headings, has room. The default is
+the same whichever model you choose. A model that gives fewer output tokens in
+one answer needs the setting lowered to that model's maximum. Otherwise,
+depending on the model, its provider can reject the request, or the request goes
+out with the model's own maximum and an answer that uses that up stops the run.
+The cost estimate's maximum and the spend held against `max_cost` count the
+setting's output tokens for each of assembly's requests, so lowering it also
+lowers both. See [Control costs](../costs/).
+
+Assembly's requests stream, so the provider sends each answer in parts as the
+model writes it. `advanced.assembly.request_timeout_seconds` limits each wait
+for the next part, not the whole answer. See
+[Failed requests and retries](../models-and-providers/#failed-requests-and-retries).
+
 ## Tell the model about your PDF
 
 If something about how your PDF's content carries on, how its headings nest, or

@@ -261,11 +261,11 @@ most $2.50, and with its verifier:
 Page-break verification with its verifier cost estimate: about $0.29, at most $5.01 (1 break, up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
-Assembly's estimate was about $0.10, at most $4.83, and translation's into
+Assembly's estimate was about $0.10, at most $18.65, and translation's into
 French about $0.20, at most $4.64. With their verifiers:
 
 ```text
-Assembly with its verifier cost estimate: about $0.20, at most $10.43 (up to 12 requests to anthropic:claude-opus-5-5)
+Assembly with its verifier cost estimate: about $0.20, at most $40.38 (up to 12 requests to anthropic:claude-opus-5-5)
 Translation with its verifier cost estimate: about $0.44, at most $10.05 (up to 12 requests to anthropic:claude-opus-5-5)
 ```
 

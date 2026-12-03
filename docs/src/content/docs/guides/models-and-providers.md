@@ -190,14 +190,25 @@ timeout, a rate limit or a server error, the provider's SDK tries it again.
 `advanced.provider_retries` sets how many times, from 0 to 10. The default is 2.
 After the last retry, the run fails with a `ProviderError`.
 
+Assembly's requests stream, so the provider sends each answer in parts as the
+model writes it. A streamed request that fails after its answer has started is
+not tried again. The run stops with a `ProviderError` that says the answer
+stopped part way, and the next run asks for that answer again.
+
 How long pydelity waits for one request is set per step:
 `advanced.survey.request_timeout_seconds` (900 seconds by default, which leaves
 room for a long PDF), `advanced.extraction.request_timeout_seconds` (600 seconds
 by default, for one page), `advanced.page_breaks.request_timeout_seconds` (600
 seconds by default, for one break), `advanced.assembly.request_timeout_seconds`
-(900 seconds by default, for the outline over the whole PDF or a long chain) and
-`advanced.translation.request_timeout_seconds` (600 seconds by default, for one
-batch of texts).
+(3,600 seconds by default) and `advanced.translation.request_timeout_seconds`
+(600 seconds by default, for one batch of texts).
+
+For assembly's streamed requests, the timeout limits each wait for the provider
+to connect, take the request or send the next part of the answer, not the time
+the whole answer takes. The model sends nothing while it thinks, so one wait can
+last as long as its thinking. The default is the time Anthropic's SDK expects an
+answer of 128,000 tokens to take. If a slower model times out while it thinks,
+raise `advanced.assembly.request_timeout_seconds`.
 
 Page extraction sends up to 8 pages' requests at the same time
 (`advanced.extraction.concurrent_pages`), page-break verification up to 8
@@ -211,7 +222,9 @@ A request that times out on pydelity's side may still finish at the provider,
 and the provider may still bill it. pydelity never sees what such a request
 used, so it is missing from `cost.jsonl`. With retries, each timed-out attempt
 can add cost of this kind. The same goes for requests still in flight when a run
-stops. If you see timeouts, check your provider's usage page.
+stops. An assembly request that stops after its answer has started is recorded
+in `cost.jsonl` with the tokens the provider reported until then, and the
+provider may bill more. If you see timeouts, check your provider's usage page.
 
 ## When the survey fails
 
@@ -278,9 +291,14 @@ break. See [How a verdict is checked](../page-breaks/#how-a-verdict-is-checked).
 ## When assembly fails
 
 An assembly request fails in the same ways: the model refuses, its answer runs
-out of output tokens (raise `advanced.assembly.max_output_tokens`, or lower
-`advanced.assembly.effort`), or it never gives an answer in the form pydelity
-expects. A provider error that lasts through the retries fails it too.
+out of output tokens, or it never gives an answer in the form pydelity expects.
+A provider error that lasts through the retries fails it too. When an answer
+runs out of output tokens, lower `advanced.assembly.effort` so that the model
+thinks less. The error also suggests raising
+`advanced.assembly.max_output_tokens`, which helps only with a model that gives
+more output tokens in one answer than the setting. With the default model, the
+default is already the most it gives. See
+[Choose the model](../assembly/#choose-the-model).
 
 When a request fails, the run stops: requests still in progress are canceled and
 no new one starts. The command shows the error and exits with code 1. In Python,

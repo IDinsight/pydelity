@@ -44,7 +44,7 @@ A rule marked as a design choice was an Architect's rather than the user's, and
 a later Architect may revisit it.
 
 Assembly and translation (step 4's cycle, the user's choices from 2026-11-29 to
-2026-12-02). They replace the brief's assembly row in its step table ("Agreed
+2026-12-03). They replace the brief's assembly row in its step table ("Agreed
 design directions") and its "Step 4 (assembly) design points":
 
 - The model decides how the document fits together, and code keeps the books.
@@ -99,6 +99,17 @@ design directions") and its "Step 4 (assembly) design points":
   exist. Its maximum still counts every request assembly could make, each with
   every check retry. Closer estimates for translation and the other steps were
   left out.
+- Assembly's default output-token limit is the most the default model gives in
+  one answer, so that long PDFs finish with the default settings (2026-12-03).
+  `advanced.assembly.max_output_tokens` defaults to 128,000, Claude Opus 5.5's
+  maximum, whatever the model, and a model that gives fewer needs it lowered.
+  One setting covers every assembly request, chains and plain versions included
+  (a design choice). Assembly's requests stream, as Anthropic asks for a large
+  `max_tokens`, and `advanced.assembly.request_timeout_seconds`, 3,600 by
+  default, limits each wait for the next part of an answer rather than the whole
+  answer (design choices). Translation's and the earlier steps' limits stay at
+  32,000, and their requests are not streamed. An outline too long for one
+  answer still stops the run (see **Pushed to later steps**).
 - A table cell that spans rows can go on past a page break while the rows beside
   it end there, such as a construct label in a curriculum table (2026-12-02). A
   verdict's `append_rows` or `merge_split_row` piece names each such cell in
@@ -453,13 +464,43 @@ KGForEdGlobal's side (the user's choice, 2026-11-30).
   reject adaptive thinking, `effort` or `reasoning_effort`, or an OpenAI model
   without `detail: "original"`, fail with the provider's error.
 - A request that times out or is canceled on pydelity's side may still be billed
-  at the provider, with no ledger line, and concurrent requests multiply it.
+  at the provider, with no ledger line, and concurrent requests multiply it. An
+  assembly request that stops after its streamed answer has started gets a
+  ledger line with the usage the stream gave until then, which can be less than
+  the provider bills.
 - Eight concurrent requests (`concurrent_pages`, `concurrent_breaks`, and
   `concurrent_requests` for assembly and translation) can hit low provider rate
   limits. Lowering them is the remedy.
-- A step that streams should add a test of `LedgerModel` on streamed requests,
-  which nothing covers yet. Non-streaming requests with a large
-  `max_output_tokens` need an explicit request timeout.
+- Only assembly streams. A later step that raises its output limit can stream
+  the same way, through the event stream handler `run_agent` passes and
+  `LedgerModel.request_stream`, which step 4's tests cover on both providers.
+  Non-streaming requests with a large `max_output_tokens` need an explicit
+  request timeout, and Anthropic's SDK refuses a non-streamed request it expects
+  to take over about 10 minutes unless the timeout is set. The SDKs retry a
+  streamed request only before its answer starts, so a stream that drops part
+  way stops the run with `ProviderError`, and the next run asks that request
+  again. A connection that hangs with nothing sent waits up to
+  `request_timeout_seconds` for each attempt, an hour for assembly, and is tried
+  `provider_retries` more times.
+- The output part of assembly's maximum is four times what it was at the 32,000
+  limit. Each answer counts three attempts of 128,000 output tokens, $7.68 at
+  Claude Opus 5.5's price, and before the page files exist a possible chain
+  counts at every break, so CAPS Grade 3's 141 breaks count over $1,000 of
+  output against about $270 before. On the stand-in form, assembly's "at most"
+  went from $4.83 to $18.65. The expected cost does not change. With `max_cost`
+  set, a run asks or stops sooner, and up to `concurrent_requests` assembly
+  requests each hold their reserve at once.
+- With the default model, assembly's default limit is already its maximum, so
+  the advice in the error for used-up output tokens, to raise
+  `advanced.assembly.max_output_tokens`, can't help there. For a Claude model
+  whose maximum PydanticAI holds below the setting (64,000 for Claude Opus 4.5,
+  Sonnet 4.5 and Haiku 4.5), PydanticAI lowers each request's limit, and an
+  answer that uses it up stops the run with the error naming the setting's own
+  value. Other models get the setting as it is, and a provider that rejects it
+  stops the run with `ProviderError`. A PydanticAI release that changes those
+  maxima changes which models get which. Whether a real 128,000-token answer
+  finishes inside an hour for each wait rests on CAPS Grade 3's run (see **Loose
+  ends**).
 - Two runs in one process can run PyMuPDF on two threads at once (each has its
   own `PdfWorker`, and the report and the probe use `asyncio.to_thread`). It has
   not been seen to fail.
@@ -602,7 +643,10 @@ KGForEdGlobal's side (the user's choice, 2026-11-30).
   `document.json` and `assembly/` from a copy of the folder makes assembly ask
   every chain again while it reuses the survey, page files and verdicts.
   Removing only `document.json` checks the saved answers again with no request,
-  so the chain joins only if its saved answer passes.
+  so the chain joins only if its saved answer passes. Raising assembly's output
+  limit to 128,000 asks every saved assembly answer again, since
+  `max_output_tokens` is among each answer's inputs, while a config file that
+  sets the old value keeps it.
 - Code can't tell a page table's columns, so assembly's checks of a cell that
   goes on past a break look at rows only. These model errors keep every piece's
   text and pass, and the verifier is the guard: a spanning cell that also takes
@@ -1000,14 +1044,38 @@ $37.27 (CAPS Grade 3):
   files are loaded before `overwrite` is checked. The run makes each file again,
   as the warning says.
 
+From the CAPS Grade 3 rerun of 2026-12-03 on the code that keeps a label in a
+split row as one cell (step 4's final review, R46 to R48), into the copy
+`real-0.5.0b/extra/caps_english_hl_grade_3_split_rows/`:
+
+- The PDF had been saved again by macOS that day, so the run warned
+  `other_pdf_in_folder` and made every step again. It cost $37.08 (survey $1.81,
+  extraction $19.08, page breaks $11.08, assembly $5.11) and stopped with
+  `AssemblyError`, because the outline used all 32,000 output tokens. No
+  `document.json` was written, and the chain and plain-version answers stayed in
+  `assembly/`.
+- Its 17 chains each joined and passed every check on the first attempt. The
+  overview table at PDF pages 28–35 is one table on a real model, with READING
+  AND VIEWING one cell holding its text from PDF pages 31 to 33, beside the
+  merged row of PDF pages 31–32. PDF pages 89–90 joined nothing again.
+- The outline's answer lists each heading unit as a node or as left out with a
+  reason, so its size follows the number of heading units, about 780 on CAPS
+  Grade 3 (62 nodes and 719 left out in the earlier 2026-12-03 rerun). Outline
+  output tokens in the real runs: CAPS Grade 3 26,331, 29,302 and 32,000 (cut
+  off), the Afrikaans guide 21,482 and 12,261, imnci 18,537, GPF reading 4,884
+  and 6,034, GPF math 2,455 and 2,267, and every PDF of 16 pages or fewer under
+  1,900. The design had sized the outline only on PDFs of 16 pages or fewer.
+  0.5.0 raises assembly's limit to 128,000 (see **User decisions**).
+
 ## Loose ends
 
-- CAPS Grade 3's assembly, asked again on the code that keeps a label in a split
-  row as one cell, and the user's acceptance of its PDF pages 28–35 and 89–90
-  are read in step 4's final review, after this file was written. The 2026-12-03
-  folder reuses its `document.json` (see **Risks**), so the rerun removes
-  `document.json` and `assembly/` from a copy of it. Add the result here in the
-  next cycle, from step 4's records.
+- CAPS Grade 3 run through assembly with the default settings and the 128,000
+  limit, and the user's acceptance of its PDF pages 28–35 and 89–90, are read in
+  step 4's final review, after this file was written. The 2026-12-03 rerun
+  stopped at the outline (see **Observations left for later**). Its copy can
+  reuse the survey, page files and verdicts, and every assembly answer is asked
+  again, about $5 to $8, since the limit is among each answer's inputs. Add the
+  result here in the next cycle, from step 4's records.
 - After the merge, check that release-please opens the 0.5.0 release pull
   request (tag `v0.5.0`) from the `0.4.0` manifest, and that merging it
   publishes 0.5.0 to PyPI and the docs site. The squash-merge title must be a
@@ -1055,6 +1123,11 @@ whenever work is moved out of the current step.
   request sends one image per page, so a chain across many pages can be too
   large for the provider and stop the run. Joining it in overlapping windows
   would avoid that.
+- **An outline longer than one answer (assembly, not yet scheduled).** The
+  outline's answer grows with the number of heading units, and one answer of the
+  default model holds at most 128,000 output tokens. A PDF whose outline needs
+  more stops the run with `AssemblyError`. Splitting the outline across requests
+  would avoid that. Step 4's scope left it out.
 - **Translation and its plain version in one request (translation, not yet
   scheduled).** Translation's plain-version requests send the translated text
   again. Asking for both in one request would save that input, and so would
