@@ -2184,6 +2184,38 @@ class ChainContext:
     pages: list[PageFile]
 
     @cached_property
+    def _repeated_cells(self) -> dict[Reference, Reference]:
+        """Each later cell a ``repeat`` continuing cell names, with its earlier cell.
+
+        The continuing cells are those that apply and whose text join is ``repeat``,
+        so the verdicts leave their later cells out. When two name one later cell,
+        the first is kept.
+        """
+
+        repeated: dict[Reference, Reference] = {}
+        for _, _, piece in self.pieces:
+            earlier_page = self.items[piece.earlier_item][0]
+            later_page = self.items[piece.later_item][0]
+            count = piece.repeated_header_rows or 0
+            for cell in self.continuing_cells(piece):
+                if cell.text_join != "repeat" or cell.later_cell is None:
+                    continue
+                later = Reference(
+                    later_page, piece.later_item, None, count, cell.later_cell
+                )
+                repeated.setdefault(
+                    later,
+                    Reference(
+                        earlier_page,
+                        piece.earlier_item,
+                        None,
+                        cell.earlier_row,
+                        cell.earlier_cell,
+                    ),
+                )
+        return repeated
+
+    @cached_property
     def entries(self) -> dict[str, str]:
         """Each list entry of the chain's items by ID, with its item's ID."""
 
@@ -2212,9 +2244,10 @@ class ChainContext:
 
         The ends of each ``continue_text`` and ``continue_entry`` piece, from
         `ends`, join by the piece's text join when assembly applies it, from
-        `text_join`. For ``append_rows`` and ``merge_split_row``, the earlier cell
-        of each continuing cell that applies joins its later cell by the continuing
-        cell's text join. For ``merge_split_row``, each other cell of the earlier
+        `text_join`. For ``append_rows`` and ``merge_split_row``, the cell each
+        continuing cell that applies stands on, from `stands_on`, joins the
+        continuing cell's later cell by its text join. For ``merge_split_row``, each
+        other cell of the earlier
         table's last row joins each other cell of the later table's merged row by
         that later cell's value in ``cell_joins``, when it has one. No other pair is
         here, so the slot's separator joins it.
@@ -2309,23 +2342,31 @@ class ChainContext:
         Returns
         -------
         dict[tuple[str, str], TextJoin | None]
-            Each continuing cell's earlier cell with its later cell, when it names
-            one, and the continuing cell's text join. For ``merge_split_row``, also
-            each cell of the earlier table's last row with each cell of the later
-            table's merged row that has a value in ``cell_joins``, and that value,
-            leaving out the cells a continuing cell names.
+            The cell each continuing cell stands on, from `stands_on`, with its
+            later cell, when it names one and stands on a cell, and the continuing
+            cell's text join. For ``merge_split_row``, also each cell of the earlier
+            table's last row with each cell of the later table's merged row that has
+            a value in ``cell_joins``, and that value, leaving out the cells a
+            continuing cell names.
         """
 
         cells = self.continuing_cells(piece)
+        earlier_page = self.items[piece.earlier_item][0]
         count = piece.repeated_header_rows or 0
-        joins = {
-            (
-                f"{piece.earlier_item}/r{cell.earlier_row}/c{cell.earlier_cell}",
-                f"{piece.later_item}/r{count}/c{cell.later_cell}",
-            ): cell.text_join
-            for cell in cells
-            if cell.later_cell is not None
-        }
+        joins: dict[tuple[str, str], TextJoin | None] = {}
+        for cell in cells:
+            standing = self.stands_on(
+                Reference(
+                    earlier_page,
+                    piece.earlier_item,
+                    None,
+                    cell.earlier_row,
+                    cell.earlier_cell,
+                )
+            )
+            if standing is not None and cell.later_cell is not None:
+                later = f"{piece.later_item}/r{count}/c{cell.later_cell}"
+                joins[str(standing), later] = cell.text_join
         rows = self.merged_rows(piece)
         if piece.join != "merge_split_row" or rows is None:
             return joins
@@ -2520,6 +2561,35 @@ class ChainContext:
         if found is None:
             raise RuntimeError(f"{reference} names nothing in the chain")
         return found
+
+    def stands_on(self, cell: Reference) -> Reference | None:
+        """Find the earlier cell a continuing cell stands on.
+
+        A continuing cell stands on its own earlier cell when the verdicts keep it.
+        When they leave it out as the later cell of a continuing cell at the break
+        before whose text join is ``repeat``, it stands on the cell that one stands
+        on, so a label printed again on a middle page goes on from the cell that
+        printed it first. A continuing cell whose earlier cell is left out in any
+        other way stands on none.
+
+        Parameters
+        ----------
+        cell
+            The continuing cell's earlier cell.
+
+        Returns
+        -------
+        Reference | None
+            The cell it stands on, or ``None`` when it stands on none.
+        """
+
+        # Each step goes back one break, so the loop ends at the chain's first page.
+        while cell in self.left_out_atoms:
+            earlier = self._repeated_cells.get(cell)
+            if earlier is None:
+                return None
+            cell = earlier
+        return cell
 
     def text(self, reference: Reference) -> str | None:
         """Copy the text of a text or code item, a list entry or a table cell.

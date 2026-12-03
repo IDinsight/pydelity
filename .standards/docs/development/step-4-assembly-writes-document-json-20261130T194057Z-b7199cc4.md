@@ -7,7 +7,7 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 
 `Cycle`: `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`PROPOSED` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
 `NONE`
 
 ## Implementation Contract
@@ -2730,7 +2730,7 @@ was added, so no reinstall.
 
 ### DEV-020 — Spanning cells checked page by page
 
-`Status`: `PENDING` `Depends On`: `DEV-019` `Acceptance`: `AC-106, AC-107`
+`Status`: `DONE` `Depends On`: `DEV-019` `Acceptance`: `AC-106, AC-107`
 
 **Goal**
 
@@ -2828,6 +2828,95 @@ with the stand-in joiner, with no real request:
   pass.
 - The Reviewer's reproducers in `/tmp/claude-501/rv12-a/test_rv_assembly.py`
   rerun, with their results recorded.
+
+Ran 2026-12-02 from the repo root on HEAD `e5d2829`, with only DEV-020's changes
+in `src` and `docs`: `git diff -- src docs` (5 files, 608 insertions, 192
+deletions), SHA-256
+`f7d4a80e21f5d5371ca224487d874a4d8e1d3cc0f3bd98fd72c2f28b040cfca8`. No module
+was added, so no reinstall.
+
+- `.venv/bin/ruff check scripts src tests`,
+  `.venv/bin/ruff format --check scripts src tests`,
+  `.venv/bin/ty check scripts src tests` and
+  `.venv/bin/interrogate scripts src tests` (100%): all passed.
+- `.venv/bin/python -m pytest -q -p no:cacheprovider --numprocesses auto`,
+  compared by test ID through `--junitxml`: 400 passed before the step; after it
+  the same 400 IDs run, 397 pass and 3 fail, each a replaced contract. They are
+  the cases `it holds another earlier cell`, `it sits apart from its later cell`
+  and `it ends above rows of the cells beside it` of
+  `tests/pydelity/assembling/test_chains.py::test_a_spanning_cell_that_breaks_its_rules_is_sent_back_with_what_it_breaks`.
+  Each answer still fails `verdict_joins` once and is sent back, but the test
+  looks for the old message: the first now gets "... comes after
+  p0000-001/r1/c0, so it must start in row 3 of p0000-001, the row after the
+  last row of p0000-001/r1/c0", the second "... must hold p0001-001/r0/c0 too",
+  and the third "... cells from the page rows of p0001-001/r0/c0 are in rows 3
+  and 4, which must lie within its rows". Doctests (`--doctest-modules src`): 52
+  passed, 1 skipped, as before.
+- `.venv/bin/python scripts/generate_reference_docs.py`, then
+  `uv run --locked prek exec prettier-markdown -- node scripts/format_markdown.mjs`
+  and `uv run --locked prek run markdownlint-cli2 --all-files` (outside the
+  sandbox, which blocks uv's cache): only `assembly-checks.md` changed, and
+  markdownlint passed.
+- `check_dev_020.py` in the session scratchpad, run with
+  `.venv/bin/python -m pytest -p tests.conftest -p tests.pydelity.assembling.conftest <path> -q -p no:cacheprovider --rootdir=. -s`:
+  7 of 7 passed, with no real request and no cost.
+  - Nested labels, the outer cell holding the inner label as well: fails
+    `verdict_joins` three times ("p0000-001/r3/c0 comes after p0000-001/r1/c0,
+    so it must start in row 4") and the chain stays split.
+  - Three pages with a `repeat` on the middle page and a `space` join on the
+    third: the answer whose spanning cell holds `p0000-001/r1/c0` and
+    `p0002-001/r0/c0` with `row_span` 6 passes every check on the first try; the
+    label reads "Week 1 (end)" and `left_out` holds `p0001-001` row 0, cell 0 as
+    `repeat_cell`, with no issue. Keeping the third page's label in a cell of
+    its own fails ("the cell that holds p0000-001/r1/c0 must hold
+    p0002-001/r0/c0 too").
+  - A label with no later cell: copying its page row whole fails ("a cell of its
+    own must hold it, not the copied row p0000-001/r1"); a spanning cell with
+    `row_span` 4 passes.
+  - A label's text over an empty earlier cell: sources `p0000-001/r1/c0`,
+    `p0000-001/r2/c0`, `p0001-001/r0/c0` pass and read "Week 1 and more"; the
+    same cells out of page order fail on order and on rows.
+- The Reviewer's reproducers, copied to the scratchpad's `rv/` folder and run
+  the same way: `test_rv_assembly.py` 13 of 13 ran.
+  - Now joined on the first try with no issue: the nested labels of the first
+    finding (spans 5 and 3), the second finding's three pages with the middle
+    page in one empty cell per row (one spanning cell of `row_span` 5 over the
+    three pages), and the later table whose only kept content is the spanning
+    cell (`merge_split_row`).
+  - Still joined: one label, two labels in one row, repeated header rows, a
+    label over two breaks, the `merge_split_row` cell join that gives way, and
+    the skipped continuing cells.
+  - Now failing `verdict_joins`, each a limitation the review listed: the
+    `repeat` later cell whose spanning cell ends at the break ("cells from the
+    page rows of p0001-001/r0/c0, which the verdicts leave out, are in rows 3
+    and 4"), a spanning cell holding the cell beside its later cell, a spanning
+    cell placed a row below its earlier rows, and the label in two cells around
+    a `repeat` on a middle page. The control with a short span still fails.
+  - `test_multi.py` (four breaks, middle pages given as one cell, one cell per
+    row, or a mix): 3 of 3 join into one table with no issue.
+  - `test_rv_verifying.py`, run with `-p tests.pydelity.verifying.conftest`: 4
+    of 4 passed; page-break verification's checks did not change.
+
+**Implementation Notes**
+
+- `ChainContext.stands_on` follows `repeat` later cells back through
+  `_repeated_cells`, a private cached map from each such later cell to its
+  continuing cell's earlier cell, until it reaches a cell the verdicts keep.
+  Each step goes back one break, so the loop ends.
+- `verdict_joins` finds spanning cells in `_spanning_cells` and attributes their
+  failures: whether a spanning cell sits in the table unit that holds both and
+  holds each named later cell is checked for each piece it carries, while the
+  order of its page cells (`_page_cell_problems`) and its reach
+  (`_reach_problems`) are checked once, with the first piece it carries. A
+  copied row holding a cell that a continuing cell stands on is named once, with
+  the continuing cell that stands on its own earlier cell (`_copied_problems`).
+- `_holding_unit` finds the table unit that holds both tables, falling back to a
+  unit whose spanning cells hold every kept cell of one table and whose rows
+  hold the other's. A table with no kept cell never counts as held that way.
+- A non-cell source in a spanning cell, such as a text item, is not a page cell
+  and does not count in the order of tables. The design names only cells there.
+- Messages about a page cell the verdicts leave out say so, since the answer
+  does not list it.
 
 ## Plan Notes
 
@@ -3009,3 +3098,9 @@ with the stand-in joiner, with no real request:
   saved. No module is added, so no reinstall is needed. Developer plans no real
   model run. Developer's proposal for the user's approval:
   `ChainContext.stands_on`.
+- The user approved DEV-020 and `ChainContext.stands_on` on 2026-12-02.
+- DEV-020 is done and the plan is `COMPLETE` again. Developer hands to Tester as
+  a downstream rerun under recovery frame 2, whose `RerunThrough` is `TESTING`.
+  Tester's tests to update are the three message checks listed in DEV-020's
+  evidence; new scenarios for nested labels, a label over several breaks with a
+  middle page in one cell per row, and the review's limitations are Tester's.

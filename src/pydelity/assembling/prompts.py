@@ -190,13 +190,17 @@ later table's merged row is left out, keep the rows as for append_rows.
 - continuing_cells, with append_rows and merge_split_row: each names a cell of the \
 earlier table that goes on past the break, such as a label that spans the rows beside \
 it, by earlier_row and earlier_cell, and the cell under it in the later table's first \
-row after the repeated header rows, by later_cell, or null when there is none. Put \
-the earlier cell in a cell of its own, the spanning cell, in the table unit that \
-holds both tables: its sources are the earlier cell, then the later cell when one is \
-named and not left out, then any empty cells of the later table its span covers, and \
-no other cell of the earlier table. Its row_span covers its rows on both pages, so \
-it reaches every row that holds the cells beside it on the later page. Every other \
-cell of the rows after the break stays in those rows, and the merged row of \
+row after the repeated header rows, by later_cell, or null when there is none. Such a \
+label is one cell, the spanning cell, in the table unit that holds both tables. Its \
+sources take the label's cells page by page, each page's from top to bottom: on the \
+page before a break, any cells above the earlier cell that the page gives for the \
+same label, such as its text over an empty earlier cell, then the earlier cell; on \
+the page after it, the later cell when one is named and not left out, then any cells \
+under it that its span covers, such as empty cells. A label that goes on past \
+several breaks is one spanning cell over all its pages, whether a middle page gives \
+its column as one cell or as one cell per row, and a label inside another label \
+keeps a spanning cell of its own. The spanning cell's row_span covers its rows on \
+every page, and every other cell stays in its own row. The merged row of \
 merge_split_row leaves out the earlier and later cell of each continuing cell.
 Line up the columns of tables whose rows have different numbers of cells with \
 col_span and row_span.

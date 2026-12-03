@@ -94,14 +94,32 @@ cells of the later table comes after it. When the later table has no merged row
 left, or the verdicts leave out every cell of it, the piece is checked as an
 `append_rows` piece is.
 
-A spanning cell is an answer cell that holds the earlier cell of a continuing
-cell that applies. The rules above do not look at spanning cells, and the merged
-row's cells leave out each continuing cell's earlier and later cell. Each
-spanning cell sits in the table unit that holds both tables, holds no other cell
-of the earlier table, and holds its later cell, when one applies and is not left
-out, right after the earlier cell. For each cell of the later table it holds,
-every row of the unit that holds another cell from that cell's page rows lies
-within the spanning cell's rows.
+A continuing cell that applies stands on its own earlier cell, or, when the
+verdicts leave that out as the `repeat` later cell of a continuing cell at the
+break before, on the cell that one stands on. A spanning cell is an answer cell
+that holds a cell a continuing cell stands on, and it carries each continuing
+cell that stands on a cell it holds. Its page cells are the cells it holds and
+the later cells of the continuing cells it carries that the verdicts leave out.
+A cell's page rows are its row and the rows its `row_span` covers in its page's
+table. The rules above look only at cells outside spanning cells, and the merged
+row's cells leave out each continuing cell's earlier and later cell. When
+spanning cells hold every kept cell of one of the two tables, the table unit
+that holds both is the one that holds those spanning cells and the other table's
+rows.
+
+Each spanning cell is a cell of its own, not part of a copied row, in the table
+unit that holds both tables of each piece whose continuing cells it carries, and
+it holds cells of no other table. It holds the later cell of each continuing
+cell it carries, when one is named and not left out. It lists its sources one
+table after another, in page order, and each table's page cells, a left-out
+later cell first, lie one under another: each starts on the page row after the
+last page row of the one before it, so no two share a row. For each of its page
+cells, and for each continuing cell it carries that names no later cell, for the
+later table's first row after the repeated header rows, every row of the table
+unit that holds a cell outside spanning cells from those page rows lies within
+the spanning cell's rows, its own row and the rows its `row_span` covers. Other
+spanning cells never count, so a label inside another label is checked against
+the cells beside it. A continuing cell that stands on no cell is not checked.
 
 A slot with neighbors that no piece joins has a separator. The ends of a piece
 whose text join is `repeat` or `null` are such neighbors. An answer that cannot

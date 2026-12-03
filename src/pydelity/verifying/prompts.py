@@ -154,13 +154,16 @@ can go on past the break and cover rows on the page after the break, while the o
 cells of its rows end at the break, such as a label that spans the rows beside it. \
 For append_rows and merge_split_row, list each such cell in continuing_cells, and \
 leave the list empty when no cell goes on. Name the cell by earlier_row and \
-earlier_cell. In later_cell, give the position of the cell under it in the later \
-table's first row after the repeated header rows, or null when that row has no cell \
-there. In text_join, say how that later cell's text joins the earlier cell's text, \
-repeat when it only repeats that text, or null when either cell has no text or there \
-is no later cell. The first row after the break is still a new row for append_rows, \
-or the split row's continuation for merge_split_row. For merge_split_row, give each \
-later cell that a continuing cell names null in cell_joins.
+earlier_cell. When a page gives such a label's column as one cell per row, such as \
+its text over empty cells or only empty cells, name the cell in the table's last row, \
+even when it is empty, since that is the cell that reaches the last row. In \
+later_cell, give the position of the cell under it in the later table's first row \
+after the repeated header rows, or null when that row has no cell there. In \
+text_join, say how that later cell's text joins the earlier cell's text, repeat when \
+it only repeats that text, or null when either cell has no text or there is no later \
+cell. The first row after the break is still a new row for append_rows, or the split \
+row's continuation for merge_split_row. For merge_split_row, give each later cell \
+that a continuing cell names null in cell_joins.
 
 Repeated items. Items on the page after the break, before the content that carries \
 on, that repeat what the page before the break printed for that content, such as a \
