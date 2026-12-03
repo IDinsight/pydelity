@@ -1,7 +1,8 @@
 # pydelity: inputs for the domain schema (step 5)
 
 Four pipeline steps and an optional translation step are built, in five
-STANDARDS cycles, and a sixth cycle changed the survey and page extraction:
+STANDARDS cycles. A sixth cycle changed the survey and page extraction, and a
+seventh removed the cost estimate's maximum:
 
 - The survey (step 1), released as 0.1.0 and 0.1.1. Cycle
   `build-the-pydelity-pipeline-and-its-20261117T153947Z-a967fe4c`, with its
@@ -23,10 +24,15 @@ STANDARDS cycles, and a sixth cycle changed the survey and page extraction:
   final review. Synchronization then passed and the user signed off on
   2026-11-30, but neither was committed, so `STATE.md` there still reads
   `SYNCHRONIZING`.
-- Assembly (step 4) and translation, for release as 0.5.0. Cycle
+- Assembly (step 4) and translation, released as 0.5.0 (tag `v0.5.0`) through
+  pull requests 31 and 32. Cycle
   `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`, with its
-  records in the last commit of branch `tz6/step4` before STANDARDS is
-  uninstalled.
+  records in commit `aa4a5c3` (`git fetch origin pull/31/head`).
+- The removal of the maximum cost from the estimate before a run, for release as
+  0.5.1. Cycle
+  `remove-the-maximum-cost-estimate-both-20261203T195017Z-16fad204`, with its
+  records in the last commit of branch `tz6/max-cost-removal` before STANDARDS
+  is uninstalled.
 
 STANDARDS is uninstalled before each merge to `main`, so cycle records live only
 in git history, under `.standards/docs/` at those commits.
@@ -96,9 +102,9 @@ design directions") and its "Step 4 (assembly) design points":
 - Assembly's expected cost is to be close to what assembly spends (2026-12-02):
   between half and one and a half times the measured spend of the 2026-12-01
   default runs, before the page files exist and once they and the verdicts
-  exist. Its maximum still counts every request assembly could make, each with
-  every check retry. Closer estimates for translation and the other steps were
-  left out.
+  exist. Its request count still counts every request assembly could make, each
+  with every check retry. Closer estimates for translation and the other steps
+  were left out.
 - Assembly's default output-token limit is the most the default model gives in
   one answer, so that long PDFs finish with the default settings (2026-12-03).
   `advanced.assembly.max_output_tokens` defaults to 128,000, Claude Opus 5.5's
@@ -141,6 +147,25 @@ design directions") and its "Step 4 (assembly) design points":
   `translation`, `document.json`, `assemble`/`aassemble`,
   `translate`/`atranslate`, `advanced.assembly.keep_page_furniture`,
   `translate_to` and `plain_text`.
+
+The cost estimate (the maximum cost's removal, the user's choices of
+2026-12-03):
+
+- The estimate before a run shows no maximum cost. 0.5.0's maximum assumed every
+  check retry with the longest answer allowed, so it sat far above what runs
+  spend (0.5.0 estimated assembly on the stand-in form at about $0.10, at most
+  $18.65). The user found it too inaccurate and more likely to give users
+  sticker shock than to help. Each step's line gives the expected cost ("about
+  $X") and the request count, and `CostEstimate` and `StepEstimate` have no
+  `max_usd`. No other figure takes its place.
+- The request count stays: `requests_max`, "up to N requests" in a priced step's
+  line, and "at most N requests" for a model with no known price.
+- The `max_cost` spend limit stays as in 0.5.0. The check before the run adds
+  the expected cost to the folder's spend, and the check before each model
+  request holds that request's highest possible cost, its input plus
+  `max_output_tokens` of output.
+- Release 0.5.1, a `fix:` that is not marked breaking, though code reading
+  `max_usd` stops working.
 
 Acceptance and reviews:
 
@@ -314,7 +339,7 @@ later steps** settle the others.
 
 ## What step 5 builds on
 
-The code and the docs site's reference pages describe 0.5.0 in full, and the
+The code and the docs site's reference pages describe 0.5.1 in full, and the
 `document.json` reference describes every field. What step 5 most needs to know:
 
 - **`document.json` is the input.** `DocumentFile` in `assembling/schemas.py`
@@ -482,14 +507,11 @@ KGForEdGlobal's side (the user's choice, 2026-11-30).
   again. A connection that hangs with nothing sent waits up to
   `request_timeout_seconds` for each attempt, an hour for assembly, and is tried
   `provider_retries` more times.
-- The output part of assembly's maximum is four times what it was at the 32,000
-  limit. Each answer counts three attempts of 128,000 output tokens, $7.68 at
-  Claude Opus 5.5's price, and before the page files exist a possible chain
-  counts at every break, so CAPS Grade 3's 141 breaks count over $1,000 of
-  output against about $270 before. On the stand-in form, assembly's "at most"
-  went from $4.83 to $18.65. The expected cost does not change. With `max_cost`
-  set, a run asks or stops sooner, and up to `concurrent_requests` assembly
-  requests each hold their reserve at once.
+- With `max_cost` set, each of assembly's requests holds 128,000 output tokens
+  against it until its answer is recorded, $2.56 at Claude Opus 5.5's price and
+  four times what it held at the 32,000 limit, and up to `concurrent_requests`
+  assembly requests hold theirs at once. A run therefore asks or stops sooner
+  during assembly. The expected cost does not change.
 - With the default model, assembly's default limit is already its maximum, so
   the advice in the error for used-up output tokens, to raise
   `advanced.assembly.max_output_tokens`, can't help there. For a Claude model
@@ -498,33 +520,33 @@ KGForEdGlobal's side (the user's choice, 2026-11-30).
   answer that uses it up stops the run with the error naming the setting's own
   value. Other models get the setting as it is, and a provider that rejects it
   stops the run with `ProviderError`. A PydanticAI release that changes those
-  maxima changes which models get which. Whether a real 128,000-token answer
-  finishes inside an hour for each wait rests on CAPS Grade 3's run (see **Loose
-  ends**).
+  maxima changes which models get which. No real answer near 128,000 tokens has
+  been measured, so whether one finishes inside an hour for each wait is
+  unknown. CAPS Grade 3's longest answer, the outline's 32,344 output tokens,
+  finished well inside it (see **Observations left for later**).
 - Two runs in one process can run PyMuPDF on two threads at once (each has its
   own `PdfWorker`, and the report and the probe use `asyncio.to_thread`). It has
   not been seen to fail.
-- The cost estimate is a heuristic. Maximums assume every retry with the longest
-  answer, prompt text is counted at 4 characters a token, which undercounts
-  non-Latin text, and request bounds price input at the plain rate though
-  Anthropic bills cache writes at 1.25 times. Before the survey exists, page
-  extraction's estimate uses fixed request sizes that count about 100 tokens a
-  request too few for a profile with many labels (12 on GPF reading). Those
-  sizes allow text for one neighboring page on each side, so at `neighbor_pages`
-  2 they count up to about 350 characters a request too few, and at 0 a few
-  hundred too many. It counts each request's images at the setting. Before the
-  verdicts exist, assembly's estimate counts a two-page chain at every break, a
-  quarter of it in the expected cost and all of it in the maximum, so a document
-  where most breaks carry content, such as the W-9 instructions (5 chains in 6
-  breaks), costs more than expected. Before the page files exist, assembly's
-  estimate counts each page's stored text for the plain versions, and before
-  `document.json` exists, translation's counts each page's stored text, so both
-  run low on a scanned PDF. Assembly's expected answer sizes, the 3,000 tokens a
-  page for the PDF in the outline request and the size of a plain-version
-  answer, which translation's estimate also uses, come from the 2026-12-01
-  Anthropic runs. A decision's answer, a translation's answer and every answer
-  on OpenAI are unmeasured. Spend control measures each real request, so
-  `max_cost` still holds.
+- The cost estimate is a heuristic. Prompt text is counted at 4 characters a
+  token, which undercounts non-Latin text, and request bounds price input at the
+  plain rate though Anthropic bills cache writes at 1.25 times. Before the
+  survey exists, page extraction's estimate uses fixed request sizes that count
+  about 100 tokens a request too few for a profile with many labels (12 on GPF
+  reading). Those sizes allow text for one neighboring page on each side, so at
+  `neighbor_pages` 2 they count up to about 350 characters a request too few,
+  and at 0 a few hundred too many. It counts each request's images at the
+  setting. Before the verdicts exist, assembly's expected cost counts a quarter
+  of a two-page chain at every break, so a document where most breaks carry
+  content, such as the W-9 instructions (5 chains in 6 breaks), costs more than
+  expected. Before the page files exist, assembly's estimate counts each page's
+  stored text for the plain versions, and before `document.json` exists,
+  translation's counts each page's stored text, so both run low on a scanned
+  PDF. Assembly's expected answer sizes, the 3,000 tokens a page for the PDF in
+  the outline request and the size of a plain-version answer, which
+  translation's estimate also uses, come from the 2026-12-01 Anthropic runs. A
+  decision's answer, a translation's answer and every answer on OpenAI are
+  unmeasured. Spend control measures each real request, so `max_cost` still
+  holds.
 - Prompted output on Anthropic has no grammar behind it, so an answer that is
   not valid JSON costs a retry and, on the last attempt, stops the run. A dense
   page can exceed 32,000 output tokens at effort `high` and stop the run with
@@ -1067,19 +1089,34 @@ split row as one cell (step 4's final review, R46 to R48), into the copy
   1,900. The design had sized the outline only on PDFs of 16 pages or fewer.
   0.5.0 raises assembly's limit to 128,000 (see **User decisions**).
 
+From the CAPS Grade 3 run of 2026-12-03 with the 128,000 limit (step 4's final
+review, R57 to R60), into `real-0.5.0b/extra/caps_english_hl_grade_3_128k/`, a
+copy of the folder above:
+
+- The run used the default settings with pauses off and completed with no error
+  or warning. It reused the survey, the 142 page files and the 141 verdicts.
+  Assembly made 36 requests for $5.14 in 4 minutes 18 seconds and wrote
+  `document.json` with 1,680 units.
+- The outline used 32,344 output tokens, over the old 32,000 limit and about a
+  quarter of the new one, with 396,023 input tokens ($2.63). The 18 chain
+  requests used at most 2,774 output tokens and the 17 plain-version batches at
+  most 2,357. No answer used up its output tokens or timed out.
+- The overview table at PDF pages 28–35 is one table unit, with READING AND
+  VIEWING one cell holding its text from PDF pages 31 to 33, beside the merged
+  row of PDF pages 31–32. Its chain passed every check on the second attempt,
+  and every other answer on the first. PDF pages 89–90 joined nothing and gave
+  no outline node. The outline has 78 nodes and leaves out 843 heading units
+  with a reason.
+- The user accepted PDF pages 28–35 and 89–90 on 2026-12-03, which completed
+  CAPS Grade 3's acceptance for step 4.
+
 ## Loose ends
 
-- CAPS Grade 3 run through assembly with the default settings and the 128,000
-  limit, and the user's acceptance of its PDF pages 28–35 and 89–90, are read in
-  step 4's final review, after this file was written. The 2026-12-03 rerun
-  stopped at the outline (see **Observations left for later**). Its copy can
-  reuse the survey, page files and verdicts, and every assembly answer is asked
-  again, about $5 to $8, since the limit is among each answer's inputs. Add the
-  result here in the next cycle, from step 4's records.
-- After the merge, check that release-please opens the 0.5.0 release pull
-  request (tag `v0.5.0`) from the `0.4.0` manifest, and that merging it
-  publishes 0.5.0 to PyPI and the docs site. The squash-merge title must be a
-  `feat:` Conventional Commit for release-please to propose 0.5.0.
+- After the merge, check that release-please opens the 0.5.1 release pull
+  request (tag `v0.5.1`) from the `0.5.0` manifest, and that merging it
+  publishes 0.5.1 to PyPI and the docs site. The squash-merge title must be a
+  `fix:` Conventional Commit, not marked breaking, for release-please to propose
+  0.5.1.
 - Node `24.22.3` is kept by hand in two hooks in `.pre-commit-config.yaml` and
   in `docs.yml`. `docs/package.json`'s `engines.node` follows the locked Astro's
   minimum.

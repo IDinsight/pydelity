@@ -211,9 +211,9 @@ the same whichever model you choose. A model that gives fewer output tokens in
 one answer needs the setting lowered to that model's maximum. Otherwise,
 depending on the model, its provider can reject the request, or the request goes
 out with the model's own maximum and an answer that uses that up stops the run.
-The cost estimate's maximum and the spend held against `max_cost` count the
-setting's output tokens for each of assembly's requests, so lowering it also
-lowers both. See [Control costs](../costs/).
+The spend held against `max_cost` counts the setting's output tokens for each of
+assembly's requests, so lowering the setting also lowers the spend held. See
+[Control costs](../costs/#set-a-spending-limit).
 
 Assembly's requests stream, so the provider sends each answer in parts as the
 model writes it. `advanced.assembly.request_timeout_seconds` limits each wait

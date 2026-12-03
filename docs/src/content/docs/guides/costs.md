@@ -15,32 +15,32 @@ Before any model request, pydelity estimates each step the run will do. For a
 2-page scanned form, the survey's estimate looked like this:
 
 ```text
-Survey cost estimate: about $0.24, at most $2.53 (up to 3 requests to anthropic:claude-opus-5-5)
+Survey cost estimate: about $0.24 (up to 3 requests to anthropic:claude-opus-5-5)
 Spent so far in this output folder: $0.00; max_cost: not set
 ```
 
 on the next run, page extraction's:
 
 ```text
-Extraction cost estimate: about $0.27, at most $4.95 (2 pages, up to 6 requests to anthropic:claude-opus-5-5)
+Extraction cost estimate: about $0.27 (2 pages, up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 and, on the run after that, page-break verification's, for the form's one break:
 
 ```text
-Page-break verification cost estimate: about $0.15, at most $2.50 (1 break, up to 3 requests to anthropic:claude-opus-5-5)
+Page-break verification cost estimate: about $0.15 (1 break, up to 3 requests to anthropic:claude-opus-5-5)
 ```
 
 then assembly's:
 
 ```text
-Assembly cost estimate: about $0.10, at most $18.65 (up to 6 requests to anthropic:claude-opus-5-5)
+Assembly cost estimate: about $0.10 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 and, with `--translate-to fr`, translation's:
 
 ```text
-Translation cost estimate: about $0.20, at most $4.64 (up to 6 requests to anthropic:claude-opus-5-5)
+Translation cost estimate: about $0.20 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 - **About** is the likely cost. For the survey, that is one request with an
@@ -54,13 +54,13 @@ Translation cost estimate: about $0.20, at most $4.64 (up to 6 requests to anthr
   is on adds the verifier's requests, and its line names it, such as
   `Extraction with its verifier cost estimate`. For the same form, that about
   doubled each step's likely cost. See
-  [Review answers with a verifier](../verifiers/#what-a-verifier-costs).
-- **At most** is the worst case: every check retry used, each answer as long as
-  allowed. Most runs cost far less. Each step's answers may be as long as its
-  `max_output_tokens`, 128,000 tokens for assembly and 32,000 for the other
-  steps by default, so assembly's maximum is far higher than its likely cost.
-  The likely cost counts answers of typical length, so it changes with
+  [Review answers with a verifier](../verifiers/#what-a-verifier-costs). The
+  likely cost counts answers of typical length, so it changes with a step's
   `max_output_tokens` only when the setting is lower than that.
+- **Up to N requests** is the most requests the step could send, counting every
+  check retry of each request and, when it is on, the verifier's requests. A
+  provider's own retries of a failed request aren't counted. An answer that
+  passes its checks needs no retry, so a step often sends fewer.
 
 The survey's estimate counts the PDF's pages and the text sent with it. Page
 extraction's counts each page's image, the images of the neighboring pages its
@@ -79,15 +79,14 @@ texts to send for their plain versions. Once the verdicts exist, it counts each
 chain they link. Before the page files and verdicts exist, it can't tell which
 breaks carry content across, so it counts a possible chain across each break's
 two pages. Most breaks join nothing, so the likely cost counts a quarter of each
-possible chain's cost, and the maximum counts all of it. It also counts each
-page's stored text for the plain versions then. The outline's PDF counts 3,000
-tokens a page in the likely cost, or the provider's own figure when that is
-lower, and the provider's figure in the maximum. The survey's estimate uses the
-provider's figure for both. With page-break verification's verifier on and
-before the verdicts exist, assembly's maximum also counts a decision at each
-break, since any break's two judgments could differ. Once the verdicts exist,
-both the likely cost and the maximum count a decision only at each break whose
-two judgments differ.
+possible chain's cost, and the request count includes each possible chain. It
+also counts each page's stored text for the plain versions then. The outline's
+PDF counts 3,000 tokens a page, or the provider's own figure when that is lower.
+The survey's estimate uses the provider's figure. With page-break verification's
+verifier on and before the verdicts exist, assembly's request count also
+includes a decision at each break, since any break's two judgments could differ.
+The likely cost counts none of these decisions. Once the verdicts exist, the
+estimate counts a decision only at each break whose two judgments differ.
 
 Translation's estimate counts the texts with no saved translation. When assembly
 will write a new `document.json` and the estimate is made before it does,
@@ -118,9 +117,9 @@ import pydelity
 
 # pause=False includes page extraction, even before a survey exists.
 estimate = await pydelity.aestimate("document.pdf", pause=False, pages="1-10")
-print(estimate.expected_usd, estimate.max_usd)
+print(estimate.expected_usd)
 for step in estimate.steps:
-    print(step.name, step.expected_usd, step.max_usd)
+    print(step.name, step.expected_usd, step.requests_max)
 ```
 
 A step whose saved output would be reused costs nothing, and the estimate says

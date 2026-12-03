@@ -246,12 +246,11 @@ then stops with exit code 2. See
 ### How much does a run cost?
 
 It depends on the model and the PDF. Before spending anything, pydelity
-estimates a likely cost and a maximum for each step it will run. For a 6-page
-form with the default model, the survey was about $0.36, at most $2.90. Page
-extraction makes one request per page, each with up to three page images by
-default, so its cost grows with the number of pages you select.
-`advanced.extraction.neighbor_pages` changes how many neighboring pages each
-request shows. See
+estimates a likely cost for each step it will run. For a 6-page form with the
+default model, the survey was about $0.36. Page extraction makes one request per
+page, each with up to three page images by default, so its cost grows with the
+number of pages you select. `advanced.extraction.neighbor_pages` changes how
+many neighboring pages each request shows. See
 [Choose the neighboring pages](../guides/page-extraction/#choose-the-neighboring-pages).
 Page-break verification makes one request per page break, each with two page
 images. Assembly makes one request per chain of items that runs across pages,
