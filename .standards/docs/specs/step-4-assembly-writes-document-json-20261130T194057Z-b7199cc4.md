@@ -59,6 +59,22 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
   cell, a spanning cell placed below its earlier rows, a label reprinted on a
   middle page, a spanning cell that takes a cell from beside it, and a later
   table whose only kept content is in spanning cells. Build step 16 holds it.
+- The final review's F-002 (2026-12-03), from the user's CAPS Grade 3 rerun,
+  found that `verdict_joins` rejects every answer for a label in a row split at
+  one break (`merge_split_row`) that a continuing cell carries past the next
+  break, and for the reverse order, a label that goes on past one break into a
+  row split at the next. The spanning cell holds the split row's label cell from
+  a table that no piece whose continuing cells it carries names, and the merged
+  row's rule, which looks only at cells outside spanning cells, misses the
+  label's cells in the split row. So the overview table at PDF pages 28–35 stays
+  eight table units. A split row's verdict pairs no cell of the earlier row with
+  a cell of the later row (`cell_joins` and `repeats` take any cell of the row),
+  so code cannot tell which earlier cell is the label's. Decision 23 and
+  **Checks** therefore let a spanning cell hold the cells of a split row whose
+  merged row lies within its rows, count them as the merged row's, and give a
+  continuing cell that stands on no earlier cell, such as one that goes on from
+  a split row's `repeat` cell, the spanning cell that holds its later cell.
+  Build step 17 holds it.
 - Design mode: feature. Assembly and translation are bounded capabilities built
   on established structure.
 - No project references exist for any role.
@@ -486,8 +502,10 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
     or, when the verdicts leave its own out as the `repeat` later cell of a
     continuing cell at the break before, the earlier cell that one stands on. So
     a label reprinted on a middle page goes on from the cell that printed it
-    first. A continuing cell whose earlier cell is left out in any other way
-    stands on none. The pair of the earlier cell a continuing cell stands on and
+    first. A continuing cell whose earlier cell is left out in any other way,
+    such as a split row's `repeat` cell, stands on none, and its spanning cell
+    is the answer cell that holds its later cell when the verdicts keep one
+    (**Checks**). The pair of the earlier cell a continuing cell stands on and
     its later cell joins by the continuing cell's text join (**Joining text**).
 
     The chain request lists `continuing_cells` with each piece. Its rules say
@@ -502,9 +520,16 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
     middle page gives its column as one cell or as one cell per row, and a label
     inside another label keeps a spanning cell of its own. The spanning cell's
     `row_span` covers its rows on every page, and every other cell stays in its
-    own row. `verdict_joins` checks this page by page (**Checks**), so the rules
-    hold for any number of breaks, and `coverage` still sends back an answer
-    that loses, repeats or adds a piece.
+    own row. A label that also sits in a row split at a break, before or after
+    the break where it goes on, is still one spanning cell. It holds the label's
+    cells in the earlier table's last row and the later table's merged row with
+    its cells on the other pages, its rows include the merged row, and the
+    merged row's other cells hold the rest of the split row. So a row split at
+    one break whose label goes on past the next, or a label that goes on into a
+    row split at the next break, is one table with one label cell over every
+    page it covers (CAPS Grade 3 PDF pages 31–33). `verdict_joins` checks this
+    page by page (**Checks**), so the rules hold for any number of breaks, and
+    `coverage` still sends back an answer that loses, repeats or adds a piece.
 
 24. **A joined unit takes its role and label from a piece of its own kind.** A
     unit built from a chain answer takes its role and label from its first
@@ -867,11 +892,13 @@ Code joins the texts of a slot's neighboring sources:
   listed, decision 4) or `null`, no verdict joins the pair, so it joins by the
   slot's separator like any other pair. A pair made of a cell of the earlier
   table's last row and a cell of the later table's merged row joins by that
-  later cell's entry in `cell_joins`, unless a continuing cell names either
-  cell. A pair made of the earlier cell a continuing cell stands on and its
-  later cell joins by the continuing cell's `text_join` (decision 23), and a
-  `null` one joins as a `null` cell join does. Any other pair joins by the
-  slot's separator.
+  later cell's entry in `cell_joins`, unless a continuing cell of the same piece
+  names either cell. So a label's two cells in a split row join by `cell_joins`
+  when a continuing cell at the break before or after carries the label on. A
+  pair made of the earlier cell a continuing cell stands on and its later cell
+  joins by the continuing cell's `text_join` (decision 23), and a `null` one
+  joins as a `null` cell join does. Any other pair joins by the slot's
+  separator.
 - Where two texts meet, the earlier text loses its trailing whitespace. For
   `space`, `no_space` and `dehyphenate`, which join running text, the later text
   loses its leading whitespace. For `newline`, the later text loses only what
@@ -1074,35 +1101,39 @@ plus how to review.
   `merge_split_row`, one table unit holds both tables' rows, and exactly one of
   its rows, the merged row, holds cells of both:
 
-  - the merged row holds every cell of the earlier table's last row and of the
-    later table's merged row that the verdicts do not leave out, and no other
-    cell of either table;
+  - the merged row, with the spanning cells whose rows include it, holds every
+    cell of the earlier table's last row and of the later table's merged row
+    that the verdicts do not leave out, and the merged row's other cells hold no
+    other cell of either table;
   - in each of its cells whose sources come from both tables, the earlier
     table's sources come first, and the last of them is directly followed by the
     first of the later table's;
   - every other row with cells of the earlier table comes before the merged row,
     and every other row with cells of the later table comes after it.
 
-  When the later table has no merged row left, or the verdicts leave out every
-  cell of it, the piece is checked as `append_rows` is.
+  When the later table has no merged row left, or each cell of it is left out by
+  the verdicts or is the later cell of one of the piece's continuing cells, the
+  piece is checked as `append_rows` is.
 
   The chain's continuing cells that apply (decision 23) add these rules. A
   spanning cell is an answer cell that holds the earlier cell a continuing cell
-  stands on, and it carries each continuing cell that stands on an earlier cell
-  it holds. Its page cells are the cells it holds and the later cells of the
-  continuing cells it carries that the verdicts leave out. A cell's page rows
-  are its row and the rows its `row_span` covers in its page's table. The rules
-  above, which table unit holds both tables, the order of its rows, no row
-  mixing the two for `append_rows`, and the merged row, look only at the cells
-  outside spanning cells, and the merged row's cells leave out each continuing
-  cell's earlier and later cell. When every kept cell of one of the two tables
-  is in spanning cells, the table unit that holds both is the one that holds
-  those spanning cells and the other table's rows, and the order rules hold for
-  it. Each spanning cell:
+  stands on, or, for a continuing cell that stands on none, its later cell when
+  one is named and not left out. It carries each such continuing cell. Its page
+  cells are the cells it holds and the later cells of the continuing cells it
+  carries that the verdicts leave out. A cell's page rows are its row and the
+  rows its `row_span` covers in its page's table. The rules above, which table
+  unit holds both tables, the order of its rows, no row mixing the two for
+  `append_rows`, and the merged row, look only at the cells outside spanning
+  cells, apart from the merged row's first rule, which also counts the cells of
+  the spanning cells whose rows include it. When every kept cell of one of the
+  two tables is in spanning cells, the table unit that holds both is the one
+  that holds those spanning cells and the other table's rows, and the order
+  rules hold for it. Each spanning cell:
 
   - is a cell of its own, not part of a copied row, in the table unit that holds
     both tables of each piece whose continuing cells it carries, and holds cells
-    of no other table;
+    only of those tables and of the two tables of each `merge_split_row` piece
+    whose merged row lies within its rows;
   - holds the later cell of each continuing cell it carries, when one is named
     and not left out;
   - lists its sources one table after another, in page order, and each table's
@@ -1117,7 +1148,8 @@ plus how to review.
     never count, so a label inside another label is checked against the cells
     beside it.
 
-  A continuing cell that stands on no earlier cell is not checked.
+  A continuing cell that stands on no earlier cell and has no later cell the
+  verdicts keep is not checked.
 
   A slot whose neighbors include a pair no verdict joins has a separator.
 
@@ -1465,15 +1497,23 @@ All requests of a step share one semaphore of `concurrent_requests`, one
   - a label over two or more breaks whose middle pages give its column as one
     cell, as one empty cell per row, or as a reprinted `repeat` label, and a
     first page that gives its text over an empty earlier cell;
-  - a later table whose only kept content is in spanning cells.
+  - a later table whose only kept content is in spanning cells;
+  - a row split at one break whose label goes on past the next break, its cell
+    on the middle page empty, holding more text or a `repeat` cell join, a label
+    that goes on past one break into a row split at the next, and a label in two
+    split rows in a row that then goes on, each as one spanning cell over all
+    its pages beside the merged rows (CAPS Grade 3 PDF pages 31–33).
 
   It fails an answer whose spanning cell is outside the table unit that holds
-  both tables or part of a copied row, misses a later cell it carries, holds two
-  cells of one row of a page's table, lists its cells out of page or row order,
-  or does not reach a row that holds cells outside spanning cells from its page
-  rows, on the page before a break (a cell placed below its earlier rows) or
-  after it (a `repeat` later cell's rows included). `coverage` still fails a
-  lost, repeated or added piece.
+  both tables or part of a copied row, holds a cell of a table that neither a
+  piece whose continuing cells it carries nor a `merge_split_row` piece whose
+  merged row lies within its rows joins, misses a later cell it carries, holds
+  two cells of one row of a page's table, lists its cells out of page or row
+  order, or does not reach a row that holds cells outside spanning cells from
+  its page rows, on the page before a break (a cell placed below its earlier
+  rows) or after it (a `repeat` later cell's rows included). It fails a merged
+  row that, with the spanning cells over it, misses a kept cell of the split
+  row. `coverage` still fails a lost, repeated or added piece.
 
 - `AC-108`: A unit joined across pages takes its role and label from its first
   piece whose item has the unit's kind, else its first piece. A table joined
@@ -1632,6 +1672,35 @@ All requests of a step share one semaphore of `concurrent_requests`, one
     `assembling/prompts.py`, `verifying/prompts.py`, the generated pages under
     `docs/src/content/docs/reference/`.
 
+17. A label in a split row that goes on past another break (decision 23,
+    **Joining text**, **Checks**), added after steps 1–16 were built, for the
+    final review's F-002, in one step since the request and the check must
+    agree:
+
+    - `check_verdict_joins` and its helpers: a continuing cell that stands on no
+      cell and has a kept later cell makes the answer cell holding that later
+      cell a spanning cell, for the spanning set, `_spanning_cells`,
+      `_copied_problems` and the messages that name the cell a spanning cell
+      holds; the merged row counts the split row's cells that the spanning cells
+      whose rows include it hold, while its other cells still hold no other cell
+      of either table, and the exception that checks a piece as `append_rows`
+      stays as `_split_cells` has it; a spanning cell may hold cells of the two
+      tables of each `merge_split_row` piece whose merged row lies within its
+      rows; the function docstring follows;
+    - `ChainContext.joins` already leaves out of a split row's pairs only the
+      cells the piece's own continuing cells name, so the joins do not change;
+    - the chain request's `merge_split_row`, `continuing_cells` and joins rules
+      say what decision 23, **Joining text** and **Checks** say;
+      `PROMPT_VERSION` stays 1, as in steps 10, 13 and 16;
+    - the generated assembly-checks reference page made again.
+
+    Tester covers both orders, the middle cell empty, with more text and as a
+    `repeat` cell join, and a label in two split rows in a row, and keeps the
+    answers that must still fail.
+
+    `MODIFY`: `assembling/validators.py`, `assembling/prompts.py`, the generated
+    pages under `docs/src/content/docs/reference/`.
+
 Tester updates the stand-in and writes the tests. Documenter writes the guides,
 README and `artifacts/next_cycle_inputs.md`.
 
@@ -1732,16 +1801,27 @@ README and `artifacts/next_cycle_inputs.md`.
   checks a spanning cell's cells by rows only. These model errors pass, keeping
   every piece's text, and the verifier is the guard: a spanning cell that also
   takes the label above it, or a cell of another column that lies right above or
-  under its cells, and one that takes a cell beside it in the first row after a
-  break when its continuing cell names no later cell there.
+  under its cells, one that takes a cell beside it in the first row after a
+  break when its continuing cell names no later cell there, and one that takes a
+  cell of another column of a split row within its rows in place of the label's
+  cell there.
 - When the earlier page gives a label's text over an empty earlier cell, the
   later page's reprinted label cannot be a `repeat`, since page-break
   verification compares it with the empty earlier cell. Its text is then kept
   and the label shows twice in the cell.
 - A continuing cell whose earlier cell the verdicts leave out other than as the
   `repeat` later cell of a continuing cell, such as a split row's `repeat` cell
-  join, stands on no earlier cell. It is not checked, and its later cell joins
-  by the slot's separator.
+  join, stands on no earlier cell. Its later cell joins the cell before it in
+  the spanning cell by the slot's separator, not by its text join, and when the
+  verdicts keep no later cell either, it is not checked.
+- `AC-111`'s CAPS Grade 3 rerun needs assembly made again with step 17.
+  Assembly's `PROMPT_VERSION` stays 1, and `document.json`'s fingerprint holds
+  no code version, so a run on the 2026-12-03 folder reuses its `document.json`
+  with the overview table split. Removing `document.json` and `assembly/` from a
+  copy of that folder makes assembly ask every chain again with step 17's rules
+  ($5.58 on 2026-12-03) while it reuses the survey, page files and verdicts.
+  Removing only `document.json` checks the saved answers again with no request,
+  so the table joins only if its kept answer passes the new rules.
 - A placed figure whose page cell the verdicts leave out (a `repeat` cell or a
   dropped repeated header row), or whose page cell an answer puts in a list
   entry, is listed by no cell and stays its own unit in place. A placed figure
@@ -1800,6 +1880,15 @@ README and `artifacts/next_cycle_inputs.md`.
   would catch a spanning cell that takes the label above it, but rejects a
   correct answer when a page gives one label's text split over cells one under
   another, which leaves the table split.
+- Letting a continuing cell stand on the split row's earlier cell, as it does
+  through a `repeat` continuing cell (final review F-002): rejected. A split
+  row's verdict names no earlier cell for a later one, since `cell_joins` and
+  `repeats` take any cell of the row, so code cannot tell which earlier cell to
+  stand on. Letting the spanning cell hold the split row's cells covers both
+  orders without that pairing.
+- Having page-break verification name a split row's label as a continuing cell:
+  rejected. The model sees only the two pages, so it cannot tell that the label
+  goes on past the next break, and at a split row every cell goes on.
 - Code that extends a cell's `row_span` across the break by itself: rejected.
   `AC-078` keeps a joined table's spans as the answer gives them, and code
   cannot tell which cells go on.

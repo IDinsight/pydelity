@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,9 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FAILURE` `From`: `REVIEWING_FINAL` `FailureType`: `ARCHITECTURE`
-`Reason`:
-`Final review F-002: the design's verdict_joins rules reject every answer for a table row split at one break whose label cell goes on past the next, so CAPS Grade 3's overview table (PDF pages 28-35) stays split.`
+`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
+`Design lets a spanning cell hold a label's cells in a split row whose merged row lies within its rows, counts them as the merged row's, and anchors a continuing cell that stands on none at its kept later cell (final review F-002), with build step 17; Developer builds step 17, then Tester, implementation Reviewer and Documenter rerun under frame 2.`
 
 ## Recovery
 
@@ -46,7 +45,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `REVIEWING_FINAL` `Owner`: `ARCHITECTING` `FailureType`: `ARCHITECTURE`
 `Reason`:
 `Final review F-002: a split row whose label goes on past the next break can never pass verdict_joins, so the chain stays split.`
-`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `NONE`
+`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
 
 ## Outstanding Obligations
 
