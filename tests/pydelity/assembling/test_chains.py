@@ -22,6 +22,14 @@ import pydelity
 from pydelity.assembling.schemas import DocumentFile, Unit
 from tests.fixtures.mock_providers import MockProviders, RecordedRequest
 
+# A plan's earlier table: a header row, then ``Week 1`` spanning the rows of
+# ``Counting`` and ``Number bonds``, the table's last row.
+_EARLIER_WEEKS: list[list[str | tuple[str | None, int] | None]] = [
+    ["Week", "Topic"],
+    [("Week 1", 2), "Counting"],
+    ["Number bonds"],
+]
+
 
 def _break_checks(earlier_page_index: int) -> list[tuple[str, bool, int]]:
     """Give each check of a break's verdict file with whether it passed and when.
@@ -376,6 +384,73 @@ def _text_unit(*sources: str) -> dict[str, object]:
         "table": None,
         "text": {"separator": None, "sources": list(sources)},
     }
+
+
+def _week_chain(*label: str, row_span: int = 4) -> dict[str, object]:
+    """Write the chain answer that joins the plan's two tables with the label kept.
+
+    Parameters
+    ----------
+    *label
+        The references the label's spanning cell holds, in order.
+    row_span
+        How many rows the label's spanning cell spans.
+
+    Returns
+    -------
+    dict[str, object]
+        The answer. The earlier table's header row and last row are copied whole,
+        the label sits in row 1 beside ``Counting``, and the later table's rows
+        follow, its first row given cell by cell without the label's column.
+    """
+
+    return _chain(
+        _table_unit(
+            [
+                {"source": "p0000-001/r0"},
+                {
+                    "cells": [
+                        _cell(*label, row_span=row_span),
+                        _cell("p0000-001/r1/c1"),
+                    ]
+                },
+                {"source": "p0000-001/r2"},
+                {"cells": [_cell("p0001-001/r0/c1")]},
+                {"source": "p0001-001/r1"},
+            ]
+        )
+    )
+
+
+def _week_pages(
+    *later_tables: Sequence[Sequence[str | tuple[str | None, int] | None]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> list[dict[str, object]]:
+    """Write the pages of a plan that starts with the earlier weeks' table.
+
+    Parameters
+    ----------
+    *later_tables
+        The rows of each later page's table, which has no header row, as
+        `_spanning_table` takes them.
+    page_answer
+        The `page_answer` fixture.
+    page_item
+        The `page_item` fixture.
+
+    Returns
+    -------
+    list[dict[str, object]]
+        The page answers, each page holding one table: first `_EARLIER_WEEKS`, then
+        the later tables in order.
+    """
+
+    tables = [
+        _spanning_table(_EARLIER_WEEKS),
+        *[_spanning_table(rows, header_rows=0) for rows in later_tables],
+    ]
+    return [page_answer(page_item("table", table=one)) for one in tables]
 
 
 def test_a_box_given_as_a_table_and_a_container_joins_into_one_table(
@@ -916,6 +991,350 @@ def test_a_figure_after_a_table_is_shown_in_a_cell_and_stays_its_own_unit(  # no
     ]
 
 
+@pytest.mark.parametrize(
+    ("middle", "first_join", "second", "label", "separator", "patterns", "left_out"),
+    [
+        pytest.param(
+            [[None, "Shapes"], [None, "Patterns"]],
+            None,
+            {"earlier_cell": 0, "earlier_row": 1, "later_cell": 0, "text_join": None},
+            [
+                "p0000-001/r1/c0",
+                "p0001-001/r0/c0",
+                "p0001-001/r1/c0",
+                "p0002-001/r0/c0",
+            ],
+            "space",
+            "p0001-001/r1/c1",
+            [],
+            id="one empty cell per row",
+        ),
+        pytest.param(
+            [[(None, 2), "Shapes"], ["Patterns"]],
+            None,
+            {"earlier_cell": 0, "earlier_row": 0, "later_cell": 0, "text_join": None},
+            ["p0000-001/r1/c0", "p0001-001/r0/c0", "p0002-001/r0/c0"],
+            None,
+            "p0001-001/r1/c0",
+            [],
+            id="one empty cell over its rows",
+        ),
+        pytest.param(
+            [[("Week 1", 2), "Shapes"], ["Patterns"]],
+            "repeat",
+            {
+                "earlier_cell": 0,
+                "earlier_row": 0,
+                "later_cell": 0,
+                "text_join": "space",
+            },
+            ["p0000-001/r1/c0", "p0002-001/r0/c0"],
+            None,
+            "p0001-001/r1/c0",
+            [(1, "p0001-001", 0, 0, "repeat_cell")],
+            id="the label printed again",
+        ),
+    ],
+)
+def test_a_label_over_two_breaks_is_one_spanning_cell_however_the_middle_page_gives_it(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    first_join: str | None,
+    label: list[str],
+    left_out: list[tuple[int, str, int, int, str]],
+    middle: list[list[str | tuple[str | None, int] | None]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    patterns: str,
+    piece: Callable[..., dict[str, object]],
+    second: dict[str, object],
+    separator: str | None,
+) -> None:
+    """A week label that goes on over two breaks is one cell over three pages.
+
+    The middle page gives the label's column as one empty cell per row, as one
+    empty cell over its rows, or as the label printed again. Each break's verdict
+    appends the later rows and says the label goes on, the second from the middle
+    page's cell in its last row. The first answer puts the label in one spanning
+    cell over its rows on all three pages, and it passes every check. The label
+    reads as the first page's text joined to the last page's.
+    """
+
+    pages = _week_pages(
+        middle,
+        [["and review", "Sorting"]],
+        page_answer=page_answer,
+        page_item=page_item,
+    )
+    verdicts = {
+        0: continuing(
+            piece(
+                "append_rows",
+                "p0000-001",
+                "p0001-001",
+                continuing_cells=[
+                    {
+                        "earlier_cell": 0,
+                        "earlier_row": 1,
+                        "later_cell": 0,
+                        "text_join": first_join,
+                    }
+                ],
+                repeated_header_rows=0,
+            )
+        ),
+        1: continuing(
+            piece(
+                "append_rows",
+                "p0001-001",
+                "p0002-001",
+                continuing_cells=[second],
+                repeated_header_rows=0,
+            )
+        ),
+    }
+    chain = _chain(
+        _table_unit(
+            [
+                {"source": "p0000-001/r0"},
+                {
+                    "cells": [
+                        _cell(*label, row_span=5, separator=separator),
+                        _cell("p0000-001/r1/c1"),
+                    ]
+                },
+                {"source": "p0000-001/r2"},
+                {"cells": [_cell("p0001-001/r0/c1")]},
+                {"cells": [_cell(patterns)]},
+                {"cells": [_cell("p0002-001/r0/c1")]},
+            ]
+        )
+    )
+
+    mock, document = assemble_pdf(pages, verdicts, chain_answers={"u-p0000-001": chain})
+
+    for index in (0, 1):
+        assert all(
+            passed and attempts == 1 for _, passed, attempts in _break_checks(index)
+        )
+    assert len([one for one in mock.requests if one.agent == "joiner"]) == 1
+    assert _rows(document, "u-p0000-001") == [
+        ["Week", "Topic"],
+        ["Week 1 and review", "Counting"],
+        ["Number bonds"],
+        ["Shapes"],
+        ["Patterns"],
+        ["Sorting"],
+    ]
+    joined = find_unit(document, "u-p0000-001")
+    assert joined.table is not None
+    cell = joined.table.rows[1][0]
+    assert cell.row_span == 5
+    assert [
+        f"p{one.page_index:04d}-001/r{one.row}/c{one.cell}" for one in cell.sources
+    ] == label
+    (record,) = [
+        answer for answer in document.assembly.answers if answer.kind == "chain"
+    ]
+    assert all(check.passed and check.attempts == 1 for check in record.checks)
+    assert [
+        (one.page_index, one.item, one.row, one.cell, one.reason)
+        for one in document.left_out
+    ] == left_out
+    assert [issue.check for issue in document.issues] == []
+
+
+def test_a_label_s_text_over_an_empty_cell_goes_on_from_both_cells(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """A label given as its text over an empty cell goes on from the empty cell.
+
+    The earlier page gives the week label's column as ``Week 1`` over an empty cell
+    in the table's last row, and the label goes on as ``and more``. The page-break
+    judge's rules say to name the cell in the last row, and the verdict does. The
+    first answer's spanning cell holds both cells of the earlier page, top to
+    bottom, then the later cell, and it passes every check.
+    """
+
+    pages = [
+        page_answer(
+            page_item(
+                "table",
+                table=_spanning_table(
+                    [["Week", "Topic"], ["Week 1", "Counting"], [None, "Number bonds"]]
+                ),
+            )
+        ),
+        page_answer(
+            page_item(
+                "table",
+                table=_spanning_table(
+                    [[("and more", 2), "Shapes"], ["Patterns"]], header_rows=0
+                ),
+            )
+        ),
+    ]
+    verdict = continuing(
+        piece(
+            "append_rows",
+            "p0000-001",
+            "p0001-001",
+            continuing_cells=[
+                {
+                    "earlier_cell": 0,
+                    "earlier_row": 2,
+                    "later_cell": 0,
+                    "text_join": None,
+                }
+            ],
+            repeated_header_rows=0,
+        )
+    )
+    chain = _chain(
+        _table_unit(
+            [
+                {"source": "p0000-001/r0"},
+                {
+                    "cells": [
+                        _cell(
+                            "p0000-001/r1/c0",
+                            "p0000-001/r2/c0",
+                            "p0001-001/r0/c0",
+                            row_span=4,
+                            separator="space",
+                        ),
+                        _cell("p0000-001/r1/c1"),
+                    ]
+                },
+                {"cells": [_cell("p0000-001/r2/c1")]},
+                {"cells": [_cell("p0001-001/r0/c1")]},
+                {"source": "p0001-001/r1"},
+            ]
+        )
+    )
+
+    mock, document = assemble_pdf(
+        pages, {0: verdict}, chain_answers={"u-p0000-001": chain}
+    )
+
+    (judge,) = [one for one in mock.requests if one.break_index == 0]
+    assert any(
+        "name the cell in the table's last row, even when it is empty" in text
+        for text in _request_texts(judge)
+    )
+    assert all(passed and attempts == 1 for _, passed, attempts in _break_checks(0))
+    assert _rows(document, "u-p0000-001") == [
+        ["Week", "Topic"],
+        ["Week 1 and more", "Counting"],
+        ["Number bonds"],
+        ["Shapes"],
+        ["Patterns"],
+    ]
+    joined = find_unit(document, "u-p0000-001")
+    assert joined.table is not None
+    label = joined.table.rows[1][0]
+    assert label.row_span == 4
+    assert [(one.page_index, one.row, one.cell) for one in label.sources] == [
+        (0, 1, 0),
+        (0, 2, 0),
+        (1, 0, 0),
+    ]
+    (record,) = [
+        answer for answer in document.assembly.answers if answer.kind == "chain"
+    ]
+    assert all(check.passed and check.attempts == 1 for check in record.checks)
+    assert [issue.check for issue in document.issues] == []
+
+
+def test_a_later_table_kept_only_in_a_spanning_cell_joins_on_the_first_answer(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """A later table whose one kept cell goes in the label's spanning cell joins.
+
+    The later page is one row: an empty cell under the week label, which goes on,
+    and ``Number bonds`` printed again, a ``repeat`` cell join of the split row.
+    The verdicts leave every other cell of the later table out, so the spanning
+    cell holds all that is kept of it. The first answer passes every check and the
+    table unit holds both tables.
+    """
+
+    pages = _week_pages(
+        [[None, "Number bonds"]], page_answer=page_answer, page_item=page_item
+    )
+    verdict = continuing(
+        piece(
+            "merge_split_row",
+            "p0000-001",
+            "p0001-001",
+            cell_joins=[None, "repeat"],
+            continuing_cells=[
+                {
+                    "earlier_cell": 0,
+                    "earlier_row": 1,
+                    "later_cell": 0,
+                    "text_join": None,
+                }
+            ],
+            repeated_header_rows=0,
+        )
+    )
+    chain = _chain(
+        _table_unit(
+            [
+                {"source": "p0000-001/r0"},
+                {
+                    "cells": [
+                        _cell("p0000-001/r1/c0", "p0001-001/r0/c0", row_span=2),
+                        _cell("p0000-001/r1/c1"),
+                    ]
+                },
+                {"source": "p0000-001/r2"},
+            ]
+        )
+    )
+
+    mock, document = assemble_pdf(
+        pages, {0: verdict}, chain_answers={"u-p0000-001": chain}
+    )
+
+    assert all(passed and attempts == 1 for _, passed, attempts in _break_checks(0))
+    assert len([one for one in mock.requests if one.agent == "joiner"]) == 1
+    assert _rows(document, "u-p0000-001") == [
+        ["Week", "Topic"],
+        ["Week 1", "Counting"],
+        ["Number bonds"],
+    ]
+    joined = find_unit(document, "u-p0000-001")
+    assert joined.table is not None
+    label = joined.table.rows[1][0]
+    assert label.row_span == 2
+    assert [(one.page_index, one.row, one.cell) for one in label.sources] == [
+        (0, 1, 0),
+        (1, 0, 0),
+    ]
+    assert [unit.id for unit in document.units] == ["u-p0000-001"]
+    (record,) = [
+        answer for answer in document.assembly.answers if answer.kind == "chain"
+    ]
+    assert all(check.passed and check.attempts == 1 for check in record.checks)
+    assert [
+        (one.page_index, one.item, one.row, one.cell, one.reason)
+        for one in document.left_out
+    ] == [(1, "p0001-001", 0, 1, "repeat_cell")]
+    assert [issue.check for issue in document.issues] == []
+
+
 def test_a_list_continues_an_entry_and_starts_a_new_one_across_a_break(  # noqa: PLR0913, PLR0917 - fixtures
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     continuing: Callable[..., dict[str, object]],
@@ -1353,7 +1772,7 @@ def test_a_sentence_across_a_break_joins_into_one_unit_with_both_pieces(  # noqa
 
 
 @pytest.mark.parametrize(
-    ("label_row", "later_row", "check", "problem"),
+    ("label_row", "later_row", "check", "problems"),
     [
         pytest.param(
             [
@@ -1367,14 +1786,18 @@ def test_a_sentence_across_a_break_joins_into_one_unit_with_both_pieces(  # noqa
             ],
             [_cell("p0001-001/r0/c1")],
             "verdict_joins",
-            "also holds p0000-001/r1/c1, and it must hold no other cell of p0000-001",
+            [
+                "it must list each table's cells together, the tables in page order",
+                "p0000-001/r1/c1 comes after p0000-001/r1/c0, so it must start in row "
+                "3 of p0000-001",
+            ],
             id="it holds another earlier cell",
         ),
         pytest.param(
             [_cell("p0000-001/r1/c0", row_span=4), _cell("p0000-001/r1/c1")],
             [_cell("p0001-001/r0/c0"), _cell("p0001-001/r0/c1")],
             "verdict_joins",
-            "must hold p0001-001/r0/c0 right after it",
+            ["so the cell that holds p0000-001/r1/c0 must hold p0001-001/r0/c0 too"],
             id="it sits apart from its later cell",
         ),
         pytest.param(
@@ -1384,14 +1807,17 @@ def test_a_sentence_across_a_break_joins_into_one_unit_with_both_pieces(  # noqa
             ],
             [_cell("p0001-001/r0/c1")],
             "verdict_joins",
-            "so its row_span must reach them",
+            [
+                "spans rows 1 to 2 of the table unit that holds both, and cells from "
+                "the page rows of p0001-001/r0/c0 are in rows 3 and 4"
+            ],
             id="it ends above rows of the cells beside it",
         ),
         pytest.param(
             [_cell("p0000-001/r1/c0", row_span=4), _cell("p0000-001/r1/c1")],
             [_cell("p0001-001/r0/c1")],
             "coverage",
-            "p0001-001/r0/c0",
+            ["p0001-001/r0/c0"],
             id="the later cell is lost",
         ),
     ],
@@ -1405,7 +1831,7 @@ def test_a_spanning_cell_that_breaks_its_rules_is_sent_back_with_what_it_breaks(
     page_answer: Callable[..., dict[str, object]],
     page_item: Callable[..., dict[str, object]],
     piece: Callable[..., dict[str, object]],
-    problem: str,
+    problems: list[str],
 ) -> None:
     """An answer that keeps a continuing cell the wrong way is sent back.
 
@@ -1468,7 +1894,7 @@ def test_a_spanning_cell_that_breaks_its_rules_is_sent_back_with_what_it_breaks(
     sent_back = [text for text in _request_texts(second) if f"{check}:" in text]
     assert not [text for text in _request_texts(first) if f"{check}:" in text]
     assert len(sent_back) == 1
-    assert problem in sent_back[0]
+    assert all(problem in sent_back[0] for problem in problems)
     assert _rows(document, "u-p0000-001") == [
         ["Week", "Topic"],
         ["Week 1 and patterns", "Counting"],
@@ -1482,6 +1908,311 @@ def test_a_spanning_cell_that_breaks_its_rules_is_sent_back_with_what_it_breaks(
     assert (check, True, 2) in [
         (one.name, one.passed, one.attempts) for one in record.checks
     ]
+    assert [issue.check for issue in document.issues] == []
+
+
+@pytest.mark.parametrize(
+    ("later_tables", "cells", "wrong", "right", "problem", "expected", "left_out"),
+    [
+        pytest.param(
+            [
+                [[("Week 1", 2), "Shapes"], ["Patterns"]],
+                [["and review", "Sorting"]],
+            ],
+            [
+                [
+                    {
+                        "earlier_cell": 0,
+                        "earlier_row": 1,
+                        "later_cell": 0,
+                        "text_join": "repeat",
+                    }
+                ],
+                [
+                    {
+                        "earlier_cell": 0,
+                        "earlier_row": 0,
+                        "later_cell": 0,
+                        "text_join": "space",
+                    }
+                ],
+            ],
+            _chain(
+                _table_unit(
+                    [
+                        {"source": "p0000-001/r0"},
+                        {
+                            "cells": [
+                                _cell("p0000-001/r1/c0", row_span=4),
+                                _cell("p0000-001/r1/c1"),
+                            ]
+                        },
+                        {"source": "p0000-001/r2"},
+                        {"cells": [_cell("p0001-001/r0/c1")]},
+                        {"source": "p0001-001/r1"},
+                        {
+                            "cells": [
+                                _cell("p0002-001/r0/c0"),
+                                _cell("p0002-001/r0/c1"),
+                            ]
+                        },
+                    ]
+                )
+            ),
+            _chain(
+                _table_unit(
+                    [
+                        {"source": "p0000-001/r0"},
+                        {
+                            "cells": [
+                                _cell("p0000-001/r1/c0", "p0002-001/r0/c0", row_span=5),
+                                _cell("p0000-001/r1/c1"),
+                            ]
+                        },
+                        {"source": "p0000-001/r2"},
+                        {"cells": [_cell("p0001-001/r0/c1")]},
+                        {"source": "p0001-001/r1"},
+                        {"cells": [_cell("p0002-001/r0/c1")]},
+                    ]
+                )
+            ),
+            "p0000-001/r1/c0 goes on past the break with p0002-001/r0/c0, so the cell "
+            "that holds p0000-001/r1/c0 must hold p0002-001/r0/c0 too",
+            [
+                ["Week", "Topic"],
+                ["Week 1 and review", "Counting"],
+                ["Number bonds"],
+                ["Shapes"],
+                ["Patterns"],
+                ["Sorting"],
+            ],
+            [(1, "p0001-001", 0, 0, "repeat_cell")],
+            id="the label is split around the middle page's repeat",
+        ),
+        pytest.param(
+            [[["Shapes"], ["Patterns"]]],
+            [
+                [
+                    {
+                        "earlier_cell": 0,
+                        "earlier_row": 1,
+                        "later_cell": None,
+                        "text_join": None,
+                    }
+                ]
+            ],
+            _chain(
+                _table_unit(
+                    [
+                        {"source": "p0000-001/r0"},
+                        {"source": "p0000-001/r1"},
+                        {"source": "p0000-001/r2"},
+                        {"source": "p0001-001/r0"},
+                        {"source": "p0001-001/r1"},
+                    ]
+                )
+            ),
+            _chain(
+                _table_unit(
+                    [
+                        {"source": "p0000-001/r0"},
+                        {
+                            "cells": [
+                                _cell("p0000-001/r1/c0", row_span=4),
+                                _cell("p0000-001/r1/c1"),
+                            ]
+                        },
+                        {"source": "p0000-001/r2"},
+                        {"source": "p0001-001/r0"},
+                        {"source": "p0001-001/r1"},
+                    ]
+                )
+            ),
+            "p0000-001/r1/c0 goes on past the break, so a cell of its own must hold "
+            "it, not the copied row p0000-001/r1",
+            [
+                ["Week", "Topic"],
+                ["Week 1", "Counting"],
+                ["Number bonds"],
+                ["Shapes"],
+                ["Patterns"],
+            ],
+            [],
+            id="a copied row holds the label",
+        ),
+        pytest.param(
+            [[[("and patterns", 2), "Shapes"], ["Patterns"]]],
+            [
+                [
+                    {
+                        "earlier_cell": 0,
+                        "earlier_row": 1,
+                        "later_cell": 0,
+                        "text_join": "space",
+                    }
+                ]
+            ],
+            _chain(
+                _table_unit(
+                    [
+                        {"source": "p0000-001/r0"},
+                        {"cells": [_cell("p0000-001/r1/c1")]},
+                        {
+                            "cells": [
+                                _cell("p0000-001/r1/c0", "p0001-001/r0/c0", row_span=3),
+                                _cell("p0000-001/r2/c0"),
+                            ]
+                        },
+                        {"cells": [_cell("p0001-001/r0/c1")]},
+                        {"source": "p0001-001/r1"},
+                    ]
+                )
+            ),
+            _week_chain("p0000-001/r1/c0", "p0001-001/r0/c0"),
+            "the cell that holds p0000-001/r1/c0 spans rows 2 to 4 of the table unit "
+            "that holds both, and cells from the page rows of p0000-001/r1/c0 are in "
+            "row 1, which must lie within its rows",
+            [
+                ["Week", "Topic"],
+                ["Week 1 and patterns", "Counting"],
+                ["Number bonds"],
+                ["Shapes"],
+                ["Patterns"],
+            ],
+            [],
+            id="the label starts a row below its earlier rows",
+        ),
+        pytest.param(
+            [[[("Week 1", 2), "Shapes"], ["Patterns"]]],
+            [
+                [
+                    {
+                        "earlier_cell": 0,
+                        "earlier_row": 1,
+                        "later_cell": 0,
+                        "text_join": "repeat",
+                    }
+                ]
+            ],
+            _week_chain("p0000-001/r1/c0", row_span=2),
+            _week_chain("p0000-001/r1/c0"),
+            "the cell that holds p0000-001/r1/c0 spans rows 1 to 2 of the table unit "
+            "that holds both, and cells from the page rows of p0001-001/r0/c0, which "
+            "the verdicts leave out, are in rows 3 and 4, which must lie within its "
+            "rows",
+            [
+                ["Week", "Topic"],
+                ["Week 1", "Counting"],
+                ["Number bonds"],
+                ["Shapes"],
+                ["Patterns"],
+            ],
+            [(1, "p0001-001", 0, 0, "repeat_cell")],
+            id="the label ends at the break beside its repeat's rows",
+        ),
+        pytest.param(
+            [[[("and patterns", 2), "Shapes"], ["Patterns"]]],
+            [
+                [
+                    {
+                        "earlier_cell": 0,
+                        "earlier_row": 1,
+                        "later_cell": 0,
+                        "text_join": "space",
+                    }
+                ]
+            ],
+            _chain(
+                _table_unit(
+                    [
+                        {"source": "p0000-001/r0"},
+                        {"cells": [_cell("p0000-001/r1/c1")]},
+                        {"source": "p0000-001/r2"},
+                        {"cells": [_cell("p0001-001/r0/c1")]},
+                        {"source": "p0001-001/r1"},
+                    ]
+                ),
+                _table_unit(
+                    [{"cells": [_cell("p0000-001/r1/c0", "p0001-001/r0/c0")]}],
+                    header_rows=0,
+                ),
+            ),
+            _week_chain("p0000-001/r1/c0", "p0001-001/r0/c0"),
+            "the cell that holds p0000-001/r1/c0, which goes on past the break, is in "
+            "units[1], and it must be in units[0], the table unit that holds both",
+            [
+                ["Week", "Topic"],
+                ["Week 1 and patterns", "Counting"],
+                ["Number bonds"],
+                ["Shapes"],
+                ["Patterns"],
+            ],
+            [],
+            id="the label is in a table unit of its own",
+        ),
+    ],
+)
+def test_a_spanning_cell_that_misses_its_page_rows_or_place_is_sent_back(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    cells: list[list[dict[str, object]]],
+    continuing: Callable[..., dict[str, object]],
+    expected: list[list[str]],
+    later_tables: list[list[list[str | tuple[str | None, int] | None]]],
+    left_out: list[tuple[int, str, int, int, str]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    problem: str,
+    right: dict[str, object],
+    wrong: dict[str, object],
+) -> None:
+    """An answer whose label cell breaks a rule checked page by page is sent back.
+
+    The week label goes on past each break. The first answer splits the label
+    around a middle page that prints it again, copies the label's row whole, starts
+    the label a row below its earlier rows, ends it at the break beside the rows of
+    its left-out repeat, or puts it in a table unit of its own. ``verdict_joins``
+    fails it once, saying what is wrong, and the second answer is right and kept.
+    """
+
+    pages = _week_pages(*later_tables, page_answer=page_answer, page_item=page_item)
+    verdicts = {
+        index: continuing(
+            piece(
+                "append_rows",
+                f"p{index:04d}-001",
+                f"p{index + 1:04d}-001",
+                continuing_cells=break_cells,
+                repeated_header_rows=0,
+            )
+        )
+        for index, break_cells in enumerate(cells)
+    }
+
+    mock, document = assemble_pdf(
+        pages, verdicts, chain_answers={"u-p0000-001": [wrong, right]}
+    )
+
+    for index in range(len(cells)):
+        assert all(
+            passed and attempts == 1 for _, passed, attempts in _break_checks(index)
+        )
+    first, second = [request for request in mock.requests if request.agent == "joiner"]
+    sent_back = [text for text in _request_texts(second) if "verdict_joins:" in text]
+    assert not [text for text in _request_texts(first) if "verdict_joins:" in text]
+    assert len(sent_back) == 1
+    assert problem in sent_back[0]
+    assert _rows(document, "u-p0000-001") == expected
+    (record,) = [
+        answer for answer in document.assembly.answers if answer.kind == "chain"
+    ]
+    assert ("verdict_joins", True, 2) in [
+        (one.name, one.passed, one.attempts) for one in record.checks
+    ]
+    assert [
+        (one.page_index, one.item, one.row, one.cell, one.reason)
+        for one in document.left_out
+    ] == left_out
     assert [issue.check for issue in document.issues] == []
 
 
@@ -2103,6 +2834,177 @@ def test_each_unit_s_section_path_lists_its_headings_with_their_text(
         ("u-p0001-001", [], []),
         ("u-p0001-002", ["u-p0001-001"], ["Heading"]),
     ]
+
+
+@pytest.mark.parametrize(
+    ("earlier", "later", "cells", "rows", "expected", "spanning"),
+    [
+        pytest.param(
+            [
+                ["Unit", "Week", "Topic"],
+                [("Unit 1", 3), ("Week 1", 2), "Counting"],
+                ["Number bonds"],
+                ["Week 2", "Shapes"],
+            ],
+            [[(None, 2), (None, 2), "Patterns"], ["Sorting"]],
+            [
+                {
+                    "earlier_cell": 0,
+                    "earlier_row": 1,
+                    "later_cell": 0,
+                    "text_join": None,
+                },
+                {
+                    "earlier_cell": 0,
+                    "earlier_row": 3,
+                    "later_cell": 1,
+                    "text_join": None,
+                },
+            ],
+            [
+                {"source": "p0000-001/r0"},
+                {
+                    "cells": [
+                        _cell("p0000-001/r1/c0", "p0001-001/r0/c0", row_span=5),
+                        _cell("p0000-001/r1/c1", row_span=2),
+                        _cell("p0000-001/r1/c2"),
+                    ]
+                },
+                {"source": "p0000-001/r2"},
+                {
+                    "cells": [
+                        _cell("p0000-001/r3/c0", "p0001-001/r0/c1", row_span=3),
+                        _cell("p0000-001/r3/c1"),
+                    ]
+                },
+                {"cells": [_cell("p0001-001/r0/c2")]},
+                {"source": "p0001-001/r1"},
+            ],
+            [
+                ["Unit", "Week", "Topic"],
+                ["Unit 1", "Week 1", "Counting"],
+                ["Number bonds"],
+                ["Week 2", "Shapes"],
+                ["Patterns"],
+                ["Sorting"],
+            ],
+            [
+                (1, 0, 5, [(0, 1, 0), (1, 0, 0)]),
+                (3, 0, 3, [(0, 3, 0), (1, 0, 1)]),
+            ],
+            id="a label inside another that starts lower",
+        ),
+        pytest.param(
+            [
+                ["Unit", "Week", "Topic"],
+                [("Unit 1", 2), ("Week 1", 2), "Counting"],
+                ["Number bonds"],
+            ],
+            [[(None, 2), (None, 2), "Shapes"], ["Patterns"]],
+            [
+                {
+                    "earlier_cell": 0,
+                    "earlier_row": 1,
+                    "later_cell": 0,
+                    "text_join": None,
+                },
+                {
+                    "earlier_cell": 1,
+                    "earlier_row": 1,
+                    "later_cell": 1,
+                    "text_join": None,
+                },
+            ],
+            [
+                {"source": "p0000-001/r0"},
+                {
+                    "cells": [
+                        _cell("p0000-001/r1/c0", "p0001-001/r0/c0", row_span=4),
+                        _cell("p0000-001/r1/c1", "p0001-001/r0/c1", row_span=4),
+                        _cell("p0000-001/r1/c2"),
+                    ]
+                },
+                {"source": "p0000-001/r2"},
+                {"cells": [_cell("p0001-001/r0/c2")]},
+                {"source": "p0001-001/r1"},
+            ],
+            [
+                ["Unit", "Week", "Topic"],
+                ["Unit 1", "Week 1", "Counting"],
+                ["Number bonds"],
+                ["Shapes"],
+                ["Patterns"],
+            ],
+            [
+                (1, 0, 4, [(0, 1, 0), (1, 0, 0)]),
+                (1, 1, 4, [(0, 1, 1), (1, 0, 1)]),
+            ],
+            id="two labels that start in one row",
+        ),
+    ],
+)
+def test_labels_side_by_side_or_one_inside_another_each_keep_a_spanning_cell(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    cells: list[dict[str, object]],
+    continuing: Callable[..., dict[str, object]],
+    earlier: list[list[str | tuple[str | None, int] | None]],
+    expected: list[list[str]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    later: list[list[str | tuple[str | None, int] | None]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    rows: list[dict[str, object]],
+    spanning: list[tuple[int, int, int, list[tuple[int, int, int]]]],
+) -> None:
+    """Two labels that go on past a break each keep a spanning cell of their own.
+
+    A unit label and a week label go on past the break, the week label starting in
+    the unit label's row or in a lower row inside it. The later page gives an empty
+    cell under each. The first answer puts each label in its own spanning cell over
+    its rows on both pages, and it passes every check.
+    """
+
+    pages = [
+        page_answer(page_item("table", table=_spanning_table(earlier))),
+        page_answer(page_item("table", table=_spanning_table(later, header_rows=0))),
+    ]
+    verdict = continuing(
+        piece(
+            "append_rows",
+            "p0000-001",
+            "p0001-001",
+            continuing_cells=cells,
+            repeated_header_rows=0,
+        )
+    )
+
+    mock, document = assemble_pdf(
+        pages, {0: verdict}, chain_answers={"u-p0000-001": _chain(_table_unit(rows))}
+    )
+
+    assert all(passed and attempts == 1 for _, passed, attempts in _break_checks(0))
+    assert len([one for one in mock.requests if one.agent == "joiner"]) == 1
+    assert _rows(document, "u-p0000-001") == expected
+    joined = find_unit(document, "u-p0000-001")
+    assert joined.table is not None
+    assert [
+        (
+            row,
+            position,
+            joined.table.rows[row][position].row_span,
+            [
+                (one.page_index, one.row, one.cell)
+                for one in joined.table.rows[row][position].sources
+            ],
+        )
+        for row, position, _, _ in spanning
+    ] == spanning
+    (record,) = [
+        answer for answer in document.assembly.answers if answer.kind == "chain"
+    ]
+    assert all(check.passed and check.attempts == 1 for check in record.checks)
+    assert [issue.check for issue in document.issues] == []
 
 
 def test_pictures_placed_in_a_joined_table_s_cells_are_listed_by_the_cells_holding_them(  # noqa: PLR0913, PLR0917 - fixtures
