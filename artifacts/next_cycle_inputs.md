@@ -105,8 +105,9 @@ design directions") and its "Step 4 (assembly) design points":
   `continuing_cells`, with the cell under it on the later page and how their
   texts join, and assembly keeps it as one cell whose `row_span` covers its rows
   on every page. Code checks such a cell page by page and by rows, so a label
-  over several breaks and a label inside another label each keep one cell, and
-  the verifiers guard the model errors that keep every piece's text.
+  over several breaks, a label inside another label and a label in a row split
+  at the break before or after each keep one cell, and the verifiers guard the
+  model errors that keep every piece's text.
 - A unit joined across pages takes its role and label from its first piece of
   the unit's own kind, or its first piece when none has it (2026-12-02). A
   joined table whose first piece is a heading, such as a box title the model
@@ -595,21 +596,33 @@ KGForEdGlobal's side (the user's choice, 2026-11-30).
   `continuing_cells` existed but before the spanning-cell checks were revised
   (`c5fdd7a`) reuses those verdicts and its chain answers, so a chain whose
   correct answer the old checks rejected stays split. Run such folders again
-  with `overwrite`.
+  with `overwrite`. A folder assembled before a label in a split row could go on
+  past another break as one cell (`91d6d0c`) reuses its `document.json`, since
+  its fingerprint holds no code version, so such a chain stays split. Removing
+  `document.json` and `assembly/` from a copy of the folder makes assembly ask
+  every chain again while it reuses the survey, page files and verdicts.
+  Removing only `document.json` checks the saved answers again with no request,
+  so the chain joins only if its saved answer passes.
 - Code can't tell a page table's columns, so assembly's checks of a cell that
   goes on past a break look at rows only. These model errors keep every piece's
   text and pass, and the verifier is the guard: a spanning cell that also takes
   the label above it, or a cell of another column right above or under its
   cells; one that takes the cell beside it in the first row after a break when
-  its continuing cell names no later cell; a span that ends early below that row
-  when no later cell is named; and a label split into two cells at a middle page
-  that gives its column one cell per row. When the earlier page gives a label's
-  text over an empty earlier cell, the later page's reprinted label can't be a
-  `repeat`, so the label shows twice in the cell. A continuing cell whose
-  earlier cell the verdicts leave out other than as the `repeat` later cell of a
-  continuing cell at the break before stands on no cell, is not checked, and its
-  later cell joins by the slot's separator. Page-break verification's `joins`
-  check skips the continuing cells of a table item with no rows, which page
+  its continuing cell names no later cell; one that takes a cell of another
+  column of a split row within its rows in place of the label's cell there; a
+  span that ends early below that row when no later cell is named; and a label
+  split into two cells at a middle page that gives its column one cell per row,
+  or at a split row, such as the first page's label in its own cell of the
+  merged row beside a cell that holds the label's other pages. When the earlier
+  page gives a label's text over an empty earlier cell, the later page's
+  reprinted label can't be a `repeat`, so the label shows twice in the cell. A
+  continuing cell whose earlier cell the verdicts leave out other than as the
+  `repeat` later cell of a continuing cell at the break before, such as a split
+  row's label printed again as a `repeat`, stands on no cell. Its later cell
+  joins the text before it by the slot's separator, and the cell that holds it
+  is checked as a spanning cell. When the verdicts keep no later cell either,
+  the continuing cell is not checked. Page-break verification's `joins` check
+  skips the continuing cells of a table item with no rows, which page
   extraction's `content` check already fails, and assembly then skips each one
   that names a missing cell as `verdict_not_applied`.
 - A wrong `cell` from the extractor puts a picture in the wrong cell. The
@@ -619,7 +632,7 @@ KGForEdGlobal's side (the user's choice, 2026-11-30).
   with role `artifact` is listed by its cell while its unit sits in `furniture`,
   unless `keep_page_furniture` is on.
 - `images_dropped` counts only images whose shorter side is 18 points or more.
-  On the Afrikaans Grade 1 maths guide, the pictures were 19 to 145 points on
+  On the Afrikaans Grade 1 maths guide, the pictures were 19 to 107 points on
   their shorter side and the parts of composite pictures 11 to 15, so a very
   small picture can go unlisted. A picture drawn with vector paths is never
   counted, and nothing notes a left-out picture outside a table. PyMuPDF gives
@@ -957,16 +970,44 @@ the fixes are read in step 4's final review:
   11, and the row of resource pictures in the week 10 table on page 212, which
   came out as one empty cell. Only the QR card's printed text on page 8 was
   flagged, by `text_dropped`. The pictures on those pages are placed images 19
-  to 145 points on their shorter side, and the parts of composite pictures 11 to
+  to 107 points on their shorter side, and the parts of composite pictures 11 to
   15 points. GPF math pages 21–23 and CAPS Grade 3 pages 89–90 place no image.
+
+From step 4's reruns of 2026-12-03 (its final review's R35 to R38), made with
+`overwrite` and pauses off into the same `extra/` folders on the code with those
+fixes. They cost $49.55 (GPF math), $48.13 (GPF reading), $60.52 (Afrikaans) and
+$37.27 (CAPS Grade 3):
+
+- GPF math, GPF reading and the Afrikaans guide show the fixes, and the user
+  accepted their pages on 2026-12-03. Each of GPF math's 70 and GPF reading's 20
+  cells that go on past a break is one cell whose rows cover the first row after
+  the break, and none of their joined tables has role `heading`. At GPF math PDF
+  pages 21–22, the verdict reads page 22's top strip, which holds only "relative
+  magnitude", as a new row and not as the rest of N5.1.3's row, so the table
+  holds one empty row inside the N5 and N5.1 spans. Nothing is lost, and the
+  user accepted it as it is. On the Afrikaans guide, 88 pictures on 26 pages sit
+  in their table cells, and `images_dropped` lists none.
+- No real run shows the joined-role fix. Afrikaans PDF pages 10–11 and CAPS
+  Grade 3 PDF pages 89–90 joined nothing this time, so the fix rests on the
+  tests.
+- CAPS Grade 3's overview table at PDF pages 28–35 stayed eight tables, with a
+  `chain_split` issue. Its row split at PDF pages 31–32 holds the label READING
+  AND VIEWING, which goes on past the break at pages 32–33, and assembly's check
+  rejected every answer for that shape. 0.5.0 fixes it, so such a label is one
+  cell over all its pages (see **User decisions**).
+- An `overwrite` run still warns `damaged_output` for each saved file that an
+  earlier build wrote and that no longer loads, 323 on GPF math, since saved
+  files are loaded before `overwrite` is checked. The run makes each file again,
+  as the warning says.
 
 ## Loose ends
 
-- Step 4's reruns of GPF math, GPF reading, the Afrikaans Grade 1 maths guide
-  and CAPS Grade 3 with the fixes for cells that go on past a break, joined
-  roles and pictures in table cells, and the user's acceptance of the pages
-  where the faults showed, are read in its final review, after this file was
-  written. Add their results here in the next cycle, from step 4's records.
+- CAPS Grade 3's assembly, asked again on the code that keeps a label in a split
+  row as one cell, and the user's acceptance of its PDF pages 28–35 and 89–90
+  are read in step 4's final review, after this file was written. The 2026-12-03
+  folder reuses its `document.json` (see **Risks**), so the rerun removes
+  `document.json` and `assembly/` from a copy of it. Add the result here in the
+  next cycle, from step 4's records.
 - After the merge, check that release-please opens the 0.5.0 release pull
   request (tag `v0.5.0`) from the `0.4.0` manifest, and that merging it
   publishes 0.5.0 to PyPI and the docs site. The squash-merge title must be a

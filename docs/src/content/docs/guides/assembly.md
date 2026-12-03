@@ -286,6 +286,14 @@ part of it. Every row after the break keeps its other cells. A label that goes
 on past several breaks is one cell over all its pages, and a label inside
 another label keeps a cell of its own.
 
+A label can also sit in a row cut by the break before or after the one it goes
+on past. It is still one cell over all its pages. Its rows include the merged
+row, and the merged row's other cells hold the rest of the cut row. The label's
+two parts in the cut row join by the later part's entry in `cell_joins`. When
+the cut row comes first and its verdict leaves out the label printed again on
+the later page as a repeat, no verdict joins the label's text on the page after
+that to the text before it, so the two join by the separator the answer gives.
+
 If the model says that the chain's items don't read as one, or its answer still
 fails a check after its retries, the chain stays split. Each of its items is
 then a unit of its own, and a `chain_split` issue goes on the review list. A
@@ -423,11 +431,11 @@ page by page that it is one cell holding the label's cells from each page, and
 that its rows cover every row beside it. Code can't tell a table's columns from
 the page files, so it checks these cells by rows only. Some wrong answers that
 keep every piece's text still pass, such as a label split into two cells at a
-middle page. Assembly's verifier is the guard there. For the outline, they test
-that the nodes form a tree in reading order, that every heading unit is a node
-or left out, once, and that each unmatched entry names a contents-page unit,
-entry or row, or a bookmark. For plain versions, they test that every text sent
-gets one plain version.
+middle page or at a row cut by a break. Assembly's verifier is the guard there.
+For the outline, they test that the nodes form a tree in reading order, that
+every heading unit is a node or left out, once, and that each unmatched entry
+names a contents-page unit, entry or row, or a bookmark. For plain versions,
+they test that every text sent gets one plain version.
 
 An answer that fails a check goes back to the model with the failures listed, up
 to `advanced.assembly.check_retries` times (2 by default). What happens when
