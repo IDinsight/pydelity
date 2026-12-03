@@ -182,6 +182,33 @@ class ContinuationMarker(_Output):
     """The marker, as printed."""
 
 
+class ContinuingCell(_Output):
+    """A cell of the earlier page's table that goes on past the break.
+
+    Such a cell reaches the bottom of the earlier page's table and covers rows on the
+    later page, while the other cells of its rows end at the break, such as a label
+    that spans the rows beside it.
+    """
+
+    earlier_cell: int
+    """The cell's position in its row of the earlier page's table, from 0."""
+
+    earlier_row: int
+    """The position of the cell's row in the earlier page's table, from 0. The rows
+    the cell spans reach that table's last row."""
+
+    later_cell: int | None
+    """The position, from 0, of the cell under it in the later page's table's first
+    row after the repeated header rows, or null when that row has no cell under it."""
+
+    text_join: TextJoin | None
+    """How the later cell's text joins the earlier cell's text, with the values of
+    ``cell_joins``: ``space``, ``no_space``, ``dehyphenate``, ``newline``, or
+    ``repeat`` when the later cell only repeats the earlier cell's text, so that the
+    text is kept once. Null when either cell has no text, or when there is no later
+    cell."""
+
+
 class ContinuingContainer(_Output):
     """A bordered or shaded box that continues across the break."""
 
@@ -203,7 +230,16 @@ class ContinuingPiece(_Output):
     with a finished line and the later cell's text starts a new line, such as a new
     bullet or sub-heading, ``repeat`` when the later cell only repeats the earlier
     cell's text, such as a row label printed again, so that the text is kept once, or
-    null when either cell has no text. Null for every other join."""
+    null when either cell has no text. A cell that ``continuing_cells`` names as a
+    later cell gets null, since its continuing cell says how it joins. Null for every
+    other join."""
+
+    continuing_cells: list[ContinuingCell] | None
+    """For ``append_rows`` and ``merge_split_row``, each cell of the earlier page's
+    table that goes on past the break and covers rows on the later page, such as a
+    label that spans the rows beside it. Empty when no cell goes on. The first row
+    after the break is still a new row, or the split row's continuation, as the join
+    says. Null for every other join."""
 
     earlier_entry: str | None
     """When the piece ends in a list entry on the earlier page, that entry's ID; null

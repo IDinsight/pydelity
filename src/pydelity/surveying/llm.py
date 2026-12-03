@@ -163,6 +163,7 @@ async def _run_with_upload[OutputT](
             raise
         attachment = await replace_missing_upload(
             attachment=attachment,
+            choice=step.config.survey_model,
             config=step.config,
             model=step.model,
             output_folder=step.config.output_folder,
@@ -296,7 +297,11 @@ async def ask_model(step: SurveyStep) -> ModelSurvey:
         model=step.model.for_agent(agent=SURVEYOR),
     )
     attachment = await attach_pdf(
-        config=config, model=step.model, output_folder=config.output_folder, pdf=pdf
+        choice=config.survey_model,
+        config=config,
+        model=step.model,
+        output_folder=config.output_folder,
+        pdf=pdf,
     )
     step.on_attached(attachment.transport)
     result, attachment = await _run_with_upload(

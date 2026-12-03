@@ -5,9 +5,9 @@ description:
   each run spent.
 ---
 
-Each step sends your PDF or its pages to a paid model. pydelity shows what it
-expects to spend before it starts, lets you set a limit and records what every
-request cost.
+Each step sends your PDF, its pages or its text to a paid model. pydelity shows
+what it expects to spend before it starts, lets you set a limit and records what
+every request cost.
 
 ## The estimate
 
@@ -22,25 +22,45 @@ Spent so far in this output folder: $0.00; max_cost: not set
 on the next run, page extraction's:
 
 ```text
-Extraction cost estimate: about $0.27, at most $4.94 (2 pages, up to 6 requests to anthropic:claude-opus-5-5)
+Extraction cost estimate: about $0.27, at most $4.95 (2 pages, up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 and, on the run after that, page-break verification's, for the form's one break:
 
 ```text
-Page-break verification cost estimate: about $0.14, at most $2.49 (1 break, up to 3 requests to anthropic:claude-opus-5-5)
+Page-break verification cost estimate: about $0.15, at most $2.50 (1 break, up to 3 requests to anthropic:claude-opus-5-5)
+```
+
+then assembly's:
+
+```text
+Assembly cost estimate: about $0.10, at most $18.65 (up to 6 requests to anthropic:claude-opus-5-5)
+```
+
+and, with `--translate-to fr`, translation's:
+
+```text
+Translation cost estimate: about $0.20, at most $4.64 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 - **About** is the likely cost. For the survey, that is one request with an
   answer of typical length. For page extraction, it is one request to read each
   page, with an answer that grows with how much text the page holds. For
   page-break verification, it is one request for each break, with an answer of
-  typical length. A step whose verifier is on adds the verifier's requests, and
-  its line names it, such as `Extraction with its verifier cost estimate`. For
-  the same form, that about doubled each step's likely cost. See
+  typical length. For assembly, it is one request for each decision and each
+  chain, one for the outline and one for each batch of plain versions, each with
+  an answer of typical length. For translation, it is one request for each batch
+  of texts and one for each batch of their plain versions. A step whose verifier
+  is on adds the verifier's requests, and its line names it, such as
+  `Extraction with its verifier cost estimate`. For the same form, that about
+  doubled each step's likely cost. See
   [Review answers with a verifier](../verifiers/#what-a-verifier-costs).
 - **At most** is the worst case: every check retry used, each answer as long as
-  allowed. Most runs cost far less.
+  allowed. Most runs cost far less. Each step's answers may be as long as its
+  `max_output_tokens`, 128,000 tokens for assembly and 32,000 for the other
+  steps by default, so assembly's maximum is far higher than its likely cost.
+  The likely cost counts answers of typical length, so it changes with
+  `max_output_tokens` only when the setting is lower than that.
 
 The survey's estimate counts the PDF's pages and the text sent with it. Page
 extraction's counts each page's image, the images of the neighboring pages its
@@ -51,14 +71,45 @@ Page-break verification's counts two page images and both pages' items for each
 break that will be judged: the breaks without a saved verdict that still fits,
 or every break with `overwrite`. With the verifier on, a break whose saved
 verdict has no second judgment counts only the verifier's request. A break where
-a page has no content items needs no request and costs nothing. Each estimate is
-a rough guide, and real costs can differ.
+a page has no content items needs no request and costs nothing.
+
+Assembly's estimate counts the requests with no saved answer to reuse: each
+decision and chain with its page images, the outline with the whole PDF, and the
+texts to send for their plain versions. Once the verdicts exist, it counts each
+chain they link. Before the page files and verdicts exist, it can't tell which
+breaks carry content across, so it counts a possible chain across each break's
+two pages. Most breaks join nothing, so the likely cost counts a quarter of each
+possible chain's cost, and the maximum counts all of it. It also counts each
+page's stored text for the plain versions then. The outline's PDF counts 3,000
+tokens a page in the likely cost, or the provider's own figure when that is
+lower, and the provider's figure in the maximum. The survey's estimate uses the
+provider's figure for both. With page-break verification's verifier on and
+before the verdicts exist, assembly's maximum also counts a decision at each
+break, since any break's two judgments could differ. Once the verdicts exist,
+both the likely cost and the maximum count a decision only at each break whose
+two judgments differ.
+
+Translation's estimate counts the texts with no saved translation. When assembly
+will write a new `document.json` and the estimate is made before it does,
+translation's estimate counts every page's stored text instead, so it can be
+higher than what translation sends. The estimate is made before then by
+`aestimate` or `estimate`, by an earlier step of the run that sends requests, or
+by assembly before its first request. When assembly makes `document.json` again
+from saved answers alone, it sends no request and makes no estimate. Translation
+then makes its estimate from the new `document.json` and counts only the texts
+with no saved translation. Where an estimate counts a page's stored text, a
+scanned page with little stored text gets only a small allowance, so the
+estimate can be low. Each estimate is a rough guide, and real costs can differ.
 
 The estimate covers only the steps the run will reach. A run that pauses after
 the survey shows only the survey's estimate, and a run that pauses after page
-extraction leaves page-break verification out. So does a run in which a page
-will have no current page file, or a PDF with one page. With `--no-pause`, the
-first run shows every step's estimate.
+extraction leaves page-break verification and the steps after it out. A run in
+which a page will have no current page file leaves out page-break verification
+and assembly, and a PDF with one page leaves out page-break verification. A run
+that will pause after page-break verification leaves out assembly, and a run
+that will pause after assembly leaves out translation. Translation is in the
+estimate only while `translate_to` is set. With `--no-pause`, the first run
+shows every step's estimate.
 
 To see the estimate without running anything, use Python. No API key is needed:
 
@@ -111,8 +162,11 @@ model request:
   spent so far.
 - **Before each request**, it adds the most that request could cost to what has
   been spent and to the most that the requests still in progress could cost.
-  This holds when several pages are extracted, or several breaks judged, at the
-  same time.
+  This holds when several pages are extracted, several breaks judged or several
+  of assembly's or translation's requests sent at the same time. The most a
+  request could cost counts an answer of its step's `max_output_tokens`, 128,000
+  tokens for each of assembly's requests by default, so during assembly a run
+  can count as possibly over `max_cost` while its spend is still far below it.
 
 When the run could go over the limit, pydelity warns you and then:
 
@@ -126,11 +180,12 @@ When the run could go over the limit, pydelity warns you and then:
 Because the first check uses the likely cost, a run can pass it and still reach
 the question partway through, before the request that could go over. Once you
 allow it, the rest of the run goes ahead without asking again. If you say no,
-the run stops and sends no more requests. Page and page-break requests already
-in progress when you answer are canceled, and the provider may still bill them,
-as [What a run spent](#what-a-run-spent) explains. Pages already extracted and
-verdicts already written stay saved. Run it again to continue: the saved files
-are reused, and the spend so far still counts toward `max_cost`.
+the run stops and sends no more requests. Requests already in progress when you
+answer are canceled, and the provider may still bill them, as
+[What a run spent](#what-a-run-spent) explains. Pages already extracted,
+verdicts already written and answers already saved stay saved. Run it again to
+continue: the saved files are reused, and the spend so far still counts toward
+`max_cost`.
 
 ```python
 import pydelity
@@ -150,16 +205,21 @@ pydelity writes one line to `cost.jsonl` in the output folder for each model
 response, with its tokens and cost. Each line names its step and the `agent`
 that made the request: `surveyor` for the survey's own requests, `extractor` for
 the requests that read a page, `judge` for the requests that judge a page break,
-and `verifier` for a verifier's requests in any step. Page extraction's lines
-also name the page, and page-break verification's lines name the page before the
-break in `page_index`. Lines from every run in the folder stay in the file, so
-it is the folder's full spending record.
+`arbiter` for assembly's decisions, `joiner` for its chains, `outliner` for its
+outline, `simplifier` for plain versions in assembly and translation,
+`translator` for translations, and `verifier` for a verifier's requests in any
+step. Page extraction's lines also name the page, and page-break verification's
+lines name the page before the break in `page_index`. Assembly's and
+translation's lines name what the request was about in `target`: a chain's unit
+ID, such as `u-p0003-007`, or a batch, such as `batch 2`. A decision's line
+names the page before its break in `page_index`. Lines from every run in the
+folder stay in the file, so it is the folder's full spending record.
 
 `run.json` sums it up under `cost`:
 
 - `run_usd`: what this run spent
-- `by_step`: this run's spend by step, `survey`, `extraction` and `page_breaks`,
-  each with its verifier's requests included
+- `by_step`: this run's spend by step, `survey`, `extraction`, `page_breaks`,
+  `assembly` and `translation`, each with its verifier's requests included
 - `output_folder_usd`: what every run in the folder has spent
 - `unpriced_requests`: this run's requests with no known price
 
@@ -170,7 +230,9 @@ field.
 
 The ledger only knows what the provider reported. A request that timed out on
 pydelity's side, or that was still in progress when the run stopped, may still
-have been billed, with no line in `cost.jsonl`. See
+have been billed, with no line in `cost.jsonl`. An assembly request that stopped
+after its answer had started has a line with the tokens the provider reported
+until then. See
 [Failed requests and retries](../models-and-providers/#failed-requests-and-retries).
 
 ## Prices
@@ -209,12 +271,14 @@ uses it. A cache price of `0` counts as free.
   stopped run picks up where it left off. See [Rerun and resume](../reruns/).
 - Keep the pause on and check the survey before paying for page extraction. A
   wrong survey makes every page that depends on it wrong. In the same way, check
-  the page files before paying for page-break verification.
+  the page files before paying for page-break verification, the verdicts before
+  paying for assembly, and the document before paying for translation.
 - Extract only the pages you need with `pages`, or try a few pages first, such
   as `--pages 1-3`, before the rest.
-- Lower `effort` under `advanced.survey`, `advanced.extraction` or
-  `advanced.page_breaks` to `medium` or `low`. The model thinks less, which
-  costs less and can make the answer less reliable.
+- Lower `effort` under `advanced.survey`, `advanced.extraction`,
+  `advanced.page_breaks`, `advanced.assembly` or `advanced.translation` to
+  `medium` or `low`. The model thinks less, which costs less and can make the
+  answer less reliable.
 - Lower `check_retries` to send fewer answers back to the model. Problems left
   in the last answer go on the review list instead.
 - Show fewer neighboring pages. Each one adds a full-size image to every page
@@ -222,9 +286,13 @@ uses it. A cache price of `0` counts as free.
   alone, set `advanced.extraction.neighbor_pages` to `0`. See
   [Choose the neighboring pages](../page-extraction/#choose-the-neighboring-pages).
 - Leave the verifiers off, which is the default, or turn on only the one you
-  need with `advanced.survey.verify`, `advanced.extraction.verify` or
-  `advanced.page_breaks.verify`. The survey's verifier sends the whole PDF
+  need with `advanced.survey.verify`, `advanced.extraction.verify`,
+  `advanced.page_breaks.verify`, `advanced.assembly.verify` or
+  `advanced.translation.verify`. The survey's verifier sends the whole PDF
   again, and page-break verification's sends each break's request again.
-- Try a cheaper model, for page extraction or page-break verification only if
-  you like, with `advanced.extraction.model` or `advanced.page_breaks.model`.
-  Compare the estimates first with `pydelity.aestimate`.
+- Turn plain versions off with `--no-plain-text` if you don't need them. For the
+  form above, that lowered assembly's estimate to about $0.06 and translation's
+  to about $0.17.
+- Try a cheaper model for one step, such as `advanced.extraction.model`,
+  `advanced.assembly.model` or `advanced.translation.model`. Compare the
+  estimates first with `pydelity.aestimate`.

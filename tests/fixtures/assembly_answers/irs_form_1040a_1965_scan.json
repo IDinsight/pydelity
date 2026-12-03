@@ -1,0 +1,17 @@
+{
+  "chains": {},
+  "decisions": {},
+  "outline": {
+    "left_out": [
+      {
+        "reason": "The tax year printed beside the form's title. It heads no section.",
+        "unit": "u-p0000-002"
+      }
+    ],
+    "nodes": [
+      { "parent": null, "unit": "u-p0000-001" },
+      { "parent": "u-p0000-001", "unit": "u-p0001-005" }
+    ],
+    "unmatched": []
+  }
+}

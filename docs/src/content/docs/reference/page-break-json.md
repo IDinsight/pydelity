@@ -93,16 +93,20 @@ What a break's verdict depends on, which its fingerprint covers.
 
 A problem a person should review.
 
-- `check` (one of `ids`, `continues`, `duplicates`, `joins`, `furniture`,
-  `header_rows`, `repeats`, `markers` or `verdicts_differ` or `start_markers` or
+- `check` (one of `references`, `kinds`, `coverage`, `verdict_joins`, `tree`,
+  `order`, `headings`, `navigation`, `plain_versions` or one of `chain_split`,
+  `contents_unmatched`, `heading_left_out`, `verdict_not_applied` or one of
+  `ids`, `continues`, `duplicates`, `joins`, `furniture`, `header_rows`,
+  `repeats`, `markers` or `verdicts_differ` or `start_markers` or
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
-  `form_fields`, `text_dropped`, `text_added` or `no_matching_label` or one of
-  `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
-  `writing_direction`, `languages`, `artifact_label` or one of
-  `rotation_differs`, `page_number_differs` or `verifier`; required): What found
-  the problem: a check, a hint or another source. `step` says whose, since two
-  steps can have checks and hints of the same name.
+  `form_fields`, `text_dropped`, `text_added`, `images_dropped` or
+  `no_matching_label` or one of `labels`, `regions`, `rotation`,
+  `page_numbering`, `artifacts`, `writing_direction`, `languages`,
+  `artifact_label` or one of `rotation_differs`, `page_number_differs` or one of
+  `translations`, `plain_versions` or `verifier`; required): What found the
+  problem: a check, a hint or another source. `step` says whose, since two steps
+  can have checks and hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
@@ -120,8 +124,8 @@ A problem a person should review.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies. For page-break verification, it is the
   page before the break.
-- `step` (one of `survey`, `extraction`, `page_breaks`; required): The step
-  whose check found the problem.
+- `step` (one of `survey`, `extraction`, `page_breaks`, `assembly`,
+  `translation`; required): The step whose check found the problem.
 
 ## `verdict`
 
@@ -257,7 +261,15 @@ A piece of content that carries on from the earlier page to the later page.
   cell's text starts a new line, such as a new bullet or sub-heading, `repeat`
   when the later cell only repeats the earlier cell's text, such as a row label
   printed again, so that the text is kept once, or null when either cell has no
-  text. Null for every other join.
+  text. A cell that `continuing_cells` names as a later cell gets null, since
+  its continuing cell says how it joins. Null for every other join.
+- `continuing_cells` (list of objects
+  ([`verdict.pieces[].continuing_cells[]`](#verdictpiecescontinuing_cells)) or
+  null; required): For `append_rows` and `merge_split_row`, each cell of the
+  earlier page's table that goes on past the break and covers rows on the later
+  page, such as a label that spans the rows beside it. Empty when no cell goes
+  on. The first row after the break is still a new row, or the split row's
+  continuation, as the join says. Null for every other join.
 - `earlier_entry` (string or null; required): When the piece ends in a list
   entry on the earlier page, that entry's ID; null otherwise.
 - `earlier_item` (string; required): The ID of the item where the piece ends on
@@ -289,6 +301,25 @@ Text that marks where a new unit of content starts.
 
 - `description` (string; required): What starts where the text appears.
 - `text` (string; required): The text, as printed.
+
+## `verdict.pieces[].continuing_cells[]`
+
+A cell of the earlier page's table that goes on past the break.
+
+- `earlier_cell` (integer; required): The cell's position in its row of the
+  earlier page's table, from 0.
+- `earlier_row` (integer; required): The position of the cell's row in the
+  earlier page's table, from 0. The rows the cell spans reach that table's last
+  row.
+- `later_cell` (integer or null; required): The position, from 0, of the cell
+  under it in the later page's table's first row after the repeated header rows,
+  or null when that row has no cell under it.
+- `text_join` (one of `space`, `no_space`, `dehyphenate`, `newline`, `repeat` or
+  null; required): How the later cell's text joins the earlier cell's text, with
+  the values of `cell_joins`: `space`, `no_space`, `dehyphenate`, `newline`, or
+  `repeat` when the later cell only repeats the earlier cell's text, so that the
+  text is kept once. Null when either cell has no text, or when there is no
+  later cell.
 
 ## `verdict.pieces[].markers[]`
 

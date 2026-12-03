@@ -13,6 +13,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 # Package Library
+from pydelity.assembling.schemas import DocumentFile
 from pydelity.costs.schemas import LedgerEntry, Money
 from pydelity.errors import WarningCode
 from pydelity.extracting.schemas import PageFile
@@ -207,6 +208,12 @@ class RunResult(BaseModel):
     """Verdict files, in break order. A run returns its verdicts, none when
     page-break verification was skipped. `pydelity.load` returns the verdict files
     made from the PDF in ``pdf_facts.json`` and from the page files it returns."""
+
+    document: DocumentFile | None
+    """The contents of ``document.json``. A run returns the document it assembled or
+    reused, and ``None`` when assembly was skipped. `pydelity.load` returns it only
+    when it was made from the PDF in ``pdf_facts.json`` and from every page file and
+    verdict file it returns."""
 
     facts: PdfFacts | None
     """The contents of ``pdf_facts.json``."""

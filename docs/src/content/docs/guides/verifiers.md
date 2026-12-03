@@ -6,14 +6,16 @@ description:
 ---
 
 A verifier is a second request to a step's own model. The survey, page
-extraction and page-break verification each have one.
+extraction, page-break verification, assembly and translation each have one.
 
 The survey's and page extraction's verifiers review the step's answer against
 the PDF after the code checks, and look for mistakes that code can't find. Each
 either passes the answer or lists the problems it found, usually with a
 corrected answer. Page-break verification's verifier judges each page break a
 second time without seeing the first verdict, and pydelity compares the two
-verdicts.
+verdicts. Assembly's and translation's verifiers review each model answer
+against the request it answered, and pass it or list its problems, usually with
+a corrected answer.
 
 Verifiers are off by default, because each verifier request costs money. Without
 one, a step checks its answers with code only, and every difference from what
@@ -42,8 +44,9 @@ result = await pydelity.arun("document.pdf", verify=True)
 config file's `verify`, or `false` when the file doesn't set it.
 
 To turn one step's verifier on or off whatever `verify` is, set
-`advanced.survey.verify`, `advanced.extraction.verify` or
-`advanced.page_breaks.verify` to `true` or `false`. When one is unset (`null`),
+`advanced.survey.verify`, `advanced.extraction.verify`,
+`advanced.page_breaks.verify`, `advanced.assembly.verify` or
+`advanced.translation.verify` to `true` or `false`. When one is unset (`null`),
 that step follows `verify`. These settings go in a config file or come from
 Python, with no command-line option:
 
@@ -69,6 +72,13 @@ advanced:
     verify: true
 ```
 
+```yaml
+# Review each of assembly's answers, and turn no other verifier on.
+advanced:
+  assembly:
+    verify: true
+```
+
 ```python
 import pydelity
 
@@ -82,8 +92,10 @@ A verifier uses its step's model and settings. The survey's verifier uses the
 survey's model and the `advanced.survey` settings, page extraction's uses page
 extraction's model and the `advanced.extraction` settings, and page-break
 verification's uses that step's model and the `advanced.page_breaks` settings.
-Each step's `instructions`, `effort`, `max_output_tokens`,
-`request_timeout_seconds` and `check_retries` apply to its verifier too.
+Assembly's and translation's use their step's model and the `advanced.assembly`
+or `advanced.translation` settings. Each step's `instructions`, `effort`,
+`max_output_tokens`, `request_timeout_seconds` and `check_retries` apply to its
+verifier too.
 
 ## What each verifier does
 
@@ -126,6 +138,21 @@ first verdict, so it judges the break on its own. Its verdict goes through the
 first verdict does. pydelity then compares the two verdicts. See
 [Judge each break twice](../page-breaks/#judge-each-break-twice).
 
+**Assembly's verifier** reviews each decision at a break whose two verdicts
+differ, each chain's answer, the outline and each batch of plain versions, right
+after the answer passes its checks or runs out of retries. Its request is the
+answer's own request, with the page images or the PDF it carried, followed by
+the answer and the checks it still fails. It looks for what code can't find,
+such as items joined in the wrong order, a table whose columns don't line up, a
+heading under the wrong parent or a plain version that changes words. A decision
+is reviewed before any chain is found from it. See
+[Review each answer](../assembly/#review-each-answer).
+
+**Translation's verifier** reviews each batch of translations and each batch of
+their plain versions in the same way, with the texts the batch sent. It looks
+for a mistranslation, a dropped part of a text or a name that shouldn't have
+been translated. See [Translate the document](../translation/).
+
 ## What the verifier changes
 
 For the survey and page extraction:
@@ -143,24 +170,37 @@ For the survey and page extraction:
 
 A kept correction is not reviewed again.
 
-For page-break verification, the first verdict is always kept:
+For page-break verification, the verdict file always keeps the first verdict:
 
 - **The two verdicts match.** The comparison adds nothing to the review list.
 - **They differ.** Each difference goes on the review list as a
-  `verdicts_differ` issue. The first verdict stays the kept verdict, and no
-  third request settles the difference.
+  `verdicts_differ` issue. The first verdict stays the kept verdict in the
+  verdict file. Assembly asks its model to decide the break and uses the
+  decision in place of the first verdict. See
+  [Breaks whose verdicts differ](../assembly/#breaks-whose-verdicts-differ).
+
+For assembly and translation:
+
+- **The verifier passes the answer.** pydelity uses the answer.
+- **It finds problems and gives a correction that passes every check.** The
+  correction goes through the same checks as the answer, with retries, and is
+  used in place of the answer. The problems stay in the answer's record in
+  `document.json`, and none goes on the review list.
+- **It finds problems and gives no correction, or its correction still fails a
+  check.** pydelity uses the answer and puts each problem on the review list as
+  a `verifier` issue.
 
 ## The review list with and without a verifier
 
 Which issues go on the review list depends on whether a verifier ran and what it
 decided. For the survey and page extraction:
 
-| Issue                                                                                                           | No verifier | Passed, or correction kept | Problems, correction not kept |
-| --------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------- | ----------------------------- |
-| A check that the kept answer still fails, in the survey or on a page                                            | Listed      | Listed                     | Listed                        |
-| The survey's differences from the measured facts (`rotation_differs`, `page_number_differs`)                    | Listed      | Not listed                 | Listed                        |
-| A page's differences from its hints (`reading_order`, `artifacts`, `form_fields`, `text_dropped`, `text_added`) | Listed      | Not listed                 | Listed                        |
-| Each problem the verifier found (`verifier`)                                                                    | —           | Not listed                 | Listed                        |
+| Issue                                                                                                                             | No verifier | Passed, or correction kept | Problems, correction not kept |
+| --------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------- | ----------------------------- |
+| A check that the kept answer still fails, in the survey or on a page                                                              | Listed      | Listed                     | Listed                        |
+| The survey's differences from the measured facts (`rotation_differs`, `page_number_differs`)                                      | Listed      | Not listed                 | Listed                        |
+| A page's differences from its hints (`reading_order`, `artifacts`, `form_fields`, `text_dropped`, `text_added`, `images_dropped`) | Listed      | Not listed                 | Listed                        |
+| Each problem the verifier found (`verifier`)                                                                                      | —           | Not listed                 | Listed                        |
 
 For page-break verification:
 
@@ -174,6 +214,11 @@ For page-break verification:
 A box in two forms is listed whichever of the two verdicts records it. See
 [A box in two forms](../page-breaks/#a-box-in-two-forms).
 
+For assembly and translation, a check that the answer used still fails, and the
+other issues assembly lists, such as `chain_split` or `heading_left_out`, are
+listed with or without a verifier. The verifier adds its problems (`verifier`)
+only when its correction isn't used.
+
 A difference left off the list is still saved, in the `hints` of
 `pdf_survey.json`, the page file or the verdict file. A difference from a hint
 never sends an answer or a correction back, with or without a verifier. See
@@ -184,14 +229,15 @@ never sends an answer or a correction back, with or without a verifier. See
 ## What a verifier costs
 
 Each verifier adds at least one request: one for the survey, one for each page
-it reviews and one for each page break it judges again. The survey's verifier
-sends the whole PDF again, so a reviewed survey costs about twice as much as one
-without. Page-break verification's verifier sends each break's request again, so
-it costs about as much as the first judgment. When the verifier's request
-follows soon after the first judgment, a provider that caches prompts, such as
-Anthropic, can read most of its input from the cache, and it then costs much
-less. The cost estimate doesn't count caching, so it can be higher than what you
-pay. Check retries add more.
+it reviews, one for each page break it judges again and one for each of
+assembly's and translation's answers. The survey's verifier sends the whole PDF
+again, so a reviewed survey costs about twice as much as one without. Page-break
+verification's verifier sends each break's request again, so it costs about as
+much as the first judgment. When the verifier's request follows soon after the
+first judgment, a provider that caches prompts, such as Anthropic, can read most
+of its input from the cache, and it then costs much less. The cost estimate
+doesn't count caching, so it can be higher than what you pay. Check retries add
+more.
 
 The cost estimate includes a step's verifier when it will run, and names it. For
 a 2-page scanned form with the default model, the survey's estimate without a
@@ -201,18 +247,26 @@ verifier was about $0.24, at most $2.53, and with one:
 Survey with its verifier cost estimate: about $0.47, at most $5.46 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
-Page extraction's estimate for both pages was about $0.27, at most $4.94, and
+Page extraction's estimate for both pages was about $0.27, at most $4.95, and
 with its verifier:
 
 ```text
-Extraction with its verifier cost estimate: about $0.54, at most $10.67 (2 pages, up to 12 requests to anthropic:claude-opus-5-5)
+Extraction with its verifier cost estimate: about $0.55, at most $10.68 (2 pages, up to 12 requests to anthropic:claude-opus-5-5)
 ```
 
-Page-break verification's estimate for the form's one break was about $0.14, at
-most $2.49, and with its verifier:
+Page-break verification's estimate for the form's one break was about $0.15, at
+most $2.50, and with its verifier:
 
 ```text
-Page-break verification with its verifier cost estimate: about $0.29, at most $4.99 (1 break, up to 6 requests to anthropic:claude-opus-5-5)
+Page-break verification with its verifier cost estimate: about $0.29, at most $5.01 (1 break, up to 6 requests to anthropic:claude-opus-5-5)
+```
+
+Assembly's estimate was about $0.10, at most $18.65, and translation's into
+French about $0.20, at most $4.64. With their verifiers:
+
+```text
+Assembly with its verifier cost estimate: about $0.20, at most $40.38 (up to 12 requests to anthropic:claude-opus-5-5)
+Translation with its verifier cost estimate: about $0.44, at most $10.05 (up to 12 requests to anthropic:claude-opus-5-5)
 ```
 
 `pydelity.aestimate` gives the same figures without an API key, and each step's
@@ -226,13 +280,18 @@ covers verifier requests like any other. See [Control costs](../costs/).
   `found 2 problems and its correction was kept` or
   `found 2 problems, listed for review`, or `no verifier ran`. Each page break's
   card has one too: `its verdict matches`, `its verdict differs in 1 place`
-  followed by each difference, or `no verifier ran`.
+  followed by each difference, or `no verifier ran`. The "Document" section's
+  "Verifier" line counts assembly's answers, such as
+  `6 of 6 answers reviewed: 4 passed, 1 corrected, 1 listed for review`, and its
+  tables of model answers give each answer's outcome, as for a page.
 - **The command's log.** With `--verbose`, the survey's line and each page's
   line give the outcome: `verifier passed`, `verifier corrected the survey` (or
   `verifier corrected the extraction` on a page), such as
   `verifier found 2 problems`, or `no verifier`. Each page break's line says
   `verifier agrees`, `verifier differs in 2 places` with the number of
-  differences, or `no verifier`.
+  differences, or `no verifier`. Each of assembly's and translation's verifier
+  requests has a line such as `Outline, verifier: passed the answer` or
+  `Outline, verifier: found 2 problems; its correction passed the checks`.
 - **The output files.** `verification` in `pdf_survey.json` and in each page
   file is `null` when no verifier ran. Otherwise it holds the verdict as the
   verifier gave it (`passed`, the `problems` it found and any `corrected`
@@ -244,10 +303,23 @@ covers verifier requests like any other. See [Control costs](../costs/).
   verifier's own verdict (`verdict`), how many verdicts it took (`attempts`),
   each check's result on it (`checks`) and each way it differs from the kept
   verdict (`differences`), so you can count how often the two verdicts differ.
+  In `document.json`, each entry of `assembly.answers` and `translation.answers`
+  has a `verification`, `null` when no verifier reviewed the answer.
+  `assembly.verified` is `true` only when assembly's verifier was on in the run
+  that assembled the document and every answer used has a verifier review. A
+  later run that reuses the assembled document keeps the value, so it can stay
+  `true` in a run with the verifier off (see
+  [Turn a verifier on or off later](#turn-a-verifier-on-or-off-later)).
+  `translation.verified` works the same way for the run that made the
+  translations. When assembly makes `document.json` again and keeps the earlier
+  translations, `translation.verified` also keeps its value until translation
+  runs again.
 - **The costs.** Each line of `cost.jsonl` names the request's `agent`:
   `surveyor` or `verifier` for the survey, `extractor` or `verifier` for page
-  extraction, and `judge` or `verifier` for page-break verification. A step's
-  cost in `run.json` includes its verifier.
+  extraction, `judge` or `verifier` for page-break verification, `arbiter`,
+  `joiner`, `outliner`, `simplifier` or `verifier` for assembly, and
+  `translator`, `simplifier` or `verifier` for translation. A step's cost in
+  `run.json` includes its verifier.
 
 The [pdf_survey.json](../../reference/pdf-survey-json/#verification),
 [page file](../../reference/page-json/#verification) and
@@ -262,8 +334,10 @@ file has no verification. Turning page-break verification's verifier on keeps
 each saved verdict that has no second judgment and asks only for the second
 judgment, as long as nothing the verdict was made from has changed. A break with
 no request, because a page of it has no content items, gets no second judgment.
-With `--verbose`, the command says so for each survey, page or break. Outputs
-that already have a verifier's verdict are reused as usual.
+With `--verbose`, the command says so for each survey, page or break. Turning
+assembly's or translation's verifier on keeps each saved answer that no verifier
+reviewed and asks only for its review. Outputs that already have a verifier's
+verdict are reused as usual.
 
 Turning a verifier off keeps the outputs made with it, which costs nothing. To
 make them again without the verifier, use `overwrite`. See
@@ -283,7 +357,8 @@ A verifier request fails in the same ways as the step's own request: a provider
 error that lasts through the retries, a timeout, a refusal, an answer that runs
 out of output tokens, or no verdict in the form pydelity expects. The run stops.
 The command shows the error and exits with code 1, and in Python the error is a
-`ProviderError`, `SurveyError`, `ExtractionError` or `PageBreakError`.
+`ProviderError`, `SurveyError`, `ExtractionError`, `PageBreakError`,
+`AssemblyError` or `TranslationError`.
 
 When the survey's verifier fails, pydelity saves no new `pdf_survey.json` and
 leaves an existing one as it was. The upload is kept for the next run, which
@@ -293,4 +368,6 @@ as described in
 and when a page break's verifier fails, the break fails as described in
 [When page-break verification fails](../models-and-providers/#when-page-break-verification-fails).
 The break's first verdict is already saved, so the next run with the verifier on
-asks only for the second judgment.
+asks only for the second judgment. In the same way, an answer of assembly or
+translation is saved before its verifier's request, so the next run asks only
+for the review.

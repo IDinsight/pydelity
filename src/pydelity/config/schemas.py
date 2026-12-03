@@ -28,9 +28,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Package Library
 from pydelity.providers.profiles import (
+    DEFAULT_ASSEMBLY_MODEL,
     DEFAULT_EXTRACTION_MODEL,
     DEFAULT_PAGE_BREAKS_MODEL,
     DEFAULT_SURVEY_MODEL,
+    DEFAULT_TRANSLATION_MODEL,
     ModelChoice,
     parse_model,
 )
@@ -216,6 +218,56 @@ def _int_as_page(value: object) -> object:
     return value
 
 
+class AssemblyConfig(BaseModel):
+    """Settings for assembly, which writes ``document.json``.
+
+    They apply to assembly's requests and to its verifier's requests alike.
+    """
+
+    model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
+
+    check_retries: Annotated[int, Field(ge=0, le=5)] = 2
+    """How many times a model may answer again after failing assembly's checks."""
+
+    concurrent_requests: Annotated[int, Field(ge=1, le=32)] = 8
+    """How many of assembly's requests run at the same time."""
+
+    effort: Literal["low", "medium", "high"] = "high"
+    """How hard the model thinks before answering."""
+
+    instructions: Annotated[str, AfterValidator(_blank_as_unset)] | None = None
+    """What is particular, different or nuanced about this PDF, in your own words, for
+    assembly's model and its verifier, such as how its content carries on across pages,
+    how its headings nest, or what else its plain versions should leave out. Blank
+    text counts as unset."""
+
+    keep_page_furniture: bool = False
+    """Whether page furniture, such as running headers, footers and page numbers, goes
+    into the reading flow where page extraction placed it. Otherwise
+    ``document.json`` keeps it apart from the reading flow."""
+
+    max_output_tokens: Annotated[int, Field(gt=0)] = 128_000
+    """The most tokens one of assembly's answers may contain, thinking included. The
+    default is the most that assembly's default model gives in one answer. A model
+    that allows fewer needs this lowered to that model's maximum. The cost estimate's
+    maximum and the spend held against ``max_cost`` count this many output tokens for
+    each of assembly's requests."""
+
+    model: Annotated[str, AfterValidator(_check_model_setting)] | None = None
+    """The model for assembly, as ``<provider>:<model-id>``; ``model``, or else
+    assembly's default, if unset."""
+
+    request_timeout_seconds: Annotated[float, Field(gt=0)] = 3_600
+    """How long to wait, in seconds, for each part of one of assembly's requests.
+    Assembly's requests stream, so this limits each wait for the provider to connect,
+    to take the request or to send the next part of the answer, not the time the
+    whole answer takes. The model sends nothing while it thinks, so one wait can last
+    as long as its thinking."""
+
+    verify: bool | None = None
+    """Whether a verifier reviews each of assembly's answers; ``verify`` if unset."""
+
+
 class ExtractionConfig(BaseModel):
     """Settings for page extraction.
 
@@ -345,6 +397,43 @@ class SurveyConfig(BaseModel):
     """Whether a verifier reviews the survey's answer; ``verify`` if unset."""
 
 
+class TranslationConfig(BaseModel):
+    """Settings for translation, which adds translations to ``document.json``.
+
+    They apply to translation's requests and to its verifier's requests alike.
+    """
+
+    model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
+
+    check_retries: Annotated[int, Field(ge=0, le=5)] = 2
+    """How many times a model may answer again after failing translation's checks."""
+
+    concurrent_requests: Annotated[int, Field(ge=1, le=32)] = 8
+    """How many of translation's requests run at the same time."""
+
+    effort: Literal["low", "medium", "high"] = "high"
+    """How hard the model thinks before answering."""
+
+    instructions: Annotated[str, AfterValidator(_blank_as_unset)] | None = None
+    """What is particular, different or nuanced about this PDF, in your own words, for
+    translation's model and its verifier, such as terms to keep untranslated, or what
+    else the plain versions of translations should leave out. Blank text counts as
+    unset."""
+
+    max_output_tokens: Annotated[int, Field(gt=0)] = 32_000
+    """The most tokens one model answer may contain, thinking included."""
+
+    model: Annotated[str, AfterValidator(_check_model_setting)] | None = None
+    """The model for translation, as ``<provider>:<model-id>``; ``model``, or else
+    translation's default, if unset."""
+
+    request_timeout_seconds: Annotated[float, Field(gt=0)] = 600
+    """How long to wait for one model request before it counts as failed."""
+
+    verify: bool | None = None
+    """Whether a verifier reviews each of translation's answers; ``verify`` if unset."""
+
+
 class UploadsConfig(BaseModel):
     """Settings for PDFs uploaded to the provider."""
 
@@ -358,6 +447,9 @@ class AdvancedConfig(BaseModel):
     """Settings most runs never need to change."""
 
     model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
+
+    assembly: AssemblyConfig = Field(default_factory=AssemblyConfig)
+    """Settings for assembly."""
 
     extraction: ExtractionConfig = Field(default_factory=ExtractionConfig)
     """Settings for page extraction."""
@@ -375,6 +467,9 @@ class AdvancedConfig(BaseModel):
 
     survey: SurveyConfig = Field(default_factory=SurveyConfig)
     """Settings for the survey step."""
+
+    translation: TranslationConfig = Field(default_factory=TranslationConfig)
+    """Settings for translation."""
 
     uploads: UploadsConfig = Field(default_factory=UploadsConfig)
     """Settings for PDFs uploaded to the provider."""
@@ -423,16 +518,28 @@ class Config(BaseModel):
     """The pages to extract, numbered from 1 as a PDF viewer shows them, such as
     ``1-5,8``; every page if unset. The survey always reads every page.
 
-    Page-break verification runs only when every page has an up-to-date page file,
-    from this run or an earlier one.
+    Page-break verification and assembly run only when every page has an
+    up-to-date page file, from this run or an earlier one.
     """
 
     pause: bool = True
     """Whether to stop after a step that wrote new output, so it can be checked before
-    the next step is paid for."""
+    the next step is paid for. After assembly, only a new decision, chain or outline
+    stops the run before translation, not new plain versions or reviews alone."""
 
     pdf: Annotated[Path, AfterValidator(_check_pdf)]
     """The PDF to process."""
+
+    plain_text: bool = True
+    """Whether each text in ``document.json`` gets a plain version beside it: its words
+    without the marks and notation that annotate them. The text itself stays as
+    printed. Turning it off keeps the plain versions ``document.json`` already holds
+    for text that has not changed."""
+
+    translate_to: Annotated[str, AfterValidator(_check_language_tag)] | None = None
+    """The language to translate ``document.json``'s text into, as a BCP-47 tag such
+    as ``fr``, in standard form; no translation if unset. Turning it off keeps the
+    translations ``document.json`` already holds for text that has not changed."""
 
     verify: bool = False
     """Whether a verifier checks each step's answer.
@@ -440,9 +547,22 @@ class Config(BaseModel):
     For the survey and page extraction, the verifier is a second request to the
     step's model, which checks the answer against the PDF and may correct it. For
     page-break verification, it judges each page break a second time without seeing
-    the first verdict, and each way the two verdicts differ is a review issue. Each
-    verifier request adds cost.
+    the first verdict, and each way the two verdicts differ is a review issue. For
+    assembly, it is a second request about each decision, chain, outline and batch
+    of plain versions, and for translation, about each batch of translations and of
+    their plain versions. It checks the answer against the same request and may
+    correct it. Each verifier request adds cost.
     """
+
+    @property
+    def assembly_model(self) -> ModelChoice:
+        """The assembly model.
+
+        It is ``advanced.assembly.model``, else ``model``, else assembly's default.
+        """
+
+        setting = self.advanced.assembly.model or self.model or DEFAULT_ASSEMBLY_MODEL
+        return parse_model(setting)
 
     @property
     def extraction_model(self) -> ModelChoice:
@@ -485,6 +605,29 @@ class Config(BaseModel):
         return parse_model(self.model or DEFAULT_SURVEY_MODEL)
 
     @property
+    def translation_model(self) -> ModelChoice:
+        """The translation model.
+
+        It is ``advanced.translation.model``, else ``model``, else translation's
+        default.
+        """
+
+        setting = (
+            self.advanced.translation.model or self.model or DEFAULT_TRANSLATION_MODEL
+        )
+        return parse_model(setting)
+
+    @property
+    def verify_assembly(self) -> bool:
+        """Whether assembly's verifier runs.
+
+        It is ``advanced.assembly.verify`` when set, else ``verify``.
+        """
+
+        override = self.advanced.assembly.verify
+        return self.verify if override is None else override
+
+    @property
     def verify_extraction(self) -> bool:
         """Whether page extraction's verifier runs.
 
@@ -512,6 +655,16 @@ class Config(BaseModel):
         """
 
         override = self.advanced.survey.verify
+        return self.verify if override is None else override
+
+    @property
+    def verify_translation(self) -> bool:
+        """Whether translation's verifier runs.
+
+        It is ``advanced.translation.verify`` when set, else ``verify``.
+        """
+
+        override = self.advanced.translation.verify
         return self.verify if override is None else override
 
 

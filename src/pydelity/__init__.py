@@ -14,11 +14,14 @@ from loguru import logger as _logger
 
 # Package Library
 from pydelity.api import (
+    aassemble,
     aestimate,
     aextract,
     ameasure,
     arun,
+    assemble,
     asurvey,
+    atranslate,
     averify_breaks,
     estimate,
     extract,
@@ -26,11 +29,14 @@ from pydelity.api import (
     measure,
     run,
     survey,
+    translate,
     verify_breaks,
 )
+from pydelity.assembling.schemas import DocumentFile
 from pydelity.config.schemas import Config
 from pydelity.costs.schemas import CostEstimate
 from pydelity.errors import (
+    AssemblyError,
     BudgetExceededError,
     ConfigError,
     ExtractionError,
@@ -42,6 +48,7 @@ from pydelity.errors import (
     PydelityError,
     PydelityWarning,
     SurveyError,
+    TranslationError,
 )
 from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline.schemas import RunRecord, RunResult
@@ -49,11 +56,13 @@ from pydelity.surveying.schemas import PdfFacts, PdfSurvey
 from pydelity.verifying.schemas import BreakFile
 
 __all__ = [
+    "AssemblyError",
     "BreakFile",
     "BudgetExceededError",
     "Config",
     "ConfigError",
     "CostEstimate",
+    "DocumentFile",
     "ExtractionError",
     "MissingApiKeyError",
     "OutputError",
@@ -68,12 +77,16 @@ __all__ = [
     "RunRecord",
     "RunResult",
     "SurveyError",
+    "TranslationError",
     "__version__",
+    "aassemble",
     "aestimate",
     "aextract",
     "ameasure",
     "arun",
+    "assemble",
     "asurvey",
+    "atranslate",
     "averify_breaks",
     "estimate",
     "extract",
@@ -81,6 +94,7 @@ __all__ = [
     "measure",
     "run",
     "survey",
+    "translate",
     "verify_breaks",
 ]
 
