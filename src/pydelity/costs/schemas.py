@@ -39,10 +39,6 @@ class StepEstimate(_Record):
     a step that sends requests about each) with a typical answer; ``None`` when
     unpriced."""
 
-    max_usd: Money | None
-    """The most the step can cost: every allowed retry, each with the longest answer
-    allowed; ``None`` when unpriced."""
-
     model: str
     """The model, as ``<provider>:<model-id>``."""
 
@@ -60,21 +56,18 @@ class StepEstimate(_Record):
     """Whether the step's saved output will be reused, so it costs nothing."""
 
     verifier: bool
-    """Whether ``expected_usd``, ``max_usd`` and ``requests_max`` include the step's
-    verifier requests; ``False`` for a reused step."""
+    """Whether ``expected_usd`` and ``requests_max`` include the step's verifier
+    requests; ``False`` for a reused step."""
 
 
 class CostEstimate(_Record):
-    """A run's likely and maximum cost, estimated before it spends anything."""
+    """A run's likely cost, estimated before it spends anything."""
 
     expected_usd: Money | None
     """The steps' likely cost; ``None`` when a model is unpriced."""
 
     max_cost: Money | None
     """The ``max_cost`` setting."""
-
-    max_usd: Money | None
-    """The most the steps can cost; ``None`` when a model is unpriced."""
 
     over_max_cost: bool
     """Whether ``max_cost`` is set and either the folder's spend plus

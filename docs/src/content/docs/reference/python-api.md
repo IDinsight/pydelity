@@ -146,8 +146,8 @@ Estimate what a run on a PDF would cost (the sync version of `aestimate`).
 
 **Returns**
 
-- `CostEstimate`: The expected and largest cost, the output folder's spend so
-  far, and whether the run would go over `max_cost`.
+- `CostEstimate`: The expected cost, the output folder's spend so far, and
+  whether the run would go over `max_cost`.
 
 **Raises**
 
@@ -191,8 +191,8 @@ every page's stored text. No API key is needed.
 
 **Returns**
 
-- `CostEstimate`: The expected and largest cost, the output folder's spend so
-  far, and whether the run would go over `max_cost`.
+- `CostEstimate`: The expected cost, the output folder's spend so far, and
+  whether the run would go over `max_cost`.
 
 **Raises**
 
@@ -841,8 +841,7 @@ writes no `run.json` and no report, and does not prompt for input.
   allow it.
 - [`Config`](../configuration/): All the settings for a pydelity run.
 - `ConfigError`: One or more settings are invalid.
-- `CostEstimate`: A run's likely and maximum cost, estimated before it spends
-  anything.
+- `CostEstimate`: A run's likely cost, estimated before it spends anything.
 - [`DocumentFile`](../document-json/): The contents of `document.json`: the
   whole PDF as one document.
 - `ExtractionError`: Page extraction could not get a usable answer for a page.

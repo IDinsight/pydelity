@@ -236,8 +236,8 @@ async def aestimate(
     Returns
     -------
     CostEstimate
-        The expected and largest cost, the output folder's spend so far, and whether
-        the run would go over ``max_cost``.
+        The expected cost, the output folder's spend so far, and whether the run
+        would go over ``max_cost``.
 
     Raises
     ------
@@ -816,8 +816,8 @@ def estimate(
     Returns
     -------
     CostEstimate
-        The expected and largest cost, the output folder's spend so far, and whether
-        the run would go over ``max_cost``.
+        The expected cost, the output folder's spend so far, and whether the run
+        would go over ``max_cost``.
 
     Raises
     ------

@@ -20,8 +20,8 @@ has pages to extract, otherwise in page-break verification when it has breaks to
 judge, otherwise in assembly when it has a request to make, otherwise in translation.
 Before the verdicts exist, assembly is estimated as one chain across each break's two
 pages, and, when page-break verification's verifier is on, a decision at each break
-counts in the maximum. Before ``document.json`` exists, translation is estimated from
-every page's text layer.
+counts in the request count. Before ``document.json`` exists, translation is estimated
+from every page's text layer.
 
 ``run.json`` is written when the run starts, with status ``running``, and again when
 it ends: ``completed``, ``paused`` (after a new survey, new page files or new verdict
@@ -62,7 +62,6 @@ from pydelity.assembling.assembly import (
     chain_request_sizes,
     chain_request_sizes_before_verdicts,
     decision_request_sizes,
-    decision_request_sizes_before_verdicts,
     outline_request_size,
     outline_request_size_before_verdicts,
     plain_request_sizes,
@@ -563,7 +562,7 @@ def _assembly_before_verdicts(*, config: Config, facts: PdfFacts) -> list[StepEs
     config
         The run's settings.
     facts
-        The facts, for each page's text-layer characters.
+        The facts, for the page count and each page's text-layer characters.
 
     Returns
     -------
@@ -571,9 +570,12 @@ def _assembly_before_verdicts(*, config: Config, facts: PdfFacts) -> list[StepEs
         The step's estimate: a possible chain across each break's two pages, the
         outline, the batches of plain versions while ``plain_text`` is on and, when
         page-break verification's verifier is on, a decision at each break in the
-        maximum.
+        request count.
     """
 
+    # A decision is possible at each break only when page-break verification's
+    # verifier is on. A PDF has at least one page.
+    breaks = len(facts.facts.pages) - 1
     return [
         estimate_assembly(
             chains=[],
@@ -586,9 +588,7 @@ def _assembly_before_verdicts(*, config: Config, facts: PdfFacts) -> list[StepEs
             possible_chains=chain_request_sizes_before_verdicts(
                 config=config, facts=facts.facts
             ),
-            possible_decisions=decision_request_sizes_before_verdicts(
-                config=config, facts=facts.facts
-            ),
+            possible_decisions=breaks if config.verify_page_breaks else 0,
         )
     ]
 
@@ -1763,7 +1763,7 @@ def _log_estimate(estimate: CostEstimate) -> None:
             summary.info(
                 "{name}: the saved output would be reused, nothing to spend", name=name
             )
-        elif step.expected_usd is None or step.max_usd is None:
+        elif step.expected_usd is None:
             summary.info(
                 "{name} cost estimate: unknown, no price is known for {model} "
                 "(at most {requests} requests)",
@@ -1773,11 +1773,10 @@ def _log_estimate(estimate: CostEstimate) -> None:
             )
         else:
             summary.info(
-                "{name} cost estimate: about {expected}, at most {maximum} "
+                "{name} cost estimate: about {expected} "
                 "({amount}up to {requests} requests to {model})",
                 amount=_amount_text(step),
                 expected=format_usd(step.expected_usd),
-                maximum=format_usd(step.max_usd),
                 model=step.model,
                 name=name,
                 requests=step.requests_max,
@@ -2201,7 +2200,7 @@ def _planned_estimate(plan: AssemblyPlan, *, config: Config) -> StepEstimate:
         outline=outline_request_size(plan),
         plain=plain_request_sizes(plan),
         possible_chains=[],
-        possible_decisions=[],
+        possible_decisions=0,
     )
 
 

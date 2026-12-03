@@ -117,7 +117,6 @@ from pydelity.assembling.prompts import (
     PLAIN_BATCH_CHARS,
     PROMPT_VERSION,
     PlainBatch,
-    arbiter_instructions,
     decide_break,
     join_chain,
     joiner_instructions,
@@ -206,10 +205,6 @@ _CHAIN_KIND = "chain"
 # The kind of a decision's answer file, the start of its name.
 _DECISION_KIND = "decision"
 
-# What one judgment of a break adds to a decision request, in characters, for the
-# estimate before the verdicts exist.
-_JUDGMENT_CHARS = 2_000
-
 # The kind of the outline's answer file, the start of its name.
 _OUTLINE_KIND = "outline"
 
@@ -218,9 +213,9 @@ _OUTLINE_KIND = "outline"
 # contents-page lines.
 _OUTLINE_PAGE_CHARS = 500
 
-# What the text sent about one page of a chain or decision holds, in characters,
-# besides twice the page's text-layer characters, for the estimate before the page
-# files exist. It is the allowance page-break verification's estimate uses for a page.
+# What the text sent about one page of a chain holds, in characters, besides twice
+# the page's text-layer characters, for the estimate before the page files exist. It
+# is the allowance page-break verification's estimate uses for a page.
 _PAGE_ALLOWANCE_CHARS = 6_000
 
 # The kind of a batch of plain versions' answer file, the start of its name.
@@ -3053,40 +3048,6 @@ def decision_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
             )
         )
     return sizes
-
-
-def decision_request_sizes_before_verdicts(
-    *, config: Config, facts: Facts
-) -> list[AssemblyRequestSize]:
-    """Size the decision requests that could be made, before the verdicts exist.
-
-    A decision is possible at a break only when page-break verification's verifier
-    is on. Each page adds an allowance plus twice its text-layer characters to the
-    instructions, the answer format and two judgments.
-
-    Parameters
-    ----------
-    config
-        The run's settings.
-    facts
-        The measured facts, for the page count and each page's text-layer
-        characters.
-
-    Returns
-    -------
-    list[AssemblyRequestSize]
-        One request size per break, in break order, or nothing when page-break
-        verification's verifier is off.
-    """
-
-    if not config.verify_page_breaks:
-        return []
-    fixed = (
-        len(arbiter_instructions(config.advanced.assembly.instructions))
-        + len(json.dumps(BreakVerdict.model_json_schema()))
-        + 2 * _JUDGMENT_CHARS
-    )
-    return _sizes_before_verdicts(fixed, facts=facts)
 
 
 def outline_request_size(plan: AssemblyPlan) -> AssemblyRequestSize | None:
