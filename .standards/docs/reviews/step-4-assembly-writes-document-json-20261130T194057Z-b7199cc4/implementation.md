@@ -7,7 +7,7 @@ ReviewKind: IMPLEMENTATION
 # Review Report
 
 `Cycle`: `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`
-`ReviewKind`: `IMPLEMENTATION` `Status`: `BLOCKED` `User Style`: `tony`
+`ReviewKind`: `IMPLEMENTATION` `Status`: `COMPLETE` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
 
@@ -15,21 +15,38 @@ ReviewKind: IMPLEMENTATION
   `BROWNFIELD`. Recovery frame 1 (the twelfth user rework, from
   `SYNCHRONIZING`, owner Scoper, `ResumeAt: SYNCHRONIZING`,
   `RerunThrough: REVIEWING_FINAL`) is active, and this review is a rerun state
-  on its route, entered by Tester's `FORWARD` handoff. Outstanding obligations
-  are inactive.
-- **Fourth re-review inputs (current).** Scope `.standards/docs/scope/<id>.md`
-  `185776a0136ea409` (adds `AC-103`, `AC-104`, `AC-106`–`AC-108` and
-  `AC-110`–`AC-113`, retires `AC-105` and `AC-109`), design
-  `.standards/docs/specs/<id>.md` `b84040d0d2aa8d44` (decisions 23–25, the
-  `verdict_joins` spanning-cell rules under **Checks**, **Verdicts**, the
-  `cell` fields, build steps 13–15, risks), plan
-  `.standards/docs/development/<id>.md` `e4b2290b00c7e05d` (`COMPLETE`,
-  DEV-017 to DEV-019 `DONE`), verification report
-  `.standards/docs/verification/<id>.md` `38b948008ecbb57e` (`COMPLETE`,
-  `FULL`, fourth reverification), context `.standards/CONTEXT.md`
-  `9556cdc82e3ca38a` (unchanged). The documentation record `5f8e20775c39fdcd`
-  and the final review were read for context only.
-- Re-review range: `1796771` (the final review's pass; source unchanged since
+  on its route. Frame 2 (F-003 and F-004, owner Architect,
+  `RerunThrough: TESTING`) was popped by Tester's `RESUME` handoff into this
+  state. Outstanding obligations are inactive. `check.mjs` passed at the start.
+- **Fifth re-review inputs (current).** Identities are the first 16 hex digits
+  of SHA-256. Scope `.standards/docs/scope/<id>.md` `185776a0136ea409`
+  (unchanged, so the acceptance set is unchanged), design
+  `.standards/docs/specs/<id>.md` `a22c6a45c34ca3d6` (revised in `23f3e6c`:
+  decision 23, **Joining text**, **Checks** `verdict_joins`, the verdict rules'
+  last-row sentence, the `AC-107` criterion, build step 16, risks, rejected
+  alternatives), plan `.standards/docs/development/<id>.md`
+  `c5c2b84e508a45b6` (`COMPLETE`, DEV-020 `DONE`, approved by the user on
+  2026-12-02), verification report `.standards/docs/verification/<id>.md`
+  `2df942fa188a7670` (`COMPLETE`, `FULL`, fifth reverification, EE 22–25,
+  S01–S12), context `.standards/CONTEXT.md` `9556cdc82e3ca38a` (unchanged).
+  The documentation record `5f8e20775c39fdcd` and the final review were read
+  for context only.
+- Re-review range: `8445816` (the fourth re-review) to `8030c1d` on
+  `tz6/step4`, equal to `origin/tz6/step4`, clean working tree apart from this
+  report. Source commit `c5fdd7a`: `assembling/chains.py`
+  (`ChainContext.stands_on`, `_repeated_cells`, `_cell_joins`),
+  `assembling/validators.py` (`check_verdict_joins` and its helpers),
+  `assembling/prompts.py`, `verifying/prompts.py` and the generated
+  `assembly-checks.md`; `git diff 1c8caa3 c5fdd7a -- src docs` hashes to
+  `f7d4a80e21f5d537`, the identity Developer recorded. Tests: `8030c1d`, whose
+  `git diff c5fdd7a 8030c1d -- tests` (`assembling/test_chains.py` only)
+  hashes to `7f1fc8c50599e2e4`, the identity Tester assessed. `scripts/`,
+  `pyproject.toml`, `uv.lock`, `.github/` and `examples/` are unchanged from
+  `1c8caa3`.
+- Fourth re-review inputs (history): scope `185776a0136ea409`, design
+  `b84040d0d2aa8d44`, plan `e4b2290b00c7e05d`, verification report
+  `38b948008ecbb57e`, context `9556cdc82e3ca38a`.
+- Fourth re-review range (history): `1796771` (the final review's pass; source unchanged since
   this report's third re-review at `b459d04`, apart from Documenter's
   `scripts/generate_reference_docs.py` change in `bf33248`, which the final
   review assessed) to `8445816` on `tz6/step4`, equal to `origin/tz6/step4`.
@@ -53,6 +70,10 @@ ReviewKind: IMPLEMENTATION
   `b3070c5` to `b50aa19`; first `6875199` (`main`, tag `v0.4.0`) to
   `b3070c5`. Code outside the current range is unchanged, so those conclusions
   hold apart from the rows updated below.
+- Fifth re-review scope: DEV-020 against design build step 16, F-003 and F-004
+  against their reproducers, the limitations the revision settles, the GPF math
+  shapes, Tester's S01–S12 and the corrected W04–W06, and new probes for shapes
+  the page-by-page rules might reject (Checks and Results).
 - Current acceptance set: `AC-001`–`AC-015`, `AC-017`–`AC-022`,
   `AC-024`–`AC-028`, `AC-030`, `AC-031`, `AC-039`–`AC-054`,
   `AC-056`–`AC-059`, `AC-064`–`AC-082`, `AC-085`, `AC-087`, `AC-089`,
@@ -62,19 +83,21 @@ ReviewKind: IMPLEMENTATION
   left to Documenter, and the real runs of `AC-075`–`AC-077` and `AC-111`.
 - Project references loaded: `NONE` (`.standards/project-references/` does not
   exist).
-- Session: this conversation began with the Reviewer invocation and holds no
-  authoring history. The client gives no session metadata, so freshness is not
-  machine-certified. This review ran on Claude Opus 5.5; the authoring models
-  are unknown. Two read-only subagents, given the code and design and not this
+- Session: the fifth re-review's conversation began with the Reviewer
+  invocation and holds no authoring history. The client gives no session
+  metadata, so freshness is not machine-certified. It ran on Claude Opus 5.5;
+  the authoring models are unknown. It used no subagents. In the fourth
+  re-review, two read-only subagents, given the code and design and not this
   report's conclusions, probed decision 23 and decisions 24–25 with scratch
-  scripts outside the repository; every finding below was rerun by Reviewer.
+  scripts outside the repository; every finding was rerun by Reviewer.
 
 ## Contract and Evidence Assessment
 
 "Tester" means the verification report's evidence (its scenario IDs and EE
 numbers). "Reviewer" means a Reviewer diagnostic or inspection under **Checks
-and Results**. Rows the twelfth rework did not touch keep the earlier
-disposition: their code is unchanged and the full suite passes at `8445816`.
+and Results**. Rows neither the twelfth rework nor DEV-020 touched keep the
+earlier disposition: their code is unchanged and the full suite passes at
+`8030c1d`.
 
 | Obligation | Assessed evidence | Current disposition |
 | --- | --- | --- |
@@ -101,7 +124,7 @@ disposition: their code is unchanged and the full suite passes at `8445816`.
 | AC-022 | Tester J01–J04, J11, J14, J15, W01; Reviewer read of `_cell_joins` | Supported. A continuing cell's text join replaces the split row's cell join for its cells. |
 | AC-024 | Tester J07–J09, W10 | Supported. Placed figures are not offered and do not end the run of figures after a table. |
 | AC-025 | Tester J10 | Supported. |
-| AC-026 | Tester A01–A03, J03, J16–J19 | Supported for chains with no continuing cells. See F-003 and F-004 for answers with spanning cells. |
+| AC-026 | Tester A01–A03, J03, J16–J19, S01–S12 | Supported, with spanning cells included (F-003 and F-004 resolved). |
 | AC-027 | Tester A04, A05, H02; W20, W21; EE 21 | Supported. Decisions use page-break verification's checks, continuing cells included. |
 | AC-028 | Tester A06, J02 | Supported. |
 | AC-030 | Tester A07 | Supported. |
@@ -126,14 +149,14 @@ disposition: their code is unchanged and the full suite passes at `8445816`.
 | AC-057 | Tester A17, A18 | Supported. |
 | AC-058 | Tester A17 | Supported. |
 | AC-059 | Tester H01–H03; Reviewer read of the report's continuing-cell lines | Supported. The new lines hold integers and fixed join names only. |
-| AC-064 | Tester Scenario Budget, with the user's fourth targeted increase | Supported for the cases it names. F-003 and F-004 are cases no scenario covers. |
-| AC-065 | Tester EE 19, EE 17; `ci.yml` unchanged | Supported. |
-| AC-066 | Tester EE 19 (macOS at `1c8caa3`); EE 13 and CI run `46762502380` on `b50aa19`, reused | Supported. See the `AC-066` limitation. |
-| AC-067 | Tester EE 19 | Supported. |
+| AC-064 | Tester Scenario Budget, with the user's fifth targeted increase (S01–S12) | Supported for the cases it names. S01 and S03 cover the F-003 and F-004 shapes. |
+| AC-065 | Tester EE 23, EE 17; `ci.yml` unchanged | Supported. |
+| AC-066 | Tester EE 23 (macOS at `c5fdd7a`); EE 13 and CI run `46762502380` on `b50aa19`, reused | Supported. See the `AC-066` limitation. |
+| AC-067 | Tester EE 23 | Supported. |
 | AC-068 | `pyproject.toml` description | Supported for the package description. README: permitted dependency on Documenter. |
 | AC-069 | `.release-please-manifest.json` at `0.4.0` | Supported for release readiness; the release follows sign-off and merge. |
 | AC-070 | none | Permitted dependency on Documenter. |
-| AC-071 | Tester EE 19; Reviewer regeneration check at `8445816` | Supported for the generated pages. Guides: permitted dependency on Documenter. |
+| AC-071 | Tester EE 23; Reviewer regeneration check at `8030c1d` | Supported for the generated pages. Guides: permitted dependency on Documenter. |
 | AC-072 | none | Permitted dependency on Documenter. |
 | AC-073 | none | Permitted dependency on Documenter. |
 | AC-074 | none | Permitted dependency on Documenter. |
@@ -162,28 +185,83 @@ disposition: their code is unchanged and the full suite passes at `8445816`.
 | AC-102 | Tester EE 14, EE 19 | Supported for the generated pages. Guides: permitted dependency on Documenter. |
 | AC-103 | Tester W09, W23–W26 (controls EE 20); Reviewer read of `_figure_cell`, `_figure_cell_problem` and the rules | Supported. The rules ask for each picture in a cell as a figure with its cell; `content` fails a cell of a non-table item, a missing row and a cell its row does not list; the page file maps the ref to the table's ID. |
 | AC-104 | Tester W09–W11 (controls EE 20); Reviewer read of `_placed_cells`, `_placed_in`, `_table`, `_offered_figures` and `_figure_problem`; subagent runs rerun | Supported. Each placed figure is listed once, by the cell holding its page cell, in a one-page table, a copied row and an answer cell, and by no cell when a verdict leaves its page cell out. See the limitations on furniture and list entries. |
-| AC-106 | Tester W01–W03, W12–W22 (controls EE 20); Reviewer read of `_continuing_cell_problems`, `_continuing_repeat_problems`, `_continuing_cell_values` and the verdict rules | Supported. Each rule of decision 23 fails when it should, and the comparison gives one difference per earlier cell. |
-| AC-107 | Tester W01–W07 (controls EE 20); Reviewer reruns, GPF math shapes included | **Findings F-003 (P1) and F-004 (P2).** A correct answer fails `verdict_joins` on every retry, so the chain stays split, for nested labels that start in different rows (F-003) and for a label over two or more breaks when a middle page gives its column as one empty cell per row (F-004). One label, or several starting in one row beside a split row (the GPF math PDF 21–22 shape), pass, and so does a label over four breaks whose middle pages each give one spanning empty cell. |
+| AC-106 | Tester W01–W03, W12–W22 (controls EE 20), S03, S06 (controls EE 24); Reviewer read of `_continuing_cell_problems`, `_continuing_repeat_problems`, `_continuing_cell_values` and the verdict rules, the last-row sentence included | Supported. Each rule of decision 23 fails when it should, and the comparison gives one difference per earlier cell. The judge request carries the rule to name the cell in the last row of a label column given one cell per row, and a verdict naming such an empty cell passes. |
+| AC-107 | Tester W01–W07 (controls EE 20), S01–S12 (controls EE 24); Reviewer reruns of the F-003 and F-004 reproducers, the four-break probe, the GPF math shapes and new probes | Supported. Correct answers pass every check on the first answer: nested labels that start in different rows (F-003, GPF math PDF 22–23), a label over two or four breaks whose middle pages give its column as one cell, one empty cell per row, a reprinted `repeat` label or a mix (F-004), nested labels over two breaks, a label's text over an empty earlier cell beside a split row, and a later table kept only in a spanning cell. The wrong answers the design lists are sent back. See the limitation on a label split at a middle page. |
 | AC-108 | Tester W08 (control EE 20); Reviewer read of `_answer_unit` and `_unit_pieces` | Supported. Role and label come from the first piece in reading order whose item has the unit's kind. |
-| AC-110 | Tester EE 19; Reviewer regeneration check and read of the five pages | Supported for the generated pages: `page-break-json.md` (`continuing_cells`), `page-break-checks.md`, `assembly-checks.md` (spanning cells, placed figures), `page-json.md` and `document-json.md` (`cell`, cell figures, role and label), `extraction-checks.md` (`images_dropped`). Guides: permitted dependency on Documenter. |
-| AC-111 | none | Permitted dependency on the user's real runs. F-003 must be fixed first: GPF math PDF pages 22–23 have its shape. |
+| AC-110 | Tester EE 23, EE 25; Reviewer regeneration check at `8030c1d` and read of the pages | Supported for the generated pages: `page-break-json.md` (`continuing_cells`), `page-break-checks.md`, `assembly-checks.md` (spanning cells as restated page by page, placed figures), `page-json.md` and `document-json.md` (`cell`, cell figures, role and label), `extraction-checks.md` (`images_dropped`). Guides: permitted dependency on Documenter. |
+| AC-111 | none | Permitted dependency on the user's real runs, now unblocked: F-003 and F-004 are resolved. The runs need `overwrite` on or a new output folder (the design's risk on reused verdicts and chain answers). |
 | AC-112 | Tester W27–W33 (controls EE 20); Reviewer check of the image boxes on the three Afrikaans pages; subagent's clipped-image runs rerun | Supported. See the clipped-image limitation. |
-| AC-113 | Tester W01–W33, EE 19 | Supported for every case it names. |
+| AC-113 | Tester W01–W33, S01–S12, EE 23 | Supported for every case it names. |
 
-Developer's DEV-017 to DEV-019 claims match the code. One design-level choice
-in DEV-018's notes carries F-003: "the reach rule counts every cell of the
-unit's rows, spanning cells included", which follows the design's wording. No
-compatibility code the contract did not ask for was found: a page file holding
-a figure without `cell`, and a verdict, decision or `document.json` holding a
-piece without `continuing_cells`, fail to load and are made again, with no
-default, migration or fallback.
+Developer's DEV-017 to DEV-020 claims match the code. DEV-020 replaces the
+spanning-cell rules DEV-018 built, as its plan note says, and its Self-Check
+results (the three replaced message checks, the scratch runs, the Reviewer's
+reproducers) match the Reviewer's reruns. No compatibility code the contract
+did not ask for was found: a page file holding a figure without `cell`, and a
+verdict, decision or `document.json` holding a piece without
+`continuing_cells`, fail to load and are made again, with no default,
+migration or fallback. DEV-020 adds none: saved verdicts and chain answers are
+reused only because both prompt versions stay 1, which the design states as a
+risk.
 
 ## Checks and Results
 
-Fourth re-review, 2026-12-02, from `/Users/tzz/Projects/private/idi/pydelity`
-at `8445816`, macOS arm64, `.venv` CPython 3.13. Reviewer diagnostics; they do
-not replace Tester's formal evidence. They supersede the earlier runs of the
-same commands.
+Fifth re-review, 2026-12-02, from `/Users/tzz/Projects/private/idi/pydelity`
+at `8030c1d`, macOS arm64, `.venv` CPython 3.13. Reviewer diagnostics; they do
+not replace Tester's formal evidence. They supersede the fourth re-review's
+runs of the same commands.
+
+- `node .standards/bin/check.mjs` at the start: passed.
+- `.venv/bin/pytest --numprocesses auto -p no:cacheprovider -q`: 412 passed,
+  exit 0. Doctests (`--doctest-modules src`): 52 passed, 1 skipped, exit 0.
+- `ruff check`, `ruff format --check` (124 files), `ty check` and
+  `interrogate` (100%) on `scripts src tests`: all pass.
+- Reference pages: `git archive HEAD` into `$TMPDIR/rv13/refcheck`,
+  `scripts/generate_reference_docs.py` there, then the pinned Prettier 3.10.1
+  from prek's cache on the reference folder: no difference from `HEAD` apart
+  from the untracked `reference/.claude` editor folder.
+- `gh pr list --head tz6/step4 --state all` and `gh run list --branch
+  tz6/step4` (outside the sandbox): unchanged, pull request 30 closed at
+  `b50aa19`, no CI run for later source.
+- The fourth re-review's reproducers, `/tmp/claude-501/rv12-a/test_rv_assembly.py`,
+  run with `PYTHONPATH=. .venv/bin/pytest <file> -p tests.conftest -p
+  tests.pydelity.assembling.conftest --rootdir=. -s`, each a full
+  `pydelity.run` against the stand-in: 13 of 13 ran. F-003's nested labels and
+  F-004's three pages (middle page as one empty cell per row) pass every check
+  on the first answer, with spans 5 and 3 and one spanning cell of `row_span`
+  5 over three pages. The later table kept only in a spanning cell passes. The
+  four answers the fourth re-review listed as passing model errors (a
+  `repeat` span ending at the break, a spanning cell holding the cell beside
+  its later cell, a spanning cell one row low, the label kept apart around a
+  middle `repeat`) now fail `verdict_joins` three times and stay split, as the
+  design asks. One label, two labels in one row, repeated header rows, the
+  `merge_split_row` cell join that gives way and the skipped continuing cells
+  still pass first time; the short-span control still fails.
+- GPF math shapes, `$TMPDIR/rv12/recheck/test_recheck.py`: the PDF 22–23
+  nested shape and the PDF 21–22 same-row shape both pass every check on the
+  first answer.
+- Four breaks, `$TMPDIR/rv12/multi/test_multi.py`: middle pages as one cell
+  per row, as one spanning empty cell, or mixed (the PDF 42–44 forms): each
+  joins into one table on the first answer with no issue.
+- Middle-page items, `$TMPDIR/rv12/middle/` (16 cases, as in the fourth
+  re-review): all pass first time, text and records as printed. The one issue
+  listed, `verdict_not_applied` for a probe marker placed on the page before
+  the break, is the probe's own invalid input and unrelated to DEV-020.
+- New probes, `$TMPDIR/rv13/test_probe.py`, run the same way:
+  - nested labels both going on over two breaks, the middle page giving both
+    columns as one empty cell per row, or the outer as one spanning empty cell
+    and the inner one per row: each passes every check on the first answer,
+    spans 7 and 5;
+  - a label's text over an empty earlier cell in a `merge_split_row` split
+    row: passes on the first answer, the merged row as printed;
+  - a label reprinted over an empty cell on a middle page (`repeat` at the
+    first break, the last-row empty cell named at the second): one spanning
+    cell over three pages passes on the first answer;
+  - the same pages with the label split into two cells at the middle page
+    (model error): passes `verdict_joins` on the first answer (limitation
+    below).
+
+Fourth re-review (history), 2026-12-02, at `8445816`:
 
 - `node .standards/bin/check.mjs` at the start: nine problems, all in this
   report (`COMPLETE` without `AC-103`, `AC-104`, `AC-106`–`AC-108`,
@@ -303,7 +381,7 @@ same commands.
 
 ### F-003 — Nested spanning labels that start in different rows can never pass `verdict_joins`
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `ARCHITECT` `FailureType`:
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `ARCHITECT` `FailureType`:
 `ARCHITECTURE`
 
 - **Reference:** design `b84040d0d2aa8d44`, **Checks**, `verdict_joins`, the
@@ -343,11 +421,19 @@ same commands.
   only cells that are not spanning cells count), keeping the rule that fails
   a span ending above a row holding later cells beside it. Developer and
   Tester follow it, with a scenario for labels that start in different rows.
-- **Reassessment:** open.
+- **Reassessment:** resolved at `c5fdd7a`, rechecked at `8030c1d` on
+  2026-12-02. Design `a22c6a45c34ca3d6` restates the reach rule so that other
+  spanning cells never count, and `_reach_problems` looks only at cells
+  outside spanning cells while keeping the check that fails a span ending
+  above a row holding cells beside it (Tester W06, S10, S11). The reproducer
+  above and the GPF math PDF 22–23 shape pass every check on the first answer,
+  with spans 5 and 3, and so do nested labels over two breaks (new probes).
+  Tester S01 covers it, and EE 24's `reach_counts_spanning` control fails S01
+  as this finding did.
 
 ### F-004 — A label spanning more than one break cannot pass when a middle page gives it as empty cells
 
-`Severity`: `P2` `Status`: `OPEN` `Owner`: `ARCHITECT` `FailureType`:
+`Severity`: `P2` `Status`: `RESOLVED` `Owner`: `ARCHITECT` `FailureType`:
 `ARCHITECTURE`
 
 - **Reference:** design `b84040d0d2aa8d44`, decision 23 (the spanning cell
@@ -391,36 +477,41 @@ same commands.
   second recheck: one such middle page splits a whole long table, and the
   real GPF math pages give one label's column in both forms (PDF pages 43
   and 44), so the shape depends on how a page is extracted, not on the PDF.
-  Open.
+  Resolved at `c5fdd7a`, rechecked at `8030c1d` on 2026-12-02: design
+  `a22c6a45c34ca3d6` replaces "holds no other cell of the earlier table" with
+  page-by-page rules, under which a spanning cell holds cells only of the
+  tables of the pieces it carries, each table's page cells one under another.
+  The reproducer above joins into one table with one spanning cell of
+  `row_span` 5 on the first answer, the four-break probe does so with middle
+  pages in either form or mixed, and nested labels over two breaks do too.
+  Tester S03–S05 cover it, and EE 24's `no_other_cell_rule` control fails S03
+  as this finding did.
 
 ## Questions, Limitations, and Later Dependencies
 
-- **Limitations for Architect's revision of the spanning-cell rules.** These
-  are model errors `verdict_joins` lets through; each keeps every piece's text,
-  so `AC-107`'s "still sends back one that loses, repeats or adds a piece"
-  holds. Decision 23 says `verdict_joins` checks that "every other cell of the
-  rows after the break stays in those rows", but **Checks** has no such rule,
-  so the two parts of the design disagree. Each reproducer is in
-  `/tmp/claude-501/rv12-a/test_rv_assembly.py` and passes `verdict_joins` on
-  the first answer:
-  - a `repeat` continuing cell whose spanning cell ends at the break: its
-    later cell is left out, so the reach rule has nothing to check, though the
-    later cell's rows are known (the design's risk names only the case with no
-    later cell);
-  - a spanning cell that also holds a later cell beside it, which then leaves
-    its row ("Week 1 and patterns Shapes");
-  - a spanning cell placed one row below its earlier rows, so an earlier row
-    loses its label (the reach rule covers only later rows);
-  - three pages with a `repeat` at the first break and a text join at the
-    second: the second piece's earlier cell is left out, so its spanning cell
-    is not looked for and the label can sit in two cells.
-  The verifier is the guard for these, as for the list-entry case below.
-- **Limitation, a later table whose only kept content is a spanning cell.** A
-  `merge_split_row` piece whose later table is one row, with every other cell
-  a `repeat`, leaves the later table in no row once spanning cells are not
-  looked at, so `verdict_joins` says no table unit holds both tables and the
-  chain stays split (`test_later_table_only_in_spanning_cell`). Rare, and no
-  text is lost; worth settling in the same revision.
+- **Settled by the design revision (fifth re-review).** The fourth re-review's
+  limitations on the spanning-cell rules are settled, each rechecked with its
+  reproducer: a `repeat` later cell's rows now count for the reach, a spanning
+  cell holding the cell beside its later cell fails (two cells of one page
+  row), a spanning cell one row below its earlier rows fails (the reach covers
+  the earlier page's rows), a label kept apart around a middle `repeat` fails
+  (`stands_on` follows the `repeat` back), and a later table kept only in a
+  spanning cell passes. The design lists the model errors its rows-only checks
+  still let through, with the verifier as the guard.
+- **Limitation, a label split into two cells at a middle page.** When a label
+  goes on over two breaks and the middle page gives its column as one cell per
+  row, the second break's continuing cell stands on the middle page's last-row
+  cell. An answer that puts the label in one cell down to the middle page's
+  first row and a second cell from the middle page's last row on passes
+  `verdict_joins` on the first answer (`$TMPDIR/rv13/test_probe.py`, the label
+  reprinted over an empty cell; the same holds for empty cells only): each
+  cell keeps its own rules, and no rule ties the two. It is a model error that
+  keeps every piece's text, so `AC-107`'s "still sends back one that loses,
+  repeats or adds a piece" holds, but the rows under the second cell show it
+  empty. The prompt asks for one spanning cell over all the label's pages, the
+  correct answer passes, and the verifier is the guard. The design's list of
+  model errors that pass does not name this one; Documenter may list it with
+  them.
 - **Limitation, page-break `joins` with a table item that has no table.**
   `_continuing_cell_problems` returns early when the earlier table has no
   rows, so bad continuing cells there pass `joins`. Page extraction's
@@ -438,16 +529,17 @@ same commands.
 - **Limitation, a placed figure of role `artifact`.** Its cell lists its unit
   ID while the unit sits in `furniture` (unless `keep_page_furniture` is on).
   The ID still names a unit of the document and the report links it. The
-  design does not cover this case.
+  revised design now lists it under its risks.
 - **Limitation, a placed figure in a table cell that becomes a list entry's
   source.** No cell lists it, as for a page cell a verdict leaves out; it stays
-  its own unit.
+  its own unit. The revised design now lists it under its risks.
 - **Limitation, `AC-066`.** No CI run covers the source after `b50aa19`.
   Linux and Windows rest on CI run `46762502380`. The reuse holds for this
   rework: it adds model fields, checks, prompt text and image boxes read
-  through PyMuPDF's `get_image_info`, with no file, path, process or platform
-  code, and the wheel smoke test passes 13 of 13 on macOS at `1c8caa3`
-  (Tester EE 19). The next pull request's CI runs all three systems.
+  through PyMuPDF's `get_image_info`, and DEV-020 only check, join and prompt
+  logic, with no file, path, process or platform code, and the wheel smoke
+  test passes 13 of 13 on macOS at `c5fdd7a` (Tester EE 23). The next pull
+  request's CI runs all three systems.
 - **Earlier limitations still current:** list entries moved away from a
   `continue_entry` or `new_entry` boundary, references with leading zeros,
   saved answers after the reworks (prompt versions stay 1), `AC-041`'s pause,
@@ -456,36 +548,39 @@ same commands.
 - **Permitted later dependencies.** Documenter: `AC-068` README, `AC-070`,
   `AC-071` guides, `AC-072`–`AC-074`, `AC-101`, and the guides of `AC-102`
   and `AC-110`. User: `AC-075`–`AC-077` and `AC-111` real runs, reviewed and
-  accepted, `AC-111` after F-003 is fixed. `AC-069`: the release after
-  sign-off and merge.
+  accepted, `AC-111` with `overwrite` on or a new output folder. `AC-069`: the
+  release after sign-off and merge.
 - No blocking user question.
 
 ## Progress and Conclusion
 
-- Fourth re-review assessed every current AC against `8445816`: the scope's
-  nine new conditions, decisions 23–25, the three source commits, the
-  regenerated reference pages and Tester's W01–W33 with their controls. The
-  suite, doctests, lint and reference pages pass, and Developer's and
-  Tester's claims match the code.
-- The implementation review gate does not pass: F-003 (P1) and F-004 (P2)
-  are open. Both are design rules that reject correct answers, so they go to
-  Architect as `ARCHITECTURE` failures. Recovery frame 2 is pushed on frame 1,
-  with `ResumeAt: REVIEWING_IMPLEMENTATION`.
-- Next: Architect revises the spanning-cell rules of `verdict_joins` for
-  F-003 and F-004, and may settle in the same revision the limitations above
-  that the same rules touch, then plans the reruns (Developer and Tester at
-  least) back to this review. On resume, Reviewer rechecks both reproducers,
-  the four-break probe, GPF math's PDF 21–22, 22–23 and 42–44 shapes and the
-  shapes Tester covers.
-- Summary: the work cannot move on to documentation yet. Two of the three
-  fixes are sound: a joined table no longer turns into a heading, and pictures
-  in table cells stay in their cells. Cells that span rows past a page break
-  work for one label, or several labels starting in the same row. When labels
-  are nested, such as GPF math's "M1" over "M1.2" on PDF pages 22–23, the
-  check rejects even a correct answer, so the table stays split in two. The
-  same happens to a label running over several pages when a middle page's
-  extraction gives its column as one empty cell per row, and then the whole
-  table splits, one table per page. The design's rules cause both, so
-  Architect fixes them first.
-  Still unvalidated: Linux and Windows on the newest code, the guides, and the
-  real runs.
+- Fifth re-review assessed every current AC against `8030c1d`: the revised
+  decision 23, **Joining text** and **Checks**, DEV-020 in `c5fdd7a`, the
+  regenerated `assembly-checks.md`, and Tester's S01–S12 and corrected
+  W04–W06 with EE 22–25. The suite, doctests, lint and reference pages pass,
+  and Developer's and Tester's claims match the code and the Reviewer's
+  reruns.
+- F-003 and F-004 are resolved. No open finding, material assessment gap or
+  blocking question remains. The remaining dependencies are Documenter's
+  (`AC-068` README, `AC-070`–`AC-074`, `AC-101`, the guides of `AC-071`,
+  `AC-102` and `AC-110`), the user's real runs (`AC-075`–`AC-077`, `AC-111`)
+  and the release (`AC-069`), each permitted at this phase. The
+  implementation review gate passes: `COMPLETE`.
+- Handoff: `FORWARD` to Documenter (`DOCUMENTING`), the next state on recovery
+  frame 1's route (`RerunThrough: REVIEWING_FINAL`, `ResumeAt:
+  SYNCHRONIZING`), which stays active.
+- Fourth re-review (history): F-003 (P1) and F-004 (P2) were open, both
+  design rules that rejected correct answers, routed to Architect as
+  `ARCHITECTURE` failures with recovery frame 2.
+- Summary: the work can move on to documentation. The checks for cells that
+  span rows past a page break now accept the correct answer in every shape
+  the last review found rejected: GPF math's nested "M1" and "M1.2" labels on
+  PDF pages 22–23, and a label running over several pages whatever form the
+  middle pages take. The wrong answers the last review listed are now sent
+  back. One model mistake still gets through: splitting such a label into two
+  cells at a middle page. No text is lost, the prompt asks for one cell, and
+  the optional verifier can catch it, so it is recorded as a limitation.
+  Passing this review does not finish the cycle: the guides, the final review
+  and synchronization still follow. Still unvalidated: Linux and Windows on
+  the newest code, and the real runs, which need `overwrite` on or a new
+  output folder.
