@@ -4,9 +4,9 @@ Every model pydelity builds is wrapped in a `LedgerModel`. Before a request is s
 it asks the run's ``max_cost`` guard whether the request may go ahead, and the guard
 holds the request's highest possible cost until the request ends. After a response
 arrives, it prices the response's usage and appends a line to the output folder's
-``cost.jsonl``, with the step, page and agent the request belongs to. A request that
-the provider fails or rejects, after the SDK's retries, raises
-`pydelity.errors.ProviderError`.
+``cost.jsonl``, with the step, page and agent the request belongs to. A streamed
+request is priced and recorded once its stream closes. A request that the provider
+fails or rejects, after the SDK's retries, raises `pydelity.errors.ProviderError`.
 """
 
 # Standard Library
@@ -379,7 +379,11 @@ class LedgerModel(WrapperModel):
         return ", ".join(parts)
 
     def _provider_error(
-        self, error: ModelAPIError, messages: Sequence[ModelMessage]
+        self,
+        error: ModelAPIError,
+        messages: Sequence[ModelMessage],
+        *,
+        answer_started: bool,
     ) -> ProviderError:
         """Turn a failed request's error into a `ProviderError`.
 
@@ -389,14 +393,18 @@ class LedgerModel(WrapperModel):
             The error PydanticAI raised, after the SDK's retries.
         messages
             The messages the request sent, to tell whether it carried the PDF.
+        answer_started
+            Whether the request failed after its streamed answer had started. The
+            SDKs do not retry such a request.
 
         Returns
         -------
         ProviderError
             The error, with a message that names the provider and model, then the
             provider's message, the page, agent and target when the request was
-            about one page or target, the PDF when the request carried it, and, for a
-            temporary failure, the retries made.
+            about one page or target, the PDF when the request carried it, and
+            either that the answer stopped part way or, for a temporary failure, the
+            retries made.
         """
 
         choice = self._choice
@@ -418,7 +426,12 @@ class LedgerModel(WrapperModel):
             sentences.append(
                 f"The request carried {pdf.name} ({pages}, {pdf.bytes:,} bytes)."
             )
-        if temporary:
+        if answer_started:
+            sentences.append(
+                "The answer stopped part way. A request is not retried once its "
+                "answer has started."
+            )
+        elif temporary:
             retries = self._config.advanced.provider_retries
             word = "retry" if retries == 1 else "retries"
             sentences.append(
@@ -662,7 +675,9 @@ class LedgerModel(WrapperModel):
                     messages, model_settings, model_request_parameters
                 )
             except ModelAPIError as error:
-                raise self._provider_error(error, messages) from error
+                raise self._provider_error(
+                    error, messages, answer_started=False
+                ) from error
             self._record(response)
         return response
 
@@ -674,7 +689,13 @@ class LedgerModel(WrapperModel):
         model_request_parameters: ModelRequestParameters,
         run_context: RunContext[Any] | None = None,
     ) -> AsyncGenerator[StreamedResponse]:
-        """Check ``max_cost``, stream the response, and record it once it ends.
+        """Check ``max_cost``, stream the response, and record it when its stream ends.
+
+        The response is recorded once, when its stream closes, as `request` records
+        an unstreamed one. That includes a stream that the run or the provider stops
+        while it is open, with the usage the stream gave until then, since the
+        provider may charge for it. A request that fails before its stream opens is
+        not recorded.
 
         Parameters
         ----------
@@ -698,7 +719,8 @@ class LedgerModel(WrapperModel):
             If the request could take the folder over ``max_cost`` and the decision
             is no; nothing is sent.
         ProviderError
-            If the provider fails or rejects the request after the SDK's retries.
+            If the provider fails or rejects the request after the SDK's retries, or
+            the stream fails part way, which is not retried.
         RuntimeError
             If the wrapper names no agent; nothing is sent.
         """
@@ -711,11 +733,16 @@ class LedgerModel(WrapperModel):
             parameters=model_request_parameters,
         )
         async with self._context.guard.reserve(upper_bound):
+            stream: StreamedResponse | None = None
             try:
                 async with super().request_stream(
                     messages, model_settings, model_request_parameters, run_context
                 ) as stream:
-                    yield stream
+                    try:
+                        yield stream
+                    finally:
+                        self._record(stream.get())
             except ModelAPIError as error:
-                raise self._provider_error(error, messages) from error
-            self._record(stream.get())
+                raise self._provider_error(
+                    error, messages, answer_started=stream is not None
+                ) from error

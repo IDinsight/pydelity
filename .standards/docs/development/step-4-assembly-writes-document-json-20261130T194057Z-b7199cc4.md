@@ -17,7 +17,7 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 - `Architecture`:
   `.standards/docs/specs/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
 - `Request`:
-  `Build assembly, which reads every page file and verdict and writes document.json (chains joined by one model request each with code copying the text, decisions at breaks whose judgments differ, an outline, plain versions), and translation after it, off by default; give both the settings, pauses, estimate, spend control, reuse, opt-in verifiers, review list, report, Python functions, smoke test and reference pages, ready for release 0.5.0. The eleventh user rework adds a figure description's own language in page files and document.json, and an assembly estimate built on measured sizes. The twelfth adds cells that span rows past a break, a joined unit's role and label from a piece of its own kind, and pictures placed in table cells with a hint for those left out. The fourth implementation re-review's two spanning-cell findings restate those checks page by page, and the final review's split-row finding lets one spanning cell carry a label through a split row.`
+  `Build assembly, which reads every page file and verdict and writes document.json (chains joined by one model request each with code copying the text, decisions at breaks whose judgments differ, an outline, plain versions), and translation after it, off by default; give both the settings, pauses, estimate, spend control, reuse, opt-in verifiers, review list, report, Python functions, smoke test and reference pages, ready for release 0.5.0. The eleventh user rework adds a figure description's own language in page files and document.json, and an assembly estimate built on measured sizes. The twelfth adds cells that span rows past a break, a joined unit's role and label from a piece of its own kind, and pictures placed in table cells with a hint for those left out. The fourth implementation re-review's two spanning-cell findings restate those checks page by page, and the final review's split-row finding lets one spanning cell carry a label through a split row. The thirteenth gives assembly the default model's 128,000 output tokens, streamed requests and a 3,600-second timeout.`
 
 ## Build Steps
 
@@ -3112,6 +3112,191 @@ was added, so no reinstall.
   cell's cells moved into the `merge_split_row` item, as "that no continuing
   cell of the piece names".
 
+### DEV-022 — Assembly's output limit and streamed requests
+
+`Status`: `DONE` `Depends On`: `DEV-021` `Acceptance`: `AC-114, AC-115, AC-116`
+
+**Goal**
+
+Build the design's build step 18 (decision 26) for the thirteenth user rework:
+assembly's answers may use the default model's 128,000 output tokens, every
+assembly request streams, and assembly's request timeout leaves time for an
+answer that long, so a long PDF such as CAPS Grade 3 finishes with the default
+settings.
+
+**Affected Area**
+
+`src/pydelity/config/schemas.py` (`AssemblyConfig.max_output_tokens` and
+`request_timeout_seconds`, their defaults and docstrings),
+`src/pydelity/assembling/llm.py` (`run_agent`, a private handler that drops the
+stream's events, and the module docstring),
+`src/pydelity/providers/ledger_model.py` (`LedgerModel.request_stream` and the
+module docstring), `examples/config.json`, `examples/config.yaml`, and the
+generated `docs/src/content/docs/reference/configuration.md`.
+
+**Expected Outcome**
+
+- `advanced.assembly.max_output_tokens` defaults to 128,000 and
+  `advanced.assembly.request_timeout_seconds` to 3,600, whatever the model.
+  Their attribute docstrings say what **Settings** in the design gives. The
+  first is the most tokens one assembly answer may hold, thinking included, its
+  default is the most the default model gives in one answer, a model that allows
+  fewer needs it lowered to that model's maximum, and the cost estimate's
+  maximum and the spend held against `max_cost` count this many output tokens
+  for each assembly request. The second says that assembly's requests stream and
+  that it bounds each wait for the provider to connect, take the request or send
+  the next part of the answer, not the whole answer. Translation's and the
+  earlier steps' settings do not change.
+- Assembly's SDK client, which also uploads the PDF, gets the 3,600-second
+  timeout through `build_model`, as it gets the setting today. Each assembly
+  request sends the setting as `max_tokens` on Anthropic and `max_output_tokens`
+  on OpenAI, as today.
+- `run_agent` passes `agent.run` an event stream handler that reads and drops
+  the events when the step model's step is assembly, so PydanticAI sends every
+  assembly request (chains, decisions, the outline, plain-version batches and
+  their verifiers) through `LedgerModel.request_stream` with `"stream": true`.
+  Translation's requests, which use the same `run_agent`, and the survey's, page
+  extraction's and page-break verification's stay unstreamed.
+- `LedgerModel.request_stream` checks `max_cost` and holds the request's reserve
+  as `request` does, and records the response once when its stream closes, also
+  when the run raises while the stream is open. A refused, cut-off or unusable
+  answer is recorded when its stream closes, before PydanticAI raises, so it
+  gets one line, as an unstreamed one does. A provider error raised before the
+  stream opens records nothing and becomes `ProviderError`, as in `request`. One
+  raised after the stream opened, such as a stream that drops part way, records
+  the usage the stream gave and then becomes `ProviderError`.
+- The answers, checks, retries, errors and `cost.jsonl` lines are the same as
+  for an unstreamed request with the same reply. The estimate and `SpendGuard`
+  follow the new limit with no code change.
+- Both example config files hold the new values, with the YAML comments
+  following the docstrings, and load. `configuration.md` is generated again.
+- What changes for saved work: every saved assembly answer made at 32,000 is
+  asked again once, since `max_output_tokens` is among its inputs. A config file
+  that sets the old values keeps them.
+- Try it, free:
+  `.venv/bin/python -c "from pydelity.config.schemas import AssemblyConfig; print(AssemblyConfig())"`
+  shows the new defaults, and the scratchpad script `check_dev_022.py` that the
+  step report names sends streamed assembly requests to an in-process stand-in
+  for both providers. The CAPS Grade 3 run belongs to `AC-117` and is the
+  user's, with real Anthropic models (about $5 to $8 for assembly, by the
+  scope).
+
+**Self-Check**
+
+The lint commands; pytest and doctests compared by test ID with a run before the
+step, newly failing tests listed as replaced contracts for Tester (tests of the
+old assembly defaults, and tests whose assembly requests reach the stand-in in
+`tests/fixtures/mock_providers.py`, which answers a streamed request with a
+whole JSON body until Tester changes it); the reference generator, Markdown
+formatter and markdownlint, with only `configuration.md` changing; and
+`check_dev_022.py` in the session scratchpad, with no real request. It builds
+assembly's and translation's models through `build_model` on an
+`httpx.MockTransport` that answers as each installed SDK's stream (Anthropic's
+Messages events, OpenAI's Responses events) or as a whole reply, and checks:
+
+- the defaults, the example files and the built client's timeout and output
+  limit for assembly (3,600 and 128,000) and for translation (600 and 32,000);
+- for each provider, a structured answer through `run_agent` with assembly's
+  step model: the request body has `"stream": true`, the answer parses, one
+  `cost.jsonl` line holds the usage the stream gave, and `SpendGuard` holds no
+  reserve afterwards; with translation's step model, the body has no `stream`;
+- a refusal, an answer cut off at the output limit and an unusable answer give
+  the same `AssemblyError` message and the same `cost.jsonl` lines as the same
+  replies unstreamed;
+- an HTTP 500 gives `ProviderError` after the retries and no line, as
+  unstreamed, and an error event part way through a stream gives `ProviderError`
+  and one line with the usage received.
+
+Ran 2026-12-03 from the repo root on HEAD `2e642e6`, with only DEV-022's changes
+in `src`, `docs` and `examples`: `git diff -- src docs examples` (6 files, 118
+insertions, 32 deletions), SHA-256
+`1c6314fc6c5c1a5480af48057db08e298b7eced14517f81aec5a7295f48624d3`. No module
+was added, so no reinstall.
+
+- `.venv/bin/ruff check scripts src tests`,
+  `.venv/bin/ruff format --check scripts src tests`,
+  `.venv/bin/ty check scripts src tests` and
+  `.venv/bin/interrogate scripts src tests` (100%): all passed.
+- `.venv/bin/python -m pytest -q -p no:cacheprovider --numprocesses auto`,
+  compared by test ID through `--junitxml`: 420 passed before the step. After
+  it, the same 420 IDs run, 295 pass and 125 fail, every one because the
+  stand-in in `tests/fixtures/mock_providers.py` answers a streamed assembly
+  request with a whole JSON body, which the SDK reads as a stream with no
+  events: `AssemblyError` "... the model gave no usable answer: Streamed
+  response ended without content or tool calls" for a chain (80), a
+  plain-version batch (19), the outline (12) or a decision (7) request, which
+  shows that each kind now streams; the other 7 are CLI tests whose run stops on
+  the same error at the outline or a plain-version batch. No failure is a
+  translation request, and no test checks the old assembly defaults. These are
+  replaced contracts for Tester, by module: `assembling/test_chains` 50,
+  `assembling/test_assembly` 23, `verifying/test_verification` 15,
+  `translating/test_translation` 13, `test_cli` 7, `report/test_html` 5,
+  `assembling/test_reruns` 4, `pipeline/test_runner` 3, `test_api` 3,
+  `costs/test_budget` 1 and `surveying/test_survey` 1 (each runs through
+  assembly). The failing IDs are those listed by `pytest --junitxml` against
+  this diff. Doctests (`--doctest-modules src`): 52 passed, 1 skipped, as
+  before.
+- `.venv/bin/python scripts/generate_reference_docs.py`, then
+  `uv run --locked prek exec prettier-markdown -- node scripts/format_markdown.mjs`
+  and `uv run --locked prek run markdownlint-cli2 --all-files` (outside the
+  sandbox, which blocks uv's cache): only `configuration.md` changed, with the
+  two settings' new defaults and docstrings, and markdownlint passed. Running
+  the generator and formatter again changes nothing more.
+- Both example files load through `resolve_config` with
+  `advanced.assembly == AssemblyConfig()` (128,000 and 3,600) and translation at
+  32,000 and 600.
+- `check_dev_022.py` in the session scratchpad, run with
+  `.venv/bin/python <path>` from the repo root: 0 of its checks failed, with no
+  real request and no cost. It replaces each SDK client's HTTP client, after
+  `build_model` makes it, with an `httpx2.MockTransport` (the installed
+  `anthropic` 2.10.0 and `openai` 3.53.0 use `httpx2`) that answers a request
+  with `"stream": true` as server-sent events in each SDK's format (Anthropic's
+  `message_start`, `ping`, `content_block_*`, `message_delta`, `message_stop`;
+  OpenAI's `response.created` to `response.completed` or `response.incomplete`)
+  and any other as a whole reply, and sends real plain-version requests through
+  `ask_simplifier` and `run_agent`.
+  - Defaults: assembly 128,000 and 3,600, translation 32,000 and 600, and both
+    example files at assembly's defaults.
+  - For each provider, assembly's request has `"stream": true`, sends 128,000
+    (`max_tokens`, `max_output_tokens`), carries a 3,600-second timeout for
+    connect, read, write and pool, and is sent on a client whose timeout is
+    3,600. The answer parses, one `cost.jsonl` line holds the stream's usage
+    (1,234 input and 56 output tokens), the reserve held is $2.561372 on
+    Anthropic and $5.122744 on OpenAI (128,000 output tokens counted), and the
+    guard holds nothing afterwards. Translation's request with its defaults is
+    unstreamed, sends 32,000 and runs on a client whose timeout is 600.
+  - For each provider, the same replies streamed through assembly's step model
+    and unstreamed through translation's (its limit set to 128,000): an answer,
+    a refusal, an answer cut off with no text, an answer cut off part way
+    through its JSON, an unusable answer (three attempts at `check_retries` 2)
+    and HTTP 500 (three attempts). Each pair gives the same answer, the same
+    error class and message (step names aside), and the same `cost.jsonl` lines
+    (one per attempt, none for HTTP 500), and the guard holds nothing
+    afterwards.
+  - A stream that drops part way (`httpx2.ReadError` after the first events) on
+    each provider, and an Anthropic `error` event part way through: one request,
+    not retried, `ProviderError` whose message ends "The answer stopped part
+    way. A request is not retried once its answer has started.", and one
+    `cost.jsonl` line with the usage received (Anthropic 1,234 input and 1
+    output tokens; OpenAI 0 and 0, since its stream reports usage only at its
+    end).
+
+**Implementation Notes**
+
+- `_ignore_events` reads the stream's events and drops them. PydanticAI streams
+  a run's requests only when `agent.run` gets an event stream handler.
+- `LedgerModel.request_stream` records in a `finally` inside the stream's
+  context. PydanticAI raises for a refused, cut-off or unusable answer after the
+  stream has closed, so those get their one line when it closes.
+- `_provider_error` gained `answer_started`. Without it, a stream that failed
+  part way said "It still failed after 2 retries", but the SDKs make one request
+  then, as the check script showed. The sentence now says the answer stopped
+  part way and is not retried. Unstreamed requests and streams that fail before
+  they open keep the retries sentence.
+- For Tester: the stand-in must answer `"stream": true` with server-sent events
+  for both providers. `check_dev_022.py` holds event sequences that the
+  installed SDKs and PydanticAI accept.
+
 ## Plan Notes
 
 - Project references loaded: `NONE` (`.standards/project-references/` does not
@@ -3315,3 +3500,21 @@ was added, so no reinstall.
   the middle cell empty, with more text and as a `repeat` cell join, a label in
   two split rows in a row, and the answers that must still fail are Tester's;
   `check_dev_021.py` holds the shapes used here.
+- DEV-022 was added on 2026-12-03 as a downstream rerun under recovery frame 2
+  (the thirteenth user rework, owned by Scoper, `ResumeAt` `REVIEWING_FINAL`,
+  `RerunThrough` `DOCUMENTING`), for the design's build step 18 (decision 26,
+  `AC-114` to `AC-116`; `AC-117` is the user's real run). DEV-001 is not
+  reopened: its settings exist, and DEV-022 holds their new assembly defaults,
+  as DEV-020 held DEV-018's revised rules. No other completed step is affected.
+  Developer had no unfinished assignment when the frame was pushed, so no
+  suspended assignment is saved. No module is added, so no reinstall is needed,
+  and no public name is added; the event handler is private to
+  `assembling/llm.py`. Developer plans no real model run. Recording a stream
+  that a provider error ends after it opened follows the design's "also when the
+  run raises while the stream is open".
+- The user approved DEV-022 on 2026-12-03, with the go-ahead to start it.
+- DEV-022 is done and the plan is `COMPLETE` again. Developer hands to Tester as
+  a downstream rerun under recovery frame 2, whose `RerunThrough` is
+  `DOCUMENTING`. Tester's work: the stand-in's streamed replies for both
+  providers, the 125 tests that fail until then, and the streamed scenarios the
+  design's build step 18 lists.

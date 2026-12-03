@@ -246,15 +246,23 @@ class AssemblyConfig(BaseModel):
     into the reading flow where page extraction placed it. Otherwise
     ``document.json`` keeps it apart from the reading flow."""
 
-    max_output_tokens: Annotated[int, Field(gt=0)] = 32_000
-    """The most tokens one model answer may contain, thinking included."""
+    max_output_tokens: Annotated[int, Field(gt=0)] = 128_000
+    """The most tokens one of assembly's answers may contain, thinking included. The
+    default is the most that assembly's default model gives in one answer. A model
+    that allows fewer needs this lowered to that model's maximum. The cost estimate's
+    maximum and the spend held against ``max_cost`` count this many output tokens for
+    each of assembly's requests."""
 
     model: Annotated[str, AfterValidator(_check_model_setting)] | None = None
     """The model for assembly, as ``<provider>:<model-id>``; ``model``, or else
     assembly's default, if unset."""
 
-    request_timeout_seconds: Annotated[float, Field(gt=0)] = 900
-    """How long to wait for one model request before it counts as failed."""
+    request_timeout_seconds: Annotated[float, Field(gt=0)] = 3_600
+    """How long to wait, in seconds, for each part of one of assembly's requests.
+    Assembly's requests stream, so this limits each wait for the provider to connect,
+    to take the request or to send the next part of the answer, not the time the
+    whole answer takes. The model sends nothing while it thinks, so one wait can last
+    as long as its thinking."""
 
     verify: bool | None = None
     """Whether a verifier reviews each of assembly's answers; ``verify`` if unset."""

@@ -6,9 +6,9 @@
       "effort": "high",
       "instructions": null,
       "keep_page_furniture": false,
-      "max_output_tokens": 32000,
+      "max_output_tokens": 128000,
       "model": null,
-      "request_timeout_seconds": 900,
+      "request_timeout_seconds": 3600,
       "verify": null
     },
     "extraction": {

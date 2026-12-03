@@ -13,22 +13,28 @@ request carries the request of the answer it reviews, then a text part with that
 answer and the checks it still fails. Every request ends with a cache point, so
 retries read all of it from the provider's prompt cache. Anthropic requests also
 cache the instructions, which are the same for every request of one kind in a run.
-OpenAI caches such prefixes itself.
+OpenAI caches such prefixes itself. Assembly's requests stream, since an answer may
+hold up to ``advanced.assembly.max_output_tokens`` tokens. Translation's do not.
 """
 
 # Standard Library
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 # Third Party Library
-from pydantic_ai import Agent, AgentRunResult
+from pydantic_ai import Agent, AgentRunResult, RunContext
 from pydantic_ai.exceptions import (
     ContentFilterError,
     OutputTokenLimitExceeded,
     UnexpectedModelBehavior,
 )
-from pydantic_ai.messages import BinaryContent, CachePoint, UserContent
+from pydantic_ai.messages import (
+    AgentStreamEvent,
+    BinaryContent,
+    CachePoint,
+    UserContent,
+)
 from pydantic_ai.models.anthropic import AnthropicModelSettings
 from pydantic_ai.settings import ModelSettings
 
@@ -178,6 +184,27 @@ def _decision_content(
         _image(choice=choice, image=later_image),
         prompts.judgments_text,
     ]
+
+
+async def _ignore_events(
+    _context: RunContext[None], events: AsyncIterable[AgentStreamEvent]
+) -> None:
+    """Read a streamed answer's events and drop them.
+
+    Giving `Agent.run` this handler makes PydanticAI stream the run's requests. The
+    answer and its usage come from the whole response once its stream ends, so the
+    events themselves are not needed.
+
+    Parameters
+    ----------
+    _context
+        The agent run's context. It is not used.
+    events
+        The events of the model's streamed response.
+    """
+
+    async for _event in events:
+        pass
 
 
 def _image(*, choice: ModelChoice, image: UprightImage) -> BinaryContent:
@@ -695,6 +722,9 @@ async def run_agent[OutputT](
 ) -> AgentRunResult[OutputT]:
     """Run an agent once, turning a failed answer into the step's error.
 
+    Assembly's requests stream, since their answers may be long. Translation's do
+    not.
+
     Parameters
     ----------
     agent
@@ -729,8 +759,13 @@ async def run_agent[OutputT](
     """
 
     error_type = TranslationError if model.step == "translation" else AssemblyError
+    handler = _ignore_events if model.step == "assembly" else None
     try:
-        return await agent.run(content, model_settings=_model_settings(model.choice))
+        return await agent.run(
+            content,
+            event_stream_handler=handler,
+            model_settings=_model_settings(model.choice),
+        )
     except ProviderError as error:
         if upload_error is None:
             raise

@@ -23,13 +23,21 @@ advanced:
     # into the reading flow where page extraction placed it. Otherwise document.json
     # keeps it apart from the reading flow.
     keep_page_furniture: false
-    # The most tokens one model answer may contain, thinking included.
-    max_output_tokens: 32000
+    # The most tokens one of assembly's answers may contain, thinking included. The
+    # default is the most that assembly's default model gives in one answer. A model
+    # that allows fewer needs this lowered to that model's maximum. The cost
+    # estimate's maximum and the spend held against max_cost count this many output
+    # tokens for each of assembly's requests.
+    max_output_tokens: 128000
     # The model for assembly, as <provider>:<model-id>; model, or else assembly's
     # default (anthropic:claude-opus-5-5), if null.
     model: null
-    # How many seconds to wait for one model request before it counts as failed.
-    request_timeout_seconds: 900
+    # How many seconds to wait for each part of one of assembly's requests.
+    # Assembly's requests stream, so this limits each wait for the provider to
+    # connect, to take the request or to send the next part of the answer, not the
+    # time the whole answer takes. The model sends nothing while it thinks, so one
+    # wait can last as long as its thinking.
+    request_timeout_seconds: 3600
     # Whether a verifier reviews each of assembly's answers, at extra cost; verify if
     # null.
     verify: null
