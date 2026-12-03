@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Design lets a spanning cell hold a label's cells in a split row whose merged row lies within its rows, counts them as the merged row's, and anchors a continuing cell that stands on none at its kept later cell (final review F-002), with build step 17; Developer builds step 17, then Tester, implementation Reviewer and Documenter rerun under frame 2.`
+`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`DEV-021 builds design step 17 (final review F-002): verdict_joins lets one spanning cell carry a label through a split row; Tester reruns under frame 2, then implementation Reviewer and Documenter.`
 
 ## Recovery
 

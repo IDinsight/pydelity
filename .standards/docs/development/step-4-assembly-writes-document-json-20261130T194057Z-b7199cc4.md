@@ -17,7 +17,7 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 - `Architecture`:
   `.standards/docs/specs/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
 - `Request`:
-  `Build assembly, which reads every page file and verdict and writes document.json (chains joined by one model request each with code copying the text, decisions at breaks whose judgments differ, an outline, plain versions), and translation after it, off by default; give both the settings, pauses, estimate, spend control, reuse, opt-in verifiers, review list, report, Python functions, smoke test and reference pages, ready for release 0.5.0. The eleventh user rework adds a figure description's own language in page files and document.json, and an assembly estimate built on measured sizes. The twelfth adds cells that span rows past a break, a joined unit's role and label from a piece of its own kind, and pictures placed in table cells with a hint for those left out. The fourth implementation re-review's two spanning-cell findings restate those checks page by page.`
+  `Build assembly, which reads every page file and verdict and writes document.json (chains joined by one model request each with code copying the text, decisions at breaks whose judgments differ, an outline, plain versions), and translation after it, off by default; give both the settings, pauses, estimate, spend control, reuse, opt-in verifiers, review list, report, Python functions, smoke test and reference pages, ready for release 0.5.0. The eleventh user rework adds a figure description's own language in page files and document.json, and an assembly estimate built on measured sizes. The twelfth adds cells that span rows past a break, a joined unit's role and label from a piece of its own kind, and pictures placed in table cells with a hint for those left out. The fourth implementation re-review's two spanning-cell findings restate those checks page by page, and the final review's split-row finding lets one spanning cell carry a label through a split row.`
 
 ## Build Steps
 
@@ -2918,6 +2918,200 @@ was added, so no reinstall.
 - Messages about a page cell the verdicts leave out say so, since the answer
   does not list it.
 
+### DEV-021 — A label through a split row
+
+`Status`: `DONE` `Depends On`: `DEV-020` `Acceptance`: `AC-107`
+
+**Goal**
+
+Build the design's build step 17 (decision 23 and **Checks** as revised) for
+`.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/final-deliverable.md#F-002`:
+`verdict_joins` accepts one spanning cell for a label that sits in a row split
+at one break (`merge_split_row`) and goes on past another break, in either
+order, so a table such as the CAPS Grade 3 overview (PDF pages 28–35) can join.
+
+**Affected Area**
+
+`src/pydelity/assembling/validators.py` (`_Continuing`, `_Spanning`,
+`_copied_problems`, `_spanning_cells`, `_spanning_problems`,
+`_page_cell_problems`, `_reach_problems`, `_merged_table_problems`,
+`_merged_row_problems`, `check_verdict_joins` and its docstring, and a private
+helper that finds a `merge_split_row` piece's merged row in the answer),
+`src/pydelity/assembling/prompts.py` (the joins paragraph and the
+`merge_split_row` and `continuing_cells` items of the chain rules), and the
+generated `docs/src/content/docs/reference/assembly-checks.md`.
+
+**Expected Outcome**
+
+- Each continuing cell that applies gets an anchor: the cell it stands on, from
+  `ChainContext.stands_on`, or, when it stands on none, its later cell when one
+  is named and the verdicts keep it. A spanning cell is an answer cell that
+  holds an anchor, and it carries each continuing cell whose anchor it holds.
+  The spanning set, `_spanning_cells`, `_copied_problems` and the messages that
+  name the cell a spanning cell holds use the anchor. A copied row holding a
+  later-cell anchor fails as one holding a cell a continuing cell stands on
+  does. A continuing cell with no anchor is not checked.
+- The merged row of a `merge_split_row` piece, with the spanning cells whose
+  rows include it, holds every split-row cell `_split_cells` lists. Its other
+  cells still hold no other cell of either table, and the rule on cells with
+  sources from both tables still skips spanning cells. `_split_cells`, and so
+  the exception that checks a piece as `append_rows`, does not change.
+- A spanning cell may also hold cells of the two tables of each
+  `merge_split_row` piece whose merged row (the one row of the spanning cell's
+  table unit with cells of both tables outside spanning cells) lies within its
+  rows. Its other rules (its table unit, the later cells it carries, page and
+  row order, reach) do not change.
+- `ChainContext.joins` does not change: a label's two cells in a split row join
+  by `cell_joins` unless a continuing cell of the split row's own piece names
+  either cell.
+- The chain rules' joins paragraph and `merge_split_row` and `continuing_cells`
+  items say what decision 23, **Joining text** and **Checks** say, including
+  that a label in a split row before or after the break where it goes on is one
+  spanning cell whose rows include the merged row. Assembly's `PROMPT_VERSION`
+  stays 1. The `check_verdict_joins` docstring follows, and `assembly-checks.md`
+  is generated again.
+- What changes for saved work: answers that failed only these rules now pass.
+  Saved chain answers and `document.json` are reused, since the prompt version
+  stays 1, so a folder keeps its split table until it is assembled again. The
+  design's risk gives the CAPS Grade 3 rerun: remove `document.json` from a copy
+  of the folder to check the saved answers again with no request, or
+  `document.json` and `assembly/` to ask every chain again (about $5.58 on
+  2026-12-03).
+- Try it, free: `.venv/bin/python -m pytest -q -p no:cacheprovider` and the
+  scratchpad script `check_dev_021.py` that the step report names. The CAPS
+  Grade 3 rerun belongs to `AC-111` and is the user's.
+
+**Self-Check**
+
+The lint commands; pytest and doctests compared by test ID with a run before the
+step, newly failing tests listed as replaced contracts for Tester; the reference
+generator, Markdown formatter and markdownlint, with only `assembly-checks.md`
+changing; and `check_dev_021.py` in the session scratchpad, on Tester's fixtures
+with the stand-in joiner, with no real request:
+
+- A two-column table whose last row, a label and its text, is split at the first
+  break (`merge_split_row`), and whose label goes on past the second break
+  (`append_rows`, one continuing cell from the middle page's label cell), with
+  that middle cell empty, holding more text, and given as a `repeat` cell join:
+  the answer with one spanning cell holding every page's label cell beside the
+  merged row passes every check on the first try and joins into one table.
+- The reverse order (a continuing cell into the middle page's single row, which
+  the second break splits), and a label in two split rows in a row that then
+  goes on: each joins the same way.
+- Answers that must still fail: a spanning cell that starts below the merged row
+  and holds the split row's label cell, a spanning cell holding a cell of a
+  split row's table whose merged row lies outside its rows, a spanning cell that
+  ends above rows its page cells reach, and a copied row holding the later-cell
+  anchor of the `repeat` case. The DEV-018 and DEV-020 cases still pass, through
+  Tester's tests.
+- The saved chain answers of the CAPS Grade 3 overview chain in
+  `pydelity-output/real-0.5.0b/extra/caps_english_hl_grade_3/`, checked again in
+  code against the folder's page files and verdicts, with no request: their
+  `verdict_joins` failures before and after the step.
+
+Ran 2026-12-03 from the repo root on HEAD `9c69cfa`, with only DEV-021's changes
+in `src` and `docs`: `git diff -- src docs` (3 files, 361 insertions, 146
+deletions), SHA-256
+`69b8a8136917cd0008a384053b8a155b2cbeacba317e5ab8edfd438414b958f5`. No module
+was added, so no reinstall.
+
+- `.venv/bin/ruff check scripts src tests`,
+  `.venv/bin/ruff format --check scripts src tests`,
+  `.venv/bin/ty check scripts src tests` and
+  `.venv/bin/interrogate scripts src tests` (100%): all passed.
+- `.venv/bin/python -m pytest -q -p no:cacheprovider --numprocesses auto`,
+  compared by test ID through `--junitxml`: 412 passed before the step, and the
+  same 412 IDs pass after it. No test changed result, so no replaced contract is
+  left for Tester. Doctests (`--doctest-modules src`): 52 passed, 1 skipped, as
+  before.
+- `.venv/bin/python scripts/generate_reference_docs.py`, then
+  `uv run --locked prek exec prettier-markdown -- node scripts/format_markdown.mjs`
+  and `uv run --locked prek run markdownlint-cli2 --all-files` (outside the
+  sandbox, which blocks uv's cache): only `assembly-checks.md` changed, and
+  markdownlint passed.
+- `check_dev_021.py` in the session scratchpad, run with
+  `.venv/bin/python -m pytest -p tests.conftest -p tests.pydelity.assembling.conftest <path> -q -p no:cacheprovider --rootdir=. -s`:
+  5 of 5 passed, with no real request and no cost. Run the same way with
+  `validators.py` and `prompts.py` as at HEAD (stashed, then restored, the diff
+  hash checked), all 5 fail: the joiner is asked 3 times and the chain stays
+  split.
+  - Order 1, three pages: a two-column table whose last row, "Reading" and "Read
+    a", is split at the first break (`merge_split_row`, `cell_joins`
+    `[<label join>, space]`), the middle page's label cell spanning its two
+    rows, and an `append_rows` second break with one continuing cell from that
+    cell to the third page's "(contd)" (`space`). With the middle cell empty
+    (`null`), holding "and viewing" (`space`) and given as "Reading" (`repeat`),
+    the answer with one spanning cell of `row_span` 3 holding every page's label
+    cell (the left-out middle cell excepted, with separator `space`) beside the
+    merged row passes every check on the first try. The labels read "Reading
+    (contd)", "Reading and viewing (contd)" and "Reading (contd)", the merged
+    cell "Read a short story", with no issue; the `repeat` case leaves out
+    `p0001-001` row 0, cell 0 as `repeat_cell`.
+  - On the rebuilt context of each, `verdict_joins` fails a spanning cell placed
+    a row below the merged row (the merged row misses the label cells, the cell
+    holds `p0000-001/r1/c0` of a table it may not hold, and the rows its page
+    cells reach lie outside it) and a spanning cell of `row_span` 1 (rows 2 and
+    3 lie outside it). In the `repeat` case the spanning cell is named by its
+    later cell ("the cell that holds p0002-001/r0/c0, which goes on from the
+    left-out cell p0001-001/r0/c0"), and copying the third page's row whole
+    fails with "p0002-001/r0/c0 goes on from the left-out cell p0001-001/r0/c0,
+    so a cell of its own must hold it, not the copied row p0002-001/r0".
+  - Order 2: a label that goes on at the first break (`append_rows`, `null`)
+    into the middle page's single row, which the second break splits
+    (`merge_split_row`, the later label cell empty). One spanning cell of
+    `row_span` 2 holding the three label cells, beside the merged row below it,
+    passes on the first try ("Reading" and "Retell a story"). A spanning cell of
+    `row_span` 1 fails: the merged row misses `p0001-001/r0/c0` and
+    `p0002-001/r0/c0`, and the cell may hold cells only of `p0000-001` and
+    `p0001-001`.
+  - A label in two split rows in a row (two `merge_split_row` breaks) that then
+    goes on (`append_rows`, `space`), over four pages: one spanning cell of
+    `row_span` 3 passes on the first try, beside one merged row holding the
+    three pages' text ("Reading (contd)", "Read a short story").
+  - Recorded, not required by the design to fail: an answer that keeps the first
+    page's label in a cell of its own in the merged row, beside a spanning cell
+    holding the other pages' label cells, passes every check in all three order
+    1 cases, since the merged row with the spanning cell over it holds every
+    split-row cell.
+- The CAPS Grade 3 overview chain, `assembly/chain-544f0c4eec81a48d.json` in
+  `pydelity-output/real-0.5.0b/extra/caps_english_hl_grade_3/` (8 tables, PDF
+  pages 28–35), rebuilt from the folder's page files and verdict files with no
+  request by `recheck_caps.py` in the session scratchpad. Its pieces: PDF 29–30
+  and 31–32 `merge_split_row`, the others `append_rows`, and one continuing cell
+  at PDF 32–33, `p0031-002` row 2 cell 0 to `p0032-003` row 2 cell 0 (`null`).
+  - The saved last answer (third attempt): at HEAD `verdict_joins` gives 3
+    failures, the two R38 names and that the cell holding `p0031-002/r2/c0`
+    misses `p0032-003/r2/c0`. After the step only that last one is left. That
+    answer copies PDF 33's row whole beside a one-row label cell, so it stays
+    split until assembly asks the chain again.
+  - `recheck_caps_natural.py`: the same answer with row 5's label cell made one
+    spanning cell of `row_span` 2 over `p0030-003/r2/c0`, `p0031-002/r2/c0` and
+    `p0032-003/r2/c0`, and PDF 33's row given cell by cell without its label. At
+    HEAD it fails `verdict_joins` twice, with the R38 messages. After the step
+    it passes every check.
+
+**Implementation Notes**
+
+- `_Continuing.anchor` is the cell it stands on, or its later cell when it
+  stands on none and the verdicts keep that cell. Every rule that found spanning
+  cells by the cells continuing cells stand on now uses anchors: the spanning
+  set, `_spanning_cells`, `_holding_unit`, `_copied_problems` and the messages.
+- `_copied_problems` names each anchor once, with the first continuing cell in
+  break order whose anchor it is. For anchors that are standing cells this is
+  the rule DEV-020 had, so its messages do not change.
+- `_goes_on` words the clause after an anchor: "goes on past the break" for a
+  cell a continuing cell stands on, else "goes on from the left-out cell ...".
+- `_merged_row` finds a `merge_split_row` piece's merged row (unit and row) the
+  way `_merged_table_problems` does, through the shared `_rows_with_both`.
+  `_split_tables` uses it to list the extra tables a spanning cell may hold.
+  Each call works out the holding unit again, which is cheap for chains of a few
+  dozen pieces.
+- The merged row's message now says that the spanning cells whose rows include
+  it count. No Tester test checks its old wording.
+- The chain rules' sentence that the merged row leaves out each continuing
+  cell's cells moved into the `merge_split_row` item, as "that no continuing
+  cell of the piece names".
+
 ## Plan Notes
 
 - Project references loaded: `NONE` (`.standards/project-references/` does not
@@ -3104,3 +3298,20 @@ was added, so no reinstall.
   Tester's tests to update are the three message checks listed in DEV-020's
   evidence; new scenarios for nested labels, a label over several breaks with a
   middle page in one cell per row, and the review's limitations are Tester's.
+- DEV-021 was added on 2026-12-03 as a downstream rerun under recovery frame 2
+  (the final review's
+  `.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/final-deliverable.md#F-002`,
+  owned by Architect, `ResumeAt` `REVIEWING_FINAL`, `RerunThrough`
+  `DOCUMENTING`), for the design's build step 17. No completed step is reopened:
+  DEV-020's page-by-page rules still hold, and DEV-021 widens which cells make a
+  spanning cell and what the merged row counts. Developer had no unfinished
+  assignment when the frame was pushed, so no suspended assignment is saved. No
+  module is added, so no reinstall is needed, and no public name is added.
+  Developer plans no real model run.
+- The user approved DEV-021 on 2026-12-03, with the go-ahead to start it.
+- DEV-021 is done and the plan is `COMPLETE` again. Developer hands to Tester as
+  a downstream rerun under recovery frame 2, whose `RerunThrough` is
+  `DOCUMENTING`. No Tester test changed result. New scenarios for both orders,
+  the middle cell empty, with more text and as a `repeat` cell join, a label in
+  two split rows in a row, and the answers that must still fail are Tester's;
+  `check_dev_021.py` holds the shapes used here.

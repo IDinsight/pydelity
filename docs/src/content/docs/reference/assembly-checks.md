@@ -83,43 +83,52 @@ start the next. One table unit holds the rows of an `append_rows` piece's two
 tables, the earlier table's first, with no row holding cells of both.
 
 One table unit holds the rows of a `merge_split_row` piece's two tables, and
-exactly one of its rows, the merged row, holds cells of both. The merged row
-holds every cell of the earlier table's last row and of the later table's merged
-row, its first row after the repeated header rows, that the verdicts do not
-leave out, and no other cell of either table. In each of its cells with sources
-from both tables, the earlier table's sources come first, and the later table's
-first source directly follows the earlier table's last. Every other row with
-cells of the earlier table comes before the merged row, and every other row with
-cells of the later table comes after it. When the later table has no merged row
-left, or the verdicts leave out every cell of it, the piece is checked as an
-`append_rows` piece is.
+exactly one of its rows, the merged row, holds cells of both. The merged row,
+with the spanning cells whose rows include it, holds every cell of the earlier
+table's last row and of the later table's merged row, its first row after the
+repeated header rows, that the verdicts do not leave out and that no continuing
+cell of the piece names, and the merged row's other cells hold no other cell of
+either table. In each of its cells with sources from both tables, the earlier
+table's sources come first, and the later table's first source directly follows
+the earlier table's last. Every other row with cells of the earlier table comes
+before the merged row, and every other row with cells of the later table comes
+after it. When the later table has no merged row left, or each cell of it is
+left out by the verdicts or is the later cell of one of the piece's continuing
+cells, the piece is checked as an `append_rows` piece is.
 
 A continuing cell that applies stands on its own earlier cell, or, when the
 verdicts leave that out as the `repeat` later cell of a continuing cell at the
-break before, on the cell that one stands on. A spanning cell is an answer cell
-that holds a cell a continuing cell stands on, and it carries each continuing
-cell that stands on a cell it holds. Its page cells are the cells it holds and
-the later cells of the continuing cells it carries that the verdicts leave out.
-A cell's page rows are its row and the rows its `row_span` covers in its page's
-table. The rules above look only at cells outside spanning cells, and the merged
-row's cells leave out each continuing cell's earlier and later cell. When
-spanning cells hold every kept cell of one of the two tables, the table unit
-that holds both is the one that holds those spanning cells and the other table's
-rows.
+break before, on the cell that one stands on. A continuing cell whose earlier
+cell is left out in any other way, such as a split row's `repeat` cell, stands
+on none. A spanning cell is an answer cell that holds the cell a continuing cell
+stands on, or, for a continuing cell that stands on none, its later cell when
+one is named and the verdicts keep it, and it carries each such continuing cell.
+Its page cells are the cells it holds and the later cells of the continuing
+cells it carries that the verdicts leave out. A cell's page rows are its row and
+the rows its `row_span` covers in its page's table. The rules above, which table
+unit holds both tables, the order of its rows, no row mixing the two for
+`append_rows`, and the merged row, look only at cells outside spanning cells,
+apart from the merged row's first rule, which also counts the cells of the
+spanning cells whose rows include it. When spanning cells hold every kept cell
+of one of the two tables, the table unit that holds both is the one that holds
+those spanning cells and the other table's rows.
 
 Each spanning cell is a cell of its own, not part of a copied row, in the table
-unit that holds both tables of each piece whose continuing cells it carries, and
-it holds cells of no other table. It holds the later cell of each continuing
-cell it carries, when one is named and not left out. It lists its sources one
-table after another, in page order, and each table's page cells, a left-out
-later cell first, lie one under another: each starts on the page row after the
-last page row of the one before it, so no two share a row. For each of its page
-cells, and for each continuing cell it carries that names no later cell, for the
-later table's first row after the repeated header rows, every row of the table
-unit that holds a cell outside spanning cells from those page rows lies within
-the spanning cell's rows, its own row and the rows its `row_span` covers. Other
-spanning cells never count, so a label inside another label is checked against
-the cells beside it. A continuing cell that stands on no cell is not checked.
+unit that holds both tables of each piece whose continuing cells it carries. It
+holds cells only of those tables and of the two tables of each `merge_split_row`
+piece whose merged row lies within its rows, so a label in a row split at one
+break can go on past another break in one cell. It holds the later cell of each
+continuing cell it carries, when one is named and not left out. It lists its
+sources one table after another, in page order, and each table's page cells, a
+left-out later cell first, lie one under another: each starts on the page row
+after the last page row of the one before it, so no two share a row. For each of
+its page cells, and for each continuing cell it carries that names no later
+cell, for the later table's first row after the repeated header rows, every row
+of the table unit that holds a cell outside spanning cells from those page rows
+lies within the spanning cell's rows, its own row and the rows its `row_span`
+covers. Other spanning cells never count, so a label inside another label is
+checked against the cells beside it. A continuing cell that stands on no cell
+and has no later cell the verdicts keep is not checked.
 
 A slot with neighbors that no piece joins has a separator. The ends of a piece
 whose text join is `repeat` or `null` are such neighbors. An answer that cannot

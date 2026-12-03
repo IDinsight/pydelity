@@ -162,12 +162,14 @@ marker. A cell with no sources is an empty cell.
 Joins. A program copies the text of each source and joins neighboring sources. It \
 joins two neighbors as the verdicts say when a piece joins them: the two ends of a \
 continue_text or continue_entry piece by its text_join, a continuing cell's earlier \
-cell and later cell by the continuing cell's text_join, and any other cell of the \
-earlier table's last row with any other cell of the later table's merged row by that \
-later cell's value in cell_joins. It joins any other neighbors with the slot's \
-separator: space, no_space (nothing) or newline (a line break). The two ends of a \
-piece whose text_join is null are such neighbors too. Give a separator whenever a \
-slot has such neighbors, and null otherwise.
+cell and later cell by the continuing cell's text_join, and any cell of the earlier \
+table's last row with any cell of the later table's merged row by that later cell's \
+value in cell_joins, unless a continuing cell of the same piece names either cell. \
+So a label's two cells in a split row join by cell_joins even when a continuing cell \
+at the break before or after carries the label on. It joins any other neighbors with \
+the slot's separator: space, no_space (nothing) or newline (a line break). The two \
+ends of a piece whose text_join is null are such neighbors too. Give a separator \
+whenever a slot has such neighbors, and null otherwise.
 
 The verdicts' pieces. A piece's end on each page is the list entry named with it; \
 or else, when its item is a list, the list's last entry on the earlier page and its \
@@ -181,12 +183,15 @@ table's rows, and no row holds cells of both.
 - merge_split_row: one table unit holds both tables' rows, and exactly one row holds \
 cells of both: the merged row, which joins the earlier table's last row with the \
 later table's merged row, its first row after the repeated header rows. The merged \
-row holds every cell of those two rows that is not left out, and no other cell of \
-either table. In each of its cells with sources from both tables, the earlier \
-table's sources come first, and the later table's first source comes right after the \
-earlier table's last. Every other row of the earlier table comes before the merged \
-row, and every other row of the later table comes after it. When every cell of the \
-later table's merged row is left out, keep the rows as for append_rows.
+row, with any spanning cell whose rows include it, holds every cell of those two \
+rows that is not left out and that no continuing cell of the piece names, and its \
+other cells hold no other cell of either table. In each of its cells with sources \
+from both tables, the earlier table's sources come first, and the later table's \
+first source comes right after the earlier table's last. Every other row of the \
+earlier table comes before the merged row, and every other row of the later table \
+comes after it. When every cell of the later table's merged row is left out or is \
+the later cell of one of the piece's continuing cells, keep the rows as for \
+append_rows.
 - continuing_cells, with append_rows and merge_split_row: each names a cell of the \
 earlier table that goes on past the break, such as a label that spans the rows beside \
 it, by earlier_row and earlier_cell, and the cell under it in the later table's first \
@@ -200,8 +205,13 @@ under it that its span covers, such as empty cells. A label that goes on past \
 several breaks is one spanning cell over all its pages, whether a middle page gives \
 its column as one cell or as one cell per row, and a label inside another label \
 keeps a spanning cell of its own. The spanning cell's row_span covers its rows on \
-every page, and every other cell stays in its own row. The merged row of \
-merge_split_row leaves out the earlier and later cell of each continuing cell.
+every page, and every other cell stays in its own row. A label that also sits in a \
+row split at a break (merge_split_row), before or after the break where it goes on, \
+is still one spanning cell. It holds the label's cells in the earlier table's last \
+row and the later table's merged row together with its cells on the other pages, \
+its rows include the merged row, and the merged row's other cells hold the rest of \
+the split row. When the verdicts leave out a continuing cell's earlier cell, such \
+as a split row's repeat cell, the spanning cell holds its later cell.
 Line up the columns of tables whose rows have different numbers of cells with \
 col_span and row_span.
 
