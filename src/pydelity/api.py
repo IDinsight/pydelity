@@ -15,6 +15,10 @@ works anywhere.
 - `verify_breaks` verifies the breaks between pages, running or reusing the survey
   and page extraction first, and saves a verdict file for each break in
   ``page_breaks/``.
+- `assemble` assembles the whole PDF as one document in reading order, running or
+  reusing the earlier steps first, and saves it as ``document.json``.
+- `translate` adds to ``document.json`` each text's translation into the language
+  ``translate_to`` names, running or reusing the earlier steps first.
 - `run` runs the whole pipeline and records it in ``run.json`` and ``report.html``.
 - `load` reads an output folder back.
 
@@ -36,6 +40,7 @@ import pydantic_ai
 from loguru import logger
 
 # Package Library
+from pydelity.assembling.schemas import DocumentFile
 from pydelity.config.loading import ConfigSource, resolve_config
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import OverMaxCostDecision
@@ -44,12 +49,14 @@ from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline.runner import (
     SpendConfirmation,
     load_run,
+    run_assembly_step,
     run_estimate,
     run_extraction_step,
     run_measure,
     run_page_breaks_step,
     run_pipeline,
     run_survey_step,
+    run_translation_step,
 )
 from pydelity.pipeline.schemas import RunResult
 from pydelity.surveying.schemas import PdfFacts, PdfSurvey
@@ -123,6 +130,79 @@ def _resolve(
     return resolved
 
 
+async def aassemble(
+    pdf: str | os.PathLike[str] | None = None,
+    *,
+    allow_over_max_cost: bool = False,
+    config: ConfigSource | None = None,
+    **settings: object,
+) -> DocumentFile | None:
+    """Assemble a PDF as one document in reading order, running earlier steps first.
+
+    The survey, the page files and the verdict files are reused when their inputs
+    are unchanged, and otherwise made, as `averify_breaks` makes them. Then the page
+    files and verdicts are assembled into ``document.json``, which is reused when
+    its inputs are unchanged. Every page of the PDF needs a current page file, so
+    with ``pages`` set, the document is assembled only when each other page has a
+    page file that page extraction would reuse. Otherwise a warning names the pages
+    without one, and nothing is assembled. It never pauses, writes no ``run.json``
+    and no report, and does not prompt for input.
+
+    Parameters
+    ----------
+    pdf
+        The PDF. Overrides a ``pdf`` in ``config``.
+    allow_over_max_cost
+        Whether to continue, with a warning, when the run could exceed ``max_cost``.
+        If false, such a run raises `BudgetExceededError` instead.
+    config
+        A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
+        of settings.
+    **settings
+        Settings by name, such as ``verify=True`` or
+        ``advanced={"assembly": {"keep_page_furniture": True}}``. They override
+        ``config``.
+
+    Returns
+    -------
+    DocumentFile | None
+        The document, or ``None`` when a page has no current page file.
+
+    Raises
+    ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
+    BudgetExceededError
+        If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
+    ConfigError
+        Listing every invalid setting, or naming a config file that cannot be read,
+        or ``pages`` naming a page past the PDF's last page.
+    ExtractionError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a page.
+    MissingApiKeyError
+        If the API key of a step's provider is not set.
+    PageBreakError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a break.
+    PdfError
+        If the PDF is empty, password-protected or cannot be opened.
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large, or
+        a request fails after the provider retries.
+    SurveyError
+        If the survey's model refuses, runs out of output tokens, or never gives an
+        answer that matches the survey's answer format.
+    """
+
+    resolved = _resolve(config=config, pdf=pdf, settings=settings)
+    return await run_assembly_step(
+        config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
+    )
+
+
 async def aestimate(
     pdf: str | os.PathLike[str] | None = None,
     *,
@@ -137,7 +217,10 @@ async def aestimate(
     pages: the selected pages without a page file to reuse, or every selected page
     when the survey runs first and the run would not pause. It covers page-break
     verification whenever the run would reach it, with the breaks whose verdict
-    would not be reused. No API key is needed.
+    would not be reused, and assembly whenever the run would reach it. While
+    ``translate_to`` is set, it covers translation whenever the run would reach it,
+    from the saved ``document.json`` when assembly would reuse it, and otherwise from
+    every page's stored text. No API key is needed.
 
     Parameters
     ----------
@@ -287,12 +370,17 @@ async def arun(
     ``pdf_survey.json``. Page extraction then reuses or writes a page file in
     ``pages/`` for each selected page. When every page of the PDF has a current page
     file, page-break verification then reuses or writes a verdict file in
-    ``page_breaks/`` for each break between two pages. With ``pause`` on, the
-    default, a run that made a new survey or wrote new page files ends there with
-    status ``paused``, so that output can be checked before the next step is paid
-    for, and the next run goes on. The run is recorded in ``run.json`` and
-    ``report.html``, also when it fails, stops or pauses, and does not prompt for
-    input.
+    ``page_breaks/`` for each break between two pages, and assembly reuses or writes
+    ``document.json``, the whole PDF as one document in reading order. A PDF of one
+    page has no breaks and is assembled. While ``translate_to`` is set, translation
+    then adds each text's translation to ``document.json``, or reuses the saved
+    translations. With ``pause`` on, the default, a run that made a new survey or
+    wrote new page files or verdict files ends there with status ``paused``, so that
+    output can be checked before the next step is paid for, and the next run goes on.
+    A run that would translate also pauses before translation when assembly asked
+    the model for a decision, a chain or the outline. The run is recorded in
+    ``run.json`` and ``report.html``, also when it fails, stops or pauses, and does
+    not prompt for input.
 
     Parameters
     ----------
@@ -312,11 +400,15 @@ async def arun(
     Returns
     -------
     RunResult
-        The run's record, facts, survey, selected pages' page files, verdict files and
-        the output folder's ledger.
+        The run's record, facts, survey, selected pages' page files, verdict files,
+        document and the output folder's ledger.
 
     Raises
     ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
     BudgetExceededError
         If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
     ConfigError
@@ -338,6 +430,9 @@ async def arun(
     SurveyError
         If the model refuses, runs out of output tokens, or never gives an answer that
         matches the survey's answer format.
+    TranslationError
+        If the model refuses, runs out of output tokens, or never gives a usable
+        answer for a batch of texts or translations.
     """
 
     return await arun_with_questions(
@@ -381,11 +476,15 @@ async def arun_with_questions(
     Returns
     -------
     RunResult
-        The run's record, facts, survey, selected pages' page files, verdict files and
-        the output folder's ledger.
+        The run's record, facts, survey, selected pages' page files, verdict files,
+        document and the output folder's ledger.
 
     Raises
     ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
     BudgetExceededError
         If the run could go over ``max_cost`` and the decision is no.
     ConfigError
@@ -409,6 +508,9 @@ async def arun_with_questions(
     SurveyError
         If the model refuses, runs out of output tokens, or never gives an answer that
         matches the survey's answer format.
+    TranslationError
+        If the model refuses, runs out of output tokens, or never gives a usable
+        answer for a batch of texts or translations.
     """
 
     resolved = _resolve(config=config, pdf=pdf, settings=settings)
@@ -469,6 +571,86 @@ async def asurvey(
 
     resolved = _resolve(config=config, pdf=pdf, settings=settings)
     return await run_survey_step(
+        config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
+    )
+
+
+async def atranslate(
+    pdf: str | os.PathLike[str] | None = None,
+    *,
+    allow_over_max_cost: bool = False,
+    config: ConfigSource | None = None,
+    **settings: object,
+) -> DocumentFile | None:
+    """Translate a PDF's assembled text, running earlier steps first.
+
+    The survey, the page files, the verdict files and ``document.json`` are reused
+    when their inputs are unchanged, and otherwise made, as `aassemble` makes them.
+    Then each text of ``document.json`` gets its translation into the language
+    ``translate_to`` names and, while ``plain_text`` is on, the translation's plain
+    version. A text already in that language is copied as its translation. The
+    translations are reused when their inputs are unchanged, and a text's
+    translation is reused while the text and translation's settings are unchanged.
+    With ``pages`` set, nothing is translated unless the document is assembled, as
+    in `aassemble`. It never pauses, writes no ``run.json`` and no report, and does
+    not prompt for input.
+
+    Parameters
+    ----------
+    pdf
+        The PDF. Overrides a ``pdf`` in ``config``.
+    allow_over_max_cost
+        Whether to continue, with a warning, when the run could exceed ``max_cost``.
+        If false, such a run raises `BudgetExceededError` instead.
+    config
+        A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
+        of settings.
+    **settings
+        Settings by name, such as ``translate_to="fr"`` or
+        ``advanced={"translation": {"instructions": "Keep product names."}}``. They
+        override ``config``.
+
+    Returns
+    -------
+    DocumentFile | None
+        The document with its translations, or ``None`` when a page has no current
+        page file.
+
+    Raises
+    ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
+    BudgetExceededError
+        If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
+    ConfigError
+        Listing every invalid setting, or naming a config file that cannot be read,
+        ``translate_to`` not being set, or ``pages`` naming a page past the PDF's
+        last page.
+    ExtractionError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a page.
+    MissingApiKeyError
+        If the API key of a step's provider is not set.
+    PageBreakError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a break.
+    PdfError
+        If the PDF is empty, password-protected or cannot be opened.
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large, or
+        a request fails after the provider retries.
+    SurveyError
+        If the survey's model refuses, runs out of output tokens, or never gives an
+        answer that matches the survey's answer format.
+    TranslationError
+        If the model refuses, runs out of output tokens, or never gives a usable
+        answer for a batch of texts or translations.
+    """
+
+    resolved = _resolve(config=config, pdf=pdf, settings=settings)
+    return await run_translation_step(
         config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
     )
 
@@ -542,6 +724,74 @@ async def averify_breaks(
     resolved = _resolve(config=config, pdf=pdf, settings=settings)
     return await run_page_breaks_step(
         config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
+    )
+
+
+def assemble(
+    pdf: str | os.PathLike[str] | None = None,
+    *,
+    allow_over_max_cost: bool = False,
+    config: ConfigSource | None = None,
+    **settings: object,
+) -> DocumentFile | None:
+    """Assemble a PDF as one document (the sync version of `aassemble`).
+
+    Parameters
+    ----------
+    pdf
+        The PDF. Overrides a ``pdf`` in ``config``.
+    allow_over_max_cost
+        Whether to continue, with a warning, when the run could exceed ``max_cost``.
+        If false, such a run raises `BudgetExceededError` instead.
+    config
+        A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
+        of settings.
+    **settings
+        Settings by name. They override ``config``.
+
+    Returns
+    -------
+    DocumentFile | None
+        The document, or ``None`` when a page has no current page file.
+
+    Raises
+    ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
+    BudgetExceededError
+        If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
+    ConfigError
+        Listing every invalid setting, or naming a config file that cannot be read,
+        or ``pages`` naming a page past the PDF's last page.
+    ExtractionError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a page.
+    MissingApiKeyError
+        If the API key of a step's provider is not set.
+    PageBreakError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a break.
+    PdfError
+        If the PDF is empty, password-protected or cannot be opened.
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large, or
+        a request fails after the provider retries.
+    RuntimeError
+        If called while an event loop is running, as in Jupyter or async code. Use
+        ``await pydelity.aassemble(...)`` there instead.
+    SurveyError
+        If the survey's model refuses, runs out of output tokens, or never gives an
+        answer that matches the survey's answer format.
+    """
+
+    return run_sync(
+        aassemble,
+        allow_over_max_cost=allow_over_max_cost,
+        config=config,
+        pdf=pdf,
+        **settings,
     )
 
 
@@ -654,26 +904,28 @@ def load(output_dir: str | os.PathLike[str]) -> RunResult:
     Parameters
     ----------
     output_dir
-        The output folder of an earlier `run`, `verify_breaks`, `extract`, `survey` or
-        `measure`.
+        The output folder of an earlier `run`, `assemble`, `verify_breaks`,
+        `extract`, `survey` or `measure`.
 
     Returns
     -------
     RunResult
         The folder's ``run.json``, ``pdf_facts.json``, ``pdf_survey.json``,
         ``cost.jsonl``, the page files in ``pages/`` made from the PDF in
-        ``pdf_facts.json``, in page order, and the verdict files in ``page_breaks/``
+        ``pdf_facts.json``, in page order, the verdict files in ``page_breaks/``
         made from that PDF and from two of those page files as written, in break
-        order. A part is ``None``, or empty, when its files are absent; the pages
-        and verdicts are empty without ``pdf_facts.json``.
+        order, and ``document.json`` when it was made from that PDF and from every
+        page file and verdict file returned, as written. A part is ``None``, or
+        empty, when its files are absent; the pages, verdicts and document are
+        empty or ``None`` without ``pdf_facts.json``.
 
     Raises
     ------
     OutputError
         If the folder does not exist, holds none of those files, or holds one that
         is not valid JSON, does not match its schema or has another major schema
-        version, verdict files included, or a page file of the folder's PDF names a
-        figure image that is missing.
+        version, verdict files and ``document.json`` included, or a page file of the
+        folder's PDF names a figure image that is missing.
     """
 
     return load_run(Path(output_dir))
@@ -743,11 +995,15 @@ def run(
     Returns
     -------
     RunResult
-        The run's record, facts, survey, selected pages' page files, verdict files and
-        the output folder's ledger.
+        The run's record, facts, survey, selected pages' page files, verdict files,
+        document and the output folder's ledger.
 
     Raises
     ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
     BudgetExceededError
         If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
     ConfigError
@@ -772,6 +1028,9 @@ def run(
     SurveyError
         If the model refuses, runs out of output tokens, or never gives an answer that
         matches the survey's answer format.
+    TranslationError
+        If the model refuses, runs out of output tokens, or never gives a usable
+        answer for a batch of texts or translations.
     """
 
     return run_sync(
@@ -834,6 +1093,79 @@ def survey(
 
     return run_sync(
         asurvey,
+        allow_over_max_cost=allow_over_max_cost,
+        config=config,
+        pdf=pdf,
+        **settings,
+    )
+
+
+def translate(
+    pdf: str | os.PathLike[str] | None = None,
+    *,
+    allow_over_max_cost: bool = False,
+    config: ConfigSource | None = None,
+    **settings: object,
+) -> DocumentFile | None:
+    """Translate a PDF's assembled text (the sync version of `atranslate`).
+
+    Parameters
+    ----------
+    pdf
+        The PDF. Overrides a ``pdf`` in ``config``.
+    allow_over_max_cost
+        Whether to continue, with a warning, when the run could exceed ``max_cost``.
+        If false, such a run raises `BudgetExceededError` instead.
+    config
+        A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
+        of settings.
+    **settings
+        Settings by name. They override ``config``.
+
+    Returns
+    -------
+    DocumentFile | None
+        The document with its translations, or ``None`` when a page has no current
+        page file.
+
+    Raises
+    ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
+    BudgetExceededError
+        If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
+    ConfigError
+        Listing every invalid setting, or naming a config file that cannot be read,
+        ``translate_to`` not being set, or ``pages`` naming a page past the PDF's
+        last page.
+    ExtractionError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a page.
+    MissingApiKeyError
+        If the API key of a step's provider is not set.
+    PageBreakError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a break.
+    PdfError
+        If the PDF is empty, password-protected or cannot be opened.
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large, or
+        a request fails after the provider retries.
+    RuntimeError
+        If called while an event loop is running, as in Jupyter or async code. Use
+        ``await pydelity.atranslate(...)`` there instead.
+    SurveyError
+        If the survey's model refuses, runs out of output tokens, or never gives an
+        answer that matches the survey's answer format.
+    TranslationError
+        If the model refuses, runs out of output tokens, or never gives a usable
+        answer for a batch of texts or translations.
+    """
+
+    return run_sync(
+        atranslate,
         allow_over_max_cost=allow_over_max_cost,
         config=config,
         pdf=pdf,

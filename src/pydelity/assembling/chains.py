@@ -1,0 +1,3314 @@
+"""Assembly's code that follows the page-break verdicts and copies page content.
+
+Nothing here asks a model. From each break's effective verdict, code keeps the values
+it can apply and lists each other one as a ``verdict_not_applied`` review issue. It
+merges the page containers a verdict links into document containers, groups the items
+the verdicts link into chains, copies items into units, records the continuation
+markers and the content the verdicts leave out as repeats, and checks that every atom
+of page content is in one place in the document. Once the outline is made, it gives
+each unit its section path.
+
+An atom is the smallest piece of page content assembly accounts for: a list entry of
+a list item, a cell of a table item, and every other item whole. A list with no
+entries and a table with no cells count as one atom each.
+
+A chain's answer names page content by reference, and code builds the chain's units
+from it: it copies each referenced text from the page files and joins neighboring
+texts by the verdicts' joins, or by the slot's separator where no verdict joins them.
+Where two texts meet, the earlier text loses its trailing whitespace and the later
+text its leading whitespace. A ``newline`` join removes only the later text's blank
+lines before its first line with content, so code keeps that line's indentation. No
+other character of a copied text changes.
+"""
+
+# Standard Library
+import re
+
+from collections import Counter
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from functools import cached_property
+from typing import Literal, NamedTuple
+
+# Package Library
+from pydelity.assembling.schemas import (
+    ChainAnswer,
+    ChainUnit,
+    ContainerPiece,
+    DocumentContainer,
+    LeftOut,
+    LeftOutReason,
+    MarkerRecord,
+    Outline,
+    Separator,
+    Slot,
+    Source,
+    TableAnswer,
+    Text,
+    Unit,
+    UnitCell,
+    UnitEntry,
+    UnitField,
+    UnitFigure,
+    UnitPiece,
+    UnitTable,
+)
+from pydelity.errors import AssemblyError
+from pydelity.extracting.schemas import (
+    Container,
+    Entry,
+    Item,
+    PageFile,
+    Table,
+    TableCell,
+)
+from pydelity.review import ReviewIssue
+from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
+from pydelity.verifying.schemas import (
+    BreakVerdict,
+    ContinuationMarker,
+    ContinuingCell,
+    ContinuingPiece,
+    MismatchedBox,
+    TextJoin,
+)
+
+# The most atoms the atom check's error lists in each group (missing, not on any
+# page, in more than one place). It counts the rest, as in "and 45 more".
+_ATOMS_NAMED = 20
+
+# The hyphens a ``dehyphenate`` join removes from the end of the earlier text:
+# hyphen-minus, hyphen and soft hyphen.
+_HYPHENS = ("-", "\u2010", "\u00ad")
+
+# A reference to a table row or cell: ``<item>/r<row>`` or ``<item>/r<row>/c<cell>``.
+_ROW_FORM = re.compile(r"(?P<item>[^/]+)/r(?P<row>\d+)(?:/c(?P<cell>\d+))?")
+
+# What goes between two joined texts for each separator.
+_SEPARATORS = {"newline": "\n", "no_space": "", "space": " "}
+
+# What an ID in ``mismatched_boxes`` names on its page: a table item, a container,
+# or a table item that is page furniture.
+type _BoxForm = Literal["table", "container", "furniture"]
+
+
+@dataclass(frozen=True)
+class _BreakPages:
+    """A break's two page files, for checking which verdict values apply.
+
+    Attributes
+    ----------
+    decided
+        Whether the verdict is a decision, rather than the break's kept verdict.
+    earlier
+        The page file of the page before the break.
+    earlier_items
+        The earlier page's items by ID.
+    later
+        The page file of the page after the break.
+    later_items
+        The later page's items by ID.
+    """
+
+    decided: bool
+    earlier: PageFile
+    earlier_items: dict[str, Item]
+    later: PageFile
+    later_items: dict[str, Item]
+
+    def skip(
+        self, message: str, *, details: dict[str, object], item: str | None = None
+    ) -> ReviewIssue:
+        """Make the ``verdict_not_applied`` issue for a value assembly skips.
+
+        Parameters
+        ----------
+        message
+            What the value names and why it cannot apply, such as ``pieces[1] ends in
+            p0003-099, which is not an item on page 4, so assembly skips the piece``.
+        details
+            The value's place in the verdict as ``field``, and the IDs it names.
+        item
+            The item the issue is about, when a page of the break has it.
+
+        Returns
+        -------
+        ReviewIssue
+            The issue, on the page before the break.
+        """
+
+        index = self.earlier.page_index
+        source = "decision" if self.decided else "kept verdict"
+        return ReviewIssue(
+            check="verdict_not_applied",
+            details={
+                "pages": [index, index + 1],
+                "verdict": "decision" if self.decided else "kept",
+                **details,
+            },
+            item_id=item,
+            message=f"pages {index + 1} and {index + 2}: verdict_not_applied: in the "
+            f"{source}, {message}",
+            page_index=index,
+            step="assembly",
+        )
+
+
+class _Groups:
+    """Groups of IDs that links join, kept as a union-find structure."""
+
+    def __init__(self) -> None:
+        """Start with no IDs."""
+
+        self._parent: dict[str, str] = {}
+
+    def _root(self, key: str) -> str:
+        """Find the ID that stands for a key's group, adding the key if it is new.
+
+        Parameters
+        ----------
+        key
+            The ID.
+
+        Returns
+        -------
+        str
+            The group's root ID.
+        """
+
+        self._parent.setdefault(key, key)
+        root = key
+        while self._parent[root] != root:
+            root = self._parent[root]
+        # Point every ID on the way straight at the root, so later look-ups are short.
+        while self._parent[key] != root:
+            self._parent[key], key = root, self._parent[key]
+        return root
+
+    def add(self, key: str) -> None:
+        """Add an ID as a group of its own, unless it is in a group already.
+
+        Parameters
+        ----------
+        key
+            The ID.
+        """
+
+        self._root(key)
+
+    def groups(self) -> list[list[str]]:
+        """List the groups.
+
+        Returns
+        -------
+        list[list[str]]
+            Each group's IDs in the order they were first added, the groups in the
+            order of their first ID.
+        """
+
+        found: dict[str, list[str]] = {}
+        for key in list(self._parent):
+            found.setdefault(self._root(key), []).append(key)
+        return list(found.values())
+
+    def join(self, first: str, second: str) -> None:
+        """Put two IDs, and the groups they are in, into one group.
+
+        Parameters
+        ----------
+        first
+            One ID.
+        second
+            The other ID.
+        """
+
+        self._parent[self._root(second)] = self._root(first)
+
+
+class _SkippedCell(NamedTuple):
+    """A continuing cell assembly skips, with the cell it names that cannot apply.
+
+    Attributes
+    ----------
+    cell
+        That cell's position in its row, from 0.
+    item
+        The ID of the table the cell is named in.
+    position
+        The continuing cell's position in its piece's ``continuing_cells``, from 0.
+    problem
+        What it names and why that cannot apply, such as ``names cell 4 of row 2 of
+        p0003-005, which that table does not have``.
+    row
+        That cell's row's position in its table, from 0.
+    """
+
+    cell: int
+    item: str
+    position: int
+    problem: str
+    row: int
+
+
+def _ancestors(container: str | None, *, parents: Mapping[str, str | None]) -> set[str]:
+    """Collect a page container and every container it sits inside.
+
+    Parameters
+    ----------
+    container
+        The page container's ID, or ``None``.
+    parents
+        Each page container's parent ID on its page, by ID.
+
+    Returns
+    -------
+    set[str]
+        The container and its ancestors; empty when ``container`` is ``None``. A
+        parent that loops back stops the walk.
+    """
+
+    found: set[str] = set()
+    while container is not None and container not in found:
+        found.add(container)
+        container = parents.get(container)
+    return found
+
+
+def _answer_entry(slot: Slot, *, context: "ChainContext", entry_id: str) -> UnitEntry:
+    """Build one entry of a list unit from a slot of a chain's answer.
+
+    Parameters
+    ----------
+    slot
+        The entry's slot.
+    context
+        The chain's context.
+    entry_id
+        The entry's ID, such as ``u-p0003-007.2``.
+
+    Returns
+    -------
+    UnitEntry
+        The entry, with the nesting level and marker of its first source when that
+        is a list entry, and 0 and ``None`` otherwise.
+    """
+
+    references = [context.reference(source) for source in slot.sources]
+    first = references[0]
+    level, marker = 0, None
+    if first.entry is not None:
+        entry = context.entry(first)
+        level, marker = entry.level, entry.marker
+    text = _joined_text(slot.sources, context=context, separator=slot.separator)
+    return UnitEntry(
+        id=entry_id,
+        level=level,
+        marker=marker,
+        sources=[_source(reference) for reference in references],
+        text=_text("", language=context.items[first.item][1].language)
+        if text is None
+        else text,
+    )
+
+
+def _answer_table(table: TableAnswer, *, context: "ChainContext") -> UnitTable:
+    """Build a table unit's rows from a table of a chain's answer.
+
+    Parameters
+    ----------
+    table
+        The answer's table.
+    context
+        The chain's context.
+
+    Returns
+    -------
+    UnitTable
+        The table, with the answer's header rows and spans. A copied row keeps its
+        cells and spans as extracted. Each cell lists the figures the answer gives,
+        then those page extraction placed in the page cells it holds.
+    """
+
+    rows = []
+    for row in table.rows:
+        if row.source is not None:
+            reference = context.reference(row.source)
+            page_index, item = context.items[reference.item]
+            copied = _table(
+                item.table, item=item, page_index=page_index, placed=context.placed
+            )
+            rows.append([] if copied is None else copied.rows[reference.row or 0])
+            continue
+        rows.append(
+            [
+                UnitCell(
+                    col_span=cell.col_span,
+                    figures=[
+                        f"u-{figure}"
+                        for figure in [
+                            *cell.figures,
+                            *_placed_in(cell.sources, context=context),
+                        ]
+                    ],
+                    row_span=cell.row_span,
+                    sources=[
+                        _source(context.reference(source)) for source in cell.sources
+                    ],
+                    text=_joined_text(
+                        cell.sources, context=context, separator=cell.separator
+                    ),
+                )
+                for cell in row.cells or []
+            ]
+        )
+    return UnitTable(header_rows=table.header_rows, rows=rows)
+
+
+def _answer_unit(
+    unit: ChainUnit, *, containers: Mapping[str, str], context: "ChainContext"
+) -> Unit:
+    """Build a unit from one unit of a chain's answer that passed every check.
+
+    Parameters
+    ----------
+    unit
+        The answer's unit.
+    containers
+        The ID of each page container's document container, by page container ID.
+    context
+        The chain's context.
+
+    Returns
+    -------
+    Unit
+        The unit, its text copied from the page files and joined, with no section
+        path and its caption not yet linked. Its ID and container come from its
+        first piece, and its role and label from its first piece whose item has the
+        unit's kind, or from its first piece when none has.
+    """
+
+    if unit.item is not None:
+        page_index, item = context.items[unit.item]
+        return _item_unit(
+            item, containers=containers, page_index=page_index, placed=context.placed
+        )
+
+    references = [context.reference(source) for source in _unit_references(unit)]
+    pieces = _unit_pieces(references, context=context)
+    items = [context.items[piece.item][1] for piece in pieces]
+    first = items[0]
+
+    # A table whose first piece is a heading item stays a table with the table's
+    # role, so the outline does not take it for a heading.
+    own_kind = next((item for item in items if item.kind == unit.kind), first)
+    unit_id = f"u-{first.id}"
+    return Unit(
+        caption_of=None,
+        container=None if first.container is None else containers.get(first.container),
+        entries=None
+        if unit.entries is None
+        else [
+            _answer_entry(slot, context=context, entry_id=f"{unit_id}.{position}")
+            for position, slot in enumerate(unit.entries, start=1)
+        ],
+        field=None,
+        figure=None,
+        id=unit_id,
+        joined=len({piece.page_index for piece in pieces}) > 1,
+        kind=unit.kind,
+        label=own_kind.label,
+        latex=None,
+        pages=sorted({piece.page_index for piece in pieces}),
+        pieces=pieces,
+        role=own_kind.role,
+        section_path=[],
+        section_path_text=[],
+        table=None
+        if unit.table is None
+        else _answer_table(unit.table, context=context),
+        text=None
+        if unit.text is None
+        else _joined_text(
+            unit.text.sources, context=context, separator=unit.text.separator
+        ),
+    )
+
+
+def _atom_key(atom: "Reference") -> tuple[int, str, str, int, int]:
+    """Sort atoms by page, item, entry, row and cell.
+
+    Parameters
+    ----------
+    atom
+        The atom.
+
+    Returns
+    -------
+    tuple[int, str, str, int, int]
+        The sort key, with -1 or an empty string for the parts the atom lacks.
+    """
+
+    return (
+        atom.page_index,
+        atom.item,
+        atom.entry or "",
+        -1 if atom.row is None else atom.row,
+        -1 if atom.cell is None else atom.cell,
+    )
+
+
+def _atoms_text(label: str, atoms: Iterable["Reference"]) -> str | None:
+    """Name some atoms for the atom check's error.
+
+    Parameters
+    ----------
+    label
+        What is wrong with them, such as ``missing``.
+    atoms
+        The atoms.
+
+    Returns
+    -------
+    str | None
+        Such as ``missing p0003-007, p0003-008.2``, with a count of the rest past
+        the first 20; ``None`` when there are none.
+    """
+
+    ordered = sorted(atoms, key=_atom_key)
+    if not ordered:
+        return None
+    named = ", ".join(str(atom) for atom in ordered[:_ATOMS_NAMED])
+    rest = len(ordered) - _ATOMS_NAMED
+    return f"{label} {named}" + (f" and {rest} more" if rest > 0 else "")
+
+
+def _box_form(
+    box_id: str, *, page: PageFile, items: Mapping[str, Item]
+) -> _BoxForm | None:
+    """Tell what an ID in ``mismatched_boxes`` names on its page.
+
+    Parameters
+    ----------
+    box_id
+        The ID.
+    page
+        The page file it is named for.
+    items
+        The page's items by ID.
+
+    Returns
+    -------
+    _BoxForm | None
+        ``table``, ``container`` or ``furniture`` for a table item that is page
+        furniture, and ``None`` for an item of another kind or an ID the page does not
+        have.
+    """
+
+    item = items.get(box_id)
+    if item is not None:
+        if item.kind != ItemKind.TABLE:
+            return None
+        return "furniture" if item.role == ItemRole.ARTIFACT else "table"
+    if any(container.id == box_id for container in page.containers):
+        return "container"
+    return None
+
+
+def _box_links(
+    verdict: BreakVerdict, *, pages: _BreakPages
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]], list[ReviewIssue]]:
+    """Sort the verdict's boxes in two forms into the links assembly applies.
+
+    Parameters
+    ----------
+    verdict
+        The effective verdict.
+    pages
+        The break's pages.
+
+    Returns
+    -------
+    tuple[list[tuple[str, str]], list[tuple[str, str]], list[ReviewIssue]]
+        Each box as its table item's ID and its container's ID; each entry that
+        names a container on both pages, as a pair of containers to merge; and an
+        issue for each entry assembly skips.
+    """
+
+    boxes, containers, issues = [], [], []
+    for position, box in enumerate(verdict.mismatched_boxes):
+        sides = (
+            (box.earlier, pages.earlier, pages.earlier_items),
+            (box.later, pages.later, pages.later_items),
+        )
+        forms = [
+            _box_form(box_id, items=items, page=page) for box_id, page, items in sides
+        ]
+        problem = _box_problem(box, forms=forms, pages=pages, position=position)
+        if problem is not None:
+            issues.append(problem)
+        elif forms == ["container", "container"]:
+            containers.append((box.earlier, box.later))
+        elif forms[0] == "table":
+            boxes.append((box.earlier, box.later))
+        else:
+            boxes.append((box.later, box.earlier))
+    return boxes, containers, issues
+
+
+def _box_problem(
+    box: MismatchedBox,
+    *,
+    forms: Sequence[_BoxForm | None],
+    pages: _BreakPages,
+    position: int,
+) -> ReviewIssue | None:
+    """Find why assembly cannot apply an entry of ``mismatched_boxes``, if it cannot.
+
+    Parameters
+    ----------
+    box
+        The entry.
+    forms
+        What its earlier and later IDs name on their pages.
+    pages
+        The break's pages.
+    position
+        Its position in ``mismatched_boxes``, from 0.
+
+    Returns
+    -------
+    ReviewIssue | None
+        The issue, or ``None`` when the entry applies.
+    """
+
+    name = f"mismatched_boxes[{position}]"
+    for box_id, form, page, side in (
+        (box.earlier, forms[0], pages.earlier, "earlier"),
+        (box.later, forms[1], pages.later, "later"),
+    ):
+        number = page.page_index + 1
+        if form is None:
+            return pages.skip(
+                f"{name} names {box_id}, which is not a table item or a container on "
+                f"page {number}, so assembly skips it",
+                details={"field": f"{name}.{side}", "item": box_id},
+            )
+        if form == "furniture":
+            return pages.skip(
+                f"{name} names {box_id}, which is page furniture, so assembly skips it",
+                details={"field": f"{name}.{side}", "item": box_id},
+                item=box_id,
+            )
+    if forms[0] == forms[1] == "table":
+        return pages.skip(
+            f"{name} pairs {box.earlier} and {box.later}, which are both tables, so "
+            "assembly skips it",
+            details={"field": name, "item": box.earlier},
+            item=box.earlier,
+        )
+    return None
+
+
+def _container_links(
+    verdict: BreakVerdict, *, pages: _BreakPages
+) -> tuple[list[tuple[str, str]], list[ReviewIssue]]:
+    """Keep the continuing containers that are on their pages.
+
+    Parameters
+    ----------
+    verdict
+        The effective verdict.
+    pages
+        The break's pages.
+
+    Returns
+    -------
+    tuple[list[tuple[str, str]], list[ReviewIssue]]
+        Each continuing container as its earlier and later ID, and an issue for each
+        entry that names a container its page does not have.
+    """
+
+    links, issues = [], []
+    for position, pair in enumerate(verdict.containers):
+        problem = None
+        for container, page, side in (
+            (pair.earlier, pages.earlier, "earlier"),
+            (pair.later, pages.later, "later"),
+        ):
+            if problem is None and all(
+                known.id != container for known in page.containers
+            ):
+                problem = pages.skip(
+                    f"containers[{position}] names {container}, which is not a "
+                    f"container on page {page.page_index + 1}, so assembly skips it",
+                    details={
+                        "container": container,
+                        "field": f"containers[{position}].{side}",
+                    },
+                )
+        if problem is None:
+            links.append((pair.earlier, pair.later))
+        else:
+            issues.append(problem)
+    return links, issues
+
+
+def _continuing_cells(
+    piece: ContinuingPiece, *, earlier: Item, later: Item
+) -> tuple[list[ContinuingCell], list[_SkippedCell]]:
+    """Sort a table piece's continuing cells into those assembly applies and the rest.
+
+    A continuing cell applies when its earlier cell is a cell of the earlier table,
+    its later cell, if it names one, is a cell of the later table's first row after
+    the repeated header rows, and no continuing cell before it that applies names
+    either cell.
+
+    Parameters
+    ----------
+    piece
+        A piece that applies.
+    earlier
+        The item where it ends.
+    later
+        The item where it starts.
+
+    Returns
+    -------
+    tuple[list[ContinuingCell], list[_SkippedCell]]
+        The continuing cells that apply, in order, and each other one. Both are
+        empty unless the piece's join is ``append_rows`` or ``merge_split_row``.
+    """
+
+    if piece.join not in ("append_rows", "merge_split_row"):
+        return [], []
+    earlier_rows, later_rows = _rows(earlier), _rows(later)
+    count = piece.repeated_header_rows or 0
+    later_row = later_rows[count] if 0 <= count < len(later_rows) else []
+    applied: list[ContinuingCell] = []
+    skipped = []
+    named_earlier: dict[tuple[int, int], int] = {}
+    named_later: dict[int, int] = {}
+    for position, cell in enumerate(piece.continuing_cells or []):
+        row, place, below = cell.earlier_row, cell.earlier_cell, cell.later_cell
+        earlier_cell = f"cell {place} of row {row} of {earlier.id}"
+        later_cell = f"cell {below} of row {count} of {later.id}"
+        # The table, row and cell the problem is about, and the problem.
+        skip: tuple[str, int, int, str] | None = None
+        if not 0 <= row < len(earlier_rows) or not 0 <= place < len(earlier_rows[row]):
+            skip = (
+                earlier.id,
+                row,
+                place,
+                f"names {earlier_cell}, which that table does not have",
+            )
+        elif (row, place) in named_earlier:
+            skip = (
+                earlier.id,
+                row,
+                place,
+                f"names {earlier_cell}, which "
+                f"continuing_cells[{named_earlier[row, place]}] names",
+            )
+        elif below is not None and not 0 <= below < len(later_row):
+            skip = (
+                later.id,
+                count,
+                below,
+                f"names {later_cell} as its later cell, but that row, the first "
+                "after the repeated header rows, does not have it",
+            )
+        elif below is not None and below in named_later:
+            skip = (
+                later.id,
+                count,
+                below,
+                f"names {later_cell} as its later cell, which "
+                f"continuing_cells[{named_later[below]}] names",
+            )
+        if skip is None:
+            applied.append(cell)
+            named_earlier[row, place] = position
+            if below is not None:
+                named_later[below] = position
+            continue
+        item_id, at_row, at_cell, problem = skip
+        skipped.append(
+            _SkippedCell(
+                cell=at_cell,
+                item=item_id,
+                position=position,
+                problem=problem,
+                row=at_row,
+            )
+        )
+    return applied, skipped
+
+
+def _count(number: int, noun: str) -> str:
+    """Write a count with its noun, adding ``s`` for any number but 1.
+
+    Parameters
+    ----------
+    number
+        The count.
+    noun
+        The noun for one.
+
+    Returns
+    -------
+    str
+        Such as ``1 row`` or ``3 rows``.
+    """
+
+    return f"{number} {noun}" + ("" if number == 1 else "s")
+
+
+def _entries(item: Item, *, page_index: int, unit_id: str) -> list[UnitEntry] | None:
+    """Copy a list item's entries into a unit's entries.
+
+    Parameters
+    ----------
+    item
+        The item.
+    page_index
+        Its page (0-based).
+    unit_id
+        The ID of the unit that holds it.
+
+    Returns
+    -------
+    list[UnitEntry] | None
+        The entries, numbered from 1 after the unit's ID, or ``None`` when the item
+        has none.
+    """
+
+    if item.entries is None:
+        return None
+    return [
+        UnitEntry(
+            id=f"{unit_id}.{position}",
+            level=entry.level,
+            marker=entry.marker,
+            sources=[
+                Source(
+                    cell=None,
+                    entry=entry.id,
+                    item=item.id,
+                    page_index=page_index,
+                    row=None,
+                )
+            ],
+            text=_text(entry.text, language=item.language),
+        )
+        for position, entry in enumerate(item.entries, start=1)
+    ]
+
+
+def _field(item: Item) -> UnitField | None:
+    """Copy a field item's content into a unit's field.
+
+    Parameters
+    ----------
+    item
+        The item.
+
+    Returns
+    -------
+    UnitField | None
+        The field, or ``None`` when the item has none.
+    """
+
+    field = item.field
+    if field is None:
+        return None
+    return UnitField(
+        checked=field.checked,
+        field_type=field.field_type,
+        fillable_name=field.fillable_name,
+        options=[_text(option, language=item.language) for option in field.options],
+        prompt=_optional_text(field.prompt, language=item.language),
+        value=_optional_text(field.value, language=item.language),
+    )
+
+
+def _field_texts(field: UnitField, change: Callable[[Text], Text]) -> UnitField:
+    """Apply a change to a field's prompt, value and options.
+
+    Parameters
+    ----------
+    field
+        The field's content.
+    change
+        What to do to each text.
+
+    Returns
+    -------
+    UnitField
+        The field with each text changed, prompt first, then value, then options.
+    """
+
+    return field.model_copy(
+        update={
+            "options": [change(option) for option in field.options],
+            "prompt": None if field.prompt is None else change(field.prompt),
+            "value": None if field.value is None else change(field.value),
+        }
+    )
+
+
+def _figure(item: Item) -> UnitFigure | None:
+    """Copy a figure item's content into a unit's figure.
+
+    Parameters
+    ----------
+    item
+        The item.
+
+    Returns
+    -------
+    UnitFigure | None
+        The figure, or ``None`` when the item has none. Its description is in the
+        figure's ``description_language``, and the text inside it in the item's
+        ``language``.
+    """
+
+    figure = item.figure
+    if figure is None:
+        return None
+    return UnitFigure(
+        crop=figure.crop,
+        description=_text(figure.description, language=figure.description_language),
+        text=_optional_text(figure.text, language=item.language),
+    )
+
+
+def _figure_texts(figure: UnitFigure, change: Callable[[Text], Text]) -> UnitFigure:
+    """Apply a change to a figure's description and the text inside it.
+
+    Parameters
+    ----------
+    figure
+        The figure's content.
+    change
+        What to do to each text.
+
+    Returns
+    -------
+    UnitFigure
+        The figure with each text changed, description first.
+    """
+
+    return figure.model_copy(
+        update={
+            "description": change(figure.description),
+            "text": None if figure.text is None else change(figure.text),
+        }
+    )
+
+
+def _heading_text(unit: Unit | None) -> str:
+    """Give a heading's text as printed, for a section path.
+
+    Parameters
+    ----------
+    unit
+        The heading unit, or ``None`` when a section path names no unit.
+
+    Returns
+    -------
+    str
+        The unit's text, its label when it has no text or only blank text, or an
+        empty string when there is no unit.
+    """
+
+    if unit is None:
+        return ""
+    if unit.text is None or not unit.text.text.strip():
+        return unit.label
+    return unit.text.text
+
+
+def _item_atoms(item: Item, *, page_index: int) -> list["Reference"]:
+    """List an item's atoms.
+
+    Parameters
+    ----------
+    item
+        The item.
+    page_index
+        Its page (0-based).
+
+    Returns
+    -------
+    list[Reference]
+        One per list entry, or one per table cell, or else one for the whole item.
+    """
+
+    if item.entries:
+        return [
+            Reference(page_index, item.id, entry.id, None, None)
+            for entry in item.entries
+        ]
+    rows = item.table.rows if item.table is not None else []
+    cells = [
+        Reference(page_index, item.id, None, row, cell)
+        for row, row_cells in enumerate(rows)
+        for cell in range(len(row_cells))
+    ]
+    return cells or [Reference(page_index, item.id, None, None, None)]
+
+
+def _item_unit(
+    item: Item,
+    *,
+    containers: Mapping[str, str],
+    page_index: int,
+    placed: Mapping[str, tuple[str, int, int]],
+) -> Unit:
+    """Copy one item into a unit of its own.
+
+    Parameters
+    ----------
+    item
+        The item.
+    containers
+        The ID of each page container's document container, by page container ID.
+    page_index
+        The item's page (0-based).
+    placed
+        The figures page extraction placed in a table cell, from `_placed_cells`,
+        which a table's cells list.
+
+    Returns
+    -------
+    Unit
+        The unit, with no section path and its caption not yet linked.
+    """
+
+    unit_id = f"u-{item.id}"
+    return Unit(
+        caption_of=None,
+        container=None if item.container is None else containers.get(item.container),
+        entries=_entries(item, page_index=page_index, unit_id=unit_id),
+        field=_field(item),
+        figure=_figure(item),
+        id=unit_id,
+        joined=False,
+        kind=item.kind,
+        label=item.label,
+        latex=item.latex,
+        pages=[page_index],
+        pieces=[
+            UnitPiece(
+                bbox=item.bbox,
+                container=item.container,
+                entries=None
+                if item.entries is None
+                else [entry.id for entry in item.entries],
+                item=item.id,
+                page_index=page_index,
+            )
+        ],
+        role=item.role,
+        section_path=[],
+        section_path_text=[],
+        table=_table(item.table, item=item, page_index=page_index, placed=placed),
+        text=_optional_text(item.text, language=item.language),
+    )
+
+
+def _items_inside(
+    container: str,
+    *,
+    containers: Sequence[DocumentContainer],
+    pages: Sequence[PageFile],
+) -> list[str]:
+    """List the content items inside a page container's document container.
+
+    Parameters
+    ----------
+    container
+        The page container's ID.
+    containers
+        The document containers, from `merge_containers`.
+    pages
+        Every page's page file, in page order.
+
+    Returns
+    -------
+    list[str]
+        The IDs of the items, other than page furniture, that sit inside one of the
+        document container's page containers, directly or in a nested one, on any
+        of its pages.
+    """
+
+    group = next(
+        (
+            {piece.container for piece in document.pieces}
+            for document in containers
+            if any(piece.container == container for piece in document.pieces)
+        ),
+        {container},
+    )
+    inside = []
+    for page in pages:
+        parents = {known.id: known.container for known in page.containers}
+        inside += [
+            item.id
+            for item in page.items
+            if item.role != ItemRole.ARTIFACT
+            and _ancestors(item.container, parents=parents) & group
+        ]
+    return inside
+
+
+def _join(
+    earlier: str | None, later: str | None, *, how: TextJoin | None
+) -> str | None:
+    r"""Join two texts, removing the whitespace where they meet.
+
+    The earlier text loses its trailing whitespace. For ``space``, ``no_space`` and
+    ``dehyphenate`` the later text loses its leading whitespace. For ``newline`` it
+    loses only its blank lines before its first line with content, so that line
+    keeps its indentation. Nothing goes between the two when either is empty after
+    that.
+
+    Parameters
+    ----------
+    earlier
+        The text that comes first, or ``None`` when it has none.
+    later
+        The text that comes next, or ``None`` when it has none.
+    how
+        ``space``, ``no_space`` or ``newline`` for what goes between them,
+        ``dehyphenate`` to remove one hyphen from the end of ``earlier`` and put
+        nothing between them, or ``None`` to keep both as they are, for a cell join
+        whose one side has no text. A ``repeat`` cell is left out, so it never
+        reaches a join.
+
+    Returns
+    -------
+    str | None
+        The joined text; the other text alone when one side has none; ``None`` when
+        neither has any.
+
+    Examples
+    --------
+    >>> _join("for item in items:\n", "\n        total += item", how="newline")
+    'for item in items:\n        total += item'
+    >>> _join("infor-\n", "  mation", how="dehyphenate")
+    'information'
+    """
+
+    if earlier is None or later is None:
+        return later if earlier is None else earlier
+    if how is None:
+        return earlier + later
+    head = earlier.rstrip()
+    tail = _without_blank_lines(later) if how == "newline" else later.lstrip()
+    if how == "dehyphenate":
+        return (head[:-1] if head.endswith(_HYPHENS) else head) + tail
+    if not head or not tail:
+        return head + tail
+    return head + _SEPARATORS[how] + tail
+
+
+def _joined_text(
+    sources: Sequence[str], *, context: "ChainContext", separator: Separator | None
+) -> Text | None:
+    """Copy the texts a slot names and join each neighboring pair.
+
+    A pair a piece of the verdicts joins uses the piece's text join, a cell join or
+    a continuing cell's text join. Any other pair uses the slot's separator. A
+    ``null`` cell join keeps the side that has text, and joins with the separator,
+    or a space, when both have text.
+
+    Parameters
+    ----------
+    sources
+        The slot's references, in order.
+    context
+        The chain's context.
+    separator
+        The slot's separator.
+
+    Returns
+    -------
+    Text | None
+        The text, in the language of the first source's item, or ``None`` when no
+        source has text.
+    """
+
+    references = [context.reference(source) for source in sources]
+    texts = [context.text(reference) for reference in references]
+    joined = texts[0] if texts else None
+    for earlier, later, text in zip(sources, sources[1:], texts[1:], strict=False):
+        how: TextJoin | None = separator
+        if (earlier, later) in context.joins:
+            how = context.joins[earlier, later]
+            if how is None and joined and text:
+                how = separator or "space"
+        joined = _join(joined, text, how=how)
+    if joined is None:
+        return None
+    return _text(joined, language=context.items[references[0].item][1].language)
+
+
+def _left_out(
+    pages: _BreakPages,
+    *,
+    cell: int | None,
+    item: str,
+    reason: LeftOutReason,
+    row: int | None,
+) -> LeftOut:
+    """Record a piece of the later page's content that the verdict leaves out.
+
+    Parameters
+    ----------
+    pages
+        The break's pages.
+    cell
+        For a cell, its position in its row, from 0; ``None`` otherwise.
+    item
+        The item's ID on the later page.
+    reason
+        Why it is left out.
+    row
+        For a row or a cell, the row's position in its table, from 0; ``None``
+        otherwise.
+
+    Returns
+    -------
+    LeftOut
+        The record.
+    """
+
+    return LeftOut(
+        cell=cell,
+        decided=pages.decided,
+        earlier_page_index=pages.earlier.page_index,
+        item=item,
+        page_index=pages.later.page_index,
+        reason=reason,
+        row=row,
+    )
+
+
+def _left_out_atoms(record: LeftOut, *, items: Mapping[str, Item]) -> list["Reference"]:
+    """List the atoms a ``left_out`` record covers.
+
+    Parameters
+    ----------
+    record
+        The record.
+    items
+        Every page's items by ID.
+
+    Returns
+    -------
+    list[Reference]
+        The atoms of its item, of its row, or its one cell. A record that names an
+        item no page has covers the whole item, which the atom check reports as
+        extra.
+    """
+
+    item = items.get(record.item)
+    if item is None:
+        return [Reference(record.page_index, record.item, None, None, None)]
+    atoms = _item_atoms(item, page_index=record.page_index)
+    if record.row is None:
+        return atoms
+    return [
+        atom
+        for atom in atoms
+        if atom.row == record.row and record.cell in (None, atom.cell)
+    ]
+
+
+def _marker_problem(
+    marker: ContinuationMarker, *, item: Item | None, pages: _BreakPages
+) -> str | None:
+    """Tell why a continuation marker cannot be placed, if it cannot.
+
+    Parameters
+    ----------
+    marker
+        The marker.
+    item
+        The later page's item it names, or ``None`` when that page has none.
+    pages
+        The break's pages.
+
+    Returns
+    -------
+    str | None
+        The reason, or ``None`` when the marker can be placed.
+    """
+
+    if item is None:
+        return f"which is not an item on page {pages.later.page_index + 1}"
+    if (marker.row is None) != (marker.cell is None):
+        return "which gives a row without a cell or a cell without a row"
+    if marker.row is None or marker.cell is None:
+        return None
+    rows = item.table.rows if item.table is not None else []
+    if 0 <= marker.row < len(rows) and 0 <= marker.cell < len(rows[marker.row]):
+        return None
+    return f"which {item.id} does not have"
+
+
+def _markers(
+    piece: ContinuingPiece, *, pages: _BreakPages, position: int
+) -> tuple[list[MarkerRecord], list[ReviewIssue]]:
+    """Record a piece's continuation markers that name content on the later page.
+
+    Parameters
+    ----------
+    piece
+        The piece.
+    pages
+        The break's pages.
+    position
+        Its position in ``pieces``, from 0.
+
+    Returns
+    -------
+    tuple[list[MarkerRecord], list[ReviewIssue]]
+        The markers, each with its unit not yet set, and an issue for each marker
+        assembly skips.
+    """
+
+    records, issues = [], []
+    for number, marker in enumerate(piece.markers):
+        item = pages.later_items.get(marker.item)
+        problem = _marker_problem(marker, item=item, pages=pages)
+        if problem is None:
+            records.append(
+                MarkerRecord(
+                    cell=marker.cell,
+                    earlier_page_index=pages.earlier.page_index,
+                    item=marker.item,
+                    page_index=pages.later.page_index,
+                    row=marker.row,
+                    text=marker.text,
+                    unit=None,
+                )
+            )
+            continue
+        place = marker.item
+        if marker.row is not None or marker.cell is not None:
+            place += f" row {marker.row} cell {marker.cell}"
+        issues.append(
+            pages.skip(
+                f"pieces[{position}].markers[{number}] is on {place}, {problem}, so "
+                "assembly skips it",
+                details={
+                    "cell": marker.cell,
+                    "field": f"pieces[{position}].markers[{number}]",
+                    "item": marker.item,
+                    "row": marker.row,
+                },
+                item=None if item is None else marker.item,
+            )
+        )
+    return records, issues
+
+
+def _offered_figures(items: Collection[str], *, page: PageFile) -> list[str]:
+    """Find the figures that directly follow a chain's tables on one page.
+
+    Parameters
+    ----------
+    items
+        The chain's items.
+    page
+        One of the chain's pages.
+
+    Returns
+    -------
+    list[str]
+        In reading order, the figure items, other than page furniture and the
+        chain's own items, that follow one of the chain's table items, up to the
+        first item that is not such a figure. A figure page extraction placed in a
+        table cell counts as such a figure but is not offered, since code lists it
+        in its cell.
+    """
+
+    placed = _placed_cells(page)
+    offered = []
+    following = False
+    for item in page.items:
+        if item.id in items and item.kind == ItemKind.TABLE:
+            following = True
+        elif (
+            following
+            and item.id not in items
+            and item.kind == ItemKind.FIGURE
+            and item.role != ItemRole.ARTIFACT
+        ):
+            if item.id not in placed:
+                offered.append(item.id)
+        else:
+            following = False
+    return offered
+
+
+def _optional_text(text: str | None, *, language: str | None) -> Text | None:
+    """Wrap a string of the document's words that may be absent.
+
+    Parameters
+    ----------
+    text
+        The words as printed, or ``None``.
+    language
+        The BCP-47 tag of their language, or ``None``.
+
+    Returns
+    -------
+    Text | None
+        The text, or ``None`` when ``text`` is ``None``.
+    """
+
+    return None if text is None else _text(text, language=language)
+
+
+def _outline_ancestors(unit_id: str, *, parents: Mapping[str, str | None]) -> list[str]:
+    """List the outline nodes a node sits under, outermost first.
+
+    Walking up the parents stops at the top level, at a parent that is not a node,
+    or at a node seen before, so an outline whose parents loop still gives a path.
+
+    Parameters
+    ----------
+    unit_id
+        The node's unit ID.
+    parents
+        Each node's parent, by the node's unit ID.
+
+    Returns
+    -------
+    list[str]
+        The unit IDs of the node's ancestors, outermost first, without the node.
+
+    Examples
+    --------
+    >>> _outline_ancestors("c", parents={"a": None, "b": "a", "c": "b"})
+    ['a', 'b']
+    >>> _outline_ancestors("a", parents={"a": "b", "b": "a"})
+    ['b']
+    """
+
+    ancestors: list[str] = []
+    seen = {unit_id}
+    parent = parents[unit_id]
+    while parent is not None and parent in parents and parent not in seen:
+        ancestors.append(parent)
+        seen.add(parent)
+        parent = parents[parent]
+    return ancestors[::-1]
+
+
+def _piece_problem(
+    piece: ContinuingPiece, *, pages: _BreakPages, position: int
+) -> ReviewIssue | None:
+    """Find why assembly cannot apply a continuing piece, if it cannot.
+
+    A piece applies when each end is an item on its page, each entry it names is an
+    entry of its item, and neither end is page furniture.
+
+    Parameters
+    ----------
+    piece
+        The piece.
+    pages
+        The break's pages.
+    position
+        Its position in ``pieces``, from 0.
+
+    Returns
+    -------
+    ReviewIssue | None
+        The issue for its first problem, or ``None`` when it applies.
+    """
+
+    name = f"pieces[{position}]"
+    for item_id, entry_id, page, items, side, verb in (
+        (
+            piece.earlier_item,
+            piece.earlier_entry,
+            pages.earlier,
+            pages.earlier_items,
+            "earlier",
+            "ends",
+        ),
+        (
+            piece.later_item,
+            piece.later_entry,
+            pages.later,
+            pages.later_items,
+            "later",
+            "starts",
+        ),
+    ):
+        item = items.get(item_id)
+        if item is None:
+            return pages.skip(
+                f"{name} {verb} in {item_id}, which is not an item on page "
+                f"{page.page_index + 1}, so assembly skips the piece",
+                details={"field": f"{name}.{side}_item", "item": item_id},
+            )
+        if entry_id is not None and all(
+            entry.id != entry_id for entry in item.entries or []
+        ):
+            return pages.skip(
+                f"{name} {verb} in {entry_id}, which is not an entry of {item_id}, so "
+                "assembly skips the piece",
+                details={
+                    "entry": entry_id,
+                    "field": f"{name}.{side}_entry",
+                    "item": item_id,
+                },
+                item=item_id,
+            )
+        if item.role == ItemRole.ARTIFACT:
+            return pages.skip(
+                f"{name} {verb} in {item_id}, which is page furniture, so assembly "
+                "skips the piece",
+                details={"field": f"{name}.{side}_item", "item": item_id},
+                item=item_id,
+            )
+    return None
+
+
+def _placed_cells(page: PageFile) -> dict[str, tuple[str, int, int]]:
+    """Find the figures page extraction placed in a table cell of one page.
+
+    Parameters
+    ----------
+    page
+        The page file.
+
+    Returns
+    -------
+    dict[str, tuple[str, int, int]]
+        In reading order, each figure item whose cell names a table item of the
+        page and a cell that table has, with the table's ID, the row and the cell.
+    """
+
+    tables = {
+        item.id: _rows(item) for item in page.items if item.kind == ItemKind.TABLE
+    }
+    placed = {}
+    for item in page.items:
+        cell = None if item.figure is None else item.figure.cell
+        if cell is None or cell.table not in tables:
+            continue
+        rows = tables[cell.table]
+        if 0 <= cell.row < len(rows) and 0 <= cell.cell < len(rows[cell.row]):
+            placed[item.id] = (cell.table, cell.row, cell.cell)
+    return placed
+
+
+def _placed_in(sources: Sequence[str], *, context: "ChainContext") -> list[str]:
+    """List the figures placed in the page cells a slot of a chain's answer holds.
+
+    Parameters
+    ----------
+    sources
+        The slot's references.
+    context
+        The chain's context.
+
+    Returns
+    -------
+    list[str]
+        The IDs of the figures page extraction placed in those cells, in reading
+        order.
+    """
+
+    held = {
+        (atom.item, atom.row, atom.cell)
+        for source in sources
+        for atom in context.atoms(context.reference(source))
+    }
+    return [figure for figure, place in context.placed.items() if place in held]
+
+
+def _repeats(
+    piece: ContinuingPiece,
+    *,
+    pages: _BreakPages,
+    position: int,
+    starts: Collection[str],
+) -> tuple[list[tuple[str, str]], list[ReviewIssue]]:
+    """Keep a piece's repeated items that are content items on the later page.
+
+    Parameters
+    ----------
+    piece
+        The piece.
+    pages
+        The break's pages.
+    position
+        Its position in ``pieces``, from 0.
+    starts
+        The items where the verdict's pieces that apply start on the later page.
+
+    Returns
+    -------
+    tuple[list[tuple[str, str]], list[ReviewIssue]]
+        Each repeated item with the item where the piece starts, and an issue for
+        each repeated item assembly skips. A repeated item that is also where a
+        piece starts is kept as content.
+    """
+
+    kept, issues = [], []
+    name = f"pieces[{position}]"
+    for repeated in piece.repeated_items:
+        item = pages.later_items.get(repeated)
+        if item is None:
+            problem = f"not an item on page {pages.later.page_index + 1}, so"
+        elif item.role == ItemRole.ARTIFACT:
+            problem = "page furniture, so"
+        elif repeated in starts:
+            problem = "also where a piece starts, so assembly keeps it and"
+        else:
+            kept.append((repeated, piece.later_item))
+            continue
+        issues.append(
+            pages.skip(
+                f"{name} names {repeated} in repeated_items, which is {problem} "
+                "assembly skips the repeat",
+                details={"field": f"{name}.repeated_items", "item": repeated},
+                item=None if item is None else repeated,
+            )
+        )
+    return kept, issues
+
+
+def _row_drops(
+    piece: ContinuingPiece, *, pages: _BreakPages, position: int
+) -> tuple[list[LeftOut], list[ReviewIssue]]:
+    """Leave out a table piece's repeated header rows and the cells it calls repeats.
+
+    Parameters
+    ----------
+    piece
+        A piece that applies.
+    pages
+        The break's pages.
+    position
+        Its position in ``pieces``, from 0.
+
+    Returns
+    -------
+    tuple[list[LeftOut], list[ReviewIssue]]
+        For ``append_rows`` and ``merge_split_row``, the later table's repeated
+        header rows, each later cell of a continuing cell that applies whose text
+        join is ``repeat``, and for ``merge_split_row`` each other cell of the
+        merged row whose cell join is ``repeat``. An issue when the table has fewer
+        rows than the repeated header rows, the rows it has being left out, for
+        each continuing cell that does not apply, when ``cell_joins`` does not give
+        one value per cell of the merged row, the values of the cells that exist
+        being applied, and for each value in ``cell_joins`` that is not null for a
+        later cell a continuing cell names, the continuing cell's text join being
+        applied.
+    """
+
+    if piece.join not in ("append_rows", "merge_split_row"):
+        return [], []
+    name = f"pieces[{position}]"
+    item = pages.later_items[piece.later_item]
+    rows = item.table.rows if item.table is not None else []
+    count = piece.repeated_header_rows or 0
+    issues = []
+    if count > len(rows):
+        issues.append(
+            pages.skip(
+                f"{name} gives {count} repeated header rows, but {item.id} has "
+                f"{_count(len(rows), 'row')}, so assembly leaves out only the rows it "
+                "has",
+                details={"field": f"{name}.repeated_header_rows", "item": item.id},
+                item=item.id,
+            )
+        )
+        count = len(rows)
+    drops = [
+        _left_out(pages, cell=None, item=item.id, reason="repeated_header_row", row=row)
+        for row in range(count)
+    ]
+    cells, skipped = _continuing_cells(
+        piece, earlier=pages.earlier_items[piece.earlier_item], later=item
+    )
+    issues += [
+        pages.skip(
+            f"{name}.continuing_cells[{skip.position}] {skip.problem}, so assembly "
+            "skips the continuing cell",
+            details={
+                "cell": skip.cell,
+                "field": f"{name}.continuing_cells",
+                "item": skip.item,
+                "row": skip.row,
+            },
+            item=skip.item,
+        )
+        for skip in skipped
+    ]
+    later_cells = {
+        cell.later_cell: cell for cell in cells if cell.later_cell is not None
+    }
+    drops += [
+        _left_out(pages, cell=cell, item=item.id, reason="repeat_cell", row=count)
+        for cell, continuing in later_cells.items()
+        if continuing.text_join == "repeat"
+    ]
+    if piece.join == "merge_split_row":
+        merged = rows[count] if count < len(rows) else []
+        joins = piece.cell_joins or []
+        if len(joins) != len(merged):
+            issues.append(
+                pages.skip(
+                    f"{name} gives {_count(len(joins), 'cell join')}, but the merged "
+                    f"row, row {count} of {item.id}, has "
+                    f"{_count(len(merged), 'cell')}, so assembly applies the joins of "
+                    "the cells that exist",
+                    details={
+                        "field": f"{name}.cell_joins",
+                        "item": item.id,
+                        "row": count,
+                    },
+                    item=item.id,
+                )
+            )
+        issues += [
+            pages.skip(
+                f"{name} gives cell {cell} of row {count} of {item.id} the cell join "
+                f"{join}, but a continuing cell names that cell, so assembly joins it "
+                "by the continuing cell's text join",
+                details={
+                    "cell": cell,
+                    "field": f"{name}.cell_joins",
+                    "item": item.id,
+                    "row": count,
+                },
+                item=item.id,
+            )
+            for cell, join in enumerate(joins[: len(merged)])
+            if join is not None and cell in later_cells
+        ]
+        drops += [
+            _left_out(pages, cell=cell, item=item.id, reason="repeat_cell", row=count)
+            for cell, join in enumerate(joins[: len(merged)])
+            if join == "repeat" and cell not in later_cells
+        ]
+    return drops, issues
+
+
+def _rows(item: Item) -> list[list[TableCell]]:
+    """List a table item's rows.
+
+    Parameters
+    ----------
+    item
+        The item.
+
+    Returns
+    -------
+    list[list[TableCell]]
+        Its rows of cells, or none when it has no table.
+    """
+
+    return item.table.rows if item.table is not None else []
+
+
+def _source(reference: "Reference") -> Source:
+    """Record the page content a list entry's or table cell's text was copied from.
+
+    Parameters
+    ----------
+    reference
+        A reference to a text or code item, a list entry or a table cell.
+
+    Returns
+    -------
+    Source
+        The source.
+    """
+
+    return Source(
+        cell=reference.cell,
+        entry=reference.entry,
+        item=reference.item,
+        page_index=reference.page_index,
+        row=reference.row,
+    )
+
+
+def _source_atom(source: Source) -> "Reference":
+    """Name the atom a unit's source covers.
+
+    Parameters
+    ----------
+    source
+        A list entry's or table cell's source.
+
+    Returns
+    -------
+    Reference
+        The entry, the cell, or the whole item when the source names neither.
+    """
+
+    return Reference(
+        source.page_index, source.item, source.entry, source.row, source.cell
+    )
+
+
+def _table(
+    table: Table | None,
+    *,
+    item: Item,
+    page_index: int,
+    placed: Mapping[str, tuple[str, int, int]],
+) -> UnitTable | None:
+    """Copy a table item's rows and cells into a unit's table, spans as extracted.
+
+    Parameters
+    ----------
+    table
+        The item's table, or ``None``.
+    item
+        The item.
+    page_index
+        Its page (0-based).
+    placed
+        The figures page extraction placed in a table cell, each with its table's
+        ID, row and cell, in reading order.
+
+    Returns
+    -------
+    UnitTable | None
+        The table, each cell listing the figures placed in it, or ``None`` when the
+        item has none.
+    """
+
+    if table is None:
+        return None
+    shown: dict[tuple[int, int], list[str]] = {}
+    for figure, (table_id, row, cell) in placed.items():
+        if table_id == item.id:
+            shown.setdefault((row, cell), []).append(f"u-{figure}")
+    return UnitTable(
+        header_rows=table.header_rows,
+        rows=[
+            [
+                UnitCell(
+                    col_span=cell.col_span,
+                    figures=shown.get((row, position), []),
+                    row_span=cell.row_span,
+                    sources=[
+                        Source(
+                            cell=position,
+                            entry=None,
+                            item=item.id,
+                            page_index=page_index,
+                            row=row,
+                        )
+                    ],
+                    text=_optional_text(cell.text, language=item.language),
+                )
+                for position, cell in enumerate(cells)
+            ]
+            for row, cells in enumerate(table.rows)
+        ],
+    )
+
+
+def _table_texts(table: UnitTable, change: Callable[[Text], Text]) -> UnitTable:
+    """Apply a change to the text of each cell of a table, row by row.
+
+    Parameters
+    ----------
+    table
+        The table.
+    change
+        What to do to each text.
+
+    Returns
+    -------
+    UnitTable
+        The table with each cell's text changed.
+    """
+
+    rows = [
+        [
+            cell
+            if cell.text is None
+            else cell.model_copy(update={"text": change(cell.text)})
+            for cell in row
+        ]
+        for row in table.rows
+    ]
+    return table.model_copy(update={"rows": rows})
+
+
+def _text(text: str, *, language: str | None) -> Text:
+    """Wrap a string of the document's words, with no plain version or translation.
+
+    Parameters
+    ----------
+    text
+        The words as printed.
+    language
+        The BCP-47 tag of their language, or ``None``.
+
+    Returns
+    -------
+    Text
+        The text.
+    """
+
+    return Text(
+        language=language,
+        plain=None,
+        text=text,
+        translation=None,
+        translation_plain=None,
+    )
+
+
+def _text_join_skips(
+    piece: ContinuingPiece, *, pages: _BreakPages, position: int
+) -> list[ReviewIssue]:
+    """List a continuing piece's ``repeat`` text join, which assembly skips.
+
+    A ``repeat`` text join would keep only the earlier text. The piece still links
+    its two ends, and the slot's separator joins their texts.
+
+    Parameters
+    ----------
+    piece
+        A piece that applies.
+    pages
+        The break's pages.
+    position
+        Its position in ``pieces``, from 0.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        One issue for a ``continue_text`` or ``continue_entry`` piece whose text join
+        is ``repeat``, and none otherwise.
+    """
+
+    if piece.join not in ("continue_text", "continue_entry"):
+        return []
+    if piece.text_join != "repeat":
+        return []
+    name = f"pieces[{position}]"
+    return [
+        pages.skip(
+            f"{name} joins {piece.later_item} to {piece.earlier_item} with the text "
+            "join repeat, which would keep only the earlier text, so assembly skips "
+            "the text join and keeps both texts, joined by the slot's separator",
+            details={"field": f"{name}.text_join", "item": piece.later_item},
+            item=piece.later_item,
+        )
+    ]
+
+
+def _unit_atoms(unit: Unit) -> list["Reference"]:
+    """List the atoms a unit holds.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+
+    Returns
+    -------
+    list[Reference]
+        The atoms its list entries and table cells were copied from, and for each
+        piece that no entry or cell names, the entries the piece lists, or else the
+        piece's item whole.
+    """
+
+    sources = [source for entry in unit.entries or [] for source in entry.sources]
+    if unit.table is not None:
+        sources += [
+            source
+            for cells in unit.table.rows
+            for cell in cells
+            for source in cell.sources
+        ]
+    atoms = [_source_atom(source) for source in sources]
+    named = {(source.page_index, source.item) for source in sources}
+    for piece in unit.pieces:
+        if (piece.page_index, piece.item) in named:
+            continue
+        # A list item's piece in a text unit names the entries the unit holds.
+        atoms += [
+            Reference(piece.page_index, piece.item, entry, None, None)
+            for entry in piece.entries or []
+        ] or [Reference(piece.page_index, piece.item, None, None, None)]
+    return atoms
+
+
+def _unit_pieces(
+    references: Sequence["Reference"], *, context: "ChainContext"
+) -> list[UnitPiece]:
+    """List the page items a unit built from an answer holds, in reading order.
+
+    Parameters
+    ----------
+    references
+        Every reference the unit holds, outside the figures its cells show.
+    context
+        The chain's context.
+
+    Returns
+    -------
+    list[UnitPiece]
+        One piece per item, each list item's piece with the entries the unit holds.
+    """
+
+    named = {reference.entry for reference in references}
+    pieces = []
+    for item_id in sorted(
+        {reference.item for reference in references}, key=context.places.__getitem__
+    ):
+        page_index, item = context.items[item_id]
+        pieces.append(
+            UnitPiece(
+                bbox=item.bbox,
+                container=item.container,
+                entries=None
+                if item.entries is None
+                else [entry.id for entry in item.entries if entry.id in named],
+                item=item.id,
+                page_index=page_index,
+            )
+        )
+    return pieces
+
+
+def _unit_references(unit: ChainUnit) -> list[str]:
+    """List every reference a unit of a chain's answer holds, in its order.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+
+    Returns
+    -------
+    list[str]
+        The references of its text, entries, table rows and cells, and its item,
+        leaving out the figures its cells show.
+    """
+
+    references = [] if unit.text is None else list(unit.text.sources)
+    for slot in unit.entries or []:
+        references += slot.sources
+    for row in [] if unit.table is None else unit.table.rows:
+        if row.source is not None:
+            references.append(row.source)
+        for cell in row.cells or []:
+            references += cell.sources
+    if unit.item is not None:
+        references.append(unit.item)
+    return references
+
+
+def _without_blank_lines(text: str) -> str:
+    r"""Remove the blank lines before a text's first line with content.
+
+    Lines are split as `str.splitlines` splits them. The first line with a character
+    that is not whitespace keeps all of its own characters, its indentation included.
+
+    Parameters
+    ----------
+    text
+        The text.
+
+    Returns
+    -------
+    str
+        The text from its first line with content, or an empty string when it has no
+        such line.
+
+    Examples
+    --------
+    >>> _without_blank_lines("\n  \n    return total\n")
+    '    return total\n'
+    """
+
+    lines = text.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        if line.strip():
+            return "".join(lines[index:])
+    return ""
+
+
+class Reference(NamedTuple):
+    """A reference to page content: an item, a list entry, a table row or a cell.
+
+    An atom, the smallest piece of page content assembly accounts for, is a
+    reference to a list entry, a table cell, or an item that has neither.
+
+    Attributes
+    ----------
+    page_index
+        The page (0-based).
+    item
+        The item's ID.
+    entry
+        For a list entry, its ID; ``None`` otherwise.
+    row
+        For a table row or cell, the row's position in the table, from 0; ``None``
+        otherwise.
+    cell
+        For a table cell, its position in its row, from 0; ``None`` otherwise.
+    """
+
+    page_index: int
+    item: str
+    entry: str | None
+    row: int | None
+    cell: int | None
+
+    def __str__(self) -> str:
+        """Write the reference as an answer gives it, such as ``p0003-007/r2/c1``."""
+
+        if self.entry is not None:
+            return self.entry
+        if self.row is None:
+            return self.item
+        if self.cell is None:
+            return f"{self.item}/r{self.row}"
+        return f"{self.item}/r{self.row}/c{self.cell}"
+
+
+@dataclass(frozen=True)
+class BreakLinks:
+    """The values of a break's effective verdict that assembly applies.
+
+    Attributes
+    ----------
+    boxes
+        Each box in two forms, as its table item's ID and its container's ID.
+    containers
+        Each pair of page containers, by ID, that continue across the break.
+    decided
+        Whether the verdict is a decision, rather than the break's kept verdict.
+    drops
+        The later page's content the verdict leaves out as repeats: the repeated
+        items of the pieces that apply, the later tables' repeated header rows, each
+        cell of a merged row whose cell join is ``repeat``, and each later cell of a
+        continuing cell whose text join is ``repeat``.
+    earlier_page_index
+        The page before the break (0-based).
+    issues
+        A ``verdict_not_applied`` review issue for each value assembly skips.
+    markers
+        The continuation markers, with the unit that holds each not yet set.
+    pieces
+        The continuing pieces that apply.
+    repeats
+        Each repeated item of a piece that applies, with the item where that piece
+        starts on the later page.
+    verdict
+        The effective verdict.
+    """
+
+    boxes: list[tuple[str, str]]
+    containers: list[tuple[str, str]]
+    decided: bool
+    drops: list[LeftOut]
+    earlier_page_index: int
+    issues: list[ReviewIssue]
+    markers: list[MarkerRecord]
+    pieces: list[ContinuingPiece]
+    repeats: list[tuple[str, str]]
+    verdict: BreakVerdict
+
+
+@dataclass(frozen=True)
+class Chain:
+    """Items the effective verdicts link across pages, in reading order.
+
+    Attributes
+    ----------
+    items
+        The items' IDs, in reading order.
+    pages
+        The pages they are on (0-based), in order.
+    """
+
+    items: list[str]
+    pages: list[int]
+
+    @property
+    def unit_id(self) -> str:
+        """The ID of the unit the chain joins into: ``u-`` and its first item's ID."""
+
+        return f"u-{self.items[0]}"
+
+
+@dataclass(frozen=True)
+class ChainContext:
+    """What a chain's request shows and its answer is checked against and built from.
+
+    Attributes
+    ----------
+    chain
+        The chain.
+    left_out
+        The chain's content that the verdicts leave out as repeats.
+    links
+        The values that apply of each break from the chain's first page to its last.
+    markers
+        The continuation markers on the chain's items, each with its unit not yet
+        set.
+    offered
+        The IDs of the figures offered to the chain, in reading order.
+    pages
+        The page files of the chain's pages, in page order.
+    """
+
+    chain: Chain
+    left_out: list[LeftOut]
+    links: list[BreakLinks]
+    markers: list[MarkerRecord]
+    offered: list[str]
+    pages: list[PageFile]
+
+    @cached_property
+    def _repeated_cells(self) -> dict[Reference, Reference]:
+        """Each later cell a ``repeat`` continuing cell names, with its earlier cell.
+
+        The continuing cells are those that apply and whose text join is ``repeat``,
+        so the verdicts leave their later cells out. When two name one later cell,
+        the first is kept.
+        """
+
+        repeated: dict[Reference, Reference] = {}
+        for _, _, piece in self.pieces:
+            earlier_page = self.items[piece.earlier_item][0]
+            later_page = self.items[piece.later_item][0]
+            count = piece.repeated_header_rows or 0
+            for cell in self.continuing_cells(piece):
+                if cell.text_join != "repeat" or cell.later_cell is None:
+                    continue
+                later = Reference(
+                    later_page, piece.later_item, None, count, cell.later_cell
+                )
+                repeated.setdefault(
+                    later,
+                    Reference(
+                        earlier_page,
+                        piece.earlier_item,
+                        None,
+                        cell.earlier_row,
+                        cell.earlier_cell,
+                    ),
+                )
+        return repeated
+
+    @cached_property
+    def entries(self) -> dict[str, str]:
+        """Each list entry of the chain's items by ID, with its item's ID."""
+
+        return {
+            entry.id: item.id
+            for _, item in self.items.values()
+            if item.id in self.chain.items
+            for entry in item.entries or []
+        }
+
+    @cached_property
+    def items(self) -> dict[str, tuple[int, Item]]:
+        """The chain's items and offered figures by ID, each with its page index."""
+
+        wanted = {*self.chain.items, *self.offered}
+        return {
+            item.id: (page.page_index, item)
+            for page in self.pages
+            for item in page.items
+            if item.id in wanted
+        }
+
+    @cached_property
+    def joins(self) -> dict[tuple[str, str], TextJoin | None]:
+        """How the verdicts join pairs of references, by the pair, earlier first.
+
+        The ends of each ``continue_text`` and ``continue_entry`` piece, from
+        `ends`, join by the piece's text join when assembly applies it, from
+        `text_join`. For ``append_rows`` and ``merge_split_row``, the cell each
+        continuing cell that applies stands on, from `stands_on`, joins the
+        continuing cell's later cell by its text join. For ``merge_split_row``, each
+        other cell of the earlier
+        table's last row joins each other cell of the later table's merged row by
+        that later cell's value in ``cell_joins``, when it has one. No other pair is
+        here, so the slot's separator joins it.
+        """
+
+        joins: dict[tuple[str, str], TextJoin | None] = {}
+        for _, _, piece in self.pieces:
+            how = self.text_join(piece)
+            if how is not None:
+                joins[self.ends(piece)] = how
+            elif piece.join in ("append_rows", "merge_split_row"):
+                joins |= self._cell_joins(piece)
+        return joins
+
+    @cached_property
+    def left_out_atoms(self) -> set[Reference]:
+        """The atoms of the chain's content that the verdicts leave out."""
+
+        items = {item_id: item for item_id, (_, item) in self.items.items()}
+        return {
+            atom
+            for record in self.left_out
+            for atom in _left_out_atoms(record, items=items)
+        }
+
+    @cached_property
+    def member_atoms(self) -> list[Reference]:
+        """The atoms of the chain's items, in reading order."""
+
+        return [
+            atom
+            for item_id in self.chain.items
+            for atom in _item_atoms(
+                self.items[item_id][1], page_index=self.items[item_id][0]
+            )
+        ]
+
+    @cached_property
+    def pieces(self) -> list[tuple[int, int, ContinuingPiece]]:
+        """The pieces that join the chain's items, in break order.
+
+        Each comes with the page before its break (0-based) and its position in its
+        verdict's ``pieces``, from 0.
+        """
+
+        return [
+            (link.earlier_page_index, link.verdict.pieces.index(piece), piece)
+            for link in self.links
+            for piece in link.pieces
+            if piece.later_item in self.chain.items
+        ]
+
+    @cached_property
+    def placed(self) -> dict[str, tuple[str, int, int]]:
+        """The figures page extraction placed in a table cell on the chain's pages.
+
+        Each figure's ID, in reading order, with its table's ID, row and cell, from
+        `_placed_cells`.
+        """
+
+        return {
+            figure: place
+            for page in self.pages
+            for figure, place in _placed_cells(page).items()
+        }
+
+    @cached_property
+    def places(self) -> dict[str, tuple[int, int]]:
+        """The place of each of the chain's items and offered figures, by ID.
+
+        A place is the page index and the item's position in its page's reading
+        order, which sort in reading order.
+        """
+
+        return {
+            item.id: (page.page_index, position)
+            for page in self.pages
+            for position, item in enumerate(page.items)
+            if item.id in self.items
+        }
+
+    def _cell_joins(
+        self, piece: ContinuingPiece
+    ) -> dict[tuple[str, str], TextJoin | None]:
+        """Pair the cells a table piece joins with how each pair joins.
+
+        Parameters
+        ----------
+        piece
+            The piece, whose join is ``append_rows`` or ``merge_split_row``.
+
+        Returns
+        -------
+        dict[tuple[str, str], TextJoin | None]
+            The cell each continuing cell stands on, from `stands_on`, with its
+            later cell, when it names one and stands on a cell, and the continuing
+            cell's text join. For ``merge_split_row``, also each cell of the earlier
+            table's last row with each cell of the later table's merged row that has
+            a value in ``cell_joins``, and that value, leaving out the cells a
+            continuing cell names.
+        """
+
+        cells = self.continuing_cells(piece)
+        earlier_page = self.items[piece.earlier_item][0]
+        count = piece.repeated_header_rows or 0
+        joins: dict[tuple[str, str], TextJoin | None] = {}
+        for cell in cells:
+            standing = self.stands_on(
+                Reference(
+                    earlier_page,
+                    piece.earlier_item,
+                    None,
+                    cell.earlier_row,
+                    cell.earlier_cell,
+                )
+            )
+            if standing is not None and cell.later_cell is not None:
+                later = f"{piece.later_item}/r{count}/c{cell.later_cell}"
+                joins[str(standing), later] = cell.text_join
+        rows = self.merged_rows(piece)
+        if piece.join != "merge_split_row" or rows is None:
+            return joins
+        last, merged = rows
+        named_earlier = {(cell.earlier_row, cell.earlier_cell) for cell in cells}
+        named_later = {cell.later_cell for cell in cells}
+        earlier_cells = _rows(self.items[piece.earlier_item][1])[last]
+        later_cells = _rows(self.items[piece.later_item][1])[merged]
+        values = (piece.cell_joins or [])[: len(later_cells)]
+        return joins | {
+            (
+                f"{piece.earlier_item}/r{last}/c{earlier}",
+                f"{piece.later_item}/r{merged}/c{later}",
+            ): value
+            for earlier in range(len(earlier_cells))
+            if (last, earlier) not in named_earlier
+            for later, value in enumerate(values)
+            if later not in named_later
+        }
+
+    def atoms(self, reference: Reference) -> list[Reference]:
+        """List the atoms a reference to the chain's content covers.
+
+        Parameters
+        ----------
+        reference
+            A reference from `parse`.
+
+        Returns
+        -------
+        list[Reference]
+            The atoms of an item or a row, the one atom of an entry or a cell, or
+            nothing for a row or cell its table does not have.
+        """
+
+        page_index, item = self.items[reference.item]
+        atoms = _item_atoms(item, page_index=page_index)
+        if reference.entry is not None:
+            return [atom for atom in atoms if atom.entry == reference.entry]
+        if reference.row is None:
+            return atoms
+        return [
+            atom
+            for atom in atoms
+            if atom.row == reference.row and reference.cell in (None, atom.cell)
+        ]
+
+    def continuing_cells(self, piece: ContinuingPiece) -> list[ContinuingCell]:
+        """List the continuing cells of a piece that assembly applies.
+
+        Parameters
+        ----------
+        piece
+            One of `pieces`.
+
+        Returns
+        -------
+        list[ContinuingCell]
+            Its continuing cells that apply, in order, as `apply_verdict` decides
+            them; none unless its join is ``append_rows`` or ``merge_split_row``.
+        """
+
+        cells, _ = _continuing_cells(
+            piece,
+            earlier=self.items[piece.earlier_item][1],
+            later=self.items[piece.later_item][1],
+        )
+        return cells
+
+    def ends(self, piece: ContinuingPiece) -> tuple[str, str]:
+        """Name where a piece ends on the earlier page and starts on the later page.
+
+        Parameters
+        ----------
+        piece
+            One of `pieces`.
+
+        Returns
+        -------
+        tuple[str, str]
+            For each side, the list entry named with the piece; or else, when its
+            item is a list with entries, the list's last entry on the earlier page
+            and its first entry on the later page; or else the item.
+        """
+
+        earlier = self.items[piece.earlier_item][1]
+        later = self.items[piece.later_item][1]
+        return (
+            piece.earlier_entry
+            or (earlier.entries[-1].id if earlier.entries else earlier.id),
+            piece.later_entry or (later.entries[0].id if later.entries else later.id),
+        )
+
+    def entry(self, reference: Reference) -> Entry:
+        """Find the list entry a reference names.
+
+        Parameters
+        ----------
+        reference
+            A reference to one of the chain's list entries.
+
+        Returns
+        -------
+        Entry
+            The entry.
+        """
+
+        item = self.items[reference.item][1]
+        return next(
+            entry for entry in item.entries or [] if entry.id == reference.entry
+        )
+
+    def merged_rows(self, piece: ContinuingPiece) -> tuple[int, int] | None:
+        """Find the two table rows a ``merge_split_row`` piece joins into one.
+
+        Parameters
+        ----------
+        piece
+            One of `pieces`, joining two tables.
+
+        Returns
+        -------
+        tuple[int, int] | None
+            The position of the earlier table's last row, and of the later table's
+            merged row, its first row after the repeated header rows. ``None`` when
+            the earlier table has no rows or the later table has no row after them.
+        """
+
+        earlier_rows = _rows(self.items[piece.earlier_item][1])
+        later_rows = _rows(self.items[piece.later_item][1])
+        merged = piece.repeated_header_rows or 0
+        if not earlier_rows or merged >= len(later_rows):
+            return None
+        return len(earlier_rows) - 1, merged
+
+    def parse(self, reference: str) -> Reference | None:
+        """Read a reference an answer gives.
+
+        Parameters
+        ----------
+        reference
+            ``<item>``, ``<item>.<k>``, ``<item>/r<row>`` or ``<item>/r<row>/c<cell>``.
+
+        Returns
+        -------
+        Reference | None
+            The reference, or ``None`` when it names no item, list entry, row or cell
+            of the chain's items or offered figures. A row or cell may be one its
+            table does not have.
+        """
+
+        form = _ROW_FORM.fullmatch(reference)
+        if form is not None:
+            found = self.items.get(form["item"])
+            if found is None:
+                return None
+            cell = form["cell"]
+            return Reference(
+                found[0],
+                form["item"],
+                None,
+                int(form["row"]),
+                None if cell is None else int(cell),
+            )
+        if reference in self.items:
+            return Reference(self.items[reference][0], reference, None, None, None)
+        item_id = self.entries.get(reference)
+        if item_id is None:
+            return None
+        return Reference(self.items[item_id][0], item_id, reference, None, None)
+
+    def reference(self, reference: str) -> Reference:
+        """Read a reference of an answer that passed every check.
+
+        Parameters
+        ----------
+        reference
+            The reference.
+
+        Returns
+        -------
+        Reference
+            The reference.
+
+        Raises
+        ------
+        RuntimeError
+            If it names nothing, which the checks rule out.
+        """
+
+        found = self.parse(reference)
+        if found is None:
+            raise RuntimeError(f"{reference} names nothing in the chain")
+        return found
+
+    def stands_on(self, cell: Reference) -> Reference | None:
+        """Find the earlier cell a continuing cell stands on.
+
+        A continuing cell stands on its own earlier cell when the verdicts keep it.
+        When they leave it out as the later cell of a continuing cell at the break
+        before whose text join is ``repeat``, it stands on the cell that one stands
+        on, so a label printed again on a middle page goes on from the cell that
+        printed it first. A continuing cell whose earlier cell is left out in any
+        other way stands on none.
+
+        Parameters
+        ----------
+        cell
+            The continuing cell's earlier cell.
+
+        Returns
+        -------
+        Reference | None
+            The cell it stands on, or ``None`` when it stands on none.
+        """
+
+        # Each step goes back one break, so the loop ends at the chain's first page.
+        while cell in self.left_out_atoms:
+            earlier = self._repeated_cells.get(cell)
+            if earlier is None:
+                return None
+            cell = earlier
+        return cell
+
+    def text(self, reference: Reference) -> str | None:
+        """Copy the text of a text or code item, a list entry or a table cell.
+
+        Parameters
+        ----------
+        reference
+            The reference.
+
+        Returns
+        -------
+        str | None
+            The text as the page file gives it, or ``None`` when it has none.
+        """
+
+        item = self.items[reference.item][1]
+        if reference.entry is not None:
+            return self.entry(reference).text
+        if reference.row is not None and reference.cell is not None:
+            return _rows(item)[reference.row][reference.cell].text
+        return item.text
+
+    def text_join(self, piece: ContinuingPiece) -> TextJoin | None:
+        """Give the text join assembly applies to a piece's two ends.
+
+        A ``repeat`` text join would keep only the earlier text, so `apply_verdict`
+        skips it and lists it, and the piece's ends are joined like any other
+        neighbors.
+
+        Parameters
+        ----------
+        piece
+            One of `pieces`.
+
+        Returns
+        -------
+        TextJoin | None
+            The piece's ``text_join`` for a ``continue_text`` or ``continue_entry``
+            piece when it is ``space``, ``no_space``, ``dehyphenate`` or
+            ``newline``, and ``None`` otherwise, so the slot's separator joins the
+            ends.
+        """
+
+        if piece.join not in ("continue_text", "continue_entry"):
+            return None
+        return None if piece.text_join == "repeat" else piece.text_join
+
+
+@dataclass(frozen=True)
+class OutlineContext:
+    """What the outline's request shows and its answer is checked against.
+
+    Attributes
+    ----------
+    bookmarks
+        The PDF's bookmarks, from the survey's facts, or ``None`` when they could not
+        be read.
+    headings
+        The heading units of the reading flow, in reading order.
+    navigation
+        The contents-page units of the reading flow, in reading order.
+    pages
+        Every page's page file, in page order, for the units' boxes.
+    profile
+        The survey's profile of the PDF.
+    """
+
+    bookmarks: list[Bookmark] | None
+    headings: list[Unit]
+    navigation: list[Unit]
+    pages: list[PageFile]
+    profile: Profile
+
+    @cached_property
+    def ref_pages(self) -> dict[str, int | None]:
+        """Each ref an unmatched entry can name, with the page it is on.
+
+        The refs are each contents-page unit's ID, its entries' IDs, its rows as
+        ``<unit id>/r<row>``, and each bookmark as ``bookmark-<n>``, numbered from 0.
+        A unit is on its first page, an entry and a row on the page of their first
+        source, and a bookmark on the page it points to, or ``None``.
+        """
+
+        pages: dict[str, int | None] = {}
+        for unit in self.navigation:
+            first = unit.pages[0]
+            pages[unit.id] = first
+            for entry in unit.entries or []:
+                pages[entry.id] = (
+                    entry.sources[0].page_index if entry.sources else first
+                )
+            rows = [] if unit.table is None else unit.table.rows
+            for number, row in enumerate(rows):
+                sources = [source for cell in row for source in cell.sources]
+                pages[f"{unit.id}/r{number}"] = (
+                    sources[0].page_index if sources else first
+                )
+        for number, bookmark in enumerate(self.bookmarks or []):
+            pages[f"bookmark-{number}"] = bookmark.page_index
+        return pages
+
+
+def answer_units(
+    answer: ChainAnswer, *, containers: Mapping[str, str], context: ChainContext
+) -> list[Unit]:
+    """Build a chain's units from its answer, copying and joining the page text.
+
+    The answer must pass every check. Each unit's ID is ``u-`` and the ID of its
+    earliest item. Its role and label are those of its earliest item of the unit's
+    kind, or of its earliest item when none has that kind. A unit's text, each list
+    entry and each table cell copy the texts their references name and join each
+    neighboring pair by the verdicts' join for it, or else by the slot's separator.
+    A copied table row keeps its cells and spans as extracted. A figure, field or
+    formula unit is its item, copied whole.
+
+    Parameters
+    ----------
+    answer
+        The chain's answer.
+    containers
+        The ID of each page container's document container, by page container ID,
+        from `container_ids`.
+    context
+        The chain's context.
+
+    Returns
+    -------
+    list[Unit]
+        The units, in the answer's order, with no section path and their captions
+        not yet linked.
+    """
+
+    return [
+        _answer_unit(unit, containers=containers, context=context)
+        for unit in answer.units
+    ]
+
+
+def apply_verdict(
+    verdict: BreakVerdict, *, decided: bool, earlier: PageFile, later: PageFile
+) -> BreakLinks:
+    """Keep the values of a break's effective verdict that assembly can apply.
+
+    A value is skipped, and listed as a ``verdict_not_applied`` issue, when it names
+    an item, list entry or container its page does not have, or a link to page
+    furniture. A piece that is skipped takes its repeated items and markers with it.
+    A repeated item that is also where a piece starts is kept as content. A box in
+    two forms that names two tables is skipped, and one that names two containers
+    links them as continuing containers. When a table has fewer rows than a piece's
+    repeated header rows, the rows it has are left out, and when ``cell_joins`` does
+    not give one value per cell of the merged row, the values of the cells that
+    exist apply. A continuing cell is skipped when it names a cell its table, or its
+    later table's first row after the repeated header rows, does not have, or a cell
+    a continuing cell before it names. A value in ``cell_joins`` that is not null
+    for a later cell a continuing cell names gives way to the continuing cell's text
+    join. A ``continue_text`` or ``continue_entry`` piece whose text join is
+    ``repeat`` still links its ends, and its text join is skipped. Each of these is
+    also listed.
+
+    Parameters
+    ----------
+    verdict
+        The break's effective verdict.
+    decided
+        Whether it is a decision, rather than the break's kept verdict.
+    earlier
+        The page file of the page before the break.
+    later
+        The page file of the page after the break.
+
+    Returns
+    -------
+    BreakLinks
+        The values that apply and the issues for the others.
+    """
+
+    pages = _BreakPages(
+        decided=decided,
+        earlier=earlier,
+        earlier_items={item.id: item for item in earlier.items},
+        later=later,
+        later_items={item.id: item for item in later.items},
+    )
+    containers, container_issues = _container_links(verdict, pages=pages)
+    boxes, box_containers, box_issues = _box_links(verdict, pages=pages)
+    issues = container_issues + box_issues
+    pieces = []
+    for position, piece in enumerate(verdict.pieces):
+        problem = _piece_problem(piece, pages=pages, position=position)
+        if problem is None:
+            pieces.append((position, piece))
+        else:
+            issues.append(problem)
+
+    starts = {piece.later_item for _, piece in pieces}
+    repeats, markers, drops = [], [], {}
+    for position, piece in pieces:
+        piece_repeats, repeat_issues = _repeats(
+            piece, pages=pages, position=position, starts=starts
+        )
+        piece_markers, marker_issues = _markers(piece, pages=pages, position=position)
+        row_drops, row_issues = _row_drops(piece, pages=pages, position=position)
+        repeats += piece_repeats
+        markers += piece_markers
+        issues += repeat_issues + marker_issues + row_issues
+        issues += _text_join_skips(piece, pages=pages, position=position)
+        for record in [
+            _left_out(pages, cell=None, item=repeated, reason="repeated_item", row=None)
+            for repeated, _ in piece_repeats
+        ] + row_drops:
+            # Two pieces can name the same repeated item; it is left out once.
+            drops.setdefault((record.item, record.row, record.cell), record)
+    return BreakLinks(
+        boxes=boxes,
+        containers=containers + box_containers,
+        decided=decided,
+        drops=list(drops.values()),
+        earlier_page_index=earlier.page_index,
+        issues=issues,
+        markers=markers,
+        pieces=[piece for _, piece in pieces],
+        repeats=repeats,
+        verdict=verdict,
+    )
+
+
+def chain_context(
+    chain: Chain, *, links: Sequence[BreakLinks], pages: Sequence[PageFile]
+) -> ChainContext:
+    """Collect what a chain's request shows and its answer is checked against.
+
+    Parameters
+    ----------
+    chain
+        The chain, from `find_chains`.
+    links
+        Each break's values that apply, in break order, from `apply_verdict`.
+    pages
+        Every page's page file, in page order.
+
+    Returns
+    -------
+    ChainContext
+        The chain's pages, the links of the breaks it crosses, its content the
+        verdicts leave out, its markers and the figures offered to it.
+    """
+
+    members = set(chain.items)
+    by_break = {link.earlier_page_index: link for link in links}
+    crossed = [by_break[index] for index in range(chain.pages[0], chain.pages[-1])]
+    chain_pages = [pages[index] for index in chain.pages]
+    return ChainContext(
+        chain=chain,
+        left_out=[
+            record
+            for link in crossed
+            for record in link.drops
+            if record.item in members
+        ],
+        links=crossed,
+        markers=[
+            marker
+            for link in crossed
+            for marker in link.markers
+            if marker.item in members
+        ],
+        offered=[
+            figure
+            for page in chain_pages
+            for figure in _offered_figures(members, page=page)
+        ],
+        pages=chain_pages,
+    )
+
+
+def check_atoms(
+    *,
+    furniture: Sequence[Unit],
+    left_out: Sequence[LeftOut],
+    pages: Sequence[PageFile],
+    units: Sequence[Unit],
+) -> None:
+    """Check that every atom of every page is in one place in the document.
+
+    Each atom must be in exactly one unit of the reading flow, one page-furniture
+    unit or one ``left_out`` record, and nothing else may be there.
+
+    Parameters
+    ----------
+    furniture
+        The page-furniture units outside the reading flow.
+    left_out
+        The ``left_out`` records.
+    pages
+        Every page's page file.
+    units
+        The units of the reading flow.
+
+    Raises
+    ------
+    AssemblyError
+        Naming the atoms that are missing, that no page has, and that are in more
+        than one place.
+    """
+
+    items = {item.id: item for page in pages for item in page.items}
+    expected = {
+        atom
+        for page in pages
+        for item in page.items
+        for atom in _item_atoms(item, page_index=page.page_index)
+    }
+    found = Counter(atom for unit in [*units, *furniture] for atom in _unit_atoms(unit))
+    found.update(
+        atom for record in left_out for atom in _left_out_atoms(record, items=items)
+    )
+    problems = [
+        _atoms_text("missing", expected - set(found)),
+        _atoms_text("not on any page", set(found) - expected),
+        _atoms_text(
+            "in more than one place",
+            (atom for atom, count in found.items() if count > 1),
+        ),
+    ]
+    named = [problem for problem in problems if problem is not None]
+    if named:
+        raise AssemblyError(
+            "The assembled document does not hold every piece of page content once: "
+            + "; ".join(named)
+            + ". This is a fault in pydelity, so no document.json was written"
+        )
+
+
+def container_ids(containers: Sequence[DocumentContainer]) -> dict[str, str]:
+    """Map each page container to the document container it belongs to.
+
+    Parameters
+    ----------
+    containers
+        The document containers, from `merge_containers`.
+
+    Returns
+    -------
+    dict[str, str]
+        The document container's ID by page container ID.
+    """
+
+    return {
+        piece.container: container.id
+        for container in containers
+        for piece in container.pieces
+    }
+
+
+def find_chains(
+    *,
+    containers: Sequence[DocumentContainer],
+    links: Sequence[BreakLinks],
+    pages: Sequence[PageFile],
+) -> list[Chain]:
+    """Group the items the effective verdicts link into chains.
+
+    A piece links its two ends. A repeated item joins the chain of the item where
+    its piece starts. A box in two forms links its table to every content item
+    inside its document container on any page, nested containers included. Page
+    furniture joins no chain.
+
+    Parameters
+    ----------
+    containers
+        The document containers, from `merge_containers`.
+    links
+        Each break's values that apply, from `apply_verdict`.
+    pages
+        Every page's page file, in page order.
+
+    Returns
+    -------
+    list[Chain]
+        Each group of two or more linked items, in reading order of its first item.
+    """
+
+    places = {
+        item.id: (page.page_index, position)
+        for page in pages
+        for position, item in enumerate(page.items)
+    }
+    groups = _Groups()
+    for link in links:
+        for piece in link.pieces:
+            groups.join(piece.earlier_item, piece.later_item)
+        for repeated, start in link.repeats:
+            groups.join(start, repeated)
+        for table, container in link.boxes:
+            for item in _items_inside(container, containers=containers, pages=pages):
+                groups.join(table, item)
+
+    chains = []
+    for members in groups.groups():
+        if len(members) < 2:  # noqa: PLR2004 - a chain links at least two items
+            continue
+        items = sorted(members, key=lambda item: places[item])
+        chains.append(
+            Chain(items=items, pages=sorted({places[item][0] for item in items}))
+        )
+    return sorted(chains, key=lambda chain: places[chain.items[0]])
+
+
+def in_reading_order(units: Iterable[Unit], *, pages: Sequence[PageFile]) -> list[Unit]:
+    """Order units by where their earliest item is.
+
+    Parameters
+    ----------
+    units
+        The units, each with its pieces in reading order.
+    pages
+        Every page's page file, in page order.
+
+    Returns
+    -------
+    list[Unit]
+        The units ordered by the page of their first piece and then by its item's
+        place in that page's reading order.
+    """
+
+    places = {
+        item.id: (page.page_index, position)
+        for page in pages
+        for position, item in enumerate(page.items)
+    }
+    return sorted(units, key=lambda unit: places[unit.pieces[0].item])
+
+
+def item_units(
+    *, containers: Mapping[str, str], pages: Sequence[PageFile]
+) -> list[Unit]:
+    """Copy every item of every page into a unit of its own, in reading order.
+
+    Parameters
+    ----------
+    containers
+        The ID of each page container's document container, by page container ID,
+        from `container_ids`.
+    pages
+        Every page's page file, in page order.
+
+    Returns
+    -------
+    list[Unit]
+        One unit per item, page furniture included, ordered by page and then by the
+        item's place in its page's reading order. Captions are not yet linked. A
+        table's cells list the figures page extraction placed in them.
+    """
+
+    units = []
+    for page in pages:
+        placed = _placed_cells(page)
+        units += [
+            _item_unit(
+                item, containers=containers, page_index=page.page_index, placed=placed
+            )
+            for item in page.items
+        ]
+    return units
+
+
+def link_captions(units: Sequence[Unit], *, pages: Sequence[PageFile]) -> list[Unit]:
+    """Point each caption unit at the unit that holds the item it captions.
+
+    Parameters
+    ----------
+    units
+        Every unit, page furniture included.
+    pages
+        Every page's page file.
+
+    Returns
+    -------
+    list[Unit]
+        The units, each with ``caption_of`` set from its first item's
+        ``caption_of``, or ``None`` when no unit holds the captioned item.
+    """
+
+    items = {item.id: item for page in pages for item in page.items}
+    unit_of = {piece.item: unit.id for unit in units for piece in unit.pieces}
+    linked = []
+    for unit in units:
+        captioned = items[unit.pieces[0].item].caption_of
+        caption_of = None if captioned is None else unit_of.get(captioned)
+        linked.append(unit.model_copy(update={"caption_of": caption_of}))
+    return linked
+
+
+def map_texts(unit: Unit, change: Callable[[Text], Text]) -> Unit:
+    """Apply a change to every text a unit holds, in the order the unit holds them.
+
+    The order is the unit's text, its list entries, its table cells row by row, its
+    figure's description and text, and its field's prompt, value and options.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+    change
+        What to do to each text. It is called once per text, in that order.
+
+    Returns
+    -------
+    Unit
+        The unit with each text changed.
+    """
+
+    update: dict[str, object] = {}
+    if unit.text is not None:
+        update["text"] = change(unit.text)
+    if unit.entries is not None:
+        update["entries"] = [
+            entry.model_copy(update={"text": change(entry.text)})
+            for entry in unit.entries
+        ]
+    if unit.table is not None:
+        update["table"] = _table_texts(unit.table, change)
+    if unit.figure is not None:
+        update["figure"] = _figure_texts(unit.figure, change)
+    if unit.field is not None:
+        update["field"] = _field_texts(unit.field, change)
+    return unit.model_copy(update=update)
+
+
+def merge_containers(
+    *, links: Sequence[BreakLinks], pages: Sequence[PageFile]
+) -> list[DocumentContainer]:
+    """Merge the page containers the effective verdicts link into document containers.
+
+    Every page container belongs to one document container, alone or with the
+    containers it continues into. A document container takes its ID and label from
+    its first page container, and its parent is the document container of that page
+    container's parent.
+
+    Parameters
+    ----------
+    links
+        Each break's values that apply, from `apply_verdict`.
+    pages
+        Every page's page file, in page order.
+
+    Returns
+    -------
+    list[DocumentContainer]
+        The document containers, ordered by their first page container's page and
+        place on it.
+    """
+
+    found: dict[str, tuple[int, Container]] = {}
+    groups = _Groups()
+    for page in pages:
+        for container in page.containers:
+            found[container.id] = (page.page_index, container)
+            groups.add(container.id)
+    for link in links:
+        for earlier, later in link.containers:
+            groups.join(earlier, later)
+
+    # Groups list their IDs in the order they were added, which is page order.
+    members = groups.groups()
+    ids = {member: f"c-{group[0]}" for group in members for member in group}
+    merged = []
+    for group in members:
+        first = found[group[0]][1]
+        parent = None if first.container is None else ids.get(first.container)
+        merged.append(
+            DocumentContainer(
+                container=None if parent == ids[first.id] else parent,
+                id=ids[first.id],
+                label=first.label,
+                pages=sorted({found[member][0] for member in group}),
+                pieces=[
+                    ContainerPiece(
+                        bbox=found[member][1].bbox,
+                        container=member,
+                        page_index=found[member][0],
+                    )
+                    for member in group
+                ],
+            )
+        )
+    return merged
+
+
+def outline_context(
+    units: Iterable[Unit],
+    *,
+    bookmarks: list[Bookmark] | None,
+    pages: Sequence[PageFile],
+    profile: Profile,
+) -> OutlineContext:
+    """Collect what the outline's request shows from the reading flow.
+
+    Parameters
+    ----------
+    units
+        The units of the reading flow, in reading order.
+    bookmarks
+        The PDF's bookmarks, or ``None`` when they could not be read.
+    pages
+        Every page's page file, in page order.
+    profile
+        The survey's profile of the PDF.
+
+    Returns
+    -------
+    OutlineContext
+        The context, with the units whose role is ``heading`` and those whose role
+        is ``navigation``.
+    """
+
+    flow = list(units)
+    return OutlineContext(
+        bookmarks=bookmarks,
+        headings=[unit for unit in flow if unit.role == ItemRole.HEADING],
+        navigation=[unit for unit in flow if unit.role == ItemRole.NAVIGATION],
+        pages=list(pages),
+        profile=profile,
+    )
+
+
+def place_markers(
+    links: Sequence[BreakLinks], *, units: Sequence[Unit]
+) -> list[MarkerRecord]:
+    """Name the unit that holds each continuation marker's item.
+
+    Parameters
+    ----------
+    links
+        Each break's values that apply, in break order, from `apply_verdict`.
+    units
+        Every unit, page furniture included.
+
+    Returns
+    -------
+    list[MarkerRecord]
+        The markers in page order, each with ``unit`` set, or ``None`` when no unit
+        holds its item.
+    """
+
+    unit_of = {piece.item: unit.id for unit in units for piece in unit.pieces}
+    return [
+        marker.model_copy(update={"unit": unit_of.get(marker.item)})
+        for link in links
+        for marker in link.markers
+    ]
+
+
+def section_paths(units: Sequence[Unit], *, outline: Outline) -> list[Unit]:
+    """Give each unit the outline headings it sits under, as IDs and as text.
+
+    An outline node sits under its ancestors. Any other unit sits under the last
+    outline node before it in reading order and that node's ancestors, or under
+    nothing when no node comes before it. Walking up the parents stops at the top
+    level, at a parent that is not a node, or at a node seen before, so an outline
+    that failed its checks still gives every unit a path.
+
+    Parameters
+    ----------
+    units
+        Every unit, page furniture included, in reading order.
+    outline
+        The outline. When it names a unit twice, its first node counts.
+
+    Returns
+    -------
+    list[Unit]
+        The units, each with ``section_path`` set, outermost heading first, and
+        ``section_path_text`` holding each of those headings' text.
+    """
+
+    parents: dict[str, str | None] = {}
+    for node in outline.nodes:
+        parents.setdefault(node.unit, node.parent)
+    by_id = {unit.id: unit for unit in units}
+    placed = []
+    current: list[str] = []
+    for unit in units:
+        if unit.id in parents:
+            path = _outline_ancestors(unit.id, parents=parents)
+            current = [*path, unit.id]
+        else:
+            path = list(current)
+
+        # A kept outline that failed its checks can name a unit that does not
+        # exist, which gives an empty string.
+        texts = [_heading_text(by_id.get(heading)) for heading in path]
+        placed.append(
+            unit.model_copy(update={"section_path": path, "section_path_text": texts})
+        )
+    return placed
+
+
+def unit_texts(unit: Unit) -> list[Text]:
+    """List every text a unit holds, in the order `map_texts` changes them.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+
+    Returns
+    -------
+    list[Text]
+        The unit's text, list entries, table cells, figure texts and field texts.
+    """
+
+    found: list[Text] = []
+
+    def collect(text: Text) -> Text:
+        """Note a text and leave it as it is."""
+
+        found.append(text)
+        return text
+
+    map_texts(unit, collect)
+    return found

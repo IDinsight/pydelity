@@ -124,6 +124,36 @@ def _break_requests(mock: MockProviders, *, start: int = 0) -> list[RecordedRequ
     ]
 
 
+def _chain(*items: str) -> dict[str, object]:
+    """Write assembly's answer for a chain that joins these text items into one unit.
+
+    Parameters
+    ----------
+    *items
+        The chain's text items, in reading order.
+
+    Returns
+    -------
+    dict[str, object]
+        The chain answer, as JSON-ready data: one text unit whose slot lists the
+        items in order. The verdicts' text joins join them, so it has no separator.
+    """
+
+    return {
+        "joined": True,
+        "reason": "The sentence reads on across the pages.",
+        "units": [
+            {
+                "entries": None,
+                "item": None,
+                "kind": "text",
+                "table": None,
+                "text": {"separator": None, "sources": list(items)},
+            }
+        ],
+    }
+
+
 def _image_sizes(request: RecordedRequest) -> list[tuple[int, int]]:
     """Measure the images an Anthropic model request sent.
 
@@ -167,6 +197,7 @@ def _joined(earlier_page_index: int, **changes: object) -> dict[str, object]:
 
     piece: dict[str, object] = {
         "cell_joins": None,
+        "continuing_cells": None,
         "earlier_entry": None,
         "earlier_item": f"p{earlier_page_index:04d}-001",
         "join": "continue_text",
@@ -367,9 +398,45 @@ def test_a_box_in_two_forms_both_judgments_record_is_listed_once_and_drawn(
         "mismatched_boxes": [{"earlier": "p0000-001", "later": "p0001-c01"}],
         "reason": "The box carries on, as a table on page 1 and a container on page 2.",
     }
+    # Assembly joins the box into one table: the first page's two rows, then a row
+    # whose one cell holds the list entry inside the container.
+    table = {
+        "header_rows": 0,
+        "rows": [
+            {"cells": None, "source": "p0000-001/r0"},
+            {"cells": None, "source": "p0000-001/r1"},
+            {
+                "cells": [
+                    {
+                        "col_span": 1,
+                        "figures": [],
+                        "row_span": 1,
+                        "separator": None,
+                        "sources": ["p0001-001.1"],
+                    }
+                ],
+                "source": None,
+            },
+        ],
+    }
     mock_providers(
         answers=[survey_answer(labels=_LABELS)],
         break_answers={0: verdict},
+        chain_answers={
+            "u-p0000-001": {
+                "joined": True,
+                "reason": "The box reads as one table.",
+                "units": [
+                    {
+                        "entries": None,
+                        "item": None,
+                        "kind": "table",
+                        "table": table,
+                        "text": None,
+                    }
+                ],
+            }
+        },
         page_answers={
             0: {"extractor": {"column_order": None, "containers": [], "items": [item]}},
             1: {
@@ -605,12 +672,14 @@ def test_a_narrowed_pages_judges_every_break_once_the_other_pages_are_current(
         "survey",
         "extraction",
         "page_breaks",
+        "assembly",
     ]
     assert (estimate.steps[2].breaks, estimate.steps[2].reused) == (1, False)
     assert _sent(mock) == [("break", 0), ("extractor", 0), ("extractor", 1)]
     assert second.record is not None
     assert [step.status for step in second.record.steps] == [
         "reused",
+        "completed",
         "completed",
         "completed",
     ]
@@ -721,9 +790,10 @@ def test_a_page_file_made_at_another_neighbor_count_is_extracted_again(
     assert narrowed == []
     assert sent_narrowed == []
     assert [str(warning.message) for warning in issued] == [
-        "Page-break verification needs a current page file for every page, and "
-        "page 1 has none. Run pydelity again without --pages (pages in the config "
-        "file), or with pages that include it, to verify the page breaks."
+        "Page-break verification and assembly need a current page file for every "
+        "page, and page 1 has none. Run pydelity again without --pages (pages in "
+        "the config file), or with pages that include it, to verify the page "
+        "breaks and assemble the document."
     ]
     assert _sent(mock, start=before_full) == [
         ("break", 0),
@@ -757,6 +827,7 @@ def test_a_page_with_no_content_items_and_turning_on_the_step_s_verifier(
         mock_providers,
         survey_answer,
         break_answers={0: _joined(0)},
+        chain_answers={"u-p0000-001": _chain("p0000-001", "p0001-001")},
         pages=[*_text(2), []],
         survey={"start_markers": [_START_MARKER]},
     )
@@ -883,6 +954,7 @@ def test_a_refused_verifier_request_keeps_the_judge_s_verdict_for_the_next_run(
         mock_providers,
         survey_answer,
         break_answers={0: [_joined(0), REFUSAL, _joined(0)]},
+        chain_answers={"u-p0000-001": _chain("p0000-001", "p0001-001")},
         pages=_text(2),
     )
     verify = {"page_breaks": {"verify": True}}
@@ -914,6 +986,54 @@ def test_a_refused_verifier_request_keeps_the_judge_s_verdict_for_the_next_run(
     assert break_file.verification.differences == []
 
 
+def test_a_verdict_file_whose_piece_lacks_continuing_cells_is_judged_again(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A verdict file whose pieces lack ``continuing_cells`` is not reused.
+
+    The first break's verdict joins a sentence, and the second break's has no
+    piece. With the field taken out of every piece the first break's file holds,
+    the next run warns and judges that break again, and reuses
+    the second break's file.
+    """
+
+    pdf = blank_pdf(3)
+    mock = _start(
+        mock_providers,
+        survey_answer,
+        break_answers={0: _joined(0), 1: _NOTHING_CONTINUES},
+        pages=_text(3),
+    )
+    pydelity.verify_breaks(pdf, output_dir="out")
+    path = Path("out/page_breaks/0000-0001.json")
+    waiting: list[object] = [stored := json.loads(path.read_text(encoding="utf-8"))]
+    while waiting:
+        value = waiting.pop()
+        if isinstance(value, dict):
+            value.pop("continuing_cells", None)
+            waiting += list(value.values())
+        elif isinstance(value, list):
+            waiting += value
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    before = len(mock.requests)
+
+    with pytest.warns(
+        PydelityWarning, match=r"(?s)continuing_cells.*Field required"
+    ) as caught:
+        verdicts = pydelity.verify_breaks(pdf, output_dir="out")
+
+    assert any(
+        "judging the break after page 1 (pages 1 and 2) again" in str(one.message)
+        for one in caught
+    )
+    assert _sent(mock, start=before) == [("break", 0)]
+    assert [verdict.earlier_page_index for verdict in verdicts] == [0, 1]
+    again = json.loads(path.read_text(encoding="utf-8"))
+    assert again["verdict"]["pieces"][0]["continuing_cells"] is None
+
+
 def test_a_verifier_verdict_that_fails_a_check_is_sent_back_then_compared_as_it_is(
     blank_pdf: Callable[..., Path],
     mock_providers: Callable[..., MockProviders],
@@ -934,6 +1054,8 @@ def test_a_verifier_verdict_that_fails_a_check_is_sent_back_then_compared_as_it_
         mock_providers,
         survey_answer,
         break_answers={0: [_joined(0), wrong, wrong]},
+        chain_answers={"u-p0000-001": _chain("p0000-001", "p0001-001")},
+        decision_answers={0: _joined(0)},
         pages=_text(2),
     )
 
@@ -1090,6 +1212,9 @@ def test_extracting_one_page_again_judges_only_the_two_breaks_beside_it(
         mock_providers,
         survey_answer,
         break_answers={index: _joined(index) for index in range(3)},
+        chain_answers={
+            "u-p0000-001": _chain(*(f"p{index:04d}-001" for index in range(4)))
+        },
         pages=_text(4),
     )
     first = pydelity.run(pdf, output_dir="out", pause=False)
@@ -1184,8 +1309,9 @@ def test_run_pauses_after_the_survey_and_page_extraction_then_judges(
 ) -> None:
     """With default settings, three runs survey, extract, then judge the breaks.
 
-    Each run records every step. No verifier runs, so no ledger line is a
-    page-break verifier's and the verdict file has no verification.
+    Each run records every step, and the third pauses before assembly. No verifier
+    runs, so no ledger line is a page-break verifier's and the verdict file has no
+    verification.
     """
 
     pdf = blank_pdf(2)
@@ -1205,9 +1331,9 @@ def test_run_pauses_after_the_survey_and_page_extraction_then_judges(
         for record in records
         if record is not None
     ] == [
-        ("paused", ["completed", "skipped", "skipped"]),
-        ("paused", ["reused", "completed", "skipped"]),
-        ("completed", ["reused", "reused", "completed"]),
+        ("paused", ["completed", "skipped", "skipped", "skipped"]),
+        ("paused", ["reused", "completed", "skipped", "skipped"]),
+        ("paused", ["reused", "reused", "completed", "skipped"]),
     ]
     (break_file,) = runs[2].breaks
     assert break_file.verification is None
@@ -1276,9 +1402,10 @@ def test_the_api_with_a_narrowed_pages_returns_no_verdict_and_warns(
     assert verdicts == []
     assert _sent(mock) == [("extractor", 0)]
     assert [str(warning.message) for warning in issued] == [
-        "Page-break verification needs a current page file for every page, and "
-        "page 2 has none. Run pydelity again without --pages (pages in the config "
-        "file), or with pages that include it, to verify the page breaks."
+        "Page-break verification and assembly need a current page file for every "
+        "page, and page 2 has none. Run pydelity again without --pages (pages in "
+        "the config file), or with pages that include it, to verify the page "
+        "breaks and assemble the document."
     ]
 
 
@@ -1327,6 +1454,7 @@ def test_the_step_s_instructions_reach_only_its_requests_and_rerun_only_it(
     assert [step.status for step in result.record.steps] == [
         "reused",
         "reused",
+        "completed",
         "completed",
     ]
     assert _sent(mock, start=before) == [
@@ -1398,6 +1526,8 @@ def test_the_verifier_judges_the_break_again_unseen_and_lists_each_difference(  
         mock_providers,
         survey_answer,
         break_answers={0: [_joined(0), verifier]},
+        chain_answers={"u-p0000-001": _chain("p0000-001", "p0001-001")},
+        decision_answers={0: _joined(0)},
         pages=_text(2),
         survey={"start_markers": [_START_MARKER]},
     )

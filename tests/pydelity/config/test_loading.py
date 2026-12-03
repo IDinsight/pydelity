@@ -114,6 +114,42 @@ def test_a_neighbor_pages_outside_0_to_2_is_a_settings_error_before_any_request(
     assert not Path("out").exists()
 
 
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        (
+            {"advanced": {"assembly": {"verify": False}}, "verify": True},
+            (True, True, True, False, True),
+        ),
+        (
+            {"advanced": {"translation": {"verify": True}}},
+            (False, False, False, False, True),
+        ),
+    ],
+    ids=["assembly-off", "translation-on"],
+)
+def test_assembly_s_and_translation_s_verifiers_follow_verify_unless_set_alone(
+    expected: tuple[bool, bool, bool, bool, bool],
+    pdf_path: Callable[[str], Path],
+    settings: dict[str, object],
+) -> None:
+    """Assembly's and translation's own ``verify`` turn only their verifier on or off.
+
+    ``expected`` is whether the survey's, page extraction's, page-break
+    verification's, assembly's and translation's verifiers run.
+    """
+
+    config = resolve_config(pdf=pdf_path("irs_form_w9.pdf"), settings=settings)
+
+    assert (
+        config.verify_survey,
+        config.verify_extraction,
+        config.verify_page_breaks,
+        config.verify_assembly,
+        config.verify_translation,
+    ) == expected
+
+
 def test_config_file_paths_resolve_against_its_folder_and_keywords_win(
     pdf_path: Callable[[str], Path], tmp_path: Path
 ) -> None:

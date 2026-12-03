@@ -55,6 +55,7 @@ from pydelity.extracting.rendering import (
     grid_box_to_points,
 )
 from pydelity.extracting.schemas import (
+    AnswerFigureCell,
     AnswerItem,
     Container,
     Entry,
@@ -62,6 +63,7 @@ from pydelity.extracting.schemas import (
     ExtractionHintResult,
     ExtractionSettings,
     Figure,
+    FigureCell,
     Item,
     PageAnswer,
     PageContext,
@@ -355,6 +357,31 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
     return page_file
 
 
+def _figure_cell(
+    cell: AnswerFigureCell | None, *, item_ids: Mapping[str, str]
+) -> FigureCell | None:
+    """Turn the table cell an answer's figure names into the page file's form.
+
+    Parameters
+    ----------
+    cell
+        The cell the answer gives, or ``None``.
+    item_ids
+        The page's item IDs by ref.
+
+    Returns
+    -------
+    FigureCell | None
+        The cell, naming its table by item ID, with its row and cell as the answer
+        gave them, or ``None`` when there is no cell or its table ref names no
+        item.
+    """
+
+    if cell is None or cell.table not in item_ids:
+        return None
+    return FigureCell(cell=cell.cell, row=cell.row, table=item_ids[cell.table])
+
+
 def _item(
     item: AnswerItem,
     *,
@@ -376,13 +403,14 @@ def _item(
     item_id
         The item's ID.
     item_ids
-        The page's item IDs by ref, for ``caption_of``.
+        The page's item IDs by ref, for ``caption_of`` and a figure's cell.
 
     Returns
     -------
     Item
         The item, with its ID, its box in points, the IDs it refers to, its
-        language tag in standard form and, for a figure, its crop's path.
+        language tag in standard form and, for a figure, its crop's path and its
+        description's language tag in standard form.
     """
 
     entries = (
@@ -402,14 +430,14 @@ def _item(
         None
         if item.figure is None
         else Figure(
+            cell=_figure_cell(item.figure.cell, item_ids=item_ids),
             crop=f"{FIGURES_FOLDER_NAME}/{item_id}.png",
             description=item.figure.description,
+            description_language=_standard_form(item.figure.description_language),
             text=item.figure.text,
         )
     )
-    language = item.language
-    if language is not None and is_language_tag(language):
-        language = standard_language_tag(language)
+    language = None if item.language is None else _standard_form(item.language)
     return Item(
         bbox=_points_box(item.box, context=context),
         caption_of=None if item.caption_of is None else item_ids.get(item.caption_of),
@@ -830,6 +858,29 @@ def _saved_page(
             details={"file": name},
         )
     return None if damage is not None else loaded.model
+
+
+def _standard_form(tag: str) -> str:
+    """Put a language tag in standard form when it is valid.
+
+    Parameters
+    ----------
+    tag
+        The tag, as the model gave it.
+
+    Returns
+    -------
+    str
+        The tag in standard form when it is a valid BCP-47 tag, and unchanged
+        otherwise, so that the ``languages`` check can list it.
+
+    Examples
+    --------
+    >>> _standard_form("AR"), _standard_form("en_US"), _standard_form("not a tag")
+    ('ar', 'en-US', 'not a tag')
+    """
+
+    return standard_language_tag(tag) if is_language_tag(tag) else tag
 
 
 def _verifier_issue(

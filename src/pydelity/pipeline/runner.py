@@ -1,22 +1,31 @@
 """The run: open the PDF, prepare the output folder, run the steps, write ``run.json``.
 
-`run_pipeline` is the whole run: the survey, page extraction, then page-break
-verification. With ``pause`` on, a run stops after a step that wrote new output, a new
-survey or new page files, so that output can be checked before the next step is paid
-for. Page-break verification runs only when every page of the PDF has a current page
-file, and a PDF of one page has no breaks to verify. `run_measure`, `run_estimate`,
-`run_survey_step`, `run_extraction_step` and `run_page_breaks_step` do parts of it for
-the Python API's ``measure``, ``estimate``, ``survey``, ``extract`` and
-``verify_breaks``, which write no ``run.json`` and no report and never pause.
-`load_run` reads a folder back.
+`run_pipeline` is the whole run: the survey, page extraction, page-break
+verification, assembly, then translation when ``translate_to`` is set. With ``pause``
+on, a run stops after a step that wrote new output, a new survey, new page files or
+new verdict files, so that output can be checked before the next step is paid for. It
+also stops before translation when assembly asked the model for a decision, a chain
+or the outline. Page-break verification and assembly run only when every page of the
+PDF has a current page file, and a PDF of one page has no breaks to verify but is
+assembled. `run_measure`, `run_estimate`, `run_survey_step`, `run_extraction_step`,
+`run_page_breaks_step`, `run_assembly_step` and `run_translation_step` do parts of it
+for the Python API's ``measure``, ``estimate``, ``survey``, ``extract``,
+``verify_breaks``, ``assemble`` and ``translate``, which write no ``run.json`` and no
+report and never pause. `load_run` reads a folder back.
 
 The cost estimate, the question before spending, the ``max_cost`` check on it and the
 API-key checks cover every step the run will reach, once, before its first model
 request: in the survey step when the survey runs, otherwise in page extraction when it
-has pages to extract, otherwise in page-break verification.
+has pages to extract, otherwise in page-break verification when it has breaks to
+judge, otherwise in assembly when it has a request to make, otherwise in translation.
+Before the verdicts exist, assembly is estimated as one chain across each break's two
+pages, and, when page-break verification's verifier is on, a decision at each break
+counts in the maximum. Before ``document.json`` exists, translation is estimated from
+every page's text layer.
 
 ``run.json`` is written when the run starts, with status ``running``, and again when
-it ends: ``completed``, ``paused`` (after a new survey or new page files), ``failed``,
+it ends: ``completed``, ``paused`` (after a new survey, new page files or new verdict
+files, or before translation), ``failed``,
 ``stopped`` (a ``max_cost`` no or a declined confirmation) or ``interrupted`` (Ctrl+C,
 or a canceled ``arun``). The run writes it, and then ``report.html``, before the error
 goes on to the caller, so every file in the folder stays valid. The run then logs a
@@ -44,27 +53,54 @@ from loguru import logger
 from pydantic import BaseModel
 
 # Package Library
+from pydelity.assembling.assembly import (
+    ASSEMBLY_FOLDER_NAME,
+    DOCUMENT_FILE_NAME,
+    AssemblyPlan,
+    AssemblyResult,
+    assemble_document,
+    chain_request_sizes,
+    chain_request_sizes_before_verdicts,
+    decision_request_sizes,
+    decision_request_sizes_before_verdicts,
+    outline_request_size,
+    outline_request_size_before_verdicts,
+    plain_request_sizes,
+    plain_request_sizes_before_verdicts,
+    plan_assembly,
+)
+from pydelity.assembling.chains import unit_texts
+from pydelity.assembling.llm import StepModel as AssemblyStepModel
+from pydelity.assembling.schemas import DocumentFile
 from pydelity.config.loading import read_api_key
 from pydelity.config.schemas import (
+    AssemblyConfig,
     Config,
     ExtractionConfig,
     PageBreaksConfig,
     SurveyConfig,
+    TranslationConfig,
     parse_pages,
 )
 from pydelity.costs.budget import (
     OverMaxCostDecision,
     SpendDeclinedError,
     SpendGuard,
+    estimate_assembly,
     estimate_extraction,
     estimate_page_breaks,
     estimate_run,
     estimate_survey,
+    estimate_translation,
     format_usd,
 )
 from pydelity.costs.ledger import LEDGER_FILE_NAME, Ledger, read_ledger
 from pydelity.costs.schemas import CostEstimate, StepEstimate
-from pydelity.errors import BudgetExceededError, ConfigError, OutputError
+from pydelity.errors import (
+    BudgetExceededError,
+    ConfigError,
+    OutputError,
+)
 from pydelity.extracting.extraction import (
     FIGURES_FOLDER_NAME,
     PAGES_FOLDER_NAME,
@@ -96,6 +132,7 @@ from pydelity.report.images import REPORT_FOLDER_NAME, render_pages
 from pydelity.review import ReviewIssue
 from pydelity.schema_versions import (
     BREAK_SCHEMA_VERSION,
+    DOCUMENT_SCHEMA_VERSION,
     FACTS_SCHEMA_VERSION,
     PAGE_SCHEMA_VERSION,
     RUN_SCHEMA_VERSION,
@@ -115,6 +152,17 @@ from pydelity.surveying.survey import (
     run_survey,
     saved_survey,
 )
+from pydelity.translating.translation import (
+    TRANSLATION_FOLDER_NAME,
+    TranslationPlan,
+    TranslationResult,
+    plan_translation,
+    translate_document,
+    translation_plain_request_sizes,
+    translation_plain_request_sizes_before_document,
+    translation_request_sizes,
+    translation_request_sizes_before_document,
+)
 from pydelity.utils.coroutines import (
     IssuedWarning,
     collect_warnings,
@@ -130,12 +178,16 @@ from pydelity.verifying.verification import (
     BREAKS_FOLDER_NAME,
     CurrentPage,
     PlannedBreak,
+    break_file_path,
     current_pages,
     plan_breaks,
     request_sizes_before_pages,
     verify_breaks,
 )
 from pydelity.verifying.verification import request_sizes as break_request_sizes
+
+# Assembly's name in ``run.json``, ``cost.jsonl`` and the review list.
+_ASSEMBLY_STEP = "assembly"
 
 # Page-break verification's name in ``run.json``, ``cost.jsonl`` and the review list.
 _BREAKS_STEP = "page_breaks"
@@ -149,11 +201,17 @@ _REVIEW_ISSUES_LISTED = 10
 # The survey step's name in ``run.json``, ``cost.jsonl`` and the review list.
 _SURVEY_STEP = "survey"
 
+# Translation's name in ``run.json``, ``cost.jsonl`` and the review list. It comes
+# before `_TITLES`, which uses it.
+_TRANSLATION_STEP = "translation"
+
 # Each step's title in the cost estimate's lines.
 _TITLES = {
+    _ASSEMBLY_STEP: "Assembly",
     _BREAKS_STEP: "Page-break verification",
     _EXTRACTION_STEP: "Extraction",
     _SURVEY_STEP: "Survey",
+    _TRANSLATION_STEP: "Translation",
 }
 
 # The run record's file name in the output folder.
@@ -255,18 +313,50 @@ class _Run:
         pages the run did not select.
     breaks
         The verdict files by the page before each break, reused or written so far.
+    chains_asked
+        How many chains assembly asked the model about, once it assembled the
+        document.
+    copied
+        How many texts translation copied as their translations, already in the
+        language, once it translated the document.
+    decisions_asked
+        How many breaks assembly asked the model to decide, once it assembled the
+        document.
+    document
+        The document, once assembled or reused.
+    estimated
+        Whether a step of the run made the cost estimate, which happens once, before
+        the run's first model request.
     extracted
         The pages page extraction wrote a page file for in this run.
     facts
         The facts, once measured or reused.
+    outline_asked
+        Whether assembly asked the model for the outline, once it assembled the
+        document.
     pages
         The selected pages' page files by page index, reused or written so far.
+    plain_asked
+        How many texts assembly sent for their plain versions, once it assembled
+        the document.
+    reviewed
+        How many answers assembly's verifier reviewed, once it assembled the
+        document.
     selected
         The selected pages' indexes, in order.
     steps
         The steps that started, in the order they started.
     survey
         The survey, once made or reused.
+    translation_plain_asked
+        How many translations translation sent for their plain versions, once it
+        translated the document.
+    translation_reviewed
+        How many answers translation's verifier reviewed, once it translated the
+        document.
+    translations_asked
+        How many texts translation sent for their translations, once it translated
+        the document.
     """
 
     config: Config
@@ -277,12 +367,23 @@ class _Run:
     warnings: list[IssuedWarning] = field(default_factory=list)
     break_pages: dict[int, PageFile] = field(default_factory=dict)
     breaks: dict[int, BreakFile] = field(default_factory=dict)
+    chains_asked: int = 0
+    copied: int = 0
+    decisions_asked: int = 0
+    document: DocumentFile | None = None
+    estimated: bool = False
     extracted: set[int] = field(default_factory=set)
     facts: PdfFacts | None = None
+    outline_asked: bool = False
     pages: dict[int, PageFile] = field(default_factory=dict)
+    plain_asked: int = 0
+    reviewed: int = 0
     selected: list[int] = field(default_factory=list)
     steps: list[_Step] = field(default_factory=list)
     survey: PdfSurvey | None = None
+    translation_plain_asked: int = 0
+    translation_reviewed: int = 0
+    translations_asked: int = 0
 
 
 def _amount_text(step: StepEstimate) -> str:
@@ -307,12 +408,13 @@ def _amount_text(step: StepEstimate) -> str:
 
 
 async def _ask_before_spending(
-    *, confirm: SpendConfirmation | None, estimate: CostEstimate, guard: SpendGuard
+    *, confirm: SpendConfirmation | None, estimate: CostEstimate, run: _Run
 ) -> None:
     """Check the estimate against ``max_cost`` and ask whether to continue.
 
     If the expected cost would take the folder over ``max_cost``, only the guard's
     over-``max_cost`` question is asked. Otherwise ``confirm`` is called, if given.
+    The run counts as estimated from here on, so no later step estimates again.
 
     Parameters
     ----------
@@ -320,8 +422,8 @@ async def _ask_before_spending(
         Returns whether to continue. ``None`` continues without asking.
     estimate
         The cost estimate, already logged.
-    guard
-        The run's ``max_cost`` guard.
+    run
+        The run, for its ``max_cost`` guard.
 
     Raises
     ------
@@ -331,8 +433,9 @@ async def _ask_before_spending(
         If ``confirm`` answers no.
     """
 
+    run.estimated = True
     if estimate.over_max_cost:
-        await guard.check(check="plan", upper_bound_usd=estimate.expected_usd)
+        await run.guard.check(check="plan", upper_bound_usd=estimate.expected_usd)
     elif confirm is not None and not await run_in_daemon_thread(
         lambda: confirm(estimate)
     ):
@@ -340,6 +443,418 @@ async def _ask_before_spending(
             "Stopped before any model request, so nothing was spent. The measured "
             "facts are saved and will be reused next time."
         )
+
+
+async def _assembly(
+    run: _Run,
+    *,
+    confirm: SpendConfirmation | None,
+    pause: bool,
+    translation_next: bool,
+) -> None:
+    """Run assembly: reuse ``document.json``, or build it and write it.
+
+    The step is skipped when page-break verification was skipped because a page has
+    no current page file, which its warning names. It is added to ``run.steps`` when
+    it starts and ended when ``document.json`` is reused or written; a step that
+    raises is ended by the caller.
+
+    Parameters
+    ----------
+    run
+        The run, which the step updates, after page-break verification. Its survey
+        is set.
+    confirm
+        Called with the cost estimate, when no earlier step of the run made one and
+        a break is to be decided, a chain asked about, the outline asked for, a text
+        sent for its plain version or an answer reviewed; returns whether to
+        continue. ``None`` continues without asking.
+    pause
+        Whether the run pauses before translation when assembly asks for a
+        decision, a chain or the outline.
+    translation_next
+        Whether translation comes after assembly in this run, unless the run pauses
+        first, so an estimate made here covers it and checks its API key.
+    """
+
+    config, survey = run.config, run.survey
+    if survey is None:
+        raise RuntimeError("assembly needs the survey")
+    step = _Step(name=_ASSEMBLY_STEP, started_at=datetime.now(UTC))
+    run.steps.append(step)
+    with running_step(_ASSEMBLY_STEP):
+        pages = _assembly_pages(run, survey=survey)
+        if pages is None:
+            step.end("skipped")
+            return
+        plan = plan_assembly(config=config, pages=pages, survey=survey)
+        saved = plan.saved
+        if (
+            plan.chains
+            or plan.decisions
+            or plan.outline is not None
+            or plan.plain_answers
+            or plan.plain_batches
+            or (saved is not None and saved.assembly.answers)
+        ):
+            step.outputs.append(f"{ASSEMBLY_FOLDER_NAME}/")
+        step.outputs.append(DOCUMENT_FILE_NAME)
+        if saved is not None:
+            run.document = saved
+            step.end("reused")
+            return
+        if plan.asks_model:
+            result = await _ask_assembly_model(
+                plan,
+                confirm=confirm,
+                run=run,
+                step=step,
+                translation_follows=translation_next
+                and not (pause and _new_answers_planned(plan)),
+            )
+        else:
+            result = await assemble_document(
+                plan,
+                config=config,
+                model=None,
+                on_attached=step.record_transport,
+                pdf=run.pdf,
+            )
+        run.document = result.document
+        run.chains_asked = result.chains_asked
+        run.decisions_asked = result.decisions_asked
+        run.outline_asked = result.outline_asked
+        run.plain_asked = result.plain_asked
+        run.reviewed = result.reviewed
+    step.end("completed")
+
+
+def _assembly_ahead(*, config: Config, facts: PdfFacts) -> list[StepEstimate]:
+    """Estimate assembly in an earlier step, and check its API key.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    facts
+        The facts.
+
+    Returns
+    -------
+    list[StepEstimate]
+        The step's estimate before the verdicts exist.
+
+    Raises
+    ------
+    MissingApiKeyError
+        If the API key of the step's provider is not set.
+    """
+
+    estimates = _assembly_before_verdicts(config=config, facts=facts)
+    read_api_key(config.assembly_model.provider)
+    return estimates
+
+
+def _assembly_before_verdicts(*, config: Config, facts: PdfFacts) -> list[StepEstimate]:
+    """Estimate assembly before the page files and verdicts it will read exist.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    facts
+        The facts, for each page's text-layer characters.
+
+    Returns
+    -------
+    list[StepEstimate]
+        The step's estimate: a possible chain across each break's two pages, the
+        outline, the batches of plain versions while ``plain_text`` is on and, when
+        page-break verification's verifier is on, a decision at each break in the
+        maximum.
+    """
+
+    return [
+        estimate_assembly(
+            chains=[],
+            config=config,
+            decisions=[],
+            outline=outline_request_size_before_verdicts(
+                config=config, facts=facts.facts
+            ),
+            plain=plain_request_sizes_before_verdicts(config=config, facts=facts.facts),
+            possible_chains=chain_request_sizes_before_verdicts(
+                config=config, facts=facts.facts
+            ),
+            possible_decisions=decision_request_sizes_before_verdicts(
+                config=config, facts=facts.facts
+            ),
+        )
+    ]
+
+
+def _assembly_estimate(
+    *, config: Config, facts: PdfFacts, new: bool, survey: PdfSurvey
+) -> list[StepEstimate]:
+    """Estimate assembly and translation without running the earlier steps.
+
+    It is for `run_estimate`.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    facts
+        The facts.
+    new
+        Whether page extraction or page-break verification would write new files
+        first, a verdict file written without a request included, so the run would
+        pause before assembly when ``pause`` is on.
+    survey
+        The saved survey.
+
+    Returns
+    -------
+    list[StepEstimate]
+        The estimate of assembly, then of translation while ``translate_to`` is
+        set, leaving out each step the run would not reach.
+    """
+
+    if new:
+        return (
+            []
+            if config.pause
+            else _document_before_verdicts(config=config, facts=facts)
+        )
+    count = facts.pdf.page_count
+    current = current_pages(
+        config=config, extracted=(), output_folder=config.output_folder, survey=survey
+    )
+    if len(current) != count:
+        return []
+    # Every verdict file would be reused, so assembly can read them all.
+    plan = plan_assembly(
+        config=config,
+        pages=[current[index] for index in range(count)],
+        quiet=True,
+        survey=survey,
+    )
+    return [
+        _planned_estimate(plan, config=config),
+        *_translation_estimate(plan, config=config, facts=facts),
+    ]
+
+
+def _assembly_summary(document: DocumentFile, *, reused: bool, run: _Run) -> str:
+    """Describe what assembly made or reused, for the step's summary line.
+
+    Parameters
+    ----------
+    document
+        The document assembly wrote or reused.
+    reused
+        Whether assembly reused ``document.json``.
+    run
+        The run, for the requests assembly made.
+
+    Returns
+    -------
+    str
+        Such as `` (40 units in the reading flow, 6 outside it; 3 chains: 2 joined,
+        1 split, 1 reused)``.
+    """
+
+    count = len(document.units)
+    text = (
+        f" ({count} unit{'' if count == 1 else 's'} in the reading flow, "
+        f"{len(document.furniture)} outside it"
+    )
+    answers = document.assembly.answers
+    decisions = sum(answer.kind == "decision" for answer in answers)
+    if decisions:
+        made = 0 if reused else run.decisions_asked
+        text += (
+            f"; {decisions} decision{'' if decisions == 1 else 's'}: {made} made, "
+            f"{decisions - made} reused"
+        )
+    chains = sum(answer.kind == "chain" for answer in answers)
+    if chains:
+        split = sum(issue.check == "chain_split" for issue in document.issues)
+        joined = chains if reused else chains - run.chains_asked
+        text += (
+            f"; {chains} chain{'' if chains == 1 else 's'}: {chains - split} "
+            f"joined, {split} split, {joined} reused"
+        )
+    if any(answer.kind == "outline" for answer in answers):
+        headings = len(document.outline.nodes)
+        made = run.outline_asked and not reused
+        text += (
+            f"; outline of {headings} heading{'' if headings == 1 else 's'}, "
+            f"{'made' if made else 'reused'}"
+        )
+    if any(answer.kind == "plain" for answer in answers):
+        plain = 0 if reused else run.plain_asked
+        text += f"; {plain} plain version{'' if plain == 1 else 's'} made"
+    reviewed = 0 if reused else run.reviewed
+    if reviewed:
+        text += (
+            f"; {reviewed} answer{'' if reviewed == 1 else 's'} reviewed by the "
+            "verifier"
+        )
+    return text + ")"
+
+
+async def _ask_assembly_model(
+    plan: AssemblyPlan,
+    *,
+    confirm: SpendConfirmation | None,
+    run: _Run,
+    step: _Step,
+    translation_follows: bool,
+) -> AssemblyResult:
+    """Ask the model about breaks, chains, the outline and plain versions, then build.
+
+    When no earlier step of the run made the cost estimate, it is made here, before
+    the first request.
+
+    Parameters
+    ----------
+    plan
+        Assembly's plan, with at least one break to decide, chain to ask about,
+        outline to ask for or batch of plain versions to ask for.
+    confirm
+        Called with the cost estimate; returns whether to continue. ``None``
+        continues without asking.
+    run
+        The run.
+    step
+        Assembly's step, which records how the outline's request carries the PDF.
+    translation_follows
+        Whether translation follows in this run without a pause, so an estimate made
+        here covers it and checks its API key.
+
+    Returns
+    -------
+    AssemblyResult
+        The document, written, how many decisions and chains were asked about,
+        whether the outline was asked for, and how many texts were sent for their
+        plain versions.
+    """
+
+    config, facts = run.config, run.facts
+    if facts is None:
+        raise RuntimeError("assembly needs the facts")
+    settings = config.advanced.assembly
+    # The outline's request carries the PDF. Decision and chain requests carry page
+    # images. Plain-version requests carry text only.
+    async with _step_model(
+        choice=config.assembly_model,
+        pdf=run.pdf,
+        run=run,
+        step=_ASSEMBLY_STEP,
+        step_settings=settings,
+    ) as model:
+        if not run.estimated:
+            steps = [_planned_estimate(plan, config=config)]
+            if translation_follows:
+                steps += _translation_ahead(config=config, facts=facts)
+            cost = _estimate_cost(config=config, steps=steps)
+            await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
+        return await assemble_document(
+            plan,
+            config=config,
+            model=AssemblyStepModel(
+                choice=config.assembly_model, model=model, settings=settings
+            ),
+            on_attached=step.record_transport,
+            pdf=run.pdf,
+        )
+
+
+async def _ask_translation_model(
+    plan: TranslationPlan, *, confirm: SpendConfirmation | None, run: _Run
+) -> TranslationResult:
+    """Ask the model for translations and their plain versions, then write the document.
+
+    When no earlier step of the run made the cost estimate, it is made here, before
+    the first request.
+
+    Parameters
+    ----------
+    plan
+        Translation's plan, with at least one batch of texts or translations to ask
+        for.
+    confirm
+        Called with the cost estimate; returns whether to continue. ``None``
+        continues without asking.
+    run
+        The run.
+
+    Returns
+    -------
+    TranslationResult
+        The document, written, and how many texts were sent for their translations
+        and plain versions.
+    """
+
+    config = run.config
+    settings = config.advanced.translation
+    # Translation's requests carry text only.
+    async with _step_model(
+        choice=config.translation_model,
+        pdf=None,
+        run=run,
+        step=_TRANSLATION_STEP,
+        step_settings=settings,
+    ) as model:
+        if not run.estimated:
+            cost = _estimate_cost(
+                config=config,
+                steps=[_planned_translation_estimate(plan, config=config)],
+            )
+            await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
+        return await translate_document(
+            plan,
+            config=config,
+            model=AssemblyStepModel(
+                choice=config.translation_model, model=model, settings=settings
+            ),
+        )
+
+
+def _assembly_pages(run: _Run, *, survey: PdfSurvey) -> list[CurrentPage] | None:
+    """Read every page's current page file for assembly.
+
+    Assembly needs a verdict for every break from this run's page-break verification,
+    which page-break verification gives only when every page has a current page file.
+    A PDF of one page has no breaks.
+
+    Parameters
+    ----------
+    run
+        The run, after page-break verification.
+    survey
+        The survey.
+
+    Returns
+    -------
+    list[CurrentPage] | None
+        Every page's current page file, in page order, or ``None`` when page-break
+        verification was skipped or a page has no current page file.
+    """
+
+    count = run.pdf.page_count
+    if len(run.breaks) != count - 1:
+        return None
+    current = current_pages(
+        config=run.config,
+        extracted=run.extracted,
+        output_folder=run.config.output_folder,
+        survey=survey,
+    )
+    if len(current) != count:
+        return None
+    return [current[index] for index in range(count)]
 
 
 def _breaks_ahead(
@@ -374,7 +889,7 @@ def _breaks_ahead(
         not set.
     """
 
-    estimates = _breaks_estimate(
+    estimates, _ = _breaks_estimate(
         config=config, facts=facts, survey=survey, to_extract=to_extract
     )
     if any(estimate.breaks for estimate in estimates):
@@ -388,11 +903,12 @@ def _breaks_estimate(
     facts: PdfFacts,
     survey: PdfSurvey | None,
     to_extract: Collection[int],
-) -> list[StepEstimate]:
+) -> tuple[list[StepEstimate], bool]:
     """Estimate page-break verification before page extraction runs.
 
     A break with a page to extract is always judged. A break between two page files
-    that are current now is judged unless its verdict file would be reused.
+    that are current now is judged unless its verdict file would be reused. A break
+    beside a page with no content items gets a verdict file without a request.
 
     Parameters
     ----------
@@ -407,25 +923,27 @@ def _breaks_estimate(
 
     Returns
     -------
-    list[StepEstimate]
+    tuple[list[StepEstimate], bool]
         The step's estimate, or nothing when the run will not reach the step because
-        the PDF has one page or a page would have no current page file.
+        the PDF has one page or a page would have no current page file. Then whether
+        the step would write a verdict file, with a request or without one.
     """
 
     count = facts.pdf.page_count
     if count == 1:
-        return []
+        return [], False
     if survey is None:
-        return _breaks_estimate_before_survey(
+        estimates = _breaks_estimate_before_survey(
             config=config, facts=facts, to_extract=to_extract
         )
+        return estimates, bool(estimates)
 
     extracting = set(to_extract)
     current = current_pages(
         config=config, extracted=(), output_folder=config.output_folder, survey=survey
     )
     if any(index not in current and index not in extracting for index in range(count)):
-        return []
+        return [], False
     touched = [index for index in range(count - 1) if {index, index + 1} & extracting]
     unchanged = [
         planned
@@ -439,12 +957,12 @@ def _breaks_estimate(
             survey=survey,
         )
     ]
-    sizes = break_request_sizes(
-        [planned for planned in unchanged if planned.saved is None]
-    ) + request_sizes_before_pages(
+    to_judge = [planned for planned in unchanged if planned.saved is None]
+    sizes = break_request_sizes(to_judge) + request_sizes_before_pages(
         config=config, earlier_page_indexes=touched, facts=facts.facts, survey=survey
     )
-    return [estimate_page_breaks(breaks=sizes, config=config)]
+    writes = bool(touched or to_judge)
+    return [estimate_page_breaks(breaks=sizes, config=config)], writes
 
 
 def _breaks_estimate_before_survey(
@@ -555,7 +1073,7 @@ def _current_page_files(run: _Run, *, survey: PdfSurvey) -> list[CurrentPage] | 
     """Read every page's current page file, for page-break verification.
 
     A PDF of one page gets an info line, and a page without a current page file the
-    ``missing_page_files`` warning.
+    ``missing_page_files`` warning, which says that assembly needs them too.
 
     Parameters
     ----------
@@ -590,9 +1108,10 @@ def _current_page_files(run: _Run, *, survey: PdfSurvey) -> list[CurrentPage] | 
             else (f"pages {ranges} have", "them")
         )
         warn(
-            "Page-break verification needs a current page file for every page, and "
-            f"{subject} none. Run pydelity again without --pages (pages in the config "
-            f"file), or with pages that include {them}, to verify the page breaks.",
+            "Page-break verification and assembly need a current page file for "
+            f"every page, and {subject} none. Run pydelity again without --pages "
+            f"(pages in the config file), or with pages that include {them}, to "
+            "verify the page breaks and assemble the document.",
             code="missing_page_files",
             details={"page_indexes": missing},
         )
@@ -616,6 +1135,96 @@ def _describe_error(error: BaseException) -> str:
 
     text = str(error)
     return f"{type(error).__name__}: {text}" if text else type(error).__name__
+
+
+def _document_ahead(
+    *, config: Config, facts: PdfFacts, follows: Collection[str]
+) -> list[StepEstimate]:
+    """Estimate assembly and translation in an earlier step, and check their API keys.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    facts
+        The facts.
+    follows
+        The later steps that follow in this run without a pause.
+
+    Returns
+    -------
+    list[StepEstimate]
+        The estimate of assembly, then of translation, each when it follows, before
+        the verdicts exist.
+
+    Raises
+    ------
+    MissingApiKeyError
+        If the API key of a following step's provider is not set.
+    """
+
+    estimates = []
+    if _ASSEMBLY_STEP in follows:
+        estimates += _assembly_ahead(config=config, facts=facts)
+    if _TRANSLATION_STEP in follows:
+        estimates += _translation_ahead(config=config, facts=facts)
+    return estimates
+
+
+def _document_before_verdicts(*, config: Config, facts: PdfFacts) -> list[StepEstimate]:
+    """Estimate assembly and translation before the page files and verdicts exist.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    facts
+        The facts, for each page's text-layer characters.
+
+    Returns
+    -------
+    list[StepEstimate]
+        The estimate of assembly, then of translation while ``translate_to`` is set.
+    """
+
+    return _assembly_before_verdicts(
+        config=config, facts=facts
+    ) + _translation_before_document(config=config, facts=facts)
+
+
+async def _document_steps(
+    run: _Run, *, confirm: SpendConfirmation | None, pause: bool, translate: bool
+) -> RunStatus:
+    """Run assembly, then translation when it is to run, or pause before it.
+
+    Parameters
+    ----------
+    run
+        The run, which the steps update, after page-break verification.
+    confirm
+        Called with the cost estimate; returns whether to continue. ``None``
+        continues without asking.
+    pause
+        Whether to stop before translation when assembly asked for a decision, a
+        chain or the outline.
+    translate
+        Whether translation is to run after assembly.
+
+    Returns
+    -------
+    RunStatus
+        ``paused`` when the run paused before translation, otherwise ``completed``.
+    """
+
+    await _assembly(run, confirm=confirm, pause=pause, translation_next=translate)
+    if not translate:
+        return "completed"
+    # New plain versions or reviews alone do not pause the run.
+    if pause and (run.decisions_asked or run.chains_asked or run.outline_asked):
+        _skip_steps(run, [_TRANSLATION_STEP])
+        return "paused"
+    await _translation(run, confirm=confirm)
+    return "completed"
 
 
 def _estimate_cost(*, config: Config, steps: list[StepEstimate]) -> CostEstimate:
@@ -650,11 +1259,7 @@ def _estimate_cost(*, config: Config, steps: list[StepEstimate]) -> CostEstimate
 
 
 async def _extraction(
-    run: _Run,
-    *,
-    breaks_follow: bool,
-    confirm: SpendConfirmation | None,
-    estimate: bool,
+    run: _Run, *, confirm: SpendConfirmation | None, follows: Collection[str]
 ) -> None:
     """Run page extraction: reuse page files, or extract the selected pages.
 
@@ -666,16 +1271,15 @@ async def _extraction(
     Parameters
     ----------
     run
-        The run, which the step updates. Its facts and survey are set.
-    breaks_follow
-        Whether page-break verification follows in this run without a pause, so an
-        estimate made here covers it and checks its API key.
+        The run, which the step updates. Its facts and survey are set. The cost
+        estimate, the question and the ``max_cost`` check happen here when the run
+        has not made them, because the survey was reused.
     confirm
         Called with the cost estimate; returns whether to continue. ``None``
         continues without asking.
-    estimate
-        Whether the cost estimate, the question and the ``max_cost`` check happen
-        here, because the survey was reused; otherwise the survey step made them.
+    follows
+        The later steps that follow in this run without a pause, so an estimate made
+        here covers them and checks their API keys.
     """
 
     config, facts, survey = run.config, run.facts, run.survey
@@ -722,23 +1326,27 @@ async def _extraction(
             step=_EXTRACTION_STEP,
             step_settings=settings,
         ) as model:
-            if estimate:
+            if not run.estimated:
                 steps = [
                     estimate_extraction(
                         config=config, pages=request_sizes(to_extract, survey=survey)
                     )
                 ]
-                if breaks_follow:
-                    steps += _breaks_ahead(
+                if _BREAKS_STEP in follows:
+                    breaks = _breaks_ahead(
                         config=config,
                         facts=facts,
                         survey=survey,
                         to_extract={page.page_index for page in to_extract},
                     )
+                    steps += breaks
+                    # A PDF of one page has no breaks and goes on to assembly.
+                    if breaks or facts.pdf.page_count == 1:
+                        steps += _document_ahead(
+                            config=config, facts=facts, follows=follows
+                        )
                 cost = _estimate_cost(config=config, steps=steps)
-                await _ask_before_spending(
-                    confirm=confirm, estimate=cost, guard=run.guard
-                )
+                await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
             await extract_pages(
                 model=StepModel(
                     choice=config.extraction_model,
@@ -752,6 +1360,23 @@ async def _extraction(
                 pdf_path=run.pdf.path,
             )
     step.end("completed")
+
+
+def _file_sha256(path: Path) -> str:
+    """Return the SHA-256 of a file's bytes, as output files record it.
+
+    Parameters
+    ----------
+    path
+        The file.
+
+    Returns
+    -------
+    str
+        ``sha256:`` and the hex digest.
+    """
+
+    return f"sha256:{hashlib.sha256(path.read_bytes()).hexdigest()}"
 
 
 async def _finish(
@@ -815,8 +1440,8 @@ def _has_page_file(*, output_folder: Path, page_index: int, sha256: str) -> bool
 def _issue_place(issue: ReviewIssue) -> str:
     """Name where a review issue is, for the summary.
 
-    A break issue's message already names both pages of the break, so its place
-    leaves them out.
+    The issue message of a break, assembly or translation already names the pages it
+    is about, so its place leaves them out.
 
     Parameters
     ----------
@@ -827,12 +1452,20 @@ def _issue_place(issue: ReviewIssue) -> str:
     -------
     str
         Such as ``extraction, page 4, item p0003-012`` or ``page_breaks, item
-        p0003-012``.
+        p0003-012``. An assembly or translation issue's place also names its unit,
+        when it has one, such as ``assembly, unit u-p0003-007``.
     """
 
     where = [issue.step]
-    if issue.page_index is not None and issue.step != _BREAKS_STEP:
+    if issue.page_index is not None and issue.step not in {
+        _ASSEMBLY_STEP,
+        _BREAKS_STEP,
+        _TRANSLATION_STEP,
+    }:
         where.append(f"page {issue.page_index + 1}")
+    unit = issue.details.get("unit")
+    if unit is not None:
+        where.append(f"unit {unit}")
     if issue.item_id is not None:
         where.append(f"item {issue.item_id}")
     return ", ".join(where)
@@ -843,7 +1476,7 @@ async def _judge_breaks(
     *,
     confirm: SpendConfirmation | None,
     counts: BreakCounts,
-    estimate: bool,
+    follows: Collection[str],
     run: _Run,
 ) -> None:
     """Judge the breaks that have no verdict file to reuse.
@@ -857,14 +1490,18 @@ async def _judge_breaks(
         continues without asking.
     counts
         The step's break counts, which follow each verdict file written.
-    estimate
-        Whether the cost estimate, the question and the ``max_cost`` check happen
-        here, because no earlier step of the run made a request.
+    follows
+        The later steps that follow in this run without a pause, so an estimate made
+        here covers them and checks their API keys.
     run
-        The run, whose verdict files follow each one written.
+        The run, whose verdict files follow each one written. The cost estimate,
+        the question and the ``max_cost`` check happen here when the run has not
+        made them, because no earlier step made a request.
     """
 
-    config = run.config
+    config, facts = run.config, run.facts
+    if facts is None:
+        raise RuntimeError("page-break verification needs the facts")
 
     def written(break_file: BreakFile) -> None:
         """Count a verdict file once it is written."""
@@ -882,13 +1519,12 @@ async def _judge_breaks(
         step_settings=settings,
     ) as model:
         to_judge = [one for one in planned if one.saved is None]
-        sizes = break_request_sizes(to_judge) if estimate else []
+        sizes = [] if run.estimated else break_request_sizes(to_judge)
         if sizes:
-            cost = _estimate_cost(
-                config=config,
-                steps=[estimate_page_breaks(breaks=sizes, config=config)],
-            )
-            await _ask_before_spending(confirm=confirm, estimate=cost, guard=run.guard)
+            steps = [estimate_page_breaks(breaks=sizes, config=config)]
+            steps += _document_ahead(config=config, facts=facts, follows=follows)
+            cost = _estimate_cost(config=config, steps=steps)
+            await _ask_before_spending(confirm=confirm, estimate=cost, run=run)
         await verify_breaks(
             breaks=planned,
             model=BreakStepModel(
@@ -935,12 +1571,9 @@ def _load_breaks(
     if sha256 is None:
         return []
     hashes = {
-        page.page_index: "sha256:"
-        + hashlib.sha256(
-            page_file_path(
-                output_folder=folder, page_index=page.page_index
-            ).read_bytes()
-        ).hexdigest()
+        page.page_index: _file_sha256(
+            page_file_path(output_folder=folder, page_index=page.page_index)
+        )
         for page in pages
     }
     breaks = []
@@ -961,6 +1594,63 @@ def _load_breaks(
         ):
             breaks.append(break_file)
     return sorted(breaks, key=lambda break_file: break_file.earlier_page_index)
+
+
+def _load_document(
+    folder: Path,
+    *,
+    breaks: Sequence[BreakFile],
+    pages: Sequence[PageFile],
+    sha256: str | None,
+) -> DocumentFile | None:
+    """Read ``document.json`` for `load_run`, if it was made from the files it returns.
+
+    Parameters
+    ----------
+    folder
+        The output folder.
+    breaks
+        The verdict files `load_run` returns.
+    pages
+        The page files `load_run` returns.
+    sha256
+        The SHA-256 of the PDF in ``pdf_facts.json``, or ``None`` when the folder has
+        no facts, so which PDF it holds is unknown.
+
+    Returns
+    -------
+    DocumentFile | None
+        The document, when it was made from that PDF and its inputs name every page
+        file and verdict file of ``pages`` and ``breaks`` with the SHA-256 of their
+        bytes; otherwise ``None``.
+
+    Raises
+    ------
+    OutputError
+        If ``document.json`` is not valid JSON, does not match its schema or has
+        another major schema version.
+    """
+
+    if sha256 is None:
+        return None
+    document = _load_part(
+        model_type=DocumentFile,
+        path=folder / DOCUMENT_FILE_NAME,
+        version=DOCUMENT_SCHEMA_VERSION,
+    )
+    if document is None or document.pdf_sha256 != sha256:
+        return None
+    paths = [
+        page_file_path(output_folder=folder, page_index=page.page_index)
+        for page in pages
+    ] + [
+        break_file_path(
+            earlier_page_index=break_file.earlier_page_index, output_folder=folder
+        )
+        for break_file in breaks
+    ]
+    files = {path.relative_to(folder).as_posix(): _file_sha256(path) for path in paths}
+    return document if files == document.assembly.inputs.files else None
 
 
 def _load_pages(folder: Path, *, sha256: str | None) -> list[PageFile]:
@@ -1116,21 +1806,30 @@ def _log_pause(record: RunRecord, *, overwrite: bool) -> None:
 
     summary = logger.bind(**{SUMMARY_LOG_KEY: True})
     ran = [step.name for step in record.steps if step.status != "skipped"]
-    if ran[-1] == _EXTRACTION_STEP:
-        summary.info(
-            "Paused after page extraction wrote new page files. Check {pages}/ and "
-            "{report}, then run pydelity again to verify the page breaks, or pass "
-            "--no-pause (pause=False in Python) to run every step at once.",
-            pages=PAGES_FOLDER_NAME,
-            report=REPORT_FILE_NAME,
+    if ran[-1] == _SURVEY_STEP:
+        wrote, check, then = "the new survey", SURVEY_FILE_NAME, "extract the pages"
+    elif ran[-1] == _EXTRACTION_STEP:
+        wrote, check = "page extraction wrote new page files", f"{PAGES_FOLDER_NAME}/"
+        # A PDF of one page has no breaks, so assembly comes next.
+        then = (
+            "assemble the document"
+            if record.pdf.page_count == 1
+            else "verify the page breaks"
         )
-        return
+    elif ran[-1] == _BREAKS_STEP:
+        wrote = "page-break verification wrote new verdict files"
+        check, then = f"{BREAKS_FOLDER_NAME}/", "assemble the document"
+    else:
+        wrote = "assembly wrote a new document"
+        check, then = DOCUMENT_FILE_NAME, "translate the document"
     summary.info(
-        "Paused after the new survey. Check {survey} and {report}, then run "
-        "pydelity again to extract the pages, or pass --no-pause (pause=False in "
-        "Python) to run every step at once.",
+        "Paused after {wrote}. Check {check} and {report}, then run pydelity again "
+        "to {then}, or pass --no-pause (pause=False in Python) to run every step at "
+        "once.",
+        check=check,
         report=REPORT_FILE_NAME,
-        survey=SURVEY_FILE_NAME,
+        then=then,
+        wrote=wrote,
     )
     # With overwrite set the survey always runs, so a run that pauses pauses here.
     if overwrite:
@@ -1187,7 +1886,7 @@ def _log_summary(record: RunRecord, *, report: Path | None, run: _Run) -> None:
 
     summary = logger.bind(**{SUMMARY_LOG_KEY: True})
     cost = record.cost
-    steps = ", ".join(_step_summary(step) for step in record.steps)
+    steps = ", ".join(_step_summary(step, run=run) for step in record.steps)
     by_step = ", ".join(
         f"{name} {format_usd(usd)}" for name, usd in cost.by_step.items()
     )
@@ -1226,6 +1925,27 @@ def _log_summary(record: RunRecord, *, report: Path | None, run: _Run) -> None:
         "Output folder: {folder} ({files})",
         files=", ".join(files),
         folder=run.config.output_folder,
+    )
+
+
+def _new_answers_planned(plan: AssemblyPlan) -> bool:
+    """Tell whether assembly's plan asks for a decision, a chain or the outline.
+
+    Parameters
+    ----------
+    plan
+        Assembly's plan.
+
+    Returns
+    -------
+    bool
+        Whether a decision or chain has no saved answer, or the outline is to be
+        asked for with no saved answer. Reviews and plain versions do not count.
+    """
+
+    outline = plan.outline
+    return bool(plan.decisions_to_ask or plan.to_ask) or (
+        outline is not None and outline.saved is None
     )
 
 
@@ -1340,7 +2060,11 @@ async def _open_run(
 
 
 async def _page_breaks(
-    run: _Run, *, confirm: SpendConfirmation | None, estimate: bool, pause: bool
+    run: _Run,
+    *,
+    confirm: SpendConfirmation | None,
+    follows: Collection[str],
+    pause: bool,
 ) -> RunStatus:
     """Run page-break verification: reuse verdict files, or judge the breaks.
 
@@ -1358,9 +2082,9 @@ async def _page_breaks(
     confirm
         Called with the cost estimate; returns whether to continue. ``None``
         continues without asking.
-    estimate
-        Whether the cost estimate, the question and the ``max_cost`` check happen
-        here, because no earlier step of the run made a request.
+    follows
+        The later steps that follow in this run without a pause, so an estimate made
+        here covers them and checks their API keys.
     pause
         Whether the run pauses before judging, because page extraction wrote new
         page files and ``pause`` is on.
@@ -1401,7 +2125,7 @@ async def _page_breaks(
             step.end("reused")
             return "completed"
         await _judge_breaks(
-            planned, confirm=confirm, counts=counts, estimate=estimate, run=run
+            planned, confirm=confirm, counts=counts, follows=follows, run=run
         )
     step.end("completed")
     return "completed"
@@ -1452,6 +2176,58 @@ def _pages_text(count: int) -> str:
     """
 
     return f"{count} page{'' if count == 1 else 's'}"
+
+
+def _planned_estimate(plan: AssemblyPlan, *, config: Config) -> StepEstimate:
+    """Estimate assembly from its plan: the requests it expects to make.
+
+    Parameters
+    ----------
+    plan
+        Assembly's plan.
+    config
+        The run's settings.
+
+    Returns
+    -------
+    StepEstimate
+        The step's estimate.
+    """
+
+    return estimate_assembly(
+        chains=chain_request_sizes(plan),
+        config=config,
+        decisions=decision_request_sizes(plan),
+        outline=outline_request_size(plan),
+        plain=plain_request_sizes(plan),
+        possible_chains=[],
+        possible_decisions=[],
+    )
+
+
+def _planned_translation_estimate(
+    plan: TranslationPlan, *, config: Config
+) -> StepEstimate:
+    """Estimate translation from its plan: the requests it expects to make.
+
+    Parameters
+    ----------
+    plan
+        Translation's plan.
+    config
+        The run's settings.
+
+    Returns
+    -------
+    StepEstimate
+        The step's estimate.
+    """
+
+    return estimate_translation(
+        config=config,
+        plain=translation_plain_request_sizes(plan, config=config),
+        translations=translation_request_sizes(plan),
+    )
 
 
 def _prepare_folder(folder: Path) -> None:
@@ -1632,6 +2408,7 @@ def _report_files(record: RunRecord, *, run: _Run) -> Path:
         ReportInputs(
             break_pages=run.break_pages,
             breaks=[run.breaks[index] for index in sorted(run.breaks)],
+            document=run.document,
             facts=run.facts,
             manifest=manifest,
             output_folder=run.config.output_folder,
@@ -1643,7 +2420,7 @@ def _report_files(record: RunRecord, *, run: _Run) -> Path:
 
 
 def _review(run: _Run) -> list[ReviewIssue]:
-    """List the run's review issues: the survey's, each selected page's, each break's.
+    """List the run's review issues, from the survey to translation.
 
     Parameters
     ----------
@@ -1655,7 +2432,7 @@ def _review(run: _Run) -> list[ReviewIssue]:
     list[ReviewIssue]
         The survey's issues, then the issues of each selected page that has a page
         file, in page order, then those of each break that has a verdict file, in
-        break order.
+        break order, then the document's.
     """
 
     issues = [] if run.survey is None else list(run.survey.issues)
@@ -1663,6 +2440,8 @@ def _review(run: _Run) -> list[ReviewIssue]:
         issues += run.pages[page_index].issues
     for page_index in sorted(run.breaks):
         issues += run.breaks[page_index].issues
+    if run.document is not None:
+        issues += run.document.issues
     return issues
 
 
@@ -1726,7 +2505,11 @@ async def _step_model(
     pdf: PdfInfo | None,
     run: _Run,
     step: str,
-    step_settings: ExtractionConfig | PageBreaksConfig | SurveyConfig,
+    step_settings: AssemblyConfig
+    | ExtractionConfig
+    | PageBreaksConfig
+    | SurveyConfig
+    | TranslationConfig,
 ) -> AsyncGenerator[LedgerModel]:
     """Build a step's model on the run's guard and ledger, and log it.
 
@@ -1757,6 +2540,7 @@ async def _step_model(
         pdf=pdf,
         run_id=run.run_id,
         step=step,
+        target=None,
     )
     async with build_model(
         choice=choice, config=run.config, context=context, step_settings=step_settings
@@ -1772,23 +2556,35 @@ async def _step_model(
         yield model
 
 
-def _step_summary(step: StepRecord) -> str:
+def _step_summary(step: StepRecord, *, run: _Run) -> str:
     """Describe how a step ended, for the summary.
 
     Parameters
     ----------
     step
         The step's record.
+    run
+        The run, for the document it assembled, translated or reused and the
+        requests it made.
 
     Returns
     -------
     str
         Such as ``survey reused``, ``extraction completed (8 pages selected: 6
-        extracted, 2 reused)`` or ``page_breaks completed (7 breaks: 5 judged, 2
-        reused)``.
+        extracted, 2 reused)``, ``page_breaks completed (7 breaks: 5 judged, 2
+        reused)``, ``assembly completed (40 units in the reading flow, 6 outside
+        it; 1 decision: 1 made, 0 reused; 3 chains: 2 joined, 1 split, 1 reused;
+        outline of 12 headings, made; 85 plain versions made)`` or ``translation
+        completed (35 texts into fr: 30 sent, 4 reused, 1 already in it; 30 plain
+        versions made)``.
     """
 
     text = f"{step.name} {step.status}"
+    document = run.document
+    if step.name == _ASSEMBLY_STEP and document is not None:
+        text += _assembly_summary(document, reused=step.status == "reused", run=run)
+    if step.name == _TRANSLATION_STEP and document is not None:
+        text += _translation_summary(document, reused=step.status == "reused", run=run)
     if step.pages is not None:
         pages = step.pages
         text += (
@@ -1805,14 +2601,15 @@ def _step_summary(step: StepRecord) -> str:
 
 
 async def _steps(
-    run: _Run, *, confirm: SpendConfirmation | None, page_breaks: bool, pause: bool
+    run: _Run, *, confirm: SpendConfirmation | None, last: str, pause: bool
 ) -> RunStatus:
-    """Run the survey, page extraction and page-break verification, or pause.
+    """Run the survey and the steps after it up to ``last``, or pause.
 
     The step that makes the run's first request makes the cost estimate first: the
     survey when it runs, otherwise page extraction when it has pages to extract,
-    otherwise page-break verification. Each step the run does not reach after a
-    pause is recorded as skipped.
+    otherwise page-break verification when it has breaks to judge, otherwise assembly
+    when it has a request to make, otherwise translation. Each step up to ``last``
+    that the run does not reach after a pause is recorded as skipped.
 
     Parameters
     ----------
@@ -1821,11 +2618,13 @@ async def _steps(
     confirm
         Called with the cost estimate; returns whether to continue. ``None``
         continues without asking.
-    page_breaks
-        Whether page-break verification follows page extraction.
+    last
+        The last step to run: page extraction, page-break verification, assembly or
+        translation.
     pause
-        Whether to stop after a step that wrote new output, a new survey or new page
-        files, before the next step.
+        Whether to stop after a step that wrote new output, a new survey, new page
+        files or new verdict files, before the next step, and before translation
+        when assembly asked for a decision, a chain or the outline.
 
     Returns
     -------
@@ -1833,39 +2632,39 @@ async def _steps(
         ``paused`` when the run paused, otherwise ``completed``.
     """
 
-    breaks_follow = page_breaks and not pause
-    await _survey(
-        run,
-        breaks_follow=breaks_follow,
-        confirm=confirm,
-        extraction_follows=not pause,
-    )
+    steps = [_EXTRACTION_STEP, _BREAKS_STEP, _ASSEMBLY_STEP, _TRANSLATION_STEP]
+    later = steps[: steps.index(last) + 1]
+    # With pause on, a step that makes a request is the last one the run is sure to
+    # reach, so its estimate covers no later step.
+    follows = () if pause else later
+    await _survey(run, confirm=confirm, follows=follows)
     new_survey = run.steps[-1].status == "completed"
     if new_survey and pause:
-        _skip_steps(
-            run, [_EXTRACTION_STEP, _BREAKS_STEP] if page_breaks else [_EXTRACTION_STEP]
-        )
+        _skip_steps(run, later)
         return "paused"
-    await _extraction(
-        run, breaks_follow=breaks_follow, confirm=confirm, estimate=not new_survey
-    )
-    if not page_breaks:
+    await _extraction(run, confirm=confirm, follows=follows)
+    if last == _EXTRACTION_STEP:
         return "completed"
     new_pages = run.steps[-1].status == "completed"
-    return await _page_breaks(
-        run,
-        confirm=confirm,
-        estimate=not (new_survey or new_pages),
-        pause=pause and new_pages,
+    status = await _page_breaks(
+        run, confirm=confirm, follows=follows, pause=pause and new_pages
+    )
+    if last == _BREAKS_STEP:
+        return status
+    # A PDF of one page has no breaks, so its new page files pause before assembly.
+    wrote = run.steps[-1].status == "completed" or (
+        new_pages and run.pdf.page_count == 1
+    )
+    if status == "paused" or (pause and wrote):
+        _skip_steps(run, later[later.index(_ASSEMBLY_STEP) :])
+        return "paused"
+    return await _document_steps(
+        run, confirm=confirm, pause=pause, translate=_TRANSLATION_STEP in later
     )
 
 
 async def _survey(
-    run: _Run,
-    *,
-    breaks_follow: bool,
-    confirm: SpendConfirmation | None,
-    extraction_follows: bool,
+    run: _Run, *, confirm: SpendConfirmation | None, follows: Collection[str]
 ) -> PdfSurvey:
     """Run the survey step: measure the PDF, then reuse or make the survey.
 
@@ -1878,17 +2677,14 @@ async def _survey(
     ----------
     run
         The run, which the step updates.
-    breaks_follow
-        Whether page-break verification runs after a new survey in this run without
-        a pause, so the estimate covers the breaks the run would judge and the step's
-        API key is checked before the survey spends anything.
     confirm
         Called with the cost estimate; returns whether to continue. ``None``
         continues without asking.
-    extraction_follows
-        Whether page extraction runs after a new survey in this run, so the
-        estimate covers every selected page and page extraction's API key is
-        checked before the survey spends anything.
+    follows
+        The later steps that run after a new survey in this run without a pause, so
+        the estimate covers them and their API keys are checked before the survey
+        spends anything: every selected page for page extraction, the breaks the run
+        would judge, and assembly and translation before the verdicts exist.
 
     Returns
     -------
@@ -1920,7 +2716,7 @@ async def _survey(
             step_settings=config.advanced.survey,
         ) as model:
             steps = [_survey_estimate(config=config, facts=run.facts, reused=False)]
-            if extraction_follows:
+            if _EXTRACTION_STEP in follows:
                 read_api_key(config.extraction_model.provider)
                 steps.append(
                     estimate_extraction(
@@ -1932,14 +2728,18 @@ async def _survey(
                         ),
                     )
                 )
-            if breaks_follow:
-                steps += _breaks_ahead(
+            if _BREAKS_STEP in follows:
+                breaks = _breaks_ahead(
                     config=config, facts=run.facts, survey=None, to_extract=run.selected
                 )
+                steps += breaks
+                # A PDF of one page has no breaks and goes on to assembly.
+                if breaks or run.facts.pdf.page_count == 1:
+                    steps += _document_ahead(
+                        config=config, facts=run.facts, follows=follows
+                    )
             estimate = _estimate_cost(config=config, steps=steps)
-            await _ask_before_spending(
-                confirm=confirm, estimate=estimate, guard=run.guard
-            )
+            await _ask_before_spending(confirm=confirm, estimate=estimate, run=run)
             run.survey, step.transport = await run_survey(
                 config=config,
                 facts=run.facts,
@@ -1980,6 +2780,197 @@ def _survey_estimate(*, config: Config, facts: PdfFacts, reused: bool) -> StepEs
         reused=reused,
         verifier_chars=verifier_chars,
     )
+
+
+async def _translation(run: _Run, *, confirm: SpendConfirmation | None) -> None:
+    """Run translation: reuse ``document.json``'s translations, or translate and write.
+
+    The step is skipped when assembly was skipped, which its warning explains. It is
+    added to ``run.steps`` when it starts and ended when the translations are reused
+    or ``document.json`` is written; a step that raises is ended by the caller.
+
+    Parameters
+    ----------
+    run
+        The run, which the step updates, after assembly. ``translate_to`` is set.
+    confirm
+        Called with the cost estimate, when no earlier step of the run made one and
+        a text is to be translated or a translation sent for its plain version;
+        returns whether to continue. ``None`` continues without asking.
+    """
+
+    config, document = run.config, run.document
+    step = _Step(name=_TRANSLATION_STEP, started_at=datetime.now(UTC))
+    run.steps.append(step)
+    with running_step(_TRANSLATION_STEP):
+        if document is None:
+            step.end("skipped")
+            return
+        plan = plan_translation(document, config=config)
+        held = document.translation
+        if (
+            plan.asks_model
+            or plan.translation_answers
+            or plan.plain_answers
+            or (plan.reused and held is not None and held.answers)
+        ):
+            step.outputs.append(f"{TRANSLATION_FOLDER_NAME}/")
+        step.outputs.append(DOCUMENT_FILE_NAME)
+        if plan.reused:
+            step.end("reused")
+            return
+        if plan.asks_model:
+            result = await _ask_translation_model(plan, confirm=confirm, run=run)
+        else:
+            result = await translate_document(plan, config=config, model=None)
+        run.copied = result.copied
+        run.document = result.document
+        run.translation_plain_asked = result.plain_asked
+        run.translation_reviewed = result.reviewed
+        run.translations_asked = result.translations_asked
+    step.end("completed")
+
+
+def _translation_ahead(*, config: Config, facts: PdfFacts) -> list[StepEstimate]:
+    """Estimate translation in an earlier step, and check its API key.
+
+    Parameters
+    ----------
+    config
+        The run's settings, with ``translate_to`` set.
+    facts
+        The facts.
+
+    Returns
+    -------
+    list[StepEstimate]
+        The step's estimate before ``document.json`` exists.
+
+    Raises
+    ------
+    MissingApiKeyError
+        If the API key of the step's provider is not set.
+    """
+
+    estimates = _translation_before_document(config=config, facts=facts)
+    read_api_key(config.translation_model.provider)
+    return estimates
+
+
+def _translation_before_document(
+    *, config: Config, facts: PdfFacts
+) -> list[StepEstimate]:
+    """Estimate translation before ``document.json`` exists, from the text layer.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    facts
+        The facts, for each page's text-layer characters.
+
+    Returns
+    -------
+    list[StepEstimate]
+        The step's estimate, every page's text sent for its translation and, while
+        ``plain_text`` is on, for the translation's plain version; nothing while
+        ``translate_to`` is unset.
+    """
+
+    if config.translate_to is None:
+        return []
+    return [
+        estimate_translation(
+            config=config,
+            plain=translation_plain_request_sizes_before_document(
+                config=config, facts=facts.facts
+            ),
+            translations=translation_request_sizes_before_document(
+                config=config, facts=facts.facts
+            ),
+        )
+    ]
+
+
+def _translation_estimate(
+    plan: AssemblyPlan, *, config: Config, facts: PdfFacts
+) -> list[StepEstimate]:
+    """Estimate translation after assembly, for `run_estimate`.
+
+    Parameters
+    ----------
+    plan
+        Assembly's plan.
+    config
+        The run's settings.
+    facts
+        The facts.
+
+    Returns
+    -------
+    list[StepEstimate]
+        The step's estimate: from the saved ``document.json`` when assembly would
+        reuse it, otherwise from the text layer; nothing while ``translate_to`` is
+        unset, or when the run would pause before translation.
+    """
+
+    if config.translate_to is None:
+        return []
+    if plan.saved is not None:
+        planned = plan_translation(plan.saved, config=config, quiet=True)
+        return [_planned_translation_estimate(planned, config=config)]
+    if config.pause and _new_answers_planned(plan):
+        return []
+    return _translation_before_document(config=config, facts=facts)
+
+
+def _translation_summary(document: DocumentFile, *, reused: bool, run: _Run) -> str:
+    """Describe what translation made or reused, for the step's summary line.
+
+    Parameters
+    ----------
+    document
+        The document translation wrote or reused, with its translation record.
+    reused
+        Whether translation reused ``document.json``'s translations.
+    run
+        The run, for the texts translation sent and copied.
+
+    Returns
+    -------
+    str
+        Such as `` (35 texts into fr: 30 sent, 4 reused, 1 already in it; 1 without
+        a translation; 30 plain versions made; 6 answers reviewed by the
+        verifier)``, or `` (35 texts into fr)`` when the translations are reused.
+        Empty when the document has no translation record.
+    """
+
+    record = document.translation
+    if record is None:
+        return ""
+    texts = [
+        text
+        for unit in [*document.units, *document.furniture]
+        for text in unit_texts(unit)
+    ]
+    count = len(texts)
+    text = f" ({count} text{'' if count == 1 else 's'} into {record.language}"
+    if not reused:
+        sent, copied = run.translations_asked, run.copied
+        text += f": {sent} sent, {count - sent - copied} reused, {copied} already in it"
+    missing = sum(item.translation is None for item in texts)
+    if missing:
+        text += f"; {missing} without a translation"
+    if not reused and any(answer.kind == "plain" for answer in record.answers):
+        plain = run.translation_plain_asked
+        text += f"; {plain} plain version{'' if plain == 1 else 's'} made"
+    reviewed = 0 if reused else run.translation_reviewed
+    if reviewed:
+        text += (
+            f"; {reviewed} answer{'' if reviewed == 1 else 's'} reviewed by the "
+            "verifier"
+        )
+    return text + ")"
 
 
 def _warn_other_pdf(*, folder: Path, sha256: str) -> None:
@@ -2050,18 +3041,20 @@ def load_run(output_dir: Path) -> RunResult:
     RunResult
         The folder's ``run.json``, ``pdf_facts.json``, ``pdf_survey.json``,
         ``cost.jsonl``, the page files in ``pages/`` made from the PDF in
-        ``pdf_facts.json``, in page order, and the verdict files in ``page_breaks/``
+        ``pdf_facts.json``, in page order, the verdict files in ``page_breaks/``
         made from that PDF and from two of those page files as written, in break
-        order. A part is ``None``, or empty, when its files are absent; the pages
-        and verdicts are empty without ``pdf_facts.json``.
+        order, and ``document.json`` when it was made from that PDF and from every
+        page file and verdict file returned, as written. A part is ``None``, or
+        empty, when its files are absent; the pages, verdicts and document are
+        empty or ``None`` without ``pdf_facts.json``.
 
     Raises
     ------
     OutputError
         If the folder does not exist, holds none of those files, or holds one that
         is not valid JSON, does not match its schema or has another major schema
-        version, verdict files included, or a page file of the folder's PDF names a
-        figure image that is missing.
+        version, verdict files and ``document.json`` included, or a page file of the
+        folder's PDF names a figure image that is missing.
     """
 
     folder = output_dir.resolve()
@@ -2092,8 +3085,10 @@ def load_run(output_dir: Path) -> RunResult:
         )
     sha256 = None if facts is None else facts.pdf.sha256
     pages = _load_pages(folder, sha256=sha256)
+    breaks = _load_breaks(folder, pages=pages, sha256=sha256)
     return RunResult(
-        breaks=_load_breaks(folder, pages=pages, sha256=sha256),
+        breaks=breaks,
+        document=_load_document(folder, breaks=breaks, pages=pages, sha256=sha256),
         facts=facts,
         ledger=ledger.entries,
         output_dir=folder,
@@ -2101,6 +3096,62 @@ def load_run(output_dir: Path) -> RunResult:
         record=record,
         survey=survey,
     )
+
+
+async def run_assembly_step(
+    *, config: Config, decide_over_max_cost: OverMaxCostDecision
+) -> DocumentFile | None:
+    """Assemble ``document.json``, running or reusing the earlier steps first.
+
+    The survey, page extraction and page-break verification run or are reused as in
+    `run_page_breaks_step`. No ``run.json`` and no report are written, and the run
+    never pauses, since the caller asked for assembly. Assembly is skipped when
+    page-break verification was skipped because a page has no current page file,
+    which its warning names. A PDF of one page has no breaks and is assembled.
+
+    Parameters
+    ----------
+    config
+        The run's settings, already checked.
+    decide_over_max_cost
+        Called with the warning's details when the run could exceed ``max_cost``;
+        returns whether to continue.
+
+    Returns
+    -------
+    DocumentFile | None
+        The document, reused or new, or ``None`` when assembly was skipped.
+
+    Raises
+    ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
+    BudgetExceededError
+        If the run could go over ``max_cost`` and the decision is no.
+    ConfigError
+        If ``pages`` names a page past the PDF's last page.
+    ExtractionError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a page.
+    MissingApiKeyError
+        If the API key of a step's provider is not set.
+    PageBreakError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a break.
+    PdfError
+        If the PDF is empty, password-protected or cannot be opened.
+    ProviderError
+        If a request fails after the provider retries.
+    SurveyError
+        If the survey's model refuses, runs out of output tokens, or never gives an
+        answer that matches the survey's answer format.
+    """
+
+    run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
+    await _steps(run, confirm=None, last=_ASSEMBLY_STEP, pause=False)
+    return run.document
 
 
 async def run_estimate(*, config: Config) -> CostEstimate:
@@ -2113,7 +3164,14 @@ async def run_estimate(*, config: Config) -> CostEstimate:
     reused. When it would run, it covers every selected page and every break too,
     unless the run would pause after it. Page-break verification is left out when
     the run would not reach it, because the PDF has one page, the run would pause
-    before it, or a page would have no current page file.
+    before it, or a page would have no current page file. Assembly is left out when
+    the run would not reach it, as when ``pause`` is on and page-break verification
+    would write a verdict file, even one it writes without a request. It covers the
+    chains with no saved answer when the page files and verdicts it reads would all
+    be reused, and otherwise one chain across each break's two pages. Translation is
+    covered while ``translate_to`` is set and the run would reach it: the texts with
+    no saved translation when assembly would reuse ``document.json``, and otherwise
+    every page's text-layer text.
 
     Parameters
     ----------
@@ -2160,12 +3218,21 @@ async def run_estimate(*, config: Config) -> CostEstimate:
             )
         )
         if not (config.pause and to_extract):
-            steps += _breaks_estimate(
+            breaks, writes = _breaks_estimate(
                 config=config,
                 facts=facts,
                 survey=survey,
                 to_extract={page.page_index for page in to_extract},
             )
+            steps += breaks
+            # A PDF of one page has no breaks and goes on to assembly.
+            if breaks or facts.pdf.page_count == 1:
+                steps += _assembly_estimate(
+                    config=config,
+                    facts=facts,
+                    new=bool(to_extract) or writes,
+                    survey=survey,
+                )
     elif not config.pause:
         steps.append(
             estimate_extraction(
@@ -2177,9 +3244,13 @@ async def run_estimate(*, config: Config) -> CostEstimate:
                 ),
             )
         )
-        steps += _breaks_estimate(
+        breaks, _ = _breaks_estimate(
             config=config, facts=facts, survey=None, to_extract=selected
         )
+        steps += breaks
+        # A PDF of one page has no breaks and goes on to assembly.
+        if breaks or facts.pdf.page_count == 1:
+            steps += _document_before_verdicts(config=config, facts=facts)
     return _estimate_cost(config=config, steps=steps)
 
 
@@ -2226,7 +3297,7 @@ async def run_extraction_step(
     """
 
     run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
-    await _steps(run, confirm=None, page_breaks=False, pause=False)
+    await _steps(run, confirm=None, last=_EXTRACTION_STEP, pause=False)
     return [run.pages[index] for index in run.selected]
 
 
@@ -2309,7 +3380,7 @@ async def run_page_breaks_step(
     """
 
     run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
-    await _steps(run, confirm=None, page_breaks=True, pause=False)
+    await _steps(run, confirm=None, last=_BREAKS_STEP, pause=False)
     return [run.breaks[index] for index in sorted(run.breaks)]
 
 
@@ -2324,8 +3395,12 @@ async def run_pipeline(
     The PDF is opened, and ``pages`` checked against it, before anything is written.
     Then the output folder is prepared: created, cleared of temporary files left by
     interrupted writes, and checked for results of another PDF. The survey runs,
-    then page extraction, then page-break verification. With ``pause`` on, the run
-    ends ``paused`` after a new survey, or after page extraction wrote new page files.
+    then page extraction, then page-break verification, then assembly, which asks
+    the model how each chain of items the verdicts link joins, then translation
+    while ``translate_to`` is set. With ``pause`` on, the run ends ``paused`` after a
+    new survey, after page extraction wrote new page files, after page-break
+    verification wrote new verdict files, or before translation when assembly asked
+    for a decision, a chain or the outline.
 
     Parameters
     ----------
@@ -2341,11 +3416,15 @@ async def run_pipeline(
     Returns
     -------
     RunResult
-        The run's record, facts, survey, selected pages' page files, verdict files
-        and the folder's ledger.
+        The run's record, facts, survey, selected pages' page files, verdict files,
+        document and the folder's ledger.
 
     Raises
     ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
     BudgetExceededError
         If the run could go over ``max_cost`` and the decision is no.
     ConfigError
@@ -2368,6 +3447,9 @@ async def run_pipeline(
     SurveyError
         If the model refuses, runs out of output tokens, or never gives an answer that
         matches the survey's answer format.
+    TranslationError
+        If the model refuses, runs out of output tokens, or never gives a usable
+        answer for a batch of texts or translations.
     """
 
     pdf = await _open(config)
@@ -2389,9 +3471,8 @@ async def run_pipeline(
             path=folder / RUN_FILE_NAME,
         )
         try:
-            status = await _steps(
-                run, confirm=confirm, page_breaks=True, pause=config.pause
-            )
+            last = _ASSEMBLY_STEP if config.translate_to is None else _TRANSLATION_STEP
+            status = await _steps(run, confirm=confirm, last=last, pause=config.pause)
         except (BudgetExceededError, SpendDeclinedError) as error:
             await _finish(run, error=error, status="stopped")
             raise
@@ -2405,6 +3486,7 @@ async def run_pipeline(
 
     return RunResult(
         breaks=[run.breaks[index] for index in sorted(run.breaks)],
+        document=run.document,
         facts=run.facts,
         ledger=read_ledger(folder / LEDGER_FILE_NAME).entries,
         output_dir=folder.resolve(),
@@ -2457,6 +3539,70 @@ async def run_survey_step(
     run = _new_run(
         config=config, decide_over_max_cost=decide_over_max_cost, pdf=pdf, selected=[]
     )
-    return await _survey(
-        run, breaks_follow=False, confirm=None, extraction_follows=False
-    )
+    return await _survey(run, confirm=None, follows=())
+
+
+async def run_translation_step(
+    *, config: Config, decide_over_max_cost: OverMaxCostDecision
+) -> DocumentFile | None:
+    """Translate ``document.json``'s texts, running or reusing the earlier steps first.
+
+    The survey, page extraction, page-break verification and assembly run or are
+    reused as in `run_assembly_step`. No ``run.json`` and no report are written, and
+    the run never pauses, since the caller asked for translation. Translation is
+    skipped when assembly was skipped because a page has no current page file, which
+    its warning names.
+
+    Parameters
+    ----------
+    config
+        The run's settings, already checked.
+    decide_over_max_cost
+        Called with the warning's details when the run could exceed ``max_cost``;
+        returns whether to continue.
+
+    Returns
+    -------
+    DocumentFile | None
+        The document with its translations, reused or new, or ``None`` when
+        assembly was skipped.
+
+    Raises
+    ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
+    BudgetExceededError
+        If the run could go over ``max_cost`` and the decision is no.
+    ConfigError
+        If ``translate_to`` is not set, or ``pages`` names a page past the PDF's
+        last page.
+    ExtractionError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a page.
+    MissingApiKeyError
+        If the API key of a step's provider is not set.
+    PageBreakError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a break.
+    PdfError
+        If the PDF is empty, password-protected or cannot be opened.
+    ProviderError
+        If a request fails after the provider retries.
+    SurveyError
+        If the survey's model refuses, runs out of output tokens, or never gives an
+        answer that matches the survey's answer format.
+    TranslationError
+        If the model refuses, runs out of output tokens, or never gives a usable
+        answer for a batch of texts or translations.
+    """
+
+    if config.translate_to is None:
+        raise ConfigError(
+            "1 invalid setting:\n- translate_to: not set; translation needs the "
+            'language to translate into, as a BCP-47 tag such as "fr"'
+        )
+    run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
+    await _steps(run, confirm=None, last=_TRANSLATION_STEP, pause=False)
+    return run.document

@@ -1,0 +1,1267 @@
+"""Assembly's data: ``document.json``, the model answers and what they are made from.
+
+`DocumentFile` is the whole PDF as one document. Its units hold the page files' items
+in reading order, each with the pages, items, list entries and boxes it was copied
+from. Every string of the document's words is a `Text`, which keeps the text as
+printed and leaves room for a plain version and a translation.
+
+Page content is counted in atoms: a list entry of a list item, a cell of a table
+item, and every other item whole. A list with no entries and a table with no cells
+count as one atom each. Each atom is in one place in ``document.json``: a unit in the
+reading flow, a page-furniture unit, or a ``left_out`` record.
+
+A chain's answer (`ChainAnswer`) names page content by reference and holds none of
+its text: code copies the text from the page files. Like the other steps' answers, it
+uses only strings, integers, booleans, enums, lists and objects, with no patterns or
+bounds, so it fits both providers' structured output. A decision at a break whose two
+judgments differ is a page-break verdict (`BreakVerdict`). The outline's answer
+(`OutlineAnswer`) puts the heading units in a tree by their IDs, and a batch of
+plain versions (`PlainAnswer`) gives each text sent its plain version by a local ID.
+Each accepted answer is saved in ``assembly/`` as an answer file, such as
+`ChainAnswerFile`, `DecisionAnswerFile`, `OutlineAnswerFile` or `PlainAnswerFile`.
+
+Translation fills each `Text`'s translation and its plain version, and records how in
+`TranslationRecord`. Its answers are in `pydelity.translating.schemas`, except the
+plain versions of translations, which are `PlainAnswerFile`s in ``translation/``.
+
+With assembly's verifier on, a second request reviews each answer. Its verdict, such
+as `ChainVerifierVerdict`, passes the answer or lists its problems and may give the
+whole answer again with them fixed. The answer file keeps the verdict in its
+``verification`` (`AnswerVerification`), and the correction is used in place of the
+answer only when it passes every check.
+
+Output models accept fields they do not know, so a file written by a newer pydelity
+with the same major ``schema_version`` still loads.
+"""
+
+# Standard Library
+from datetime import datetime
+from typing import Literal, Self
+
+# Third Party Library
+from pydantic import BaseModel, ConfigDict, model_validator
+
+# Package Library
+from pydelity.extracting.schemas import FieldItemType, RenderingSettings
+from pydelity.providers.profiles import Effort
+from pydelity.review import (
+    AssemblyCheckName,
+    CheckFailure,
+    ReviewIssue,
+    TranslationCheckName,
+)
+from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
+from pydelity.verifying.schemas import BreakCheckResult, BreakPage, BreakVerdict
+
+# What a model answer is about: a chain of items joined across pages, a decision at a
+# break whose two judgments differ, the outline, a batch of plain versions, or a batch
+# of translations.
+type AnswerKind = Literal["chain", "decision", "outline", "plain", "translation"]
+
+# Why a piece of page content is left out of the document: it is an item that
+# repeats what the earlier page printed, a table row that repeats the earlier
+# table's header, or a cell of a split row that repeats the cell above it.
+type LeftOutReason = Literal["repeated_item", "repeated_header_row", "repeat_cell"]
+
+# What goes between two neighboring texts of a slot that no verdict joins: a space,
+# nothing, or a line break.
+type Separator = Literal["space", "no_space", "newline"]
+
+
+class _Output(BaseModel):
+    """Base for the models stored in output files."""
+
+    model_config = ConfigDict(use_attribute_docstrings=True)
+
+
+class AnswerProblem(_Output):
+    """A problem the verifier found in a model answer."""
+
+    description: str
+    """What is wrong and where, so that a person can find it."""
+
+    ref: str | None
+    """The item, list entry, row, cell, unit or text ID the problem is about, as the
+    request names it; null when it is about none in particular."""
+
+
+class AnswerVerdict(_Output):
+    """Base for the verifier's verdicts: whether the answer passed, and its problems.
+
+    Each kind of assembly's and translation's answers has its own verdict, which adds
+    the corrected answer.
+    """
+
+    passed: bool
+    """Whether the answer is right, with nothing to fix."""
+
+    problems: list[AnswerProblem]
+    """The problems found; empty when the answer passed."""
+
+    @model_validator(mode="after")
+    def _agree(self) -> Self:
+        """Check that ``passed`` agrees with the problems and the correction.
+
+        Returns
+        -------
+        Self
+            The verdict.
+
+        Raises
+        ------
+        ValueError
+            If a passed verdict lists problems or a correction, or a failed verdict
+            lists no problem.
+        """
+
+        corrected = getattr(self, "corrected", None)
+        if self.passed and (self.problems or corrected is not None):
+            raise ValueError("a verdict that passed has no problems and no correction")
+        if not self.passed and not self.problems:
+            raise ValueError("a verdict that did not pass names at least one problem")
+        return self
+
+
+class AssemblyCheckResult(_Output):
+    """The result of one of assembly's checks on a model answer."""
+
+    attempts: int
+    """How many answers were checked: 1 plus the retries used."""
+
+    failures: list[CheckFailure]
+    """The problems the check found in the answer."""
+
+    name: AssemblyCheckName
+    """The check."""
+
+    passed: bool
+    """Whether the answer passed: ``failures`` is empty."""
+
+
+class TranslationCheckResult(_Output):
+    """The result of one of translation's checks on a model answer."""
+
+    attempts: int
+    """How many answers were checked: 1 plus the retries used."""
+
+    failures: list[CheckFailure]
+    """The problems the check found in the answer."""
+
+    name: TranslationCheckName
+    """The check."""
+
+    passed: bool
+    """Whether the answer passed: ``failures`` is empty."""
+
+
+class AnswerVerification[VerdictT: AnswerVerdict](_Output):
+    """The verifier's review of a model answer."""
+
+    attempts: int
+    """How many verdicts the verifier gave: 1 plus the retries its correction used."""
+
+    correction_applied: bool
+    """Whether the verifier's correction is used in place of the answer. A correction
+    is used when it passes every check."""
+
+    correction_failures: list[
+        AssemblyCheckResult | BreakCheckResult | TranslationCheckResult
+    ]
+    """The checks a correction that is not used still failed; empty when it is used or
+    there is none."""
+
+    verdict: VerdictT
+    """The verdict as the verifier gave it."""
+
+
+class VerifierOutcome(_Output):
+    """What the verifier made of a model answer ``document.json`` was built from."""
+
+    attempts: int
+    """How many verdicts the verifier gave: 1 plus the retries its correction used."""
+
+    correction_applied: bool
+    """Whether the verifier's correction is used in place of the answer."""
+
+    correction_failures: list[
+        AssemblyCheckResult | BreakCheckResult | TranslationCheckResult
+    ]
+    """The checks a correction that is not used still failed; empty when it is used or
+    there is none."""
+
+    passed: bool
+    """Whether the verifier passed the answer."""
+
+    problems: list[AnswerProblem]
+    """The problems the verifier found; empty when it passed the answer. Those its
+    correction did not fix are review issues."""
+
+
+class AnswerRecord(_Output):
+    """A model answer ``document.json`` was built from."""
+
+    checks: list[AssemblyCheckResult | BreakCheckResult | TranslationCheckResult]
+    """The result of each check on the answer used, the verifier's correction when it
+    is used, in the order the checks run. A decision is checked with page-break
+    verification's checks, and a batch of translations with translation's."""
+
+    file: str
+    """The answer file, relative to the output folder, such as
+    ``assembly/chain-3f2a9c41d07b8e65.json`` or
+    ``translation/translation-5b07e1c93a2d4f68.json``."""
+
+    kind: AnswerKind
+    """What the answer is about."""
+
+    page_index: int | None
+    """The first page the answer is about (0-based): a chain's first page or the
+    page before a decision's break, or ``None`` when no single page applies."""
+
+    target: str | None
+    """What the answer is about besides its page: a chain's unit ID, or ``None``,
+    as for a batch of plain versions."""
+
+    verification: VerifierOutcome | None
+    """What the step's verifier made of the answer, or ``None`` when no verifier
+    reviewed it."""
+
+
+class AssemblySettings(_Output):
+    """The assembly settings ``document.json`` depends on."""
+
+    check_retries: int
+    """How many times a model could answer again after failing the checks."""
+
+    effort: Effort
+    """How hard the models thought before answering."""
+
+    max_output_tokens: int
+    """The most tokens one model answer could contain, thinking included."""
+
+
+class TranslationSettings(_Output):
+    """The translation settings the translations depend on."""
+
+    check_retries: int
+    """How many times a model could answer again after failing the checks."""
+
+    effort: Effort
+    """How hard the models thought before answering."""
+
+    max_output_tokens: int
+    """The most tokens one model answer could contain, thinking included."""
+
+
+class AssemblyInputs(_Output):
+    """What ``document.json`` depends on, which its fingerprint covers."""
+
+    bookmarks: list[Bookmark] | None
+    """The PDF's bookmarks, from the survey's facts; ``None`` when they could not be
+    read."""
+
+    files: dict[str, str]
+    """Each page file and verdict file assembly read, by its path relative to the
+    output folder, such as ``pages/0003.json``, with the ``sha256:`` digest of its
+    bytes."""
+
+    instructions: str | None
+    """The user's assembly instructions, if any."""
+
+    keep_page_furniture: bool
+    """Whether page furniture is placed in the reading flow."""
+
+    model: str
+    """The assembly model, as ``<provider>:<model-id>``."""
+
+    pdf_sha256: str
+    """The PDF's SHA-256 hex digest."""
+
+    plain_text: bool
+    """Whether texts get plain versions."""
+
+    profile: Profile
+    """The survey's profile of the PDF."""
+
+    prompt_version: int
+    """The version of assembly's prompts."""
+
+    rendering: RenderingSettings
+    """How the page images were made."""
+
+    settings: AssemblySettings
+    """The assembly settings used."""
+
+
+class AssemblyRecord(_Output):
+    """How ``document.json`` was assembled."""
+
+    answers: list[AnswerRecord]
+    """The model answers the document was built from, in the order they were
+    planned; empty when no model answer was needed."""
+
+    assembled_at: datetime
+    """When ``document.json`` was assembled (UTC)."""
+
+    fingerprint: str
+    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+
+    inputs: AssemblyInputs
+    """What ``document.json`` depends on."""
+
+    verified: bool
+    """Whether assembly's verifier was on and reviewed every model answer used."""
+
+
+class BreakDecision(_Output):
+    """A decision on a break whose judgments differ, used in place of its verdict."""
+
+    checks: list[BreakCheckResult]
+    """The result of each page-break check on the decision, in the order the checks
+    run."""
+
+    earlier_page_index: int
+    """The page before the break (0-based)."""
+
+    file: str
+    """The answer file that holds the decision, relative to the output folder."""
+
+    verdict: BreakVerdict
+    """The decision, with its reason."""
+
+
+class Slot(_Output):
+    """Text that joins the text of one or more pieces of page content, in order."""
+
+    separator: Separator | None
+    """What goes between two neighboring sources that no piece of the verdicts
+    joins: space, no_space (nothing) or newline (a line break). Null when the slot has
+    one source, or when a piece joins every neighboring pair."""
+
+    sources: list[str]
+    """References to the page content whose text the slot joins, in reading order:
+    the ID of a text or code item, the ID of a list entry, or a table cell as
+    <item>/r<row>/c<cell>."""
+
+
+class CellAnswer(_Output):
+    """One cell of a joined table, built from references."""
+
+    col_span: int
+    """How many columns the cell spans: 1 for one column."""
+
+    figures: list[str]
+    """The IDs of figure items shown in the cell, from the figures offered to the
+    chain or the chain's own figure items that page extraction placed in no table
+    cell; empty when it shows none. The figures placed in the page cells the cell
+    holds are added by code."""
+
+    row_span: int
+    """How many rows the cell spans: 1 for one row."""
+
+    separator: Separator | None
+    """What goes between two neighboring sources that no piece of the verdicts
+    joins: space, no_space or newline. Null when the cell has at most one source, or
+    when a piece joins every neighboring pair."""
+
+    sources: list[str]
+    """References to the page content whose text the cell joins, in reading order,
+    usually table cells as <item>/r<row>/c<cell>; empty for an empty cell."""
+
+
+class RowAnswer(_Output):
+    """One row of a joined table: a page row copied whole, or its cells."""
+
+    cells: list[CellAnswer] | None
+    """The row's cells in reading order when the row is built cell by cell; null when
+    source copies a row."""
+
+    source: str | None
+    """A table row copied whole, cells and spans as extracted, as <item>/r<row>;
+    null when cells lists the row's cells."""
+
+
+class TableAnswer(_Output):
+    """A joined table: its header row count and its rows."""
+
+    header_rows: int
+    """How many rows at the top of the joined table are header rows."""
+
+    rows: list[RowAnswer]
+    """The joined table's rows, from top to bottom."""
+
+
+class ChainUnit(_Output):
+    """One unit of a joined chain, which fills the field its kind uses."""
+
+    entries: list[Slot] | None
+    """For a list, its entries in order, each a slot; null for other kinds."""
+
+    item: str | None
+    """For a figure, form field or formula, the ID of the item, kept whole; null for
+    other kinds."""
+
+    kind: ItemKind
+    """The kind of content the unit holds."""
+
+    table: TableAnswer | None
+    """For a table, the joined table; null for other kinds."""
+
+    text: Slot | None
+    """For text and code, the slot that holds the text; null for other kinds."""
+
+
+class ChainAnswer(_Output):
+    """How a chain's items join into units across pages."""
+
+    joined: bool
+    """Whether the chain's items could be joined into units; false when they cannot,
+    with no units."""
+
+    reason: str
+    """How the items were joined, or why they could not be, in a sentence or two."""
+
+    units: list[ChainUnit]
+    """The units the chain's items join into, in reading order; empty when joined is
+    false."""
+
+
+class ChainPage(_Output):
+    """One page of a chain and the page file its answer was made from."""
+
+    page_file_sha256: str
+    """``sha256:`` digest of the page file's bytes, as written."""
+
+    page_index: int
+    """The page (0-based)."""
+
+
+class ChainInputs(_Output):
+    """What a chain's answer depends on, which its fingerprint covers."""
+
+    instructions: str | None
+    """The user's assembly instructions, if any."""
+
+    items: list[str]
+    """The IDs of the chain's items, in reading order."""
+
+    model: str
+    """The assembly model, as ``<provider>:<model-id>``."""
+
+    offered: list[str]
+    """The IDs of the figures offered to the chain, in reading order."""
+
+    pages: list[ChainPage]
+    """The chain's pages and their page files, in page order."""
+
+    pdf_sha256: str
+    """The PDF's SHA-256 hex digest."""
+
+    prompt_version: int
+    """The version of assembly's prompts."""
+
+    rendering: RenderingSettings
+    """How the page images were made."""
+
+    settings: AssemblySettings
+    """The assembly settings used."""
+
+    verdicts: list[BreakVerdict]
+    """The effective verdict of each break the chain crosses, in page order."""
+
+
+class ChainVerifierVerdict(AnswerVerdict):
+    """The verifier's verdict on a chain's answer."""
+
+    corrected: ChainAnswer | None
+    """The chain's whole answer again with every problem fixed; null when the answer
+    passed or cannot be corrected."""
+
+
+class ChainAnswerFile(_Output):
+    """The contents of ``assembly/chain-<16 hex digits>.json``: one chain's answer."""
+
+    answer: ChainAnswer
+    """The model's accepted answer."""
+
+    answered_at: datetime
+    """When the answer was accepted (UTC)."""
+
+    attempts: int
+    """How many answers the model gave: 1 plus the retries used."""
+
+    checks: list[AssemblyCheckResult]
+    """The result of each check on the answer, in the order the checks run. An answer
+    that still fails one is not used, and the chain stays split."""
+
+    fingerprint: str
+    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+
+    inputs: ChainInputs
+    """What the answer depends on."""
+
+    kind: Literal["chain"]
+    """What the answer is about."""
+
+    pydelity_version: str
+    """The pydelity version that wrote the file."""
+
+    schema_version: str
+    """The version of this file's schema, ``"MAJOR.MINOR"``."""
+
+    verification: AnswerVerification[ChainVerifierVerdict] | None
+    """The verifier's review of the answer, or ``None`` when no verifier reviewed
+    it."""
+
+    @property
+    def kept(self) -> ChainAnswer:
+        """The verifier's correction when it is used, else the answer."""
+
+        verification = self.verification
+        if verification is None or not verification.correction_applied:
+            return self.answer
+        return verification.verdict.corrected or self.answer
+
+
+class ContainerPiece(_Output):
+    """One page's part of a document container."""
+
+    bbox: list[float]
+    """The container's ``[x0, y0, x1, y1]`` in points on the displayed page."""
+
+    container: str
+    """The container's ID in the page file, such as ``p0003-c01``."""
+
+    page_index: int
+    """The page (0-based)."""
+
+
+class DecisionInputs(_Output):
+    """What a decision on a break depends on, which its fingerprint covers."""
+
+    break_file_sha256: str
+    """``sha256:`` digest of the break's verdict file, which holds both judgments
+    and the survey's hints."""
+
+    earlier: BreakPage
+    """The page before the break and its page file."""
+
+    instructions: str | None
+    """The user's assembly instructions, if any."""
+
+    later: BreakPage
+    """The page after the break and its page file."""
+
+    model: str
+    """The assembly model, as ``<provider>:<model-id>``."""
+
+    pdf_sha256: str
+    """The PDF's SHA-256 hex digest."""
+
+    prompt_version: int
+    """The version of assembly's prompts."""
+
+    rendering: RenderingSettings
+    """How the page images were made."""
+
+    settings: AssemblySettings
+    """The assembly settings used."""
+
+
+class DecisionVerifierVerdict(AnswerVerdict):
+    """The verifier's verdict on a decision at a break whose two judgments differ."""
+
+    corrected: BreakVerdict | None
+    """The whole decision again with every problem fixed; null when the decision
+    passed or cannot be corrected."""
+
+
+class DecisionAnswerFile(_Output):
+    """The contents of ``assembly/decision-<16 hex digits>.json``: one decision.
+
+    A decision is made at a break whose verifier ran and whose two judgments differ.
+    It takes the place of the break's kept verdict.
+    """
+
+    answer: BreakVerdict
+    """The model's accepted decision, with its reason."""
+
+    answered_at: datetime
+    """When the decision was accepted (UTC)."""
+
+    attempts: int
+    """How many answers the model gave: 1 plus the retries used."""
+
+    checks: list[BreakCheckResult]
+    """The result of each page-break check on the decision, in the order the checks
+    run. A decision that still fails one is used and its failures are listed."""
+
+    fingerprint: str
+    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+
+    inputs: DecisionInputs
+    """What the decision depends on."""
+
+    kind: Literal["decision"]
+    """What the answer is about."""
+
+    pydelity_version: str
+    """The pydelity version that wrote the file."""
+
+    schema_version: str
+    """The version of this file's schema, ``"MAJOR.MINOR"``."""
+
+    verification: AnswerVerification[DecisionVerifierVerdict] | None
+    """The verifier's review of the answer, or ``None`` when no verifier reviewed
+    it."""
+
+    @property
+    def kept(self) -> BreakVerdict:
+        """The verifier's correction when it is used, else the answer."""
+
+        verification = self.verification
+        if verification is None or not verification.correction_applied:
+            return self.answer
+        return verification.verdict.corrected or self.answer
+
+
+class DocumentContainer(_Output):
+    """A bordered or shaded box in the document, which can span pages."""
+
+    container: str | None
+    """The ID of the document container this one sits inside, or ``None``."""
+
+    id: str
+    """The container's ID: ``c-`` and the ID of its first page container, such as
+    ``c-p0003-c01``."""
+
+    label: str
+    """The label of its first page container."""
+
+    pages: list[int]
+    """The pages it is on (0-based), in order."""
+
+    pieces: list[ContainerPiece]
+    """Its page containers, in page order."""
+
+
+class LeftOut(_Output):
+    """A piece of page content left out because a page-break verdict names a repeat."""
+
+    cell: int | None
+    """For a cell, its position in its row, from 0; ``None`` otherwise."""
+
+    decided: bool
+    """Whether a decision named it, rather than the break's kept verdict."""
+
+    earlier_page_index: int
+    """The page before the break whose verdict names it (0-based)."""
+
+    item: str
+    """The ID of the item it is, or is part of."""
+
+    page_index: int
+    """The page it is on (0-based)."""
+
+    reason: LeftOutReason
+    """Why it is left out."""
+
+    row: int | None
+    """For a table row or a cell, the row's position in its table, from 0; ``None``
+    otherwise."""
+
+
+class MarkerRecord(_Output):
+    """Words or symbols on a page that say content continues from the page before."""
+
+    cell: int | None
+    """When a table cell carries the marker, the cell's position in its row, from 0;
+    ``None`` otherwise."""
+
+    earlier_page_index: int
+    """The page before the break the marker is about (0-based)."""
+
+    item: str
+    """The ID of the item that carries the marker."""
+
+    page_index: int
+    """The page the marker is on (0-based)."""
+
+    row: int | None
+    """When a table cell carries the marker, the row's position in its table, from
+    0; ``None`` otherwise."""
+
+    text: str
+    """The marker, as printed."""
+
+    unit: str | None
+    """The ID of the unit that holds the marker's item, or ``None`` when the item is
+    left out."""
+
+
+class OutlineLeftOut(_Output):
+    """A heading left out of the outline."""
+
+    reason: str
+    """Why it is left out, such as that it titles a box or a table."""
+
+    unit: str
+    """The heading unit's ID."""
+
+
+class OutlineNode(_Output):
+    """A heading in the outline."""
+
+    parent: str | None
+    """The ID of the heading unit it sits under, or null at the top level."""
+
+    unit: str
+    """The heading unit's ID."""
+
+
+class Unmatched(_Output):
+    """A contents-page entry or bookmark that matches no heading in the outline."""
+
+    reason: str
+    """Why it matches none."""
+
+    ref: str
+    """A contents-page unit's ID, an entry's ID, a row as <unit id>/r<row>, or a
+    bookmark as bookmark-<n>, numbered from 0."""
+
+
+class OutlineAnswer(_Output):
+    """The document's headings as a tree, with what the tree leaves out."""
+
+    left_out: list[OutlineLeftOut]
+    """The heading units left out of the outline, each with why."""
+
+    nodes: list[OutlineNode]
+    """The heading units in the outline, in reading order, each with its parent."""
+
+    unmatched: list[Unmatched]
+    """The contents-page units, entries and rows and the bookmarks that match no
+    heading in the outline, each with why."""
+
+
+class Outline(OutlineAnswer):
+    """The document's headings as a tree.
+
+    It is the outline's answer, or an empty outline when the document has no heading
+    units.
+    """
+
+
+class OutlineInputs(_Output):
+    """What the outline's answer depends on, which its fingerprint covers."""
+
+    instructions: str | None
+    """The user's assembly instructions, if any."""
+
+    model: str
+    """The assembly model, as ``<provider>:<model-id>``."""
+
+    pdf_sha256: str
+    """The PDF's SHA-256 hex digest."""
+
+    prompt_version: int
+    """The version of assembly's prompts."""
+
+    settings: AssemblySettings
+    """The assembly settings used."""
+
+    text: str
+    """The text sent with the PDF: the heading units, the contents-page units, the
+    bookmarks and the survey's profile."""
+
+
+class OutlineVerifierVerdict(AnswerVerdict):
+    """The verifier's verdict on the outline's answer."""
+
+    corrected: OutlineAnswer | None
+    """The whole outline again with every problem fixed; null when the outline passed
+    or cannot be corrected."""
+
+
+class OutlineAnswerFile(_Output):
+    """The contents of ``assembly/outline-<16 hex digits>.json``: the outline."""
+
+    answer: OutlineAnswer
+    """The model's accepted answer."""
+
+    answered_at: datetime
+    """When the answer was accepted (UTC)."""
+
+    attempts: int
+    """How many answers the model gave: 1 plus the retries used."""
+
+    checks: list[AssemblyCheckResult]
+    """The result of each check on the answer, in the order the checks run. An answer
+    that still fails one is used and its failures are listed."""
+
+    fingerprint: str
+    """``sha256:`` fingerprint of ``inputs``; a matching file is reused."""
+
+    inputs: OutlineInputs
+    """What the answer depends on."""
+
+    kind: Literal["outline"]
+    """What the answer is about."""
+
+    pydelity_version: str
+    """The pydelity version that wrote the file."""
+
+    schema_version: str
+    """The version of this file's schema, ``"MAJOR.MINOR"``."""
+
+    verification: AnswerVerification[OutlineVerifierVerdict] | None
+    """The verifier's review of the answer, or ``None`` when no verifier reviewed
+    it."""
+
+    @property
+    def kept(self) -> OutlineAnswer:
+        """The verifier's correction when it is used, else the answer."""
+
+        verification = self.verification
+        if verification is None or not verification.correction_applied:
+            return self.answer
+        return verification.verdict.corrected or self.answer
+
+
+class PlainText(_Output):
+    """One text's plain version."""
+
+    id: str
+    """The text's ID, as the request lists it."""
+
+    plain: str | None
+    """The text as plain words without the marks and notation that annotate them, or
+    null when the text needs no change."""
+
+
+class PlainAnswer(_Output):
+    """The plain versions of a batch of texts."""
+
+    texts: list[PlainText]
+    """One plain version for each text listed, each text once."""
+
+
+class PlainSent(_Output):
+    """A text sent in a batch, for its plain version or its translation."""
+
+    id: str
+    """The text's ID in its batch, such as ``t3``."""
+
+    key: str
+    """``sha256:`` fingerprint of the text, its language and what else the batch's
+    answer depends on. A text whose key matches gets this answer's plain version or
+    translation, whatever the batch's other texts."""
+
+    language: str | None
+    """The text's language, as sent."""
+
+    text: str
+    """The text, as sent."""
+
+
+class PlainInputs(_Output):
+    """What a batch of plain versions depends on.
+
+    Assembly asks for the plain versions of the document's texts, and translation for
+    the plain versions of their translations, each with its own model, settings and
+    instructions.
+    """
+
+    instructions: str | None
+    """The step's instructions: ``advanced.assembly.instructions``, or
+    ``advanced.translation.instructions`` for the plain versions of translations."""
+
+    model: str
+    """The step's model, as ``<provider>:<model-id>``."""
+
+    pdf_sha256: str
+    """The PDF's SHA-256 hex digest."""
+
+    prompt_version: int
+    """The version of assembly's prompts, which plain-version requests use."""
+
+    # Both steps' settings have the same fields, so a file read back gives
+    # AssemblySettings for either. Only the fingerprint depends on them.
+    settings: AssemblySettings | TranslationSettings
+    """The step's settings the answer depends on."""
+
+    texts: list[PlainSent]
+    """The texts sent, in the order the request lists them."""
+
+
+class PlainVerifierVerdict(AnswerVerdict):
+    """The verifier's verdict on a batch of plain versions."""
+
+    corrected: PlainAnswer | None
+    """Every text's plain version again with every problem fixed; null when the
+    answer passed or cannot be corrected."""
+
+
+class PlainAnswerFile(_Output):
+    """The contents of ``assembly/plain-<16 hex digits>.json``: plain versions.
+
+    Translation keeps the plain versions of translations in the same form, in
+    ``translation/plain-<16 hex digits>.json``.
+    """
+
+    answer: PlainAnswer
+    """The model's accepted answer."""
+
+    answered_at: datetime
+    """When the answer was accepted (UTC)."""
+
+    attempts: int
+    """How many answers the model gave: 1 plus the retries used."""
+
+    checks: list[AssemblyCheckResult]
+    """The result of each check on the answer, in the order the checks run. An answer
+    that still fails one is used, its failures are listed, and a text it gives no
+    plain version keeps none."""
+
+    fingerprint: str
+    """``sha256:`` fingerprint of ``inputs``."""
+
+    inputs: PlainInputs
+    """What the answer depends on."""
+
+    kind: Literal["plain"]
+    """What the answer is about."""
+
+    pydelity_version: str
+    """The pydelity version that wrote the file."""
+
+    schema_version: str
+    """The version of this file's schema, ``"MAJOR.MINOR"``."""
+
+    verification: AnswerVerification[PlainVerifierVerdict] | None
+    """The verifier's review of the answer, or ``None`` when no verifier reviewed
+    it."""
+
+    @property
+    def kept(self) -> PlainAnswer:
+        """The verifier's correction when it is used, else the answer."""
+
+        verification = self.verification
+        if verification is None or not verification.correction_applied:
+            return self.answer
+        return verification.verdict.corrected or self.answer
+
+
+class Source(_Output):
+    """The page content a list entry or table cell was copied from."""
+
+    cell: int | None
+    """For a table cell, its position in its row, from 0; ``None`` otherwise."""
+
+    entry: str | None
+    """For a list entry, its ID in the page file, such as ``p0003-007.2``; ``None``
+    otherwise."""
+
+    item: str
+    """The item's ID in the page file."""
+
+    page_index: int
+    """The page (0-based)."""
+
+    row: int | None
+    """For a table cell, the row's position in its table, from 0; ``None``
+    otherwise."""
+
+
+class Text(_Output):
+    """A string of the document's words, with its plain version and translation."""
+
+    language: str | None
+    """The BCP-47 tag of the text's language, from the item it was copied from;
+    ``None`` when page extraction gave none."""
+
+    plain: str | None
+    """The text without the marks and notation that annotate it; ``None`` when no
+    plain version is held."""
+
+    text: str
+    """The text as printed."""
+
+    translation: str | None
+    """The text translated into ``translation.language``; ``None`` when no
+    translation is held."""
+
+    translation_plain: str | None
+    """The translation's plain version; ``None`` when none is held."""
+
+
+class UnitCell(_Output):
+    """One cell of a table unit. A cell covered by another cell's span is left out."""
+
+    col_span: int
+    """How many columns the cell spans: 1 for one column."""
+
+    figures: list[str]
+    """The IDs of the figure units shown in the cell: those the chain's answer
+    gives, then those page extraction placed in the page cells it holds, in reading
+    order."""
+
+    row_span: int
+    """How many rows the cell spans: 1 for one row."""
+
+    sources: list[Source]
+    """The page cells its text was copied from, in order."""
+
+    text: Text | None
+    """The cell's text; ``None`` when the cell is empty."""
+
+
+class UnitEntry(_Output):
+    """One entry of a list unit."""
+
+    id: str
+    """The entry's ID: its unit's ID and its position from 1, such as
+    ``u-p0003-007.2``."""
+
+    level: int
+    """How deeply the entry is nested: 0 for the top level."""
+
+    marker: str | None
+    """The entry's bullet or number as printed, from its first source, or ``None``."""
+
+    sources: list[Source]
+    """The page entries or text items its text was copied from, in order."""
+
+    text: Text
+    """The entry's text."""
+
+
+class UnitField(_Output):
+    """A form field's content."""
+
+    checked: bool | None
+    """Whether a checkbox or radio button is marked; ``None`` for other fields."""
+
+    field_type: FieldItemType
+    """The field's type."""
+
+    fillable_name: str | None
+    """The name of the PDF's fillable form field this is, or ``None``."""
+
+    options: list[Text]
+    """The choices of a choice field; empty for other fields."""
+
+    prompt: Text | None
+    """The field's printed label or question, or ``None``."""
+
+    value: Text | None
+    """The value filled in or written on the field, or ``None`` when it is empty."""
+
+
+class UnitFigure(_Output):
+    """A figure's content."""
+
+    crop: str
+    """The figure's image, cut from the page: its path relative to the output folder,
+    such as ``figures/p0003-004.png``."""
+
+    description: Text
+    """What the figure shows, in the page file's ``description_language``. It can
+    differ from the language of the text inside the figure."""
+
+    text: Text | None
+    """Any text inside the figure, in the item's ``language``, or ``None``."""
+
+
+class UnitPiece(_Output):
+    """One page item a unit was made from."""
+
+    bbox: list[float]
+    """The item's ``[x0, y0, x1, y1]`` in points on the displayed page."""
+
+    container: str | None
+    """The ID of the page container the item sits inside, or ``None``."""
+
+    entries: list[str] | None
+    """For a list item, the IDs of its entries the unit holds; ``None`` for other
+    kinds."""
+
+    item: str
+    """The item's ID in the page file."""
+
+    page_index: int
+    """The page (0-based)."""
+
+
+class UnitTable(_Output):
+    """A table unit's content: rows of cells, with spans as in HTML."""
+
+    header_rows: int
+    """How many rows at the top are header rows."""
+
+    rows: list[list[UnitCell]]
+    """The rows from top to bottom, each with its cells in reading order."""
+
+
+class Unit(_Output):
+    """One unit of the document: an item, or items joined across pages."""
+
+    caption_of: str | None
+    """For a caption, the ID of the unit that holds the item it captions; ``None``
+    for other units, and when that item is left out or does not exist."""
+
+    container: str | None
+    """The ID of the document container its first piece sits inside, or ``None``."""
+
+    entries: list[UnitEntry] | None
+    """A list's entries in reading order; ``None`` for other kinds."""
+
+    field: UnitField | None
+    """A field's content; ``None`` for other kinds."""
+
+    figure: UnitFigure | None
+    """A figure's content; ``None`` for other kinds."""
+
+    id: str
+    """The unit's ID: ``u-`` and the ID of its earliest item, such as
+    ``u-p0003-007``."""
+
+    joined: bool
+    """Whether the unit joins items from more than one page."""
+
+    kind: ItemKind
+    """What kind of content the unit holds. A unit made from one item has that
+    item's kind, and a unit built from a chain's answer has the kind the answer
+    gives it."""
+
+    label: str
+    """The label of its earliest item of the unit's kind, or of its earliest item
+    when none has that kind."""
+
+    latex: str | None
+    """A formula in LaTeX; ``None`` for other kinds."""
+
+    pages: list[int]
+    """The pages it was made from (0-based), in order."""
+
+    pieces: list[UnitPiece]
+    """The page items it was made from, in reading order."""
+
+    role: ItemRole
+    """The role of its earliest item of the unit's kind, or of its earliest item when
+    none has that kind. A table joined across pages whose first piece is a heading
+    has its table's role."""
+
+    section_path: list[str]
+    """The IDs of the outline headings it sits under, outermost first; empty when it
+    sits under none."""
+
+    section_path_text: list[str]
+    """The printed text of each heading in ``section_path``, in the same order. A
+    heading with no text gives its label, and an ID that names no unit gives an
+    empty string."""
+
+    table: UnitTable | None
+    """A table's content; ``None`` for other kinds."""
+
+    text: Text | None
+    """The text of a text, code or formula unit; ``None`` for other kinds."""
+
+
+class TranslationInputs(_Output):
+    """What the translations depend on, which their fingerprint covers."""
+
+    assembly_fingerprint: str
+    """The fingerprint of the assembly the translations were made for."""
+
+    instructions: str | None
+    """The user's translation instructions, if any."""
+
+    model: str
+    """The translation model, as ``<provider>:<model-id>``."""
+
+    plain_text: bool
+    """Whether translations get plain versions."""
+
+    prompt_version: int
+    """The version of translation's prompts."""
+
+    settings: TranslationSettings
+    """The translation settings used."""
+
+    translate_to: str
+    """The language translated into, as a BCP-47 tag."""
+
+
+class TranslationRecord(_Output):
+    """How the document's translations were made."""
+
+    answers: list[AnswerRecord]
+    """The model answers the translations and their plain versions were taken from,
+    batches of translations first, each in the order of its first text; empty while
+    the translations are held from an earlier run, or when no model answer was
+    needed."""
+
+    fingerprint: str | None
+    """``sha256:`` fingerprint of ``inputs``; ``None`` while the translations are held
+    from an earlier run."""
+
+    inputs: TranslationInputs | None
+    """What the translations depend on; ``None`` while they are held from an earlier
+    run."""
+
+    language: str
+    """The language of the translations, as a BCP-47 tag."""
+
+    translated_at: datetime
+    """When the translations were made (UTC)."""
+
+    verified: bool
+    """Whether translation's verifier was on and reviewed every model answer used."""
+
+
+class DocumentFile(_Output):
+    """The contents of ``document.json``: the whole PDF as one document."""
+
+    assembly: AssemblyRecord
+    """How the document was assembled."""
+
+    containers: list[DocumentContainer]
+    """The document's bordered or shaded boxes, in order of their first page."""
+
+    decisions: list[BreakDecision]
+    """The decisions on breaks whose two judgments differ, in break order."""
+
+    furniture: list[Unit]
+    """The page furniture, such as running headers, footers and page numbers, in
+    reading order, outside the reading flow; empty with
+    ``advanced.assembly.keep_page_furniture``, which places it in ``units``."""
+
+    issues: list[ReviewIssue]
+    """Assembly's review issues, then translation's."""
+
+    left_out: list[LeftOut]
+    """The pieces of page content left out as repeats, in page order."""
+
+    markers: list[MarkerRecord]
+    """The continuation markers, in page order."""
+
+    outline: Outline
+    """The document's headings as a tree."""
+
+    page_count: int
+    """The PDF's number of pages."""
+
+    pdf_sha256: str
+    """The PDF's SHA-256 hex digest."""
+
+    pydelity_version: str
+    """The pydelity version that wrote the file."""
+
+    schema_version: str
+    """The version of this file's schema, ``"MAJOR.MINOR"``."""
+
+    translation: TranslationRecord | None
+    """How the translations were made; ``None`` when the document holds none."""
+
+    units: list[Unit]
+    """The reading flow: the document's units in reading order."""

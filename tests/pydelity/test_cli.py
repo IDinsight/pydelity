@@ -20,6 +20,7 @@ from typer.testing import Result
 # Package Library
 import pydelity
 
+from pydelity.assembling.chains import unit_texts
 from pydelity.errors import ExitCode
 from tests.fixtures.mock_providers import MockProviders
 
@@ -88,7 +89,7 @@ def test_a_missing_api_key_stops_after_saving_the_facts(
     assert loaded.record.status == "failed"
 
 
-def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(
+def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PLR0915 - four runs in a row
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
@@ -99,8 +100,10 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(
     The output goes to the default folder, named after the PDF. The run stops after
     the new survey and tells how to go on. The same command again reuses the survey,
     extracts the pages with no verifier, which its estimate leaves out too, and
-    pauses after the new page files. A third run reuses both and verifies the page
-    break, with its estimate before the request.
+    pauses after the new page files. A third run reuses both, verifies the page
+    break with its estimate before the request, and pauses after the new verdict
+    files. A fourth run reuses all three, assembles the document and lists its
+    review issue in the summary.
     """
 
     mock = mock_providers(**canned_answers(_SCAN))
@@ -116,13 +119,14 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(
         ("survey", "completed"),
         ("extraction", "skipped"),
         ("page_breaks", "skipped"),
+        ("assembly", "skipped"),
     ]
     assert "Survey cost estimate: about $" in result.stderr
     assert "Extraction cost estimate" not in result.stderr
     assert (
-        "Run paused: survey completed, extraction skipped, page_breaks skipped; cost "
-        "$0.02 this run (survey $0.02), $0.02 in the output folder; 0 review issues"
-        in result.stderr
+        "Run paused: survey completed, extraction skipped, page_breaks skipped, "
+        "assembly skipped; cost $0.02 this run (survey $0.02), $0.02 in the output "
+        "folder; 0 review issues" in result.stderr
     )
     assert "Paused after the new survey." in result.stderr
     assert "run pydelity again to extract the pages" in result.stderr
@@ -140,6 +144,7 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(
         ("survey", "reused"),
         ("extraction", "completed"),
         ("page_breaks", "skipped"),
+        ("assembly", "skipped"),
     ]
     assert "Extraction cost estimate: about $" in resumed.stderr
     assert "(2 pages, up to 6 requests to anthropic:claude-opus-5-5)" in resumed.stderr
@@ -159,16 +164,50 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(
     ][-1] == ("page_breaks", 0, "judge")
     assert _sent(mock) == ["upload"] + ["model"] * 4
     record = _record(str(folder))
-    assert record.status == "completed"
+    assert record.status == "paused"
     assert [(step.name, step.status) for step in record.steps] == [
         ("survey", "reused"),
         ("extraction", "reused"),
         ("page_breaks", "completed"),
+        ("assembly", "skipped"),
     ]
     assert "Page-break verification cost estimate: about $" in judged.stderr
     assert "(1 break, up to 3 requests to anthropic:claude-opus-5-5)" in judged.stderr
     assert "page_breaks completed (1 break: 1 judged, 0 reused)" in judged.stderr
-    assert "Paused" not in judged.stderr
+    assert "Assembly cost estimate" not in judged.stderr
+    assert (
+        "Paused after page-break verification wrote new verdict files." in judged.stderr
+    )
+    assert "run pydelity again to assemble the document" in judged.stderr
+
+    assembled = run_cli([str(pdf_path(_SCAN)), "--yes"])
+
+    assert assembled.exit_code == ExitCode.COMPLETED, assembled.output
+    # The outline and the plain versions are asked for at the same time.
+    assert sorted(str(request.agent) for request in mock.requests[-2:]) == [
+        "outliner",
+        "simplifier",
+    ]
+    assert _sent(mock) == ["upload"] + ["model"] * 6
+    record = _record(str(folder))
+    assert record.status == "completed"
+    assert [(step.name, step.status) for step in record.steps] == [
+        ("survey", "reused"),
+        ("extraction", "reused"),
+        ("page_breaks", "reused"),
+        ("assembly", "completed"),
+    ]
+    assert "Assembly cost estimate: about $" in assembled.stderr
+    assert "(up to 6 requests to anthropic:claude-opus-5-5)" in assembled.stderr
+    assert "assembly completed (31 units in the reading flow" in assembled.stderr
+    assert "document.json" in assembled.stderr
+    assert "Review issues by check: heading_left_out 1" in assembled.stderr
+    assert (
+        "assembly, unit u-p0000-002, item p0000-002: page 1: heading_left_out"
+        in assembled.stderr
+    )
+    assert "Paused" not in assembled.stderr
+    assert (folder / "document.json").is_file()
 
 
 def test_a_pdf_the_provider_rejects_ends_with_its_message(
@@ -340,6 +379,40 @@ def test_invalid_options_are_all_named_and_nothing_runs(
     assert not Path("out").exists()
 
 
+@pytest.mark.parametrize("option", ["--no-plain-text", "-npt"])
+def test_no_plain_text_makes_no_plain_versions_and_leaves_them_out_of_the_estimate(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    option: str,
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+) -> None:
+    """``--no-plain-text`` and ``-npt`` turn plain versions off for the run.
+
+    Assembly sends no plain-version request, and its estimate counts only the
+    outline's and the chain's requests, where plain versions would add three more.
+    The summary names no plain versions, and no text of ``document.json`` has one.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+
+    result = run_cli([str(pdf_path(_SCAN)), "-y", "-d", "out", "-np", option])
+
+    assert result.exit_code == ExitCode.COMPLETED, result.output
+    agents = [request.agent for request in mock.requests if request.route == "model"]
+    assert agents[-1] == "outliner"
+    assert "simplifier" not in agents
+    assert "Assembly cost estimate: about $" in result.stderr
+    assert "(up to 6 requests to anthropic:claude-opus-5-5)" in result.stderr
+    assert "plain version" not in result.stderr
+    document = pydelity.load("out").document
+    assert document is not None
+    assert not document.assembly.inputs.plain_text
+    texts = [text for unit in document.units for text in unit_texts(unit)]
+    assert texts
+    assert all(text.plain is None for text in texts)
+
+
 def test_over_max_cost_and_a_no_stops_with_nothing_sent(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
@@ -436,10 +509,10 @@ def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
     """``-p 2 -np`` surveys the PDF and extracts only page 2 in the same run.
 
     The estimate before spending covers the survey and page extraction. Page 1 has
-    no page file, so page-break verification makes no request, is skipped with a
-    warning naming page 1, and the run still completes. The summary gives each
-    step's status, page counts and cost, and lists the page's review issue with its
-    step, its page numbered from 1 and its item.
+    no page file, so page-break verification and assembly make no request, are
+    skipped with a warning naming page 1, and the run still completes. The summary
+    gives each step's status, page counts and cost, and lists the page's review issue
+    with its step, its page numbered from 1 and its item.
     """
 
     answers = canned_answers(_SCAN)
@@ -462,6 +535,7 @@ def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
         ("survey", "completed"),
         ("extraction", "completed"),
         ("page_breaks", "skipped"),
+        ("assembly", "skipped"),
     ]
     (warning,) = record.warnings
     assert (warning.code, warning.step, warning.details) == (
@@ -470,9 +544,10 @@ def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
         {"page_indexes": [0]},
     )
     assert warning.message == (
-        "Page-break verification needs a current page file for every page, and page "
-        "1 has none. Run pydelity again without --pages (pages in the config file), "
-        "or with pages that include it, to verify the page breaks."
+        "Page-break verification and assembly need a current page file for every "
+        "page, and page 1 has none. Run pydelity again without --pages (pages in the "
+        "config file), or with pages that include it, to verify the page breaks and "
+        "assemble the document."
     )
     assert "Paused" not in result.stderr
     assert "Extraction cost estimate: about $" in result.stderr
@@ -480,7 +555,8 @@ def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
     assert "Page-break verification cost estimate" not in result.stderr
     assert (
         "Run completed: survey completed, extraction completed (1 page selected: 1 "
-        "extracted, 0 reused), page_breaks skipped; cost $0.10 this run (survey "
+        "extracted, 0 reused), page_breaks skipped, assembly skipped; cost $0.10 "
+        "this run (survey "
         "$0.02, extraction $0.07)"
     ) in result.stderr
     assert (
@@ -561,6 +637,48 @@ def test_the_removed_instructions_option_is_an_unknown_option(
     assert not Path("out").exists()
 
 
+@pytest.mark.parametrize("option", ["--translate-to", "-t"])
+def test_translate_to_translates_the_document_after_assembly(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    option: str,
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+) -> None:
+    """``--translate-to`` and ``-t`` turn translation on into the language they name.
+
+    The estimate before spending adds translation, the translation request names
+    the language, the run records a translation step after assembly, the summary
+    counts the texts translated into it, and every text of ``document.json`` holds
+    its translation.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+
+    result = run_cli([str(pdf_path(_SCAN)), "-y", "-d", "out", "-np", option, "fr"])
+
+    assert result.exit_code == ExitCode.COMPLETED, result.output
+    (request,) = [request for request in mock.requests if request.agent == "translator"]
+    assert request.target == "batch 1"
+    assert "Translation into fr, batch 1 of 1." in json.dumps(request.body)
+    assert [(step.name, step.status) for step in _record().steps][-2:] == [
+        ("assembly", "completed"),
+        ("translation", "completed"),
+    ]
+    assert "Translation cost estimate: about $" in result.stderr
+    assert (
+        "translation completed (36 texts into fr: 36 sent, 0 reused, 0 already in "
+        "it; 36 plain versions made)" in result.stderr
+    )
+    document = pydelity.load("out").document
+    assert document is not None
+    assert document.translation is not None
+    assert document.translation.language == "fr"
+    texts = [text for unit in document.units for text in unit_texts(unit)]
+    assert texts
+    assert all(text.translation == f"[fr] {text.text}" for text in texts)
+
+
 @pytest.mark.parametrize("option", ["--verify", "-vf"])
 def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # noqa: PLR0913, PLR0917 - fixtures
     canned_answers: Callable[[str], dict[str, object]],
@@ -572,11 +690,12 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
 ) -> None:
     """``--verify`` and ``-vf`` turn every step's verifier on.
 
-    The survey, each page and the break each get a verifier request after their
-    own, the estimate before spending names page extraction's and page-break
-    verification's verifiers and counts their requests, and the ledger names each
-    agent. The survey and the page files hold the verifiers' reviews, and the
-    verdict file holds the verifier's second judgment, which matches the first.
+    The survey, each page, the break and each of assembly's answers get a verifier
+    request after their own, the estimate before spending names each step's
+    verifier and counts its requests, and the ledger names each agent. The survey
+    and the page files hold the verifiers' reviews, the verdict file holds the
+    verifier's second judgment, which matches the first, and ``document.json``
+    says that assembly's answers were reviewed.
     """
 
     mock = mock_providers(**canned_answers(_SCAN), survey_verdicts=[survey_verdict()])
@@ -597,7 +716,15 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
         (1, None, "extractor"),
         (1, None, "verifier"),
     ]
-    assert agents[6:] == [(None, 0, None), (None, 0, None)]
+    assert agents[6:8] == [(None, 0, None), (None, 0, None)]
+    assert len(agents) == 12
+    # The outline and the plain versions can run at the same time.
+    assert sorted(f"{r.agent} {r.reviews}" for r in mock.requests[-4:]) == [
+        "outliner None",
+        "simplifier None",
+        "verifier outliner",
+        "verifier simplifier",
+    ]
     assert "Extraction with its verifier cost estimate: about $" in result.stderr
     assert "(2 pages, up to 12 requests to anthropic:claude-opus-5-5)" in result.stderr
     assert (
@@ -605,14 +732,25 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
         in result.stderr
     )
     assert "(1 break, up to 6 requests to anthropic:claude-opus-5-5)" in result.stderr
+    assert "Assembly with its verifier cost estimate: about $" in result.stderr
+    assert "(up to 24 requests to anthropic:claude-opus-5-5)" in result.stderr
+    assert "2 answers reviewed by the verifier" in result.stderr
     loaded = pydelity.load("out")
     assert [(line.step, line.agent) for line in loaded.ledger[:2]] == [
         ("survey", "surveyor"),
         ("survey", "verifier"),
     ]
-    assert [(line.step, line.page_index, line.agent) for line in loaded.ledger[6:]] == [
+    assert [
+        (line.step, line.page_index, line.agent) for line in loaded.ledger[6:8]
+    ] == [
         ("page_breaks", 0, "judge"),
         ("page_breaks", 0, "verifier"),
+    ]
+    assert sorted((line.step, line.agent) for line in loaded.ledger[8:]) == [
+        ("assembly", "outliner"),
+        ("assembly", "simplifier"),
+        ("assembly", "verifier"),
+        ("assembly", "verifier"),
     ]
     assert loaded.survey is not None
     assert loaded.survey.verification is not None
@@ -620,6 +758,12 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
     (verdict,) = loaded.breaks
     assert verdict.verification is not None
     assert verdict.verification.differences == []
+    assert loaded.document is not None
+    assert loaded.document.assembly.verified
+    assert all(
+        answer.verification is not None and answer.verification.passed
+        for answer in loaded.document.assembly.answers
+    )
 
 
 def test_verify_counts_the_survey_s_verifier_in_the_estimate_and_the_question(

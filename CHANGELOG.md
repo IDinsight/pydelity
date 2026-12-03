@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/IDinsight/pydelity/compare/v0.4.0...v0.5.0) (2026-12-03)
+
+
+### Features
+
+* assemble document.json and add optional translation ([#31](https://github.com/IDinsight/pydelity/issues/31)) ([06be310](https://github.com/IDinsight/pydelity/commit/06be3100588c92bcec6cfd03e73695157f81f153))
+
 ## [0.4.0](https://github.com/IDinsight/pydelity/compare/v0.3.0...v0.4.0) (2026-11-30)
 
 

@@ -64,6 +64,10 @@ _OPENAI_PDF_TEXT_TOKENS = 3_000
 # when given an expiry.
 _OPENAI_UPLOAD_EXPIRY_HOURS = (1, 720)
 
+# The assembly model used when neither ``advanced.assembly.model`` nor ``model`` is
+# set.
+DEFAULT_ASSEMBLY_MODEL = "anthropic:claude-opus-5-5"
+
 # The page extraction model used when neither ``advanced.extraction.model`` nor
 # ``model`` is set.
 DEFAULT_EXTRACTION_MODEL = "anthropic:claude-opus-5-5"
@@ -74,6 +78,10 @@ DEFAULT_PAGE_BREAKS_MODEL = "anthropic:claude-opus-5-5"
 
 # The survey model used when ``model`` is not set.
 DEFAULT_SURVEY_MODEL = "anthropic:claude-opus-5-5"
+
+# The translation model used when neither ``advanced.translation.model`` nor ``model``
+# is set.
+DEFAULT_TRANSLATION_MODEL = "anthropic:claude-opus-5-5"
 
 # How hard the model thinks before answering.
 type Effort = Literal["low", "medium", "high"]

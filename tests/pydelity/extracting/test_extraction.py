@@ -224,7 +224,12 @@ def _figure_page(answer_item: Callable[..., AnswerItem]) -> dict[str, object]:
     return _answer(
         answer_item(
             box=[0, 0, 1000, 1000],
-            figure={"description": "A photograph.", "text": None},
+            figure={
+                "cell": None,
+                "description": "A photograph.",
+                "description_language": "en",
+                "text": None,
+            },
             kind="figure",
             label="Figure",
             language=None,
@@ -398,6 +403,31 @@ def _survey_answer(
     return answer
 
 
+def _table_picture_pdf() -> Path:
+    """Write a one-page PDF that places one picture, 94 by 60 points, in a table.
+
+    The page has no text layer, so its text is not compared. The picture's box on
+    the grid is ``[500, 379, 654, 455]``.
+
+    Returns
+    -------
+    Path
+        The PDF, ``table.pdf`` in the current folder.
+    """
+
+    path = Path("table.pdf")
+    pixmap = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 4, 4), False)
+    pixmap.clear_with(128)
+    with pymupdf.open() as document:
+        page = document.new_page(height=792, width=612)
+        page.draw_rect(pymupdf.Rect(61, 237, 551, 396), color=(0, 0, 0))
+        page.insert_image(
+            pymupdf.Rect(306, 300, 400, 360), keep_proportion=False, pixmap=pixmap
+        )
+        document.save(path)
+    return path
+
+
 def _text_answer(
     answer_item: Callable[..., AnswerItem], *, lines: Sequence[str]
 ) -> dict[str, object]:
@@ -543,6 +573,7 @@ def test_a_failed_page_stops_the_run_and_the_next_run_extracts_only_what_is_miss
         "reused",
         "completed",
         "skipped",
+        "skipped",
     ]
     assert sorted(_page_requests(retry)) == [(1, "extractor"), (2, "extractor")]
     assert [page.page_index for page in result.pages] == [0, 1, 2]
@@ -668,6 +699,82 @@ def test_a_page_file_naming_a_missing_crop_is_extracted_again(
     assert not any(leftover.exists() for leftover in leftovers)
 
 
+def test_a_page_file_whose_figure_has_no_cell_is_extracted_again(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """A figure without the table cell it is shown in makes the page file damaged.
+
+    The warning names the missing field, only that page is extracted again, and its
+    new page file holds the field. The page file of a page with no figure is reused.
+    """
+
+    pdf = _blank_pdf(pages=2)
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels, artifacts=[])],
+        page_answers={
+            0: {"extractor": _figure_page(answer_item)},
+            1: {"extractor": _answer(answer_item())},
+        },
+    )
+    pydelity.extract(pdf, output_dir="out")
+    first_page = Path("out/pages/0000.json")
+    second_page = Path("out/pages/0001.json")
+    stored = json.loads(first_page.read_text(encoding="utf-8"))
+    del stored["items"][0]["figure"]["cell"]
+    first_page.write_text(json.dumps(stored), encoding="utf-8")
+    second_before = second_page.read_bytes()
+    before = len(_page_requests(mock))
+
+    with pytest.warns(PydelityWarning, match=r"cell: Field required"):
+        pydelity.extract(pdf, output_dir="out")
+
+    assert _page_requests(mock)[before:] == [(0, "extractor")]
+    again = json.loads(first_page.read_text(encoding="utf-8"))
+    assert "cell" in again["items"][0]["figure"]
+    assert again["items"][0]["figure"]["cell"] is None
+    assert second_page.read_bytes() == second_before
+
+
+def test_a_page_file_whose_figure_has_no_description_language_is_extracted_again(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """A figure without its description's language makes the page file damaged.
+
+    The warning names the missing field, only that page is extracted again, and its
+    new page file holds the language. The page file of a page with no figure is
+    reused.
+    """
+
+    pdf = _blank_pdf(pages=2)
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels, artifacts=[])],
+        page_answers={
+            0: {"extractor": _figure_page(answer_item)},
+            1: {"extractor": _answer(answer_item())},
+        },
+    )
+    pydelity.extract(pdf, output_dir="out")
+    first_page = Path("out/pages/0000.json")
+    second_page = Path("out/pages/0001.json")
+    stored = json.loads(first_page.read_text(encoding="utf-8"))
+    del stored["items"][0]["figure"]["description_language"]
+    first_page.write_text(json.dumps(stored), encoding="utf-8")
+    second_before = second_page.read_bytes()
+    before = len(_page_requests(mock))
+
+    with pytest.warns(PydelityWarning, match=r"description_language: Field required"):
+        pydelity.extract(pdf, output_dir="out")
+
+    assert _page_requests(mock)[before:] == [(0, "extractor")]
+    again = json.loads(first_page.read_text(encoding="utf-8"))
+    assert again["items"][0]["figure"]["description_language"] == "en"
+    assert second_page.read_bytes() == second_before
+
+
 def test_a_page_no_verifier_reviewed_keeps_its_extraction_and_lists_each_difference(
     answer_item: Callable[..., AnswerItem],
     log_messages: list[tuple[str, str]],
@@ -704,6 +811,7 @@ def test_a_page_no_verifier_reviewed_keeps_its_extraction_and_lists_each_differe
         ("form_fields", 0),
         ("text_dropped", 1),
         ("text_added", 1),
+        ("images_dropped", 0),
     ]
     assert [(issue.check, issue.message) for issue in page.issues] == [
         (hint.name, difference.message)
@@ -724,6 +832,71 @@ def test_a_page_no_verifier_reviewed_keeps_its_extraction_and_lists_each_differe
         if "review issues" in text and "index 0" in text
     ]
     assert ", 2 review issues, no verifier; " in logged
+
+
+@pytest.mark.parametrize("verify", [False, True], ids=["no_verifier", "passed"])
+def test_a_picture_left_out_of_a_table_is_listed_or_shown_to_the_verifier(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+    verify: bool,
+) -> None:
+    """A table whose picture no figure item covers differs from the images hint.
+
+    The answer gives the table and leaves out the picture in its second row. The
+    difference never sends the answer back. With the verifier off, the page lists it
+    as a review issue naming the table's ID. With the verifier on, its request shows
+    the difference under the hints heading, and a passing verdict lists nothing.
+    """
+
+    pdf = _table_picture_pdf()
+    table = answer_item(
+        box=[100, 300, 900, 500],
+        kind="table",
+        ref="t1",
+        table={
+            "header_rows": 1,
+            "rows": [
+                [
+                    {"col_span": 1, "row_span": 1, "text": "Animal"},
+                    {"col_span": 1, "row_span": 1, "text": "Picture"},
+                ],
+                [
+                    {"col_span": 1, "row_span": 1, "text": "Cat"},
+                    {"col_span": 1, "row_span": 1, "text": None},
+                ],
+            ],
+        },
+        text=None,
+    )
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels, artifacts=[])],
+        page_answers={0: {"extractor": _answer(table), "verifier": _PASSED}},
+    )
+    difference = (
+        "images_dropped: table 't1' holds an image at [500, 379, 654, 455] on the "
+        "grid that no figure item covers"
+    )
+
+    (page,) = pydelity.extract(
+        pdf, advanced={"extraction": {"verify": verify}}, output_dir="out"
+    )
+
+    assert _page_requests(mock)[1:] == [(0, "extractor")] + (
+        [(0, "verifier")] if verify else []
+    )
+    assert all(check.passed and check.attempts == 1 for check in page.checks)
+    hints = {hint.name: hint.differences for hint in page.hints if hint.differences}
+    assert list(hints) == ["images_dropped"]
+    assert hints["images_dropped"][0].details["box"] == [500, 379, 654, 455]
+    if verify:
+        assert _verifier_sections(mock) == (["none"], [f"- {difference}"])
+        assert page.issues == []
+    else:
+        assert [
+            (issue.check, issue.item_id, issue.page_index, issue.step, issue.message)
+            for issue in page.issues
+        ] == [("images_dropped", "p0000-001", 0, "extraction", difference)]
 
 
 def test_an_answer_becomes_a_page_file_with_ids_points_and_links(
@@ -760,7 +933,12 @@ def test_an_answer_becomes_a_page_file_with_ids_points_and_links(
         answer_item(
             box=[150, 250, 850, 600],
             container="c1",
-            figure={"description": "A bar chart.", "text": None},
+            figure={
+                "cell": None,
+                "description": "A bar chart.",
+                "description_language": "en",
+                "text": None,
+            },
             kind="figure",
             label="Figure",
             language=None,
@@ -1493,7 +1671,12 @@ def test_the_same_answer_gives_the_same_items_and_containers_again(
         answer_item(
             box=[150, 250, 850, 600],
             container="c1",
-            figure={"description": "A seal.", "text": "OFFICIAL"},
+            figure={
+                "cell": None,
+                "description": "A seal.",
+                "description_language": "en",
+                "text": "OFFICIAL",
+            },
             kind="figure",
             label="Figure",
             ref="f1",

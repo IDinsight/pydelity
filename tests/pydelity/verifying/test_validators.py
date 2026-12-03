@@ -17,7 +17,7 @@ other.
 """
 
 # Standard Library
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 # Third Party Library
 import pytest
@@ -42,6 +42,9 @@ from pydelity.verifying.validators import (
 
 # What every check finds in a verdict that passes them all.
 _NO_FAILURES = {name: [] for name in CHECKS}
+
+# The joins that carry a table on, whose pieces list the cells that go on.
+_TABLE_JOINS = ("append_rows", "merge_split_row")
 
 
 def _box_pages(
@@ -202,6 +205,7 @@ def _piece(
 
     piece: dict[str, object] = {
         "cell_joins": None,
+        "continuing_cells": [] if join in _TABLE_JOINS else None,
         "earlier_entry": None,
         "earlier_item": earlier_item,
         "join": join,
@@ -214,6 +218,70 @@ def _piece(
     }
     piece.update(changes)
     return piece
+
+
+def _plan_pages(
+    page_file: Callable[..., PageFile],
+    page_item: Callable[..., Item],
+    *,
+    later_label: str | None,
+) -> tuple[PageFile, PageFile]:
+    """Build the pages on either side of a break in a plan whose week label spans rows.
+
+    Parameters
+    ----------
+    page_file
+        The fixture that builds a page file.
+    page_item
+        The fixture that builds an item.
+    later_label
+        The text of the later table's cell under the label, ``None`` for an empty
+        cell.
+
+    Returns
+    -------
+    tuple[PageFile, PageFile]
+        Page index 7, whose table has a header row, then "Week 1" spanning its last
+        two rows beside "Counting" and "Number bonds". Page index 8, whose table
+        repeats the header row, then a cell under the label spanning its last two
+        rows beside "Shapes" and "Patterns".
+    """
+
+    def table(item_id: str, rows: Sequence[Sequence[tuple[str | None, int]]]) -> Item:
+        """Build a table item with one header row and these cells and row spans."""
+
+        return page_item(
+            item_id,
+            kind="table",
+            table={
+                "header_rows": 1,
+                "rows": [
+                    [
+                        {"col_span": 1, "row_span": span, "text": text}
+                        for text, span in row
+                    ]
+                    for row in rows
+                ],
+            },
+            text=None,
+        )
+
+    header = [("Week", 1), ("Topic", 1)]
+    earlier = page_file(
+        7,
+        table(
+            "p0007-001",
+            [header, [("Week 1", 2), ("Counting", 1)], [("Number bonds", 1)]],
+        ),
+    )
+    later = page_file(
+        8,
+        table(
+            "p0008-001",
+            [header, [(later_label, 2), ("Shapes", 1)], [("Patterns", 1)]],
+        ),
+    )
+    return earlier, later
 
 
 def _statistics_pages(
@@ -520,12 +588,155 @@ def test_a_new_entry_into_text_and_a_repeat_text_join_fail_the_joins_check(
                     details={"item": "p0007-002"},
                     message="joins: piece 1 (p0007-002 to p0008-003) joins text with "
                     "text_join repeat, but text joins with space, no_space or "
-                    "dehyphenate. repeat is only for the cell_joins of "
-                    "merge_split_row",
+                    "dehyphenate. repeat is only for cells, in cell_joins and "
+                    "continuing_cells",
                     page_index=7,
                 )
             ]
         },
+    ]
+
+
+@pytest.mark.parametrize(
+    ("join", "cells", "cell_joins", "message", "page_index"),
+    [
+        pytest.param(
+            "append_rows",
+            [
+                {
+                    "earlier_cell": 5,
+                    "earlier_row": 1,
+                    "later_cell": 0,
+                    "text_join": "space",
+                }
+            ],
+            None,
+            "continuing_cells[0] names cell 5 of row 1 of p0007-001, which p0007-001 "
+            "does not have",
+            7,
+            id="an earlier cell the table does not have",
+        ),
+        pytest.param(
+            "append_rows",
+            [
+                {
+                    "earlier_cell": 1,
+                    "earlier_row": 1,
+                    "later_cell": None,
+                    "text_join": None,
+                }
+            ],
+            None,
+            "continuing_cells[0] names cell 1 of row 1 of p0007-001, whose rows end at "
+            "row 1, but a cell that goes on past the break reaches row 2, the last row "
+            "of p0007-001",
+            7,
+            id="an earlier cell whose rows end above the last row",
+        ),
+        pytest.param(
+            "append_rows",
+            [
+                {
+                    "earlier_cell": 0,
+                    "earlier_row": 1,
+                    "later_cell": 2,
+                    "text_join": "space",
+                }
+            ],
+            None,
+            "continuing_cells[0] names cell 2 as its later cell, but row 1 of "
+            "p0008-001, its first row after the repeated header rows, has 2 cells",
+            8,
+            id="a later cell the first row after the header does not have",
+        ),
+        pytest.param(
+            "append_rows",
+            [
+                {
+                    "earlier_cell": 0,
+                    "earlier_row": 1,
+                    "later_cell": None,
+                    "text_join": "space",
+                }
+            ],
+            None,
+            "continuing_cells[0] has no later cell, so its text_join must be null",
+            7,
+            id="a text join with no later cell",
+        ),
+        pytest.param(
+            "append_rows",
+            [
+                {
+                    "earlier_cell": 0,
+                    "earlier_row": 1,
+                    "later_cell": 0,
+                    "text_join": "space",
+                },
+                {
+                    "earlier_cell": 0,
+                    "earlier_row": 1,
+                    "later_cell": None,
+                    "text_join": None,
+                },
+            ],
+            None,
+            "names cell 0 of row 1 of p0007-001 in 2 continuing cells, and each cell "
+            "goes on in one at most",
+            7,
+            id="an earlier cell named twice",
+        ),
+        pytest.param(
+            "merge_split_row",
+            [
+                {
+                    "earlier_cell": 0,
+                    "earlier_row": 1,
+                    "later_cell": 0,
+                    "text_join": "space",
+                }
+            ],
+            ["space", "space"],
+            "continuing_cells[0] names cell 0 of row 1 of p0008-001 as its later cell, "
+            "so that cell's value in cell_joins must be null, not space",
+            8,
+            id="a named later cell with a value in cell_joins",
+        ),
+    ],
+)
+def test_a_continuing_cell_that_breaks_its_rules_fails_the_joins_check(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    cell_joins: list[str] | None,
+    cells: list[dict[str, object]],
+    join: str,
+    message: str,
+    page_file: Callable[..., PageFile],
+    page_index: int,
+    page_item: Callable[..., Item],
+) -> None:
+    """A continuing cell must name cells its two tables have, each once.
+
+    The week label spans the earlier table's last two rows and goes on beside the
+    later table's first row after its repeated header row. Each verdict names one
+    continuing cell wrongly, and ``joins`` alone fails, naming the problem.
+    """
+
+    earlier, later = _plan_pages(page_file, page_item, later_label="and patterns")
+    verdict = _verdict(
+        _piece(
+            "p0007-001",
+            "p0008-001",
+            join,
+            cell_joins=cell_joins,
+            continuing_cells=cells,
+            repeated_header_rows=1,
+        )
+    )
+
+    failures = run_checks(verdict, earlier, later)
+
+    assert failures == _NO_FAILURES | {"joins": failures["joins"]}
+    assert [(failure.message, failure.page_index) for failure in failures["joins"]] == [
+        (f"joins: piece 1 (p0007-001 to p0008-001) {message}", page_index)
     ]
 
 
@@ -651,6 +862,62 @@ def test_repeat_cells_with_no_text_or_another_text_fail_the_repeats_check(
                 "cell of the split row, the last row of p0007-001",
                 page_index=8,
             ),
+        ]
+    }
+
+
+@pytest.mark.parametrize(
+    ("later_label", "problem"),
+    [
+        pytest.param(None, "that cell has no text", id="an empty later cell"),
+        pytest.param(
+            "Week 2",
+            "its text does not match the text of cell 0 of row 1 of p0007-001",
+            id="another text",
+        ),
+    ],
+)
+def test_a_continuing_cell_repeat_with_no_text_or_another_text_fails_repeats(
+    later_label: str | None,
+    page_file: Callable[..., PageFile],
+    page_item: Callable[..., Item],
+    problem: str,
+) -> None:
+    """A continuing cell's ``repeat`` needs a later cell printing its earlier text.
+
+    The verdict says the week label goes on and the cell under it only repeats it,
+    but that cell is empty or holds another week. ``repeats`` alone fails.
+    """
+
+    earlier, later = _plan_pages(page_file, page_item, later_label=later_label)
+    verdict = _verdict(
+        _piece(
+            "p0007-001",
+            "p0008-001",
+            "append_rows",
+            continuing_cells=[
+                {
+                    "earlier_cell": 0,
+                    "earlier_row": 1,
+                    "later_cell": 0,
+                    "text_join": "repeat",
+                }
+            ],
+            repeated_header_rows=1,
+        )
+    )
+
+    failures = run_checks(verdict, earlier, later)
+
+    assert failures == _NO_FAILURES | {
+        "repeats": [
+            CheckFailure(
+                details={"cell": 0, "item": "p0008-001", "row": 1},
+                message="repeats: piece 1 (p0007-001 to p0008-001) continuing_cells[0] "
+                "gives cell 0 of row 1 of p0008-001 the text join repeat, but "
+                f"{problem}",
+                page_index=8,
+            )
         ]
     }
 
@@ -1427,3 +1694,65 @@ def test_cell_joins_of_another_length_are_one_difference() -> None:
         "kept": [None, "no_space"],
         "verifier": [None, "no_space", "space"],
     }
+
+
+@pytest.mark.parametrize(
+    ("verifier_cells", "verifier_value"),
+    [
+        pytest.param(
+            [
+                {
+                    "earlier_cell": 0,
+                    "earlier_row": 1,
+                    "later_cell": 0,
+                    "text_join": "no_space",
+                }
+            ],
+            {"later_cell": 0, "text_join": "no_space"},
+            id="another text join",
+        ),
+        pytest.param([], None, id="a cell the verifier does not name"),
+    ],
+)
+def test_a_continuing_cell_that_differs_is_one_difference(
+    verifier_cells: list[dict[str, object]],
+    verifier_value: dict[str, object] | None,
+) -> None:
+    """Each earlier cell whose continuing cell differs between verdicts differs once.
+
+    The kept verdict says the week label goes on and joins the cell under it with a
+    space. The verifier joins it with no space, or does not say it goes on.
+    """
+
+    cell = {"earlier_cell": 0, "earlier_row": 1, "later_cell": 0, "text_join": "space"}
+    kept = _verdict(
+        _piece(
+            "p0007-001",
+            "p0008-001",
+            "append_rows",
+            continuing_cells=[cell],
+            repeated_header_rows=1,
+        )
+    )
+    verifier = _verdict(
+        _piece(
+            "p0007-001",
+            "p0008-001",
+            "append_rows",
+            continuing_cells=verifier_cells,
+            repeated_header_rows=1,
+        )
+    )
+
+    (difference,) = compare_verdicts(kept, verifier, page_index=7)
+
+    assert difference.details == {
+        "cell": 0,
+        "entry": None,
+        "field": "continuing_cells",
+        "item": "p0007-001",
+        "kept": {"later_cell": 0, "text_join": "space"},
+        "row": 1,
+        "verifier": verifier_value,
+    }
+    assert compare_verdicts(kept, kept, page_index=7) == []
