@@ -75,6 +75,23 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
   continuing cell that stands on no earlier cell, such as one that goes on from
   a split row's `repeat` cell, the spanning cell that holds its later cell.
   Build step 17 holds it.
+- The thirteenth user rework (2026-12-03) follows the user's CAPS Grade 3 rerun,
+  whose outline used all 32,000 output tokens (final review R46). An outline
+  answer lists every heading unit as a node or as left out, about 780 on CAPS
+  Grade 3, and real outlines have taken up to 29,302 tokens there and 21,482 on
+  the Afrikaans guide (R48). Facts the design rests on, read on 2026-12-03:
+  Anthropic's models overview gives Claude Opus 5.5 a maximum output of 128K
+  tokens on the synchronous Messages API, and PydanticAI's Anthropic profile
+  caps it at 128,000. Anthropic's Python SDK guide says to avoid a large
+  `max_tokens` without streaming, because some networks drop idle connections,
+  and the SDK refuses a non-streamed request it expects to take over about 10
+  minutes unless the timeout is set. The SDK expects an hour per 128,000 output
+  tokens. Anthropic's streaming guide says that with thinking not shown, a
+  thinking block streams no text, and `ping` events may come, with no stated
+  spacing. pydelity sets the SDK client's timeout itself, so today's assembly
+  requests go unstreamed, and its agents run with `agent.run`, which streams
+  through the model's `request_stream` when given an event stream handler.
+  Decision 26 holds the rework, with build step 18 (`AC-114` to `AC-117`).
 - Design mode: feature. Assembly and translation are bounded capabilities built
   on established structure.
 - No project references exist for any role.
@@ -596,34 +613,87 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
     `document.json` holding such a verdict fail to load, so a run warns
     `damaged_output` and makes them again (**Risks and Follow-up**).
 
+26. **Assembly allows the default model's longest answer and streams its
+    requests.** `advanced.assembly.max_output_tokens` defaults to 128,000, the
+    most Claude Opus 5.5 gives in one answer on the Messages API, thinking
+    included, since the request's `max_tokens` bounds thinking and text together
+    (`AC-114`). The default is the same with every model. The one setting still
+    covers every assembly request (chains, decisions, the outline, plain-version
+    batches and their verifiers), so the docs and the error for used-up output
+    tokens name one setting, and a long chain gets the same room. Translation's
+    and the earlier steps' limits do not change (a non-goal of the scope).
+
+    Every assembly request streams (`AC-115`), as Anthropic's guide asks for a
+    large `max_tokens`. When the model's step is assembly, `run_agent` passes
+    `agent.run` an event stream handler that ignores the events, so PydanticAI
+    sends each request through `LedgerModel.request_stream`, which checks
+    `max_cost`, holds the request's reserve and records the answer as `request`
+    does. OpenAI's Responses requests stream the same way. The answer, its
+    checks and retries, its ledger line and the errors are the same as for an
+    unstreamed request with the same reply. A streamed request is recorded once,
+    when its stream ends, also when its answer then fails as refused, cut off or
+    unusable, as an unstreamed one is. Translation's requests, which also go
+    through `run_agent`, stay unstreamed.
+
+    `advanced.assembly.request_timeout_seconds` defaults to 3,600 (`AC-115`). On
+    a streamed request the SDK client's timeout bounds connecting, sending and
+    each wait for the next part of the answer, not the whole answer. While the
+    model thinks, the stream carries no text, since pydelity's requests show no
+    thinking, so one wait can last as long as an answer's thinking, up to
+    128,000 tokens. 3,600 seconds is the time Anthropic's SDK expects 128,000
+    output tokens to take, so with the defaults only `max_output_tokens` ends an
+    answer early. The PDF upload on assembly's client gets the same timeout.
+
+    The estimate and `SpendGuard` already count each request's output at
+    `max_output_tokens`, so the "at most" figure and the reserve held against
+    `max_cost` follow the setting with no code change. At Claude Opus 5.5's $20
+    per million output tokens, each assembly attempt now counts $2.56 of output
+    in the maximum, against $0.64. The expected cost does not change.
+    `max_output_tokens` stays among each assembly answer's inputs (**Answer
+    files**), as in the earlier steps.
+
+    With a model that allows fewer output tokens, what happens depends on
+    PydanticAI. For a Claude model whose maximum PydanticAI holds below the
+    setting, 64,000 for Claude Opus 4.5, Sonnet 4.5 and Haiku 4.5, it lowers
+    each request's limit to that maximum, so the request goes out, and an answer
+    that uses it up stops the run with `AssemblyError` naming the setting at its
+    own value. Every other model gets the setting as it is, and a provider that
+    rejects it stops the run with `ProviderError` (`AC-058`). So the scope's
+    constraint that the provider rejects the request holds for those other
+    models only. Either way, lowering the setting to the model's maximum makes
+    the estimate, the reserve and the error match the model, which the docs say
+    (`AC-116`). The attribute docstrings of `AssemblyConfig.max_output_tokens`
+    and `request_timeout_seconds` state these facts, so the generated
+    configuration page carries them.
+
 ### Defaults
 
-| Setting                                        | Default | Range                    |
-| ---------------------------------------------- | ------- | ------------------------ |
-| `advanced.assembly.check_retries`              | `2`     | 0–5                      |
-| `advanced.assembly.concurrent_requests`        | `8`     | 1–32                     |
-| `advanced.assembly.effort`                     | `high`  | `low`, `medium`, `high`  |
-| `advanced.assembly.instructions`               | `null`  | text; blank is unset     |
-| `advanced.assembly.keep_page_furniture`        | `false` | bool                     |
-| `advanced.assembly.max_output_tokens`          | `32000` | > 0                      |
-| `advanced.assembly.model`                      | `null`  | `<provider>:<model-id>`  |
-| `advanced.assembly.request_timeout_seconds`    | `900`   | > 0                      |
-| `advanced.assembly.verify`                     | `null`  | bool, or `null` (follow) |
-| `advanced.translation.check_retries`           | `2`     | 0–5                      |
-| `advanced.translation.concurrent_requests`     | `8`     | 1–32                     |
-| `advanced.translation.effort`                  | `high`  | `low`, `medium`, `high`  |
-| `advanced.translation.instructions`            | `null`  | text; blank is unset     |
-| `advanced.translation.max_output_tokens`       | `32000` | > 0                      |
-| `advanced.translation.model`                   | `null`  | `<provider>:<model-id>`  |
-| `advanced.translation.request_timeout_seconds` | `600`   | > 0                      |
-| `advanced.translation.verify`                  | `null`  | bool, or `null` (follow) |
-| `plain_text`                                   | `true`  | bool                     |
-| `translate_to`                                 | `null`  | BCP-47 tag               |
+| Setting                                        | Default  | Range                    |
+| ---------------------------------------------- | -------- | ------------------------ |
+| `advanced.assembly.check_retries`              | `2`      | 0–5                      |
+| `advanced.assembly.concurrent_requests`        | `8`      | 1–32                     |
+| `advanced.assembly.effort`                     | `high`   | `low`, `medium`, `high`  |
+| `advanced.assembly.instructions`               | `null`   | text; blank is unset     |
+| `advanced.assembly.keep_page_furniture`        | `false`  | bool                     |
+| `advanced.assembly.max_output_tokens`          | `128000` | > 0                      |
+| `advanced.assembly.model`                      | `null`   | `<provider>:<model-id>`  |
+| `advanced.assembly.request_timeout_seconds`    | `3600`   | > 0                      |
+| `advanced.assembly.verify`                     | `null`   | bool, or `null` (follow) |
+| `advanced.translation.check_retries`           | `2`      | 0–5                      |
+| `advanced.translation.concurrent_requests`     | `8`      | 1–32                     |
+| `advanced.translation.effort`                  | `high`   | `low`, `medium`, `high`  |
+| `advanced.translation.instructions`            | `null`   | text; blank is unset     |
+| `advanced.translation.max_output_tokens`       | `32000`  | > 0                      |
+| `advanced.translation.model`                   | `null`   | `<provider>:<model-id>`  |
+| `advanced.translation.request_timeout_seconds` | `600`    | > 0                      |
+| `advanced.translation.verify`                  | `null`   | bool, or `null` (follow) |
+| `plain_text`                                   | `true`   | bool                     |
+| `translate_to`                                 | `null`   | BCP-47 tag               |
 
-Assembly's timeout matches the survey's 900 seconds because the outline request
-carries the whole PDF. `translate_to` is checked and put in standard form as
-`languages` tags are. Batch limits (200 texts, 12,000 characters) are constants
-in `assembling/prompts.py`, not settings.
+Assembly's output limit and timeout follow decision 26. `translate_to` is
+checked and put in standard form as `languages` tags are. Batch limits (200
+texts, 12,000 characters) are constants in `assembling/prompts.py`, not
+settings.
 
 ### Names for the user's approval
 
@@ -647,7 +717,7 @@ approval of each of these before the build step that creates it:
 | Extraction hint       | `images_dropped` (decision 25)                                                                                                                     |
 | Python names          | `AssemblyError`, `TranslationError`, `DocumentFile`, modules `assembly.py`, `chains.py`, `translation.py`, constants `DEFAULT_ASSEMBLY_MODEL`, ... |
 
-A renamed item changes no decision here.
+A renamed item changes no decision here. Decision 26 adds no name.
 
 ## Acceptance Coverage
 
@@ -770,6 +840,14 @@ A renamed item changes no decision here.
 - `AC-111`: No architectural impact. It rests on the user's review of real runs,
   which need page files and verdicts made with decisions 23 and 25 on the pages
   concerned (**Risks and Follow-up**).
+- `AC-114`: Decision 26 and **Defaults**.
+- `AC-115`: Decision 26, **Defaults** and **Requests**.
+- `AC-116`: Decision 26. The attribute docstrings of
+  `AssemblyConfig.max_output_tokens` and `request_timeout_seconds` feed the
+  generated configuration page (**Docs generator**), and Documenter writes the
+  guides from decision 26.
+- `AC-117`: No architectural impact beyond decision 26. It rests on the user's
+  real run of CAPS Grade 3 (**Risks and Follow-up**).
 
 ## Components
 
@@ -829,7 +907,16 @@ A renamed item changes no decision here.
   `advanced.assembly.verify` when set, else `verify`; `verify_translation`
   likewise.
 - `examples/config.json` and `examples/config.yaml` gain every new setting at
-  its default (`AC-010`).
+  its default (`AC-010`), assembly's `max_output_tokens` and
+  `request_timeout_seconds` at decision 26's.
+- `AssemblyConfig.max_output_tokens`'s docstring says it is the most tokens one
+  assembly answer may hold, thinking included, that its default is the most the
+  default model gives in one answer, that a model allowing fewer needs it
+  lowered to that model's maximum, and that the cost estimate's maximum and the
+  spend held against `max_cost` count this many output tokens for each assembly
+  request. `request_timeout_seconds`'s says that assembly's requests stream and
+  that it bounds each wait for the provider to connect, take the request or send
+  the next part of the answer, not the whole answer (`AC-116`).
 
 ### Requests
 
@@ -851,6 +938,9 @@ lower case, as page-break requests name them):
 | Plain versions | `Plain versions, batch <n> of <m>.`                           |
 | Translation    | `Translation into <tag>, batch <n> of <m>.`                   |
 | Any verifier   | the request's own first line; "The answer to review:" follows |
+
+Every assembly request, its verifiers' included, is sent streamed, and every
+translation request unstreamed (decision 26).
 
 ### Chain answer
 
@@ -1276,6 +1366,11 @@ batch, and the settings to change for used-up output tokens.
   verdict files the tests hold. `read_page_text` works on a PDF alone, so the
   `images_dropped` hint is tested with small PDFs that place images inside and
   outside a table's box.
+- Decision 26 makes assembly's requests streamed (`"stream": true`), so the
+  stand-in answers a streamed request with server-sent events in the format of
+  the installed SDK for each provider (Anthropic's Messages stream and OpenAI's
+  Responses stream), with the same answers, refusals, `OUTPUT_LIMIT` cut-offs,
+  usage figures and faults as an unstreamed reply. Tester owns this change.
 
 ### CI and release
 
@@ -1522,6 +1617,20 @@ All requests of a step share one semaphore of `concurrent_requests`, one
 - `AC-110`: The generated page-file, verdict, `document.json` and
   page-extraction checks reference pages describe `cell`, `continuing_cells` and
   `images_dropped`, and CI finds them current.
+- `AC-114`: `AssemblyConfig.max_output_tokens` defaults to 128,000 whatever the
+  model, and every assembly request, the outline's included, sends the setting
+  as its output limit (`max_tokens` on Anthropic, `max_output_tokens` on
+  OpenAI).
+- `AC-115`: `AssemblyConfig.request_timeout_seconds` defaults to 3,600, and
+  assembly's SDK client gets it as its timeout. Every assembly request is sent
+  streamed and every translation, survey, extraction and page-break request
+  unstreamed. A streamed request gives the same answer, checks, retries, errors,
+  `cost.jsonl` line and spend as an unstreamed request with the same reply, and
+  is recorded once, also when its answer is refused, cut off at the output limit
+  or unusable.
+- `AC-116`: The generated configuration page states decision 26's facts on
+  `advanced.assembly.max_output_tokens` and `request_timeout_seconds`, and CI
+  finds it current.
 
 ## Build Plan
 
@@ -1701,6 +1810,29 @@ All requests of a step share one semaphore of `concurrent_requests`, one
     `MODIFY`: `assembling/validators.py`, `assembling/prompts.py`, the generated
     pages under `docs/src/content/docs/reference/`.
 
+18. **Assembly's output limit and streamed requests (decision 26).** In one
+    step, since the higher limit needs the longer timeout and streaming:
+
+    - `AssemblyConfig`: `max_output_tokens` 128,000 and
+      `request_timeout_seconds` 3,600, with the docstrings **Settings** gives;
+      the example config files at the new defaults;
+    - `run_agent` passes `agent.run` an event stream handler that ignores the
+      events when the model's step is assembly;
+    - `LedgerModel.request_stream`, unused until now, records the response once
+      when its stream ends, also when the run raises while the stream is open,
+      and maps provider errors as `request` does;
+    - the generated configuration page made again.
+
+    Tester makes the stand-in answer streamed requests for both providers and
+    covers streamed chain, decision, outline, plain-version and verifier
+    requests, a refusal, a cut-off answer, a fault, their ledger lines and the
+    spend guard's reserve, and that translation's requests stay unstreamed.
+
+    `MODIFY`: `src/pydelity/config/schemas.py`,
+    `src/pydelity/assembling/llm.py`, `src/pydelity/providers/ledger_model.py`,
+    `examples/config.json`, `examples/config.yaml`,
+    `docs/src/content/docs/reference/configuration.md`.
+
 Tester updates the stand-in and writes the tests. Documenter writes the guides,
 README and `artifacts/next_cycle_inputs.md`.
 
@@ -1829,6 +1961,33 @@ README and `artifacts/next_cycle_inputs.md`.
   unless `keep_page_furniture` is on, so the cell names a unit outside the flow.
 - A wrong `cell` from the extractor puts the picture in the wrong cell; the
   `content` check catches only a ref or position that names no cell.
+- What stops working with decision 26: every saved assembly answer made at the
+  32,000 default is asked again once, since `max_output_tokens` is among its
+  inputs. `AC-117`'s CAPS Grade 3 run can reuse the 2026-12-03 rerun's survey,
+  page files and verdicts and pays for assembly again (about $5 to $8, by the
+  scope). A config file that sets the old values keeps them.
+- Decision 26 makes assembly's "at most" figure about four times its output part
+  before: with check retries at 2, each answer counts three attempts of 128,000
+  output tokens, $7.68 at Claude Opus 5.5's price. Before page files exist, that
+  is counted for a possible chain at every break, so CAPS Grade 3's 141 breaks
+  count over $1,000 of output, against about $270 before. The expected cost does
+  not change. With `max_cost` set, the run asks or stops sooner, and up to
+  `concurrent_requests` assembly requests each hold their reserve at once.
+- A stream that drops after the reply has started is not retried by the SDK,
+  which retries only before a reply arrives, so the run stops with
+  `ProviderError` and the next run asks that request again. An unstreamed
+  request would have been retried.
+- A connection that hangs with nothing sent waits up to an hour for each
+  attempt, and the SDK retries it `provider_retries` times.
+- A model that thinks with nothing sent for longer than an hour, slower than the
+  speed Anthropic's SDK expects, times out. Raising `request_timeout_seconds`
+  then helps.
+- With the default model, the default is already its maximum, so the error's
+  advice to raise `max_output_tokens` cannot help, and an outline longer than
+  one answer still stops the run (a non-goal of the scope).
+- PydanticAI holds the Claude maxima that decision 26 relies on, so a PydanticAI
+  release that changes them changes which models get their limit lowered rather
+  than rejected.
 
 ## Alternatives
 
@@ -1895,3 +2054,16 @@ README and `artifacts/next_cycle_inputs.md`.
 - Offering placed figures to the chain request so the model links them:
   rejected. The page file already says where they go, and offering them costs
   tokens and lets the model move them.
+- Unstreamed assembly requests with a 3,600-second timeout: rejected.
+  Anthropic's guide says to avoid a large `max_tokens` without streaming,
+  because some networks drop idle connections, and the outline's connection
+  would carry nothing for its whole answer.
+- A separate output limit for the outline: rejected. `AC-116` names one setting,
+  the error names one, and a long chain gains the same room. Its only cost is
+  the higher maximum the risks above list.
+- Streaming translation's and the earlier steps' requests too: rejected. Their
+  limits stay at 32,000 (a non-goal of the scope), and streaming them would
+  change what their timeouts bound and their docs.
+- Taking `max_output_tokens` out of assembly's answer inputs: rejected. The
+  earlier steps count it, and the change would alter every fingerprint anyway,
+  so the CAPS Grade 3 run would still ask every answer again.

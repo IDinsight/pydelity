@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
-`Scope adds AC-114 to AC-117 (outline output-token default at the default model's maximum, room to finish, docs, CAPS Grade 3 run); Architect through Documenter rerun, then frame 2 resumes the final review.`
+`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
+`Design decision 26 and build step 18: assembly's max_output_tokens defaults to 128,000, request_timeout_seconds to 3,600, and assembly's requests stream (AC-114 to AC-117); rerun continues through Documenter for frame 2.`
 
 ## Recovery
 
