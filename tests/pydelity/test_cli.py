@@ -6,6 +6,7 @@ server. Questions on the terminal are answered through the runner's input.
 
 # Standard Library
 import json
+import re
 
 from collections.abc import Callable
 from pathlib import Path
@@ -32,6 +33,29 @@ _OVER = "Go ahead, even though this run could go over max_cost?"
 
 # The 2-page scanned test PDF, with no text layer.
 _SCAN = "irs_form_1040a_1965_scan.pdf"
+
+# A model ID that genai-prices does not know, so its requests are unpriced.
+_UNPRICED_MODEL = "anthropic:claude-not-a-real-model-1"
+
+
+def _log_line(log: str, start: str) -> str:
+    """Pick out the one log line that holds some text, from that text to its end.
+
+    Parameters
+    ----------
+    log
+        The command's log output.
+    start
+        The text the line holds, such as ``"Survey cost estimate: "``.
+
+    Returns
+    -------
+    str
+        The line from ``start`` to its end, without the time and level before it.
+    """
+
+    (line,) = [line for line in log.splitlines() if start in line]
+    return line[line.index(start) :]
 
 
 def _record(folder: str = "out") -> pydelity.RunRecord:
@@ -103,7 +127,8 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     pauses after the new page files. A third run reuses both, verifies the page
     break with its estimate before the request, and pauses after the new verdict
     files. A fourth run reuses all three, assembles the document and lists its
-    review issue in the summary.
+    review issue in the summary. Each step's estimate line gives its expected cost
+    and its request count, and the next line gives the output folder's spend.
     """
 
     mock = mock_providers(**canned_answers(_SCAN))
@@ -121,7 +146,11 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         ("page_breaks", "skipped"),
         ("assembly", "skipped"),
     ]
-    assert "Survey cost estimate: about $" in result.stderr
+    assert re.fullmatch(
+        r"Survey cost estimate: about \$[\d,]+\.\d{2} "
+        r"\(up to 3 requests to anthropic:claude-opus-5-5\)",
+        _log_line(result.stderr, "Survey cost estimate: "),
+    )
     assert "Extraction cost estimate" not in result.stderr
     assert (
         "Run paused: survey completed, extraction skipped, page_breaks skipped, "
@@ -146,8 +175,14 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         ("page_breaks", "skipped"),
         ("assembly", "skipped"),
     ]
-    assert "Extraction cost estimate: about $" in resumed.stderr
-    assert "(2 pages, up to 6 requests to anthropic:claude-opus-5-5)" in resumed.stderr
+    assert re.fullmatch(
+        r"Extraction cost estimate: about \$[\d,]+\.\d{2} "
+        r"\(2 pages, up to 6 requests to anthropic:claude-opus-5-5\)",
+        _log_line(resumed.stderr, "Extraction cost estimate: "),
+    )
+    assert _log_line(resumed.stderr, "Spent so far") == (
+        "Spent so far in this output folder: $0.02; max_cost: not set"
+    )
     assert "Page-break verification cost estimate" not in resumed.stderr
     assert "Paused after page extraction wrote new page files." in resumed.stderr
     assert "run pydelity again to verify the page breaks" in resumed.stderr
@@ -171,8 +206,11 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         ("page_breaks", "completed"),
         ("assembly", "skipped"),
     ]
-    assert "Page-break verification cost estimate: about $" in judged.stderr
-    assert "(1 break, up to 3 requests to anthropic:claude-opus-5-5)" in judged.stderr
+    assert re.fullmatch(
+        r"Page-break verification cost estimate: about \$[\d,]+\.\d{2} "
+        r"\(1 break, up to 3 requests to anthropic:claude-opus-5-5\)",
+        _log_line(judged.stderr, "Page-break verification cost estimate: "),
+    )
     assert "page_breaks completed (1 break: 1 judged, 0 reused)" in judged.stderr
     assert "Assembly cost estimate" not in judged.stderr
     assert (
@@ -197,8 +235,11 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         ("page_breaks", "reused"),
         ("assembly", "completed"),
     ]
-    assert "Assembly cost estimate: about $" in assembled.stderr
-    assert "(up to 6 requests to anthropic:claude-opus-5-5)" in assembled.stderr
+    assert re.fullmatch(
+        r"Assembly cost estimate: about \$[\d,]+\.\d{2} "
+        r"\(up to 6 requests to anthropic:claude-opus-5-5\)",
+        _log_line(assembled.stderr, "Assembly cost estimate: "),
+    )
     assert "assembly completed (31 units in the reading flow" in assembled.stderr
     assert "document.json" in assembled.stderr
     assert "Review issues by check: heading_left_out 1" in assembled.stderr
@@ -241,32 +282,29 @@ def test_a_request_that_would_go_over_max_cost_asks_before_it_is_sent(
 ) -> None:
     """When real usage beats the estimate, the next request's check asks again.
 
-    The first answer fails a check and costs far more than estimated, so the
-    retry's check trips; answering no stops before the retry is sent.
+    At one dollar per million tokens, a ``max_cost`` of $1 is above the run's
+    expected cost and above the first request's highest possible cost. The first
+    answer fails a check and its 5,000,000 input tokens cost $5, so the check before
+    the retry fails; answering no stops before the retry is sent.
     """
 
-    estimate = pydelity.estimate(
-        pdf_path(_SCAN), advanced={"survey": {"check_retries": 1}}, output_dir="out"
-    )
-    assert estimate.max_usd is not None
-    max_cost = estimate.max_usd * 2
     mock = mock_providers(
         answers=[survey_answer(languages=[]), survey_answer()],
         input_tokens=5_000_000,
     )
     config_file = tmp_path / "settings.yaml"
-    config_file.write_text("advanced:\n  survey:\n    check_retries: 1\n")
+    config_file.write_text(
+        "advanced:\n"
+        "  models:\n"
+        "    anthropic:claude-opus-5-5:\n"
+        "      input_usd_per_mtok: 1\n"
+        "      output_usd_per_mtok: 1\n"
+        "  survey:\n"
+        "    check_retries: 1\n"
+    )
 
     result = run_cli(
-        [
-            str(pdf_path(_SCAN)),
-            "-c",
-            str(config_file),
-            "-d",
-            "out",
-            "-mc",
-            f"{max_cost}",
-        ],
+        [str(pdf_path(_SCAN)), "-c", str(config_file), "-d", "out", "-mc", "1"],
         input="y\nn\n",
         terminal=True,
     )
@@ -278,6 +316,30 @@ def test_a_request_that_would_go_over_max_cost_asks_before_it_is_sent(
     assert record.status == "stopped"
     (warning,) = record.warnings
     assert (warning.details["check"], warning.details["allowed"]) == ("request", False)
+
+
+def test_an_unpriced_model_s_estimate_line_gives_only_its_request_count(
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+    survey_answer: Callable[..., dict],
+) -> None:
+    """For a model with no known price, the estimate line gives no cost.
+
+    The line says that no price is known and gives the most requests the step can
+    send. Without a terminal or ``--yes`` the run then stops with nothing sent.
+    """
+
+    mock = mock_providers(answers=[survey_answer()])
+
+    result = run_cli([str(pdf_path(_SCAN)), "-d", "out", "-m", _UNPRICED_MODEL])
+
+    assert result.exit_code == ExitCode.STOPPED, result.output
+    assert _log_line(result.stderr, "Survey cost estimate: ") == (
+        "Survey cost estimate: unknown, no price is known for "
+        f"{_UNPRICED_MODEL} (at most 3 requests)"
+    )
+    assert mock.requests == []
 
 
 def test_answering_no_at_the_terminal_stops_before_spending(

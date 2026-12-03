@@ -241,32 +241,32 @@ more.
 
 The cost estimate includes a step's verifier when it will run, and names it. For
 a 2-page scanned form with the default model, the survey's estimate without a
-verifier was about $0.24, at most $2.53, and with one:
+verifier was about $0.24, and with one:
 
 ```text
-Survey with its verifier cost estimate: about $0.47, at most $5.46 (up to 6 requests to anthropic:claude-opus-5-5)
+Survey with its verifier cost estimate: about $0.47 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
-Page extraction's estimate for both pages was about $0.27, at most $4.95, and
+Page extraction's estimate for both pages was about $0.27, and with its
+verifier:
+
+```text
+Extraction with its verifier cost estimate: about $0.55 (2 pages, up to 12 requests to anthropic:claude-opus-5-5)
+```
+
+Page-break verification's estimate for the form's one break was about $0.15, and
 with its verifier:
 
 ```text
-Extraction with its verifier cost estimate: about $0.55, at most $10.68 (2 pages, up to 12 requests to anthropic:claude-opus-5-5)
+Page-break verification with its verifier cost estimate: about $0.29 (1 break, up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
-Page-break verification's estimate for the form's one break was about $0.15, at
-most $2.50, and with its verifier:
+Assembly's estimate was about $0.10, and translation's into French about $0.20.
+With their verifiers:
 
 ```text
-Page-break verification with its verifier cost estimate: about $0.29, at most $5.01 (1 break, up to 6 requests to anthropic:claude-opus-5-5)
-```
-
-Assembly's estimate was about $0.10, at most $18.65, and translation's into
-French about $0.20, at most $4.64. With their verifiers:
-
-```text
-Assembly with its verifier cost estimate: about $0.20, at most $40.38 (up to 12 requests to anthropic:claude-opus-5-5)
-Translation with its verifier cost estimate: about $0.44, at most $10.05 (up to 12 requests to anthropic:claude-opus-5-5)
+Assembly with its verifier cost estimate: about $0.20 (up to 12 requests to anthropic:claude-opus-5-5)
+Translation with its verifier cost estimate: about $0.44 (up to 12 requests to anthropic:claude-opus-5-5)
 ```
 
 `pydelity.aestimate` gives the same figures without an API key, and each step's

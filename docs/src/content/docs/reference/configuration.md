@@ -109,9 +109,8 @@ Settings for assembly, which writes `document.json`.
 - `max_output_tokens` (integer; more than 0; default `128000`): The most tokens
   one of assembly's answers may contain, thinking included. The default is the
   most that assembly's default model gives in one answer. A model that allows
-  fewer needs this lowered to that model's maximum. The cost estimate's maximum
-  and the spend held against `max_cost` count this many output tokens for each
-  of assembly's requests.
+  fewer needs this lowered to that model's maximum. The spend held against
+  `max_cost` counts this many output tokens for each of assembly's requests.
 - `model` (string or null; default `null`): The model for assembly, as
   `<provider>:<model-id>`; `model`, or else assembly's default, if unset.
 - `request_timeout_seconds` (number; more than 0; default `3600`): How long to

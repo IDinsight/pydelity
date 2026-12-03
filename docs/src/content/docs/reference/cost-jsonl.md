@@ -52,13 +52,11 @@ One model request that returned a response, as a line of `cost.jsonl`.
 
 ## Cost estimate
 
-A run's likely and maximum cost, estimated before it spends anything.
+A run's likely cost, estimated before it spends anything.
 
 - `expected_usd` (number or null; required): The steps' likely cost; `None` when
   a model is unpriced.
 - `max_cost` (number or null; required): The `max_cost` setting.
-- `max_usd` (number or null; required): The most the steps can cost; `None` when
-  a model is unpriced.
 - `over_max_cost` (boolean; required): Whether `max_cost` is set and either the
   folder's spend plus `expected_usd` exceeds it or a model has no known price.
   Each request is still checked against its own maximum before it is sent.
@@ -80,8 +78,6 @@ The cost estimate for one step.
 - `expected_usd` (number or null; required): The likely cost: one request per
   agent that runs (and per page or break, for a step that sends requests about
   each) with a typical answer; `None` when unpriced.
-- `max_usd` (number or null; required): The most the step can cost: every
-  allowed retry, each with the longest answer allowed; `None` when unpriced.
 - `model` (string; required): The model, as `<provider>:<model-id>`.
 - `name` (string; required): The step, such as `survey`.
 - `pages` (integer or null; required): How many pages the step would send
@@ -91,9 +87,8 @@ The cost estimate for one step.
   (provider retries aside).
 - `reused` (boolean; required): Whether the step's saved output will be reused,
   so it costs nothing.
-- `verifier` (boolean; required): Whether `expected_usd`, `max_usd` and
-  `requests_max` include the step's verifier requests; `False` for a reused
-  step.
+- `verifier` (boolean; required): Whether `expected_usd` and `requests_max`
+  include the step's verifier requests; `False` for a reused step.
 
 ## Estimate constants
 
@@ -131,7 +126,7 @@ The figures the cost estimate and the `max_cost` checks use.
   in assembly's outline request, for the expected cost. Six real runs with
   Anthropic's model gave about 1,900 to 6,100 tokens a page, 2,700 on average.
   The expected cost uses the provider's `pdf_tokens_per_page` instead when that
-  is lower, and the maximum always uses the provider's figure.
+  is lower.
 - `TYPICAL_PLAIN_OUTPUT_TOKENS` = `1500`: The output tokens of a typical batch
   of plain versions, thinking included, for the estimate of assembly and of
   translation. Most texts need no change and are answered with null. Six real

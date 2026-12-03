@@ -275,7 +275,7 @@ print("\n".join(facts.summary))
 
 # Estimate a run with the default model. Nothing is written.
 estimate = await pydelity.aestimate("document.pdf", pause=False)
-print(estimate.expected_usd, estimate.max_usd)  # likely and largest cost, in USD
+print(estimate.expected_usd)  # likely cost, in USD
 for step in estimate.steps:
     # step.verifier says whether the figures include the step's verifier.
     # step.pages counts pages for page extraction, step.breaks page breaks for
@@ -289,8 +289,8 @@ the pause on would stop after the survey, so its estimate covers only the
 survey. Pass `pause=False`, as above, to include the later steps. Page-break
 verification and assembly are left out when a page would have no current page
 file, as can happen with `pages` set. Translation is in the estimate only while
-`translate_to` is set. `expected_usd` and `max_usd` are `None` when pydelity has
-no price for the model.
+`translate_to` is set. `expected_usd` is `None` when pydelity has no price for
+the model.
 
 ## Read an earlier run
 

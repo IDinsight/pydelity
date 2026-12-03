@@ -249,9 +249,9 @@ class AssemblyConfig(BaseModel):
     max_output_tokens: Annotated[int, Field(gt=0)] = 128_000
     """The most tokens one of assembly's answers may contain, thinking included. The
     default is the most that assembly's default model gives in one answer. A model
-    that allows fewer needs this lowered to that model's maximum. The cost estimate's
-    maximum and the spend held against ``max_cost`` count this many output tokens for
-    each of assembly's requests."""
+    that allows fewer needs this lowered to that model's maximum. The spend held
+    against ``max_cost`` counts this many output tokens for each of assembly's
+    requests."""
 
     model: Annotated[str, AfterValidator(_check_model_setting)] | None = None
     """The model for assembly, as ``<provider>:<model-id>``; ``model``, or else

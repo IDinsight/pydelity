@@ -78,8 +78,7 @@ TYPICAL_PAGE_OUTPUT_TOKENS = 4_000
 # The input tokens of a typical PDF page in assembly's outline request, for the
 # expected cost. Six real runs with Anthropic's model gave about 1,900 to 6,100
 # tokens a page, 2,700 on average. The expected cost uses the provider's
-# `pdf_tokens_per_page` instead when that is lower, and the maximum always uses the
-# provider's figure.
+# `pdf_tokens_per_page` instead when that is lower.
 TYPICAL_PDF_TOKENS_PER_PAGE = 3_000
 
 # The output tokens of a typical batch of plain versions, thinking included, for the
@@ -516,16 +515,15 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     outline: AssemblyRequestSize | None,
     plain: Sequence[AssemblyRequestSize],
     possible_chains: Sequence[AssemblyRequestSize],
-    possible_decisions: Sequence[AssemblyRequestSize],
+    possible_decisions: int,
 ) -> StepEstimate:
     """Estimate what assembly will cost, before anything is spent.
 
     Each request's input tokens are its size divided by `PROMPT_CHARS_PER_TOKEN`,
-    plus the provider's tokens per image for each of its page images, plus tokens
-    for each page of the PDF it carries: `TYPICAL_PDF_TOKENS_PER_PAGE` in the
-    expected cost, or the provider's ``pdf_tokens_per_page`` when that is lower, and
-    the provider's ``pdf_tokens_per_page`` in the maximum, as the survey's estimate
-    counts them. The expected cost is one arbiter request per decision with
+    plus the provider's tokens per image for each of its page images, plus
+    `TYPICAL_PDF_TOKENS_PER_PAGE` for each page of the PDF it carries, or the
+    provider's ``pdf_tokens_per_page`` when that is lower. The expected cost is one
+    arbiter request per decision with
     `TYPICAL_DECISION_OUTPUT_TOKENS` of output, one joiner request per chain with
     `TYPICAL_CHAIN_OUTPUT_TOKENS`, `TYPICAL_CHAIN_BREAK_SHARE` of one joiner
     request per possible chain, one outliner request with
@@ -534,11 +532,9 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     answer is saved. While assembly's verifier is on, each request also has one
     verifier request, which sends the same request with the answer added and gives
     a verdict as long as the answer; a possible chain's verifier request counts at
-    the same share as its request. The maximum is the first request and every check
-    retry of each, possible chains and decisions included, each with
-    ``max_output_tokens`` of output and the earlier answers added to its input. A
-    verifier request's input also holds the answer, at most ``max_output_tokens``.
-    Both ignore prompt caching, so they overestimate.
+    the same share as its request. The expected cost ignores prompt caching, so it
+    overestimates the input's cost. The request count is the first request and every
+    check retry of each, possible chains and decisions included.
 
     Parameters
     ----------
@@ -559,16 +555,16 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     possible_chains
         The size of each chain request that could be made before the verdicts
         exist, one per break, counted at `TYPICAL_CHAIN_BREAK_SHARE` in the expected
-        cost and in full in the maximum.
+        cost and in full in the request count.
     possible_decisions
-        The size of each decision request that could be made, counted in the
-        maximum only: before the verdicts exist, one per break when page-break
+        How many decision requests could be made, counted in the request count only.
+        Before the verdicts exist, there is one per break when page-break
         verification's verifier is on.
 
     Returns
     -------
     StepEstimate
-        The step's expected and maximum cost; reused when no decision, chain,
+        The step's expected cost and request count; reused when no decision, chain,
         possible chain, outline or plain version is to be asked for or reviewed.
     """
 
@@ -580,13 +576,13 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     verify = config.verify_assembly
     typical_pdf = min(TYPICAL_PDF_TOKENS_PER_PAGE, choice.profile.pdf_tokens_per_page)
 
-    def input_tokens(size: AssemblyRequestSize, *, pdf_page_tokens: int) -> int:
+    def input_tokens(size: AssemblyRequestSize) -> int:
         """Count a request's input tokens: its text, page images and PDF pages."""
 
         return (
             math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN)
             + size.images * choice.profile.image_tokens
-            + size.pdf_pages * pdf_page_tokens
+            + size.pdf_pages * typical_pdf
         )
 
     outlines = [] if outline is None else [outline]
@@ -602,7 +598,7 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     ):
         answer = min(longest, typical)
         for size in sizes:
-            request = input_tokens(size, pdf_page_tokens=typical_pdf)
+            request = input_tokens(size)
             if not size.answered:
                 expected.append(
                     _share_of(
@@ -627,43 +623,12 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
                         share,
                     )
                 )
-    every = [
-        *decisions,
-        *possible_decisions,
-        *chains,
-        *possible_chains,
-        *outlines,
-        *plain,
-    ]
+    every = [*decisions, *chains, *possible_chains, *outlines, *plain]
     asked = [size for size in every if not size.answered]
     reviewed = every if verify else []
-    pdf_page_tokens = choice.profile.pdf_tokens_per_page
-    maximum: list[Decimal | None] = [
-        _price(
-            config=config,
-            input_tokens=input_tokens(size, pdf_page_tokens=pdf_page_tokens)
-            + attempt * longest,
-            model=model,
-            output_tokens=longest,
-        )
-        for size in asked
-        for attempt in range(attempts)
-    ]
-    # The verifier also reads the answer, at most one longest answer.
-    maximum += [
-        _price(
-            config=config,
-            input_tokens=input_tokens(size, pdf_page_tokens=pdf_page_tokens)
-            + (attempt + 1) * longest,
-            model=model,
-            output_tokens=longest,
-        )
-        for size in reviewed
-        for attempt in range(attempts)
-    ]
+    # A possible decision is never answered, and its verifier request counts too.
+    requests = len(asked) + len(reviewed) + possible_decisions * (1 + int(verify))
 
-    expected_usd, max_usd = _sum_or_none(expected), _sum_or_none(maximum)
-    priced = expected_usd is not None and max_usd is not None
     reused = (
         not decisions
         and not chains
@@ -673,12 +638,11 @@ def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     )
     return StepEstimate(
         breaks=None,
-        expected_usd=expected_usd if priced else None,
-        max_usd=max_usd if priced else None,
+        expected_usd=_sum_or_none(expected),
         model=model,
         name="assembly",
         pages=None,
-        requests_max=(len(asked) + len(reviewed)) * attempts,
+        requests_max=requests * attempts,
         reused=reused,
         verifier=verify and not reused,
     )
@@ -695,10 +659,9 @@ def estimate_extraction(
     is one extractor request, whose answer is `TYPICAL_PAGE_OUTPUT_TOKENS` plus the
     page's text-layer characters divided by `TEXT_CHARS_PER_OUTPUT_TOKEN`, and, when
     page extraction's verifier is on, one verifier request, which reads that answer
-    and gives `TYPICAL_VERDICT_OUTPUT_TOKENS`. The maximum is the first request and
-    every check retry of each agent that runs, each with ``max_output_tokens`` of
-    output and the earlier answers added to its input. Both ignore prompt caching, so
-    they overestimate.
+    and gives `TYPICAL_VERDICT_OUTPUT_TOKENS`. The expected cost ignores prompt
+    caching, so it overestimates the input's cost. The request count is the first
+    request and every check retry of each agent that runs.
 
     Parameters
     ----------
@@ -710,7 +673,7 @@ def estimate_extraction(
     Returns
     -------
     StepEstimate
-        The step's expected and maximum cost; reused when no page is to be
+        The step's expected cost and request count; reused when no page is to be
         extracted.
     """
 
@@ -722,7 +685,6 @@ def estimate_extraction(
     verify = config.verify_extraction
 
     expected: list[Decimal | None] = []
-    maximum: list[Decimal | None] = []
     for page in pages:
         extractor_input = (
             math.ceil(page.extractor_chars / PROMPT_CHARS_PER_TOKEN)
@@ -741,15 +703,6 @@ def estimate_extraction(
                 output_tokens=answer,
             )
         )
-        maximum += [
-            _price(
-                config=config,
-                input_tokens=extractor_input + attempt * longest,
-                model=model,
-                output_tokens=longest,
-            )
-            for attempt in range(attempts)
-        ]
         if not verify:
             continue
 
@@ -765,24 +718,11 @@ def estimate_extraction(
                 output_tokens=min(longest, TYPICAL_VERDICT_OUTPUT_TOKENS),
             )
         )
-        # The verifier also reads the extraction, at most one longest answer.
-        maximum += [
-            _price(
-                config=config,
-                input_tokens=verifier_input + (attempt + 1) * longest,
-                model=model,
-                output_tokens=longest,
-            )
-            for attempt in range(attempts)
-        ]
 
-    expected_usd, max_usd = _sum_or_none(expected), _sum_or_none(maximum)
-    priced = expected_usd is not None and max_usd is not None
     agents = 2 if verify else 1
     return StepEstimate(
         breaks=None,
-        expected_usd=expected_usd if priced else None,
-        max_usd=max_usd if priced else None,
+        expected_usd=_sum_or_none(expected),
         model=model,
         name="extraction",
         pages=len(pages),
@@ -802,10 +742,9 @@ def estimate_page_breaks(
     two page images. The expected cost is one judge request for each break that
     needs the judge and, when page-break verification's verifier is on, one
     verifier request, the same request sent again, each with
-    `TYPICAL_BREAK_OUTPUT_TOKENS` of output. The maximum is the first request and
-    every check retry of each agent that runs, each with ``max_output_tokens`` of
-    output and the earlier answers added to its input. Both ignore prompt caching,
-    so they overestimate.
+    `TYPICAL_BREAK_OUTPUT_TOKENS` of output. The expected cost ignores prompt
+    caching, so it overestimates the input's cost. The request count is the first
+    request and every check retry of each agent that runs.
 
     Parameters
     ----------
@@ -819,7 +758,8 @@ def estimate_page_breaks(
     Returns
     -------
     StepEstimate
-        The step's expected and maximum cost; reused when no break is to be judged.
+        The step's expected cost and request count; reused when no break is to be
+        judged.
     """
 
     choice = config.page_breaks_model
@@ -831,7 +771,6 @@ def estimate_page_breaks(
     verify = config.verify_page_breaks
 
     expected: list[Decimal | None] = []
-    maximum: list[Decimal | None] = []
     requests_max = 0
     for size in breaks:
         input_tokens = math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN) + image_tokens
@@ -847,22 +786,10 @@ def estimate_page_breaks(
                 output_tokens=min(longest, TYPICAL_BREAK_OUTPUT_TOKENS),
             )
         ]
-        maximum += agents * [
-            _price(
-                config=config,
-                input_tokens=input_tokens + attempt * longest,
-                model=model,
-                output_tokens=longest,
-            )
-            for attempt in range(attempts)
-        ]
 
-    expected_usd, max_usd = _sum_or_none(expected), _sum_or_none(maximum)
-    priced = expected_usd is not None and max_usd is not None
     return StepEstimate(
         breaks=len(breaks),
-        expected_usd=expected_usd if priced else None,
-        max_usd=max_usd if priced else None,
+        expected_usd=_sum_or_none(expected),
         model=model,
         name="page_breaks",
         pages=None,
@@ -892,9 +819,9 @@ def estimate_run(
     Returns
     -------
     CostEstimate
-        The steps, their expected and maximum cost, the folder's spend, whether the
-        run would go over ``max_cost``, and one warning per model with no known
-        price, in step order.
+        The steps, their expected cost, the folder's spend, whether the run would go
+        over ``max_cost``, and one warning per model with no known price, in step
+        order.
     """
 
     sending = [step for step in steps if not step.reused]
@@ -902,7 +829,6 @@ def estimate_run(
         dict.fromkeys(step.model for step in sending if step.expected_usd is None)
     )
     expected = _sum_or_none([step.expected_usd for step in sending])
-    maximum = _sum_or_none([step.max_usd for step in sending])
     over = (
         config.max_cost is not None
         and bool(sending)
@@ -911,7 +837,6 @@ def estimate_run(
     return CostEstimate(
         expected_usd=expected,
         max_cost=config.max_cost,
-        max_usd=maximum,
         over_max_cost=over,
         priced=not unpriced,
         spent_usd=spent_usd,
@@ -934,10 +859,9 @@ def estimate_survey(
     PDF page, plus its prompt's characters divided by `PROMPT_CHARS_PER_TOKEN`. The
     expected cost is one survey request with `TYPICAL_OUTPUT_TOKENS` of output and,
     when the survey's verifier is on, one verifier request, which reads that answer
-    and gives `TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS`. The maximum is the first request
-    and every check retry of each agent that runs, each with ``max_output_tokens`` of
-    output and the earlier answers added to its input. Both ignore prompt caching, so
-    they overestimate.
+    and gives `TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS`. The expected cost ignores prompt
+    caching, so it overestimates the input's cost. The request count is the first
+    request and every check retry of each agent that runs.
 
     Parameters
     ----------
@@ -956,7 +880,7 @@ def estimate_survey(
     Returns
     -------
     StepEstimate
-        The step's expected and maximum cost.
+        The step's expected cost and request count.
     """
 
     model = config.survey_model.setting
@@ -964,7 +888,6 @@ def estimate_survey(
         return StepEstimate(
             breaks=None,
             expected_usd=Decimal(0),
-            max_usd=Decimal(0),
             model=model,
             name="survey",
             pages=None,
@@ -987,15 +910,6 @@ def estimate_survey(
             output_tokens=TYPICAL_OUTPUT_TOKENS,
         )
     ]
-    maximum = [
-        _price(
-            config=config,
-            input_tokens=survey_input + attempt * longest,
-            model=model,
-            output_tokens=longest,
-        )
-        for attempt in range(attempts)
-    ]
     if verify:
         verifier_input = pdf_tokens + math.ceil(verifier_chars / PROMPT_CHARS_PER_TOKEN)
         expected.append(
@@ -1006,24 +920,11 @@ def estimate_survey(
                 output_tokens=min(longest, TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS),
             )
         )
-        # The verifier also reads the survey's answer, at most one longest answer.
-        maximum += [
-            _price(
-                config=config,
-                input_tokens=verifier_input + (attempt + 1) * longest,
-                model=model,
-                output_tokens=longest,
-            )
-            for attempt in range(attempts)
-        ]
 
-    expected_usd, max_usd = _sum_or_none(expected), _sum_or_none(maximum)
-    priced = expected_usd is not None and max_usd is not None
     agents = 2 if verify else 1
     return StepEstimate(
         breaks=None,
-        expected_usd=expected_usd if priced else None,
-        max_usd=max_usd if priced else None,
+        expected_usd=_sum_or_none(expected),
         model=model,
         name="survey",
         pages=None,
@@ -1047,11 +948,9 @@ def estimate_translation(
     batch of translations with `TYPICAL_PLAIN_OUTPUT_TOKENS`, except for a batch
     whose answer is saved. While translation's verifier is on, each batch also has
     one verifier request, which sends the same request with the answer added and
-    gives a verdict as long as the answer. The maximum is the first request and
-    every check retry of each, each with ``max_output_tokens`` of output and the
-    earlier answers added to its input; a verifier request's input also holds the
-    answer, at most ``max_output_tokens``. Both ignore prompt caching, so they
-    overestimate.
+    gives a verdict as long as the answer. The expected cost ignores prompt caching,
+    so it overestimates the input's cost. The request count is the first request and
+    every check retry of each.
 
     Parameters
     ----------
@@ -1068,7 +967,8 @@ def estimate_translation(
     Returns
     -------
     StepEstimate
-        The step's expected and maximum cost; reused when nothing is to be sent.
+        The step's expected cost and request count; reused when nothing is to be
+        sent.
     """
 
     model = config.translation_model.setting
@@ -1106,26 +1006,10 @@ def estimate_translation(
     every = [*translations, *plain]
     asked = [size for size in every if not size.answered]
     reviewed = every if verify else []
-    # The verifier also reads the answer, at most one longest answer.
-    maximum = [
-        _price(
-            config=config,
-            input_tokens=math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN)
-            + (attempt + extra) * longest,
-            model=model,
-            output_tokens=longest,
-        )
-        for sizes, extra in ((asked, 0), (reviewed, 1))
-        for size in sizes
-        for attempt in range(attempts)
-    ]
 
-    expected_usd, max_usd = _sum_or_none(expected), _sum_or_none(maximum)
-    priced = expected_usd is not None and max_usd is not None
     return StepEstimate(
         breaks=None,
-        expected_usd=expected_usd if priced else None,
-        max_usd=max_usd if priced else None,
+        expected_usd=_sum_or_none(expected),
         model=model,
         name="translation",
         pages=None,

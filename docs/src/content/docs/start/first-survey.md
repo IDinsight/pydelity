@@ -32,13 +32,14 @@ requests will cost and asks before sending anything. For a 2-page scanned tax
 form, the output looked like this:
 
 ```text
-16:04:47 | INFO     | Survey cost estimate: about $0.24, at most $2.53 (up to 3 requests to anthropic:claude-opus-5-5)
+16:04:47 | INFO     | Survey cost estimate: about $0.24 (up to 3 requests to anthropic:claude-opus-5-5)
 16:04:47 | INFO     | Spent so far in this output folder: $0.00; max_cost: not set
 Go ahead with the model requests? [y/N]:
 ```
 
-The estimate gives a likely cost and a maximum. The maximum assumes every retry
-is used and every answer is as long as allowed, so most runs cost much less.
+The estimate gives a likely cost and the most requests the survey could send,
+counting each time an answer could be sent back to fix problems. It is a rough
+guide, and real costs can differ.
 
 - Type `y` and press Enter to go ahead.
 - Press Enter, or type `n`, to stop. Nothing is sent and nothing is spent. The
@@ -85,15 +86,15 @@ pydelity reuses the survey, estimates page extraction and asks again. For the
 same form:
 
 ```text
-16:04:48 | INFO     | Extraction cost estimate: about $0.27, at most $4.95 (2 pages, up to 6 requests to anthropic:claude-opus-5-5)
+16:04:48 | INFO     | Extraction cost estimate: about $0.27 (2 pages, up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 It also shows what the folder has spent so far, then asks the same question.
 
-Each page takes one request to read it, and the maximum counts every retry. To
-extract only some pages, add `--pages`, such as `--pages 1-5,8`. To run every
-step in one go next time, add `--no-pause`.
-[Extract pages](../../guides/page-extraction/) covers both.
+Each page takes one request to read it, and the request count includes each time
+a page's answer could be sent back. To extract only some pages, add `--pages`,
+such as `--pages 1-5,8`. To run every step in one go next time, add
+`--no-pause`. [Extract pages](../../guides/page-extraction/) covers both.
 
 To have a verifier, a second request to the same model, review the survey and
 each page against the PDF, judge each page break a second time and review each
@@ -152,7 +153,7 @@ pydelity reuses the survey, the page files and the verdicts, estimates assembly
 and asks again. For the same form:
 
 ```text
-16:04:50 | INFO     | Assembly cost estimate: about $0.10, at most $18.65 (up to 6 requests to anthropic:claude-opus-5-5)
+16:04:50 | INFO     | Assembly cost estimate: about $0.10 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 Assembly joins the pages into `document.json`, the whole PDF as one document in
@@ -173,7 +174,7 @@ pydelity document.pdf --translate-to fr
 pydelity reuses the document and translates it, after its own estimate:
 
 ```text
-16:04:51 | INFO     | Translation cost estimate: about $0.20, at most $4.64 (up to 6 requests to anthropic:claude-opus-5-5)
+16:04:51 | INFO     | Translation cost estimate: about $0.20 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 If you add `--translate-to` on the run that assembles the document, that run
