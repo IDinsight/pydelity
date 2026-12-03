@@ -12,16 +12,53 @@ ReviewKind: IMPLEMENTATION
 ## Assessed Inputs and Scope
 
 - Cycle mode `STANDARD`, completion policy `FULL_DELIVERABLE`, project mode
-  `BROWNFIELD`. Sixth re-review (2026-12-03): recovery frame 1 (the twelfth
+  `BROWNFIELD`. Seventh re-review (2026-12-03): recovery frame 1 (the twelfth
   user rework, from `SYNCHRONIZING`, owner Scoper, `ResumeAt: SYNCHRONIZING`,
-  `RerunThrough: REVIEWING_FINAL`) and frame 2 (the final review's
-  `.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/final-deliverable.md#F-002`,
-  from `REVIEWING_FINAL`, owner Architect, `ResumeAt: REVIEWING_FINAL`,
-  `RerunThrough: DOCUMENTING`) are active. This review is a rerun state on
-  frame 2's route, entered by Tester's `FORWARD` handoff. Outstanding
-  obligations are inactive; `BaselineReconciliation` and
-  `PendingVerificationCadence` are `NONE`. `check.mjs` passed at the start.
-- **Sixth re-review inputs (current).** SHA-256, first 16 hex digits. Scope
+  `RerunThrough: REVIEWING_FINAL`) and frame 2 (the thirteenth user rework, a
+  higher assembly output-token default, from `REVIEWING_FINAL`, owner Scoper,
+  `ResumeAt: REVIEWING_FINAL`, `RerunThrough: DOCUMENTING`) are active. The
+  earlier frame 2 (the final review's split-row F-002) was popped when the
+  final review resumed. This review is a rerun state on the new frame 2's
+  route, entered by Tester's `FORWARD` handoff. Outstanding obligations are
+  inactive; `BaselineReconciliation` and `PendingVerificationCadence` are
+  `NONE`. `check.mjs` at the start reported four problems, all in this report
+  (`COMPLETE` without `AC-114`–`AC-117`), which this re-review reconciles.
+- **Seventh re-review inputs (current).** SHA-256, first 16 hex digits. Scope
+  `8b980978cf9b5239` (revised in `c969ff1`: adds `AC-114`–`AC-117`, a
+  constraint, two non-goals and three notes; no other condition changed),
+  design `df223b83dc3f6175` (revised in `2e642e6`: decision 26,
+  **Defaults**, **Settings**, **Requests**, the stand-in paragraph, criteria
+  for `AC-114`–`AC-116`, build step 18, risks, alternatives), plan
+  `d15501895b896762` (`COMPLETE`, `AFTER_IMPLEMENTATION`, DEV-022 `DONE`),
+  verification report `e196c6ce3cea6cdb` (`COMPLETE`, `REVERIFY`, `FULL`,
+  target `NONE`, seventh reverification, V01–V09, EE 30–35), context
+  `9556cdc82e3ca38a` (unchanged). Final review `0feb191f93cbae05` (R46, R48
+  and the routing to this rework) and documentation record
+  `d33645c6c206101d` read for context only.
+- Seventh re-review range: `ad4af74` (the sixth re-review's assessed head) to
+  `c3ec331` on `tz6/step4`, equal to `origin/tz6/step4`, clean working tree
+  apart from this report. Source commit `5d31512`: `assembling/llm.py`,
+  `config/schemas.py`, `providers/ledger_model.py`, both example config files
+  and the generated `configuration.md`; `git diff 2e642e6 5d31512 -- src docs
+  examples` hashes to `1c6314fc6c5c1a54`, the identity Developer recorded.
+  Tests: `c3ec331` (`fixtures/mock_providers.py`,
+  `assembling/test_assembly.py`, `assembling/test_reruns.py`), whose `git diff
+  5d31512 c3ec331 -- tests` hashes to `5da3b72289718212`, the identity Tester
+  assessed (its report says the changes were not yet committed; `c3ec331`
+  commits exactly them). Nothing under `src`, `docs`, `examples`, `scripts`,
+  `pyproject.toml`, `uv.lock` or `.github/` changed after `5d31512`.
+  Documenter's `c9d436b` (the assembly guide and `next_cycle_inputs.md`) lies
+  in the range and was read only for the guides `AC-116` names.
+- Libraries read for DEV-022's behavior: `pydantic-ai-slim` 2.69.0
+  (`agent/abstract.py` `run` with an event stream handler,
+  `models/anthropic` stream opening, error mapping and usage,
+  `models/_request_timeout.py`, `profiles/anthropic.py` output maxima),
+  `anthropic` 2.10.0, `openai` 3.53.0 (both on `httpx2`).
+- Seventh re-review scope: DEV-022 against decision 26 and build step 18,
+  Tester's V01–V09 and EE 30–35, the stand-in's streamed replies, the
+  128,000 figure, and probes of streamed-request faults the tests do not
+  cover (Checks and Results).
+- **Sixth re-review inputs (history).** SHA-256, first 16 hex digits. Scope
   `185776a0136ea409` (unchanged, so the acceptance set is unchanged), design
   `12b5b8db57ac669e` (revised in `9c69cfa`: decision 23, **Joining text**,
   **Checks** `verdict_joins`, the `AC-107` criterion, build step 17, risks,
@@ -32,7 +69,7 @@ ReviewKind: IMPLEMENTATION
   `9556cdc82e3ca38a` (unchanged), final review `cbefb1329d93a96d` (`BLOCKED`
   on F-002 and G-2) and documentation record `42ee34e188c9acca`, both read for
   context only.
-- Sixth re-review range: `8030c1d` (the fifth re-review's assessed head) to
+- Sixth re-review range (history): `8030c1d` (the fifth re-review's assessed head) to
   `ad4af74` on `tz6/step4`, equal to `origin/tz6/step4`, clean working tree
   apart from this report and `STATE.md`. Source commit `91d6d0c`:
   `assembling/validators.py`, `assembling/prompts.py` and the generated
@@ -46,11 +83,11 @@ ReviewKind: IMPLEMENTATION
   `scripts/generate_reference_docs.py`, which the final review assessed.
   Nothing under `src`, `docs`, `scripts`, `pyproject.toml`, `uv.lock`,
   `.github/` or `examples/` changed after `91d6d0c`.
-- Real data read: CAPS Grade 3's 2026-12-03 rerun folder
+- Real data read (sixth re-review): CAPS Grade 3's 2026-12-03 rerun folder
   `pydelity-output/real-0.5.0b/extra/caps_english_hl_grade_3/` (git-ignored):
   its page files, verdict files and the overview chain's saved answer
   `assembly/chain-544f0c4eec81a48d.json` (PDF pages 28–35).
-- Sixth re-review scope: DEV-021 against design build step 17, the final
+- Sixth re-review scope (history): DEV-021 against design build step 17, the final
   review's F-002 against the CAPS Grade 3 chain and both orders, Tester's
   R01–R08 and EE 26–29, the shapes build step 17 names and others it does not,
   and regressions in the earlier spanning-cell rules (Checks and Results).
@@ -113,17 +150,19 @@ ReviewKind: IMPLEMENTATION
 - Current acceptance set: `AC-001`–`AC-015`, `AC-017`–`AC-022`,
   `AC-024`–`AC-028`, `AC-030`, `AC-031`, `AC-039`–`AC-054`,
   `AC-056`–`AC-059`, `AC-064`–`AC-082`, `AC-085`, `AC-087`, `AC-089`,
-  `AC-091`–`AC-104`, `AC-106`–`AC-108`, `AC-110`–`AC-113`. The retired IDs the
+  `AC-091`–`AC-104`, `AC-106`–`AC-108`, `AC-110`–`AC-117`. The retired IDs the
   scope lists, `AC-105` and `AC-109` included, are historical only.
 - Excluded: the README, guides and `artifacts/next_cycle_inputs.md` content
-  left to Documenter, and the real runs of `AC-075`–`AC-077` and `AC-111`.
+  left to Documenter, and the real runs of `AC-075`–`AC-077`, `AC-111` and
+  `AC-117`.
 - Project references loaded: `NONE` (`.standards/project-references/` does not
   exist).
-- Session: the sixth re-review's conversation began with the Reviewer
+- Session: the seventh re-review's conversation began with the Reviewer
   invocation and holds no authoring history. The client gives no session
   metadata, so freshness is not machine-certified. It ran on Claude Opus 5.5;
-  the authoring models are unknown. It used no subagents. The fifth re-review
-  ran the same way. In the fourth
+  the authoring models are unknown. It used no subagents; it read the
+  `claude-api` skill's model reference for the 128,000 figure. The sixth and
+  fifth re-reviews ran the same way, without the skill. In the fourth
   re-review, two read-only subagents, given the code and design and not this
   report's conclusions, probed decision 23 and decisions 24–25 with scratch
   scripts outside the repository; every finding was rerun by Reviewer.
@@ -132,9 +171,11 @@ ReviewKind: IMPLEMENTATION
 
 "Tester" means the verification report's evidence (its scenario IDs and EE
 numbers). "Reviewer" means a Reviewer diagnostic or inspection under **Checks
-and Results**. DEV-021 changes only `verdict_joins` and the chain request's
-rules, so rows it does not touch keep their earlier disposition: their code is
-unchanged and the full suite passes at `ad4af74`.
+and Results**. DEV-022 changes two setting defaults and how assembly's
+requests are sent and recorded (streamed, through the same SDK clients), not
+what assembly asks, checks or writes, so rows it does not touch keep their
+earlier disposition: their code is unchanged apart from that, and the full
+suite passes at `c3ec331`, every assembly request in it now streamed.
 
 | Obligation | Assessed evidence | Current disposition |
 | --- | --- | --- |
@@ -186,14 +227,14 @@ unchanged and the full suite passes at `ad4af74`.
 | AC-057 | Tester A17, A18 | Supported. |
 | AC-058 | Tester A17 | Supported. |
 | AC-059 | Tester H01–H03; Reviewer read of the report's continuing-cell lines | Supported. The new lines hold integers and fixed join names only. |
-| AC-064 | Tester Scenario Budget, with the user's fifth (S01–S12) and sixth (R01–R08) targeted increases | Supported for the cases it names. S01 and S03 cover the F-003 and F-004 shapes, R01–R05 the final review's F-002 shapes in both orders. |
-| AC-065 | Tester EE 27, EE 17; `ci.yml` unchanged | Supported. |
-| AC-066 | Tester EE 27 (macOS at `91d6d0c`); EE 13 and CI run `46762502380` on `b50aa19`, reused | Supported. See the `AC-066` limitation. |
-| AC-067 | Tester EE 27 | Supported. |
+| AC-064 | Tester Scenario Budget, with the user's fifth (S01–S12), sixth (R01–R08) and seventh (V01–V09) targeted increases | Supported for the cases it names. S01 and S03 cover the F-003 and F-004 shapes, R01–R05 the final review's F-002 shapes in both orders, V01–V09 streamed assembly requests. |
+| AC-065 | Tester EE 34, EE 17; `ci.yml` unchanged | Supported: 3.13 and 3.14 at `5d31512` with these tests. |
+| AC-066 | Tester EE 34 (macOS at `5d31512`); EE 13 and CI run `46762502380` on `b50aa19`, reused | Supported. See the `AC-066` limitation. |
+| AC-067 | Tester EE 34 | Supported. |
 | AC-068 | `pyproject.toml` description | Supported for the package description. README: permitted dependency on Documenter. |
 | AC-069 | `.release-please-manifest.json` at `0.4.0` | Supported for release readiness; the release follows sign-off and merge. |
 | AC-070 | none | Permitted dependency on Documenter. |
-| AC-071 | Tester EE 27; Reviewer regeneration check at `ad4af74` | Supported for the generated pages. Guides: permitted dependency on Documenter. |
+| AC-071 | Tester EE 34; Reviewer regeneration check at `c3ec331` | Supported for the generated pages. Guides: permitted dependency on Documenter. |
 | AC-072 | none | Permitted dependency on Documenter. |
 | AC-073 | none | Permitted dependency on Documenter. |
 | AC-074 | none | Permitted dependency on Documenter. |
@@ -225,10 +266,35 @@ unchanged and the full suite passes at `ad4af74`.
 | AC-106 | Tester W01–W03, W12–W22 (controls EE 20), S03, S06 (controls EE 24); Reviewer read of `_continuing_cell_problems`, `_continuing_repeat_problems`, `_continuing_cell_values` and the verdict rules, the last-row sentence included | Supported. Each rule of decision 23 fails when it should, and the comparison gives one difference per earlier cell. The judge request carries the rule to name the cell in the last row of a label column given one cell per row, and a verdict naming such an empty cell passes. |
 | AC-107 | Tester W01–W07 (controls EE 20), S01–S12 (controls EE 24), R01–R08 (controls EE 28); Reviewer recheck of the CAPS Grade 3 overview chain from its saved folder, probes P1–P9 and N1–N2, a pre-fix control, and the fifth re-review's reruns | Supported. Correct answers pass every check on the first answer: nested labels that start in different rows (F-003, GPF math PDF 22–23), a label over two or four breaks whose middle pages give its column as one cell, one empty cell per row, a reprinted `repeat` label or a mix (F-004), nested labels over two breaks, a label's text over an empty earlier cell beside a split row, a later table kept only in a spanning cell, and now a label in a row split at one break that goes on past another, in either order (the final review's F-002: R01–R05, CAPS Grade 3 PDF 31–33, P1–P9). The wrong answers the design lists are sent back (R06–R08, N1, N2). See the limitations on a label split into two cells. |
 | AC-108 | Tester W08 (control EE 20); Reviewer read of `_answer_unit` and `_unit_pieces` | Supported. Role and label come from the first piece in reading order whose item has the unit's kind. |
-| AC-110 | Tester EE 25, EE 27, EE 29; Reviewer regeneration check at `ad4af74` and read of the `assembly-checks.md` change | Supported for the generated pages: `page-break-json.md` (`continuing_cells`), `page-break-checks.md`, `assembly-checks.md` (spanning cells as restated page by page, now with the split-row rules, placed figures), `page-json.md` and `document-json.md` (`cell`, cell figures, role and label), `extraction-checks.md` (`images_dropped`). Guides: permitted dependency on Documenter, whose rerun follows (see the note on the guides). |
-| AC-111 | Final review G-2 (GPF math, GPF reading and the Afrikaans guide accepted by the user on 2026-12-03) | Permitted dependency on the user's real runs. Left: CAPS Grade 3 PDF pages 28–35 and 89–90 on `91d6d0c` or later. Its saved chain answer still fails `verdict_joins` (a model error, Checks), so the rerun must ask the chain again: remove `document.json` and `assembly/` from a copy of the folder, or use `overwrite`, as the design's risk says. |
+| AC-110 | Tester EE 25, EE 27, EE 29, EE 34; Reviewer regeneration check at `c3ec331` and the sixth re-review's read of the `assembly-checks.md` change | Supported for the generated pages: `page-break-json.md` (`continuing_cells`), `page-break-checks.md`, `assembly-checks.md` (spanning cells as restated page by page, now with the split-row rules, placed figures), `page-json.md` and `document-json.md` (`cell`, cell figures, role and label), `extraction-checks.md` (`images_dropped`). Guides: permitted dependency on Documenter, whose rerun follows (see the note on the guides). |
+| AC-111 | Final review G-2 (GPF math, GPF reading and the Afrikaans guide accepted by the user on 2026-12-03) and R46 (CAPS Grade 3's rerun stopped at the outline's 32,000 output tokens) | Permitted dependency on the user's real runs. Left: CAPS Grade 3 PDF pages 28–35 and 89–90, now on `c3ec331` or later with the defaults, which is also `AC-117`'s run. Every saved assembly answer is asked again there, since `max_output_tokens` is among its inputs (design risks). |
 | AC-112 | Tester W27–W33 (controls EE 20); Reviewer check of the image boxes on the three Afrikaans pages; subagent's clipped-image runs rerun | Supported. See the clipped-image limitation. |
 | AC-113 | Tester W01–W33, S01–S12, R01–R08, EE 27 | Supported for every case it names. |
+| AC-114 | Tester V01–V03 (controls EE 33), EE 35; Reviewer read of `AssemblyConfig`, `providers/factory.py` (`max_tokens` from the step's setting), PydanticAI's Claude profile, and the `claude-api` skill's model reference | Supported. The default is 128,000 for every model, and every assembly request, the outline's included, sends it (`max_tokens` on Anthropic, `max_output_tokens` on OpenAI). The figure is Claude Opus 5.5's documented maximum output (the skill's model table and its note that the SDKs need streaming for values that large, cached 2026-11-03) and the value PydanticAI's profile holds from Anthropic's Models API, so PydanticAI sends it unlowered. The live provider page was not fetched (limitation). |
+| AC-115 | Tester V01–V09 (controls EE 33); Reviewer read of `run_agent`, `LedgerModel.request_stream`, PydanticAI's streaming path, and probes Q1–Q4 | Supported. Every assembly request streams with the SDK client's 3,600-second timeout, translation's and the earlier steps' do not, and pydelity sets no PydanticAI `request_timeout`, so the timeout bounds each wait, not the whole answer (Q3: a 1-second timeout and a 5.4-second stream finish). Refused, cut-off, unusable and dropped answers, an error event part way (Q1, Q2) and a stall past the timeout (Q4) each stop with the right error and one `cost.jsonl` line. Whether a real long answer finishes in time rests on `AC-117`. |
+| AC-116 | Tester EE 34, EE 35, V09; Reviewer read of the docstrings and regeneration check at `c3ec331` | Supported for the generated configuration page and the example files: the default, that it is the most the default model gives in one answer, that a model allowing fewer needs it lowered, that the estimate's maximum and the `max_cost` reserve count it per request, and what the timeout bounds. Guides: permitted dependency on Documenter (see the note on the guides). |
+| AC-117 | none | Permitted dependency on the user's real run of CAPS Grade 3 with real Anthropic models and no setting changed but the pauses. |
+
+Developer's DEV-022 claims match the code, the libraries and the Reviewer's
+probes. `run_agent` passes `_ignore_events` only when the step model's step is
+assembly, so PydanticAI's `run` streams each model request through
+`LedgerModel.request_stream`; translation's requests, which share `run_agent`,
+and the earlier steps' stay unstreamed (V01, V02). `request_stream` holds the
+reserve as `request` does and records the response in a `finally` around the
+`yield`, so a clean close, a refused, cut-off or unusable answer, a stream the
+provider breaks and a run that stops while the stream is open each give one
+line; a failure before the stream opens gives none and keeps the SDK's
+retries, and `answer_started` follows whether the stream opened. PydanticAI
+maps a broken stream's SDK and transport errors to `ModelAPIError` (its
+`map_api_errors` wraps the stream's reading), and its usage from Anthropic's
+stream events is replaced, not added, as each event's figures are cumulative,
+so a real `message_delta` that repeats the input and cache figures is not
+counted twice. The estimate and `SpendGuard` take `max_output_tokens` from the
+step's settings, so both follow the new default with no code change.
+`factory.py` sets `max_tokens` in the model settings, so PydanticAI's own
+choice to stream an unstreamed request with no `max_tokens` never applies.
+DEV-022 adds no compatibility code: a config file that sets the old values
+keeps them, and saved answers are asked again, as the design states.
 
 Developer's DEV-021 claims match the code and the Reviewer's reruns:
 `_Continuing.anchor` (the cell a continuing cell stands on, else its later cell
@@ -259,10 +325,66 @@ risk.
 
 ## Checks and Results
 
-Sixth re-review, 2026-12-03, from `/Users/tzz/Projects/private/idi/pydelity`
+Seventh re-review, 2026-12-03, from `/Users/tzz/Projects/private/idi/pydelity`
+at `c3ec331`, macOS arm64, `.venv` CPython 3.13 (editable install linking
+`src/`). Reviewer diagnostics; they do not replace Tester's formal evidence.
+They supersede the sixth re-review's runs of the same commands. Scratch files
+are in `$TMPDIR/rv15/` and the session scratchpad
+`/private/tmp/claude-501/s/841484451096/scratchpad/rv15/`, outside the
+repository.
+
+- `node .standards/bin/check.mjs` at the start: four problems, all in this
+  report (`COMPLETE` without `AC-114`–`AC-117`), reconciled here.
+- Identities: `git diff 2e642e6 5d31512 -- src docs examples` hashes to
+  `1c6314fc6c5c1a54` and `git diff 5d31512 c3ec331 -- tests` to
+  `5da3b72289718212`, the identities Developer and Tester recorded; `git diff
+  --stat 5d31512 c3ec331` outside `tests/` touches only `.standards/`.
+- `.venv/bin/pytest --numprocesses auto -p no:cacheprovider -q -p no:warnings`:
+  429 passed, exit 0. Doctests (`--doctest-modules src`): 52 passed, 1
+  skipped. `ruff check`, `ruff format --check` (124 files), `ty check` and
+  `interrogate` (100%) on `scripts src tests`: all pass; the working tree
+  stayed clean apart from this report (`interrogate` rewrote the tracked badge
+  with the same content).
+- Reference pages: `git archive HEAD` into `$TMPDIR/rv15/refcheck`,
+  `scripts/generate_reference_docs.py` there (16 pages), then Prettier 3.10.1
+  from prek's hook cache on the reference folder: no difference from `HEAD`
+  apart from the untracked `reference/.claude` editor folder.
+- CI: `.github/workflows/ci.yml` runs on pull requests to and pushes on
+  `main` only, and pull request 30 is closed at `b50aa19`, so no CI run covers
+  the later source (unchanged from the sixth re-review; `gh` not rerun).
+- Probes, `scratchpad/rv15/test_stream_probe.py`, run with `PYTHONPATH=.
+  .venv/bin/pytest <file> -p tests.conftest -p
+  tests.pydelity.assembling.conftest --rootdir=. -s`, each three paused runs
+  then a run whose joiner stream is changed by patching the stand-in
+  (Anthropic, the default model). 4 passed.
+  - Q1, an `overloaded_error` event after the first text: `ProviderError`
+    "anthropic:claude-opus-5-5: Overloaded. ... The answer stopped part way. A
+    request is not retried once its answer has started.", temporary, one
+    request, one joiner line (3,000 and 1 tokens); the next run completes with
+    the joined text.
+  - Q2, the same event right after `message_start`: the same result, since
+    the stream has opened.
+  - Q3, a 1-second `request_timeout_seconds` and every streamed event 0.3
+    seconds apart: the run completes in 5.4 seconds with the joined text, so
+    the timeout bounds each wait, not the whole answer, as decision 26 says.
+  - Q4, the same timeout and one 1.6-second stall after the first text:
+    `ProviderError` "ReadTimeout. ... The answer stopped part way ...",
+    temporary, one request, one line with the usage the stream gave.
+- Library reads (no command): PydanticAI's `run` streams each model-request
+  and call-tools node through the handler and drains what it leaves;
+  `anthropic/_errors.py` `map_api_errors` turns a stream's error event
+  (status taken from its type, 529 for `overloaded_error`), `APIConnectionError`
+  and `httpx2.TransportError` into `ModelAPIError` and wraps the stream's
+  reading; `_response.py` `map_usage` replaces streamed usage figures, since
+  they are cumulative; `_request_timeout.py` applies a whole-request deadline
+  only when `ModelSettings['request_timeout']` is set, which pydelity never
+  sets (`grep` of `src/`); `profiles/anthropic.py` gives `claude-opus-5`
+  models, `claude-opus-5-5` included, 128,000 output tokens.
+
+Sixth re-review (history), 2026-12-03, from `/Users/tzz/Projects/private/idi/pydelity`
 at `ad4af74`, macOS arm64, `.venv` CPython 3.13 (editable install linking
 `src/`). Reviewer diagnostics; they do not replace Tester's formal evidence.
-They supersede the fifth re-review's runs of the same commands. Scratch files
+They superseded the fifth re-review's runs of the same commands. Scratch files
 are in `$TMPDIR/rv14/`, outside the repository.
 
 - `node .standards/bin/check.mjs` at the start: passed.
@@ -464,6 +586,12 @@ Fourth re-review (history), 2026-12-02, at `8445816`:
 
 ## Findings
 
+Seventh re-review: **no material findings**. DEV-022 gives every assembly
+request the default model's 128,000 output tokens, streamed, with a timeout
+that bounds each wait, and records each streamed request once, in the cases
+Tester covers and the faults probed here. It touches none of the code F-001
+to F-004 concern, which stay resolved.
+
 Sixth re-review: **no material findings**. DEV-021 fixes the defect of the
 final review's
 `.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/final-deliverable.md#F-002`
@@ -618,6 +746,27 @@ and S01–S12 and J14–J15 pass unchanged.
 
 ## Questions, Limitations, and Later Dependencies
 
+- **Note for Documenter's rerun (`AC-116`, seventh re-review).** At `c3ec331`
+  `guides/configuration.md` still lists `advanced.assembly.max_output_tokens`
+  `32000` and `request_timeout_seconds` `900` ("How long to wait for one of
+  assembly's requests"), and `guides/models-and-providers.md` gives assembly's
+  timeout as 900 seconds and, for an answer that runs out of output tokens,
+  advises raising `advanced.assembly.max_output_tokens`, which cannot help at
+  the default model's maximum (the design's risks; the error message gives the
+  same advice). `AC-116` asks the guides to state the default, that it is the
+  default model's maximum, that a model allowing fewer needs it lowered, and
+  that the "at most" estimate and the `max_cost` reserve follow it. Tester's
+  EE 35 records the same pages. Documenter is the next state on frame 2's
+  route.
+- **Limitation, the 128,000 figure's source.** The `claude-api` skill's model
+  reference (cached 2026-11-03) and PydanticAI's profile (from Anthropic's
+  Models API) agree on 128,000 for `claude-opus-5-5`; the provider's live
+  page was not fetched. Not material: two independent sources agree, and
+  `AC-117`'s real run would show a rejection.
+- **Limitation, the real-provider side of `AC-115`.** The stand-in sends no
+  thinking blocks and no long pauses, so whether a real 128,000-token answer
+  finishes inside one hour per wait rests on `AC-117`'s run, as the design and
+  Tester's report say. Q3 and Q4 show the timeout's meaning.
 - **Limitation, a label split into two cells at a split row (sixth
   re-review).** Two more model errors of the kind recorded below for a middle
   page pass `verdict_joins` on the first answer (E1, E2). In R01's shape, the
@@ -633,7 +782,9 @@ and S01–S12 and J14–J15 pass unchanged.
   cell, which passes. The design's risks name the rows-only checks and the
   verifier as the guard but not these two forms. Not material for the same
   reasons as the middle-page form; Documenter may list them with it.
-- **Note for Documenter's rerun (`AC-074`, `AC-110`).** DEV-021 makes two
+- **Note for Documenter's rerun (`AC-074`, `AC-110`; sixth re-review,
+  history).** Documenter's `c9d436b` answered it, and the final review read
+  that rerun; not reassessed here. DEV-021 made two
   statements at `d2435b8` out of date: `artifacts/next_cycle_inputs.md` (Risks)
   says a continuing cell that stands on no cell "is not checked", which now
   holds only when the verdicts keep no later cell; and the design's new risk
@@ -693,25 +844,58 @@ and S01–S12 and J14–J15 pass unchanged.
   logic, with no file, path, process or platform code, and the wheel smoke
   test passes 13 of 13 on macOS at `c5fdd7a` (Tester EE 23). DEV-021 changes
   only check logic and prompt text, and the smoke test passes 13 of 13 on macOS
-  at `91d6d0c` (Tester EE 27). The next pull request's CI runs all three
-  systems.
+  at `91d6d0c` (Tester EE 27). DEV-022 changes two defaults and sends
+  assembly's requests streamed through the same SDK clients and their
+  `httpx2` transport, with no file, path, process or platform code, and the
+  smoke test passes 13 of 13 on macOS at `5d31512` with assembly's requests
+  streamed (Tester EE 34). The next pull request's CI runs all three systems.
 - **Earlier limitations still current:** list entries moved away from a
   `continue_entry` or `new_entry` boundary, references with leading zeros,
   saved answers after the reworks (prompt versions stay 1), `AC-041`'s pause,
   the plain-version cost of copied translations, and OpenAI coverage of the
   arbiter and verifiers, as the third re-review recorded them.
 - **Permitted later dependencies.** Documenter: `AC-068` README, `AC-070`,
-  `AC-071` guides, `AC-072`–`AC-074`, `AC-101`, and the guides of `AC-102`
-  and `AC-110` (written at `d2435b8` and assessed by the final review; the
-  rerun for DEV-021 follows). User: `AC-075`–`AC-077` (accepted, final review
-  G-1) and `AC-111` (GPF math, GPF reading and the Afrikaans guide accepted;
-  CAPS Grade 3 PDF pages 28–35 and 89–90 left, its assembly asked again on
-  `91d6d0c` or later). `AC-069`: the release after sign-off and merge.
+  `AC-071` guides, `AC-072`–`AC-074`, `AC-101`, and the guides of `AC-102`,
+  `AC-110` and `AC-116` (the first ones written at `d2435b8` and `c9d436b`
+  and assessed by the final review; the rerun for DEV-022 follows). User:
+  `AC-075`–`AC-077` (accepted, final review G-1), `AC-111` (GPF math, GPF
+  reading and the Afrikaans guide accepted; CAPS Grade 3 PDF pages 28–35 and
+  89–90 left) and `AC-117` (CAPS Grade 3 through assembly with real Anthropic
+  models and the defaults; one run on `c3ec331` or later can serve both).
+  `AC-069`: the release after sign-off and merge.
 - No blocking user question.
 
 ## Progress and Conclusion
 
-- **Sixth re-review (current, 2026-12-03, at `ad4af74`).** Every current AC
+- **Seventh re-review (current, 2026-12-03, at `c3ec331`).** Every current AC
+  assessed, `AC-114`–`AC-117` added, against decision 26 and build step 18,
+  DEV-022 in `5d31512`, the regenerated `configuration.md`, and Tester's
+  V01–V09 with EE 30–35. The suite, doctests, lint and reference pages pass.
+  Developer's and Tester's claims match the code, PydanticAI's streaming and
+  error handling, and the Reviewer's probes Q1–Q4.
+- No open finding, material assessment gap or blocking question. The guides
+  still give assembly's old limit and timeout (note above), which is
+  Documenter's next work on this route. The remaining dependencies are
+  Documenter's rerun, the user's CAPS Grade 3 run for `AC-111` and `AC-117`,
+  and the release (`AC-069`), each permitted at this phase. The
+  implementation review gate passes: `COMPLETE`.
+- Handoff: `FORWARD` to Documenter (`DOCUMENTING`), the next state on recovery
+  frame 2's route and its `RerunThrough` boundary (`ResumeAt:
+  REVIEWING_FINAL`). Frames 1 and 2 stay active.
+- Summary: the work can move on. Assembly may now use up to 128,000 output
+  tokens in each answer, the most the default model allows, and its requests
+  now stream, so a long outline such as CAPS Grade 3's no longer stops at
+  32,000. A request that breaks off part way stops the run, says so, and is
+  logged once; the next run asks it again. Waiting is limited per pause in the
+  answer, not for the whole answer, so a long answer is not cut short by the
+  clock. Nothing is wrong in the code. Next, Documenter brings two guides up
+  to date with the new limit and timeout, then the final review resumes.
+  Still unvalidated: the real CAPS Grade 3 run with the default settings
+  (`AC-117`), and Linux and Windows on the newest code.
+
+Sixth re-review (history):
+
+- **Sixth re-review (2026-12-03, at `ad4af74`).** Every current AC
   assessed against the revised design (decision 23, **Joining text**,
   **Checks**, build step 17), DEV-021 in `91d6d0c`, the regenerated
   `assembly-checks.md`, and Tester's R01–R08 with EE 26–29. The suite,
@@ -724,11 +908,11 @@ and S01–S12 and J14–J15 pass unchanged.
   Documenter's rerun has two statements to bring up to date (note above). The
   remaining dependencies are Documenter's rerun, the user's CAPS Grade 3
   rerun for `AC-111` and the release (`AC-069`), each permitted at this phase.
-  The implementation review gate passes: `COMPLETE`.
-- Handoff: `FORWARD` to Documenter (`DOCUMENTING`), the next state on recovery
-  frame 2's route and its `RerunThrough` boundary (`ResumeAt:
-  REVIEWING_FINAL`). Frames 1 and 2 stay active.
-- Summary: the work can move on. The fix for the final review's split-row
+  The implementation review gate passed then: `COMPLETE`.
+- Handoff then: `FORWARD` to Documenter (`DOCUMENTING`), the next state on
+  the earlier recovery frame 2's route (the final review's F-002,
+  `RerunThrough: DOCUMENTING`, `ResumeAt: REVIEWING_FINAL`), since popped.
+- Summary then: the work could move on. The fix for the final review's split-row
   problem is right: CAPS Grade 3's 8-page overview table can now join into one
   table with "READING AND VIEWING" as one cell from PDF page 31 to 33, and the
   same holds for the other ways a label and a split row can meet. Wrong answers
