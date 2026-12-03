@@ -22,16 +22,18 @@ from pydantic_ai.usage import RequestUsage
 # Package Library
 import pydelity
 
+from pydelity.api import arun_with_questions
 from pydelity.config.schemas import Config, ModelPrices
 from pydelity.costs.budget import (
     TYPICAL_OUTPUT_TOKENS,
     TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS,
     AssemblyRequestSize,
+    SpendDeclinedError,
     SpendGuard,
     estimate_assembly,
 )
 from pydelity.costs.pricing import price_response
-from pydelity.costs.schemas import MaxCostWarning, StepEstimate
+from pydelity.costs.schemas import CostEstimate, MaxCostWarning, StepEstimate
 from pydelity.errors import BudgetExceededError, PydelityWarning
 from pydelity.providers.profiles import PROFILES
 from tests.fixtures.mock_providers import MockProviders
@@ -116,14 +118,14 @@ def test_a_cache_price_of_zero_is_priced_as_zero() -> None:
     assert priced["unset"] == (Decimal(6), "config")
 
 
-def test_a_possible_chain_counts_at_a_quarter_expected_and_in_full_at_most(
+def test_a_possible_chain_counts_at_a_quarter_expected_and_in_full_in_requests(
     pdf_path: Callable[[str], Path],
 ) -> None:
     """Before the verdicts exist, a possible chain counts at a quarter of a chain.
 
     With assembly's verifier on, a possible chain's expected cost, its verifier
     request included, is a quarter of the same request counted as a chain. Its
-    maximum and its count of requests at most are the chain's in full.
+    request count is the chain's in full.
     """
 
     config = Config(pdf=pdf_path(_SCAN), verify=True)
@@ -139,7 +141,7 @@ def test_a_possible_chain_counts_at_a_quarter_expected_and_in_full_at_most(
             outline=None,
             plain=[],
             possible_chains=sizes if possible else [],
-            possible_decisions=[],
+            possible_decisions=0,
         )
 
     chain = estimate(possible=False, sizes=[size])
@@ -150,11 +152,43 @@ def test_a_possible_chain_counts_at_a_quarter_expected_and_in_full_at_most(
     assert possible_chain.expected_usd is not None
     assert possible_chain.expected_usd > 0
     assert possible_chain.expected_usd * 4 == chain.expected_usd
-    assert (possible_chain.max_usd, possible_chain.requests_max) == (
-        chain.max_usd,
-        chain.requests_max,
-    )
+    assert possible_chain.requests_max == chain.requests_max
     assert not possible_chain.reused
+
+
+@pytest.mark.parametrize(("verify", "requests"), [(False, (3, 12)), (True, (6, 24))])
+def test_a_possible_decision_counts_in_requests_and_not_in_the_expected_cost(
+    pdf_path: Callable[[str], Path], requests: tuple[int, int], verify: bool
+) -> None:
+    """Before the verdicts exist, a possible decision adds requests and no cost.
+
+    With one possible chain, three possible decisions add their first requests and
+    check retries to the request count, and as many again for their verifier
+    requests while assembly's verifier is on. The expected cost stays the possible
+    chain's.
+    """
+
+    config = Config(pdf=pdf_path(_SCAN), verify=verify)
+    size = AssemblyRequestSize(answered=False, chars=20_000, images=2, pdf_pages=0)
+
+    without, with_decisions = (
+        estimate_assembly(
+            chains=[],
+            config=config,
+            decisions=[],
+            outline=None,
+            plain=[],
+            possible_chains=[size],
+            possible_decisions=count,
+        )
+        for count in (0, 3)
+    )
+
+    assert (without.requests_max, with_decisions.requests_max) == requests
+    assert without.expected_usd is not None
+    assert without.expected_usd > 0
+    assert with_decisions.expected_usd == without.expected_usd
+    assert (with_decisions.reused, with_decisions.verifier) == (False, verify)
 
 
 def test_a_request_that_would_go_over_max_cost_stops_before_it_is_sent(
@@ -164,13 +198,25 @@ def test_a_request_that_would_go_over_max_cost_stops_before_it_is_sent(
 ) -> None:
     """When real usage beats the estimate, the next request is checked and stopped.
 
-    The first answer fails a check and costs far more than estimated, so the
-    retry's check trips and raises before the retry is sent.
+    At one dollar per million tokens, a ``max_cost`` of $1 is above the run's
+    expected cost and above the first request's highest possible cost, its input
+    plus 32,000 output tokens. The first answer fails a check and its 5,000,000
+    input tokens cost $5, so the check before the retry fails and raises before the
+    retry is sent.
     """
 
-    advanced = {"survey": {"check_retries": 1}}
+    advanced = {
+        "models": {
+            "anthropic:claude-opus-5-5": {
+                "input_usd_per_mtok": "1",
+                "output_usd_per_mtok": "1",
+            }
+        },
+        "survey": {"check_retries": 1},
+    }
     estimate = pydelity.estimate(pdf_path(_SCAN), advanced=advanced, output_dir="out")
-    assert estimate.max_usd is not None
+    assert estimate.expected_usd is not None
+    assert estimate.expected_usd < 1
     mock = mock_providers(
         answers=[survey_answer(languages=[]), survey_answer()], input_tokens=5_000_000
     )
@@ -179,12 +225,7 @@ def test_a_request_that_would_go_over_max_cost_stops_before_it_is_sent(
         pytest.raises(BudgetExceededError),
         pytest.warns(PydelityWarning, match="could go over max_cost"),
     ):
-        pydelity.run(
-            pdf_path(_SCAN),
-            advanced=advanced,
-            max_cost=estimate.max_usd * 2,
-            output_dir="out",
-        )
+        pydelity.run(pdf_path(_SCAN), advanced=advanced, max_cost="1", output_dir="out")
 
     assert _sent(mock) == ["upload", "model"]
     record = pydelity.load("out").record
@@ -227,6 +268,69 @@ def test_an_allowed_run_logs_and_records_the_max_cost_warning(
     assert warning.details["check"] == "plan"
     assert [str(item.message) for item in issued] == [warning.message]
     assert ("WARNING", warning.message) in log_messages
+
+
+def test_an_estimate_and_a_run_s_confirmation_hold_no_maximum_cost(
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """The estimate holds the expected cost and the request count, and no maximum.
+
+    `estimate` returns the same estimate that a run passes to its confirmation.
+    Neither the estimate nor any of its steps has a field for the most they could
+    cost. Answering no stops the run.
+    """
+
+    asked: list[CostEstimate] = []
+
+    def confirm(estimate: CostEstimate) -> bool:
+        """Record the estimate and answer no."""
+
+        asked.append(estimate)
+        return False
+
+    def decide(warning: MaxCostWarning) -> bool:
+        """Answer no; with no ``max_cost`` set, nothing asks."""
+
+        return False
+
+    estimated = pydelity.estimate(
+        pdf_path(_SCAN), output_dir="out", pause=False, verify=True
+    )
+    with pytest.raises(SpendDeclinedError):
+        asyncio.run(
+            arun_with_questions(
+                pdf_path(_SCAN),
+                confirm=confirm,
+                decide_over_max_cost=decide,
+                output_dir="out",
+                pause=False,
+                verify=True,
+            )
+        )
+
+    (passed,) = asked
+    assert passed == estimated
+    assert set(passed.model_dump()) == {
+        "expected_usd",
+        "max_cost",
+        "over_max_cost",
+        "priced",
+        "spent_usd",
+        "steps",
+        "warnings",
+    }
+    assert [set(step.model_dump()) for step in passed.steps] == [
+        {
+            "breaks",
+            "expected_usd",
+            "model",
+            "name",
+            "pages",
+            "requests_max",
+            "reused",
+            "verifier",
+        }
+    ] * 4
 
 
 def test_an_unpriced_model_trips_max_cost_with_no_projection(
@@ -413,8 +517,7 @@ def test_estimate_writes_nothing_and_a_reusable_survey_costs_nothing(
     assert [step.name for step in before.steps] == ["survey"]
     assert before.steps[0].requests_max == 3
     assert before.expected_usd is not None
-    assert before.max_usd is not None
-    assert 0 < before.expected_usd < before.max_usd
+    assert before.expected_usd > 0
 
     run = pydelity.run(pdf_path(_SCAN), output_dir="out", pause=False, verify=True)
     requests_after_run = len(mock.requests)
@@ -429,7 +532,7 @@ def test_estimate_writes_nothing_and_a_reusable_survey_costs_nothing(
         ("page_breaks", True, False),
         ("assembly", True, False),
     ]
-    assert (after.expected_usd, after.max_usd, after.over_max_cost) == (0, 0, False)
+    assert (after.expected_usd, after.over_max_cost) == (0, False)
     assert run.record is not None
     assert after.spent_usd == run.record.cost.output_folder_usd
 
@@ -591,11 +694,8 @@ def test_the_estimate_adds_translation_only_with_translate_to_and_its_verifier_w
         ("anthropic:claude-opus-5-5", None, None, 12, True),
     ]
     assert without.expected_usd is not None
-    assert without.max_usd is not None
     assert with_verifier.expected_usd is not None
-    assert with_verifier.max_usd is not None
     assert 0 < without.expected_usd < with_verifier.expected_usd
-    assert 0 < without.max_usd < with_verifier.max_usd
     assert estimates[0].expected_usd is not None
     assert estimates[1].expected_usd == estimates[0].expected_usd + without.expected_usd
 
@@ -638,13 +738,9 @@ def test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_
     for estimate in estimates:
         for step in estimate.steps:
             assert step.expected_usd is not None
-            assert step.max_usd is not None
-            assert 0 < step.expected_usd < step.max_usd
+            assert step.expected_usd > 0
         assert estimate.expected_usd == sum(
             (step.expected_usd or 0 for step in estimate.steps), start=Decimal(0)
-        )
-        assert estimate.max_usd == sum(
-            (step.max_usd or 0 for step in estimate.steps), start=Decimal(0)
         )
     pages = [estimate.steps[1] for estimate in estimates]
     assert [
@@ -676,11 +772,8 @@ def test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_
     ]
     for without, with_verifier in (pages[:2], pages[2:], breaks, assembly):
         assert without.expected_usd is not None
-        assert without.max_usd is not None
         assert with_verifier.expected_usd is not None
-        assert with_verifier.max_usd is not None
         assert without.expected_usd < with_verifier.expected_usd
-        assert without.max_usd < with_verifier.max_usd
 
 
 def test_the_estimate_leaves_plain_versions_out_with_plain_text_off(
@@ -713,11 +806,8 @@ def test_the_estimate_leaves_plain_versions_out_with_plain_text_off(
     ]
     for with_plain, without in zip(plain.steps[3:], no_plain.steps[3:], strict=True):
         assert with_plain.expected_usd is not None
-        assert with_plain.max_usd is not None
         assert without.expected_usd is not None
-        assert without.max_usd is not None
         assert 0 < without.expected_usd < with_plain.expected_usd
-        assert 0 < without.max_usd < with_plain.max_usd
     assert no_plain.steps[:3] == plain.steps[:3]
 
 
@@ -734,10 +824,10 @@ def test_the_extraction_estimate_before_the_survey_counts_the_neighbor_pages_set
 
     At the prices set, an image costs $1 of input. Of five pages, at 0 each page's
     requests carry only its own image, 5 in all, and at 2 they carry 3, 4, 5, 4 and
-    3, 19 in all. The estimate of a run through page extraction prices those images
-    for the extractor and the verifier, expected and for each attempt at most. A run
-    whose ``max_cost`` is too low stops before the survey with the same projection
-    as the estimate. Nothing is sent.
+    3, 19 in all. The expected cost of a run through page extraction prices those
+    images for the extractor and the verifier. A run whose ``max_cost`` is too low
+    stops before the survey with the same projection as the estimate. Nothing is
+    sent.
     """
 
     pdf = blank_pdf(5)
@@ -782,12 +872,8 @@ def test_the_extraction_estimate_before_the_survey_counts_the_neighbor_pages_set
     assert mock.requests == []
     without, with_images = steps
     assert without.expected_usd is not None
-    assert without.max_usd is not None
     assert with_images.expected_usd is not None
-    assert with_images.max_usd is not None
-    attempts = 3
     assert with_images.expected_usd - without.expected_usd == 2 * images
-    assert with_images.max_usd - without.max_usd == 2 * attempts * images
     record = pydelity.load("out").record
     assert record is not None
     (warning,) = record.warnings
@@ -814,9 +900,8 @@ def test_the_extraction_estimate_prices_every_page_image_its_requests_carry(  # 
     At the prices set, an image costs $1 of input. Of three pages, the first and the
     last send their own image and one neighboring page's, and the middle page its
     own and two. Before the survey, all three pages cost $7 more with images than
-    without for each of the extractor and the verifier, expected, and $7 more for
-    each attempt of each, at most. After the survey, the middle page alone costs $3
-    more for each. Nothing is sent.
+    without for each of the extractor and the verifier. After the survey, the middle
+    page alone costs $3 more for each. Nothing is sent.
     """
 
     pdf = blank_pdf(3)
@@ -849,16 +934,12 @@ def test_the_extraction_estimate_prices_every_page_image_its_requests_carry(  # 
 
     assert len(mock.requests) == requests_before
     without, with_images = steps
-    attempts = 3
     assert [(step.pages, step.verifier) for step in steps] == [
         (3 if pages == "1-3" else 1, True)
     ] * 2
     assert without.expected_usd is not None
-    assert without.max_usd is not None
     assert with_images.expected_usd is not None
-    assert with_images.max_usd is not None
     assert with_images.expected_usd - without.expected_usd == 2 * images
-    assert with_images.max_usd - without.max_usd == 2 * attempts * images
 
 
 def test_the_survey_estimate_prices_its_verifier_only_when_it_runs(
@@ -868,11 +949,9 @@ def test_the_survey_estimate_prices_its_verifier_only_when_it_runs(
 
     At one dollar per million tokens, each figure counts tokens. The expected cost is
     one survey request with a typical answer, and the verifier adds one request that
-    reads a typical answer and gives a typical verdict. The maximum is the survey's
-    first request and its check retries, each with the longest answer and the earlier
-    answers in its input, and the verifier adds as many again, each also reading the
-    survey's longest answer. Both read the PDF, and the verifier's prompt is the
-    longer one.
+    reads a typical answer and gives a typical verdict. Both read the PDF, and the
+    verifier's prompt is the longer one. The request count is the survey's first
+    request and its check retries, and the verifier adds as many again.
     """
 
     models = {
@@ -895,34 +974,18 @@ def test_the_survey_estimate_prices_its_verifier_only_when_it_runs(
     assert (without.verifier, without.requests_max) == (False, 3)
     assert (with_verifier.verifier, with_verifier.requests_max) == (True, 6)
     assert without.expected_usd is not None
-    assert without.max_usd is not None
     assert with_verifier.expected_usd is not None
-    assert with_verifier.max_usd is not None
     per_token = Decimal(1) / 1_000_000
     pdf = 2 * PROFILES["anthropic"].pdf_tokens_per_page
-    # The defaults: 2 check retries, so 3 attempts, and 32,000 output tokens.
-    longest = 32_000
     survey_prompt = without.expected_usd / per_token - pdf - TYPICAL_OUTPUT_TOKENS
-    survey_max = sum(
-        pdf + survey_prompt + attempt * longest + longest for attempt in range(3)
-    )
-    assert without.max_usd == survey_max * per_token
     verifier_prompt = (
         (with_verifier.expected_usd - without.expected_usd) / per_token
         - pdf
         - TYPICAL_OUTPUT_TOKENS
         - TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS
     )
-    verifier_max = sum(
-        pdf + verifier_prompt + (attempt + 1) * longest + longest
-        for attempt in range(3)
-    )
-    assert with_verifier.max_usd == (survey_max + verifier_max) * per_token
     assert verifier_prompt > survey_prompt > 0
-    assert (on.expected_usd, on.max_usd) == (
-        with_verifier.expected_usd,
-        with_verifier.max_usd,
-    )
+    assert on.expected_usd == with_verifier.expected_usd
 
 
 def test_the_survey_verifier_s_highest_cost_counts_the_pdf_and_stops_it_unsent(
