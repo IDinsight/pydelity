@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `SYNCHRONIZING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `SIGNED_OFF` `CycleMode`: `UNSET` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +27,9 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `RESUME` `From`: `REVIEWING_FINAL` `FailureType`: `NONE` `Reason`:
-`Final review passed at frame 1's rerun boundary: AC-117 supported by the CAPS Grade 3 run and AC-111 by the user's acceptance of its pages; frame 1 popped, synchronization resumes.`
+`Kind`: `SIGNOFF` `From`: `AWAITING_USER_SIGNOFF` `FailureType`: `NONE`
+`Reason`:
+`The user signed off on 2026-12-03 after the full-deliverable gates were rechecked against unchanged inputs at a173be1.`
 
 ## Recovery
 
