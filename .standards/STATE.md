@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -14,8 +14,7 @@
 `.standards/docs/specs/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
 `Development`:
 `.standards/docs/development/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`AC-111: rerun GPF math, GPF reading, the Afrikaans Grade 1 maths guide and CAPS Grade 3 with real Anthropic models at d2435b8 or later, then accept the pages where the three faults showed or raise issues; no rerun on the fixed code exists yet (final review G-2).`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
@@ -28,8 +27,9 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
-`Documentation COMPLETE for the twelfth rework: guides, the regenerated page-break checks page and next_cycle_inputs.md describe continuing cells, a joined unit's role and label, pictures in table cells and images_dropped; final review follows on recovery frame 1's route.`
+`Kind`: `FAILURE` `From`: `REVIEWING_FINAL` `FailureType`: `ARCHITECTURE`
+`Reason`:
+`Final review F-002: the design's verdict_joins rules reject every answer for a table row split at one break whose label cell goes on past the next, so CAPS Grade 3's overview table (PDF pages 28-35) stays split.`
 
 ## Recovery
 
@@ -40,6 +40,13 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `SYNCHRONIZING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
 `Twelfth user rework: fix row-spanning cells across page breaks, a joined table's heading role and pictures dropped from table cells.`
 `ResumeAt`: `SYNCHRONIZING` `RerunThrough`: `REVIEWING_FINAL`
+
+### Frame 2
+
+`From`: `REVIEWING_FINAL` `Owner`: `ARCHITECTING` `FailureType`: `ARCHITECTURE`
+`Reason`:
+`Final review F-002: a split row whose label goes on past the next break can never pass verdict_joins, so the chain stays split.`
+`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 
