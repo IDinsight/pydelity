@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,9 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FAILURE` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`:
-`ARCHITECTURE` `Reason`:
-`The verdict_joins spanning-cell rules reject correct answers, so the chain stays split, for nested labels that start in different rows (implementation review F-003, GPF math PDF pages 22-23) and for a label over more than one break whose middle page gives its column as one empty cell per row (F-004).`
+`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
+`Design restates decision 23's spanning-cell rules page by page (F-003 nested labels, F-004 middle pages given one cell per row, and the review's limitations on those rules) with build step 16; Developer builds step 16 and Tester reverifies under frame 2.`
 
 ## Recovery
 
@@ -46,7 +45,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `REVIEWING_IMPLEMENTATION` `Owner`: `ARCHITECTING` `FailureType`:
 `ARCHITECTURE` `Reason`:
 `The verdict_joins spanning-cell rules reject correct answers, so the chain stays split, for nested labels that start in different rows (implementation review F-003, GPF math PDF pages 22-23) and for a label over more than one break whose middle page gives its column as one empty cell per row (F-004).`
-`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `NONE`
+`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `TESTING`
 
 ## Outstanding Obligations
 

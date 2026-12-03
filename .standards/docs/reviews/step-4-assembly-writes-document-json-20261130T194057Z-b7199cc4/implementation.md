@@ -215,6 +215,20 @@ same commands.
   middle page, or only the middle one, giving it as one empty cell per row,
   `verdict_joins` fails three times and the chain stays split into five
   tables with one `chain_split` issue.
+- An item on a middle page that goes on across both its breaks,
+  `$TMPDIR/rv12/middle/test_middle.py`, `test_middle_cells.py` and
+  `test_middle_box.py`, run the same way, each with the answer the design
+  asks for: a paragraph (`dehyphenate` then `space`), code (`newline` twice,
+  indentation kept), a list entry (`continue_entry` twice), a split row over
+  three pages (`merge_split_row` twice, with and without repeated header
+  rows), a container, a box in two forms (table, container, container and
+  container, table, container), a label reprinted on later pages (`repeat`
+  then `repeat`, `repeat` then `space`, `space` then `repeat`), and a label
+  going on beside a split row at the second break. Every chain check passes
+  on the first answer, and the text, rows and records are as printed. The
+  rules for these are each about two neighbors at one break, so they hold on
+  a middle page; only the spanning-cell rule F-004 names limits what else a
+  cell holds of one side's table.
 - `$TMPDIR/rv12/multi/scan3.py` over every page file and verdict in
   `pydelity-output/`: each table piece whose earlier table ends with a labeled
   spanning cell, with the shape of that column at the top of the later table.
