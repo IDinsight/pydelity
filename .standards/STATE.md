@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `SCOPING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,9 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `USER_REWORK` `From`: `REVIEWING_FINAL` `FailureType`: `SCOPING`
-`Reason`:
-`Thirteenth user rework: a higher assembly output-token default so long PDFs finish with the default settings.`
+`Kind`: `FORWARD` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
+`Scope adds AC-114 to AC-117 (outline output-token default at the default model's maximum, room to finish, docs, CAPS Grade 3 run); Architect through Documenter rerun, then frame 2 resumes the final review.`
 
 ## Recovery
 
@@ -45,7 +44,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 `From`: `REVIEWING_FINAL` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
 `Thirteenth user rework: a higher assembly output-token default so long PDFs finish with the default settings.`
-`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `NONE`
+`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
 
 ## Outstanding Obligations
 

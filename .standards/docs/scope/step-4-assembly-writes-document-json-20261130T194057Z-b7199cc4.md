@@ -64,6 +64,12 @@ pages whose first piece was a heading became a heading unit and an outline node.
 Page extraction could leave the pictures inside table cells out of its answer,
 and no check noticed.
 
+A rerun of CAPS Grade 3 on 2026-12-03 stopped because assembly's outline used
+all 32,000 output tokens its answer could have. An outline answer grows with the
+document's headings, about 780 there. Assembly's default output-token limit
+rises to the most the default model allows in one answer, so that long PDFs
+finish with the default settings (the user's choice on 2026-12-03).
+
 ## Constraints
 
 - Baseline: pydelity 0.4.0 on `main` (`9fc81bd`, pull request 24, and `6875199`,
@@ -147,6 +153,10 @@ and no check noticed.
   is no default `max_cost`. When a run could go over it, the CLI asks at most
   once per run, possibly partway through (`--yes` answers yes), and Python
   callers pass `allow_over_max_cost=True` or get `BudgetExceededError`.
+- Assembly's default output-token limit is the same for every model (the user's
+  choice on 2026-12-03). With a model that allows fewer output tokens in one
+  answer, the provider rejects the request and the run stops with its error
+  (`AC-058`) until the user lowers the setting.
 - Every Python function that measures, estimates or runs has an async version
   named with an `a` prefix, and the docs lead with the async functions. `load`
   stays sync.
@@ -225,6 +235,10 @@ and no check noticed.
 - Changing the code behind the statements `AC-101` lists. The docs change to
   match the code, except where `AC-098` to `AC-100` change the code.
 - A closer estimate for translation or for the other steps.
+- An outline too long for one answer of the default model, such as by splitting
+  it across requests. Such a run still stops and names the setting, as it does
+  now.
+- Changing the output-token limits of translation and the earlier steps.
 - Verifiers that redo the work without seeing the first answer and compare, and
   a separate model, effort or other model setting for a verifier.
 - Translating into more than one language in one run, and translating page
@@ -488,6 +502,15 @@ and consumers see a heading's ancestors rather than every heading before it
   it leaves out, with the model's reason. Each goes on the review list, and
   `document.json` keeps it. Code does not match contents entries to headings or
   compare text across pages itself.
+- `AC-114`: With default settings, assembly's outline request may use as many
+  output tokens, thinking included, as the default model,
+  `anthropic:claude-opus-5-5`, allows in one answer, as its provider documents
+  it (the user's choice on 2026-12-03). The same default holds with any other
+  model.
+- `AC-115`: With default settings, only that limit ends the outline's answer
+  early. Its request timeout leaves time for an answer that long, and the
+  request is made in a form the default model's provider accepts for an answer
+  that long.
 
 **Depends on:** 2.
 
@@ -795,6 +818,12 @@ inputs.
   joined across pages takes its role and label, how page files and
   `document.json` record the pictures inside table cells, and how page
   extraction lists the images inside a table that no figure covers.
+- `AC-116`: The docs and the generated reference pages state assembly's default
+  output-token limit and that it is the most the default model allows in one
+  answer, that a model allowing fewer needs
+  `advanced.assembly.max_output_tokens` lowered, and that the "at most" estimate
+  and the spend `max_cost` sets aside for each assembly request follow that
+  limit.
 - `AC-073`: In `artifacts/next_cycle_inputs.md`, the 0.4.0 entry says its
   records are at `c8b8701` (`git fetch origin pull/24/head`) and that it was
   released through pull requests 24 and 25, the loose end about release-please
@@ -841,6 +870,10 @@ mocked tests cannot show.
   and CAPS Grade 3 PDF pages 89–90, where each joined table is a table unit and
   no outline node; and Afrikaans PDF pages 8, 11 and 212, where the pictures sit
   in the cells that show them.
+- `AC-117`: The user runs CAPS Grade 3 (`data/caps_english_hl_grade_3_fs.pdf`)
+  through assembly with real Anthropic models and no setting changed but the
+  pauses. The run completes and writes `document.json`, and no assembly answer
+  uses up its output tokens or runs past its request timeout.
 
 **Depends on:** 1–8.
 
@@ -943,3 +976,13 @@ the answer back.
   fixes are reused unless a run sets `overwrite` or the design makes them fail
   to load. The reruns for `AC-111` need page files and verdicts made with the
   fixes on the pages concerned.
+- Architect decides, with names left for the user's approval: the number for
+  `AC-114` from the provider's documentation, whether assembly's other requests
+  share the outline's limit, as one `advanced.assembly.max_output_tokens` does
+  today, and the timeout and request form for `AC-115`.
+- A higher limit raises the "at most" figure and the `max_cost` reserve of each
+  request it covers, but not what a request spends.
+- A change of the limit asks every saved assembly answer again while the design
+  counts the limit among an answer's inputs, as it does now. The CAPS Grade 3
+  run for `AC-117` can reuse the 2026-12-03 rerun's survey, page files and
+  verdicts, and would then pay for assembly again, about $5 to $8.
