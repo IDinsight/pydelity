@@ -11,6 +11,31 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 
 ## Assessed Inputs
 
+- Seventh reverification (recovery frame 2 from final review, owner Scoper, the
+  thirteenth user rework, `RerunThrough: DOCUMENTING`, `ResumeAt:
+  REVIEWING_FINAL`; frame 1 stays below it), after Developer's `FORWARD`
+  handoff, 2026-12-03: scope `8b980978cf9b5239` (adds `AC-114` to `AC-117`; no
+  other condition changed), design `df223b83dc3f6175` (decision 26,
+  **Defaults**, **Settings**, **Requests**, the stand-in paragraph, criteria for
+  `AC-114` to `AC-116`, build step 18, risks, alternatives), plan
+  `d15501895b896762` (`COMPLETE`, DEV-022 `DONE`), context `9556cdc82e3ca38a`
+  (unchanged). Implementation `5d31512` (HEAD, clean working tree before
+  Tester's changes): from `91d6d0c` the source changes only
+  `assembling/llm.py`, `config/schemas.py` and `providers/ledger_model.py`
+  (`5d31512`, SHA-256 `1c6314fc6c5c1a54` of `git diff 2e642e6 5d31512 -- src
+  docs examples`, the identity Developer recorded), the example config files
+  and the generated `configuration.md`; Documenter's `c9d436b` changes the
+  assembly guide. Tests at `5d31512` are the sixth reverification's
+  `09d0a8f4d96afcb5`, committed as `ad4af74`; `scripts/`, `pyproject.toml`,
+  `uv.lock` and `.github/` are unchanged from `91d6d0c`. At `5d31512` the suite
+  gives 295 passed and 125 failed, the stand-in's replaced contract (EE 30).
+  Tests assessed: `5d31512` plus Tester's changes, not committed: `git diff
+  5d31512 -- tests` SHA-256 `5da3b72289718212` (`fixtures/mock_providers.py`
+  353 lines added and 10 removed, `assembling/test_assembly.py` 303 and 1,
+  `assembling/test_reruns.py` 136 and 0). Environment: macOS arm64, Python
+  3.13.9 (`.venv`) and 3.14.10 (uv). Inputs rechecked unchanged at the end of
+  the pass. The bullets that follow are
+  earlier passes' inputs, kept as history.
 - Sixth reverification (recovery frame 2 from final review, owner Architect,
   the final review's ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/final-deliverable.md#F-002, `RerunThrough: DOCUMENTING`,
   `ResumeAt: REVIEWING_FINAL`; frame 1 stays below it), after Developer's
@@ -156,9 +181,9 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 ## Acceptance Evidence
 
 Scenario IDs refer to Scenario Budget. "EE n" refers to Execution Evidence.
-Every row holds at `91d6d0c` with tests `09d0a8f4d96afcb5`: the full suite
-passes there (EE 27), and rows whose code a rework changed cite the new
-scenarios. EE 23 was the same for `c5fdd7a`, EE 19 the same for `1c8caa3`. EE 14 was the same for `2f35ab8`, and EE 10 and EE 11 for
+Every row holds at `5d31512` with tests `5da3b72289718212`: the full suite
+passes there (EE 34), and rows whose code a rework changed cite the new
+scenarios. EE 27 was the same for `91d6d0c`, EE 23 for `c5fdd7a`, EE 19 the same for `1c8caa3`. EE 14 was the same for `2f35ab8`, and EE 10 and EE 11 for
 `3196c3f`. `AC-105` (replaced by `AC-112`) and `AC-109` (replaced by
 `AC-113`) are retired and kept as history only.
 
@@ -230,14 +255,14 @@ scenarios. EE 23 was the same for `c5fdd7a`, EE 19 the same for `1c8caa3`. EE 14
 | AC-057 | A17, A18 | Verified. A failed chain request keeps the answers already saved, and a damaged `document.json` is made again from them with a warning. |
 | AC-058 | A17 | Verified. A chain request answered with HTTP 400 stops the run as `failed` naming the chain; the next run asks only for that chain. |
 | AC-059 | H01, H02, H03, `report/test_html.py` no-verifier test | Verified. |
-| AC-064 | every scenario above | Verified for every case it names, with the targeted increases in Scenario Budget, J14 and J15 included for the review's two text-joining failures, S01–S12 for the fourth re-review's two spanning-cell findings, and R01–R08 for the final review's split-row finding. |
-| AC-065 | EE 27, inspection of `.github/workflows/ci.yml`, EE 17 | Verified: local runs on 3.13 and 3.14 pass at `91d6d0c` (EE 23 for `c5fdd7a`); `ci.yml` (unchanged since `beef245`) runs both; the `main` ruleset still requires "Lint and test" and "TruffleHog secret scan" (EE 17). |
-| AC-066 | EE 27 (macOS, `91d6d0c`), EE 23 (macOS, `c5fdd7a`), EE 13 (Linux, macOS, Windows in CI, `3196c3f`'s source) | Verified on macOS at `91d6d0c`: 13 of 13 smoke checks through assembly and translation with both providers. DEV-020 and DEV-021 change only pure-Python check, join and prompt logic, and `d2435b8` one prose sentence of the reference-page generator, so the reuse below holds for them. Linux and Windows rest on EE 13, reused: since `3196c3f` the source changes only pure-Python logic (page-file and verdict fields, their checks and copies, a figure's language, the estimate's arithmetic, image boxes read through PyMuPDF's `get_image_info`, which `read_page_text` already used the module for) with no file, path, process or platform code, and `scripts/`, `pyproject.toml`, `uv.lock` and `.github/` are unchanged. A CI run on the next pull request re-runs all three on the current source. |
-| AC-067 | EE 27 | Verified on `91d6d0c`: the wheel installs into a fresh environment and imports, and `twine check` passes the wheel and sdist. |
+| AC-064 | every scenario above | Verified for every case it names, with the targeted increases in Scenario Budget, J14 and J15 included for the review's two text-joining failures, S01–S12 for the fourth re-review's two spanning-cell findings, R01–R08 for the final review's split-row finding, and V01–V09 for streamed assembly requests against the stand-in's streamed replies. |
+| AC-065 | EE 34, inspection of `.github/workflows/ci.yml`, EE 17 | Verified: local runs on 3.13 and 3.14 pass at `5d31512` (EE 27 for `91d6d0c`, EE 23 for `c5fdd7a`); `ci.yml` (unchanged since `beef245`) runs both; the `main` ruleset still requires "Lint and test" and "TruffleHog secret scan" (EE 17). |
+| AC-066 | EE 34 (macOS, `5d31512`), EE 27 (macOS, `91d6d0c`), EE 13 (Linux, macOS, Windows in CI, `3196c3f`'s source) | Verified on macOS at `5d31512`: 13 of 13 smoke checks through assembly and translation with both providers, assembly's requests streamed to the stand-in. DEV-020 and DEV-021 change only pure-Python check, join and prompt logic, `d2435b8` one prose sentence of the reference-page generator, and DEV-022 two setting defaults and how PydanticAI sends assembly's requests (streamed through the same SDK clients, no file, path, process or platform code), so the reuse below holds for them. Linux and Windows rest on EE 13, reused: since `3196c3f` the source changes only pure-Python logic (page-file and verdict fields, their checks and copies, a figure's language, the estimate's arithmetic, image boxes read through PyMuPDF's `get_image_info`, which `read_page_text` already used the module for) with no file, path, process or platform code, and `scripts/`, `pyproject.toml`, `uv.lock` and `.github/` are unchanged. A CI run on the next pull request re-runs all three on the current source. |
+| AC-067 | EE 34 | Verified on `5d31512`: the wheel installs into a fresh environment and imports, and `twine check` passes the wheel and sdist. |
 | AC-068 | inspection of `pyproject.toml` | Verified for the package description. README part pending Documenter. |
 | AC-069 | inspection of `.release-please-manifest.json` (`0.4.0`) and `pyproject.toml` (`0.4.0`) | Verified by inspection as for 0.4.0. Pending release after sign-off and merge. |
 | AC-070 | none | Pending Documenter. |
-| AC-071 | EE 27 | Verified for the generated reference pages at `91d6d0c` (no difference after regeneration and formatting). Guide coverage pending Documenter. |
+| AC-071 | EE 34 | Verified for the generated reference pages at `5d31512` (no difference after regeneration and formatting). Guide coverage pending Documenter. |
 | AC-072 | none | Pending Documenter: README quick start and examples. |
 | AC-101 | none | Pending Documenter: the README and guides state each listed behavior as the code has it. |
 | AC-102 | EE 14, inspection of the reference pages | Verified for the generated reference pages: `page-json.md` (both figure models), `document-json.md` (`UnitFigure`) and `extraction-checks.md` say a description carries its own language, which can differ from the printed text's, and `cost-jsonl.md` lists `TYPICAL_CHAIN_BREAK_SHARE` and `TYPICAL_PDF_TOKENS_PER_PAGE`; all are current. Pending Documenter: the guides (translation's decision for a description, the estimate before and after the verdicts). |
@@ -246,10 +271,14 @@ scenarios. EE 23 was the same for `c5fdd7a`, EE 19 the same for `1c8caa3`. EE 14
 | AC-106 | W01–W03, W12–W21, W22, S03, S06; inspection (EE 21, EE 25) | Verified. S06: the page-break judge's request carries the rule to name the cell in the table's last row when a page gives a label's column as one cell per row, even when it is empty, and a verdict naming such an empty cell passes every break check; S03 does the same for a middle page. W01–W03: verdicts with a continuing cell beside a new row (more text, or the label printed again) and beside a split row pass every break check on the first attempt. W12–W17: `joins` fails an earlier cell the table does not have, one whose rows end above the last row, a later cell the first row after the header does not have, a text join with no later cell, an earlier cell named twice, and a value in `cell_joins` for a named later cell, each with its message. W18–W19: `repeats` fails a `repeat` whose later cell is empty or holds other text. W20–W21: the verifier's comparison gives one difference for a continuing cell joined another way or not named. W22: a verdict file whose piece lacks `continuing_cells` is judged again with a warning. A decision at a break whose judgments differ uses page-break verification's agent and checks (EE 21). Controls EE 20. |
 | AC-107 | W01–W07, S01–S12, R01–R08 | Verified against the revised criterion. R01–R05: one spanning cell over every page beside the merged rows, accepted on the first answer with every break check and chain check passed: a row split at the first break whose label goes on past the second, the middle cell empty (`Reading (contd)`), holding more text (`Reading and viewing (contd)`) or printing the label again as a `repeat` cell join, left out as `repeat_cell`, with the third page's cell joined by the slot's separator as the design's risk says (R01–R03); a label that goes on past the first break into the row the second splits, `row_span` 3 down to the merged row (R04); a label in two split rows in a row that then goes on, `row_span` 3 over four pages beside one merged row `Read a short story` (R05). Sent back by `verdict_joins` and kept when corrected: a spanning cell a row below the merged row, which may not hold the split row's earlier table (R06); one ending above the merged row, whose merged row then misses the label's split-row cells (R07); a copied row holding a later cell that goes on from a left-out `repeat` cell (R08). Controls EE 28. Accepted on the first answer with every check passed: one label over one break beside a new row or a split row (W01–W03), nested labels starting in different rows with spans 5 and 3 (S01), two labels starting in one row (S02), a label over two breaks whose middle page gives its column as one empty cell per row, one empty cell over its rows, or the label printed again as a `repeat`, which joins the third page's text to the first page's cell (S03–S05), a first page giving the label's text over an empty earlier cell (S06), and a later table whose only kept content is in the spanning cell (S07). Sent back by `verdict_joins` and kept when corrected: a label in two cells around a middle page's `repeat` (S08), a copied row holding the label (S09), a spanning cell starting a row below its earlier rows (S10), one ending at the break beside its left-out `repeat` later cell's rows (S11), one in a table unit of its own (S12), two cells of one page row and sources out of page order (W04), a missing later cell (W05), a later row not reached (W06). `coverage` still fails a lost later cell (W07). Controls EE 24 (S01–S12) and EE 20 (W01–W07). Earlier evidence, kept: W01, W02: after `append_rows`, the label is one cell with `row_span` 4 holding its text from both pages, joined by `space`, or kept once with the later copy left out as `repeat_cell`; the joiner request carries the continuing cell. W03: after `merge_split_row`, the spanning cell (`row_span` 3) holds the empty cell under it, and the other cells keep their rows. W04–W06: `verdict_joins` sends back a spanning cell that holds another earlier cell, sits apart from its later cell, or ends above rows of the cells beside it; W07: `coverage` sends back one that loses the later cell. Each is accepted when corrected. Controls EE 20. |
 | AC-108 | W08 | Verified. A table joined from a heading item inside a box to a table on the next page is a table unit with role `body` and label `Body`, the outline has one node, the outliner request does not name it, and no `section_path` names it. Control EE 20. |
-| AC-110 | EE 27, EE 25, EE 29, inspection of the reference pages | Verified for the generated reference pages at `91d6d0c`, `assembly-checks.md` with the split-row rules (EE 29): `page-break-json.md` and `page-break-checks.md` give `continuing_cells` and its rules, `assembly-checks.md` the spanning-cell rules as restated page by page and the placed-figure rules, `document-json.md` a unit's role and label from its earliest item of the unit's kind, `page-json.md` and `document-json.md` a figure's `cell` and the cells' figures, and `extraction-checks.md` the `images_dropped` hint; all are current. Pending Documenter: the guides. |
+| AC-110 | EE 34, EE 25, EE 29, inspection of the reference pages | Verified for the generated reference pages at `5d31512`, `assembly-checks.md` with the split-row rules (EE 29): `page-break-json.md` and `page-break-checks.md` give `continuing_cells` and its rules, `assembly-checks.md` the spanning-cell rules as restated page by page and the placed-figure rules, `document-json.md` a unit's role and label from its earliest item of the unit's kind, `page-json.md` and `document-json.md` a figure's `cell` and the cells' figures, and `extraction-checks.md` the `images_dropped` hint; all are current. Pending Documenter: the guides. |
 | AC-111 | none | Pending User: reruns with real Anthropic models of the PDFs and pages the condition names, reviewed and accepted, after the fix for the fourth re-review's ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-003 and ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-004 (`c5fdd7a`), with `overwrite` on or a new output folder (the design's risk on saved verdicts and chain answers). The user accepted GPF math, GPF reading and the Afrikaans guide on 2026-12-03 (final review G-2). Left: CAPS Grade 3 PDF pages 28–35 and 89–90, after the final review's ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/final-deliverable.md#F-002 fix (`91d6d0c`), with assembly made again on a copy of the folder (the design's risk: remove `document.json` and `assembly/`). |
 | AC-112 | W27–W33; inspection (EE 21) | Verified. W27, W28: `read_page_text` keeps images whose shorter side is at least 18 points, on the upright grid, the same boxes for a page shown upright and one shown turned a quarter turn, and leaves out a 17-point-wide image. W29: with the verifier off, an answer leaving out a table's picture is kept on its first answer and lists one `images_dropped` issue with page 0, the table's ID and the image's box. W30: with the verifier on, its request lists that difference under the hints heading, and a passing verdict lists nothing. W31–W33: nothing is listed for one figure covering two images, an image holding the whole table (a scanned page), or an image outside the table. Controls EE 20. |
 | AC-113 | W01–W33, S01–S12, R01–R08, EE 27 | Verified. S01–S12 add nested labels and labels over several breaks, and R01–R08 labels through split rows, all against the stand-in. Every case it names has a scenario: a cell going on with more text beside a new row (W01) and with empty cells under it beside a split row (W03), a joined table from a heading item (W08), pictures in cells on one page (W09) and across pages (W10), and a left-out picture kept and listed without being sent back (W29) beside a figure covering several images (W31) and a scanned page (W32). All run against the stand-in with no network calls to model providers. |
+| AC-114 | V01, V02, V03; inspection (EE 35) | Verified. With default settings every assembly request (decision, chain, outline, plain versions and each verifier) sends an output limit of 128,000 (`max_tokens` on `anthropic:claude-opus-5-5`, `max_output_tokens` on `openai:gpt-6.2-astra`, so the default holds with another model), and an Anthropic request asks for adaptive thinking, which counts within that limit (V01, V02). V03: an outline answer that reaches the limit stops the run with a message giving 128,000. Translation and the earlier steps keep 32,000. That 128,000 is the default model's maximum in one answer matches Anthropic's API reference as the `claude-api` skill gives it (cached 2026-11-03: 128K output for `claude-opus-5-5`, and the SDKs need streaming for values that large) (EE 35); the live provider page was not fetched. Controls EE 33. |
+| AC-115 | V01–V09 | Verified against the stand-in. Every assembly request streams (`"stream": true`) with a read timeout of 3,600 seconds on both providers, and the survey's (900), extraction's, page-break verification's and translation's (600) are sent whole (V01, V02). The outline stops early only at the output limit (V03). A streamed answer refused (one request) or never usable (three requests) stops the run with its `AssemblyError` (V04, V05); a stream dropped part way is not retried, says so and is recorded with the usage it gave (3,000 and 1 tokens on Anthropic, 0 and 0 on OpenAI), and the next run asks that chain again and completes (V06, V07); a streamed request answered HTTP 500 is sent three times and the temporary `ProviderError` names `advanced.provider_retries`, with no line (V08); `max_cost` sets aside 128,000 output tokens for each streamed request and stops before sending when that could pass it (V09). Each streamed request has exactly one `cost.jsonl` line. Whether a real provider accepts the request and finishes a long answer in time rests on `AC-117`. Controls EE 33. |
+| AC-116 | EE 34, EE 35, V09 | Verified for the generated reference page and the docstrings it comes from at `5d31512`: `configuration.md` gives `max_output_tokens` default `128000`, that it is the most assembly's default model gives in one answer, that a model allowing fewer needs it lowered, and that the estimate's maximum and the spend held against `max_cost` count it for each of assembly's requests, and `request_timeout_seconds` default `3600` with what one wait bounds; regenerating the pages gives no difference (EE 34); V09 shows the `max_cost` reserve follows the limit. Pending Documenter: the guides, where `guides/configuration.md` still gives `32000` and `900` for assembly and `guides/models-and-providers.md` gives 900 seconds for assembly's timeout (EE 35). |
+| AC-117 | none | Pending User: the CAPS Grade 3 run through assembly with real Anthropic models and no setting changed but the pauses. |
 | AC-073 | none | Pending Documenter: the 0.4.0 entry in `artifacts/next_cycle_inputs.md`. |
 | AC-074 | none | Pending Documenter: this cycle's entry in `artifacts/next_cycle_inputs.md`. |
 | AC-075 | none | Pending User: real run through assembly with default settings, reviewed and accepted. |
@@ -361,6 +390,55 @@ Sixth user addition (asked and approved by the user on 2026-12-03, during the
 sixth reverification, for R01–R08 only): `assembling/validators.py` from 28 to
 36. No other area was increased. R01–R08 are done (table below).
 
+Seventh reverification (2026-12-03). The stand-in in
+`tests/fixtures/mock_providers.py` now answers a request with `"stream": true`
+as server-sent events in each SDK's stream format, can drop a stream part way
+(`drop_streams`), and records the read timeout the SDK states
+(`RecordedRequest.read_timeout`, `streamed`). That is the replaced contract
+the design gives Tester; it adds no scenario, and the 125 tests it fixes keep
+their allocations (EE 31). New scenarios for decision 26, prototyped in the
+scratchpad against `5d31512` (EE 32), then written, all done (EE 33):
+
+- V01, V02 (`assembling/llm.py`, `config/schemas.py`): a run with a decision,
+  the outline, plain versions, assembly's verifier and translation into
+  French, with translation on OpenAI and assembly on Anthropic (V01), and the
+  other way round (V02). Every assembly request is streamed with an output
+  limit of 128,000 and a read timeout of 3,600 seconds; every survey,
+  extraction, page-break and translation request is unstreamed with its own
+  limit and timeout; each request has one `cost.jsonl` line with the reply's
+  usage.
+- V03 (`providers/ledger_model.py`): the outline's streamed answer cut off at
+  the output limit stops the run with `AssemblyError` naming
+  `advanced.assembly.max_output_tokens` at 128,000, with one request and one
+  line.
+- V04, V05 (`providers/ledger_model.py`): a streamed chain answer that is
+  refused (one request, one line), or never usable (three requests, three
+  lines), stops the run with its `AssemblyError`.
+- V06, V07 (`providers/ledger_model.py`): a stream that drops part way, on
+  Anthropic and on OpenAI: `ProviderError` saying the answer stopped part way,
+  one request, one line with the usage received (3,000 and 1 tokens; 0 and 0),
+  the run `failed`, and the next run asks that chain again and completes.
+- V08 (`providers/ledger_model.py`): a streamed request answered HTTP 500 is
+  sent three times (`provider_retries` 2), then `ProviderError` names the
+  retries, with no assembly line.
+- V09 (`providers/ledger_model.py`, `config/schemas.py`): with `max_cost` above
+  the spend plus assembly's expected cost but below one streamed request's
+  maximum, the run stops before the first assembly request with a `request`
+  warning whose projected spend counts 128,000 output tokens ($2.56 at the
+  default model's price) on top of the spend.
+
+Smallest increase asked of the user: `assembling/llm.py` from 8 to 10 (V01,
+V02), `config/schemas.py` from 5 to 8 (V01, V02, V09) and
+`providers/ledger_model.py` from 5 to 8 (V03–V09 with J01). Without it,
+`AC-114` and `AC-115` lack evidence for streaming per provider, the default
+limit and timeout on the requests, and the refused, cut-off, unusable,
+dropped, retried and reserved cases the design's build step 18 lists.
+
+Seventh user addition (asked and approved by the user on 2026-12-03, during the
+seventh reverification, for V01–V09 only): `assembling/llm.py` from 8 to 10,
+`config/schemas.py` from 5 to 8 and `providers/ledger_model.py` from 5 to 8.
+No other area was increased.
+
 | Source file | Reused coverage | Active-change allocations | User additions |
 | --- | --- | --- | --- |
 | `assembling/chains.py` | none | J01–J15, E4, W01, W02, W03, W08, W09, W10, S05 (23) | Increase to 13, then 15, then 16 (E4 only), then 22 (twelfth rework), then 23 (S05), approved by the user |
@@ -369,7 +447,7 @@ sixth reverification, for R01–R08 only): `assembling/validators.py` from 28 to
 | `extracting/validators.py` | 0.4.0 validator tests | E2, W23–W25, W29–W33 (9) | Increase to 9 (twelfth rework) approved by the user |
 | `extracting/text_layer.py` | 0.4.0 text-layer test | W27, W28 (2) | none |
 | `assembling/assembly.py` | none | A02, A03, A04, A06, A09, A10, A12–A18, A22, A24 (15) | Increase to 15 approved by the user |
-| `assembling/llm.py` | none | A04, A05, A08, A19, A20, A21, A23, A28 (8) | Increase to 8 approved by the user |
+| `assembling/llm.py` | none | A04, A05, A08, A19, A20, A21, A23, A28, V01, V02 (10) | Increase to 8, then 10 (V01, V02), approved by the user |
 | `assembling/validators.py` | none | A01, A02, A06, A07, A11, J16–J19, W01, W03–W07, W11, S01–S12, R01–R08 (36) | Increase to 9, then 16 (twelfth rework), then 28 (S01–S12), then 36 (R01–R08), approved by the user |
 | `assembling/agents.py` | none | A01, A02, A07, A11 (4) | none |
 | `assembling/prompts.py` | none | A04, A10, A25, J14, W01 (5) | none |
@@ -381,12 +459,12 @@ sixth reverification, for R01–R08 only): `assembling/validators.py` from 28 to
 | `costs/budget.py` | 0.4.0 estimate tests | X03, A26, T14, B01, E1 (5) | none |
 | `api.py` | 0.4.0 API tests | T09, P01, P02, P03 (4) | none |
 | `cli.py` | 0.4.0 CLI tests | T12, T13, C01, C02 (4) | none |
-| `config/schemas.py` | example-file test | X02, A27, T11, G01 (two rows) (5) | none |
+| `config/schemas.py` | example-file test | X02, A27, T11, G01 (two rows), V01, V02, V09 (8) | Increase to 8 (V01, V02, V09) approved by the user |
 | `report/html.py` | 0.4.0 report tests | H01, H02, H03 (3) | none |
 | `verifying/validators.py` | 0.4.0 hint tests | A05, W01, W03, W12–W21 (13) | Increase to 13 (twelfth rework) approved by the user |
 | `verifying/prompts.py` | 0.4.0 page-break prompt tests | W09, S06 (2) | none |
 | `verifying/schemas.py` | 0.4.0 page-break tests | W22 (1) | none |
-| `providers/ledger_model.py` | 0.4.0 ledger tests | J01 (1) | none |
+| `providers/ledger_model.py` | 0.4.0 ledger tests | J01, V03–V09 (8) | Increase to 8 (V03–V09) approved by the user |
 | `providers/uploads.py` | 0.4.0 upload tests | A08 (1) | none |
 | `utils/answers.py` | none | A16, A17 (2) | none |
 | `assembling/prompts.py` (DEV-020's rule) | the reused chain scenarios | none: at 5 of 5; the `continuing_cells` rule's wording by inspection (EE 25) | none |
@@ -515,11 +593,22 @@ Test paths below are under `tests/pydelity/`. "…" repeats the file above.
 | R06 | A spanning cell a row below the merged row, holding the split row's earlier cell: sent back (cells only of the carried piece's tables), then kept | `…::test_a_label_through_a_split_row_off_the_merged_row_or_in_a_copied_row_is_sent_back` (`the label starts a row below the merged row`) | Done |
 | R07 | A spanning cell ending above the merged row: sent back (the merged row, with the spanning cells over it, misses the label's cells), then kept | `…` (`the label ends above the merged row`) | Done |
 | R08 | A copied row holding a later cell that goes on from a left-out `repeat` cell: sent back, then kept | `…` (`a copied row holds the label's later cell`) | Done |
+| V01 | Assembly on Anthropic, translation on OpenAI, every verifier on: assembly's 8 requests streamed with 128,000 output tokens and a 3,600-second read timeout; the 5 earlier and 2 translation requests whole with their own limits; one ledger line each | `assembling/test_assembly.py::test_assembly_requests_stream_with_room_for_the_longest_answer` (`assembly on Anthropic`) | Done |
+| V02 | Same, assembly on OpenAI and translation on Anthropic | `…` (`assembly on OpenAI`) | Done |
+| V03 | Outline answer cut off at the output limit, one request at a time: `AssemblyError` giving 128,000 and the settings, one streamed request, one line, run `failed` | `…::test_an_outline_answer_cut_off_by_its_output_limit_stops_the_run_and_is_recorded` | Done |
+| V04 | Streamed chain answer refused: `AssemblyError` naming the chain, one request, one line, run `failed` | `…::test_a_chain_answer_refused_or_unusable_stops_the_run_and_each_request_is_recorded` (`refused`) | Done |
+| V05 | Streamed chain answer never usable: three requests, three lines, run `failed` | `…` (`unusable`) | Done |
+| V06 | Anthropic stream dropped after its first text: `ProviderError` saying the answer stopped part way, one request, one line (3,000 and 1 tokens), run `failed`, no `document.json`; the next run asks the chain and the plain versions and completes | `assembling/test_reruns.py::test_an_assembly_answer_cut_off_part_way_is_recorded_and_asked_again_next_run` (`Anthropic`) | Done |
+| V07 | Same on OpenAI (0 and 0 tokens) | `…` (`OpenAI`) | Done |
+| V08 | Streamed joiner request answered HTTP 500 after three paused runs: three requests, temporary `ProviderError` naming `advanced.provider_retries`, no assembly line | `…::test_an_assembly_request_the_provider_fails_before_answering_is_retried` | Done |
+| V09 | `max_cost` $1 above the spend after three paused runs: a `PydelityWarning`, `BudgetExceededError` before any assembly request, a `request` warning whose set-aside is at least 128,000 output tokens' price on the default model | `assembling/test_assembly.py::test_max_cost_sets_aside_the_full_output_limit_of_each_assembly_request` | Done |
 
 ## Execution Evidence
 
 All commands ran from `/Users/tzz/Projects/private/idi/pydelity`, EE 1–13 on
-2026-12-01, EE 14–25 on 2026-12-02 and EE 26–29 on 2026-12-03. EE 26–29 are the
+2026-12-01, EE 14–25 on 2026-12-02 and EE 26–35 on 2026-12-03. EE 30–35 are the seventh reverification on
+`5d31512` with tests `5da3b72289718212`; EE 34 supersedes EE 27 as evidence
+for the current source. EE 26–29 are the
 sixth reverification on `91d6d0c` with tests `09d0a8f4d96afcb5`; EE 27
 supersedes EE 23 as evidence for the current source. EE 24 and EE 20 still
 hold: their tests are unchanged, still pass at `91d6d0c`, and still send each
@@ -1047,8 +1136,127 @@ unchanged. EE 13 is reused for `AC-066` on Linux and Windows only.
       results. Its scratch `check_dev_021.py`, `recheck_caps.py` and
       `recheck_caps_natural.py` are not used as evidence. The test changes
       hold no workflow identifiers.
+30. Seventh reverification, 2026-12-03, before any test change:
+    `.venv/bin/pytest --numprocesses auto -p no:cacheprovider -q -p no:warnings`
+    on `5d31512` (tests `09d0a8f4d96afcb5`, Python 3.13.9): 295 passed, 125
+    failed, the count and cause DEV-022 records (the stand-in answers a
+    streamed assembly request with a whole JSON body).
+31. Same command on `5d31512` with the stand-in's streamed replies (`git diff
+    5d31512 -- tests` SHA-256 `e1e12c0bc5039a34`, `mock_providers.py` only):
+    420 passed, 0 failed. No test changed.
+32. Prototypes of V01–V09 in the session scratchpad
+    (`/private/tmp/claude-501/s/201647065600/scratchpad/proto/test_streamed.py`,
+    loaded with `PYTHONPATH=. pytest -p tests.conftest -p
+    tests.pydelity.assembling.conftest`): 9 passed. Not evidence; they show the
+    scenarios are feasible against the stand-in. One finding for V03: an
+    outline request cut off while a plain-version stream is open records that
+    stream with the usage it gave (3,000 and 1 tokens), as decision 26 says.
+
+33. V01–V09 written in `assembling/test_assembly.py` (V01–V05, V09) and
+    `assembling/test_reruns.py` (V06–V08), each run alone first: 9 passed.
+    Negative controls: scratch script `mutate.py` and runner
+    `run_controls.sh` in this session's scratchpad
+    (`/private/tmp/claude-501/s/201647065600/scratchpad/negctl/`, outside the
+    repository). For each control the runner writes `git archive 5d31512 src`
+    to a scratch folder, changes one thing there, and runs the nine rows with
+    `PYTHONPATH` pointing at that copy (each run printed the copy's
+    `pydelity.__file__`), `-k` selecting the nine, `--tb=line`. The
+    application source in the checkout is not touched. With no change all 9
+    pass. Each control fails the rows named and no other of the 9, for the
+    reason checked:
+    - `old_limit` (`max_output_tokens` default 32,000): V01, V02 (limit), V03
+      (message gives 32,000), V09 (no `BudgetExceededError`: $1 covers a
+      32,000-token request).
+    - `old_timeout` (`request_timeout_seconds` default 900): V01, V02.
+    - `no_stream` (no event handler for assembly): V01–V08 (`stream` false;
+      V06, V07 complete with no error; V08 unstreamed 500s). V09 passes, as the
+      reserve does not depend on streaming.
+    - `all_stream` (translation streams too): V01, V02.
+    - `old_ledger` (`ledger_model.py` from `2e642e6`): V06, V07 (the message
+      says the retries were made). V03–V05 pass: a refused, cut-off or
+      unusable answer is recorded on a clean close, before PydanticAI raises,
+      as DEV-022 says.
+    - `record_after_close` (DEV-022's message kept, the stream recorded only
+      when it closes cleanly): V06, V07 (no ledger line for the dropped
+      stream).
+    - `record_twice` (each stream recorded twice): V01–V07 (line counts).
+    - `never_started` (`answer_started` always false): V06, V07.
+    - `always_started` (`answer_started` always true): V08 (the message says
+      the answer stopped part way).
+    - `no_stream_reserve` (`request_stream` holds no `max_cost` reserve): V09.
+    The controls ran before one docstring line in `test_reruns.py` was
+    shortened for `ruff`; no assertion changed.
+34. Seventh reverification, `5d31512` with tests `5da3b72289718212`:
+    - Python 3.13.9: `.venv/bin/pytest --numprocesses auto -p no:cacheprovider
+      -q -p no:warnings`: 429 passed, 0 failed, 0 skipped (420 before, plus the
+      9 new rows). Doctests (`--doctest-modules src`): 52 passed, 1 skipped.
+    - Python 3.14.10: `UV_CACHE_DIR=$TMPDIR/uv-cache
+      UV_PROJECT_ENVIRONMENT=$TMPDIR/venv-py314 uv run --locked --python 3.14
+      pytest --numprocesses auto -q -p no:warnings -p no:cacheprovider`, with
+      PyPI allowed through the sandbox for the fresh environment: 429 passed.
+    - Stability: the full suite passed 429 of 429 five times in a row with
+      `--numprocesses auto` on these tests.
+    - Lint: `ruff check`, `ruff format --check` (124 files), `ty check` and
+      `interrogate` (100%) on `scripts src tests` all pass. `ruff check` first
+      found one docstring line over 88 characters in a new test; it was
+      shortened and every check rerun.
+    - Reference pages: `git archive HEAD` into `$TMPDIR/refcheck7`, `git init`
+      there, `.venv/bin/python scripts/generate_reference_docs.py` (16 pages),
+      then `uv run --locked prek exec prettier-markdown -- prettier --write
+      docs/src/content/docs/reference` with `PREK_HOME` and `UV_CACHE_DIR` in
+      the scratch folder: no difference from `docs/src/content/docs/reference`
+      at `HEAD` (the untracked local `.claude` folder there is not a page).
+    - Wheel: `uv build --out-dir $TMPDIR/smoke-dist7`, then
+      `PIP_USE_DEPRECATED=legacy-certs .venv/bin/python
+      scripts/smoke_installed_wheel.py --wheel
+      $TMPDIR/smoke-dist7/pydelity-0.4.0-py3-none-any.whl` with PyPI allowed:
+      exit 0, 13 of 13 checks, each provider's CLI and API runs completing
+      every step through translation with one upload and 8 model requests to
+      the stand-in, which now streams assembly's replies. `UV_TOOL_DIR=$TMPDIR/uv-tools
+      uvx --from twine twine check`: wheel and sdist passed (the first try
+      without `UV_TOOL_DIR` could not write uv's tool folder in the sandbox).
+      macOS arm64 only.
+35. Inspection, `5d31512`:
+    - `config/schemas.py`: `AssemblyConfig.max_output_tokens` defaults to
+      `128_000` and `request_timeout_seconds` to `3_600`; their docstrings
+      say what `AC-116` and the design's **Settings** require, and
+      `configuration.md` is generated from them (EE 34). Translation's and the
+      earlier steps' settings are unchanged (`AssemblyConfig()` and
+      `TranslationConfig()` give 128000, 3600, 32000 and 600). Both example
+      files hold the new values, and the example-file test passes.
+    - Guides, Documenter's: `guides/configuration.md` still lists
+      `advanced.assembly.max_output_tokens` `32000` and
+      `request_timeout_seconds` `900`, and `guides/models-and-providers.md`
+      gives 900 seconds for assembly's timeout. Pending Documenter under
+      `AC-116`; not a Testing gap.
+    - The 128,000 figure: the `claude-api` skill's reference, cached
+      2026-11-03, gives `claude-opus-5-5` a 128K output limit and says the
+      SDKs need streaming for values that large; its own example sends
+      `max_tokens=128000`. The request bodies recorded in V01 carry
+      `max_tokens` 128000, `thinking` `{"type": "adaptive"}` and
+      `output_config.effort` `high` on Anthropic, and `max_output_tokens`
+      128000 with `reasoning.effort` `high` on OpenAI.
+    - Developer's DEV-022 claims match the code and these results:
+      `_ignore_events` and `run_agent`'s handler for assembly only,
+      `request_stream`'s record on close and `answer_started`, no record for
+      a request failing before its stream opens, the reserve and estimate
+      following the limit with no code change. Its scratch `check_dev_022.py`
+      is not used as evidence. The test changes hold no workflow identifiers.
 
 ## Open Findings and Dependencies
+
+- Seventh reverification: no defect found. The 125 failing tests were the
+  stand-in's replaced contract (whole JSON replies to streamed requests) and
+  pass with its streamed replies; no test assertion was changed for them.
+  Not tested, as no condition requires it: a real provider taking a
+  128,000-token streamed answer within the timeout, which `AC-117`'s real
+  run covers. Linux and Windows smoke runs for the current source wait for
+  the next pull request's CI (see `AC-066`); not a Testing gap.
+- Pending Documenter: `AC-116`'s guides (EE 35), besides `AC-068` README,
+  `AC-070`–`AC-074`, `AC-101`, and the guides of `AC-102` and `AC-110`.
+  Pending User: `AC-117` (CAPS Grade 3 through assembly with real Anthropic
+  models and no setting changed but the pauses) and `AC-111` (the CAPS
+  Grade 3 pages it names). Pending release: `AC-069`.
 
 - Sixth reverification: no defect found. No existing test changed result at
   `91d6d0c`. Not tested, as no condition requires it to fail: an answer that
@@ -1100,6 +1308,26 @@ unchanged. EE 13 is reused for `AC-066` on Linux and Windows only.
   `AC-069`.
 
 ## Resume or Handoff
+
+### Seventh reverification (complete)
+
+Assignment: `FULL`, target `NONE`, at `5d31512`, as a rerun state of recovery
+frame 2 (the thirteenth user rework, owner Scoper, `RerunThrough:
+DOCUMENTING`, `ResumeAt: REVIEWING_FINAL`), with frame 1 below it. Mode
+`REVERIFY`: the acceptance set gains `AC-114` to `AC-117`. Tester had no
+unfinished assignment when frame 2 was pushed (the sixth reverification was
+`COMPLETE`), so no suspended assignment applies.
+
+Done: the stand-in's streamed replies (EE 31), the prototypes (EE 32), V01–V09
+with their controls under the seventh user addition (EE 33), the full suite,
+stability, lint, reference pages, wheel and `twine check` (EE 34), and the
+inspection of `AC-116` and DEV-022's claims (EE 35). Every current AC is
+verified or pending its later owner with the evidence named. No defect, no
+Tester-owned obligation and no blocking question remains.
+
+Handoff: `FORWARD` from `TESTING` to Reviewer, review kind `IMPLEMENTATION`,
+as the next rerun state of frame 2 (`RerunThrough: DOCUMENTING`), frame 1
+kept below it. Tester's changes in `tests/` are not committed.
 
 ### Sixth reverification (complete)
 

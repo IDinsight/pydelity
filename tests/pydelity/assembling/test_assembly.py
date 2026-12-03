@@ -11,12 +11,14 @@ import base64
 import json
 import re
 
+from collections import Counter
 from collections.abc import Callable, Sequence
 from decimal import Decimal
 from pathlib import Path
 
 # Third Party Library
 import pymupdf
+import pytest
 
 from typer.testing import Result
 
@@ -25,9 +27,19 @@ import pydelity
 
 from pydelity.assembling.schemas import DocumentFile, Unit
 from pydelity.cli import ExitCode
+from pydelity.costs.pricing import price_usage
+from pydelity.errors import AssemblyError, BudgetExceededError, PydelityWarning
 from pydelity.extracting.rendering import PdfWorker
 from pydelity.surveying.schemas import Angle
-from tests.fixtures.mock_providers import MISSING, MockProviders, RecordedRequest
+from tests.fixtures.mock_providers import (
+    DEFAULT_INPUT_TOKENS,
+    DEFAULT_OUTPUT_TOKENS,
+    MISSING,
+    OUTPUT_LIMIT,
+    REFUSAL,
+    MockProviders,
+    RecordedRequest,
+)
 
 # What PydanticAI puts around a retry message in the request that follows it.
 _RETRY_FEEDBACK = re.compile(
@@ -120,6 +132,29 @@ def _images(request: RecordedRequest) -> list[bytes]:
         for part in messages[0]["content"]
         if part["type"] == "image"
     ]
+
+
+def _limits(requests: Sequence[RecordedRequest]) -> set[tuple[bool, object, float]]:
+    """Give how a group of model requests were sent.
+
+    Parameters
+    ----------
+    requests
+        The recorded requests.
+
+    Returns
+    -------
+    set[tuple[bool, object, float]]
+        For each request, whether it streamed, its output-token limit and the read
+        timeout its SDK set, in seconds.
+    """
+
+    sent = set()
+    for request in requests:
+        assert request.read_timeout is not None
+        limit = request.body.get("max_tokens", request.body.get("max_output_tokens"))
+        sent.add((request.streamed, limit, request.read_timeout))
+    return sent
 
 
 def _renders(pdf: Path, *, rotations: Sequence[Angle]) -> list[bytes]:
@@ -363,6 +398,65 @@ def test_a_chain_answer_naming_nothing_is_sent_back_with_its_failure(  # noqa: P
         ("verdict_joins", True, 2),
     ]
     assert document.issues == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "failure", "sent"),
+    [
+        pytest.param(REFUSAL, "the model refused.", 1, id="refused"),
+        pytest.param(
+            "Not an answer.", "the model gave no usable answer", 3, id="unusable"
+        ),
+    ],
+)
+def test_a_chain_answer_refused_or_unusable_stops_the_run_and_each_request_is_recorded(  # noqa: PLR0913, PLR0917 - fixtures
+    blank_pdf: Callable[..., Path],
+    continuing: Callable[..., dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    survey_answer: Callable[..., dict[str, object]],
+    answer: str,
+    failure: str,
+    sent: int,
+) -> None:
+    """A streamed chain answer that is refused or never usable stops the run.
+
+    The run raises an error naming the chain and why. A refusal is not asked again,
+    and an answer that does not parse is sent back until the retries run out. Each
+    streamed request is recorded once with its usage, and the run ends ``failed``.
+    """
+
+    pages = _sentence(page_answer, page_item)
+    mock = mock_providers(
+        answers=[survey_answer()],
+        break_answers={
+            0: continuing(
+                piece("continue_text", "p0000-001", "p0001-001", text_join="space")
+            )
+        },
+        chain_answers={"u-p0000-001": answer},
+        page_answers={index: {"extractor": page} for index, page in enumerate(pages)},
+    )
+
+    with pytest.raises(AssemblyError) as raised:
+        pydelity.run(blank_pdf(2), config={"output_dir": "out", "pause": False})
+
+    message = str(raised.value)
+    assert message.startswith("Chain u-p0000-001 across pages 1 to 2, joiner: ")
+    assert failure in message
+    assert [request.streamed for request in _requests(mock, "joiner")] == [True] * sent
+    loaded = pydelity.load("out")
+    assert [
+        (line.step, line.target, line.input_tokens, line.output_tokens)
+        for line in loaded.ledger
+        if line.agent == "joiner"
+    ] == [
+        ("assembly", "u-p0000-001", DEFAULT_INPUT_TOKENS, DEFAULT_OUTPUT_TOKENS)
+    ] * sent
+    assert loaded.record is not None
+    assert loaded.record.status == "failed"
 
 
 def test_a_chain_answer_that_keeps_using_a_reference_twice_stays_split(
@@ -920,6 +1014,59 @@ def test_a_verifier_problem_without_a_correction_is_listed_and_the_answer_kept(
     assert document.assembly.verified
 
 
+def test_an_outline_answer_cut_off_by_its_output_limit_stops_the_run_and_is_recorded(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """An outline answer that uses all 128,000 output tokens stops the run.
+
+    The run raises an error that gives the limit and the settings to change, the
+    streamed outline request is recorded once with its usage, and the run ends
+    ``failed``. Requests go one at a time, so no other request is open when it stops.
+    """
+
+    mock = mock_providers(
+        answers=[survey_answer()],
+        outline_answers=[OUTPUT_LIMIT],
+        page_answers={
+            0: {
+                "extractor": page_answer(
+                    page_item(label="Heading", role="heading", text="Start"),
+                    page_item(text="Text."),
+                )
+            }
+        },
+    )
+
+    with pytest.raises(AssemblyError) as raised:
+        pydelity.run(
+            blank_pdf(1),
+            config={
+                "advanced": {"assembly": {"concurrent_requests": 1}},
+                "output_dir": "out",
+                "pause": False,
+            },
+        )
+
+    assert str(raised.value) == (
+        "Outline, outliner: the model used all 128,000 output tokens before "
+        "finishing its answer. Raise advanced.assembly.max_output_tokens, or lower "
+        "advanced.assembly.effort."
+    )
+    assert [request.streamed for request in _requests(mock, "outliner")] == [True]
+    loaded = pydelity.load("out")
+    assert [
+        (line.step, line.input_tokens, line.output_tokens)
+        for line in loaded.ledger
+        if line.agent == "outliner"
+    ] == [("assembly", DEFAULT_INPUT_TOKENS, DEFAULT_OUTPUT_TOKENS)]
+    assert loaded.record is not None
+    assert loaded.record.status == "failed"
+
+
 def test_an_outline_lists_unmatched_contents_entries_and_left_out_headings(
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     page_answer: Callable[..., dict[str, object]],
@@ -1053,6 +1200,101 @@ def test_assembly_instructions_reach_only_assembly_requests(
     assert seen == assembly_agents
 
 
+@pytest.mark.parametrize(
+    ("openai_step", "assembly_provider"),
+    [
+        pytest.param("translation", "anthropic", id="assembly on Anthropic"),
+        pytest.param("assembly", "openai", id="assembly on OpenAI"),
+    ],
+)
+def test_assembly_requests_stream_with_room_for_the_longest_answer(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    openai_step: str,
+    assembly_provider: str,
+) -> None:
+    """Every assembly request streams and may use 128,000 output tokens.
+
+    With every verifier on and a translation, each request of assembly and its
+    verifier streams, with 128,000 output tokens and a one-hour read timeout, on
+    either provider. The earlier steps and translation send whole requests with
+    their own limits and timeouts, and every request is recorded once.
+    """
+
+    joined = continuing(
+        piece("continue_text", "p0000-002", "p0001-001", text_join="space"),
+        reason="The verifier reads one sentence.",
+    )
+    openai = {"model": "openai:gpt-6.2-astra"}
+    mock, document = assemble_pdf(
+        [
+            page_answer(
+                page_item(label="Heading", role="heading", text="Start"),
+                page_item(text="The first part"),
+            ),
+            page_answer(page_item(text="carries on.")),
+        ],
+        {0: [_SEPARATE, joined]},
+        chain_answers={"u-p0000-002": _text_chain("p0000-002", "p0001-001")},
+        decision_answers={0: joined | {"reason": "One sentence."}},
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [{"parent": None, "unit": "u-p0000-001"}],
+                "unmatched": [],
+            }
+        ],
+        run={
+            "advanced": {
+                "assembly": {"verify": True}
+                | (openai if openai_step == "assembly" else {}),
+                "page_breaks": {"verify": True},
+                "translation": openai if openai_step == "translation" else {},
+            },
+            "translate_to": "fr",
+        },
+    )
+
+    sent = [request for request in mock.requests if request.route == "model"]
+    earlier = [request for request in sent if request.target is None]
+    assembly = [
+        request
+        for request in sent
+        if request.target is not None and request.provider == assembly_provider
+    ]
+    translation = [
+        request
+        for request in sent
+        if request.target is not None and request.provider != assembly_provider
+    ]
+    assert (len(earlier), len(assembly), len(translation)) == (5, 8, 2)
+    assert _limits(assembly) == {(True, 128_000, 3_600.0)}
+    assert _limits(earlier) == {(False, 32_000, 900.0), (False, 32_000, 600.0)}
+    assert _limits(translation) == {(False, 32_000, 600.0)}
+    ledger = pydelity.load("out").ledger
+    assert Counter(line.step for line in ledger) == {
+        "assembly": 8,
+        "extraction": 2,
+        "page_breaks": 2,
+        "survey": 1,
+        "translation": 2,
+    }
+    assert {(line.input_tokens, line.output_tokens) for line in ledger} == {
+        (DEFAULT_INPUT_TOKENS, DEFAULT_OUTPUT_TOKENS)
+    }
+    assert len(document.decisions) == 1
+    assert [node.unit for node in document.outline.nodes] == ["u-p0000-001"]
+    (text,) = [unit.text for unit in document.units if unit.id == "u-p0000-002"]
+    assert text is not None
+    assert (text.text, text.translation) == (
+        "The first part carries on.",
+        "[fr] The first part carries on.",
+    )
+
+
 def test_every_text_gets_one_plain_version_and_a_null_answer_gives_a_copy(  # noqa: PLR0913, PLR0917 - fixtures
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     continuing: Callable[..., dict[str, object]],
@@ -1154,6 +1396,66 @@ def test_keep_page_furniture_places_page_furniture_in_the_reading_flow(  # noqa:
     joined = find_unit(document, "u-p0000-002")
     assert joined.text is not None
     assert (joined.joined, joined.text.text) == (True, "The story goes on.")
+
+
+def test_max_cost_sets_aside_the_full_output_limit_of_each_assembly_request(  # noqa: PLR0913, PLR0917 - fixtures
+    blank_pdf: Callable[..., Path],
+    continuing: Callable[..., dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """An assembly request is not sent when 128,000 output tokens could pass max_cost.
+
+    Three runs survey, extract and verify the break. The fourth allows $1 more than
+    the folder has spent, which covers assembly's expected cost but not a request
+    that uses all 128,000 output tokens on ``anthropic:claude-opus-5-5``. It warns,
+    stops before sending anything and records the request's check.
+    """
+
+    pages = _sentence(page_answer, page_item)
+    mock = mock_providers(
+        answers=[survey_answer()],
+        break_answers={
+            0: continuing(
+                piece("continue_text", "p0000-001", "p0001-001", text_join="space")
+            )
+        },
+        chain_answers={"u-p0000-001": _text_chain("p0000-001", "p0001-001")},
+        page_answers={index: {"extractor": page} for index, page in enumerate(pages)},
+    )
+    pdf = blank_pdf(2)
+    for _ in range(3):
+        pydelity.run(pdf, config={"output_dir": "out"})
+    paused = pydelity.load("out").record
+    assert paused is not None
+    spent = paused.cost.output_folder_usd
+    sent = len(mock.requests)
+
+    with (
+        pytest.warns(PydelityWarning, match="could go over max_cost"),
+        pytest.raises(BudgetExceededError),
+    ):
+        pydelity.run(pdf, config={"max_cost": spent + 1, "output_dir": "out"})
+
+    assert len(mock.requests) == sent
+    record = pydelity.load("out").record
+    assert record is not None
+    (warning,) = [each for each in record.warnings if each.code == "max_cost_exceeded"]
+    assert warning.details["check"] == "request"
+    set_aside = Decimal(str(warning.details["projected_usd"])) - Decimal(
+        str(warning.details["spent_usd"])
+    )
+    longest = price_usage(
+        input_tokens=0,
+        model="anthropic:claude-opus-5-5",
+        output_tokens=128_000,
+        overrides={},
+    )
+    assert longest is not None
+    assert set_aside >= longest
 
 
 def test_page_furniture_stays_outside_the_reading_flow_by_default(  # noqa: PLR0913, PLR0917 - fixtures

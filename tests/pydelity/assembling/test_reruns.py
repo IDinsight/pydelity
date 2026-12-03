@@ -327,6 +327,142 @@ def test_a_page_made_again_rejoins_only_the_chains_holding_its_items(  # noqa: P
     assert result.document.outline == first.outline
 
 
+@pytest.mark.parametrize(
+    ("model", "usage"),
+    [
+        pytest.param(None, (3_000, 1), id="Anthropic"),
+        pytest.param("openai:gpt-6.2-astra", (0, 0), id="OpenAI"),
+    ],
+)
+def test_an_assembly_answer_cut_off_part_way_is_recorded_and_asked_again_next_run(  # noqa: PLR0913, PLR0917 - fixtures
+    blank_pdf: Callable[..., Path],
+    continuing: Callable[..., dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    survey_answer: Callable[..., dict[str, object]],
+    model: str | None,
+    usage: tuple[int, int],
+) -> None:
+    """A streamed answer cut off part way is recorded, not retried, and asked again.
+
+    The joiner's answer stops after its first text. The run raises the provider's
+    error without sending the request again, records it once with the usage its
+    stream gave until then, ends ``failed`` and writes no ``document.json``. The
+    next run asks for the chain again and finishes.
+    """
+
+    pages = [
+        page_answer(page_item(text="The first part")),
+        page_answer(page_item(text="carries on.")),
+    ]
+    mock = mock_providers(
+        answers=[survey_answer()],
+        break_answers={
+            0: continuing(
+                piece("continue_text", "p0000-001", "p0001-001", text_join="space")
+            )
+        },
+        chain_answers={"u-p0000-001": _text_chain("p0000-001", "p0001-001")},
+        page_answers={index: {"extractor": page} for index, page in enumerate(pages)},
+    )
+    mock.drop_streams()
+    settings = _SETTINGS | (
+        {} if model is None else {"advanced": {"assembly": {"model": model}}}
+    )
+    blank_pdf(2)
+
+    with pytest.raises(ProviderError) as raised:
+        pydelity.run(_PDF, config=settings)
+
+    assert (
+        "The answer stopped part way. A request is not retried once its answer has "
+        "started."
+    ) in str(raised.value)
+    assert [
+        (request.target, request.streamed)
+        for request in mock.requests
+        if request.agent == "joiner"
+    ] == [("u-p0000-001", True)]
+    failed = pydelity.load("out")
+    assert [
+        (line.agent, line.target, line.input_tokens, line.output_tokens)
+        for line in failed.ledger
+        if line.step == "assembly"
+    ] == [("joiner", "u-p0000-001", *usage)]
+    assert failed.record is not None
+    assert failed.record.status == "failed"
+    assert not Path("out/document.json").exists()
+    before = len(mock.requests)
+
+    result = pydelity.run(_PDF, config=settings)
+
+    assert _asked(mock.requests[before:]) == [
+        "joiner u-p0000-001",
+        "simplifier batch 1",
+    ]
+    assert result.document is not None
+    assert _text(result.document, "u-p0000-001") == "The first part carries on."
+
+
+def test_an_assembly_request_the_provider_fails_before_answering_is_retried(  # noqa: PLR0913, PLR0917 - fixtures
+    blank_pdf: Callable[..., Path],
+    continuing: Callable[..., dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A streamed request that fails before its answer starts is sent again.
+
+    Three runs with their pauses survey, extract and verify the break. In the
+    fourth the provider answers every request with HTTP 500, so the joiner's
+    streamed request is sent three times, the run raises a temporary error that
+    names the retry setting, and no assembly request is recorded.
+    """
+
+    pages = [
+        page_answer(page_item(text="The first part")),
+        page_answer(page_item(text="carries on.")),
+    ]
+    mock = mock_providers(
+        answers=[survey_answer()],
+        break_answers={
+            0: continuing(
+                piece("continue_text", "p0000-001", "p0001-001", text_join="space")
+            )
+        },
+        chain_answers={"u-p0000-001": _text_chain("p0000-001", "p0001-001")},
+        page_answers={index: {"extractor": page} for index, page in enumerate(pages)},
+    )
+    blank_pdf(2)
+    for _ in range(3):
+        pydelity.run(_PDF, config={"output_dir": "out"})
+    before = len(mock.requests)
+    mock.add_fault(route="model", status=500, times=None)
+
+    with pytest.raises(ProviderError) as raised:
+        pydelity.run(_PDF, config={"output_dir": "out"})
+
+    assert raised.value.temporary
+    assert "It still failed after 2 retries (advanced.provider_retries)." in str(
+        raised.value
+    )
+    assert [
+        (request.agent, request.streamed, request.status)
+        for request in mock.requests[before:]
+        if request.route == "model"
+    ] == [("joiner", True, 500)] * 3
+    assert [line.step for line in pydelity.load("out").ledger] == [
+        "survey",
+        "extraction",
+        "extraction",
+        "page_breaks",
+    ]
+
+
 def test_turning_the_verifier_on_later_reviews_the_kept_answers_only(
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     continuing: Callable[..., dict[str, object]],

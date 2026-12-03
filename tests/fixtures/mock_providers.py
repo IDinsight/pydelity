@@ -35,12 +35,20 @@ request that names a file ID the server does not hold gets HTTP 404 naming that 
 which is how the providers answer once an upload has expired. Faults the caller adds
 make requests fail; temporary ones (408, 409, 429 and 5xx) carry a ``retry-after-ms``
 header of one millisecond, which both SDKs honor, so retries do not wait. Every request
-is logged without its headers, so no key is ever recorded.
+is logged without its headers, apart from the read timeout the SDK states in one, so
+no key is ever recorded.
 
-The bodies follow the response types of the installed ``anthropic`` and ``openai``
-SDKs (``Message``, ``FileMetadata``, ``Response`` and ``FileObject``) and their error
-format. The module uses the standard library only, so a script can start the server
-with any Python, before pydelity is installed.
+A model request with ``"stream": true`` gets the same reply as server-sent events:
+Anthropic's Messages stream (``message_start`` to ``message_stop``) or OpenAI's
+Responses stream (``response.created`` to ``response.completed`` or
+``response.incomplete``), with the reply's text in several pieces and its usage in the
+events that carry usage. A stream the caller asks to drop stops part way and the
+connection closes, as a dropped connection does.
+
+The bodies follow the response and stream event types of the installed ``anthropic``
+and ``openai`` SDKs (``Message``, ``FileMetadata``, ``Response`` and ``FileObject``)
+and their error format. The module uses the standard library only, so a script can
+start the server with any Python, before pydelity is installed.
 
 Examples
 --------
@@ -121,6 +129,9 @@ _FIRST_SERVER_ERROR_CODE = 500
 # The interface the server listens on.
 _HOST = "127.0.0.1"
 
+# The most characters of a reply's text that one streamed event carries.
+_MAX_PIECE_CHARACTERS = 64
+
 # The line that starts the text of the outline request.
 _OUTLINE_LINE = "Outline of the document's headings."
 
@@ -144,6 +155,9 @@ _SURVEY_VERIFIER_TEXT = "The survey answer to review:"
 
 # HTTP status codes below 500 that the SDKs treat as temporary and retry.
 _TEMPORARY_STATUS_CODES = frozenset({408, 409, 429})
+
+# The streamed events that carry a piece of a reply's text.
+_TEXT_EVENTS = frozenset({"content_block_delta", "response.output_text.delta"})
 
 # The line before the texts of a plain-version or translation request, one JSON line
 # each.
@@ -179,6 +193,9 @@ PLACEHOLDER_KEY = "mock-provider-placeholder"
 # An answer that makes the reply a refusal with no text: Anthropic's ``refusal`` stop
 # reason, or an OpenAI response left incomplete by its content filter.
 REFUSAL = "<mock provider: refusal>"
+
+# One server-sent event of a streamed reply: its event name and its JSON data.
+type _Event = tuple[str, dict[str, object]]
 
 # Which agent a model request comes from: ``surveyor`` or ``verifier`` for the survey,
 # ``extractor`` or ``verifier`` for page extraction, ``arbiter``, ``joiner``,
@@ -236,6 +253,33 @@ class _Handler(BaseHTTPRequestHandler):
 
     protocol_version = "HTTP/1.1"
 
+    def _send_events(self, reply: "_Reply") -> None:
+        """Send a streamed reply as server-sent events, one chunk each.
+
+        A reply that drops part way sends its first ``drop_after`` events, then the
+        connection closes without the chunk that ends the reply.
+
+        Parameters
+        ----------
+        reply
+            The reply, with its events.
+        """
+
+        self.send_response(reply.status)
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        for count, (name, data) in enumerate(reply.events or ()):
+            if count == reply.drop_after:
+                self.wfile.flush()
+                self.close_connection = True
+                return
+            event = f"event: {name}\ndata: {json.dumps(data)}\n\n".encode()
+            self.wfile.write(f"{len(event):x}\r\n".encode() + event + b"\r\n")
+            self.wfile.flush()
+        self.wfile.write(b"0\r\n\r\n")
+
     def do_POST(self) -> None:
         """Read a POST request, get the stand-in's reply and send it."""
 
@@ -246,7 +290,11 @@ class _Handler(BaseHTTPRequestHandler):
             body=body,
             content_type=self.headers.get("Content-Type", ""),
             path=self.path,
+            read_timeout=self.headers.get("x-stainless-read-timeout"),
         )
+        if reply.events is not None:
+            self._send_events(reply)
+            return
 
         data = json.dumps(reply.payload).encode()
         self.send_response(reply.status)
@@ -281,6 +329,14 @@ class _Reply:
 
     status: int
     """The HTTP status."""
+
+    drop_after: int | None = None
+    """For a streamed reply that stops part way, how many events are sent before the
+    connection closes; otherwise ``None``."""
+
+    events: tuple[_Event, ...] | None = None
+    """For a streamed reply, the events to send in place of the JSON body; otherwise
+    ``None``."""
 
     headers: dict[str, str] = field(default_factory=dict)
     """Headers besides ``Content-Type`` and ``Content-Length``."""
@@ -381,6 +437,79 @@ def _answer_text(answer: Answer) -> str:
     """
 
     return answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
+
+
+def _anthropic_events(message: Mapping[str, object]) -> list[_Event]:
+    """Write a ``Message`` body as the events of Anthropic's Messages stream.
+
+    The first event carries the message with no content and the input usage, as the
+    API's ``message_start`` does, and ``message_delta`` carries the stop reason and
+    the output tokens.
+
+    Parameters
+    ----------
+    message
+        The ``Message`` body an unstreamed reply would carry.
+
+    Returns
+    -------
+    list[_Event]
+        The events, in order.
+    """
+
+    usage = cast("dict[str, object]", message["usage"])
+    blocks = cast("list[dict[str, object]]", message["content"])
+    opening = dict(message) | {
+        "content": [],
+        "stop_reason": None,
+        "stop_sequence": None,
+        "usage": usage | {"output_tokens": 1},
+    }
+    events: list[_Event] = [
+        ("message_start", {"message": opening, "type": "message_start"})
+    ]
+    for index, block in enumerate(blocks):
+        events.append(
+            (
+                "content_block_start",
+                {
+                    "content_block": {"citations": None, "text": "", "type": "text"},
+                    "index": index,
+                    "type": "content_block_start",
+                },
+            )
+        )
+        if index == 0:
+            events.append(("ping", {"type": "ping"}))
+        events.extend(
+            (
+                "content_block_delta",
+                {
+                    "delta": {"text": piece, "type": "text_delta"},
+                    "index": index,
+                    "type": "content_block_delta",
+                },
+            )
+            for piece in _pieces(str(block["text"]))
+        )
+        events.append(
+            ("content_block_stop", {"index": index, "type": "content_block_stop"})
+        )
+    events.append(
+        (
+            "message_delta",
+            {
+                "delta": {
+                    "stop_reason": message["stop_reason"],
+                    "stop_sequence": None,
+                },
+                "type": "message_delta",
+                "usage": {"output_tokens": usage["output_tokens"]},
+            },
+        )
+    )
+    events.append(("message_stop", {"type": "message_stop"}))
+    return events
 
 
 def _anthropic_file(*, fields: dict[str, str], upload: dict[str, object]) -> _Reply:
@@ -609,6 +738,115 @@ def _next_answer[Key](
     return given[min(count, len(given) - 1)]
 
 
+def _openai_events(response: Mapping[str, object]) -> list[_Event]:
+    """Write a Responses API ``Response`` body as the events of its stream.
+
+    The first events carry the response in progress, with no output and no usage, as
+    the API's ``response.created`` and ``response.in_progress`` do. The last carries
+    the whole response, usage included: ``response.completed``, or
+    ``response.incomplete`` for a response left incomplete.
+
+    Parameters
+    ----------
+    response
+        The ``Response`` body an unstreamed reply would carry.
+
+    Returns
+    -------
+    list[_Event]
+        The events, in order, each with its ``sequence_number``.
+    """
+
+    started = dict(response) | {
+        "incomplete_details": None,
+        "output": [],
+        "status": "in_progress",
+        "usage": None,
+    }
+    events: list[_Event] = [
+        ("response.created", {"response": started, "type": "response.created"}),
+        ("response.in_progress", {"response": started, "type": "response.in_progress"}),
+    ]
+    items = cast("list[dict[str, object]]", response["output"])
+    for output_index, item in enumerate(items):
+        events.append(
+            (
+                "response.output_item.added",
+                {
+                    "item": item | {"content": [], "status": "in_progress"},
+                    "output_index": output_index,
+                    "type": "response.output_item.added",
+                },
+            )
+        )
+        parts = cast("list[dict[str, object]]", item["content"])
+        for content_index, part in enumerate(parts):
+            place = {
+                "content_index": content_index,
+                "item_id": item["id"],
+                "output_index": output_index,
+            }
+            events.append(
+                (
+                    "response.content_part.added",
+                    place
+                    | {
+                        "part": part | {"text": ""},
+                        "type": "response.content_part.added",
+                    },
+                )
+            )
+            events.extend(
+                (
+                    "response.output_text.delta",
+                    place
+                    | {
+                        "delta": piece,
+                        "logprobs": [],
+                        "type": "response.output_text.delta",
+                    },
+                )
+                for piece in _pieces(str(part["text"]))
+            )
+            events.append(
+                (
+                    "response.output_text.done",
+                    place
+                    | {
+                        "logprobs": [],
+                        "text": part["text"],
+                        "type": "response.output_text.done",
+                    },
+                )
+            )
+            events.append(
+                (
+                    "response.content_part.done",
+                    place | {"part": part, "type": "response.content_part.done"},
+                )
+            )
+        events.append(
+            (
+                "response.output_item.done",
+                {
+                    "item": item,
+                    "output_index": output_index,
+                    "type": "response.output_item.done",
+                },
+            )
+        )
+    last = (
+        "response.incomplete"
+        if response["status"] == "incomplete"
+        else "response.completed"
+    )
+    events.append((last, {"response": dict(response), "type": last}))
+    return [
+        (name, data | {"sequence_number": number})
+        for number, (name, data) in enumerate(events)
+    ]
+
+
 def _openai_file(*, fields: dict[str, str], upload: dict[str, object]) -> _Reply:
     """Make the reply to an OpenAI upload: a ``FileObject`` body.
 
@@ -751,6 +989,25 @@ def _parse_upload(*, body: bytes, content_type: str) -> dict[str, object]:
     return {"fields": fields, **summary}
 
 
+def _pieces(text: str) -> list[str]:
+    """Cut a reply's text into the pieces its streamed events carry.
+
+    Parameters
+    ----------
+    text
+        The text.
+
+    Returns
+    -------
+    list[str]
+        Pieces of at most `_MAX_PIECE_CHARACTERS` characters, in order, or no pieces
+        for empty text.
+    """
+
+    size = _MAX_PIECE_CHARACTERS
+    return [text[start : start + size] for start in range(0, len(text), size)]
+
+
 def _request_target(body: Mapping[str, object]) -> _Target:
     """Tell which step, agent and page a model request is for.
 
@@ -826,6 +1083,38 @@ def _sent_texts(body: Mapping[str, object]) -> list[dict[str, object]]:
     return []
 
 
+def _streamed(*, drop: bool, provider: Provider, reply: _Reply) -> _Reply:
+    """Turn a model request's reply into the same reply as a stream.
+
+    Parameters
+    ----------
+    drop
+        Whether the stream stops part way: after its first piece of text, or after
+        its first event when it has no text.
+    provider
+        The provider whose stream format to use.
+    reply
+        The reply an unstreamed request would get, with status 200.
+
+    Returns
+    -------
+    _Reply
+        The reply, with its events.
+    """
+
+    write = _anthropic_events if provider == "anthropic" else _openai_events
+    events = write(reply.payload)
+    first_text = next(
+        (count for count, (name, _) in enumerate(events) if name in _TEXT_EVENTS), 0
+    )
+    return _Reply(
+        drop_after=first_text + 1 if drop else None,
+        events=tuple(events),
+        payload=reply.payload,
+        status=reply.status,
+    )
+
+
 def _strings(value: object) -> list[str]:
     """Find every string in a request body, at any depth.
 
@@ -874,6 +1163,10 @@ class RecordedRequest:
     """The provider the path belongs to, or ``None`` for a path the server does not
     answer."""
 
+    read_timeout: float | None
+    """The read timeout in seconds that the SDK gave the request, from its
+    ``x-stainless-read-timeout`` header, or ``None`` without that header."""
+
     reviews: Agent | None
     """For an assembly or translation verifier request, the agent whose answer it
     reviews; otherwise ``None``."""
@@ -894,6 +1187,12 @@ class RecordedRequest:
         """The file IDs a model request names, in order."""
 
         return _file_ids(self.body) if self.route == "model" else []
+
+    @property
+    def streamed(self) -> bool:
+        """Whether a model request asked for its reply as a stream."""
+
+        return self.route == "model" and self.body.get("stream") is True
 
 
 class MockProviders:
@@ -1028,6 +1327,7 @@ class MockProviders:
             for index, given in (break_answers or {}).items()
         }
         self._break_answers_sent: Counter[int] = Counter()
+        self._drops: int | None = 0
         self._in_flight = 0
         self._max_in_flight = 0
         self._page_answers: dict[tuple[int, str], list[str]] = {
@@ -1086,7 +1386,9 @@ class MockProviders:
 
         self.stop()
 
-    def _answer(self, *, body: bytes, content_type: str, path: str) -> _Reply:
+    def _answer(
+        self, *, body: bytes, content_type: str, path: str, read_timeout: str | None
+    ) -> _Reply:
         """Answer one POST request and log it; the handler calls this for each request.
 
         Parameters
@@ -1097,6 +1399,8 @@ class MockProviders:
             The request's ``Content-Type``.
         path
             The request's path, with any query string.
+        read_timeout
+            The request's ``x-stainless-read-timeout`` header, if it has one.
 
         Returns
         -------
@@ -1104,6 +1408,7 @@ class MockProviders:
             The reply to send.
         """
 
+        timeout = None if read_timeout is None else float(read_timeout)
         target = _ROUTES.get(urlsplit(path).path)
         if target is None:
             reply = _Reply(
@@ -1118,6 +1423,7 @@ class MockProviders:
                         page_index=None,
                         path=path,
                         provider=None,
+                        read_timeout=timeout,
                         reviews=None,
                         route=None,
                         status=404,
@@ -1163,6 +1469,7 @@ class MockProviders:
                     page_index=None if target is None else target.page_index,
                     path=path,
                     provider=provider,
+                    read_timeout=timeout,
                     reviews=None if target is None else target.reviews,
                     route=route,
                     status=reply.status,
@@ -1188,7 +1495,8 @@ class MockProviders:
             answer for an assembly or translation request, the break's next answer
             for a page-break request, the page's answer for a page extraction
             request, the next survey verdict for a survey verifier request, or the
-            next survey answer. HTTP 400 when there is no such answer.
+            next survey answer, as a stream when the request asks for one. HTTP 400
+            when there is no such answer.
         """
 
         missing = [
@@ -1230,9 +1538,11 @@ class MockProviders:
                 message=f"No {wanted} (mock provider)", provider=provider, status=400
             )
         model = str(body.get("model", "mock-model"))
-        if provider == "anthropic":
-            return _anthropic_message(answer=answer, model=model, usage=self._usage)
-        return _openai_response(answer=answer, model=model, usage=self._usage)
+        make = _anthropic_message if provider == "anthropic" else _openai_response
+        reply = make(answer=answer, model=model, usage=self._usage)
+        if body.get("stream") is not True:
+            return reply
+        return _streamed(drop=self._take_drop(), provider=provider, reply=reply)
 
     def _step_answer(
         self, *, body: Mapping[str, object], target: _Target
@@ -1307,6 +1617,21 @@ class MockProviders:
         verdict = verdicts[min(self._survey_verdicts_sent, len(verdicts) - 1)]
         self._survey_verdicts_sent += 1
         return verdict
+
+    def _take_drop(self) -> bool:
+        """Use up one of the streams to drop. Call with the lock held.
+
+        Returns
+        -------
+        bool
+            Whether the stream being answered stops part way.
+        """
+
+        if self._drops == 0:
+            return False
+        if self._drops is not None:
+            self._drops -= 1
+        return True
 
     def _take_fault(self, route: Route) -> _Fault | None:
         """Use up one request of the first fault on a route. Call with the lock held.
@@ -1443,6 +1768,24 @@ class MockProviders:
         """The value for ``ANTHROPIC_BASE_URL``."""
 
         return f"{self.url}/anthropic"
+
+    def drop_streams(self, *, times: int | None = 1) -> None:
+        """Make streamed replies stop part way, as a dropped connection does.
+
+        Each such reply sends its events up to its first piece of text, or only its
+        first event when it has no text, then the connection closes before the reply
+        ends. Faults the caller adds still apply first. Requests that are not
+        streamed are answered whole.
+
+        Parameters
+        ----------
+        times
+            How many streamed replies stop part way, or ``None`` for every streamed
+            reply from now on.
+        """
+
+        with self._lock:
+            self._drops = times
 
     def environment(self) -> dict[str, str]:
         """Environment variables that send both SDKs to this server.
