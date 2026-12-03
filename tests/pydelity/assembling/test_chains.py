@@ -11,6 +11,7 @@ say.
 import json
 
 from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 
 # Third Party Library
@@ -158,6 +159,116 @@ def _label_pages(
             )
         ),
     ]
+
+
+def _on_then_split_chain(row_span: int) -> dict[str, object]:
+    """Write the chain answer for the label that goes on into a split row.
+
+    Parameters
+    ----------
+    row_span
+        How many rows the label's spanning cell spans.
+
+    Returns
+    -------
+    dict[str, object]
+        The answer for `_on_then_split_plan`'s pages. One table unit holds the
+        first page's header row, then the label's cell, which holds its cell on
+        each page, beside ``Phonics``, then ``Read aloud``, the merged row
+        ``Retell a story`` and the third page's last row, copied whole.
+    """
+
+    return _chain(
+        _table_unit(
+            [
+                {"source": "p0000-001/r0"},
+                {
+                    "cells": [
+                        _cell(
+                            "p0000-001/r1/c0",
+                            "p0001-001/r0/c0",
+                            "p0002-001/r0/c0",
+                            row_span=row_span,
+                            separator="space",
+                        ),
+                        _cell("p0000-001/r1/c1"),
+                    ]
+                },
+                {"cells": [_cell("p0000-001/r2/c0")]},
+                {"cells": [_cell("p0001-001/r0/c1", "p0002-001/r0/c1")]},
+                {"source": "p0002-001/r1"},
+            ]
+        )
+    )
+
+
+def _on_then_split_plan(
+    *,
+    continuing: Callable[..., dict[str, object]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> tuple[list[dict[str, object]], dict[int, object]]:
+    """Write three pages of a plan whose label goes on into a row the next break splits.
+
+    Parameters
+    ----------
+    continuing
+        The `continuing` fixture.
+    page_answer
+        The `page_answer` fixture.
+    page_item
+        The `page_item` fixture.
+    piece
+        The `piece` fixture.
+
+    Returns
+    -------
+    tuple[list[dict[str, object]], dict[int, object]]
+        The page answers and each break's verdict. The first page's table has a
+        header row, then ``Reading`` spanning its last two rows beside ``Phonics``
+        and ``Read aloud``. The label goes on past the first break, which appends
+        rows, into the empty first cell of the second page's one row, beside
+        ``Retell a``. The second break splits that row, which carries on as
+        ``and viewing`` and ``story`` before ``Writing`` and ``Write a list``.
+    """
+
+    pages = [
+        page_answer(page_item("table", table=_spanning_table(rows, header_rows=header)))
+        for rows, header in [
+            ([["Strand", "Skills"], [("Reading", 2), "Phonics"], ["Read aloud"]], 1),
+            ([[None, "Retell a"]], 0),
+            ([["and viewing", "story"], ["Writing", "Write a list"]], 0),
+        ]
+    ]
+    verdicts: dict[int, object] = {
+        0: continuing(
+            piece(
+                "append_rows",
+                "p0000-001",
+                "p0001-001",
+                continuing_cells=[
+                    {
+                        "earlier_cell": 0,
+                        "earlier_row": 1,
+                        "later_cell": 0,
+                        "text_join": None,
+                    }
+                ],
+                repeated_header_rows=0,
+            )
+        ),
+        1: continuing(
+            piece(
+                "merge_split_row",
+                "p0001-001",
+                "p0002-001",
+                cell_joins=["space", "space"],
+                repeated_header_rows=0,
+            )
+        ),
+    }
+    return pages, verdicts
 
 
 def _pictures_pages(
@@ -332,6 +443,127 @@ def _split_row_pages(
             )
         ),
     ]
+
+
+def _split_then_on_chain(*label: str, separator: str | None) -> dict[str, object]:
+    """Write the chain answer for the label in a split row that goes on.
+
+    Parameters
+    ----------
+    *label
+        The references the label's spanning cell holds, in order.
+    separator
+        What goes between the label's neighboring sources that no verdict joins.
+
+    Returns
+    -------
+    dict[str, object]
+        The answer for `_split_then_on_plan`'s pages. One table unit holds the
+        first page's first two rows, copied whole, then the merged row, which has
+        the label's cell over three rows beside ``Read a short story``, then
+        ``Read a poem`` and ``Write a list``.
+    """
+
+    return _chain(
+        _table_unit(
+            [
+                {"source": "p0000-001/r0"},
+                {"source": "p0000-001/r1"},
+                {
+                    "cells": [
+                        _cell(*label, row_span=3, separator=separator),
+                        _cell("p0000-001/r2/c1", "p0001-001/r0/c1"),
+                    ]
+                },
+                {"cells": [_cell("p0001-001/r1/c0")]},
+                {"cells": [_cell("p0002-001/r0/c1")]},
+            ]
+        )
+    )
+
+
+def _split_then_on_plan(  # noqa: PLR0913 - the middle cell and fixtures
+    *,
+    cell_join: str | None,
+    continuing: Callable[..., dict[str, object]],
+    middle: str | None,
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> tuple[list[dict[str, object]], dict[int, object]]:
+    """Write three pages of a plan whose split row's label goes on past the next break.
+
+    Parameters
+    ----------
+    cell_join
+        How the first break's verdict joins the second page's first cell to
+        ``Reading``.
+    continuing
+        The `continuing` fixture.
+    middle
+        The text of the second page's first cell, or ``None`` for an empty cell.
+    page_answer
+        The `page_answer` fixture.
+    page_item
+        The `page_item` fixture.
+    piece
+        The `piece` fixture.
+
+    Returns
+    -------
+    tuple[list[dict[str, object]], dict[int, object]]
+        The page answers and each break's verdict. The first page's table has a
+        header row, then ``Listening`` and ``Retell a story``, then ``Reading`` and
+        ``Read a``, the row the first break splits. On the second page that row
+        carries on as ``middle``, which spans its two rows, and ``short story``,
+        then ``Read a poem``. The second break appends rows, and its verdict says
+        the second page's first cell goes on into the third page's ``(contd)``,
+        beside ``Write a list``.
+    """
+
+    pages = [
+        page_answer(page_item("table", table=_spanning_table(rows, header_rows=header)))
+        for rows, header in [
+            (
+                [
+                    ["Strand", "Skills"],
+                    ["Listening", "Retell a story"],
+                    ["Reading", "Read a"],
+                ],
+                1,
+            ),
+            ([[(middle, 2), "short story"], ["Read a poem"]], 0),
+            ([["(contd)", "Write a list"]], 0),
+        ]
+    ]
+    verdicts: dict[int, object] = {
+        0: continuing(
+            piece(
+                "merge_split_row",
+                "p0000-001",
+                "p0001-001",
+                cell_joins=[cell_join, "space"],
+                repeated_header_rows=0,
+            )
+        ),
+        1: continuing(
+            piece(
+                "append_rows",
+                "p0001-001",
+                "p0002-001",
+                continuing_cells=[
+                    {
+                        "earlier_cell": 0,
+                        "earlier_row": 0,
+                        "later_cell": 0,
+                        "text_join": "space",
+                    }
+                ],
+                repeated_header_rows=0,
+            )
+        ),
+    }
+    return pages, verdicts
 
 
 def _table_unit(rows: Sequence[dict[str, object]], *, header_rows: int = 1) -> dict:
@@ -992,6 +1224,213 @@ def test_a_figure_after_a_table_is_shown_in_a_cell_and_stays_its_own_unit(  # no
 
 
 @pytest.mark.parametrize(
+    ("middle", "cell_join", "label", "separator", "label_text", "left_out"),
+    [
+        pytest.param(
+            None,
+            None,
+            ["p0000-001/r2/c0", "p0001-001/r0/c0", "p0002-001/r0/c0"],
+            "space",
+            "Reading (contd)",
+            [],
+            id="the middle cell empty",
+        ),
+        pytest.param(
+            "and viewing",
+            "space",
+            ["p0000-001/r2/c0", "p0001-001/r0/c0", "p0002-001/r0/c0"],
+            None,
+            "Reading and viewing (contd)",
+            [],
+            id="more text in the middle cell",
+        ),
+        pytest.param(
+            "Reading",
+            "repeat",
+            ["p0000-001/r2/c0", "p0002-001/r0/c0"],
+            "space",
+            "Reading (contd)",
+            [(1, "p0001-001", 0, 0, "repeat_cell")],
+            id="the label printed again in the split row",
+        ),
+    ],
+)
+def test_a_label_in_a_split_row_that_goes_on_past_the_next_break_is_one_spanning_cell(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    cell_join: str | None,
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    label: list[str],
+    label_text: str,
+    left_out: list[tuple[int, str, int, int, str]],
+    middle: str | None,
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    separator: str | None,
+) -> None:
+    """A label in a row split at one break that goes on past the next is one cell.
+
+    The first break splits the row of the ``Reading`` label. The second page's cell
+    under the label is empty, holds more text, or prints the label again, which the
+    split row's verdict leaves out. The second break's verdict says that cell goes
+    on into the third page. The first answer puts the label in one spanning cell
+    over its rows on all three pages, beside the merged row, and it passes every
+    check.
+    """
+
+    pages, verdicts = _split_then_on_plan(
+        cell_join=cell_join,
+        continuing=continuing,
+        middle=middle,
+        page_answer=page_answer,
+        page_item=page_item,
+        piece=piece,
+    )
+    chain = _split_then_on_chain(*label, separator=separator)
+
+    mock, document = assemble_pdf(pages, verdicts, chain_answers={"u-p0000-001": chain})
+
+    for index in (0, 1):
+        assert all(
+            passed and attempts == 1 for _, passed, attempts in _break_checks(index)
+        )
+    assert len([one for one in mock.requests if one.agent == "joiner"]) == 1
+    assert _rows(document, "u-p0000-001") == [
+        ["Strand", "Skills"],
+        ["Listening", "Retell a story"],
+        [label_text, "Read a short story"],
+        ["Read a poem"],
+        ["Write a list"],
+    ]
+    joined = find_unit(document, "u-p0000-001")
+    assert joined.table is not None
+    cell = joined.table.rows[2][0]
+    assert cell.row_span == 3
+    assert [
+        f"p{one.page_index:04d}-001/r{one.row}/c{one.cell}" for one in cell.sources
+    ] == label
+    (record,) = [
+        answer for answer in document.assembly.answers if answer.kind == "chain"
+    ]
+    assert all(check.passed and check.attempts == 1 for check in record.checks)
+    assert [
+        (one.page_index, one.item, one.row, one.cell, one.reason)
+        for one in document.left_out
+    ] == left_out
+    assert [issue.check for issue in document.issues] == []
+
+
+def test_a_label_in_two_split_rows_in_a_row_that_goes_on_is_one_spanning_cell(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """A label in a row split at two breaks in a row, then going on, is one cell.
+
+    The first two breaks each split the row of the ``Reading`` label, whose cells on
+    the second and third pages are empty. The third break's verdict says the third
+    page's cell goes on into the fourth page. The first answer puts the label in
+    one spanning cell over its rows on all four pages, beside one merged row that
+    joins the split row's text from three pages, and it passes every check.
+    """
+
+    pages = [
+        page_answer(page_item("table", table=_spanning_table(rows, header_rows=header)))
+        for rows, header in [
+            ([["Strand", "Skills"], ["Reading", "Read a"]], 1),
+            ([[None, "short"]], 0),
+            ([[(None, 2), "story"], ["Read a poem"]], 0),
+            ([["(contd)", "Write a list"]], 0),
+        ]
+    ]
+    verdicts = {
+        index: continuing(
+            piece(
+                "merge_split_row",
+                f"p{index:04d}-001",
+                f"p{index + 1:04d}-001",
+                cell_joins=[None, "space"],
+                repeated_header_rows=0,
+            )
+        )
+        for index in (0, 1)
+    } | {
+        2: continuing(
+            piece(
+                "append_rows",
+                "p0002-001",
+                "p0003-001",
+                continuing_cells=[
+                    {
+                        "earlier_cell": 0,
+                        "earlier_row": 0,
+                        "later_cell": 0,
+                        "text_join": "space",
+                    }
+                ],
+                repeated_header_rows=0,
+            )
+        )
+    }
+    chain = _chain(
+        _table_unit(
+            [
+                {"source": "p0000-001/r0"},
+                {
+                    "cells": [
+                        _cell(
+                            "p0000-001/r1/c0",
+                            "p0001-001/r0/c0",
+                            "p0002-001/r0/c0",
+                            "p0003-001/r0/c0",
+                            row_span=3,
+                            separator="space",
+                        ),
+                        _cell("p0000-001/r1/c1", "p0001-001/r0/c1", "p0002-001/r0/c1"),
+                    ]
+                },
+                {"cells": [_cell("p0002-001/r1/c0")]},
+                {"cells": [_cell("p0003-001/r0/c1")]},
+            ]
+        )
+    )
+
+    mock, document = assemble_pdf(pages, verdicts, chain_answers={"u-p0000-001": chain})
+
+    for index in (0, 1, 2):
+        assert all(
+            passed and attempts == 1 for _, passed, attempts in _break_checks(index)
+        )
+    assert len([one for one in mock.requests if one.agent == "joiner"]) == 1
+    assert _rows(document, "u-p0000-001") == [
+        ["Strand", "Skills"],
+        ["Reading (contd)", "Read a short story"],
+        ["Read a poem"],
+        ["Write a list"],
+    ]
+    joined = find_unit(document, "u-p0000-001")
+    assert joined.table is not None
+    label = joined.table.rows[1][0]
+    assert label.row_span == 3
+    assert [(one.page_index, one.row, one.cell) for one in label.sources] == [
+        (0, 1, 0),
+        (1, 0, 0),
+        (2, 0, 0),
+        (3, 0, 0),
+    ]
+    (record,) = [
+        answer for answer in document.assembly.answers if answer.kind == "chain"
+    ]
+    assert all(check.passed and check.attempts == 1 for check in record.checks)
+    assert document.left_out == []
+    assert [issue.check for issue in document.issues] == []
+
+
+@pytest.mark.parametrize(
     ("middle", "first_join", "second", "label", "separator", "patterns", "left_out"),
     [
         pytest.param(
@@ -1249,6 +1688,216 @@ def test_a_label_s_text_over_an_empty_cell_goes_on_from_both_cells(  # noqa: PLR
         answer for answer in document.assembly.answers if answer.kind == "chain"
     ]
     assert all(check.passed and check.attempts == 1 for check in record.checks)
+    assert [issue.check for issue in document.issues] == []
+
+
+def test_a_label_that_goes_on_into_a_split_row_is_one_spanning_cell_over_the_merged_row(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """A label that goes on into a row the next break splits is one cell.
+
+    The first break's verdict says the ``Reading`` label goes on into the second
+    page's one row, which the second break splits. The first answer puts the label
+    in one spanning cell over its rows on all three pages, down to the merged row,
+    and it passes every check.
+    """
+
+    pages, verdicts = _on_then_split_plan(
+        continuing=continuing,
+        page_answer=page_answer,
+        page_item=page_item,
+        piece=piece,
+    )
+
+    mock, document = assemble_pdf(
+        pages, verdicts, chain_answers={"u-p0000-001": _on_then_split_chain(3)}
+    )
+
+    for index in (0, 1):
+        assert all(
+            passed and attempts == 1 for _, passed, attempts in _break_checks(index)
+        )
+    assert len([one for one in mock.requests if one.agent == "joiner"]) == 1
+    assert _rows(document, "u-p0000-001") == [
+        ["Strand", "Skills"],
+        ["Reading and viewing", "Phonics"],
+        ["Read aloud"],
+        ["Retell a story"],
+        ["Writing", "Write a list"],
+    ]
+    joined = find_unit(document, "u-p0000-001")
+    assert joined.table is not None
+    label = joined.table.rows[1][0]
+    assert label.row_span == 3
+    assert [(one.page_index, one.row, one.cell) for one in label.sources] == [
+        (0, 1, 0),
+        (1, 0, 0),
+        (2, 0, 0),
+    ]
+    (record,) = [
+        answer for answer in document.assembly.answers if answer.kind == "chain"
+    ]
+    assert all(check.passed and check.attempts == 1 for check in record.checks)
+    assert document.left_out == []
+    assert [issue.check for issue in document.issues] == []
+
+
+@pytest.mark.parametrize(
+    ("plan", "wrong", "right", "problem", "expected", "left_out"),
+    [
+        pytest.param(
+            partial(_split_then_on_plan, cell_join="space", middle="and viewing"),
+            _chain(
+                _table_unit(
+                    [
+                        {"source": "p0000-001/r0"},
+                        {"source": "p0000-001/r1"},
+                        {"cells": [_cell("p0000-001/r2/c1", "p0001-001/r0/c1")]},
+                        {
+                            "cells": [
+                                _cell(
+                                    "p0000-001/r2/c0",
+                                    "p0001-001/r0/c0",
+                                    "p0002-001/r0/c0",
+                                    row_span=2,
+                                ),
+                                _cell("p0001-001/r1/c0"),
+                            ]
+                        },
+                        {"cells": [_cell("p0002-001/r0/c1")]},
+                    ]
+                )
+            ),
+            _split_then_on_chain(
+                "p0000-001/r2/c0",
+                "p0001-001/r0/c0",
+                "p0002-001/r0/c0",
+                separator=None,
+            ),
+            "the cell that holds p0001-001/r0/c0, which goes on past the break, also "
+            "holds p0000-001/r2/c0, and it must hold cells only of p0001-001, "
+            "p0002-001",
+            [
+                ["Strand", "Skills"],
+                ["Listening", "Retell a story"],
+                ["Reading and viewing (contd)", "Read a short story"],
+                ["Read a poem"],
+                ["Write a list"],
+            ],
+            [],
+            id="the label starts a row below the merged row",
+        ),
+        pytest.param(
+            _on_then_split_plan,
+            _on_then_split_chain(2),
+            _on_then_split_chain(3),
+            "row 3 of the table unit that holds both, its one row with cells of "
+            "both, misses p0001-001/r0/c0, p0002-001/r0/c0, and with the spanning "
+            "cells whose rows include it, it must hold each cell of p0001-001/r0 and "
+            "p0002-001/r0 that is not left out",
+            [
+                ["Strand", "Skills"],
+                ["Reading and viewing", "Phonics"],
+                ["Read aloud"],
+                ["Retell a story"],
+                ["Writing", "Write a list"],
+            ],
+            [],
+            id="the label ends above the merged row",
+        ),
+        pytest.param(
+            partial(_split_then_on_plan, cell_join="repeat", middle="Reading"),
+            _chain(
+                _table_unit(
+                    [
+                        {"source": "p0000-001/r0"},
+                        {"source": "p0000-001/r1"},
+                        {
+                            "cells": [
+                                _cell("p0000-001/r2/c0", row_span=2),
+                                _cell("p0000-001/r2/c1", "p0001-001/r0/c1"),
+                            ]
+                        },
+                        {"cells": [_cell("p0001-001/r1/c0")]},
+                        {"source": "p0002-001/r0"},
+                    ]
+                )
+            ),
+            _split_then_on_chain(
+                "p0000-001/r2/c0", "p0002-001/r0/c0", separator="space"
+            ),
+            "p0002-001/r0/c0 goes on from the left-out cell p0001-001/r0/c0, so a "
+            "cell of its own must hold it, not the copied row p0002-001/r0",
+            [
+                ["Strand", "Skills"],
+                ["Listening", "Retell a story"],
+                ["Reading (contd)", "Read a short story"],
+                ["Read a poem"],
+                ["Write a list"],
+            ],
+            [(1, "p0001-001", 0, 0, "repeat_cell")],
+            id="a copied row holds the label's later cell",
+        ),
+    ],
+)
+def test_a_label_through_a_split_row_off_the_merged_row_or_in_a_copied_row_is_sent_back(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    expected: list[list[str]],
+    left_out: list[tuple[int, str, int, int, str]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    plan: Callable[..., tuple[list[dict[str, object]], dict[int, object]]],
+    problem: str,
+    right: dict[str, object],
+    wrong: dict[str, object],
+) -> None:
+    """A label through a split row whose cell misses the merged row is sent back.
+
+    The label sits in a row split at one break and goes on past another. The first
+    answer starts the label's cell a row below the merged row, ends it above the
+    merged row, or copies whole the row of a later cell that goes on from a cell
+    the split row leaves out. ``verdict_joins`` fails it once, saying what is wrong,
+    and the second answer is right and kept.
+    """
+
+    pages, verdicts = plan(
+        continuing=continuing,
+        page_answer=page_answer,
+        page_item=page_item,
+        piece=piece,
+    )
+
+    mock, document = assemble_pdf(
+        pages, verdicts, chain_answers={"u-p0000-001": [wrong, right]}
+    )
+
+    for index in verdicts:
+        assert all(
+            passed and attempts == 1 for _, passed, attempts in _break_checks(index)
+        )
+    first, second = [request for request in mock.requests if request.agent == "joiner"]
+    sent_back = [text for text in _request_texts(second) if "verdict_joins:" in text]
+    assert not [text for text in _request_texts(first) if "verdict_joins:" in text]
+    assert len(sent_back) == 1
+    assert problem in sent_back[0]
+    assert _rows(document, "u-p0000-001") == expected
+    (record,) = [
+        answer for answer in document.assembly.answers if answer.kind == "chain"
+    ]
+    assert ("verdict_joins", True, 2) in [
+        (one.name, one.passed, one.attempts) for one in record.checks
+    ]
+    assert [
+        (one.page_index, one.item, one.row, one.cell, one.reason)
+        for one in document.left_out
+    ] == left_out
     assert [issue.check for issue in document.issues] == []
 
 

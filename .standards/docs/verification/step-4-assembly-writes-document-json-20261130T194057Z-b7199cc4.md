@@ -11,6 +11,26 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 
 ## Assessed Inputs
 
+- Sixth reverification (recovery frame 2 from final review, owner Architect,
+  the final review's ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/final-deliverable.md#F-002, `RerunThrough: DOCUMENTING`,
+  `ResumeAt: REVIEWING_FINAL`; frame 1 stays below it), after Developer's
+  `FORWARD` handoff, 2026-12-03: scope `185776a0136ea409` (unchanged, so the
+  acceptance set is unchanged), design `12b5b8db57ac669e` (revised in
+  `9c69cfa`: decision 23, **Joining text**, **Checks** `verdict_joins`, the
+  `AC-107` criterion, build step 17, risks, alternatives), plan
+  `c45c93cd690a5a87` (`COMPLETE`, DEV-021 `DONE`), context `9556cdc82e3ca38a`
+  (unchanged), final review `cbefb1329d93a96d` (../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/final-deliverable.md#F-002). Implementation
+  `91d6d0c` (HEAD, clean working tree before Tester's changes): from `c5fdd7a`
+  the source changes only `assembling/validators.py` and
+  `assembling/prompts.py` (`91d6d0c`, SHA-256 `69b8a8136917cd00` of
+  `git diff 9c69cfa 91d6d0c -- src docs`, the identity Developer recorded);
+  Documenter's `d2435b8` changes the guides, one sentence of prose in
+  `scripts/generate_reference_docs.py` and `page-break-checks.md`, and `91d6d0c`
+  the generated `assembly-checks.md`. Tests at `91d6d0c` are the fifth
+  reverification's `7f1fc8c50599e2e4`, committed as `8030c1d` and unchanged
+  since; `pyproject.toml`, `uv.lock`, `.github/` and `examples/` are unchanged
+  from `c5fdd7a`. At `91d6d0c` the suite gives 412 passed (EE 26). The bullets
+  that follow are earlier passes' inputs, kept as history.
 - Fifth reverification (recovery frame 2 from implementation review, owner
   Architect, the fourth re-review's ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-003 and ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-004, `RerunThrough: TESTING`,
   `ResumeAt: REVIEWING_IMPLEMENTATION`; frame 1 stays below it), after
@@ -136,9 +156,9 @@ Cycle: step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4
 ## Acceptance Evidence
 
 Scenario IDs refer to Scenario Budget. "EE n" refers to Execution Evidence.
-Every row holds at `c5fdd7a` with tests `7f1fc8c50599e2e4`: the full suite
-passes there (EE 23), and rows whose code a rework changed cite the new
-scenarios. EE 19 was the same for `1c8caa3`. EE 14 was the same for `2f35ab8`, and EE 10 and EE 11 for
+Every row holds at `91d6d0c` with tests `09d0a8f4d96afcb5`: the full suite
+passes there (EE 27), and rows whose code a rework changed cite the new
+scenarios. EE 23 was the same for `c5fdd7a`, EE 19 the same for `1c8caa3`. EE 14 was the same for `2f35ab8`, and EE 10 and EE 11 for
 `3196c3f`. `AC-105` (replaced by `AC-112`) and `AC-109` (replaced by
 `AC-113`) are retired and kept as history only.
 
@@ -210,26 +230,26 @@ scenarios. EE 19 was the same for `1c8caa3`. EE 14 was the same for `2f35ab8`, a
 | AC-057 | A17, A18 | Verified. A failed chain request keeps the answers already saved, and a damaged `document.json` is made again from them with a warning. |
 | AC-058 | A17 | Verified. A chain request answered with HTTP 400 stops the run as `failed` naming the chain; the next run asks only for that chain. |
 | AC-059 | H01, H02, H03, `report/test_html.py` no-verifier test | Verified. |
-| AC-064 | every scenario above | Verified for every case it names, with the targeted increases in Scenario Budget, J14 and J15 included for the review's two text-joining failures, and S01–S12 for the fourth re-review's two spanning-cell findings. |
-| AC-065 | EE 23, inspection of `.github/workflows/ci.yml`, EE 17 | Verified: local runs on 3.13 and 3.14 pass at `c5fdd7a` (EE 19 for `1c8caa3`); `ci.yml` (unchanged since `beef245`) runs both; the `main` ruleset still requires "Lint and test" and "TruffleHog secret scan" (EE 17). |
-| AC-066 | EE 23 (macOS, `c5fdd7a`), EE 19 (macOS, `1c8caa3`), EE 13 (Linux, macOS, Windows in CI, `3196c3f`'s source) | Verified on macOS at `c5fdd7a`: 13 of 13 smoke checks through assembly and translation with both providers. DEV-020 changes only pure-Python check, join and prompt logic, so the reuse below holds for it. Linux and Windows rest on EE 13, reused: since `3196c3f` the source changes only pure-Python logic (page-file and verdict fields, their checks and copies, a figure's language, the estimate's arithmetic, image boxes read through PyMuPDF's `get_image_info`, which `read_page_text` already used the module for) with no file, path, process or platform code, and `scripts/`, `pyproject.toml`, `uv.lock` and `.github/` are unchanged. A CI run on the next pull request re-runs all three on the current source. |
-| AC-067 | EE 23 | Verified on `c5fdd7a`: the wheel installs into a fresh environment and imports, and `twine check` passes the wheel and sdist. |
+| AC-064 | every scenario above | Verified for every case it names, with the targeted increases in Scenario Budget, J14 and J15 included for the review's two text-joining failures, S01–S12 for the fourth re-review's two spanning-cell findings, and R01–R08 for the final review's split-row finding. |
+| AC-065 | EE 27, inspection of `.github/workflows/ci.yml`, EE 17 | Verified: local runs on 3.13 and 3.14 pass at `91d6d0c` (EE 23 for `c5fdd7a`); `ci.yml` (unchanged since `beef245`) runs both; the `main` ruleset still requires "Lint and test" and "TruffleHog secret scan" (EE 17). |
+| AC-066 | EE 27 (macOS, `91d6d0c`), EE 23 (macOS, `c5fdd7a`), EE 13 (Linux, macOS, Windows in CI, `3196c3f`'s source) | Verified on macOS at `91d6d0c`: 13 of 13 smoke checks through assembly and translation with both providers. DEV-020 and DEV-021 change only pure-Python check, join and prompt logic, and `d2435b8` one prose sentence of the reference-page generator, so the reuse below holds for them. Linux and Windows rest on EE 13, reused: since `3196c3f` the source changes only pure-Python logic (page-file and verdict fields, their checks and copies, a figure's language, the estimate's arithmetic, image boxes read through PyMuPDF's `get_image_info`, which `read_page_text` already used the module for) with no file, path, process or platform code, and `scripts/`, `pyproject.toml`, `uv.lock` and `.github/` are unchanged. A CI run on the next pull request re-runs all three on the current source. |
+| AC-067 | EE 27 | Verified on `91d6d0c`: the wheel installs into a fresh environment and imports, and `twine check` passes the wheel and sdist. |
 | AC-068 | inspection of `pyproject.toml` | Verified for the package description. README part pending Documenter. |
 | AC-069 | inspection of `.release-please-manifest.json` (`0.4.0`) and `pyproject.toml` (`0.4.0`) | Verified by inspection as for 0.4.0. Pending release after sign-off and merge. |
 | AC-070 | none | Pending Documenter. |
-| AC-071 | EE 23 | Verified for the generated reference pages at `c5fdd7a` (no difference after regeneration and formatting). Guide coverage pending Documenter. |
+| AC-071 | EE 27 | Verified for the generated reference pages at `91d6d0c` (no difference after regeneration and formatting). Guide coverage pending Documenter. |
 | AC-072 | none | Pending Documenter: README quick start and examples. |
 | AC-101 | none | Pending Documenter: the README and guides state each listed behavior as the code has it. |
 | AC-102 | EE 14, inspection of the reference pages | Verified for the generated reference pages: `page-json.md` (both figure models), `document-json.md` (`UnitFigure`) and `extraction-checks.md` say a description carries its own language, which can differ from the printed text's, and `cost-jsonl.md` lists `TYPICAL_CHAIN_BREAK_SHARE` and `TYPICAL_PDF_TOKENS_PER_PAGE`; all are current. Pending Documenter: the guides (translation's decision for a description, the estimate before and after the verdicts). |
 | AC-103 | W09, W23–W26; inspection (EE 21) | Verified. W09: the extractor's figure naming row 1, cell 1 of ref `t1` is stored in the page file as `{"cell": 1, "row": 1, "table": "p0000-001"}`, beside its description and language, and the page-break judge's request shows it. W23–W25: `content` fails a cell in a text item, in a row the table lacks and in a cell a row does not list because a span covers it, naming the figure, and passes a cell beside the spanning one. W26: a page file whose figure lacks `cell` is extracted again with a warning, and one with no figure is reused. The rules ask for each picture in a cell as a figure item after its table (EE 21). Controls EE 20. |
 | AC-104 | W09, W10, W11 | Verified. W09: a picture in a one-page table stays a figure unit and the cell holding its page cell lists it. W10: in a table joined across pages, each page's picture is listed by the answer cell whose sources hold its page cell (`[[[], []], [[], ["u-p0000-002"]], [[], ["u-p0001-002"]]]`), and no chain request offers either picture. W11: an answer naming a placed picture in a cell's figures is sent back with `references`, and the program still lists it. Controls EE 20. |
 | AC-106 | W01–W03, W12–W21, W22, S03, S06; inspection (EE 21, EE 25) | Verified. S06: the page-break judge's request carries the rule to name the cell in the table's last row when a page gives a label's column as one cell per row, even when it is empty, and a verdict naming such an empty cell passes every break check; S03 does the same for a middle page. W01–W03: verdicts with a continuing cell beside a new row (more text, or the label printed again) and beside a split row pass every break check on the first attempt. W12–W17: `joins` fails an earlier cell the table does not have, one whose rows end above the last row, a later cell the first row after the header does not have, a text join with no later cell, an earlier cell named twice, and a value in `cell_joins` for a named later cell, each with its message. W18–W19: `repeats` fails a `repeat` whose later cell is empty or holds other text. W20–W21: the verifier's comparison gives one difference for a continuing cell joined another way or not named. W22: a verdict file whose piece lacks `continuing_cells` is judged again with a warning. A decision at a break whose judgments differ uses page-break verification's agent and checks (EE 21). Controls EE 20. |
-| AC-107 | W01–W07, S01–S12 | Verified against the revised criterion. Accepted on the first answer with every check passed: one label over one break beside a new row or a split row (W01–W03), nested labels starting in different rows with spans 5 and 3 (S01), two labels starting in one row (S02), a label over two breaks whose middle page gives its column as one empty cell per row, one empty cell over its rows, or the label printed again as a `repeat`, which joins the third page's text to the first page's cell (S03–S05), a first page giving the label's text over an empty earlier cell (S06), and a later table whose only kept content is in the spanning cell (S07). Sent back by `verdict_joins` and kept when corrected: a label in two cells around a middle page's `repeat` (S08), a copied row holding the label (S09), a spanning cell starting a row below its earlier rows (S10), one ending at the break beside its left-out `repeat` later cell's rows (S11), one in a table unit of its own (S12), two cells of one page row and sources out of page order (W04), a missing later cell (W05), a later row not reached (W06). `coverage` still fails a lost later cell (W07). Controls EE 24 (S01–S12) and EE 20 (W01–W07). Earlier evidence, kept: W01, W02: after `append_rows`, the label is one cell with `row_span` 4 holding its text from both pages, joined by `space`, or kept once with the later copy left out as `repeat_cell`; the joiner request carries the continuing cell. W03: after `merge_split_row`, the spanning cell (`row_span` 3) holds the empty cell under it, and the other cells keep their rows. W04–W06: `verdict_joins` sends back a spanning cell that holds another earlier cell, sits apart from its later cell, or ends above rows of the cells beside it; W07: `coverage` sends back one that loses the later cell. Each is accepted when corrected. Controls EE 20. |
+| AC-107 | W01–W07, S01–S12, R01–R08 | Verified against the revised criterion. R01–R05: one spanning cell over every page beside the merged rows, accepted on the first answer with every break check and chain check passed: a row split at the first break whose label goes on past the second, the middle cell empty (`Reading (contd)`), holding more text (`Reading and viewing (contd)`) or printing the label again as a `repeat` cell join, left out as `repeat_cell`, with the third page's cell joined by the slot's separator as the design's risk says (R01–R03); a label that goes on past the first break into the row the second splits, `row_span` 3 down to the merged row (R04); a label in two split rows in a row that then goes on, `row_span` 3 over four pages beside one merged row `Read a short story` (R05). Sent back by `verdict_joins` and kept when corrected: a spanning cell a row below the merged row, which may not hold the split row's earlier table (R06); one ending above the merged row, whose merged row then misses the label's split-row cells (R07); a copied row holding a later cell that goes on from a left-out `repeat` cell (R08). Controls EE 28. Accepted on the first answer with every check passed: one label over one break beside a new row or a split row (W01–W03), nested labels starting in different rows with spans 5 and 3 (S01), two labels starting in one row (S02), a label over two breaks whose middle page gives its column as one empty cell per row, one empty cell over its rows, or the label printed again as a `repeat`, which joins the third page's text to the first page's cell (S03–S05), a first page giving the label's text over an empty earlier cell (S06), and a later table whose only kept content is in the spanning cell (S07). Sent back by `verdict_joins` and kept when corrected: a label in two cells around a middle page's `repeat` (S08), a copied row holding the label (S09), a spanning cell starting a row below its earlier rows (S10), one ending at the break beside its left-out `repeat` later cell's rows (S11), one in a table unit of its own (S12), two cells of one page row and sources out of page order (W04), a missing later cell (W05), a later row not reached (W06). `coverage` still fails a lost later cell (W07). Controls EE 24 (S01–S12) and EE 20 (W01–W07). Earlier evidence, kept: W01, W02: after `append_rows`, the label is one cell with `row_span` 4 holding its text from both pages, joined by `space`, or kept once with the later copy left out as `repeat_cell`; the joiner request carries the continuing cell. W03: after `merge_split_row`, the spanning cell (`row_span` 3) holds the empty cell under it, and the other cells keep their rows. W04–W06: `verdict_joins` sends back a spanning cell that holds another earlier cell, sits apart from its later cell, or ends above rows of the cells beside it; W07: `coverage` sends back one that loses the later cell. Each is accepted when corrected. Controls EE 20. |
 | AC-108 | W08 | Verified. A table joined from a heading item inside a box to a table on the next page is a table unit with role `body` and label `Body`, the outline has one node, the outliner request does not name it, and no `section_path` names it. Control EE 20. |
-| AC-110 | EE 23, EE 25, inspection of the reference pages | Verified for the generated reference pages at `c5fdd7a`: `page-break-json.md` and `page-break-checks.md` give `continuing_cells` and its rules, `assembly-checks.md` the spanning-cell rules as restated page by page and the placed-figure rules, `document-json.md` a unit's role and label from its earliest item of the unit's kind, `page-json.md` and `document-json.md` a figure's `cell` and the cells' figures, and `extraction-checks.md` the `images_dropped` hint; all are current. Pending Documenter: the guides. |
-| AC-111 | none | Pending User: reruns with real Anthropic models of the PDFs and pages the condition names, reviewed and accepted, after the fix for the fourth re-review's ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-003 and ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-004 (`c5fdd7a`), with `overwrite` on or a new output folder (the design's risk on saved verdicts and chain answers). |
+| AC-110 | EE 27, EE 25, EE 29, inspection of the reference pages | Verified for the generated reference pages at `91d6d0c`, `assembly-checks.md` with the split-row rules (EE 29): `page-break-json.md` and `page-break-checks.md` give `continuing_cells` and its rules, `assembly-checks.md` the spanning-cell rules as restated page by page and the placed-figure rules, `document-json.md` a unit's role and label from its earliest item of the unit's kind, `page-json.md` and `document-json.md` a figure's `cell` and the cells' figures, and `extraction-checks.md` the `images_dropped` hint; all are current. Pending Documenter: the guides. |
+| AC-111 | none | Pending User: reruns with real Anthropic models of the PDFs and pages the condition names, reviewed and accepted, after the fix for the fourth re-review's ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-003 and ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/implementation.md#F-004 (`c5fdd7a`), with `overwrite` on or a new output folder (the design's risk on saved verdicts and chain answers). The user accepted GPF math, GPF reading and the Afrikaans guide on 2026-12-03 (final review G-2). Left: CAPS Grade 3 PDF pages 28–35 and 89–90, after the final review's ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/final-deliverable.md#F-002 fix (`91d6d0c`), with assembly made again on a copy of the folder (the design's risk: remove `document.json` and `assembly/`). |
 | AC-112 | W27–W33; inspection (EE 21) | Verified. W27, W28: `read_page_text` keeps images whose shorter side is at least 18 points, on the upright grid, the same boxes for a page shown upright and one shown turned a quarter turn, and leaves out a 17-point-wide image. W29: with the verifier off, an answer leaving out a table's picture is kept on its first answer and lists one `images_dropped` issue with page 0, the table's ID and the image's box. W30: with the verifier on, its request lists that difference under the hints heading, and a passing verdict lists nothing. W31–W33: nothing is listed for one figure covering two images, an image holding the whole table (a scanned page), or an image outside the table. Controls EE 20. |
-| AC-113 | W01–W33, S01–S12, EE 23 | Verified. S01–S12 add nested labels and labels over several breaks, all against the stand-in. Every case it names has a scenario: a cell going on with more text beside a new row (W01) and with empty cells under it beside a split row (W03), a joined table from a heading item (W08), pictures in cells on one page (W09) and across pages (W10), and a left-out picture kept and listed without being sent back (W29) beside a figure covering several images (W31) and a scanned page (W32). All run against the stand-in with no network calls to model providers. |
+| AC-113 | W01–W33, S01–S12, R01–R08, EE 27 | Verified. S01–S12 add nested labels and labels over several breaks, and R01–R08 labels through split rows, all against the stand-in. Every case it names has a scenario: a cell going on with more text beside a new row (W01) and with empty cells under it beside a split row (W03), a joined table from a heading item (W08), pictures in cells on one page (W09) and across pages (W10), and a left-out picture kept and listed without being sent back (W29) beside a figure covering several images (W31) and a scanned page (W32). All run against the stand-in with no network calls to model providers. |
 | AC-073 | none | Pending Documenter: the 0.4.0 entry in `artifacts/next_cycle_inputs.md`. |
 | AC-074 | none | Pending Documenter: this cycle's entry in `artifacts/next_cycle_inputs.md`. |
 | AC-075 | none | Pending User: real run through assembly with default settings, reviewed and accepted. |
@@ -319,6 +339,28 @@ fifth reverification, for the revised spanning-cell rules' cases only):
 `assembling/validators.py` from 16 to 28 (S01–S12) and `assembling/chains.py`
 from 22 to 23 (S05). No other area was increased.
 
+Sixth reverification (2026-12-03). No existing test changes result at
+`91d6d0c` (EE 26). Build step 17 asks Tester to cover both orders, the middle
+cell empty, with more text and as a `repeat` cell join, and a label in two split
+rows in a row, and the `AC-107` criterion adds two failures no test reaches (a
+spanning cell holding a split row's table whose merged row lies outside its
+rows, and a merged row that misses a split-row cell with no spanning cell over
+it), plus the copied-row rule for a later cell that stands on none. Each is
+charged to `assembling/validators.py`, already at its approved 28. Proposed,
+all prototyped in the scratchpad against `91d6d0c`: R01–R03 (order 1: a row
+split at the first break whose label goes on past the second, the middle cell
+empty, holding more text, or a `repeat` cell join), R04 (order 2: a label that
+goes on into a row split at the next break), R05 (a label in two split rows in a
+row that then goes on), R06 (a spanning cell a row below the merged row, sent
+back), R07 (a spanning cell ending above the merged row, sent back), R08 (a
+copied row holding a later cell that goes on from a left-out cell, sent back).
+Smallest increase asked of the user: `assembling/validators.py` from 28 to 36.
+`assembling/prompts.py` stays at 5 of 5, its new rules checked by inspection.
+
+Sixth user addition (asked and approved by the user on 2026-12-03, during the
+sixth reverification, for R01–R08 only): `assembling/validators.py` from 28 to
+36. No other area was increased. R01–R08 are done (table below).
+
 | Source file | Reused coverage | Active-change allocations | User additions |
 | --- | --- | --- | --- |
 | `assembling/chains.py` | none | J01–J15, E4, W01, W02, W03, W08, W09, W10, S05 (23) | Increase to 13, then 15, then 16 (E4 only), then 22 (twelfth rework), then 23 (S05), approved by the user |
@@ -328,7 +370,7 @@ from 22 to 23 (S05). No other area was increased.
 | `extracting/text_layer.py` | 0.4.0 text-layer test | W27, W28 (2) | none |
 | `assembling/assembly.py` | none | A02, A03, A04, A06, A09, A10, A12–A18, A22, A24 (15) | Increase to 15 approved by the user |
 | `assembling/llm.py` | none | A04, A05, A08, A19, A20, A21, A23, A28 (8) | Increase to 8 approved by the user |
-| `assembling/validators.py` | none | A01, A02, A06, A07, A11, J16–J19, W01, W03–W07, W11, S01–S12 (28) | Increase to 9, then 16 (twelfth rework), then 28 (S01–S12), approved by the user |
+| `assembling/validators.py` | none | A01, A02, A06, A07, A11, J16–J19, W01, W03–W07, W11, S01–S12, R01–R08 (36) | Increase to 9, then 16 (twelfth rework), then 28 (S01–S12), then 36 (R01–R08), approved by the user |
 | `assembling/agents.py` | none | A01, A02, A07, A11 (4) | none |
 | `assembling/prompts.py` | none | A04, A10, A25, J14, W01 (5) | none |
 | `translating/translation.py` | none | T01–T04, T15 (5) | none |
@@ -465,11 +507,25 @@ Test paths below are under `tests/pydelity/`. "…" repeats the file above.
 | S10 | A spanning cell starting a row below its earlier rows: sent back, then kept | `…` (`the label starts a row below its earlier rows`) | Done |
 | S11 | A spanning cell ending at the break beside its left-out `repeat` later cell's rows: sent back, then kept | `…` (`the label ends at the break beside its repeat's rows`) | Done |
 | S12 | A spanning cell in a table unit of its own: sent back, then kept | `…` (`the label is in a table unit of its own`) | Done |
+| R01 | A row split at the first break whose label goes on past the second, the middle cell empty: one spanning cell (`row_span` 3) over three pages beside the merged row, accepted first time | `assembling/test_chains.py::test_a_label_in_a_split_row_that_goes_on_past_the_next_break_is_one_spanning_cell` (`the middle cell empty`) | Done |
+| R02 | Same, the middle cell holding more text | `…` (`more text in the middle cell`) | Done |
+| R03 | Same, the middle cell printing the label again (`repeat` cell join): left out as `repeat_cell`, the spanning cell holds the first and third pages' cells | `…` (`the label printed again in the split row`) | Done |
+| R04 | A label that goes on past the first break into the row the second splits: one spanning cell (`row_span` 3) down to the merged row, accepted first time | `…::test_a_label_that_goes_on_into_a_split_row_is_one_spanning_cell_over_the_merged_row` | Done |
+| R05 | A label in two split rows in a row that then goes on: one spanning cell (`row_span` 3) over four pages beside one merged row, accepted first time | `…::test_a_label_in_two_split_rows_in_a_row_that_goes_on_is_one_spanning_cell` | Done |
+| R06 | A spanning cell a row below the merged row, holding the split row's earlier cell: sent back (cells only of the carried piece's tables), then kept | `…::test_a_label_through_a_split_row_off_the_merged_row_or_in_a_copied_row_is_sent_back` (`the label starts a row below the merged row`) | Done |
+| R07 | A spanning cell ending above the merged row: sent back (the merged row, with the spanning cells over it, misses the label's cells), then kept | `…` (`the label ends above the merged row`) | Done |
+| R08 | A copied row holding a later cell that goes on from a left-out `repeat` cell: sent back, then kept | `…` (`a copied row holds the label's later cell`) | Done |
 
 ## Execution Evidence
 
 All commands ran from `/Users/tzz/Projects/private/idi/pydelity`, EE 1–13 on
-2026-12-01 and EE 14–25 on 2026-12-02. EE 22–25 are the fifth reverification
+2026-12-01, EE 14–25 on 2026-12-02 and EE 26–29 on 2026-12-03. EE 26–29 are the
+sixth reverification on `91d6d0c` with tests `09d0a8f4d96afcb5`; EE 27
+supersedes EE 23 as evidence for the current source. EE 24 and EE 20 still
+hold: their tests are unchanged, still pass at `91d6d0c`, and still send each
+wrong answer back with the message they check (EE 26, EE 27). DEV-021 widens
+which cells make a spanning cell and what the merged row counts, and EE 28
+controls that anew. EE 22–25 are the fifth reverification
 on `c5fdd7a` with tests `7f1fc8c50599e2e4`; EE 23 supersedes EE 19 as evidence
 for the current source. EE 20 and EE 21 still hold: their tests are unchanged
 apart from W04–W06's messages, and the only code they control that DEV-020
@@ -905,8 +961,110 @@ unchanged. EE 13 is reused for `AC-066` on Linux and Windows only.
       Reviewer's reproducers are not used as evidence. The test changes hold
       no workflow identifiers.
 
+26. Sixth reverification, 2026-12-03, before any test change: `.venv/bin/pytest
+    --numprocesses auto -p no:cacheprovider -q -p no:warnings` on `91d6d0c`
+    (tests `7f1fc8c50599e2e4`, Python 3.13.9): 412 passed, 0 failed, exit 0.
+    No existing test checks the merged row's old wording or the new
+    "goes on from the left-out cell" and "cells only of" messages.
+27. Sixth reverification, `91d6d0c` with tests `09d0a8f4d96afcb5` (SHA-256 of
+    `git diff 91d6d0c -- tests`: 649 lines added in
+    `assembling/test_chains.py`, nothing removed):
+    - Python 3.13.9: `.venv/bin/pytest --numprocesses auto -p no:cacheprovider
+      -q -p no:warnings`: 420 passed, 0 failed, 0 skipped. Doctests
+      (`--doctest-modules src`): 52 passed, 1 skipped.
+    - Python 3.14.10: `UV_CACHE_DIR=$TMPDIR/uv-cache
+      UV_PROJECT_ENVIRONMENT=$TMPDIR/venv-py314 uv run --locked --python 3.14
+      pytest --numprocesses auto -q -p no:warnings -p no:cacheprovider` (inside
+      the sandbox, uv's cache moved to the scratch folder; running outside the
+      sandbox was refused): 420 passed. The environment's editable install
+      links each module to `src/` (checked on `assembling/validators.py`).
+    - Stability: the full suite passed 420 of 420 five times in a row with
+      `--numprocesses auto`.
+    - Lint: `ruff check`, `ruff format --check` (124 files), `ty check` and
+      `interrogate` (100%) on `scripts src tests` all pass.
+    - Reference pages: `git archive HEAD` into `$TMPDIR/refcheck6`, `git init`
+      there, `.venv/bin/python scripts/generate_reference_docs.py` (16 pages),
+      then `uv run --locked prek exec prettier-markdown -- prettier --write
+      docs/src/content/docs/reference` with `PREK_HOME` and `UV_CACHE_DIR` in
+      the scratch folder: no difference from `docs/src/content/docs/reference`
+      at `HEAD` (the untracked local `.claude` folder there is not a page).
+    - Wheel: `uv build --out-dir $TMPDIR/smoke-dist6`, then
+      `PIP_USE_DEPRECATED=legacy-certs .venv/bin/python
+      scripts/smoke_installed_wheel.py --wheel
+      $TMPDIR/smoke-dist6/pydelity-0.4.0-py3-none-any.whl` inside the sandbox
+      with PyPI allowed: exit 0, 13 of 13 checks, each provider's CLI and API
+      runs completing every step through translation with one upload and 8
+      model requests to the stand-in. The first attempt without
+      `legacy-certs` failed in pip's install (`OSStatus -26276`, the sandbox
+      blocking the system trust store); `legacy-certs` keeps TLS verification
+      with pip's bundled certificates. `uvx --from twine twine check`: wheel and
+      sdist passed. macOS arm64 only.
+28. Negative controls for R01–R08: scratch plugin `negctl_split_rows.py` and
+    runner `run_controls.sh` in this session's scratchpad
+    (`/private/tmp/claude-501/s/980260810213/scratchpad/negctl/`, outside the
+    repository), loaded with `-p negctl_split_rows` and chosen by `CONTROL`.
+    With no control all 8 rows pass. Each control fails the rows named and no
+    other of the 8, for the reason checked with `--tb=line`:
+    - `old_validators` (`check_verdict_joins` from `8030c1d`, before DEV-021):
+      all 8. R01–R05 ask the joiner 3 times and the chain stays split, as in
+      ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/final-deliverable.md#F-002;
+      R06 and R07 send back the right answer too; R08's wrong answer is kept
+      on the first request.
+    - `no_split_tables` (a spanning cell may hold no split row's tables): all
+      8, each by 3 joiner requests.
+    - `covered_ignored` (the merged row does not count the spanning cells over
+      it): all 8, each by 3 joiner requests.
+    - `split_tables_any_rows` (a spanning cell may hold every split row's
+      tables, wherever the merged row is): R06 only, its message missing.
+    - `covered_any_rows` (the merged row counts every spanning cell of the
+      unit): R07 only, its message missing.
+    - `no_later_anchor` (a continuing cell that stands on none has no anchor):
+      R03 (3 joiner requests) and R08 (wrong answer kept).
+29. Inspection, `91d6d0c`:
+    - `assembling/prompts.py`: the joins paragraph says a split row's two
+      label cells join by `cell_joins` unless a continuing cell of the same
+      piece names either cell, as **Joining text** does; the `merge_split_row`
+      item counts the spanning cells whose rows include the merged row and
+      falls back to `append_rows` as **Checks** says; the `continuing_cells`
+      item adds decision 23's split-row sentence and the later-cell spanning
+      cell for a continuing cell whose earlier cell is left out.
+      `PROMPT_VERSION` stays 1, as the design says.
+    - The `check_verdict_joins` docstring states the rules **Checks** gives,
+      and `assembly-checks.md` is generated from it (EE 27).
+    - `assembling/chains.py` is unchanged since `c5fdd7a`, so
+      `ChainContext.joins` is too, as build step 17 says. `_split_cells` is
+      unchanged since DEV-020: it leaves out of the split row the cells the
+      piece's own continuing cells name, as the prompt and docstring say. The
+      revised **Checks** names that exclusion only in its `append_rows`
+      fallback. Such a cell is in a spanning cell or left out. When the merged
+      row holds another cell of that page row, the reach rule makes the
+      spanning cell cover the merged row, so the merged row's first rule gives
+      the same result either way. Not a defect: the prompt, docstring and code
+      agree, and W03 exercises the case.
+    - Developer's DEV-021 claims (`_Continuing.anchor`, `_copied_problems`,
+      `_goes_on`, `_merged_row`, `_rows_with_both`, `_split_tables`, the
+      merged row's `covered` atoms, the new messages) match the code and these
+      results. Its scratch `check_dev_021.py`, `recheck_caps.py` and
+      `recheck_caps_natural.py` are not used as evidence. The test changes
+      hold no workflow identifiers.
+
 ## Open Findings and Dependencies
 
+- Sixth reverification: no defect found. No existing test changed result at
+  `91d6d0c`. Not tested, as no condition requires it to fail: an answer that
+  keeps the split row's first-page label cell in the merged row and puts the
+  label's other pages in a spanning cell beside it passes every check, keeping
+  every piece's text (Developer's DEV-021 evidence records it; the design's
+  risks name the rows-only checks as the verifier's to guard). The design's
+  risk that a later cell going on from a left-out `repeat` cell joins by the
+  slot's separator, not its text join, holds in R03; both are `space` there, so
+  R03 does not tell them apart. Linux and Windows smoke runs for the current
+  source wait for the next pull request's CI (see `AC-066`); not a Testing gap.
+- Pending Documenter: `AC-068` README, `AC-070`–`AC-074`, `AC-101`, and the
+  guides of `AC-102` and `AC-110` (the split-row rule, if the guides describe
+  spanning cells). Pending User: `AC-075`–`AC-077` (closed in the final
+  review's G-1) and `AC-111` (CAPS Grade 3 after this fix, with assembly made
+  again on a copy of the folder). Pending release: `AC-069`.
 - Fifth reverification: no defect found. The three failing rows were the
   replaced messages and are corrected. The design's accepted limitations (a
   continuing cell that stands on no cell is not checked; rows-only checks miss
@@ -942,6 +1100,49 @@ unchanged. EE 13 is reused for `AC-066` on Linux and Windows only.
   `AC-069`.
 
 ## Resume or Handoff
+
+### Sixth reverification (complete)
+
+Assignment: `FULL`, target `NONE`, at `91d6d0c` with tests
+`09d0a8f4d96afcb5` (uncommitted), as a rerun state of recovery frame 2 (the
+final review's ../reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/final-deliverable.md#F-002, owner Architect, `RerunThrough: DOCUMENTING`,
+`ResumeAt: REVIEWING_FINAL`), with frame 1 below it. Mode `REVERIFY`. Tester
+had no unfinished assignment when frame 2 was pushed (the fifth
+reverification was `COMPLETE`), so no suspended assignment applies.
+
+Reconciliation:
+
+- DEV-021 gives a continuing cell that stands on none an anchor in its kept
+  later cell, lets a spanning cell hold the tables of a split row whose merged
+  row lies within its rows, and counts the cells of spanning cells over the
+  merged row in the merged row's first rule. It rewords the chain rules. Scope
+  and context are unchanged, so the acceptance set is too; the design changes
+  `AC-107`'s criterion. Every earlier scenario passes unchanged at `91d6d0c`
+  (EE 26, EE 27), so its evidence holds. EE 23's suite, lint, reference and
+  wheel results are replaced by EE 27.
+- New evidence: R01–R08 with controls (EE 28) and inspection (EE 29), under
+  the user's sixth budget increase. R01–R05 are build step 17's shapes, R06
+  and R07 the two failures the `AC-107` criterion adds, and R08 the copied-row
+  rule for a later-cell anchor, the shape of the CAPS Grade 3 saved answer.
+- Developer's `COMPLETE` plan and DEV-021 were checked against the code and
+  EE 26–29.
+
+Conclusion: Testing is complete for the full assessment (`FULL`, target
+`NONE`) of `91d6d0c`'s source with tests `09d0a8f4d96afcb5`. Every current AC
+has current Testing evidence or a recorded later-role dependency: `AC-068`
+README, `AC-070`–`AC-074`, `AC-101`, `AC-102`'s and `AC-110`'s guides
+(Documenter), `AC-075`–`AC-077` and `AC-111` real runs (User) and `AC-069`
+release (after sign-off and merge). No check is unrun, failed or flaky, no
+defect is open, and no question blocks.
+
+Handoff: Implementation Reviewer, review kind `IMPLEMENTATION`, as the next
+rerun state of recovery frame 2 (frame kept, then Documenter), in a session
+separate from the conversations that produced the scope, design,
+implementation, tests and this report. Reviewer checks
+`.standards/docs/reviews/step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4/final-deliverable.md#F-002`
+against R01–R05, the revised `AC-107` criterion against R01–R08 with EE 28,
+and the `AC-066` reuse for Linux and Windows. The test changes are not
+committed yet. Scratch plugins and scripts (EE 28) are outside the repository.
 
 ### Fifth reverification (complete)
 
