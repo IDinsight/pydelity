@@ -1,8 +1,8 @@
-# pydelity: inputs for the domain schema (step 5)
+# pydelity: inputs for projection (step 6)
 
-Four pipeline steps and an optional translation step are built, in five
-STANDARDS cycles. A sixth cycle changed the survey and page extraction, and a
-seventh removed the cost estimate's maximum:
+Five pipeline steps and an optional translation step are built, in six STANDARDS
+cycles. A seventh cycle changed the survey and page extraction, and an eighth
+removed the cost estimate's maximum:
 
 - The survey (step 1), released as 0.1.0 and 0.1.1. Cycle
   `build-the-pydelity-pipeline-and-its-20261117T153947Z-a967fe4c`, with its
@@ -28,11 +28,13 @@ seventh removed the cost estimate's maximum:
   pull requests 31 and 32. Cycle
   `step-4-assembly-writes-document-json-20261130T194057Z-b7199cc4`, with its
   records in commit `aa4a5c3` (`git fetch origin pull/31/head`).
-- The removal of the maximum cost from the estimate before a run, for release as
-  0.5.1. Cycle
+- The removal of the maximum cost from the estimate before a run, released as
+  0.5.1 (tag `v0.5.1`) through pull requests 33 and 34. Cycle
   `remove-the-maximum-cost-estimate-both-20261203T195017Z-16fad204`, with its
-  records in the last commit of branch `tz6/max-cost-removal` before STANDARDS
-  is uninstalled.
+  records in commit `2b8131a` (`git fetch origin pull/33/head`).
+- The domain schema (step 5), for release as 0.6.0. Cycle
+  `step-5-domain-schema-20261203T231102Z-c1240117`, with its records in the last
+  commit of branch `tz6/step5` before STANDARDS is uninstalled.
 
 STANDARDS is uninstalled before each merge to `main`, so cycle records live only
 in git history, under `.standards/docs/` at those commits.
@@ -41,13 +43,94 @@ in git history, under `.standards/docs/` at those commits.
 step's design points (options only for step 3), known defects in the source
 code, evidence E1–E23 and the KGForEdGlobal consumer contract. Where the brief
 and this file disagree, this file is newer, and the brief's points for steps 1
-to 4 are history. The user styles, which hold the code conventions, are in
+to 5 are history. The user styles, which hold the code conventions, are in
 `artifacts/user-styles/`. Nothing here is an acceptance condition.
 
 ## User decisions that apply to later steps
 
 A rule marked as a design choice was an Architect's rather than the user's, and
 a later Architect may revisit it.
+
+The domain schema (step 5's cycle, the user's choices of 2026-12-03). They
+replace the brief's domain schema row in its step table ("Agreed design
+directions") and its "Step 5 (schema proposal) design points":
+
+- Without a user schema, the model proposes `schema_proposed.json` from an
+  evidence pack that code builds from `document.json`, with the whole PDF beside
+  it, sent as the survey sends it, so the model sees the styling and layout
+  `document.json` doesn't keep. The pack holds the outline, every unit of the
+  reading flow and the page furniture, one JSON line each, with IDs, kinds,
+  roles, labels, pages, containers, sections and the text as printed. It has no
+  token budget, no sampling and no splitting, and no plain versions or
+  translations.
+- One request per document (a design choice). A proposal (`proposer`) holds the
+  schema and the section mapping together. For a user or edited schema, a
+  mapping (`mapper`) holds the sections only. Requests are batched only where
+  several like requests exist, so the step batches nothing.
+- The model decides the record types, such as Grade, Term, Skill Area,
+  Sub-strand and Skill for a curriculum. No code rule marks text as a record,
+  and code never adds, removes or renames anything in a proposed, edited or user
+  schema.
+- Property names and descriptions are in English for every document unless
+  `advanced.schema.instructions` asks for another language. Enum values come
+  from the printed text, in the document's own language.
+- The accepted keywords are `type`, `properties`, `required`,
+  `additionalProperties` (only `false`), `items`, `enum`, `anyOf`, `$ref` (`#`
+  or `#/$defs/<name>`), `$defs` (root only) and `description`, plus annotations
+  whose names start with `x-` (a design choice, from both providers'
+  documentation). The subset is valid JSON Schema (draft 2020-12). Other `x-`
+  annotations pass through untouched, so a consumer can tag schema paths.
+- `x-key` sits on every array of objects and nowhere else, its fields each a
+  required property of the items. `x-verbatim: true` sits only on strings. Code
+  checks both on every schema.
+- Text that fits none of the record types sits inside the record it belongs to,
+  or in a top-level list when it belongs to none. Each such list is an array
+  named `other_text` of `{text, kind}` objects, `text` with `x-verbatim`, both
+  required, `x-key: ["text"]` (a design choice). A proposal must have one at its
+  root. Code recognizes them by name. A user schema need not have one, and its
+  `other_text` properties are not checked.
+- The notes are a JSON file that code checks, `schema_notes.json`. Each section
+  of the outline gives its heading unit, its printed `heading_path`, and either
+  the JSON Pointer of the schema node its content fills or a reason to leave it
+  out. The notes also hold a copy of the schema in use (`domain_schema`), its
+  source (`proposed`, `edited` or `user`), the checks, the review issues and the
+  answer, so projection reads one file. Content before the first section, or
+  outside every section, is not in the notes, and projection decides where it
+  goes.
+- A user schema (`schema`, `--schema`/`-s`) passes structural checks only
+  (`keywords`, `keys`, `verbatim`), and the model still maps its sections. Its
+  enum values are not checked against the document. A user or edited schema that
+  fails a check stops the run with `ConfigError` before any request.
+- A proposal the user edits is kept from then on as the user's schema
+  (`edited`), even when the edit breaks its JSON, which then stops every run
+  that includes the step until the file is fixed or deleted or `overwrite` is
+  used. pydelity tells its own file from an edit by comparing it with the kept
+  schema of each proposal saved in `schema/` (a design choice).
+- Every kind of model request the step makes has the opt-in verifier
+  (`advanced.schema.verify`), which may return a full correction, kept when it
+  passes every check.
+- A proposal is reused while the evidence pack, the PDF, the step's model,
+  settings, instructions and prompt version are unchanged, and a mapping also
+  while the schema is (a design choice). New translations or plain versions
+  reuse it. A user schema is in no earlier step's fingerprint and seeds no
+  page-profile label.
+- `document_only` (`--document-only`/`-do`) ends a run once `document.json` is
+  written, and translated when `translate_to` is set. `propose_schema` and
+  `apropose_schema` ignore it.
+- With `pause` on, a run stops before the domain schema when assembly asked for
+  a decision, a chain or the outline, or translation made new translations.
+  There is no pause after the domain schema and no `--review-schema` option
+  until projection exists (see **Pushed to later steps**).
+- The step's requests stream, with `max_output_tokens` 128,000 and
+  `request_timeout_seconds` 3,600 by default, as assembly's do (design choices).
+- The saved schema holds no citation fields. Projection adds what it needs when
+  it sends the schema to a model.
+- Release 0.6.0 (tag `v0.6.0`), one non-breaking `feat:` commit. Names the user
+  approved: the step noun `schema`, the settings `schema` and `document_only`,
+  `schema_proposed.json`, `schema_notes.json` and the folder `schema/`,
+  `propose_schema`/`apropose_schema`, `Config.schema_model` and
+  `Config.verify_schema`, the agents `proposer`, `mapper` and `verifier` in
+  `cost.jsonl`, and `SchemaError`.
 
 Assembly and translation (step 4's cycle, the user's choices from 2026-11-29 to
 2026-12-03). They replace the brief's assembly row in its step table ("Agreed
@@ -174,16 +257,19 @@ Acceptance and reviews:
   fillable form, a slide deck or image-heavy PDF, and CAPS. Cost is reported
   with no pass/fail target, and there is no parity target with KGForEdGlobal.
   The survey and page extraction were accepted on Anthropic and OpenAI runs.
-  Page-break verification, 0.4.0's changes and assembly and translation (the
-  user's choices, 2026-11-30) are accepted on Anthropic runs only, with mocked
-  tests showing that every request works with OpenAI. Ask the user which
-  providers step 5's runs use.
+  Page-break verification, 0.4.0's changes, assembly and translation (the user's
+  choices, 2026-11-30) and the domain schema (2026-12-03) are accepted on
+  Anthropic runs only, with mocked tests showing that every request works with
+  OpenAI. Step 5's acceptance also compares CAPS Grade 3's proposed schema with
+  the hierarchy of KGForEdGlobal's hand-written CAPS config (the brief's E16),
+  as the user's judgment rather than a parity target. Ask the user which
+  providers step 6's runs use.
 - Reviews raise only major issues: on input the release targets, a finding must
   make the delivered output wrong, lose money, fail a run, or break a function
   the acceptance review relies on. Smaller problems are recorded as limitations.
-  Page extraction's, page-break verification's, 0.4.0's and step 4's reviews
-  kept this bar (confirmed for step 4 on 2026-11-30). Ask the user whether step
-  5's reviews keep it.
+  Page extraction's, page-break verification's, 0.4.0's, step 4's and step 5's
+  reviews kept this bar (confirmed for step 5 on 2026-12-03). Ask the user
+  whether step 6's reviews keep it.
 
 Design rules:
 
@@ -225,10 +311,10 @@ Design rules:
   `<step>/validators.py` for what code can decide, and the step's verifier for
   what code cannot judge. A verifier is a second request to the step's own model
   with that step's instructions only. It runs on all of the step's work or none
-  of it. The survey's, page extraction's, assembly's and translation's verifiers
-  may return a full correction, kept when it passes every check. Page-break
-  verification's verifier judges each break again without seeing the first
-  verdict, and code compares the two.
+  of it. The survey's, page extraction's, assembly's, translation's and the
+  domain schema's verifiers may return a full correction, kept when it passes
+  every check. Page-break verification's verifier judges each break again
+  without seeing the first verdict, and code compares the two.
 - One structured-output mode per model for every request: prompted output on
   Anthropic, and native output on OpenAI for models that support it (prompted
   otherwise). Anthropic compiles native output into a grammar whose limits page
@@ -243,10 +329,10 @@ Design rules:
   over it, the CLI asks (at most once per run, a design choice), and Python
   callers pass `allow_over_max_cost=True` or get `BudgetExceededError`. That
   question can come partway through a run.
-- PDF transport, whenever a step sends the PDF (the survey and assembly's
-  outline): upload it with the provider's file API, reuse the upload recorded in
-  `uploads.json` while it is usable, and send it inside the request only when
-  the upload path fails.
+- PDF transport, whenever a step sends the PDF (the survey, assembly's outline
+  and the domain schema): upload it with the provider's file API, reuse the
+  upload recorded in `uploads.json` while it is usable, and send it inside the
+  request only when the upload path fails.
 - Every Python function that measures, estimates or runs has an async version
   named with an `a` prefix. `load` stays sync (a design choice). The docs lead
   with the async functions.
@@ -266,7 +352,8 @@ Design rules:
   included (2026-12-01). The reworks of 2026-12-02 kept page extraction's and
   page-break verification's versions at 1 too, though they added
   `description_language` and `cell` to page files and `continuing_cells` to
-  verdicts. When to raise them, and when to start keeping backwards
+  verdicts. The domain schema's versions start at 1 (`"1.0"` for
+  `schema_notes.json`). When to raise them, and when to start keeping backwards
   compatibility, is open, likely once pydelity has public users.
 - `advanced.extraction.neighbor_pages` sets how many pages before and after its
   own page each page extraction request shows: a whole number from 0 to 2,
@@ -279,11 +366,11 @@ Names and interface:
 
 - Names of settings, CLI options, files and folders are the user's to approve
   before the build step that creates them. Each step gets one folder under
-  `src/pydelity/` named with an "-ing" word. `assembling/` and `translating/`
-  are built, and `proposing/` and `projecting/` come next. Inside it,
-  `agents.py`, `llm.py`, `prompts.py`, `validators.py` and `schemas.py` sit
-  beside the step's own module. Outputs, logs and estimates name a step with a
-  noun (`survey`, `extraction`, `page_breaks`, `assembly`, `translation`).
+  `src/pydelity/` named with an "-ing" word. `assembling/`, `translating/` and
+  `proposing/` are built, and `projecting/` comes next. Inside it, `agents.py`,
+  `llm.py`, `prompts.py`, `validators.py` and `schemas.py` sit beside the step's
+  own module. Outputs, logs and estimates name a step with a noun (`survey`,
+  `extraction`, `page_breaks`, `assembly`, `translation`, `schema`).
 - Every CLI option has a short form, and there is no `--quiet`.
 - Shipped code, config, docstrings and docs never mention the development
   process: no dates, DEV or AC IDs, cycles, STANDARDS roles, KGForEdGlobal, or
@@ -332,15 +419,16 @@ The numbers follow **Open questions for Scoper to settle with the user** in the
 brief. The built steps, the rules above, the pipeline outcomes and **Pushed to
 later steps** settle the others.
 
-- **1.** A default run goes through all six steps, with a setting to stop after
-  `document.json`.
+- **1.** A default run goes through all six steps. `document_only` stops it
+  after `document.json` (built in 0.6.0).
 - **8.** A user-supplied domain schema does not seed page-profile labels, so
   changing it reruns only steps 5–6.
 
-## What step 5 builds on
+## What step 6 builds on
 
-The code and the docs site's reference pages describe 0.5.1 in full, and the
-`document.json` reference describes every field. What step 5 most needs to know:
+The code and the docs site's reference pages describe 0.6.0 in full, and the
+`document.json` and `schema_notes.json` references describe every field. What
+step 6 most needs to know:
 
 - **`document.json` is the input.** `DocumentFile` in `assembling/schemas.py`
   holds the units in reading order (`units`), the page furniture apart from them
@@ -373,6 +461,27 @@ The code and the docs site's reference pages describe 0.5.1 in full, and the
   continuation markers and marks included, and a plain version sits beside it
   without replacing it. A check that a value matches the PDF word for word, such
   as `x-verbatim`, compares with `text`.
+- **`schema_notes.json` holds the schema and where each section goes.**
+  `SchemaNotesFile` in `proposing/schemas.py` holds `domain_schema` (the schema
+  in use, every annotation kept), `schema_source` and `schema_file`, `sections`
+  (each outline section's heading unit `unit`, its `heading_path`, and the JSON
+  Pointer `path` of the schema node its content fills, or a `reason` to leave it
+  out), `checks`, `issues`, `answer`, `verified`, `inputs` and `fingerprint`.
+  `inputs.evidence_sha256` is the SHA-256 of the evidence pack made from
+  `document.json`, so projection can tell whether the notes match the document
+  it reads, as `load` does. `RunResult.schema_notes` returns them.
+- **Schemas are not guaranteed to pass every check.** A proposal still failing a
+  check after its retries is kept, written and listed, such as an enum value the
+  document doesn't print or a section given twice. A user or edited schema
+  passed only `keywords`, `keys` and `verbatim`, may have no `other_text`, and
+  may use the name `other_text` for another shape, so check the shape before
+  treating it as the place for unmatched text. The subset allows a `$ref` that
+  refers to itself (`#`, or a `$defs` entry that refers to itself) and `anyOf`
+  beside `type`. Read `issues` and `checks` rather than assume the shape.
+- **The evidence pack and heading paths can be reused.** `evidence_pack` and
+  `heading_paths` in `proposing/prompts.py` render `document.json` as one JSON
+  line per section, unit and piece of page furniture, and give each section its
+  printed headings. Projection's windows may build on them.
 - **IDs can change.** Item IDs follow reading-order position (`p0003-007`, list
   entries `<item id>.<k>`, containers `p<NNNN>-c<nn>`), a unit takes its
   earliest item's ID, and a list entry its unit's ID and position
@@ -403,25 +512,31 @@ The code and the docs site's reference pages describe 0.5.1 in full, and the
 - **Extending the pipeline.** A new step adds its name to `StepName` and its
   check and issue names to `review.py`, names its agents in `cost.jsonl` (today
   `surveyor`, `extractor`, `judge`, `arbiter`, `joiner`, `outliner`,
-  `simplifier`, `translator` and `verifier`, each line with the request's
-  `target`), and adds its estimate to `costs/budget.py`, its settings under
-  `advanced.<step>`, a pause after it when a later step follows, its guide and
-  its generated reference pages (CI fails on stale ones).
+  `simplifier`, `translator`, `proposer`, `mapper` and `verifier`, each line
+  with the request's `target`), and adds its estimate to `costs/budget.py`, its
+  settings under `advanced.<step>`, a pause after it when a later step follows,
+  its guide and its generated reference pages (CI fails on stale ones).
+  `missing_page_files`' message and `RunResult` name each step that needs the
+  document.
 - **Tests.** `tests/fixtures/mock_providers.py` is a stand-in Anthropic and
   OpenAI server that routes answers by request text: `Page index <i> (` for a
   page, `Page break between page indexes <i> and` for a break,
   `Chain <unit id> across page indexes` for a chain,
   `Break to decide between page indexes <i> and` for a decision,
   `Outline of the document's headings.` for the outline, `Plain versions, batch`
-  and `Translation into <tag>, batch` for batches of texts, and
-  `The extraction to review:`, `The survey answer to review:` or
+  and `Translation into <tag>, batch` for batches of texts,
+  `Domain schema proposal.` and `Domain schema mapping.` for the domain schema,
+  and `The extraction to review:`, `The survey answer to review:` or
   `The answer to review:` for a verifier. The texts that name a neighboring page
   keep "page index" in lower case, so the page route never matches them. A
   break's judge and verifier send the same request, so they take that break's
   answers in turn. Only `irs_form_1040a_1965_scan` has canned answer files, one
-  per step under `tests/fixtures/`, so step 5 needs answers for the PDFs it
-  tests. Content continues across breaks in `irs_w9_instructions.pdf` (sentences
-  cross PDF pages 2–3, 4–5 and 6–7) and in the CAPS excerpt's tables.
+  per step under `tests/fixtures/` (`schema_answers/` for the domain schema), so
+  step 6 needs answers for the PDFs it tests. With no canned answer, the
+  stand-in proposes a schema holding only `other_text` with every section mapped
+  to it, or a mapping that leaves every section out. Content continues across
+  breaks in `irs_w9_instructions.pdf` (sentences cross PDF pages 2–3, 4–5 and
+  6–7) and in the CAPS excerpt's tables.
 - **Real-run costs.** In 0.2.0's acceptance runs (5 PDFs, 18 pages), the surveys
   and page extraction cost $0.79 and $2.09 on Anthropic without verifiers and
   $1.58 and $3.39 with them, and $1.78 and $3.00 on OpenAI without verifiers and
@@ -432,7 +547,9 @@ The code and the docs site's reference pages describe 0.5.1 in full, and the
   estimates of $12.62. In step 4's runs of 2026-12-01, every step on the same
   six PDFs cost $9.90 on Anthropic without verifiers, assembly $1.55 of it, and
   in the runs of 2026-12-02 $9.80, assembly $1.53 of it (see **Observations left
-  for later**).
+  for later**). The domain schema's real cost is unmeasured until step 5's real
+  runs. The scope's rough count was about $3 for a proposal on CAPS Grade 3,
+  most of it the PDF, and its verifier pays for the PDF again.
 
 ## KGForEdGlobal sources
 
@@ -440,23 +557,24 @@ KGForEdGlobal (`/Users/tzz/Projects/private/idi/KGForEdGlobal`) is read-only.
 Its assembly code is `backend/src/kgfeg/document_ir/` (such as
 `stitch_segments.py`) and `backend/src/kgfeg/entries/stitch_document_ir.py`.
 Step 4 did not port its stitching of text and tables, since the model joins each
-chain. KGForEdGlobal targets pydantic-ai 1.63.0 and PyMuPDF 1.26.7, so any code
-ported from it needs updating for PydanticAI 2.69 or later (output retries are
+chain, and step 5 ported nothing. KGForEdGlobal's hand-written CAPS config
+(`examples/funda_wande/config_english_curriculum.json`, the brief's E16) is a KG
+config, not a JSON Schema, and covers CAPS PDF pages 35 to 135. It is an
+expected answer for the hierarchy of a CAPS schema, not a parity target.
+KGForEdGlobal targets pydantic-ai 1.63.0 and PyMuPDF 1.26.7, so any code ported
+from it needs updating for PydanticAI 2.69 or later (output retries are
 `Agent(retries={"output": n})`) and PyMuPDF 2.1 or later.
 
-## Pipeline outcomes for steps 5 and 6
+## Pipeline outcomes for step 6
 
 Scoped before the pipeline was split into one cycle per step. Assembly (step 4)
-is built, and **User decisions** records where it departs from the outcome first
-scoped for it. The KGForEdGlobal compatibility outcome is dropped:
+and the domain schema (step 5) are built, and **User decisions** records where
+they depart from the outcomes first scoped for them, such as the notes as
+`schema_notes.json` rather than `schema_notes.md`, and a user schema whose
+sections are still mapped. The KGForEdGlobal compatibility outcome is dropped:
 `document.json` is not shaped to KGForEdGlobal, and any adapter comes later on
 KGForEdGlobal's side (the user's choice, 2026-11-30).
 
-- Domain schema (step 5): without a user schema, `schema_proposed.json` (`x-key`
-  on every array of objects with required key fields, `x-verbatim` only on
-  strings, a place for content that is not a main record) and `schema_notes.md`
-  mapping every outline section to a path or an exclusion reason. A user schema
-  skips the proposal. Unknown `x-*` annotations pass through.
 - Projection (step 6): `domain.json` validates against the schema, `x-verbatim`
   strings match their cited items, cited IDs exist, objects get stable IDs from
   their key paths, arrays follow document order, and conflicting values go on
@@ -496,22 +614,22 @@ KGForEdGlobal's side (the user's choice, 2026-11-30).
 - Eight concurrent requests (`concurrent_pages`, `concurrent_breaks`, and
   `concurrent_requests` for assembly and translation) can hit low provider rate
   limits. Lowering them is the remedy.
-- Only assembly streams. A later step that raises its output limit can stream
-  the same way, through the event stream handler `run_agent` passes and
-  `LedgerModel.request_stream`, which step 4's tests cover on both providers.
-  Non-streaming requests with a large `max_output_tokens` need an explicit
-  request timeout, and Anthropic's SDK refuses a non-streamed request it expects
-  to take over about 10 minutes unless the timeout is set. The SDKs retry a
-  streamed request only before its answer starts, so a stream that drops part
-  way stops the run with `ProviderError`, and the next run asks that request
-  again. A connection that hangs with nothing sent waits up to
-  `request_timeout_seconds` for each attempt, an hour for assembly, and is tried
-  `provider_retries` more times.
-- With `max_cost` set, each of assembly's requests holds 128,000 output tokens
-  against it until its answer is recorded, $2.56 at Claude Opus 5.5's price and
-  four times what it held at the 32,000 limit, and up to `concurrent_requests`
-  assembly requests hold theirs at once. A run therefore asks or stops sooner
-  during assembly. The expected cost does not change.
+- Only assembly and the domain schema stream. A later step that raises its
+  output limit can stream the same way, through the event stream handler
+  `run_agent` passes and `LedgerModel.request_stream`, which step 4's tests
+  cover on both providers. Non-streaming requests with a large
+  `max_output_tokens` need an explicit request timeout, and Anthropic's SDK
+  refuses a non-streamed request it expects to take over about 10 minutes unless
+  the timeout is set. The SDKs retry a streamed request only before its answer
+  starts, so a stream that drops part way stops the run with `ProviderError`,
+  and the next run asks that request again. A connection that hangs with nothing
+  sent waits up to `request_timeout_seconds` for each attempt, an hour for
+  assembly and the domain schema, and is tried `provider_retries` more times.
+- With `max_cost` set, each of assembly's and the domain schema's requests holds
+  128,000 output tokens against it until its answer is recorded, $2.56 at Claude
+  Opus 5.5's price and four times what it held at the 32,000 limit, and up to
+  `concurrent_requests` assembly requests hold theirs at once. A run therefore
+  asks or stops sooner during assembly. The expected cost does not change.
 - With the default model, assembly's default limit is already its maximum, so
   the advice in the error for used-up output tokens, to raise
   `advanced.assembly.max_output_tokens`, can't help there. For a Claude model
@@ -635,8 +753,38 @@ KGForEdGlobal's side (the user's choice, 2026-11-30).
   verifier is the guard there.
 - A model may leave a figure offered to a chain unlinked. It stays its own unit
   in place.
-- Answer files are never removed except by `overwrite`, so `assembly/` and
-  `translation/` grow across reruns with changed inputs.
+- Answer files are never removed except by `overwrite`, so `assembly/`,
+  `translation/` and `schema/` grow across reruns with changed inputs.
+- The domain schema's request carries the whole PDF and the whole evidence pack,
+  so a PDF long enough for the two together to pass the model's context window
+  stops the run with `ProviderError`, even when the survey, which sends the PDF
+  alone, fit. Its verifier pays for the PDF again. The estimate's typical
+  answers (16,000 output tokens for a proposal, 4,000 for a mapping) and its
+  1,200 characters a page for the pack before `document.json` exists are
+  unmeasured.
+- No provider holds a proposal to its format. The schema is a free-form JSON
+  object, so OpenAI's native output sends `strict: false` for the proposal and
+  its verdict, and Anthropic's prompted output holds no answer to a format. A
+  long schema with a syntax slip costs a check retry, or stops the run with
+  `SchemaError` once the retries run out.
+- Telling pydelity's `schema_proposed.json` from the user's edit rests on the
+  proposals saved in `schema/`. Deleting `schema/`, or a proposal's answer file
+  in it, makes an unedited file count as edited from then on. A file set back by
+  hand to an earlier proposal still saved there counts as pydelity's and is
+  replaced with the proposal for the current inputs, since it can't be told
+  apart from a run stopped after a new proposal was saved, and the user keeps an
+  earlier proposal by copying it and setting `schema`. A run killed while it
+  writes the verifier's correction of a saved proposal can leave the model's
+  schema in the file, which the next run maps as an edit and says so. A broken
+  `schema_proposed.json`, whatever broke it, stops every run that includes the
+  step at its start until the user fixes or deletes it or uses `overwrite`,
+  which redoes every step. An `overwrite` run that fails keeps an edit it was
+  asked to replace.
+- The `enums` check is a substring test after case folding, so `Term 1` passes
+  inside `Term 10`. It guards against invented values only.
+- The accepted keywords leave out `title`, `$schema`, `format`, `pattern`,
+  `const` and `minItems`, among others, so a user schema with them is refused
+  with an error naming each one. Widening the subset is a scope decision.
 - No test sends assembly's arbiter or a verifier request to OpenAI, and step 4's
   real runs use Anthropic only. Their output types transform cleanly for
   OpenAI's strict mode and use the same agent factory as the tested requests.
@@ -754,6 +902,20 @@ answer):
 - The run summary's "reused" count for translation also counts repeats of a text
   sent once in the same run, so a first translation of the CAPS excerpt reports
   "17 reused". No output or cost is affected.
+
+From step 5's reviews, made before its real runs:
+
+- The proposer's and mapper's instructions, and two docstrings, give the example
+  pointer `/properties/grades/items`. It names no document type, language or
+  writing direction, and step 5's real runs are where a steered property name
+  would show.
+- `Config.schema` and `AdvancedConfig.schema` hide Pydantic's deprecated
+  `BaseModel.schema()`, with one Pydantic warning and one `ty` diagnostic
+  suppressed on those two fields. A Pydantic or `ty` release that changes either
+  needs the suppression revisited.
+- Two code paths run in no test: the estimate's `overwrite` case for saved
+  translations with `pause` on, and removing pydelity's `schema_proposed.json`
+  when the file is already gone.
 
 From page-break verification's reviews (limits of the checks, none of which
 makes a verdict wrong unless the model has already erred):
@@ -1112,11 +1274,11 @@ copy of the folder above:
 
 ## Loose ends
 
-- After the merge, check that release-please opens the 0.5.1 release pull
-  request (tag `v0.5.1`) from the `0.5.0` manifest, and that merging it
-  publishes 0.5.1 to PyPI and the docs site. The squash-merge title must be a
-  `fix:` Conventional Commit, not marked breaking, for release-please to propose
-  0.5.1.
+- After the merge, check that release-please opens the 0.6.0 release pull
+  request (tag `v0.6.0`) from the `0.5.1` manifest, and that merging it
+  publishes 0.6.0 to PyPI and the docs site. The squash-merge title must be a
+  `feat:` Conventional Commit, not marked breaking, for release-please to
+  propose 0.6.0.
 - Node `24.22.3` is kept by hand in two hooks in `.pre-commit-config.yaml` and
   in `docs.yml`. `docs/package.json`'s `engines.node` follows the locked Astro's
   minimum.
@@ -1132,11 +1294,23 @@ copy of the folder above:
 Work moved out of a step, naming the step that picks it up. Add to this list
 whenever work is moved out of the current step.
 
-- **A setting to stop a run after `document.json` (domain schema, step 5).** A
-  default run goes through every step (the brief's open question 1). Step 4 left
-  the setting out, since assembly and translation were the last steps.
-- **Per-step settings (domain schema and projection).** As every step from page
-  extraction to translation has:
+- **A pause after the domain schema (projection, step 6).** With projection
+  after it, a run that wrote a new proposal or mapping should stop before
+  projection, so the user can check or edit the schema before paying to fill it,
+  under the one `pause` setting. Step 5 left it out, with the brief's
+  `--review-schema` option, since nothing followed the domain schema (the user's
+  choice, 2026-12-03). The estimate's rule for leaving out a step the run will
+  pause before needs the same case.
+- **Sending the domain schema to a provider as an output schema (projection,
+  step 6).** The saved schema keeps its `x-` annotations and has no citation
+  fields. Projection strips or keeps the annotations, adds citation fields, and
+  rewrites the schema for OpenAI's strict mode (every property required,
+  `additionalProperties: false` everywhere). Anthropic's native structured
+  output accepts no recursive schema and no `anyOf` beside `type`, both of which
+  the accepted subset allows, and pydelity uses prompted output on Anthropic
+  today.
+- **Per-step settings (projection).** As every step from page extraction to the
+  domain schema has:
   - a pause after the step when it wrote new output and a later step follows, so
     the user can check it before paying for the next, under the one `pause`
     setting (`--no-pause`/`-np` turns every pause off)
@@ -1156,6 +1330,12 @@ whenever work is moved out of the current step.
   only between consecutive pages. A unit around a blank page, or one with only
   page furniture, is the same case: the verdicts on both sides are `no_content`,
   and assembly leaves the unit split (the user's choice, 2026-11-30).
+- **An evidence pack longer than one request (domain schema, not yet
+  scheduled).** The pack holds the whole document beside the whole PDF, with no
+  token budget, sampling or splitting (the user's choice, 2026-12-03). A PDF
+  whose request passes the model's context window stops the run with
+  `ProviderError`. Sampling, splitting or sending the PDF in parts would avoid
+  that.
 - **Joining very long chains in windows (assembly, not yet scheduled).** A chain
   request sends one image per page, so a chain across many pages can be too
   large for the provider and stop the run. Joining it in overlapping windows

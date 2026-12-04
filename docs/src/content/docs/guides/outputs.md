@@ -8,21 +8,24 @@ description:
 Every run writes to one output folder, `pydelity-output/<PDF name>/` unless you
 set `output_dir`.
 
-| File              | What it holds                                                         | Reference                                                   |
-| ----------------- | --------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `report.html`     | The results as a page to open in a browser                            |                                                             |
-| `report/`         | The report's page images and their list                               |                                                             |
-| `run.json`        | The latest run: settings, status, cost, warnings and review list      | [run.json](../../reference/run-json/)                       |
-| `pdf_facts.json`  | What pydelity measured in the PDF                                     | [pdf_facts.json](../../reference/pdf-facts-json/)           |
-| `pdf_survey.json` | The survey's checked answer                                           | [pdf_survey.json](../../reference/pdf-survey-json/)         |
-| `pages/`          | One page file per extracted page, such as `pages/0003.json`           | [Page file](../../reference/page-json/)                     |
-| `figures/`        | An image of each figure, such as `figures/p0003-004.png`              | [Page file](../../reference/page-json/#itemsfigure)         |
-| `page_breaks/`    | One verdict file per page break, such as `page_breaks/0003-0004.json` | [Verdict file](../../reference/page-break-json/)            |
-| `document.json`   | The whole PDF as one document, with its translations if any           | [document.json](../../reference/document-json/)             |
-| `assembly/`       | Assembly's model answers, one file each                               | [document.json](../../reference/document-json/#assembly)    |
-| `translation/`    | Translation's model answers, one file each                            | [document.json](../../reference/document-json/#translation) |
-| `cost.jsonl`      | One line per model request, from every run                            | [cost.jsonl](../../reference/cost-jsonl/)                   |
-| `uploads.json`    | The PDF's uploads to providers                                        | [uploads.json](../../reference/uploads-json/)               |
+| File                   | What it holds                                                             | Reference                                                      |
+| ---------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `report.html`          | The results as a page to open in a browser                                |                                                                |
+| `report/`              | The report's page images and their list                                   |                                                                |
+| `run.json`             | The latest run: settings, status, cost, warnings and review list          | [run.json](../../reference/run-json/)                          |
+| `pdf_facts.json`       | What pydelity measured in the PDF                                         | [pdf_facts.json](../../reference/pdf-facts-json/)              |
+| `pdf_survey.json`      | The survey's checked answer                                               | [pdf_survey.json](../../reference/pdf-survey-json/)            |
+| `pages/`               | One page file per extracted page, such as `pages/0003.json`               | [Page file](../../reference/page-json/)                        |
+| `figures/`             | An image of each figure, such as `figures/p0003-004.png`                  | [Page file](../../reference/page-json/#itemsfigure)            |
+| `page_breaks/`         | One verdict file per page break, such as `page_breaks/0003-0004.json`     | [Verdict file](../../reference/page-break-json/)               |
+| `document.json`        | The whole PDF as one document, with its translations if any               | [document.json](../../reference/document-json/)                |
+| `assembly/`            | Assembly's model answers, one file each                                   | [document.json](../../reference/document-json/#assembly)       |
+| `translation/`         | Translation's model answers, one file each                                | [document.json](../../reference/document-json/#translation)    |
+| `schema_proposed.json` | The domain schema the model proposed, which you can edit                  | [Make the domain schema](../domain-schema/)                    |
+| `schema_notes.json`    | The domain schema in use and where each section of the outline goes in it | [schema_notes.json](../../reference/schema-notes-json/)        |
+| `schema/`              | The domain schema's model answers, one file each                          | [schema_notes.json](../../reference/schema-notes-json/#answer) |
+| `cost.jsonl`           | One line per model request, from every run                                | [cost.jsonl](../../reference/cost-jsonl/)                      |
+| `uploads.json`         | The PDF's uploads to providers                                            | [uploads.json](../../reference/uploads-json/)                  |
 
 Pages in the JSON files are numbered by `page_index`, which starts at 0, so the
 PDF's first page is page 0 and its page file is `pages/0000.json`. The `pages`
@@ -47,6 +50,8 @@ Open `report.html` in any browser. It shows:
 - each page break's verdict, beside its two pages
 - the document: its outline, its units in reading order and what assembly and
   translation found
+- the domain schema: where it came from, the schema, each section's place in it
+  and the model's answer
 
 On a page that hasn't been extracted, the image shows the survey's regions and
 any form fields. On an extracted page, it shows every item as a box numbered in
@@ -84,6 +89,15 @@ continuation markers and the content left out as repeats follow, then a table of
 the model answers with each answer's checks, its verifier's review and its file.
 Each review issue of assembly or translation links to its unit's card.
 
+Below the document, the "Domain schema" section gives the schema's source
+(proposed by the model, edited by you in `schema_proposed.json`, or yours, given
+with the `schema` setting), its file, the model, how many sections are mapped
+and left out, and how many review issues it has. Then come the schema as
+indented JSON, a table of the outline's sections with each one's unit and its
+schema path or the reason it is left out, and the model's answer with its checks
+and its verifier's review. Each review issue of the domain schema links to the
+section's unit card and names the schema path.
+
 The report is a single page with no scripts, and it loads nothing from the
 internet. It shows images from the `report/` and `figures/` folders next to it,
 so keep them together if you move or share the report.
@@ -94,19 +108,21 @@ so keep them together if you move or share the report.
 
 - `status`: `completed`, `paused` (stopped to be checked after a new survey,
   after page extraction wrote new page files, after page-break verification
-  wrote new verdict files, or after assembly asked for a decision, chain or
-  outline before translation), `failed`, `stopped`, `interrupted`, or `running`
-  while the run is going
+  wrote new verdict files, after assembly asked for a decision, chain or outline
+  before translation or the domain schema, or after translation made new
+  translations before the domain schema), `failed`, `stopped`, `interrupted`, or
+  `running` while the run is going
 - `error`: why the run failed or stopped, if it did
 - `steps`: what each step did, such as `completed`, `reused` or `skipped` (a
-  step after a pause, or page-break verification, assembly and translation when
-  a page has no current page file), and how many requests it made. Page
-  extraction says how many pages were selected, extracted and reused, and
-  page-break verification (`page_breaks`) how many breaks the PDF has and how
-  many were judged and reused. A run lists every step up to the last one it is
-  to run, so a run that pauses lists the steps after the pause as `skipped`.
-  `translation` is listed only while `translate_to` is set. A run that fails or
-  stops lists no step after the one it ended in.
+  step after a pause, or page-break verification, assembly, translation and the
+  domain schema when a page has no current page file), and how many requests it
+  made. Page extraction says how many pages were selected, extracted and reused,
+  and page-break verification (`page_breaks`) how many breaks the PDF has and
+  how many were judged and reused. A run lists every step up to the last one it
+  is to run, so a run that pauses lists the steps after the pause as `skipped`.
+  `translation` is listed only while `translate_to` is set, and `schema` only
+  while `document_only` is off. A run that fails or stops lists no step after
+  the one it ended in.
 - `settings`: the settings the run used (never your API key)
 - `cost`: what the run and the whole folder have spent. See
   [Control costs](../costs/#what-a-run-spent).
@@ -118,27 +134,27 @@ so keep them together if you move or share the report.
 
 Each warning has a `code`:
 
-| Code                  | Meaning                                                                   |
-| --------------------- | ------------------------------------------------------------------------- |
-| `damaged_output`      | A saved file couldn't be read, so its step, page or answer was made again |
-| `max_cost_exceeded`   | The run could go over `max_cost`                                          |
-| `missing_page_files`  | Some pages have no current page file, so nothing was judged or assembled  |
-| `other_pdf_in_folder` | The folder held results for another PDF, which this run replaced          |
-| `probe_unavailable`   | pydelity couldn't read the PDF's bookmarks, form fields or structure tags |
-| `unpriced_model`      | pydelity has no price for the model, so its costs aren't recorded         |
-| `upload_fallback`     | Uploading the PDF failed, so it was sent inside each request instead      |
+| Code                  | Meaning                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------- |
+| `damaged_output`      | A saved file couldn't be read, so its step, page or answer was made again                               |
+| `max_cost_exceeded`   | The run could go over `max_cost`                                                                        |
+| `missing_page_files`  | Some pages have no current page file, so nothing was judged or assembled, and no domain schema was made |
+| `other_pdf_in_folder` | The folder held results for another PDF, which this run replaced                                        |
+| `probe_unavailable`   | pydelity couldn't read the PDF's bookmarks, form fields or structure tags                               |
+| `unpriced_model`      | pydelity has no price for the model, so its costs aren't recorded                                       |
+| `upload_fallback`     | Uploading the PDF failed, so it was sent inside each request instead                                    |
 
 ## The review list
 
 The review list in `run.json` holds everything a person should check: the
 survey's issues first, then each selected page's issues in page order, then each
 page break's issues in break order, then the document's, assembly's before
-translation's. Each issue names the `step` (`survey`, `extraction`,
-`page_breaks`, `assembly` or `translation`) and the `check` that found it, the
-`page_index` it is on (or `null`), the `item_id` it is about (or `null`), a
-`message` and the values involved in `details`. For a page break, `page_index`
-is the page before the break, and the message names both pages, such as
-`pages 4 and 5: ...`.
+translation's, then the domain schema's. Each issue names the `step` (`survey`,
+`extraction`, `page_breaks`, `assembly`, `translation` or `schema`) and the
+`check` that found it, the `page_index` it is on (or `null`), the `item_id` it
+is about (or `null`), a `message` and the values involved in `details`. For a
+page break, `page_index` is the page before the break, and the message names
+both pages, such as `pages 4 and 5: ...`.
 
 **Checks the survey's answer still fails.** pydelity checks every survey answer,
 for example that page ranges don't overlap and that every repeated line is
@@ -290,6 +306,15 @@ problems translation's verifier found when its correction wasn't used. Only the
 failures about a text the document holds go on the list. See the
 [translation checks](../../reference/translation-checks/) reference.
 
+**What the domain schema found.** The domain schema's issues have `schema` as
+their `step`, no page and no item. They are the checks a proposal or mapping
+still fails, such as `enums` for an enum value that isn't printed in the
+document, and the problems the domain schema's verifier found when its
+correction wasn't used (`verifier`). `details.path` gives the JSON Pointer of
+the schema node an issue is about, and `details.section` the heading unit of the
+outline section. See the [domain schema checks](../../reference/schema-checks/)
+reference.
+
 Where a page number, a rotation or an item matters for your work, check the page
 in the report.
 
@@ -385,6 +410,30 @@ none. A table cell lists the IDs of the figure units it shows in `figures`, and
 each of those figures is also a unit of its own. `section_path_text` gives the
 headings a unit sits under as printed. To find where a unit came from, look up
 each of its `pieces` in the page files and in the report.
+
+## schema_notes.json
+
+`schema_notes.json` holds the domain schema in use and where each section of the
+outline goes in it. It is written when the domain schema runs.
+
+- `domain_schema`: the schema, as proposed or as read from its file, with every
+  annotation kept
+- `schema_source` and `schema_file`: where the schema came from, `proposed`,
+  `edited` or `user`, and its file: `schema_proposed.json`, or the absolute path
+  of your file
+- `sections`: each section of the outline, with its heading unit (`unit`), the
+  printed headings down to it (`heading_path`), and the JSON Pointer of the
+  schema node its content fills (`path`) or the reason it is left out (`reason`)
+- `checks` and `issues`: each check's result on the answer used, and the domain
+  schema's review issues, the same ones `run.json` lists
+- `answer` and `verified`: the model answer the notes come from, with its file
+  in `schema/`, its checks and its verifier's review, and whether a verifier
+  reviewed it
+- `inputs` and `fingerprint`: what the notes were made from
+
+`schema_proposed.json` holds the proposed schema alone, the same as
+`domain_schema` in the notes of a proposal. Edit it, or copy it to use
+elsewhere. See [Make the domain schema](../domain-schema/).
 
 ## pdf_facts.json
 

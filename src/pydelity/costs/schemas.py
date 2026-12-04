@@ -91,9 +91,11 @@ class LedgerEntry(_Record):
     """One model request that returned a response, as a line of ``cost.jsonl``."""
 
     agent: str
-    """The step's agent that made the request: ``surveyor`` or ``verifier`` for the
-    survey, ``extractor`` or ``verifier`` for page extraction, ``judge`` or
-    ``verifier`` for page-break verification."""
+    """The step's agent that made the request: ``surveyor`` for the survey,
+    ``extractor`` for page extraction, ``judge`` for page-break verification,
+    ``arbiter``, ``joiner``, ``outliner`` or ``simplifier`` for assembly,
+    ``translator`` or ``simplifier`` for translation, ``proposer`` or ``mapper`` for
+    the domain schema, and ``verifier`` for a verifier's requests in any step."""
 
     cache_read_tokens: int
     """Input tokens read from the provider's prompt cache (included in

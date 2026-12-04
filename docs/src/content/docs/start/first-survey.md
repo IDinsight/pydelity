@@ -2,12 +2,13 @@
 title: Your first run
 description:
   Run pydelity on a PDF from the command line, check the survey, extract the
-  pages, verify the page breaks, assemble the document and find the results.
+  pages, verify the page breaks, assemble the document, make the domain schema
+  and find the results.
 ---
 
 This page follows one PDF from the command line through the survey, page
-extraction, page-break verification and assembly. You need pydelity installed
-and your API key set, as in [Install pydelity](../install/).
+extraction, page-break verification, assembly and the domain schema. You need
+pydelity installed and your API key set, as in [Install pydelity](../install/).
 
 ## Run the survey
 
@@ -162,6 +163,16 @@ across a page break, nests the headings into an outline and writes a plain
 version of each text. Code copies the text from the page files and checks each
 answer. See [Assemble the document](../../guides/assembly/).
 
+When assembly is done, the run stops again, before the domain schema:
+
+```text
+Paused after assembly wrote a new document. Check document.json and report.html, then run pydelity again to make the domain schema, or pass --no-pause (pause=False in Python) to run every step at once.
+```
+
+Reload `report.html`. Its Document section shows the outline and each unit in
+reading order, with its plain version. The domain schema is made from this
+document, so check it before you go on.
+
 ## Translate the document
 
 To add a translation of each text to `document.json`, name a language with
@@ -180,40 +191,68 @@ pydelity reuses the document and translates it, after its own estimate:
 If you add `--translate-to` on the run that assembles the document, that run
 stops after assembly when assembly asked the model to decide a break, join a
 chain or make the outline, so you can check the document before you pay to
-translate it. For this form, whose headings need an outline, it stops. See
+translate it. For this form, whose headings need an outline, it stops. A run
+that made new translations stops again, before the domain schema. See
 [Translate the document](../../guides/translation/).
+
+## Make the domain schema
+
+Run the same command a fifth time, with `--translate-to fr` if you translated:
+
+```sh
+pydelity document.pdf
+```
+
+pydelity reuses the document, estimates the domain schema and asks again:
+
+```text
+16:04:52 | INFO     | Domain schema cost estimate: about $0.36 (up to 3 requests to anthropic:claude-opus-5-5)
+```
+
+The model reads the PDF and the document and proposes a JSON Schema for the
+PDF's content: the kinds of record it holds and their fields. pydelity saves it
+as `schema_proposed.json`. `schema_notes.json` says where each section of the
+document's outline goes in the schema. You can edit `schema_proposed.json`, and
+later runs keep your edit, or give your own schema with `--schema`. To stop once
+`document.json` is written, add `--document-only`. See
+[Make the domain schema](../../guides/domain-schema/).
 
 ## Find the results
 
 The output folder now holds:
 
-| File              | What it holds                                                         |
-| ----------------- | --------------------------------------------------------------------- |
-| `report.html`     | The results as a page to open in a browser                            |
-| `document.json`   | The whole PDF as one document in reading order                        |
-| `pages/`          | One page file per extracted page, such as `pages/0000.json`           |
-| `page_breaks/`    | One verdict file per page break, such as `page_breaks/0000-0001.json` |
-| `assembly/`       | Assembly's model answers, which later runs reuse                      |
-| `translation/`    | Translation's model answers, when you translate                       |
-| `figures/`        | An image of each figure the pages hold                                |
-| `pdf_facts.json`  | What pydelity measured in the PDF before calling a model              |
-| `pdf_survey.json` | The survey's checked answer: page numbers, rotation, regions          |
-| `run.json`        | How the run went, its settings, cost, warnings and review issues      |
-| `cost.jsonl`      | One line per model request, with its tokens and cost                  |
-| `uploads.json`    | The PDF's upload to the provider, so later runs can reuse it          |
-| `report/pages/`   | The page images the report shows                                      |
+| File                   | What it holds                                                         |
+| ---------------------- | --------------------------------------------------------------------- |
+| `report.html`          | The results as a page to open in a browser                            |
+| `document.json`        | The whole PDF as one document in reading order                        |
+| `pages/`               | One page file per extracted page, such as `pages/0000.json`           |
+| `page_breaks/`         | One verdict file per page break, such as `page_breaks/0000-0001.json` |
+| `assembly/`            | Assembly's model answers, which later runs reuse                      |
+| `translation/`         | Translation's model answers, when you translate                       |
+| `schema_proposed.json` | The domain schema the model proposed, which you can edit              |
+| `schema_notes.json`    | Where each section of the outline goes in the domain schema           |
+| `schema/`              | The domain schema's model answers, which later runs reuse             |
+| `figures/`             | An image of each figure the pages hold                                |
+| `pdf_facts.json`       | What pydelity measured in the PDF before calling a model              |
+| `pdf_survey.json`      | The survey's checked answer: page numbers, rotation, regions          |
+| `run.json`             | How the run went, its settings, cost, warnings and review issues      |
+| `cost.jsonl`           | One line per model request, with its tokens and cost                  |
+| `uploads.json`         | The PDF's upload to the provider, so later runs can reuse it          |
+| `report/pages/`        | The page images the report shows                                      |
 
 Reload `report.html`. Its Document section shows the outline and each unit in
-reading order, with its plain version and translation. Start with the review
+reading order, with its plain version and translation, and its Domain schema
+section shows the schema and each section's place in it. Start with the review
 issues. Each one links to its page, item, page break or unit.
 [Read the outputs](../../guides/outputs/) explains each file and what to check.
 
 ## Run it again
 
-Running the same command again reuses the survey, every page file, every verdict
-and `document.json` and costs nothing, as long as the PDF and the settings that
-affect them are unchanged. [Rerun and resume](../../guides/reruns/) explains
-when pydelity redoes a step, a page, a page break or an answer.
+Running the same command again reuses the survey, every page file, every
+verdict, `document.json` and the domain schema and costs nothing, as long as the
+PDF and the settings that affect them are unchanged.
+[Rerun and resume](../../guides/reruns/) explains when pydelity redoes a step, a
+page, a page break or an answer.
 
 ## Next
 
@@ -221,5 +260,6 @@ when pydelity redoes a step, a page, a page break or an answer.
 - [Verify page breaks](../../guides/page-breaks/)
 - [Assemble the document](../../guides/assembly/)
 - [Translate the document](../../guides/translation/)
+- [Make the domain schema](../../guides/domain-schema/)
 - [Use pydelity from Python](../../guides/python/)
 - [Keep settings in a file](../../guides/configuration/)

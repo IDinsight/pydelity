@@ -43,6 +43,12 @@ and, with `--translate-to fr`, translation's:
 Translation cost estimate: about $0.20 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
+and last, the domain schema's:
+
+```text
+Domain schema cost estimate: about $0.36 (up to 3 requests to anthropic:claude-opus-5-5)
+```
+
 - **About** is the likely cost. For the survey, that is one request with an
   answer of typical length. For page extraction, it is one request to read each
   page, with an answer that grows with how much text the page holds. For
@@ -50,10 +56,11 @@ Translation cost estimate: about $0.20 (up to 6 requests to anthropic:claude-opu
   typical length. For assembly, it is one request for each decision and each
   chain, one for the outline and one for each batch of plain versions, each with
   an answer of typical length. For translation, it is one request for each batch
-  of texts and one for each batch of their plain versions. A step whose verifier
-  is on adds the verifier's requests, and its line names it, such as
-  `Extraction with its verifier cost estimate`. For the same form, that about
-  doubled each step's likely cost. See
+  of texts and one for each batch of their plain versions. For the domain
+  schema, it is one request for the proposal or the mapping, with an answer of
+  typical length. A step whose verifier is on adds the verifier's requests, and
+  its line names it, such as `Extraction with its verifier cost estimate`. For
+  the same form, that about doubled each step's likely cost. See
   [Review answers with a verifier](../verifiers/#what-a-verifier-costs). The
   likely cost counts answers of typical length, so it changes with a step's
   `max_output_tokens` only when the setting is lower than that.
@@ -96,19 +103,32 @@ higher than what translation sends. The estimate is made before then by
 by assembly before its first request. When assembly makes `document.json` again
 from saved answers alone, it sends no request and makes no estimate. Translation
 then makes its estimate from the new `document.json` and counts only the texts
-with no saved translation. Where an estimate counts a page's stored text, a
-scanned page with little stored text gets only a small allowance, so the
-estimate can be low. Each estimate is a rough guide, and real costs can differ.
+with no saved translation.
+
+The domain schema's estimate counts the whole PDF, at 3,000 tokens a page or the
+provider's own figure when that is lower, and the evidence pack made from
+`document.json`. When assembly will write a new `document.json` and the estimate
+is made before it does, it counts every page's stored text in place of the
+evidence pack. A mapping's typical answer is shorter than a proposal's, so
+mapping the outline to a schema of yours costs less. For the form above, the
+estimate was about $0.12 for a mapping. A saved answer that will be reused costs
+nothing.
+
+Where an estimate counts a page's stored text, a scanned page with little stored
+text gets only a small allowance, so the estimate can be low. Each estimate is a
+rough guide, and real costs can differ.
 
 The estimate covers only the steps the run will reach. A run that pauses after
 the survey shows only the survey's estimate, and a run that pauses after page
 extraction leaves page-break verification and the steps after it out. A run in
 which a page will have no current page file leaves out page-break verification
 and assembly, and a PDF with one page leaves out page-break verification. A run
-that will pause after page-break verification leaves out assembly, and a run
-that will pause after assembly leaves out translation. Translation is in the
-estimate only while `translate_to` is set. With `--no-pause`, the first run
-shows every step's estimate.
+that will pause after page-break verification leaves out assembly. A run that
+will pause after assembly leaves out translation and the domain schema, and a
+run that will pause after translation leaves out the domain schema. Translation
+is in the estimate only while `translate_to` is set, and the domain schema only
+while `document_only` is off. With `--no-pause`, the first run shows every
+step's estimate.
 
 To see the estimate without running anything, use Python. No API key is needed:
 
@@ -164,8 +184,9 @@ model request:
   This holds when several pages are extracted, several breaks judged or several
   of assembly's or translation's requests sent at the same time. The most a
   request could cost counts an answer of its step's `max_output_tokens`, 128,000
-  tokens for each of assembly's requests by default, so during assembly a run
-  can count as possibly over `max_cost` while its spend is still far below it.
+  tokens for each of assembly's and the domain schema's requests by default, so
+  during those steps a run can count as possibly over `max_cost` while its spend
+  is still far below it.
 
 When the run could go over the limit, pydelity warns you and then:
 
@@ -206,19 +227,22 @@ that made the request: `surveyor` for the survey's own requests, `extractor` for
 the requests that read a page, `judge` for the requests that judge a page break,
 `arbiter` for assembly's decisions, `joiner` for its chains, `outliner` for its
 outline, `simplifier` for plain versions in assembly and translation,
-`translator` for translations, and `verifier` for a verifier's requests in any
-step. Page extraction's lines also name the page, and page-break verification's
-lines name the page before the break in `page_index`. Assembly's and
-translation's lines name what the request was about in `target`: a chain's unit
-ID, such as `u-p0003-007`, or a batch, such as `batch 2`. A decision's line
-names the page before its break in `page_index`. Lines from every run in the
-folder stay in the file, so it is the folder's full spending record.
+`translator` for translations, `proposer` for a proposed domain schema, `mapper`
+for a mapping of the outline to a schema of yours, and `verifier` for a
+verifier's requests in any step. Page extraction's lines also name the page, and
+page-break verification's lines name the page before the break in `page_index`.
+Assembly's and translation's lines name what the request was about in `target`:
+a chain's unit ID, such as `u-p0003-007`, or a batch, such as `batch 2`. A
+decision's line names the page before its break in `page_index`. Lines from
+every run in the folder stay in the file, so it is the folder's full spending
+record.
 
 `run.json` sums it up under `cost`:
 
 - `run_usd`: what this run spent
 - `by_step`: this run's spend by step, `survey`, `extraction`, `page_breaks`,
-  `assembly` and `translation`, each with its verifier's requests included
+  `assembly`, `translation` and `schema`, each with its verifier's requests
+  included
 - `output_folder_usd`: what every run in the folder has spent
 - `unpriced_requests`: this run's requests with no known price
 
@@ -271,13 +295,16 @@ uses it. A cache price of `0` counts as free.
 - Keep the pause on and check the survey before paying for page extraction. A
   wrong survey makes every page that depends on it wrong. In the same way, check
   the page files before paying for page-break verification, the verdicts before
-  paying for assembly, and the document before paying for translation.
+  paying for assembly, and the document before paying for translation and the
+  domain schema.
+- Skip the domain schema with `--document-only` when you need only
+  `document.json`.
 - Extract only the pages you need with `pages`, or try a few pages first, such
   as `--pages 1-3`, before the rest.
 - Lower `effort` under `advanced.survey`, `advanced.extraction`,
-  `advanced.page_breaks`, `advanced.assembly` or `advanced.translation` to
-  `medium` or `low`. The model thinks less, which costs less and can make the
-  answer less reliable.
+  `advanced.page_breaks`, `advanced.assembly`, `advanced.translation` or
+  `advanced.schema` to `medium` or `low`. The model thinks less, which costs
+  less and can make the answer less reliable.
 - Lower `check_retries` to send fewer answers back to the model. Problems left
   in the last answer go on the review list instead.
 - Show fewer neighboring pages. Each one adds a full-size image to every page
@@ -286,12 +313,14 @@ uses it. A cache price of `0` counts as free.
   [Choose the neighboring pages](../page-extraction/#choose-the-neighboring-pages).
 - Leave the verifiers off, which is the default, or turn on only the one you
   need with `advanced.survey.verify`, `advanced.extraction.verify`,
-  `advanced.page_breaks.verify`, `advanced.assembly.verify` or
-  `advanced.translation.verify`. The survey's verifier sends the whole PDF
-  again, and page-break verification's sends each break's request again.
+  `advanced.page_breaks.verify`, `advanced.assembly.verify`,
+  `advanced.translation.verify` or `advanced.schema.verify`. The survey's and
+  the domain schema's verifiers send the whole PDF again, and page-break
+  verification's sends each break's request again.
 - Turn plain versions off with `--no-plain-text` if you don't need them. For the
   form above, that lowered assembly's estimate to about $0.06 and translation's
   to about $0.17.
 - Try a cheaper model for one step, such as `advanced.extraction.model`,
-  `advanced.assembly.model` or `advanced.translation.model`. Compare the
-  estimates first with `pydelity.aestimate`.
+  `advanced.assembly.model`, `advanced.translation.model` or
+  `advanced.schema.model`. Compare the estimates first with
+  `pydelity.aestimate`.

@@ -80,8 +80,8 @@ just test
 
 CI runs the tests on Python 3.13 and 3.14. It also builds the wheel and, on
 Linux, macOS and Windows, installs it in a fresh environment and runs every
-step, from the survey to assembly and translation, against the stand-in server
-(`scripts/smoke_installed_wheel.py`).
+step, from the survey to assembly, translation and the domain schema, against
+the stand-in server (`scripts/smoke_installed_wheel.py`).
 
 ## Dependencies
 

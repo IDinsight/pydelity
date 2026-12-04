@@ -168,6 +168,49 @@ holds for each text that has not changed. A run with another language replaces
 them with translations into that language. See
 [Change the language or turn it off](../guides/translation/#change-the-language-or-turn-it-off).
 
+## About the domain schema
+
+### What does the domain schema give me?
+
+A JSON Schema for the PDF's content, in `schema_proposed.json`: the kinds of
+record the document holds, such as a table's rows or a form's lines, and their
+fields. `schema_notes.json` says, for each section of the document's outline,
+which part of the schema its content fills, or why it is left out. The model
+proposes the schema from the PDF and `document.json`, and code checks it, for
+example that every enum value is printed in the document. See
+[Make the domain schema](../guides/domain-schema/).
+
+### Can I change the proposed schema?
+
+Yes. Edit `schema_proposed.json` and run again. pydelity sees the edit, checks
+the file and maps the outline to your version, and it never overwrites the edit.
+Delete the file, or run with `overwrite`, to get a proposal again. See
+[Edit the proposed schema](../guides/domain-schema/#edit-the-proposed-schema).
+
+### Can I use my own schema?
+
+Yes. Pass `--schema my_schema.json`. pydelity checks it before any request and
+the model maps the outline to it. It must use only the JSON Schema keywords
+pydelity accepts, give every array of objects an `x-key` and put `x-verbatim`
+only on strings. It need not have `other_text`. See
+[Use your own schema](../guides/domain-schema/#use-your-own-schema).
+
+### Why did my run stop after assembly or translation?
+
+By default, a run in which assembly asked the model for a decision, a chain or
+the outline stops before the domain schema, or before translation when
+`translate_to` is set, so you can check the document first. A run in which
+translation made new translations stops before the domain schema too. Run the
+same command again to go on, or add `--no-pause` to run every step at once. See
+[Check the document first](../guides/domain-schema/#check-the-document-first).
+
+### Can I skip the domain schema?
+
+Yes. Add `--document-only` (`document_only: true` in a config file,
+`document_only=True` in Python). The run then ends once `document.json` is
+written. See
+[Stop at document.json](../guides/domain-schema/#stop-at-documentjson).
+
 ## Verifiers
 
 ### Can pydelity double-check the model's answers?
@@ -179,13 +222,13 @@ against the PDF and may correct it. They look for mistakes code can't find, such
 as a label that doesn't fit, a missed item or a wrong reading order. Page-break
 verification's verifier judges each page break a second time without seeing the
 first verdict, and each way the two verdicts differ goes on the review list.
-Assembly's and translation's verifiers review each of their answers and may
-correct them. Verifiers are off by default because each one adds cost. The
-survey's verifier sends the whole PDF again, page extraction's adds a request
-for every page, page-break verification's a request for every page break, and
-assembly's and translation's a request for every answer. Without them, every
-difference from what pydelity measured goes on the review list. See
-[Review answers with a verifier](../guides/verifiers/).
+Assembly's, translation's and the domain schema's verifiers review each of their
+answers and may correct them. Verifiers are off by default because each one adds
+cost. The survey's and the domain schema's verifiers send the whole PDF again,
+page extraction's adds a request for every page, page-break verification's a
+request for every page break, and assembly's and translation's a request for
+every answer. Without them, every difference from what pydelity measured goes on
+the review list. See [Review answers with a verifier](../guides/verifiers/).
 
 ## Models and your data
 
@@ -220,14 +263,17 @@ with the headings, contents pages, bookmarks and the survey's profile as hints,
 the document's texts for their plain versions, and your
 `advanced.assembly.instructions` if you set them. For translation: the
 document's texts and your `advanced.translation.instructions` if you set them.
-Only send a PDF that you're allowed to share with your provider. See
+For the domain schema: the whole PDF, the document's outline, units and page
+furniture with their text as printed, your schema when you give one, and your
+`advanced.schema.instructions` if you set them. Only send a PDF that you're
+allowed to share with your provider. See
 [What is sent to the provider](../guides/models-and-providers/#what-is-sent-to-the-provider).
 
 ### How long does the provider keep my PDF?
 
 pydelity uploads the PDF to your provider account's file storage for the survey,
-and for assembly's outline when assembly uses another provider. By default
-Anthropic keeps it for 90 days and OpenAI for 30 days. Set
+and for assembly's outline and the domain schema when they use another provider.
+By default Anthropic keeps it for 90 days and OpenAI for 30 days. Set
 `advanced.uploads.expiry_hours` to keep it for less time. Page extraction,
 page-break verification and assembly's other requests send page images inside
 each request, and translation sends only text. See
@@ -256,12 +302,13 @@ Page-break verification makes one request per page break, each with two page
 images. Assembly makes one request per chain of items that runs across pages,
 one for the outline and one per batch of texts for plain versions. Translation
 makes one request per batch of texts and, while `plain_text` is on, one per
-batch of translations for their plain versions. Turning on the verifiers adds a
-request for the survey, each page, each page break and each of assembly's and
-translation's answers, which about doubles the cost. On the command line
-pydelity then asks whether to go ahead. In Python, `pydelity.aestimate` shows
-the estimate without an API key. See
-[The estimate](../guides/costs/#the-estimate).
+batch of translations for their plain versions. The domain schema makes one
+request with the whole PDF. For a 2-page form, its estimate was about $0.36.
+Turning on the verifiers adds a request for the survey, each page, each page
+break and each of assembly's, translation's and the domain schema's answers,
+which about doubles the cost. On the command line pydelity then asks whether to
+go ahead. In Python, `pydelity.aestimate` shows the estimate without an API key.
+See [The estimate](../guides/costs/#the-estimate).
 
 ### Does running it again cost money again?
 
@@ -275,8 +322,9 @@ changes, and a page break is judged again only when one of its two page files or
 something else it depends on changes. Turning the survey's or page extraction's
 verifier on redoes the saved outputs that no verifier reviewed. Turning
 page-break verification's verifier on keeps each saved verdict and asks only for
-its second judgment. Assembly and translation save each model answer, and a run
-asks again only about what changed. See
+its second judgment. Assembly, translation and the domain schema save each model
+answer, and a run asks again only about what changed. New translations or plain
+versions don't make the domain schema ask again. See
 [What gets reused](../guides/reruns/#what-gets-reused).
 
 ### How do I cap what a PDF can cost?
@@ -313,8 +361,8 @@ directly in a notebook cell. The sync versions, such as `pydelity.run`, raise
 
 No. `run.json` records how the run ended and why, and anything already finished
 stays saved, including every page file, verdict file and model answer of
-assembly and translation written before the run stopped. Run the same command
-again to continue. pydelity redoes only what is missing. See
+assembly, translation and the domain schema written before the run stopped. Run
+the same command again to continue. pydelity redoes only what is missing. See
 [After a run that stopped or failed](../guides/reruns/#after-a-run-that-stopped-or-failed).
 
 ### Can I run pydelity on several PDFs at once?
