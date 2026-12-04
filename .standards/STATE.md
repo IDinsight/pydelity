@@ -1,7 +1,8 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
+`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
+`PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,19 +28,12 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
-`Developer implemented decision 2: only each saved proposal's kept schema counts as pydelity's, so a hand undo of the verifier's correction is mapped as the user's edit; Tester reruns verification (F-002; AC-031).`
+`Kind`: `RESUME` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
+`Tester verified that only kept schemas count as pydelity's, replacing one test and adding two, and passed the full gate; recovery frame 1 ends and Reviewer resumes the implementation review (F-002; AC-031).`
 
 ## Recovery
 
-`Active`: `true`
-
-### Frame 1
-
-`From`: `REVIEWING_IMPLEMENTATION` `Owner`: `ARCHITECTING` `FailureType`:
-`ARCHITECTURE` `Reason`:
-`Counting a saved proposal's model schema as pydelity's replaces a user's hand undo of the verifier's correction (F-002; AC-031).`
-`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `TESTING`
+`Active`: `false`
 
 ## Outstanding Obligations
 

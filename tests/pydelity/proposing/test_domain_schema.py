@@ -173,6 +173,29 @@ def _schema_requests(mock: MockProviders) -> list[RecordedRequest]:
     ]
 
 
+def _shortening_verdict(proposal: dict[str, Any]) -> dict[str, object]:
+    """Write a verifier's verdict that shortens a proposal's description.
+
+    Parameters
+    ----------
+    proposal
+        The proposal answer the verifier reviews.
+
+    Returns
+    -------
+    dict[str, object]
+        A verdict that fails the proposal and corrects its description.
+    """
+
+    corrected = copy.deepcopy(proposal)
+    corrected["domain_schema"]["description"] = "An income tax return form."
+    return {
+        "corrected": corrected,
+        "passed": False,
+        "problems": [{"description": "The description is too long.", "ref": None}],
+    }
+
+
 def _stop_first_proposal(
     stop: str, *, mock: MockProviders, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -207,6 +230,32 @@ def _stop_first_proposal(
         return await ask_proposer(*args, **kwargs)
 
     monkeypatch.setattr(domain_schema, "ask_proposer", stop_once)
+
+
+def _undo_correction(proposal: dict[str, Any]) -> tuple[bytes, int]:
+    """Put the model's schema back in ``out/schema_proposed.json`` as a user would.
+
+    The file must hold the verifier's kept correction first. The model's schema is
+    written with another indent than pydelity's, so a file pydelity writes again has
+    other bytes.
+
+    Parameters
+    ----------
+    proposal
+        The proposal answer whose schema the verifier corrected.
+
+    Returns
+    -------
+    tuple[bytes, int]
+        The file's bytes and modification time after the undo.
+    """
+
+    path = Path("out/schema_proposed.json")
+    corrected = _shortening_verdict(proposal)["corrected"]
+    assert isinstance(corrected, dict)
+    assert json.loads(path.read_text(encoding="utf-8")) == corrected["domain_schema"]
+    path.write_text(json.dumps(proposal["domain_schema"], indent=4), encoding="utf-8")
+    return path.read_bytes(), path.stat().st_mtime_ns
 
 
 def _write_user_schema() -> Path:
@@ -256,6 +305,40 @@ def test_a_failed_schema_request_stops_with_the_provider_s_error_and_keeps_the_r
 
     assert _model_agents(mock, since=sent) == ["proposer"]
     assert retried.schema_notes is not None
+
+
+def test_a_kept_correction_left_as_it_is_is_reused_with_no_request(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A ``schema_proposed.json`` holding the verifier's kept correction is pydelity's.
+
+    The verifier shortens the proposal's description, and the correction is kept. A
+    rerun with the same inputs takes the file for pydelity's proposal, sends no
+    request, and leaves the correction in the file.
+    """
+
+    answers = canned_answers(_SCAN)
+    (proposal,) = answers["proposal_answers"]  # ty: ignore[not-iterable]
+    verdict = _shortening_verdict(proposal)
+    corrected = verdict["corrected"]
+    assert isinstance(corrected, dict)
+    mock = mock_providers(**answers, answer_verdicts={"proposer": verdict})
+    pdf = pdf_path(_SCAN)
+    advanced = {"schema": {"verify": True}}
+    pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
+    path = Path("out/schema_proposed.json")
+    assert json.loads(path.read_text(encoding="utf-8")) == corrected["domain_schema"]
+    sent = len(mock.requests)
+
+    again = pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
+
+    assert len(mock.requests) == sent
+    assert again.schema_notes is not None
+    assert again.schema_notes.schema_source == "proposed"
+    assert again.schema_notes.domain_schema == corrected["domain_schema"]
+    assert json.loads(path.read_text(encoding="utf-8")) == corrected["domain_schema"]
 
 
 def test_a_mapping_failing_a_check_goes_back_and_is_kept_with_its_issue(
@@ -358,45 +441,6 @@ def test_a_proposal_failing_a_check_goes_back_with_its_failures_and_passes(
     }
     saved = json.loads(Path("out/schema_proposed.json").read_text(encoding="utf-8"))
     assert saved == proposal["domain_schema"]
-
-
-def test_a_proposed_file_holding_the_model_s_schema_counts_as_pydelity_s(
-    canned_answers: Callable[[str], dict[str, object]],
-    mock_providers: Callable[..., MockProviders],
-    pdf_path: Callable[[str], Path],
-) -> None:
-    """A ``schema_proposed.json`` holding the model's schema is still pydelity's.
-
-    The verifier corrects the proposal's description, and the correction is kept. A
-    run stopped before it wrote the correction to ``schema_proposed.json`` leaves the
-    model's schema there. The next run sends no request, takes the file for
-    pydelity's, and writes the correction to it.
-    """
-
-    answers = canned_answers(_SCAN)
-    (proposal,) = answers["proposal_answers"]  # ty: ignore[not-iterable]
-    corrected = copy.deepcopy(proposal)
-    corrected["domain_schema"]["description"] = "An income tax return form."
-    verdict = {
-        "corrected": corrected,
-        "passed": False,
-        "problems": [{"description": "The description is too long.", "ref": None}],
-    }
-    mock = mock_providers(**answers, answer_verdicts={"proposer": verdict})
-    pdf = pdf_path(_SCAN)
-    advanced = {"schema": {"verify": True}}
-    pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
-    path = Path("out/schema_proposed.json")
-    assert json.loads(path.read_text(encoding="utf-8")) == corrected["domain_schema"]
-    path.write_text(json.dumps(proposal["domain_schema"], indent=2), encoding="utf-8")
-    sent = len(mock.requests)
-
-    result = pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
-
-    assert _model_agents(mock, since=sent) == []
-    assert result.schema_notes is not None
-    assert result.schema_notes.schema_source == "proposed"
-    assert json.loads(path.read_text(encoding="utf-8")) == corrected["domain_schema"]
 
 
 def test_a_proposed_schema_that_is_not_json_stops_the_run_and_is_left_as_it_is(
@@ -745,6 +789,47 @@ def test_an_overwrite_stopped_during_its_proposal_leaves_no_file_of_pydelity_s( 
     assert proposed.schema_notes.schema_source == "proposed"
     saved = json.loads(Path("out/schema_proposed.json").read_text(encoding="utf-8"))
     assert saved == proposal["domain_schema"]
+
+
+def test_an_undone_correction_is_kept_and_mapped_after_a_refused_overwrite(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """An ``overwrite`` run that fails keeps the user's undo of the verifier's fix.
+
+    The user puts the model's schema back over the kept correction, and the proposer
+    refuses the ``overwrite`` run's new proposal. The file keeps its bytes and
+    modification time, and the next run maps the outline to it.
+    """
+
+    answers = canned_answers(_SCAN)
+    (proposal,) = answers["proposal_answers"]  # ty: ignore[not-iterable]
+    mock = mock_providers(
+        **answers | {"proposal_answers": [proposal, REFUSAL]},
+        answer_verdicts={"proposer": _shortening_verdict(proposal)},
+        mapping_answers=[_MAPPING],
+    )
+    pdf = pdf_path(_SCAN)
+    advanced = {"schema": {"verify": True}}
+    pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
+    path = Path("out/schema_proposed.json")
+    undone = _undo_correction(proposal)
+
+    with pytest.raises(SchemaError):
+        pydelity.run(
+            pdf, advanced=advanced, output_dir="out", overwrite=True, pause=False
+        )
+
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == undone
+    sent = len(mock.requests)
+
+    mapped = pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
+
+    assert _model_agents(mock, since=sent) == ["mapper", "verifier"]
+    assert mapped.schema_notes is not None
+    assert mapped.schema_notes.schema_source == "edited"
+    assert path.read_bytes() == undone[0]
 
 
 def test_changing_the_step_s_effort_asks_for_a_new_proposal(
@@ -1121,3 +1206,47 @@ def test_turning_the_verifier_on_later_reviews_the_saved_mapping_and_keeps_its_f
         ("u-p0001-005", "/properties/lines"),
     ]
     assert notes.issues == []
+
+
+def test_undoing_the_verifier_s_correction_by_hand_is_mapped_as_the_user_s_edit(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """Putting the model's schema back over the verifier's kept correction is an edit.
+
+    The verifier shortens the proposal's description, and the correction is kept in
+    ``schema_proposed.json``. The user puts the model's schema back by hand. The next
+    run maps the outline to it with no proposal and leaves the file as it is, and the
+    run after that reuses the mapping.
+    """
+
+    answers = canned_answers(_SCAN)
+    (proposal,) = answers["proposal_answers"]  # ty: ignore[not-iterable]
+    mock = mock_providers(
+        **answers,
+        answer_verdicts={"proposer": _shortening_verdict(proposal)},
+        mapping_answers=[_MAPPING],
+    )
+    pdf = pdf_path(_SCAN)
+    advanced = {"schema": {"verify": True}}
+    pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
+    path = Path("out/schema_proposed.json")
+    undone = _undo_correction(proposal)
+    sent = len(mock.requests)
+
+    mapped = pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
+
+    assert _model_agents(mock, since=sent) == ["mapper", "verifier"]
+    assert mapped.schema_notes is not None
+    assert mapped.schema_notes.schema_source == "edited"
+    assert mapped.schema_notes.domain_schema == proposal["domain_schema"]
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == undone
+    sent = len(mock.requests)
+
+    again = pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
+
+    assert len(mock.requests) == sent
+    assert again.schema_notes is not None
+    assert again.schema_notes.schema_source == "edited"
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == undone
