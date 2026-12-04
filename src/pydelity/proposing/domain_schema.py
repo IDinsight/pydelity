@@ -126,7 +126,7 @@ from pydelity.utils.pdf import PdfInfo
 _EDITED_WAYS_ON = (
     "pydelity keeps an edited schema_proposed.json as your schema and never replaces "
     "it. To go on, fix the file, delete it to drop your edit, or rerun with overwrite "
-    "(--overwrite/-o), which redoes every step."
+    "and the pause off (--overwrite --no-pause), which redoes every step."
 )
 
 # A mapping's and a proposal's kinds, the start of their answer files' names.
