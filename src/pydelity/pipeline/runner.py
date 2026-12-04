@@ -26,6 +26,8 @@ otherwise in the domain schema. Before the verdicts exist, assembly is estimated
 one chain across each break's two pages, and, when page-break verification's verifier
 is on, a decision at each break counts in the request count. Before ``document.json``
 exists, translation and the domain schema are estimated from every page's text layer.
+Translation is counted as sending every text, so with ``pause`` on such an estimate
+leaves out the domain schema when translation runs.
 
 ``run.json`` is written when the run starts, with status ``running``, and again when
 it ends: ``completed``, ``paused`` (after a new survey, new page files or new verdict
@@ -511,10 +513,11 @@ async def _assembly(
     follows
         The later steps of this run, translation and the domain schema, that come
         after assembly unless the run pauses first, so an estimate made here covers
-        them and checks their API keys.
+        those the run is expected to reach and checks their API keys.
     pause
         Whether the run pauses after assembly when it asks for a decision, a chain
-        or the outline.
+        or the outline, and before the domain schema when translation asks for new
+        translations.
     """
 
     config, survey = run.config, run.survey
@@ -547,7 +550,7 @@ async def _assembly(
             result = await _ask_assembly_model(
                 plan,
                 confirm=confirm,
-                follows=() if pause and _new_answers_planned(plan) else follows,
+                follows=_assembly_follows(plan, follows=follows, pause=pause),
                 run=run,
                 step=step,
             )
@@ -693,6 +696,43 @@ def _assembly_estimate(
         *_translation_estimate(plan, config=config, facts=facts),
         *_schema_estimate(plan, config=config, facts=facts, source=source),
     ]
+
+
+def _assembly_follows(
+    plan: AssemblyPlan, *, follows: Collection[str], pause: bool
+) -> Collection[str]:
+    """Find the later steps that an estimate made in assembly covers.
+
+    With ``pause`` on, the run stops after assembly when it asks for a decision, a
+    chain or the outline. Otherwise translation, when it runs, translates the new
+    document. Its estimate counts every text as sent for its translation, so the run
+    is expected to stop after translation, before the domain schema.
+
+    Parameters
+    ----------
+    plan
+        Assembly's plan, which builds a new document.
+    follows
+        The later steps of this run, translation and the domain schema, that come
+        after assembly unless the run pauses first.
+    pause
+        Whether the run pauses after assembly when it asks for a decision, a chain or
+        the outline, and before the domain schema when translation asks for new
+        translations.
+
+    Returns
+    -------
+    Collection[str]
+        ``follows`` without the steps the run is expected to pause before.
+    """
+
+    if not pause:
+        return follows
+    if _new_answers_planned(plan):
+        return ()
+    if _TRANSLATION_STEP in follows:
+        return (_TRANSLATION_STEP,)
+    return follows
 
 
 def _assembly_summary(document: DocumentFile, *, reused: bool, run: _Run) -> str:
@@ -2899,14 +2939,19 @@ def _schema_estimate(
     list[StepEstimate]
         The step's estimate: from the saved ``document.json`` when assembly would
         reuse it, otherwise from the text layer; nothing when ``source`` is
-        ``None``, or when the run would pause before the step.
+        ``None``, or when the run would pause before the step. With ``pause`` on,
+        a new document pauses the run before the step when assembly asks for a
+        decision, a chain or the outline, or when translation runs, since its
+        estimate counts every text as sent for its translation.
     """
 
     if source is None:
         return []
     document = plan.saved
     if document is None:
-        if config.pause and _new_answers_planned(plan):
+        if config.pause and (
+            _new_answers_planned(plan) or config.translate_to is not None
+        ):
             return []
         return _schema_before_document(config=config, facts=facts, source=source)
     if (
@@ -3712,7 +3757,10 @@ async def run_estimate(*, config: Config) -> CostEstimate:
     every page's text-layer text. The domain schema is covered unless
     ``document_only`` is on, when the run would reach it: its request, unless its
     outputs or answer would be reused, from the saved ``document.json`` when assembly
-    would reuse it, and otherwise from every page's text layer.
+    would reuse it, and otherwise from every page's text layer. With ``pause`` on, it
+    is left out before ``document.json`` exists when translation runs, since
+    translation is counted as sending every text, which pauses the run before the
+    domain schema.
 
     Parameters
     ----------
