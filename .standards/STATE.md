@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,20 +27,12 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`: `NONE`
-`Reason`:
-`Implementation review passed again with the --overwrite --no-pause way on and its tests (F-003; AC-031, AC-061); Documenter corrects the guide and FAQ advice, then final review resumes.`
+`Kind`: `RESUME` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
+`Rerun boundary passed: the docs now name --overwrite --no-pause to replace an edited schema_proposed.json (F-003) and fix the final review's L1 to L8; frame 1 popped.`
 
 ## Recovery
 
-`Active`: `true`
-
-### Frame 1
-
-`From`: `REVIEWING_FINAL` `Owner`: `ARCHITECTING` `FailureType`: `ARCHITECTURE`
-`Reason`:
-`F-003: with the default pause, rerunning with overwrite redoes only the survey, so it never replaces an edited or broken schema_proposed.json as the error and docs say (AC-031, AC-061).`
-`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
+`Active`: `false`
 
 ## Outstanding Obligations
 

@@ -135,7 +135,11 @@ The report gives the source as "edited by you in schema_proposed.json". pydelity
 never writes to an edited file, so your edit stays through later runs, also when
 the document changes. To drop your edit, delete the file. The next run writes
 the proposal again, with no request when its answer is still saved in `schema/`.
-A run with `overwrite` on also replaces your edit, with a new proposal.
+To replace your edit with a new proposal, rerun with `--overwrite --no-pause`
+(`overwrite=True, pause=False` in Python), which redoes every step. With the
+pause on, an `overwrite` run redoes the survey and pauses there, before the
+domain schema, so your edit stays. See
+[Redo everything](../reruns/#redo-everything).
 
 pydelity tells its own file from an edit by comparing the file with the schema
 kept from each proposal saved in `schema/`, apart from spacing and key order.
@@ -151,7 +155,7 @@ This comparison has limits:
   another file and set `schema` to that file.
 - Deleting `schema/`, or a proposal's answer file in it, leaves nothing to
   compare with. An unedited `schema_proposed.json` then counts as an edit from
-  then on. Delete the file too, or run with `overwrite`.
+  then on. Delete the file too, or rerun with `--overwrite --no-pause`.
 - If a run is killed while it writes the verifier's correction of a saved
   proposal, the file can keep the model's schema. The next run then maps it as
   your edit and says so. Delete the file to get the correction back with no
@@ -164,8 +168,11 @@ code 2:
 ```text
 The domain schema in /path/to/pydelity-output/document/schema_proposed.json cannot be used:
 - not valid JSON at line 35, column 13: Expecting ':' delimiter
-pydelity keeps an edited schema_proposed.json as your schema and never replaces it. To go on, fix the file, delete it to drop your edit, or rerun with overwrite (--overwrite/-o), which redoes every step.
+pydelity keeps an edited schema_proposed.json as your schema and never replaces it. To go on, fix the file, delete it to drop your edit, or rerun with overwrite and the pause off (--overwrite --no-pause), which redoes every step.
 ```
+
+Deleting the file costs nothing when the proposal is still saved in `schema/`.
+`--overwrite --no-pause` pays for every step again.
 
 ## Use your own schema
 
@@ -178,8 +185,9 @@ pydelity document.pdf --schema my_schema.json
 
 A path in a config file is relative to the config file. pydelity checks the file
 before any request, then the model maps the outline to it. pydelity never writes
-to your file, and it doesn't read `schema_proposed.json` while `schema` is set.
-The summary line names the schema as yours:
+to your file. While `schema` is set, the domain schema doesn't use
+`schema_proposed.json`, and an `overwrite` run removes it only if pydelity wrote
+it. The summary line names the schema as yours:
 
 ```text
 schema completed (user schema; 2 sections mapped, 0 left out; 0 issues)
@@ -236,14 +244,15 @@ Follow these rules:
 - Annotations whose names start with `x-`, such as `x-units` above, are kept as
   they are. pydelity reads only `x-key` and `x-verbatim`.
 
-Your schema need not have an `other_text` property. A proposal always has one at
-its root, an array of objects with the `text` as printed and its `kind`, for
-text that fits none of the record types. Your schema gets only the `keywords`,
-`keys` and `verbatim` checks, so its enum values need not be printed in the
-document.
+Your schema need not have an `other_text` property. pydelity asks for one at the
+root of every proposal, an array of objects with the `text` as printed and its
+`kind`, for text that fits none of the record types. A proposal that still lacks
+it after the retries is used, and the failure goes on the review list. Your
+schema gets only the `keywords`, `keys` and `verbatim` checks, so its enum
+values need not be printed in the document.
 
-A file that breaks the rules stops the run before anything is sent, with every
-problem listed, and the command exits with code 2:
+A file that breaks the rules stops the run before anything is sent, with its
+problems listed, and the command exits with code 2:
 
 ```text
 The domain schema in /path/to/bad_schema.json cannot be used:
@@ -252,8 +261,11 @@ The domain schema in /path/to/bad_schema.json cannot be used:
 - verbatim: at /properties/score, "x-verbatim" is only for strings: a "type" of "string", or of "string" and "null"
 ```
 
-In Python, the error is a `ConfigError`. See the
-[domain schema checks](../../reference/schema-checks/) for each rule in full.
+A file that isn't valid JSON, repeats a name in an object, or whose top level
+isn't an object gets only that problem listed, because the other checks don't
+run on it. Fix it, and the next run lists any others. In Python, the error is a
+`ConfigError`. See the [domain schema checks](../../reference/schema-checks/)
+for each rule in full.
 
 ## Choose the model
 
@@ -354,9 +366,12 @@ so they don't ask again. A document assembled again with other content does.
 `schema_notes.json` is reused as it is when it matches, and a damaged one is
 written again from the saved answer.
 
-With `overwrite` on, the step removes its own `schema_proposed.json`, empties
-`schema/` and asks again. An edited `schema_proposed.json` stays until the new
-proposal replaces it, so an `overwrite` run that fails keeps your edit.
+When an `overwrite` run reaches the domain schema, the step removes its own
+`schema_proposed.json`, empties `schema/` and asks again. An edited
+`schema_proposed.json` stays until the new proposal replaces it, so an
+`overwrite` run that fails keeps your edit. With the pause on, an `overwrite`
+run pauses after its new survey and doesn't reach the domain schema, so add
+`--no-pause` (`pause=False` in Python).
 
 The domain schema sends one request at a time. Its requests stream, so
 `advanced.schema.request_timeout_seconds` (3,600 by default) limits each wait

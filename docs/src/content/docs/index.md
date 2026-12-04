@@ -82,8 +82,8 @@ review.
 
 9. Run the same command a fourth time to assemble the document. pydelity reuses
    the earlier steps' outputs, shows what assembly will likely cost and asks
-   again. It writes `pydelity-output/document/document.json` and stops so you
-   can check it.
+   again. It writes `pydelity-output/document/document.json` and, when the model
+   decided how content joins or made the outline, stops so you can check it.
 
 10. Reload `report.html` to see the document's units in reading order, its
     outline and its plain versions.

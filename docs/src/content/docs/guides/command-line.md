@@ -205,11 +205,11 @@ Once the PDF is open and the output folder is ready, a run that stops or fails
 still writes `run.json` and `report.html`, and keeps whatever it finished,
 including every page file, verdict file and model answer of assembly,
 translation and the domain schema already written. Running the same command
-again picks up from there. See [Rerun and resume](../reruns/). Two failures come
-before that and write no `run.json` or `report.html`. A `--pages` value past the
-PDF's last page ends with a settings error (exit code `2`) before the output
-folder is created or changed. An output folder that can't be created, such as
-one whose path runs through a file, ends with Python's error for it (exit code
-`1`). A domain schema of yours, or an edited `schema_proposed.json`, that fails
-its checks writes no `run.json` or `report.html` either. The run ends with a
-settings error (exit code `2`) before the survey.
+again picks up from there. See [Rerun and resume](../reruns/). Three failures
+write no `run.json` or `report.html`. A `--pages` value past the PDF's last page
+ends with a settings error (exit code `2`) before the output folder is created
+or changed. An output folder that can't be created, such as one whose path runs
+through a file, ends with Python's error for it (exit code `1`). A domain schema
+of yours, or an edited `schema_proposed.json`, that fails its checks ends with a
+settings error (exit code `2`) once the output folder is ready, before the
+survey.

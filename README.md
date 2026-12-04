@@ -112,8 +112,9 @@ files, asks again and stops so you can check the verdicts:
 pydelity document.pdf
 ```
 
-Run it a fourth time to assemble the document. It writes `document.json` and
-stops so you can check it:
+Run it a fourth time to assemble the document. It writes `document.json` and,
+when the model decided how content joins or made the outline, stops so you can
+check it:
 
 ```sh
 pydelity document.pdf
@@ -122,7 +123,8 @@ pydelity document.pdf
 Run it a fifth time to make the domain schema. It writes `schema_proposed.json`,
 a JSON Schema for the PDF's content, and `schema_notes.json`, which says where
 each section of the outline goes in it. If you edit `schema_proposed.json`,
-later runs keep your edit and use it:
+later runs keep your edit and use it, until you delete the file or rerun with
+`--overwrite --no-pause`:
 
 ```sh
 pydelity document.pdf

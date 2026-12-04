@@ -197,7 +197,8 @@ that made new translations stops again, before the domain schema. See
 
 ## Make the domain schema
 
-Run the same command a fifth time, with `--translate-to fr` if you translated:
+Run the same command again, a fifth time, or a sixth with `--translate-to fr` if
+you translated:
 
 ```sh
 pydelity document.pdf

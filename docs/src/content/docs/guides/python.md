@@ -256,9 +256,13 @@ if notes is not None:
 
 To map the outline to your own schema, pass `schema="my_schema.json"`. Your
 schema, or an edited `schema_proposed.json`, is checked before any request, and
-a schema that fails a check raises a `ConfigError` that lists every problem.
-`apropose_schema` returns `None` when a page has no current page file, as
-`aassemble` does. See [Make the domain schema](../domain-schema/) and the
+a schema that fails a check raises a `ConfigError` that lists its problems. To
+replace an edited `schema_proposed.json` with a new proposal, pass
+`overwrite=True`. `apropose_schema` never pauses, so it redoes every step and
+replaces the file. With `arun`, pass `pause=False` too, because an `overwrite`
+run with the pause on stops after its new survey. `apropose_schema` returns
+`None` when a page has no current page file, as `aassemble` does. See
+[Make the domain schema](../domain-schema/) and the
 [schema_notes.json reference](../../reference/schema-notes-json/).
 
 To end `arun` once `document.json` is written, with no domain schema, pass

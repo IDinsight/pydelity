@@ -128,8 +128,9 @@ The evidence pack holds no plain versions or translations, so new translations,
 step reuses the answer saved in `schema/` for the same inputs, and asks the
 model only when there is none. So going back to the proposal, or to a schema you
 used before, reuses its saved answer. pydelity never replaces an edited
-`schema_proposed.json` unless you use `overwrite`. See
-[Make the domain schema](../domain-schema/#answers-are-saved).
+`schema_proposed.json` unless an `overwrite` run reaches the domain schema,
+which needs the pause off. See
+[Edit the proposed schema](../domain-schema/#edit-the-proposed-schema).
 
 By default the output folder is named after the PDF, so a renamed PDF also gets
 a new, empty output folder unless you set `output_dir`.
@@ -195,10 +196,11 @@ the `schema_proposed.json` that pydelity wrote. Without `schema` set, the new
 proposal also replaces an edited `schema_proposed.json`. The upload is still
 reused.
 
-With the pause on, an `overwrite` run redoes the survey and then pauses. Leave
-`--overwrite` off on the next run, or the survey is redone again. That next run
-reuses each page file whose inputs the new survey didn't change. To redo every
-step, every page included, in one run, add `--no-pause`:
+With the pause on, an `overwrite` run redoes the survey and then pauses. It
+doesn't reach the domain schema, so an edited `schema_proposed.json` stays.
+Leave `--overwrite` off on the next run, or the survey is redone again. That
+next run reuses each page file whose inputs the new survey didn't change. To
+redo every step, every page included, in one run, add `--no-pause`:
 
 ```sh
 pydelity document.pdf --overwrite --no-pause

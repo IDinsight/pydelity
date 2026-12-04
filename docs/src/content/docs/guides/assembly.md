@@ -153,11 +153,13 @@ Assembly joins what the verdicts link, so check the verdicts in `report.html`
 before you pay for assembly. Then run the same command again. The next run
 reuses the survey, the page files and the verdicts and goes on to assembly.
 
-A new PDF therefore takes five runs: the survey, page extraction, page-break
-verification, assembly, then the domain schema. The run that assembles the
-document goes on to the domain schema, or to translation when `translate_to` is
-set, unless assembly asked the model for a decision, a chain or the outline.
-Then that run stops before the next step, so you can check the document. See
+A new PDF therefore takes up to five runs: the survey, page extraction,
+page-break verification, assembly, then the domain schema. With `translate_to`
+set it can take six, because a run that made new translations stops again before
+the domain schema. The run that assembles the document goes on to the domain
+schema, or to translation when `translate_to` is set, unless assembly asked the
+model for a decision, a chain or the outline. Then that run stops before the
+next step, so you can check the document. See
 [Check the document first](../domain-schema/#check-the-document-first). To run
 every step without stopping, turn the pause off with `--no-pause` (`-np`),
 `pause: false` in a config file or `pause=False` in Python. A run that reuses

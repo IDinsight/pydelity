@@ -184,7 +184,8 @@ example that every enum value is printed in the document. See
 
 Yes. Edit `schema_proposed.json` and run again. pydelity sees the edit, checks
 the file and maps the outline to your version, and it never overwrites the edit.
-Delete the file, or run with `overwrite`, to get a proposal again. See
+Delete the file, or rerun with `--overwrite --no-pause`, to get a proposal
+again. Deleting it costs nothing when the proposal is still saved. See
 [Edit the proposed schema](../guides/domain-schema/#edit-the-proposed-schema).
 
 ### Can I use my own schema?
