@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,12 +27,20 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
-`Documentation complete: AC-046 and AC-048 to AC-053 met, no discrepancies; AC-054 to AC-057 are the user's real runs, still to do.`
+`Kind`: `FAILURE` `From`: `REVIEWING_FINAL` `FailureType`: `ARCHITECTURE`
+`Reason`:
+`F-003: with the default pause, rerunning with overwrite redoes only the survey, so it never replaces an edited or broken schema_proposed.json as the error and docs say (AC-031, AC-061).`
 
 ## Recovery
 
-`Active`: `false`
+`Active`: `true`
+
+### Frame 1
+
+`From`: `REVIEWING_FINAL` `Owner`: `ARCHITECTING` `FailureType`: `ARCHITECTURE`
+`Reason`:
+`F-003: with the default pause, rerunning with overwrite redoes only the survey, so it never replaces an edited or broken schema_proposed.json as the error and docs say (AC-031, AC-061).`
+`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 
