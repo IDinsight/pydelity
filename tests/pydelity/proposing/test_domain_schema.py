@@ -12,6 +12,7 @@ import json
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 # Third Party Library
 import pytest
@@ -27,6 +28,7 @@ from pydelity.errors import (
     PydelityWarning,
     SchemaError,
 )
+from pydelity.proposing import domain_schema
 from pydelity.proposing.prompts import evidence_pack
 from tests.fixtures.mock_providers import REFUSAL, MockProviders, RecordedRequest
 
@@ -169,6 +171,42 @@ def _schema_requests(mock: MockProviders) -> list[RecordedRequest]:
         for request in mock.requests
         if request.agent in agents or request.reviews in agents
     ]
+
+
+def _stop_first_proposal(
+    stop: str, *, mock: MockProviders, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stop the next proposal request with a provider error or Ctrl+C.
+
+    Proposal requests after it are sent as usual.
+
+    Parameters
+    ----------
+    stop
+        ``provider error`` to make the provider reject the request, or
+        ``interruption`` to press Ctrl+C as it is sent.
+    mock
+        The stand-in server.
+    monkeypatch
+        The test's monkeypatch, to wrap the proposal request.
+    """
+
+    ask_proposer = domain_schema.ask_proposer
+    stopped: list[str] = []
+
+    async def stop_once(*args: Any, **kwargs: Any) -> object:  # noqa: ANN401 - the request's arguments
+        """Stop the first call, then send each later proposal request as usual."""
+
+        if not stopped:
+            stopped.append(stop)
+            if stop == "interruption":
+                raise KeyboardInterrupt
+            mock.add_fault(
+                message="The request is not valid.", route="model", status=400
+            )
+        return await ask_proposer(*args, **kwargs)
+
+    monkeypatch.setattr(domain_schema, "ask_proposer", stop_once)
 
 
 def _write_user_schema() -> Path:
@@ -320,6 +358,45 @@ def test_a_proposal_failing_a_check_goes_back_with_its_failures_and_passes(
     }
     saved = json.loads(Path("out/schema_proposed.json").read_text(encoding="utf-8"))
     assert saved == proposal["domain_schema"]
+
+
+def test_a_proposed_file_holding_the_model_s_schema_counts_as_pydelity_s(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A ``schema_proposed.json`` holding the model's schema is still pydelity's.
+
+    The verifier corrects the proposal's description, and the correction is kept. A
+    run stopped before it wrote the correction to ``schema_proposed.json`` leaves the
+    model's schema there. The next run sends no request, takes the file for
+    pydelity's, and writes the correction to it.
+    """
+
+    answers = canned_answers(_SCAN)
+    (proposal,) = answers["proposal_answers"]  # ty: ignore[not-iterable]
+    corrected = copy.deepcopy(proposal)
+    corrected["domain_schema"]["description"] = "An income tax return form."
+    verdict = {
+        "corrected": corrected,
+        "passed": False,
+        "problems": [{"description": "The description is too long.", "ref": None}],
+    }
+    mock = mock_providers(**answers, answer_verdicts={"proposer": verdict})
+    pdf = pdf_path(_SCAN)
+    advanced = {"schema": {"verify": True}}
+    pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
+    path = Path("out/schema_proposed.json")
+    assert json.loads(path.read_text(encoding="utf-8")) == corrected["domain_schema"]
+    path.write_text(json.dumps(proposal["domain_schema"], indent=2), encoding="utf-8")
+    sent = len(mock.requests)
+
+    result = pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
+
+    assert _model_agents(mock, since=sent) == []
+    assert result.schema_notes is not None
+    assert result.schema_notes.schema_source == "proposed"
+    assert json.loads(path.read_text(encoding="utf-8")) == corrected["domain_schema"]
 
 
 def test_a_proposed_schema_that_is_not_json_stops_the_run_and_is_left_as_it_is(
@@ -502,6 +579,42 @@ def test_a_user_schema_set_or_removed_reruns_only_the_domain_schema(
     assert removed.schema_notes.sections == first.schema_notes.sections
 
 
+def test_an_edit_is_kept_and_mapped_after_a_refused_overwrite(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """An ``overwrite`` run that fails keeps the user's edit for the next run to map.
+
+    The proposer refuses the new proposal. The edited ``schema_proposed.json`` keeps
+    its bytes and modification time, and the next run maps the outline to it.
+    """
+
+    answers = canned_answers(_SCAN)
+    (proposal,) = answers["proposal_answers"]  # ty: ignore[not-iterable]
+    mock = mock_providers(
+        **answers | {"proposal_answers": [proposal, REFUSAL]},
+        mapping_answers=[_MAPPING],
+    )
+    pdf = pdf_path(_SCAN)
+    pydelity.run(pdf, output_dir="out", pause=False)
+    path = Path("out/schema_proposed.json")
+    edited = (_edit_proposed(), path.stat().st_mtime_ns)
+
+    with pytest.raises(SchemaError):
+        pydelity.run(pdf, output_dir="out", overwrite=True, pause=False)
+
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == edited
+    sent = len(mock.requests)
+
+    mapped = pydelity.run(pdf, output_dir="out", pause=False)
+
+    assert _model_agents(mock, since=sent) == ["mapper"]
+    assert mapped.schema_notes is not None
+    assert mapped.schema_notes.schema_source == "edited"
+    assert path.read_bytes() == edited[0]
+
+
 def test_an_edited_proposal_is_mapped_again_and_kept_after_the_document_changes(
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
@@ -582,6 +695,56 @@ def test_an_outline_with_no_sections_still_gets_a_schema_and_notes(
     assert user.schema_notes is not None
     assert (user.schema_notes.schema_source, user.schema_notes.sections) == ("user", [])
     assert user.schema_notes.answer is None
+
+
+@pytest.mark.parametrize(
+    ("stop", "raised"),
+    [
+        ("interruption", KeyboardInterrupt),
+        ("provider error", ProviderError),
+        ("refusal", SchemaError),
+    ],
+    ids=["interruption", "provider-error", "refusal"],
+)
+def test_an_overwrite_stopped_during_its_proposal_leaves_no_file_of_pydelity_s(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    monkeypatch: pytest.MonkeyPatch,
+    pdf_path: Callable[[str], Path],
+    raised: type[BaseException],
+    stop: str,
+) -> None:
+    """An ``overwrite`` run stopped during its proposal request removes pydelity's file.
+
+    ``schema_proposed.json`` held pydelity's proposal. After the stopped run it is
+    gone and ``schema/`` is empty, so the next run proposes again instead of taking
+    the old file for the user's edit.
+    """
+
+    answers = canned_answers(_SCAN)
+    (proposal,) = answers["proposal_answers"]  # ty: ignore[not-iterable]
+    if stop == "refusal":
+        answers |= {"proposal_answers": [proposal, REFUSAL, proposal]}
+    mock = mock_providers(**answers)
+    pdf = pdf_path(_SCAN)
+    pydelity.run(pdf, output_dir="out", pause=False)
+    if stop != "refusal":
+        _stop_first_proposal(stop, mock=mock, monkeypatch=monkeypatch)
+
+    with pytest.raises(raised):
+        pydelity.run(pdf, output_dir="out", overwrite=True, pause=False)
+
+    assert not Path("out/schema_proposed.json").exists()
+    assert not list(Path("out/schema").glob("*.json"))
+    sent = len(mock.requests)
+
+    proposed = pydelity.run(pdf, output_dir="out", pause=False)
+
+    assert _model_agents(mock, since=sent) == ["proposer"]
+    assert proposed.schema_notes is not None
+    assert proposed.schema_notes.schema_source == "proposed"
+    saved = json.loads(Path("out/schema_proposed.json").read_text(encoding="utf-8"))
+    assert saved == proposal["domain_schema"]
 
 
 def test_changing_the_step_s_effort_asks_for_a_new_proposal(
@@ -692,6 +855,52 @@ def test_overwrite_replaces_an_edited_proposal_with_a_new_one(
     saved = json.loads(Path("out/schema_proposed.json").read_text(encoding="utf-8"))
     assert saved == proposal["domain_schema"]
     assert len(list(Path("out/schema").glob("proposal-*.json"))) == 1
+
+
+@pytest.mark.parametrize(
+    ("agent", "edit", "source"),
+    [("proposer", False, "proposed"), ("mapper", True, "edited")],
+    ids=["proposal", "edit"],
+)
+def test_overwrite_with_a_user_schema_removes_only_pydelity_s_proposal(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    agent: str,
+    canned_answers: Callable[[str], dict[str, object]],
+    edit: bool,
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    source: str,
+) -> None:
+    """``overwrite`` with ``schema`` set removes pydelity's proposal and keeps an edit.
+
+    The run maps the outline to the user's schema. The next run without ``schema``
+    proposes again when ``schema_proposed.json`` was pydelity's, and maps the user's
+    edit, its bytes unchanged, when it was edited.
+    """
+
+    answers = canned_answers(_SCAN)
+    (proposal,) = answers["proposal_answers"]  # ty: ignore[not-iterable]
+    mock = mock_providers(**answers, mapping_answers=[_MAPPING])
+    pdf = pdf_path(_SCAN)
+    pydelity.run(pdf, output_dir="out", pause=False)
+    path = Path("out/schema_proposed.json")
+    edited = _edit_proposed() if edit else None
+
+    mapped = pydelity.run(
+        pdf, output_dir="out", overwrite=True, pause=False, schema=_write_user_schema()
+    )
+
+    assert mapped.schema_notes is not None
+    assert mapped.schema_notes.schema_source == "user"
+    assert (path.read_bytes() if path.exists() else None) == edited
+    sent = len(mock.requests)
+
+    later = pydelity.run(pdf, output_dir="out", pause=False)
+
+    assert _model_agents(mock, since=sent) == [agent]
+    assert later.schema_notes is not None
+    assert later.schema_notes.schema_source == source
+    expected = json.loads(edited) if edited else proposal["domain_schema"]
+    assert json.loads(path.read_text(encoding="utf-8")) == expected
 
 
 def test_the_proposal_and_its_verifier_run_on_openai(
