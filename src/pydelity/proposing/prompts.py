@@ -25,6 +25,10 @@ The mapping request, for a schema the user gave or edited, carries the PDF, then
 ``Domain schema mapping.``, the evidence pack and the schema as one line of JSON. Its
 answer gives each section of the outline its place in that schema, or a reason to
 leave it out, and never changes the schema.
+
+A verifier request carries the PDF and the text of the answer's request, then the
+answer and the checks it still fails. Its instructions are the proposer's or the
+mapper's, without the user's, then how to review, then the user's instructions.
 """
 
 # Standard Library
@@ -88,6 +92,24 @@ node by the keywords and names that lead to it from the root: "" for the root, t
 "/properties/<name>", "/items", "/anyOf/<n>" or "/$defs/<name>" for each step, with \
 "~" written "~0" and "/" written "~1" in a name, such as \
 "/properties/grades/items"."""
+
+# How the verifier reviews an answer, after the instructions the answer was given.
+_REVIEW = """\
+How to review. Check the answer to review against what the request shows and the \
+instructions above. When it follows them and nothing material is wrong, set passed \
+to true, with no problems and corrected null. Otherwise set passed to false and list \
+each problem: in ref, the ID of the section's heading unit or the JSON Pointer of the \
+schema node it is about, as the request and the answer name them, or null when it is \
+about none in particular; and a description that says what is wrong and where, so \
+that a person can find it. Then set corrected to the whole answer again with every \
+problem fixed, in the answer's format and following the same instructions. Start \
+from the answer, fix what is wrong and keep what is right. List only problems that \
+change what the answer says, not matters of taste. Set corrected to null only when \
+you cannot correct the answer.
+
+The checks the answer still fails come after it. Code runs them to test the answer's \
+form and consistency, and a correction must pass them. Your correction is checked by \
+code too, and you will be told what to fix if a check fails."""
 
 # The version of the domain schema's prompts, which answers' fingerprints cover.
 PROMPT_VERSION = 1
@@ -514,5 +536,34 @@ def proposer_instructions(instructions: str | None) -> str:
         "belongs to the record but fits none of its fields.\n\n"
         f"{_SECTIONS}\n\n"
         f"{_CHECKED}"
+    )
+    return with_user_instructions(system_message, instructions, subject="domain schema")
+
+
+def verifier_instructions(rules: str, *, instructions: str | None) -> str:
+    """Write a verifier request's instructions.
+
+    Parameters
+    ----------
+    rules
+        The instructions the answer to review was given, without the user's
+        instructions: ``proposer_instructions(None)`` or
+        ``mapper_instructions(None)``.
+    instructions
+        The user's domain schema instructions, or ``None``.
+
+    Returns
+    -------
+    str
+        The task, the answer's instructions, how to review, and the user's
+        instructions when set.
+    """
+
+    system_message = (
+        "You review an answer that another model gave to the request that follows, "
+        "and correct it where it is wrong. You check that model's work and do not "
+        "answer from scratch.\n\n"
+        "The instructions the other model was given, which a correction follows "
+        f"too:\n\n{rules}\n\n{_REVIEW}"
     )
     return with_user_instructions(system_message, instructions, subject="domain schema")

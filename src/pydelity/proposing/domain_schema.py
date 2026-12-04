@@ -34,6 +34,13 @@ a matching fingerprint and source, ``overwrite`` is not set, and for a proposal
 Otherwise a saved answer with a matching fingerprint is written out again with no
 request. A ``schema_notes.json`` that cannot be read is warned about and written
 again. With ``overwrite`` set, ``schema/`` is emptied before the request.
+
+While the verifier is on, it reviews each proposal or mapping that no verifier has
+reviewed, the saved ones included, and the answer file is written again with the
+review. So turning the verifier on later asks for no new answer. Its correction is used
+in place of the answer when it passes every check, and the problems it found are
+otherwise review issues. Notes written from an answer no verifier reviewed are not
+used as they are while the verifier is on.
 """
 
 # Standard Library
@@ -52,10 +59,20 @@ from pydantic import JsonValue
 
 # Package Library
 from pydelity.assembling.llm import StepModel
-from pydelity.assembling.schemas import AnswerRecord, DocumentFile
+from pydelity.assembling.schemas import (
+    AnswerRecord,
+    AnswerVerification,
+    DocumentFile,
+    VerifierOutcome,
+)
 from pydelity.config.schemas import Config
 from pydelity.errors import ConfigError
-from pydelity.proposing.llm import ask_mapper, ask_proposer
+from pydelity.proposing.llm import (
+    ask_mapper,
+    ask_proposer,
+    verify_mapping,
+    verify_proposal,
+)
 from pydelity.proposing.prompts import (
     PROMPT_VERSION,
     EvidencePack,
@@ -65,8 +82,10 @@ from pydelity.proposing.prompts import (
 from pydelity.proposing.schemas import (
     MappingAnswerFile,
     MappingInputs,
+    MappingVerifierVerdict,
     ProposalAnswerFile,
     ProposalInputs,
+    ProposalVerifierVerdict,
     SchemaNotesFile,
     SchemaSettings,
     SectionAnswer,
@@ -262,6 +281,7 @@ def _current(
     fingerprint: str,
     output_folder: Path,
     source: "SchemaSource",
+    verify: bool,
 ) -> bool:
     """Tell whether the notes, and for a proposal its file, can be used as they are.
 
@@ -275,13 +295,15 @@ def _current(
         The output folder.
     source
         The schema the step uses.
+    verify
+        Whether the domain schema's verifier is on.
 
     Returns
     -------
     bool
         Whether the notes were written for these inputs from this source and file,
-        and for a proposal, whether ``schema_proposed.json`` reads cleanly and holds
-        the notes' schema.
+        from a reviewed answer or none while the verifier is on, and for a proposal,
+        whether ``schema_proposed.json`` reads cleanly and holds the notes' schema.
     """
 
     if (
@@ -289,6 +311,9 @@ def _current(
         or notes.schema_source != source.kind
         or notes.schema_file != source.schema_file
     ):
+        return False
+    # Notes from an answer no verifier reviewed are written again after its review.
+    if verify and notes.answer is not None and not notes.verified:
         return False
     if source.kind != "proposed":
         return True
@@ -384,6 +409,37 @@ def _notes_fingerprint(inputs: MappingInputs | ProposalInputs) -> str:
     )
 
 
+def _outcome(
+    verification: AnswerVerification[MappingVerifierVerdict]
+    | AnswerVerification[ProposalVerifierVerdict]
+    | None,
+) -> VerifierOutcome | None:
+    """Summarize the verifier's review of an answer for ``schema_notes.json``.
+
+    Parameters
+    ----------
+    verification
+        The review in the answer file, or ``None`` when no verifier reviewed it.
+
+    Returns
+    -------
+    VerifierOutcome | None
+        Whether the verifier passed the answer, its problems, and whether its
+        correction is used, or ``None`` with no review.
+    """
+
+    if verification is None:
+        return None
+    verdict = verification.verdict
+    return VerifierOutcome(
+        attempts=verification.attempts,
+        correction_applied=verification.correction_applied,
+        correction_failures=verification.correction_failures,
+        passed=verdict.passed,
+        problems=verdict.problems,
+    )
+
+
 def _proposed_schemas(output_folder: Path) -> set[str]:
     """Find the canonical hashes of the schemas of the proposals saved in ``schema/``.
 
@@ -414,6 +470,77 @@ def _proposed_schemas(output_folder: Path) -> set[str]:
         except ValueError:
             continue
     return hashes
+
+
+async def _review(  # noqa: PLR0913 - the answer, the plan and the request's parts
+    answer_file: MappingAnswerFile | ProposalAnswerFile,
+    *,
+    config: Config,
+    model: StepModel,
+    on_attached: Callable[[PdfTransport], None],
+    pdf: PdfInfo,
+    plan: "SchemaPlan",
+) -> MappingAnswerFile | ProposalAnswerFile:
+    """Ask the verifier to review an answer, and save its answer file again.
+
+    Parameters
+    ----------
+    answer_file
+        The proposal or mapping, with no review.
+    config
+        The run's settings.
+    model
+        The domain schema's model and settings.
+    on_attached
+        Called with how the request carries the PDF, each time the PDF is attached.
+    pdf
+        The PDF.
+    plan
+        The step's plan.
+
+    Returns
+    -------
+    MappingAnswerFile | ProposalAnswerFile
+        The answer file with its review, saved in ``schema/``.
+
+    Raises
+    ------
+    RuntimeError
+        If a mapping's plan has no schema.
+    """
+
+    outline = plan.document.outline
+    reviewed: MappingAnswerFile | ProposalAnswerFile
+    if isinstance(answer_file, ProposalAnswerFile):
+        proposal_review = await verify_proposal(
+            plan.pack,
+            answer=answer_file.answer,
+            config=config,
+            model=model,
+            on_attached=on_attached,
+            outline=outline,
+            pdf=pdf,
+        )
+        reviewed = answer_file.model_copy(update={"verification": proposal_review})
+    else:
+        schema = plan.source.schema
+        if schema is None:
+            raise RuntimeError("a mapping needs the schema it maps")
+        mapping_review = await verify_mapping(
+            plan.pack,
+            answer=answer_file.answer,
+            config=config,
+            model=model,
+            on_attached=on_attached,
+            outline=outline,
+            pdf=pdf,
+            schema=schema,
+        )
+        reviewed = answer_file.model_copy(update={"verification": mapping_review})
+    folder = config.output_folder / SCHEMA_FOLDER_NAME
+    name = save_answer(reviewed, folder=folder, kind=reviewed.kind)
+    logger.info("Domain schema: wrote {name}", name=name)
+    return reviewed
 
 
 def _saved_answer(
@@ -544,6 +671,38 @@ def _unusable(path: Path, *, edited: bool, problems: list[str]) -> ConfigError:
     return ConfigError("\n".join(lines))
 
 
+def _verifier_issues(record: AnswerRecord) -> list[ReviewIssue]:
+    """List the problems the verifier found in an answer, when no correction fixed them.
+
+    Parameters
+    ----------
+    record
+        The answer's record, with its review.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        One ``verifier`` issue per problem, in the verdict's order, when the
+        verifier found problems and its correction is not used, or nothing. Each
+        issue's ``details`` give the answer file, its kind and the problem's ref.
+    """
+
+    verification = record.verification
+    if verification is None or verification.correction_applied:
+        return []
+    return [
+        ReviewIssue(
+            check="verifier",
+            details={"file": record.file, "kind": record.kind, "ref": problem.ref},
+            item_id=None,
+            message=f"verifier: {problem.description}",
+            page_index=None,
+            step="schema",
+        )
+        for problem in verification.problems
+    ]
+
+
 def _write_notes(
     answer_file: MappingAnswerFile | ProposalAnswerFile | None,
     *,
@@ -604,8 +763,13 @@ def _write_notes(
             kind=answer_file.kind,
             page_index=None,
             target=None,
-            verification=None,
+            verification=_outcome(answer_file.verification),
         )
+    # The check failures come first, then the verifier's problems no correction
+    # fixed.
+    issues = _issues(failures)
+    if record is not None:
+        issues += _verifier_issues(record)
     paths = heading_paths(plan.document)
     notes = SchemaNotesFile(
         answer=record,
@@ -613,7 +777,7 @@ def _write_notes(
         domain_schema=schema,
         fingerprint=_notes_fingerprint(plan.inputs),
         inputs=plan.inputs,
-        issues=_issues(failures),
+        issues=issues,
         pydelity_version=version("pydelity"),
         schema_file=plan.source.schema_file,
         schema_source=plan.source.kind,
@@ -674,6 +838,8 @@ class SchemaPlan:
         no mapping is needed, or the notes are used as they are.
     source
         The schema the step uses.
+    verify
+        Whether the domain schema's verifier is on.
     """
 
     document: DocumentFile
@@ -683,10 +849,11 @@ class SchemaPlan:
     pack: EvidencePack
     saved: MappingAnswerFile | ProposalAnswerFile | None
     source: "SchemaSource"
+    verify: bool
 
     @property
-    def asks_model(self) -> bool:
-        """Whether a request is planned.
+    def asks_answer(self) -> bool:
+        """Whether a proposal or a mapping is to be asked for.
 
         A proposal always needs an answer. A mapping needs none when the outline has
         no sections.
@@ -695,6 +862,20 @@ class SchemaPlan:
         if self.notes is not None or self.saved is not None:
             return False
         return self.source.kind == "proposed" or bool(self.document.outline.nodes)
+
+    @property
+    def asks_model(self) -> bool:
+        """Whether a request is planned: for an answer, or for the verifier's review.
+
+        While the verifier is on, a new answer and a saved one no verifier reviewed
+        are reviewed.
+        """
+
+        if self.asks_answer:
+            return True
+        return (
+            self.verify and self.saved is not None and self.saved.verification is None
+        )
 
     @property
     def reused(self) -> bool:
@@ -710,7 +891,8 @@ class SchemaResult:
     Attributes
     ----------
     asked
-        Whether the model was asked for a proposal or a mapping.
+        Whether the model was asked anything: for a proposal or a mapping, or for
+        the verifier's review.
     notes
         The notes.
     """
@@ -762,8 +944,10 @@ async def make_schema(
 ) -> SchemaResult:
     """Ask for the proposal or mapping when none is saved, then write the outputs.
 
-    A proposal's schema is written to ``schema_proposed.json``, then the notes to
-    ``schema_notes.json``. A mapping writes only the notes.
+    While the verifier is on, it reviews the answer when no verifier has, and the
+    answer file is written again. A proposal's schema is then written to
+    ``schema_proposed.json``, then the notes to ``schema_notes.json``. A mapping
+    writes only the notes.
 
     Parameters
     ----------
@@ -792,8 +976,8 @@ async def make_schema(
     RuntimeError
         If the plan asks the model and ``model`` is ``None``.
     SchemaError
-        If the model refuses, runs out of output tokens, or never gives a usable
-        answer.
+        If the model or the verifier refuses, runs out of output tokens, or never
+        gives a usable answer.
     """
 
     if plan.notes is not None:
@@ -804,9 +988,9 @@ async def make_schema(
         for removed in clear_answers(output_folder / SCHEMA_FOLDER_NAME):
             logger.debug("Removed {path}, for overwrite", path=removed)
     answer_file = plan.saved
-    if plan.asks_model:
-        if model is None:
-            raise RuntimeError("the domain schema's request needs a model")
+    if plan.asks_model and model is None:
+        raise RuntimeError("the domain schema's request needs a model")
+    if plan.asks_answer and model is not None:
         schema, inputs = plan.source.schema, plan.inputs
         if schema is not None and isinstance(inputs, MappingInputs):
             answer_file = await _ask_mapping(
@@ -822,6 +1006,20 @@ async def make_schema(
             answer_file = await _ask_proposal(
                 plan, config=config, model=model, on_attached=on_attached, pdf=pdf
             )
+    if (
+        plan.verify
+        and model is not None
+        and answer_file is not None
+        and answer_file.verification is None
+    ):
+        answer_file = await _review(
+            answer_file,
+            config=config,
+            model=model,
+            on_attached=on_attached,
+            pdf=pdf,
+            plan=plan,
+        )
     # Only a proposal writes schema_proposed.json; a user's or edited file is never
     # written.
     if isinstance(answer_file, ProposalAnswerFile):
@@ -840,8 +1038,9 @@ def plan_schema(
     """Plan the domain schema: reuse its outputs, or find the answer to write them.
 
     The notes are used as they are when their fingerprint, source and schema file
-    match, ``overwrite`` is not set, and for a proposal, ``schema_proposed.json``
-    holds the notes' schema. Otherwise the saved answers are loaded, unless
+    match, ``overwrite`` is not set, a verifier reviewed their answer while the
+    verifier is on, and for a proposal, ``schema_proposed.json`` holds the notes'
+    schema. Otherwise the saved answers are loaded, unless
     ``overwrite`` is set, and the one for these inputs is used when it is there.
 
     Parameters
@@ -874,6 +1073,7 @@ def plan_schema(
         fingerprint=_notes_fingerprint(inputs),
         output_folder=output_folder,
         source=source,
+        verify=config.verify_schema,
     ):
         if not quiet:
             logger.info("Domain schema: {name} reused", name=SCHEMA_NOTES_FILE_NAME)
@@ -885,6 +1085,7 @@ def plan_schema(
             pack=pack,
             saved=None,
             source=source,
+            verify=config.verify_schema,
         )
 
     mapping = source.kind != "proposed"
@@ -899,12 +1100,18 @@ def plan_schema(
         pack=pack,
         saved=saved,
         source=source,
+        verify=config.verify_schema,
     )
     if not quiet:
         noun = "mapping" if mapping else "proposal"
-        if saved is not None:
+        if saved is not None and plan.asks_model:
+            logger.info(
+                "Domain schema: the saved {noun} reused, for the verifier to review",
+                noun=noun,
+            )
+        elif saved is not None:
             logger.info("Domain schema: the saved {noun} reused", noun=noun)
-        elif plan.asks_model:
+        elif plan.asks_answer:
             logger.info(
                 "Domain schema: no saved {noun} for these inputs; asking the model",
                 noun=noun,

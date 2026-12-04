@@ -92,8 +92,8 @@ class AnswerProblem(_Output):
 class AnswerVerdict(_Output):
     """Base for the verifier's verdicts: whether the answer passed, and its problems.
 
-    Each kind of assembly's and translation's answers has its own verdict, which adds
-    the corrected answer.
+    Each kind of answer of assembly, translation and the domain schema has its own
+    verdict, which adds the corrected answer.
     """
 
     passed: bool

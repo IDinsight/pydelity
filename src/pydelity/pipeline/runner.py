@@ -794,7 +794,7 @@ async def _ask_assembly_model(
 async def _ask_schema_model(
     plan: SchemaPlan, *, run: _Run, step: _Step
 ) -> SchemaResult:
-    """Ask the model for the domain schema, then write the step's outputs.
+    """Ask the model for the domain schema or its review, then write the step's outputs.
 
     Parameters
     ----------
@@ -813,7 +813,7 @@ async def _ask_schema_model(
 
     config = run.config
     settings = config.advanced.schema
-    # The proposal's request carries the PDF.
+    # Every request of the step carries the PDF.
     async with _step_model(
         choice=config.schema_model,
         pdf=run.pdf,
