@@ -1,11 +1,11 @@
-"""The domain schema's agent, which proposes a schema and maps the outline to it.
+"""The domain schema's agents, which propose a schema or map the outline to one.
 
-The agent's output validator first makes sure the proposed schema is JSON: an answer
-holding ``NaN`` or an infinity is sent back, and an answer that still holds one when
-no retries are left is not usable. It then runs every check on the answer. While
-retries remain, an answer that fails a check is sent back with a message listing
-every failure. The answer given at the last allowed attempt is accepted as it is, and
-the caller keeps it with its failures listed.
+The proposer's output validator first makes sure the proposed schema is JSON: an
+answer holding ``NaN`` or an infinity is sent back, and an answer that still holds one
+when no retries are left is not usable. Each agent's output validator then runs every
+check on the answer. While retries remain, an answer that fails a check is sent back
+with a message listing every failure. The answer given at the last allowed attempt is
+accepted as it is, and the caller keeps it with its failures listed.
 """
 
 # Standard Library
@@ -13,12 +13,17 @@ from collections.abc import Mapping, Sequence
 
 # Third Party Library
 from loguru import logger
+from pydantic import JsonValue
 from pydantic_ai import Agent, ModelRetry, RunContext
 
 # Package Library
 from pydelity.assembling.schemas import Outline
-from pydelity.proposing.schemas import ProposalAnswer
-from pydelity.proposing.validators import retry_message, run_proposal_checks
+from pydelity.proposing.schemas import MappingAnswer, ProposalAnswer
+from pydelity.proposing.validators import (
+    retry_message,
+    run_mapping_checks,
+    run_proposal_checks,
+)
 from pydelity.providers.factory import structured_output
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import CheckFailure, SchemaCheckName
@@ -37,6 +42,7 @@ SCHEMA_LABEL = "Domain schema"
 def _check(
     failures: Mapping[SchemaCheckName, list[CheckFailure]],
     *,
+    kept: str,
     label: str,
     run: RunContext[None],
 ) -> None:
@@ -46,6 +52,9 @@ def _check(
     ----------
     failures
         Each check's failures on the answer.
+    kept
+        What is kept when an answer still fails a check and no retries are left, for
+        the log, such as ``the schema``.
     label
         What the request is about and the agent, for the log.
     run
@@ -71,8 +80,9 @@ def _check(
     if run.last_attempt:
         logger.info(
             "{label}: answer {number} has {count} check failures and no retries are "
-            "left; the schema is kept and its failures are listed",
+            "left; {kept} is kept and its failures are listed",
             count=count,
+            kept=kept,
             label=label,
             number=number,
         )
@@ -85,6 +95,72 @@ def _check(
         number=number,
     )
     raise ModelRetry(retry_message(failures))
+
+
+def create_mapper_agent(
+    *,
+    check_retries: int,
+    instructions: str,
+    model: LedgerModel,
+    outline: Outline,
+    schema: Mapping[str, JsonValue],
+) -> Agent[None, MappingAnswer]:
+    """Create the agent that maps the outline to a schema the user gave or edited.
+
+    Parameters
+    ----------
+    check_retries
+        How many times the model may answer again. An answer that does not match
+        `MappingAnswer` also uses one.
+    instructions
+        The request's instructions.
+    model
+        The model, wrapped for the mapper.
+    outline
+        The outline of ``document.json``, which the answer's sections are checked
+        against.
+    schema
+        The schema, which the answer's paths are checked against.
+
+    Returns
+    -------
+    Agent[None, MappingAnswer]
+        The agent, to be run once.
+    """
+
+    created: Agent[None, MappingAnswer] = Agent(
+        model,
+        instructions=instructions,
+        output_type=structured_output(model, MappingAnswer),
+        retries={"output": check_retries},
+    )
+
+    @created.output_validator
+    def check_answer(run: RunContext[None], answer: MappingAnswer) -> MappingAnswer:
+        """Run the checks on an answer and ask for a corrected one if it fails any.
+
+        Parameters
+        ----------
+        run
+            The run's context, for the retry count.
+        answer
+            The model's answer.
+
+        Returns
+        -------
+        MappingAnswer
+            The answer, when it passes every check or no retries are left.
+        """
+
+        _check(
+            run_mapping_checks(answer, outline=outline, schema=schema),
+            kept="the mapping",
+            label=f"{SCHEMA_LABEL}, mapper",
+            run=run,
+        )
+        return answer
+
+    return created
 
 
 def create_proposer_agent(
@@ -164,6 +240,7 @@ def create_proposer_agent(
             raise ModelRetry(_NOT_JSON) from error
         _check(
             run_proposal_checks(answer, outline=outline, printed=printed),
+            kept="the schema",
             label=label,
             run=run,
         )

@@ -374,7 +374,10 @@ async def apropose_schema(
     PDF and the document, and says which part of the schema each section of the
     document's outline fills, or why it is left out. The proposal is saved in
     ``schema/``, the schema in ``schema_proposed.json``, and the notes in
-    ``schema_notes.json``. They are reused when the document's content, the PDF and
+    ``schema_notes.json``. With ``schema`` set, or after you edit
+    ``schema_proposed.json``, that schema is checked before any request, and the
+    model maps the outline to it instead; neither file is ever written. The answer
+    and the notes are reused when the document's content, the PDF, the schema and
     the domain schema's settings are unchanged. With ``pages`` set, nothing is
     proposed unless the document is assembled, as in `aassemble`. It never pauses,
     writes no ``run.json`` and no report, and does not prompt for input.
@@ -390,7 +393,7 @@ async def apropose_schema(
         A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
         of settings.
     **settings
-        Settings by name, such as
+        Settings by name, such as ``schema="my_schema.json"`` or
         ``advanced={"schema": {"instructions": "One record per learning outcome."}}``.
         They override ``config``.
 
@@ -410,7 +413,9 @@ async def apropose_schema(
         If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
     ConfigError
         Listing every invalid setting, or naming a config file that cannot be read,
-        or ``pages`` naming a page past the PDF's last page.
+        or ``pages`` naming a page past the PDF's last page. Also before any request,
+        naming the file and each problem, when the ``schema`` file or an edited
+        ``schema_proposed.json`` is not valid JSON or fails a check.
     ExtractionError
         If a model refuses, runs out of output tokens, or never gives a usable
         answer for a page.
@@ -1094,7 +1099,9 @@ def propose_schema(
         If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
     ConfigError
         Listing every invalid setting, or naming a config file that cannot be read,
-        or ``pages`` naming a page past the PDF's last page.
+        or ``pages`` naming a page past the PDF's last page. Also before any request,
+        naming the file and each problem, when the ``schema`` file or an edited
+        ``schema_proposed.json`` is not valid JSON or fails a check.
     ExtractionError
         If a model refuses, runs out of output tokens, or never gives a usable
         answer for a page.

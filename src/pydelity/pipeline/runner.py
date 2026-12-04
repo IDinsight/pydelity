@@ -130,8 +130,10 @@ from pydelity.proposing.domain_schema import (
     SCHEMA_PROPOSED_FILE_NAME,
     SchemaPlan,
     SchemaResult,
+    SchemaSource,
     make_schema,
     plan_schema,
+    resolve_schema_source,
 )
 from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.providers.factory import build_model, output_mode
@@ -2503,8 +2505,8 @@ def _review(run: _Run) -> list[ReviewIssue]:
     return issues
 
 
-async def _schema(run: _Run) -> None:
-    """Run the domain schema: reuse its outputs, or propose a schema and write them.
+async def _schema(run: _Run, *, source: SchemaSource) -> None:
+    """Run the domain schema: reuse its outputs, or propose or map and write them.
 
     The step is skipped when the run has no current ``document.json``, which an
     earlier step's warning explains. It is added to ``run.steps`` when it starts and
@@ -2515,6 +2517,8 @@ async def _schema(run: _Run) -> None:
     ----------
     run
         The run, which the step updates, after assembly and translation.
+    source
+        The schema the step uses, settled at the start of the run.
     """
 
     config, document = run.config, run.document
@@ -2524,7 +2528,7 @@ async def _schema(run: _Run) -> None:
         if document is None:
             step.end("skipped")
             return
-        plan = plan_schema(document, config=config)
+        plan = plan_schema(document, config=config, source=source)
         if plan.asks_model:
             result = await _ask_schema_model(plan, run=run, step=step)
         else:
@@ -3599,14 +3603,17 @@ async def run_pipeline(
 async def run_schema_step(
     *, config: Config, decide_over_max_cost: OverMaxCostDecision
 ) -> SchemaNotesFile | None:
-    """Propose the domain schema, running or reusing the earlier steps first.
+    """Make the domain schema, running or reusing the earlier steps first.
 
-    The survey, page extraction, page-break verification and assembly run or are
+    Which schema the step uses is settled first, before any request: the user's
+    ``schema``, a proposal, or a ``schema_proposed.json`` the user edited. The
+    survey, page extraction, page-break verification and assembly then run or are
     reused as in `run_assembly_step`, then translation as in `run_translation_step`
-    when ``translate_to`` is set. No ``run.json`` and no report are written, and the
-    run never pauses, since the caller asked for the domain schema. The domain schema
-    is skipped when assembly was skipped because a page has no current page file,
-    which its warning names.
+    when ``translate_to`` is set. Last, the model proposes a schema, or maps the
+    outline to the user's or edited one. No ``run.json`` and no report are written,
+    and the run never pauses, since the caller asked for the domain schema. The
+    domain schema is skipped when assembly was skipped because a page has no current
+    page file, which its warning names.
 
     Parameters
     ----------
@@ -3631,7 +3638,8 @@ async def run_schema_step(
     BudgetExceededError
         If the run could go over ``max_cost`` and the decision is no.
     ConfigError
-        If ``pages`` names a page past the PDF's last page.
+        If ``pages`` names a page past the PDF's last page, or the user's ``schema``
+        or an edited ``schema_proposed.json`` cannot be used.
     ExtractionError
         If a model refuses, runs out of output tokens, or never gives a usable
         answer for a page.
@@ -3656,9 +3664,10 @@ async def run_schema_step(
     """
 
     run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
+    source = resolve_schema_source(config)
     last = _ASSEMBLY_STEP if config.translate_to is None else _TRANSLATION_STEP
     await _steps(run, confirm=None, last=last, pause=False)
-    await _schema(run)
+    await _schema(run, source=source)
     return run.schema_notes
 
 

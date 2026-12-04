@@ -20,12 +20,21 @@ section of the outline, the JSON Pointer of the schema node it fills or a reason
 leave it out. No prompt names a language as the document's, a document type or a
 writing direction. Property names and descriptions are in English unless the user's
 instructions ask for another language.
+
+The mapping request, for a schema the user gave or edited, carries the PDF, then
+``Domain schema mapping.``, the evidence pack and the schema as one line of JSON. Its
+answer gives each section of the outline its place in that schema, or a reason to
+leave it out, and never changes the schema.
 """
 
 # Standard Library
 import hashlib
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+
+# Third Party Library
+from pydantic import JsonValue
 
 # Package Library
 from pydelity.assembling.chains import unit_texts
@@ -34,19 +43,40 @@ from pydelity.proposing.validators import ACCEPTED_KEYWORDS, OTHER_TEXT_SCHEMA
 from pydelity.utils.prompts import PromptPair
 from pydelity.verifying.prompts import json_line, with_user_instructions
 
-# What a domain schema request gets, after the PDF.
-_EVIDENCE = """\
-What you get. The PDF comes first. The text after it lists, one per line as JSON, the \
-document's outline, then its units in reading order, then the page furniture outside \
-the reading flow, such as running headers and page numbers. A section of the outline \
-comes with the ID of its heading unit, its parent's ID or null at the top level, and \
-its printed heading. A unit comes with its ID, kind, role, label and page indexes \
-(from 0), the ID of the box it sits in and of the section it sits under when it has \
-them, and its content as printed: its text, a list's entries, a table's rows of \
-cells, a figure's description and printed text, or a form field's prompt, value and \
-options. Other steps made this text, and it can be wrong. The PDF overrides it, except \
-that enum values and text to copy word for word are copied from the printed text \
-these lines give."""
+# What each line of the evidence pack holds.
+_PACK_FIELDS = """\
+A section of the outline comes with the ID of its heading unit, its parent's ID or \
+null at the top level, and its printed heading. A unit comes with its ID, kind, role, \
+label and page indexes (from 0), the ID of the box it sits in and of the section it \
+sits under when it has them, and its content as printed: its text, a list's entries, \
+a table's rows of cells, a figure's description and printed text, or a form field's \
+prompt, value and options."""
+
+# What the evidence pack lists, after the PDF.
+_PACK_LINES = """\
+The PDF comes first. The text after it lists, one per line as JSON, the document's \
+outline, then its units in reading order, then the page furniture outside the \
+reading flow, such as running headers and page numbers."""
+
+# How the answer's checks are described to the model.
+_CHECKED = (
+    "Your answer is checked by code for consistency, and you will be told what to fix "
+    "if a check fails."
+)
+
+# What the mapping request gets.
+_MAPPING_EVIDENCE = (
+    f"What you get. {_PACK_LINES} The domain schema follows them, as one line of "
+    f"JSON. {_PACK_FIELDS} Other steps made the lines about the document, and they "
+    "can be wrong. The PDF overrides them."
+)
+
+# What the proposal request gets.
+_PROPOSAL_EVIDENCE = (
+    f"What you get. {_PACK_LINES} {_PACK_FIELDS} Other steps made this text, and it "
+    "can be wrong. The PDF overrides it, except that enum values and text to copy word "
+    "for word are copied from the printed text these lines give."
+)
 
 # How an answer names the sections of the outline.
 _SECTIONS = """\
@@ -358,6 +388,64 @@ def heading_paths(document: DocumentFile) -> dict[str, list[str]]:
     return paths
 
 
+def mapper_instructions(instructions: str | None) -> str:
+    """Write the mapping request's instructions.
+
+    Parameters
+    ----------
+    instructions
+        The user's domain schema instructions, or ``None``.
+
+    Returns
+    -------
+    str
+        The task, what the request holds, how to name the sections, and the user's
+        instructions when set.
+    """
+
+    system_message = (
+        "You map the sections of a document, a PDF, to a JSON Schema for its content. "
+        "A later step fills the schema with the document's content and puts each "
+        "section's content where you say. The schema is given, and you never change "
+        "it.\n\n"
+        f"{_MAPPING_EVIDENCE}\n\n"
+        f"{_SECTIONS}\n\n"
+        f"{_CHECKED}"
+    )
+    return with_user_instructions(system_message, instructions, subject="domain schema")
+
+
+def mapping_request(
+    pack: EvidencePack, *, instructions: str | None, schema: Mapping[str, JsonValue]
+) -> PromptPair:
+    """Write the messages of the mapping request.
+
+    Parameters
+    ----------
+    pack
+        The document's evidence pack.
+    instructions
+        The user's domain schema instructions, or ``None``.
+    schema
+        The schema the user gave or edited.
+
+    Returns
+    -------
+    PromptPair
+        The instructions, and the text sent after the PDF: ``Domain schema
+        mapping.``, a blank line, the evidence pack and the schema as one line of
+        JSON.
+    """
+
+    return PromptPair(
+        system_message=mapper_instructions(instructions),
+        user_message=(
+            f"Domain schema mapping.\n\n{pack.text}\nThe domain schema, as one line "
+            f"of JSON:\n{json_line(schema)}"
+        ),
+    )
+
+
 def proposal_request(pack: EvidencePack, *, instructions: str | None) -> PromptPair:
     """Write the messages of the proposal request.
 
@@ -403,7 +491,7 @@ def proposer_instructions(instructions: str | None) -> str:
         "needs a place in it. You decide from the document what kinds of record it "
         "holds and their fields. Also say where each section of the document's "
         "outline goes in the schema.\n\n"
-        f"{_EVIDENCE}\n\n"
+        f"{_PROPOSAL_EVIDENCE}\n\n"
         "The schema. Give it in domain_schema as a JSON object, not as a string. Its "
         'root is an object schema, with "type": "object". Write property names and '
         "descriptions in English. Use only the keywords "
@@ -425,7 +513,6 @@ def proposer_instructions(instructions: str | None) -> str:
         "that belongs to no record. A record type may have its own, for text that "
         "belongs to the record but fits none of its fields.\n\n"
         f"{_SECTIONS}\n\n"
-        "Your answer is checked by code for consistency, and you will be told what "
-        "to fix if a check fails."
+        f"{_CHECKED}"
     )
     return with_user_instructions(system_message, instructions, subject="domain schema")

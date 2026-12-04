@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/step-5-domain-schema-20261203T231102Z-c1240117.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`DEV-003 done; approve DEV-004 (user schemas and edited proposals) to start it.`
+`DEV-004 done; approve DEV-005 (the domain schema's verifier) to start it.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

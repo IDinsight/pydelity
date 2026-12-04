@@ -1,20 +1,39 @@
 """The domain schema: a JSON Schema for the PDF's content, and where each section goes.
 
-The model proposes the schema from the PDF and the evidence pack, and says for each
-section of ``document.json``'s outline which schema node its content fills, or why it
-is left out. The proposal's fingerprint covers the evidence pack, the PDF, the domain
-schema's model, settings and instructions, and the prompt version. So new translations
-or plain versions reuse it, while anything that changes the pack asks again.
+Which schema the step uses is settled once, before any request, by the first rule that
+applies:
 
-The proposal is saved in ``schema/`` as soon as it is accepted. The outputs are then
-written from it: ``schema_proposed.json``, the schema alone, and
-``schema_notes.json``, which holds the schema, each section's heading path and place,
-the checks on the answer and the step's review issues. When the notes have a matching
-fingerprint, ``overwrite`` is not set, and ``schema_proposed.json`` holds the notes'
-schema, both files are used as they are. Otherwise a saved proposal with a matching
-fingerprint is written out again with no request. A ``schema_notes.json`` that cannot
-be read is warned about and written again. With ``overwrite`` set, ``schema/`` is
-emptied before the request.
+- ``schema`` is set: the user's file (``user``). ``schema_proposed.json`` is not read.
+- ``overwrite`` is set, or there is no ``schema_proposed.json``: a proposal
+  (``proposed``).
+- ``schema_proposed.json`` holds the schema of a proposal saved in ``schema/``, apart
+  from spacing and key order: a proposal (``proposed``), since the user has not
+  edited it.
+- Anything else is the user's edit (``edited``), a file that does not read cleanly
+  included.
+
+A ``user`` or ``edited`` schema must read cleanly and pass the ``keywords``, ``keys``
+and ``verbatim`` checks, or the run stops with `ConfigError` before any request.
+pydelity never writes to the user's file or to an edited ``schema_proposed.json``.
+
+For a proposal, the model proposes the schema from the PDF and the evidence pack, and
+says for each section of ``document.json``'s outline which schema node its content
+fills, or why it is left out. For a ``user`` or ``edited`` schema, the model maps each
+section to that schema the same way, and an outline with no sections needs no request.
+An answer's fingerprint covers the evidence pack, the PDF, the domain schema's model,
+settings and instructions, the prompt version, and for a mapping the schema's
+canonical hash. So new translations or plain versions reuse it, while anything that
+changes the pack asks again.
+
+Each answer is saved in ``schema/`` as soon as it is accepted. The outputs are then
+written from it: ``schema_proposed.json``, the proposed schema alone, for a proposal
+only, then ``schema_notes.json``, which holds the schema, each section's heading path
+and place, the checks on the answer and the step's review issues. When the notes have
+a matching fingerprint and source, ``overwrite`` is not set, and for a proposal
+``schema_proposed.json`` holds the notes' schema, the outputs are used as they are.
+Otherwise a saved answer with a matching fingerprint is written out again with no
+request. A ``schema_notes.json`` that cannot be read is warned about and written
+again. With ``overwrite`` set, ``schema/`` is emptied before the request.
 """
 
 # Standard Library
@@ -25,15 +44,18 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
+from typing import Literal
 
 # Third Party Library
 from loguru import logger
+from pydantic import JsonValue
 
 # Package Library
 from pydelity.assembling.llm import StepModel
 from pydelity.assembling.schemas import AnswerRecord, DocumentFile
 from pydelity.config.schemas import Config
-from pydelity.proposing.llm import ask_proposer
+from pydelity.errors import ConfigError
+from pydelity.proposing.llm import ask_mapper, ask_proposer
 from pydelity.proposing.prompts import (
     PROMPT_VERSION,
     EvidencePack,
@@ -41,16 +63,21 @@ from pydelity.proposing.prompts import (
     heading_paths,
 )
 from pydelity.proposing.schemas import (
+    MappingAnswerFile,
+    MappingInputs,
     ProposalAnswerFile,
     ProposalInputs,
     SchemaNotesFile,
     SchemaSettings,
+    SectionAnswer,
     SectionNote,
 )
 from pydelity.proposing.validators import (
     canonical_sha256,
     check_results,
+    check_user_schema,
     read_schema_file,
+    run_mapping_checks,
     run_proposal_checks,
 )
 from pydelity.providers.profiles import PdfTransport
@@ -70,7 +97,15 @@ from pydelity.utils.files import load_model, write_model_atomic, write_text_atom
 from pydelity.utils.fingerprints import fingerprint
 from pydelity.utils.pdf import PdfInfo
 
-# A proposal's kind, the start of its answer file's name.
+# What the error for an edited ``schema_proposed.json`` that cannot be used adds.
+_EDITED_WAYS_ON = (
+    "pydelity keeps an edited schema_proposed.json as your schema and never replaces "
+    "it. To go on, fix the file, delete it to drop your edit, or rerun with overwrite "
+    "(--overwrite/-o), which redoes every step."
+)
+
+# A mapping's and a proposal's kinds, the start of their answer files' names.
+_MAPPING_KIND = "mapping"
 _PROPOSAL_KIND = "proposal"
 
 # The domain schema's folder in the output folder, which holds its answer files.
@@ -83,13 +118,13 @@ SCHEMA_NOTES_FILE_NAME = "schema_notes.json"
 SCHEMA_PROPOSED_FILE_NAME = "schema_proposed.json"
 
 
-def _answer_fingerprint(inputs: ProposalInputs) -> str:
-    """Return the fingerprint of what a proposal's answer file depends on.
+def _answer_fingerprint(inputs: MappingInputs | ProposalInputs) -> str:
+    """Return the fingerprint of what an answer file depends on.
 
     Parameters
     ----------
     inputs
-        The proposal's inputs.
+        The answer's inputs.
 
     Returns
     -------
@@ -104,8 +139,131 @@ def _answer_fingerprint(inputs: ProposalInputs) -> str:
     )
 
 
-def _current(notes: SchemaNotesFile, *, fingerprint: str, output_folder: Path) -> bool:
-    """Tell whether the notes and ``schema_proposed.json`` can be used as they are.
+async def _ask_mapping(  # noqa: PLR0913 - the plan, the request's parts and the PDF
+    plan: "SchemaPlan",
+    *,
+    config: Config,
+    inputs: MappingInputs,
+    model: StepModel,
+    on_attached: Callable[[PdfTransport], None],
+    pdf: PdfInfo,
+    schema: Mapping[str, JsonValue],
+) -> MappingAnswerFile:
+    """Ask the model to map the outline to a schema, and save its answer file.
+
+    Parameters
+    ----------
+    plan
+        The step's plan.
+    config
+        The run's settings.
+    inputs
+        What the mapping depends on.
+    model
+        The domain schema's model and settings.
+    on_attached
+        Called with how the request carries the PDF, each time the PDF is attached.
+    pdf
+        The PDF.
+    schema
+        The schema the user gave or edited.
+
+    Returns
+    -------
+    MappingAnswerFile
+        The answer file, saved in ``schema/``.
+    """
+
+    result = await ask_mapper(
+        plan.pack,
+        config=config,
+        model=model,
+        on_attached=on_attached,
+        outline=plan.document.outline,
+        pdf=pdf,
+        schema=schema,
+    )
+    answer_file = MappingAnswerFile(
+        answer=result.answer,
+        answered_at=datetime.now(UTC),
+        attempts=result.attempts,
+        checks=check_results(result.failures, attempts=result.attempts),
+        fingerprint=plan.fingerprint,
+        inputs=inputs,
+        kind=_MAPPING_KIND,
+        pydelity_version=version("pydelity"),
+        schema_version=SCHEMA_ANSWER_SCHEMA_VERSION,
+        verification=None,
+    )
+    folder = config.output_folder / SCHEMA_FOLDER_NAME
+    name = save_answer(answer_file, folder=folder, kind=_MAPPING_KIND)
+    logger.info("Domain schema: wrote {name}", name=name)
+    return answer_file
+
+
+async def _ask_proposal(
+    plan: "SchemaPlan",
+    *,
+    config: Config,
+    model: StepModel,
+    on_attached: Callable[[PdfTransport], None],
+    pdf: PdfInfo,
+) -> ProposalAnswerFile:
+    """Ask the model for a proposal, and save its answer file.
+
+    Parameters
+    ----------
+    plan
+        The step's plan.
+    config
+        The run's settings.
+    model
+        The domain schema's model and settings.
+    on_attached
+        Called with how the request carries the PDF, each time the PDF is attached.
+    pdf
+        The PDF.
+
+    Returns
+    -------
+    ProposalAnswerFile
+        The answer file, saved in ``schema/``.
+    """
+
+    result = await ask_proposer(
+        plan.pack,
+        config=config,
+        model=model,
+        on_attached=on_attached,
+        outline=plan.document.outline,
+        pdf=pdf,
+    )
+    answer_file = ProposalAnswerFile(
+        answer=result.answer,
+        answered_at=datetime.now(UTC),
+        attempts=result.attempts,
+        checks=check_results(result.failures, attempts=result.attempts),
+        fingerprint=plan.fingerprint,
+        inputs=plan.inputs,
+        kind=_PROPOSAL_KIND,
+        pydelity_version=version("pydelity"),
+        schema_version=SCHEMA_ANSWER_SCHEMA_VERSION,
+        verification=None,
+    )
+    folder = config.output_folder / SCHEMA_FOLDER_NAME
+    name = save_answer(answer_file, folder=folder, kind=_PROPOSAL_KIND)
+    logger.info("Domain schema: wrote {name}", name=name)
+    return answer_file
+
+
+def _current(
+    notes: SchemaNotesFile,
+    *,
+    fingerprint: str,
+    output_folder: Path,
+    source: "SchemaSource",
+) -> bool:
+    """Tell whether the notes, and for a proposal its file, can be used as they are.
 
     Parameters
     ----------
@@ -115,20 +273,65 @@ def _current(notes: SchemaNotesFile, *, fingerprint: str, output_folder: Path) -
         The notes' fingerprint for this run's inputs.
     output_folder
         The output folder.
+    source
+        The schema the step uses.
 
     Returns
     -------
     bool
-        Whether the notes were written for these inputs from a proposal, and
-        ``schema_proposed.json`` reads cleanly and holds the notes' schema.
+        Whether the notes were written for these inputs from this source and file,
+        and for a proposal, whether ``schema_proposed.json`` reads cleanly and holds
+        the notes' schema.
     """
 
-    if notes.fingerprint != fingerprint or notes.schema_source != "proposed":
+    if (
+        notes.fingerprint != fingerprint
+        or notes.schema_source != source.kind
+        or notes.schema_file != source.schema_file
+    ):
         return False
+    if source.kind != "proposed":
+        return True
     schema, _ = read_schema_file(output_folder / SCHEMA_PROPOSED_FILE_NAME)
     return schema is not None and canonical_sha256(schema) == canonical_sha256(
         notes.domain_schema
     )
+
+
+def _inputs(
+    *, config: Config, pack: EvidencePack, pdf_sha256: str, source: "SchemaSource"
+) -> MappingInputs | ProposalInputs:
+    """Collect what the step's answer depends on.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    pack
+        The document's evidence pack.
+    pdf_sha256
+        The PDF's SHA-256 hex digest.
+    source
+        The schema the step uses.
+
+    Returns
+    -------
+    MappingInputs | ProposalInputs
+        A mapping's inputs, with the schema's canonical hash, for a ``user`` or
+        ``edited`` schema, else a proposal's.
+    """
+
+    inputs = ProposalInputs(
+        evidence_sha256=pack.sha256,
+        instructions=config.advanced.schema.instructions,
+        model=config.schema_model.setting,
+        pdf_sha256=pdf_sha256,
+        prompt_version=PROMPT_VERSION,
+        settings=_settings(config),
+    )
+    if source.sha256 is None:
+        return inputs
+    return MappingInputs(**inputs.model_dump(), schema_sha256=source.sha256)
 
 
 def _issues(
@@ -162,13 +365,13 @@ def _issues(
     ]
 
 
-def _notes_fingerprint(inputs: ProposalInputs) -> str:
+def _notes_fingerprint(inputs: MappingInputs | ProposalInputs) -> str:
     """Return the fingerprint of what ``schema_notes.json`` depends on.
 
     Parameters
     ----------
     inputs
-        The proposal's inputs.
+        The answer's inputs.
 
     Returns
     -------
@@ -179,6 +382,80 @@ def _notes_fingerprint(inputs: ProposalInputs) -> str:
     return fingerprint(
         inputs.model_dump(mode="json") | {"schema_version": SCHEMA_NOTES_SCHEMA_VERSION}
     )
+
+
+def _proposed_schemas(output_folder: Path) -> set[str]:
+    """Find the canonical hashes of the schemas of the proposals saved in ``schema/``.
+
+    Parameters
+    ----------
+    output_folder
+        The output folder.
+
+    Returns
+    -------
+    set[str]
+        The canonical hash of each saved proposal's kept schema. A damaged answer
+        file is left out without a warning, which planning gives.
+    """
+
+    saved = load_answers(
+        output_folder / SCHEMA_FOLDER_NAME,
+        kind=_PROPOSAL_KIND,
+        model_type=ProposalAnswerFile,
+        quiet=True,
+        schema_version=SCHEMA_ANSWER_SCHEMA_VERSION,
+    )
+    hashes = set()
+    for answer_file in saved.values():
+        # An answer file edited by hand can hold NaN, which no JSON file can.
+        try:
+            hashes.add(canonical_sha256(answer_file.kept.domain_schema))
+        except ValueError:
+            continue
+    return hashes
+
+
+def _saved_answer(
+    *, config: Config, fingerprint: str, mapping: bool, quiet: bool
+) -> MappingAnswerFile | ProposalAnswerFile | None:
+    """Find the saved answer for the step's inputs.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    fingerprint
+        The answer's fingerprint.
+    mapping
+        Whether the answer is a mapping, rather than a proposal.
+    quiet
+        Whether to give no warning and remove no file, for the cost estimate.
+
+    Returns
+    -------
+    MappingAnswerFile | ProposalAnswerFile | None
+        The saved answer, or ``None`` when there is none or ``overwrite`` is set.
+    """
+
+    if config.overwrite:
+        return None
+    folder = config.output_folder / SCHEMA_FOLDER_NAME
+    if mapping:
+        return load_answers(
+            folder,
+            kind=_MAPPING_KIND,
+            model_type=MappingAnswerFile,
+            quiet=quiet,
+            schema_version=SCHEMA_ANSWER_SCHEMA_VERSION,
+        ).get(fingerprint)
+    return load_answers(
+        folder,
+        kind=_PROPOSAL_KIND,
+        model_type=ProposalAnswerFile,
+        quiet=quiet,
+        schema_version=SCHEMA_ANSWER_SCHEMA_VERSION,
+    ).get(fingerprint)
 
 
 def _saved_notes(output_folder: Path, *, quiet: bool) -> SchemaNotesFile | None:
@@ -241,57 +518,105 @@ def _settings(config: Config) -> SchemaSettings:
     )
 
 
-def _write_outputs(
-    answer_file: ProposalAnswerFile, *, plan: "SchemaPlan", output_folder: Path
+def _unusable(path: Path, *, edited: bool, problems: list[str]) -> ConfigError:
+    """Make the error for a schema the user gave or edited that cannot be used.
+
+    Parameters
+    ----------
+    path
+        The schema file.
+    edited
+        Whether the file is an edited ``schema_proposed.json``.
+    problems
+        Every problem found, each on its own line of the message.
+
+    Returns
+    -------
+    ConfigError
+        The error, naming the file and each problem, and for an edited
+        ``schema_proposed.json``, the ways on.
+    """
+
+    lines = [f"The domain schema in {path} cannot be used:"]
+    lines += [f"- {problem}" for problem in problems]
+    if edited:
+        lines.append(_EDITED_WAYS_ON)
+    return ConfigError("\n".join(lines))
+
+
+def _write_notes(
+    answer_file: MappingAnswerFile | ProposalAnswerFile | None,
+    *,
+    output_folder: Path,
+    plan: "SchemaPlan",
 ) -> SchemaNotesFile:
-    """Write ``schema_proposed.json``, then ``schema_notes.json``, from a proposal.
+    """Write ``schema_notes.json`` from the answer used.
 
     Parameters
     ----------
     answer_file
-        The proposal's answer file, saved in ``schema/``.
-    plan
-        The step's plan.
+        The proposal or mapping, saved in ``schema/``, or ``None`` when an outline
+        with no sections needed no mapping.
     output_folder
         The output folder.
+    plan
+        The step's plan.
 
     Returns
     -------
     SchemaNotesFile
         The notes, as written.
+
+    Raises
+    ------
+    RuntimeError
+        If a mapping's plan has no schema.
     """
 
-    kept = answer_file.kept
-    # The schema is written as the answer gave it: its keys in the answer's order,
-    # non-ASCII text kept, and every annotation kept.
-    text = json.dumps(kept.domain_schema, allow_nan=False, ensure_ascii=False, indent=2)
-    write_text_atomic(path=output_folder / SCHEMA_PROPOSED_FILE_NAME, text=text + "\n")
-    logger.info("Domain schema: wrote {name}", name=SCHEMA_PROPOSED_FILE_NAME)
-
+    outline = plan.document.outline
+    sections: list[SectionAnswer] = []
+    failures: dict[SchemaCheckName, list[CheckFailure]] = {}
     # The checks are run again on the answer kept, which is the one written.
-    failures = run_proposal_checks(
-        kept, outline=plan.document.outline, printed=plan.pack.printed
-    )
-    checks = check_results(failures, attempts=answer_file.attempts)
-    name = answer_file_name(fingerprint=answer_file.fingerprint, kind=_PROPOSAL_KIND)
-    paths = heading_paths(plan.document)
-    notes = SchemaNotesFile(
-        answer=AnswerRecord(
+    if isinstance(answer_file, ProposalAnswerFile):
+        kept = answer_file.kept
+        schema = kept.domain_schema
+        failures = run_proposal_checks(kept, outline=outline, printed=plan.pack.printed)
+        sections = kept.sections
+    else:
+        schema = plan.source.schema
+        if schema is None:
+            raise RuntimeError("a mapping needs the schema it maps")
+        if answer_file is not None:
+            kept = answer_file.kept
+            failures = run_mapping_checks(kept, outline=outline, schema=schema)
+            sections = kept.sections
+
+    record = None
+    checks = []
+    if answer_file is not None:
+        checks = check_results(failures, attempts=answer_file.attempts)
+        name = answer_file_name(
+            fingerprint=answer_file.fingerprint, kind=answer_file.kind
+        )
+        record = AnswerRecord(
             checks=[*checks],
             file=f"{SCHEMA_FOLDER_NAME}/{name}",
-            kind=_PROPOSAL_KIND,
+            kind=answer_file.kind,
             page_index=None,
             target=None,
             verification=None,
-        ),
+        )
+    paths = heading_paths(plan.document)
+    notes = SchemaNotesFile(
+        answer=record,
         checks=checks,
-        domain_schema=kept.domain_schema,
+        domain_schema=schema,
         fingerprint=_notes_fingerprint(plan.inputs),
         inputs=plan.inputs,
         issues=_issues(failures),
         pydelity_version=version("pydelity"),
-        schema_file=SCHEMA_PROPOSED_FILE_NAME,
-        schema_source="proposed",
+        schema_file=plan.source.schema_file,
+        schema_source=plan.source.kind,
         schema_version=SCHEMA_NOTES_SCHEMA_VERSION,
         sections=[
             SectionNote(
@@ -300,13 +625,31 @@ def _write_outputs(
                 reason=section.reason,
                 unit=section.unit,
             )
-            for section in kept.sections
+            for section in sections
         ],
-        verified=answer_file.verification is not None,
+        verified=answer_file is not None and answer_file.verification is not None,
     )
     write_model_atomic(model=notes, path=output_folder / SCHEMA_NOTES_FILE_NAME)
     logger.info("Domain schema: wrote {name}", name=SCHEMA_NOTES_FILE_NAME)
     return notes
+
+
+def _write_proposed(schema: Mapping[str, JsonValue], *, output_folder: Path) -> None:
+    """Write a proposal's schema to ``schema_proposed.json``.
+
+    Parameters
+    ----------
+    schema
+        The proposal's kept schema.
+    output_folder
+        The output folder.
+    """
+
+    # The schema is written as the answer gave it: its keys in the answer's order,
+    # non-ASCII text kept, and every annotation kept.
+    text = json.dumps(schema, allow_nan=False, ensure_ascii=False, indent=2)
+    write_text_atomic(path=output_folder / SCHEMA_PROPOSED_FILE_NAME, text=text + "\n")
+    logger.info("Domain schema: wrote {name}", name=SCHEMA_PROPOSED_FILE_NAME)
 
 
 @dataclass(frozen=True)
@@ -318,35 +661,44 @@ class SchemaPlan:
     document
         The document, as ``document.json`` holds it.
     fingerprint
-        The ``sha256:`` fingerprint of the proposal's answer file for ``inputs``.
+        The ``sha256:`` fingerprint of the answer file for ``inputs``.
     inputs
-        What the proposal depends on.
+        What the answer depends on: a proposal's inputs, or a mapping's for a
+        ``user`` or ``edited`` schema.
     notes
-        The notes, when they and ``schema_proposed.json`` are current and are used
-        as they are, else ``None``.
+        The notes, when they are current and are used as they are, else ``None``.
     pack
         The document's evidence pack.
     saved
-        The saved proposal for ``inputs``, or ``None`` when the model is to be asked
-        or the notes are used as they are.
+        The saved answer for ``inputs``, or ``None`` when the model is to be asked,
+        no mapping is needed, or the notes are used as they are.
+    source
+        The schema the step uses.
     """
 
     document: DocumentFile
     fingerprint: str
-    inputs: ProposalInputs
+    inputs: MappingInputs | ProposalInputs
     notes: SchemaNotesFile | None
     pack: EvidencePack
-    saved: ProposalAnswerFile | None
+    saved: MappingAnswerFile | ProposalAnswerFile | None
+    source: "SchemaSource"
 
     @property
     def asks_model(self) -> bool:
-        """Whether a request is planned."""
+        """Whether a request is planned.
 
-        return self.notes is None and self.saved is None
+        A proposal always needs an answer. A mapping needs none when the outline has
+        no sections.
+        """
+
+        if self.notes is not None or self.saved is not None:
+            return False
+        return self.source.kind == "proposed" or bool(self.document.outline.nodes)
 
     @property
     def reused(self) -> bool:
-        """Whether the notes and ``schema_proposed.json`` are used as they are."""
+        """Whether the notes, and for a proposal its file, are used as they are."""
 
         return self.notes is not None
 
@@ -358,13 +710,46 @@ class SchemaResult:
     Attributes
     ----------
     asked
-        Whether the model was asked for a proposal.
+        Whether the model was asked for a proposal or a mapping.
     notes
         The notes.
     """
 
     asked: bool
     notes: SchemaNotesFile
+
+
+@dataclass(frozen=True)
+class SchemaSource:
+    """Which schema the domain schema uses, settled once before any request.
+
+    Attributes
+    ----------
+    file
+        The user's file, as an absolute path, for ``user``, else
+        ``schema_proposed.json`` in the output folder.
+    kind
+        ``user`` when ``schema`` is set, ``edited`` for a ``schema_proposed.json``
+        the user edited, else ``proposed``.
+    schema
+        The schema read from ``file``, or ``None`` for ``proposed``.
+    sha256
+        The schema's canonical hash, or ``None`` for ``proposed``.
+    """
+
+    file: Path
+    kind: Literal["proposed", "edited", "user"]
+    schema: dict[str, JsonValue] | None
+    sha256: str | None
+
+    @property
+    def schema_file(self) -> str:
+        """The schema's file as the notes name it.
+
+        The user's file's absolute path for ``user``, else ``schema_proposed.json``.
+        """
+
+        return str(self.file) if self.kind == "user" else SCHEMA_PROPOSED_FILE_NAME
 
 
 async def make_schema(
@@ -375,7 +760,10 @@ async def make_schema(
     on_attached: Callable[[PdfTransport], None],
     pdf: PdfInfo,
 ) -> SchemaResult:
-    """Ask for the proposal when none is saved, then write the step's outputs.
+    """Ask for the proposal or mapping when none is saved, then write the outputs.
+
+    A proposal's schema is written to ``schema_proposed.json``, then the notes to
+    ``schema_notes.json``. A mapping writes only the notes.
 
     Parameters
     ----------
@@ -412,49 +800,49 @@ async def make_schema(
         return SchemaResult(asked=False, notes=plan.notes)
 
     output_folder = config.output_folder
-    folder = output_folder / SCHEMA_FOLDER_NAME
     if config.overwrite:
-        for removed in clear_answers(folder):
+        for removed in clear_answers(output_folder / SCHEMA_FOLDER_NAME):
             logger.debug("Removed {path}, for overwrite", path=removed)
     answer_file = plan.saved
-    if answer_file is None:
+    if plan.asks_model:
         if model is None:
-            raise RuntimeError("the domain schema's proposal needs a model")
-        result = await ask_proposer(
-            plan.pack,
-            config=config,
-            model=model,
-            on_attached=on_attached,
-            outline=plan.document.outline,
-            pdf=pdf,
-        )
-        answer_file = ProposalAnswerFile(
-            answer=result.answer,
-            answered_at=datetime.now(UTC),
-            attempts=result.attempts,
-            checks=check_results(result.failures, attempts=result.attempts),
-            fingerprint=plan.fingerprint,
-            inputs=plan.inputs,
-            kind=_PROPOSAL_KIND,
-            pydelity_version=version("pydelity"),
-            schema_version=SCHEMA_ANSWER_SCHEMA_VERSION,
-            verification=None,
-        )
-        name = save_answer(answer_file, folder=folder, kind=_PROPOSAL_KIND)
-        logger.info("Domain schema: wrote {name}", name=name)
-    notes = _write_outputs(answer_file, output_folder=output_folder, plan=plan)
-    return SchemaResult(asked=plan.saved is None, notes=notes)
+            raise RuntimeError("the domain schema's request needs a model")
+        schema, inputs = plan.source.schema, plan.inputs
+        if schema is not None and isinstance(inputs, MappingInputs):
+            answer_file = await _ask_mapping(
+                plan,
+                config=config,
+                inputs=inputs,
+                model=model,
+                on_attached=on_attached,
+                pdf=pdf,
+                schema=schema,
+            )
+        else:
+            answer_file = await _ask_proposal(
+                plan, config=config, model=model, on_attached=on_attached, pdf=pdf
+            )
+    # Only a proposal writes schema_proposed.json; a user's or edited file is never
+    # written.
+    if isinstance(answer_file, ProposalAnswerFile):
+        _write_proposed(answer_file.kept.domain_schema, output_folder=output_folder)
+    notes = _write_notes(answer_file, output_folder=output_folder, plan=plan)
+    return SchemaResult(asked=plan.asks_model, notes=notes)
 
 
 def plan_schema(
-    document: DocumentFile, *, config: Config, quiet: bool = False
+    document: DocumentFile,
+    *,
+    config: Config,
+    quiet: bool = False,
+    source: SchemaSource,
 ) -> SchemaPlan:
-    """Plan the domain schema: reuse its outputs, or find the proposal to write them.
+    """Plan the domain schema: reuse its outputs, or find the answer to write them.
 
-    The notes and ``schema_proposed.json`` are used as they are when the notes'
-    fingerprint matches, ``overwrite`` is not set, and ``schema_proposed.json`` holds
-    the notes' schema. Otherwise the saved proposals are loaded, unless ``overwrite``
-    is set, and the one for these inputs is used when it is there.
+    The notes are used as they are when their fingerprint, source and schema file
+    match, ``overwrite`` is not set, and for a proposal, ``schema_proposed.json``
+    holds the notes' schema. Otherwise the saved answers are loaded, unless
+    ``overwrite`` is set, and the one for these inputs is used when it is there.
 
     Parameters
     ----------
@@ -465,6 +853,8 @@ def plan_schema(
     quiet
         Whether to leave out the warnings and log lines and remove no file, for the
         cost estimate.
+    source
+        The schema the step uses, from `resolve_schema_source`.
 
     Returns
     -------
@@ -474,25 +864,19 @@ def plan_schema(
 
     output_folder = config.output_folder
     pack = evidence_pack(document)
-    inputs = ProposalInputs(
-        evidence_sha256=pack.sha256,
-        instructions=config.advanced.schema.instructions,
-        model=config.schema_model.setting,
-        pdf_sha256=document.pdf_sha256,
-        prompt_version=PROMPT_VERSION,
-        settings=_settings(config),
+    inputs = _inputs(
+        config=config, pack=pack, pdf_sha256=document.pdf_sha256, source=source
     )
     answer_fingerprint = _answer_fingerprint(inputs)
     notes = None if config.overwrite else _saved_notes(output_folder, quiet=quiet)
     if notes is not None and _current(
-        notes, fingerprint=_notes_fingerprint(inputs), output_folder=output_folder
+        notes,
+        fingerprint=_notes_fingerprint(inputs),
+        output_folder=output_folder,
+        source=source,
     ):
         if not quiet:
-            logger.info(
-                "Domain schema: {notes} and {proposed} reused",
-                notes=SCHEMA_NOTES_FILE_NAME,
-                proposed=SCHEMA_PROPOSED_FILE_NAME,
-            )
+            logger.info("Domain schema: {name} reused", name=SCHEMA_NOTES_FILE_NAME)
         return SchemaPlan(
             document=document,
             fingerprint=answer_fingerprint,
@@ -500,32 +884,91 @@ def plan_schema(
             notes=notes,
             pack=pack,
             saved=None,
+            source=source,
         )
 
-    answers = (
-        {}
-        if config.overwrite
-        else load_answers(
-            output_folder / SCHEMA_FOLDER_NAME,
-            kind=_PROPOSAL_KIND,
-            model_type=ProposalAnswerFile,
-            quiet=quiet,
-            schema_version=SCHEMA_ANSWER_SCHEMA_VERSION,
-        )
+    mapping = source.kind != "proposed"
+    saved = _saved_answer(
+        config=config, fingerprint=answer_fingerprint, mapping=mapping, quiet=quiet
     )
-    saved = answers.get(answer_fingerprint)
-    if not quiet:
-        if saved is None:
-            logger.info(
-                "Domain schema: no saved proposal for these inputs; asking the model"
-            )
-        else:
-            logger.info("Domain schema: the saved proposal reused")
-    return SchemaPlan(
+    plan = SchemaPlan(
         document=document,
         fingerprint=answer_fingerprint,
         inputs=inputs,
         notes=None,
         pack=pack,
         saved=saved,
+        source=source,
     )
+    if not quiet:
+        noun = "mapping" if mapping else "proposal"
+        if saved is not None:
+            logger.info("Domain schema: the saved {noun} reused", noun=noun)
+        elif plan.asks_model:
+            logger.info(
+                "Domain schema: no saved {noun} for these inputs; asking the model",
+                noun=noun,
+            )
+        else:
+            logger.info("Domain schema: the outline has no sections to map")
+    return plan
+
+
+def resolve_schema_source(config: Config) -> SchemaSource:
+    """Settle which schema the domain schema uses, before any request.
+
+    The first rule that applies decides: ``schema`` set gives ``user``; ``overwrite``
+    set or no ``schema_proposed.json`` gives ``proposed``; a
+    ``schema_proposed.json`` holding the schema of a proposal saved in ``schema/``
+    gives ``proposed``; anything else gives ``edited``. A ``user`` or ``edited``
+    schema is read and checked here, and no file is written.
+
+    Parameters
+    ----------
+    config
+        The run's settings, with the output folder prepared.
+
+    Returns
+    -------
+    SchemaSource
+        The source, with the schema and its canonical hash for ``user`` and
+        ``edited``.
+
+    Raises
+    ------
+    ConfigError
+        If a ``user`` or ``edited`` schema cannot be read, is not valid JSON,
+        repeats a name in an object, is not an object at the top, or fails the
+        ``keywords``, ``keys`` or ``verbatim`` check. The message names the file and
+        each problem, and for ``schema_proposed.json``, the ways on.
+    """
+
+    if config.schema is not None:
+        schema, problems = check_user_schema(config.schema)
+        if schema is None or problems:
+            raise _unusable(config.schema, edited=False, problems=problems)
+        logger.info("Domain schema: using your schema in {path}", path=config.schema)
+        return SchemaSource(
+            file=config.schema,
+            kind="user",
+            schema=schema,
+            sha256=canonical_sha256(schema),
+        )
+
+    path = config.output_folder / SCHEMA_PROPOSED_FILE_NAME
+    proposed = SchemaSource(file=path, kind="proposed", schema=None, sha256=None)
+    if config.overwrite or not path.exists():
+        return proposed
+    schema, problems = check_user_schema(path)
+    # A file pydelity wrote holds a saved proposal's schema, which may fail checks.
+    if schema is not None:
+        sha256 = canonical_sha256(schema)
+        if sha256 in _proposed_schemas(config.output_folder):
+            return proposed
+    if schema is None or problems:
+        raise _unusable(path, edited=True, problems=problems)
+    logger.info(
+        "Domain schema: {name} was edited, so it is used as your schema",
+        name=SCHEMA_PROPOSED_FILE_NAME,
+    )
+    return SchemaSource(file=path, kind="edited", schema=schema, sha256=sha256)

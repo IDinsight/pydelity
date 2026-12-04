@@ -431,7 +431,9 @@ Propose a PDF's domain schema (the sync version of `apropose_schema`).
 - `BudgetExceededError`: If the run could go over `max_cost` and
   `allow_over_max_cost` is not set.
 - `ConfigError`: Listing every invalid setting, or naming a config file that
-  cannot be read, or `pages` naming a page past the PDF's last page.
+  cannot be read, or `pages` naming a page past the PDF's last page. Also before
+  any request, naming the file and each problem, when the `schema` file or an
+  edited `schema_proposed.json` is not valid JSON or fails a check.
 - `ExtractionError`: If a model refuses, runs out of output tokens, or never
   gives a usable answer for a page.
 - `MissingApiKeyError`: If the API key of a step's provider is not set.
@@ -471,10 +473,13 @@ them. Then the model proposes a JSON Schema for the document's content from the
 PDF and the document, and says which part of the schema each section of the
 document's outline fills, or why it is left out. The proposal is saved in
 `schema/`, the schema in `schema_proposed.json`, and the notes in
-`schema_notes.json`. They are reused when the document's content, the PDF and
-the domain schema's settings are unchanged. With `pages` set, nothing is
-proposed unless the document is assembled, as in `aassemble`. It never pauses,
-writes no `run.json` and no report, and does not prompt for input.
+`schema_notes.json`. With `schema` set, or after you edit
+`schema_proposed.json`, that schema is checked before any request, and the model
+maps the outline to it instead; neither file is ever written. The answer and the
+notes are reused when the document's content, the PDF, the schema and the domain
+schema's settings are unchanged. With `pages` set, nothing is proposed unless
+the document is assembled, as in `aassemble`. It never pauses, writes no
+`run.json` and no report, and does not prompt for input.
 
 **Parameters**
 
@@ -483,7 +488,7 @@ writes no `run.json` and no report, and does not prompt for input.
   exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
 - `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
   mapping of settings.
-- `**settings`: Settings by name, such as
+- `**settings`: Settings by name, such as `schema="my_schema.json"` or
   `advanced={"schema": {"instructions": "One record per learning outcome."}}`.
   They override `config`.
 
@@ -501,7 +506,9 @@ writes no `run.json` and no report, and does not prompt for input.
 - `BudgetExceededError`: If the run could go over `max_cost` and
   `allow_over_max_cost` is not set.
 - `ConfigError`: Listing every invalid setting, or naming a config file that
-  cannot be read, or `pages` naming a page past the PDF's last page.
+  cannot be read, or `pages` naming a page past the PDF's last page. Also before
+  any request, naming the file and each problem, when the `schema` file or an
+  edited `schema_proposed.json` is not valid JSON or fails a check.
 - `ExtractionError`: If a model refuses, runs out of output tokens, or never
   gives a usable answer for a page.
 - `MissingApiKeyError`: If the API key of a step's provider is not set.
