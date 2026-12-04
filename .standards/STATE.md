@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Decisions 2 and 14 now have overwrite remove pydelity's own schema_proposed.json before emptying schema/, and compare with each schema a saved proposal holds; Developer implements it (F-001; AC-027, AC-031, AC-060).`
+`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`Developer implemented decisions 2 and 14: overwrite removes pydelity's own schema_proposed.json before emptying schema/, and both schemas a saved proposal holds count; Tester reruns verification (F-001; AC-027, AC-031, AC-060).`
 
 ## Recovery
 

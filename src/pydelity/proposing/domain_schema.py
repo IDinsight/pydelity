@@ -6,9 +6,10 @@ applies:
 - ``schema`` is set: the user's file (``user``). ``schema_proposed.json`` is not read.
 - ``overwrite`` is set, or there is no ``schema_proposed.json``: a proposal
   (``proposed``).
-- ``schema_proposed.json`` holds the schema of a proposal saved in ``schema/``, apart
+- ``schema_proposed.json`` holds a schema of a proposal saved in ``schema/``, apart
   from spacing and key order: a proposal (``proposed``), since the user has not
-  edited it.
+  edited it. A saved proposal holds the model's schema, and the verifier's correction
+  when it is kept, and both count.
 - Anything else is the user's edit (``edited``), a file that does not read cleanly
   included.
 
@@ -33,7 +34,11 @@ a matching fingerprint and source, ``overwrite`` is not set, and for a proposal
 ``schema_proposed.json`` holds the notes' schema, the outputs are used as they are.
 Otherwise a saved answer with a matching fingerprint is written out again with no
 request. A ``schema_notes.json`` that cannot be read is warned about and written
-again. With ``overwrite`` set, ``schema/`` is emptied before the request.
+again. With ``overwrite`` set, when the step runs and before its request, a
+``schema_proposed.json`` that pydelity wrote is removed, and then ``schema/`` is
+emptied. A run that stops after that leaves no ``schema_proposed.json`` of pydelity's
+for the next run to take for the user's edit. An edit stays until a new proposal
+replaces it.
 
 While the verifier is on, it reviews each proposal or mapping that no verifier has
 reviewed, the saved ones included, and the answer file is written again with the
@@ -451,8 +456,9 @@ def _proposed_schemas(output_folder: Path) -> set[str]:
     Returns
     -------
     set[str]
-        The canonical hash of each saved proposal's kept schema. A damaged answer
-        file is left out without a warning, which planning gives.
+        The canonical hash of each saved proposal's model schema, and of its kept
+        schema when the verifier's correction is kept. A damaged answer file is left
+        out without a warning, which planning gives.
     """
 
     saved = load_answers(
@@ -464,12 +470,41 @@ def _proposed_schemas(output_folder: Path) -> set[str]:
     )
     hashes = set()
     for answer_file in saved.values():
-        # An answer file edited by hand can hold NaN, which no JSON file can.
-        try:
-            hashes.add(canonical_sha256(answer_file.kept.domain_schema))
-        except ValueError:
-            continue
+        # A run stopped after the verifier's correction was saved can leave the
+        # model's schema in schema_proposed.json, so both schemas count.
+        kept, model = answer_file.kept, answer_file.answer
+        for schema in (model.domain_schema, kept.domain_schema):
+            # An answer file edited by hand can hold NaN, which no JSON file can.
+            try:
+                hashes.add(canonical_sha256(schema))
+            except ValueError:
+                continue
     return hashes
+
+
+def _remove_unedited_proposed(output_folder: Path) -> None:
+    """Remove ``schema_proposed.json`` when pydelity wrote it, for ``overwrite``.
+
+    The file is pydelity's when it holds a schema of a proposal saved in ``schema/``.
+    A file that does not read cleanly, or holds any other schema, is the user's edit
+    and stays. Nothing is raised for it.
+
+    Parameters
+    ----------
+    output_folder
+        The output folder.
+    """
+
+    path = output_folder / SCHEMA_PROPOSED_FILE_NAME
+    if not path.is_file():
+        return
+    schema, _ = read_schema_file(path)
+    if schema is None or canonical_sha256(schema) not in _proposed_schemas(
+        output_folder
+    ):
+        return
+    path.unlink(missing_ok=True)
+    logger.debug("Removed {path}, for overwrite", path=path)
 
 
 async def _review(  # noqa: PLR0913 - the answer, the plan and the request's parts
@@ -944,10 +979,11 @@ async def make_schema(
 ) -> SchemaResult:
     """Ask for the proposal or mapping when none is saved, then write the outputs.
 
-    While the verifier is on, it reviews the answer when no verifier has, and the
-    answer file is written again. A proposal's schema is then written to
-    ``schema_proposed.json``, then the notes to ``schema_notes.json``. A mapping
-    writes only the notes.
+    With ``overwrite`` set, a ``schema_proposed.json`` that pydelity wrote is removed
+    first, and then ``schema/`` is emptied. While the verifier is on, it reviews the
+    answer when no verifier has, and the answer file is written again. A proposal's
+    schema is then written to ``schema_proposed.json``, then the notes to
+    ``schema_notes.json``. A mapping writes only the notes.
 
     Parameters
     ----------
@@ -985,6 +1021,9 @@ async def make_schema(
 
     output_folder = config.output_folder
     if config.overwrite:
+        # pydelity's own schema_proposed.json is recognized only by the proposals in
+        # schema/, so it goes first, while they are there.
+        _remove_unedited_proposed(output_folder)
         for removed in clear_answers(output_folder / SCHEMA_FOLDER_NAME):
             logger.debug("Removed {path}, for overwrite", path=removed)
     answer_file = plan.saved
@@ -1126,9 +1165,9 @@ def resolve_schema_source(config: Config) -> SchemaSource:
 
     The first rule that applies decides: ``schema`` set gives ``user``; ``overwrite``
     set or no ``schema_proposed.json`` gives ``proposed``; a
-    ``schema_proposed.json`` holding the schema of a proposal saved in ``schema/``
-    gives ``proposed``; anything else gives ``edited``. A ``user`` or ``edited``
-    schema is read and checked here, and no file is written.
+    ``schema_proposed.json`` holding the model's schema or the kept correction of a
+    proposal saved in ``schema/`` gives ``proposed``; anything else gives ``edited``.
+    A ``user`` or ``edited`` schema is read and checked here, and no file is written.
 
     Parameters
     ----------
