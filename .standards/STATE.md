@@ -14,7 +14,8 @@
 `.standards/docs/specs/step-5-domain-schema-20261203T231102Z-c1240117.md`
 `Development`:
 `.standards/docs/development/step-5-domain-schema-20261203T231102Z-c1240117.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Final review G-1 (AC-054 to AC-057): the user runs the domain schema at 6523399 or later with real Anthropic models as the scope lists (default settings on the five document kinds including CAPS Grade 3, the verifier on, a user schema and an edited proposal), reviews and accepts the results or raises issues, then names the run folders for Reviewer to read.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
