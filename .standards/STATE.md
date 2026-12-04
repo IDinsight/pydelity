@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,9 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FAILURE` `From`: `REVIEWING_FINAL` `FailureType`: `ARCHITECTURE`
-`Reason`:
-`F-003: with the default pause, rerunning with overwrite redoes only the survey, so it never replaces an edited or broken schema_proposed.json as the error and docs say (AC-031, AC-061).`
+`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
+`The way on from an edited or broken schema_proposed.json is now overwrite with the pause off (--overwrite --no-pause); Developer changes the error, then Tester, implementation Reviewer and Documenter follow (F-003; AC-031, AC-061).`
 
 ## Recovery
 
@@ -40,7 +39,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `REVIEWING_FINAL` `Owner`: `ARCHITECTING` `FailureType`: `ARCHITECTURE`
 `Reason`:
 `F-003: with the default pause, rerunning with overwrite redoes only the survey, so it never replaces an edited or broken schema_proposed.json as the error and docs say (AC-031, AC-061).`
-`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `NONE`
+`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
 
 ## Outstanding Obligations
 
