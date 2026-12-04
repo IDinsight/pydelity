@@ -8,13 +8,15 @@ carries the whole PDF, attached as the survey attaches it, then a text part with
 heading and contents-page units, the bookmarks and the survey's profile. A
 plain-version request carries one text part with a batch of texts. Translation sends
 its plain-version requests through `ask_simplifier` and `verify_plain` too, with its
-own model and settings in `StepModel`, so their errors are translation's. A verifier
-request carries the request of the answer it reviews, then a text part with that
-answer and the checks it still fails. Every request ends with a cache point, so
-retries read all of it from the provider's prompt cache. Anthropic requests also
-cache the instructions, which are the same for every request of one kind in a run.
-OpenAI caches such prefixes itself. Assembly's requests stream, since an answer may
-hold up to ``advanced.assembly.max_output_tokens`` tokens. Translation's do not.
+own model and settings in `StepModel`, so their errors are translation's. The domain
+schema sends its requests through `run_with_pdf` and `run_agent` with its own model and
+settings, so their errors are the domain schema's. A verifier request carries the
+request of the answer it reviews, then a text part with that answer and the checks it
+still fails. Every request ends with a cache point, so retries read all of it from the
+provider's prompt cache. Anthropic requests also cache the instructions, which are the
+same for every request of one kind in a run. OpenAI caches such prefixes itself.
+Assembly's and the domain schema's requests stream, since an answer may hold up to the
+step's ``max_output_tokens`` tokens. Translation's do not.
 """
 
 # Standard Library
@@ -81,8 +83,18 @@ from pydelity.assembling.validators import (
     run_outline_checks,
     run_plain_checks,
 )
-from pydelity.config.schemas import AssemblyConfig, Config, TranslationConfig
-from pydelity.errors import AssemblyError, ProviderError, TranslationError
+from pydelity.config.schemas import (
+    AssemblyConfig,
+    Config,
+    SchemaConfig,
+    TranslationConfig,
+)
+from pydelity.errors import (
+    AssemblyError,
+    ProviderError,
+    SchemaError,
+    TranslationError,
+)
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageFile
 from pydelity.providers.ledger_model import LedgerModel
@@ -251,92 +263,6 @@ def _model_settings(choice: ModelChoice) -> ModelSettings | None:
     return settings
 
 
-async def _run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the PDF
-    agent: Agent[None, OutputT],
-    *,
-    config: Config,
-    model: "StepModel",
-    on_attached: Callable[[PdfTransport], None],
-    pdf: PdfInfo,
-    texts: Sequence[str],
-    where: str,
-) -> AgentRunResult[OutputT]:
-    """Attach the PDF and run an agent once, with the PDF, the texts and a cache point.
-
-    The PDF's upload on the step's provider is reused or made, or the PDF goes inside
-    the request when the upload fails. If the provider answers that it no longer has
-    the uploaded file, the PDF is uploaded again once and the request starts over.
-
-    Parameters
-    ----------
-    agent
-        The outliner's agent, or the verifier's for the outline.
-    config
-        The run's settings, for the upload and the output folder.
-    model
-        The step's model and settings.
-    on_attached
-        Called with how the request carries the PDF, each time the PDF is attached,
-        before the request is sent.
-    pdf
-        The PDF.
-    texts
-        The text parts sent after the PDF.
-    where
-        What the request is about and the agent, for the error message.
-
-    Returns
-    -------
-    AgentRunResult[OutputT]
-        The run's result, whose output is the accepted answer.
-
-    Raises
-    ------
-    AssemblyError
-        If the model refuses, runs out of output tokens, or never gives an answer
-        that matches the answer format.
-    ProviderError
-        If the provider rejects the upload for an invalid API key or as too large,
-        or a request fails after the provider retries.
-    """
-
-    attachment = await attach_pdf(
-        choice=model.choice,
-        config=config,
-        model=model.model,
-        output_folder=config.output_folder,
-        pdf=pdf,
-    )
-    on_attached(attachment.transport)
-    try:
-        return await run_agent(
-            agent,
-            content=[attachment.content, *texts, CachePoint()],
-            model=model,
-            upload_error=attachment.upload_error,
-            where=where,
-        )
-    except ProviderError as error:
-        if not is_missing_file(error, attachment):
-            raise
-    attachment = await replace_missing_upload(
-        attachment=attachment,
-        choice=model.choice,
-        config=config,
-        model=model.model,
-        output_folder=config.output_folder,
-        pdf=pdf,
-    )
-    on_attached(attachment.transport)
-    return await run_agent(
-        agent,
-        content=[attachment.content, *texts, CachePoint()],
-        model=model,
-        upload_error=attachment.upload_error,
-        where=where,
-    )
-
-
 def _verification[
     VerdictT: ChainVerifierVerdict
     | DecisionVerifierVerdict
@@ -441,7 +367,8 @@ class StepModel:
     """A step's model and settings, shared by every request of a run.
 
     Assembly's requests use assembly's. Translation's plain-version requests use
-    translation's, so their settings, instructions and errors are translation's.
+    translation's, so their settings, instructions and errors are translation's. The
+    domain schema's requests use the domain schema's.
 
     Attributes
     ----------
@@ -456,14 +383,27 @@ class StepModel:
 
     choice: ModelChoice
     model: LedgerModel
-    settings: AssemblyConfig | TranslationConfig
+    settings: AssemblyConfig | SchemaConfig | TranslationConfig
 
     @property
-    def step(self) -> Literal["assembly", "translation"]:
+    def concurrent_requests(self) -> int:
+        """How many of the step's requests may run at once, from its settings.
+
+        The domain schema has no such setting and sends one request at a time.
+        """
+
+        if isinstance(self.settings, SchemaConfig):
+            return 1
+        return self.settings.concurrent_requests
+
+    @property
+    def step(self) -> Literal["assembly", "schema", "translation"]:
         """The step the requests belong to, from its settings."""
 
         if isinstance(self.settings, TranslationConfig):
             return "translation"
+        if isinstance(self.settings, SchemaConfig):
+            return "schema"
         return "assembly"
 
 
@@ -645,7 +585,7 @@ async def ask_outliner(
         instructions=prompts.system_message,
         model=model.model.for_agent(agent=OUTLINER),
     )
-    result = await _run_with_pdf(
+    result = await run_with_pdf(
         created,
         config=config,
         model=model,
@@ -722,14 +662,14 @@ async def run_agent[OutputT](
 ) -> AgentRunResult[OutputT]:
     """Run an agent once, turning a failed answer into the step's error.
 
-    Assembly's requests stream, since their answers may be long. Translation's do
-    not.
+    Assembly's and the domain schema's requests stream, since their answers may be
+    long. Translation's do not.
 
     Parameters
     ----------
     agent
-        The arbiter's, the joiner's, the outliner's, the simplifier's or the
-        verifier's agent.
+        The arbiter's, the joiner's, the outliner's, the simplifier's, one of the
+        domain schema's, or the verifier's agent.
     content
         The request's content.
     model
@@ -754,12 +694,19 @@ async def run_agent[OutputT](
     ProviderError
         If a request fails after the provider retries. With ``upload_error`` set,
         the error also gives the upload error.
+    SchemaError
+        Instead of `AssemblyError`, for the domain schema's model.
     TranslationError
         Instead of `AssemblyError`, for translation's model.
     """
 
-    error_type = TranslationError if model.step == "translation" else AssemblyError
-    handler = _ignore_events if model.step == "assembly" else None
+    error_types: dict[str, type[AssemblyError | SchemaError | TranslationError]] = {
+        "assembly": AssemblyError,
+        "schema": SchemaError,
+        "translation": TranslationError,
+    }
+    error_type = error_types[model.step]
+    handler = None if model.step == "translation" else _ignore_events
     try:
         return await agent.run(
             content,
@@ -783,6 +730,95 @@ async def run_agent[OutputT](
         raise error_type(
             f"{where}: the model gave no usable answer: {error.message}"
         ) from error
+
+
+async def run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the PDF
+    agent: Agent[None, OutputT],
+    *,
+    config: Config,
+    model: StepModel,
+    on_attached: Callable[[PdfTransport], None],
+    pdf: PdfInfo,
+    texts: Sequence[str],
+    where: str,
+) -> AgentRunResult[OutputT]:
+    """Attach the PDF and run an agent once, with the PDF, the texts and a cache point.
+
+    The PDF's upload on the step's provider is reused or made, or the PDF goes inside
+    the request when the upload fails. If the provider answers that it no longer has
+    the uploaded file, the PDF is uploaded again once and the request starts over.
+
+    Parameters
+    ----------
+    agent
+        The agent: the outliner's, one of the domain schema's, or a verifier's for
+        one of their answers.
+    config
+        The run's settings, for the upload and the output folder.
+    model
+        The step's model and settings.
+    on_attached
+        Called with how the request carries the PDF, each time the PDF is attached,
+        before the request is sent.
+    pdf
+        The PDF.
+    texts
+        The text parts sent after the PDF.
+    where
+        What the request is about and the agent, for the error message.
+
+    Returns
+    -------
+    AgentRunResult[OutputT]
+        The run's result, whose output is the accepted answer.
+
+    Raises
+    ------
+    AssemblyError
+        If the model refuses, runs out of output tokens, or never gives an answer
+        that matches the answer format, for assembly's model.
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large,
+        or a request fails after the provider retries.
+    SchemaError
+        Instead of `AssemblyError`, for the domain schema's model.
+    """
+
+    attachment = await attach_pdf(
+        choice=model.choice,
+        config=config,
+        model=model.model,
+        output_folder=config.output_folder,
+        pdf=pdf,
+    )
+    on_attached(attachment.transport)
+    try:
+        return await run_agent(
+            agent,
+            content=[attachment.content, *texts, CachePoint()],
+            model=model,
+            upload_error=attachment.upload_error,
+            where=where,
+        )
+    except ProviderError as error:
+        if not is_missing_file(error, attachment):
+            raise
+    attachment = await replace_missing_upload(
+        attachment=attachment,
+        choice=model.choice,
+        config=config,
+        model=model.model,
+        output_folder=config.output_folder,
+        pdf=pdf,
+    )
+    on_attached(attachment.transport)
+    return await run_agent(
+        agent,
+        content=[attachment.content, *texts, CachePoint()],
+        model=model,
+        upload_error=attachment.upload_error,
+        where=where,
+    )
 
 
 async def verify_chain(
@@ -1018,7 +1054,7 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
         model=model.model.for_agent(agent=VERIFIER),
         verdict_type=OutlineVerifierVerdict,
     )
-    result = await _run_with_pdf(
+    result = await run_with_pdf(
         created,
         config=config,
         model=model,

@@ -18,6 +18,7 @@ from pydelity.api import (
     aestimate,
     aextract,
     ameasure,
+    apropose_schema,
     arun,
     assemble,
     asurvey,
@@ -27,6 +28,7 @@ from pydelity.api import (
     extract,
     load,
     measure,
+    propose_schema,
     run,
     survey,
     translate,
@@ -47,11 +49,13 @@ from pydelity.errors import (
     ProviderError,
     PydelityError,
     PydelityWarning,
+    SchemaError,
     SurveyError,
     TranslationError,
 )
 from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline.schemas import RunRecord, RunResult
+from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.surveying.schemas import PdfFacts, PdfSurvey
 from pydelity.verifying.schemas import BreakFile
 
@@ -76,6 +80,8 @@ __all__ = [
     "PydelityWarning",
     "RunRecord",
     "RunResult",
+    "SchemaError",
+    "SchemaNotesFile",
     "SurveyError",
     "TranslationError",
     "__version__",
@@ -83,6 +89,7 @@ __all__ = [
     "aestimate",
     "aextract",
     "ameasure",
+    "apropose_schema",
     "arun",
     "assemble",
     "asurvey",
@@ -92,6 +99,7 @@ __all__ = [
     "extract",
     "load",
     "measure",
+    "propose_schema",
     "run",
     "survey",
     "translate",

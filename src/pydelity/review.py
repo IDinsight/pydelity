@@ -183,7 +183,11 @@ class CheckFailure(_Output):
     as ``kept`` and ``verifier``, the ``item`` and ``entry`` where the piece ends on
     the earlier page, and the ``cell`` of a cell join, such as
     ``{"entry": "p0004-002.3", "field": "join", "item": "p0004-002", "kept":
-    "continue_entry", "verifier": "new_entry"}``."""
+    "continue_entry", "verifier": "new_entry"}``. A domain schema check gives the JSON
+    Pointer of the schema node it is about as ``path``, the heading unit's ID of the
+    outline section it is about as ``section``, or both, such as
+    ``{"path": "/properties/grades"}`` or
+    ``{"path": "/properties/grades/items", "section": "u-p0002-001"}``."""
 
     message: str
     """What is wrong or differs, starting with the name of the check, hint or
@@ -208,8 +212,9 @@ class ReviewIssue(_Output):
     details: dict[str, object]
     """The values the problem is about. A survey hint gives values such as
     ``{"measured": 90, "profile": 0}``, and a check gives its failure's ``details``,
-    such as ``{"item_ref": "t3"}`` on a page or ``{"item": "p0004-002"}`` on a page
-    break. A ``no_matching_label`` issue gives the ``kind`` and ``role`` that no
+    such as ``{"item_ref": "t3"}`` on a page, ``{"item": "p0004-002"}`` on a page
+    break, or ``{"path": "/properties/grades", "section": "u-p0002-001"}`` in the
+    domain schema. A ``no_matching_label`` issue gives the ``kind`` and ``role`` that no
     label fits, with the items' refs and IDs (``item_refs``, ``item_ids``). A
     ``verifier`` issue gives the problem's ``category``, with its ``item_ref`` on a
     page. A ``verdicts_differ`` issue gives the difference's ``details``, with the

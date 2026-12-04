@@ -338,7 +338,7 @@ async def _ask_plain(
 
     folder = config.output_folder / TRANSLATION_FOLDER_NAME
     found: dict[str, PlainAnswerFile] = {}
-    limit = asyncio.Semaphore(model.settings.concurrent_requests)
+    limit = asyncio.Semaphore(model.concurrent_requests)
 
     async def simplify(planned: PlannedBatch) -> None:
         """Ask for or review a batch's plain versions once fewer than the limit run."""
@@ -404,7 +404,7 @@ async def _ask_translations(
 
     folder = config.output_folder / TRANSLATION_FOLDER_NAME
     found: dict[str, TranslationAnswerFile] = {}
-    limit = asyncio.Semaphore(model.settings.concurrent_requests)
+    limit = asyncio.Semaphore(model.concurrent_requests)
 
     async def translate(planned: PlannedTranslation) -> None:
         """Ask for or review a batch's translations once fewer than the limit run."""

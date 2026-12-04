@@ -1,4 +1,4 @@
-"""The domain schema's evidence pack: what the model reads of ``document.json``.
+"""The domain schema's prompts, and the evidence pack they carry.
 
 The evidence pack is one text made by code from ``document.json``. It lists the
 document's outline, one section per line, then every unit of the reading flow in
@@ -11,6 +11,15 @@ checks.
 The pack also lists every printed text it holds, which the ``enums`` check compares
 enum values with, and its SHA-256, which identifies the part of ``document.json`` the
 domain schema depends on.
+
+The proposal request carries the whole PDF, then one text: ``Domain schema
+proposal.``, then the evidence pack. Its instructions say what the evidence is, how the
+schema is made and what the answer holds, then give the user's instructions for the
+domain schema. The answer is a JSON Schema for the document's content and, for each
+section of the outline, the JSON Pointer of the schema node it fills or a reason to
+leave it out. No prompt names a language as the document's, a document type or a
+writing direction. Property names and descriptions are in English unless the user's
+instructions ask for another language.
 """
 
 # Standard Library
@@ -21,7 +30,37 @@ from dataclasses import dataclass
 # Package Library
 from pydelity.assembling.chains import unit_texts
 from pydelity.assembling.schemas import DocumentFile, Outline, Unit, UnitCell, UnitField
-from pydelity.verifying.prompts import json_line
+from pydelity.proposing.validators import ACCEPTED_KEYWORDS, OTHER_TEXT_SCHEMA
+from pydelity.utils.prompts import PromptPair
+from pydelity.verifying.prompts import json_line, with_user_instructions
+
+# What a domain schema request gets, after the PDF.
+_EVIDENCE = """\
+What you get. The PDF comes first. The text after it lists, one per line as JSON, the \
+document's outline, then its units in reading order, then the page furniture outside \
+the reading flow, such as running headers and page numbers. A section of the outline \
+comes with the ID of its heading unit, its parent's ID or null at the top level, and \
+its printed heading. A unit comes with its ID, kind, role, label and page indexes \
+(from 0), the ID of the box it sits in and of the section it sits under when it has \
+them, and its content as printed: its text, a list's entries, a table's rows of \
+cells, a figure's description and printed text, or a form field's prompt, value and \
+options. Other steps made this text, and it can be wrong. The PDF overrides it, except \
+that enum values and text to copy word for word are copied from the printed text \
+these lines give."""
+
+# How an answer names the sections of the outline.
+_SECTIONS = """\
+Sections. In sections, give each section of the outline once, by the ID of its \
+heading unit as the outline lists it. Set path to the JSON Pointer of the schema node \
+that the section's content fills, and reason to null, or set reason to why the \
+section is left out of the schema, and path to null. A JSON Pointer names a schema \
+node by the keywords and names that lead to it from the root: "" for the root, then \
+"/properties/<name>", "/items", "/anyOf/<n>" or "/$defs/<name>" for each step, with \
+"~" written "~0" and "/" written "~1" in a name, such as \
+"/properties/grades/items"."""
+
+# The version of the domain schema's prompts, which answers' fingerprints cover.
+PROMPT_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -317,3 +356,76 @@ def heading_paths(document: DocumentFile) -> dict[str, list[str]]:
             above = parents[above]
         paths[unit_id] = [_heading(units.get(heading)) for heading in reversed(chain)]
     return paths
+
+
+def proposal_request(pack: EvidencePack, *, instructions: str | None) -> PromptPair:
+    """Write the messages of the proposal request.
+
+    Parameters
+    ----------
+    pack
+        The document's evidence pack.
+    instructions
+        The user's domain schema instructions, or ``None``.
+
+    Returns
+    -------
+    PromptPair
+        The instructions, and the text sent after the PDF: ``Domain schema
+        proposal.``, a blank line and the evidence pack.
+    """
+
+    return PromptPair(
+        system_message=proposer_instructions(instructions),
+        user_message=f"Domain schema proposal.\n\n{pack.text}",
+    )
+
+
+def proposer_instructions(instructions: str | None) -> str:
+    """Write the proposal request's instructions.
+
+    Parameters
+    ----------
+    instructions
+        The user's domain schema instructions, or ``None``.
+
+    Returns
+    -------
+    str
+        The task, what the request holds, how to make the schema, how to name the
+        sections, and the user's instructions when set.
+    """
+
+    keywords = ", ".join(f'"{keyword}"' for keyword in ACCEPTED_KEYWORDS)
+    system_message = (
+        "You design a JSON Schema for the content of a document, a PDF. A later step "
+        "fills the schema with the document's content, so every piece of content "
+        "needs a place in it. You decide from the document what kinds of record it "
+        "holds and their fields. Also say where each section of the document's "
+        "outline goes in the schema.\n\n"
+        f"{_EVIDENCE}\n\n"
+        "The schema. Give it in domain_schema as a JSON object, not as a string. Its "
+        'root is an object schema, with "type": "object". Write property names and '
+        "descriptions in English. Use only the keywords "
+        f'{keywords}, and annotations whose names start with "x-". '
+        '"additionalProperties" is only false. "$ref" is "#" or "#/$defs/<name>", '
+        'and "$defs" is only at the root. Copy each "enum" value word for word from '
+        "the printed text the lines give, and use an enum only for values the "
+        "document prints. Leave out fields for the IDs in the text and for where "
+        "content was found, which the later step adds.\n\n"
+        'Keys. Give every array of objects "x-key": the item fields that identify an '
+        'object in the array, each a property of the items and in their "required". '
+        'No other node has "x-key".\n\n'
+        'Text to copy. Put "x-verbatim": true on each string that the later step must '
+        'copy word for word from the document. It goes only on a node whose "type" is '
+        '"string", or "string" and "null".\n\n'
+        "Other text. Text that fits none of the record types goes in arrays named "
+        '"other_text", each with this schema: '
+        f"{json_line(OTHER_TEXT_SCHEMA)}. The root's properties have one, for text "
+        "that belongs to no record. A record type may have its own, for text that "
+        "belongs to the record but fits none of its fields.\n\n"
+        f"{_SECTIONS}\n\n"
+        "Your answer is checked by code for consistency, and you will be told what "
+        "to fix if a check fails."
+    )
+    return with_user_instructions(system_message, instructions, subject="domain schema")

@@ -474,7 +474,7 @@ async def _ask_breaks_and_chains(
                 "assembly needs a model to decide breaks and join chains"
             )
         folder = config.output_folder / ASSEMBLY_FOLDER_NAME
-        limit = asyncio.Semaphore(model.settings.concurrent_requests)
+        limit = asyncio.Semaphore(model.concurrent_requests)
         async with PdfWorker(pdf_path) as worker:
             if plan.decisions_to_send:
                 decision_answers |= await _decide_concurrently(
@@ -625,7 +625,7 @@ async def _ask_outline_and_plain(  # noqa: PLR0913 - the outline's and the batch
 
     folder = config.output_folder / ASSEMBLY_FOLDER_NAME
     found: dict[str, PlainAnswerFile] = {}
-    limit = asyncio.Semaphore(model.settings.concurrent_requests)
+    limit = asyncio.Semaphore(model.concurrent_requests)
     made: list[PlannedOutline] = []
 
     async def make_outline(planned: PlannedOutline) -> None:

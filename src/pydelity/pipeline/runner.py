@@ -77,6 +77,7 @@ from pydelity.config.schemas import (
     Config,
     ExtractionConfig,
     PageBreaksConfig,
+    SchemaConfig,
     SurveyConfig,
     TranslationConfig,
     parse_pages,
@@ -123,6 +124,16 @@ from pydelity.pipeline.schemas import (
     StepStatus,
     WarningItem,
 )
+from pydelity.proposing.domain_schema import (
+    SCHEMA_FOLDER_NAME,
+    SCHEMA_NOTES_FILE_NAME,
+    SCHEMA_PROPOSED_FILE_NAME,
+    SchemaPlan,
+    SchemaResult,
+    make_schema,
+    plan_schema,
+)
+from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.providers.factory import build_model, output_mode
 from pydelity.providers.ledger_model import LedgerContext, LedgerModel
 from pydelity.providers.profiles import ModelChoice, PdfTransport
@@ -197,6 +208,9 @@ _EXTRACTION_STEP = "extraction"
 # How many review issues the summary lists; ``run.json`` holds them all.
 _REVIEW_ISSUES_LISTED = 10
 
+# The domain schema's name in ``run.json``, ``cost.jsonl`` and the review list.
+_SCHEMA_STEP = "schema"
+
 # The survey step's name in ``run.json``, ``cost.jsonl`` and the review list.
 _SURVEY_STEP = "survey"
 
@@ -209,6 +223,7 @@ _TITLES = {
     _ASSEMBLY_STEP: "Assembly",
     _BREAKS_STEP: "Page-break verification",
     _EXTRACTION_STEP: "Extraction",
+    _SCHEMA_STEP: "Domain schema",
     _SURVEY_STEP: "Survey",
     _TRANSLATION_STEP: "Translation",
 }
@@ -341,6 +356,8 @@ class _Run:
     reviewed
         How many answers assembly's verifier reviewed, once it assembled the
         document.
+    schema_notes
+        The domain schema's notes, once written or reused.
     selected
         The selected pages' indexes, in order.
     steps
@@ -377,6 +394,7 @@ class _Run:
     pages: dict[int, PageFile] = field(default_factory=dict)
     plain_asked: int = 0
     reviewed: int = 0
+    schema_notes: SchemaNotesFile | None = None
     selected: list[int] = field(default_factory=list)
     steps: list[_Step] = field(default_factory=list)
     survey: PdfSurvey | None = None
@@ -765,6 +783,47 @@ async def _ask_assembly_model(
             config=config,
             model=AssemblyStepModel(
                 choice=config.assembly_model, model=model, settings=settings
+            ),
+            on_attached=step.record_transport,
+            pdf=run.pdf,
+        )
+
+
+async def _ask_schema_model(
+    plan: SchemaPlan, *, run: _Run, step: _Step
+) -> SchemaResult:
+    """Ask the model for the domain schema, then write the step's outputs.
+
+    Parameters
+    ----------
+    plan
+        The domain schema's plan, which asks the model.
+    run
+        The run.
+    step
+        The domain schema's step, which records how the request carries the PDF.
+
+    Returns
+    -------
+    SchemaResult
+        The notes, written, and that the model was asked.
+    """
+
+    config = run.config
+    settings = config.advanced.schema
+    # The proposal's request carries the PDF.
+    async with _step_model(
+        choice=config.schema_model,
+        pdf=run.pdf,
+        run=run,
+        step=_SCHEMA_STEP,
+        step_settings=settings,
+    ) as model:
+        return await make_schema(
+            plan,
+            config=config,
+            model=AssemblyStepModel(
+                choice=config.schema_model, model=model, settings=settings
             ),
             on_attached=step.record_transport,
             pdf=run.pdf,
@@ -2444,6 +2503,47 @@ def _review(run: _Run) -> list[ReviewIssue]:
     return issues
 
 
+async def _schema(run: _Run) -> None:
+    """Run the domain schema: reuse its outputs, or propose a schema and write them.
+
+    The step is skipped when the run has no current ``document.json``, which an
+    earlier step's warning explains. It is added to ``run.steps`` when it starts and
+    ended when its outputs are reused or written; a step that raises is ended by the
+    caller.
+
+    Parameters
+    ----------
+    run
+        The run, which the step updates, after assembly and translation.
+    """
+
+    config, document = run.config, run.document
+    step = _Step(name=_SCHEMA_STEP, started_at=datetime.now(UTC))
+    run.steps.append(step)
+    with running_step(_SCHEMA_STEP):
+        if document is None:
+            step.end("skipped")
+            return
+        plan = plan_schema(document, config=config)
+        if plan.asks_model:
+            result = await _ask_schema_model(plan, run=run, step=step)
+        else:
+            result = await make_schema(
+                plan,
+                config=config,
+                model=None,
+                on_attached=step.record_transport,
+                pdf=run.pdf,
+            )
+        notes = run.schema_notes = result.notes
+        if notes.answer is not None:
+            step.outputs.append(f"{SCHEMA_FOLDER_NAME}/")
+        if notes.schema_source == "proposed":
+            step.outputs.append(SCHEMA_PROPOSED_FILE_NAME)
+        step.outputs.append(SCHEMA_NOTES_FILE_NAME)
+    step.end("reused" if plan.reused else "completed")
+
+
 def _selected_pages(*, config: Config, pdf: PdfInfo) -> list[int]:
     """Turn the ``pages`` setting into the indexes of the selected pages.
 
@@ -2507,6 +2607,7 @@ async def _step_model(
     step_settings: AssemblyConfig
     | ExtractionConfig
     | PageBreaksConfig
+    | SchemaConfig
     | SurveyConfig
     | TranslationConfig,
 ) -> AsyncGenerator[LedgerModel]:
@@ -3493,6 +3594,72 @@ async def run_pipeline(
         record=record,
         survey=run.survey,
     )
+
+
+async def run_schema_step(
+    *, config: Config, decide_over_max_cost: OverMaxCostDecision
+) -> SchemaNotesFile | None:
+    """Propose the domain schema, running or reusing the earlier steps first.
+
+    The survey, page extraction, page-break verification and assembly run or are
+    reused as in `run_assembly_step`, then translation as in `run_translation_step`
+    when ``translate_to`` is set. No ``run.json`` and no report are written, and the
+    run never pauses, since the caller asked for the domain schema. The domain schema
+    is skipped when assembly was skipped because a page has no current page file,
+    which its warning names.
+
+    Parameters
+    ----------
+    config
+        The run's settings, already checked.
+    decide_over_max_cost
+        Called with the warning's details when the run could exceed ``max_cost``;
+        returns whether to continue.
+
+    Returns
+    -------
+    SchemaNotesFile | None
+        The domain schema's notes, reused or new, or ``None`` when assembly was
+        skipped.
+
+    Raises
+    ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
+    BudgetExceededError
+        If the run could go over ``max_cost`` and the decision is no.
+    ConfigError
+        If ``pages`` names a page past the PDF's last page.
+    ExtractionError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a page.
+    MissingApiKeyError
+        If the API key of a step's provider is not set.
+    PageBreakError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a break.
+    PdfError
+        If the PDF is empty, password-protected or cannot be opened.
+    ProviderError
+        If a request fails after the provider retries.
+    SchemaError
+        If the domain schema's model refuses, runs out of output tokens, or never
+        gives a usable answer.
+    SurveyError
+        If the survey's model refuses, runs out of output tokens, or never gives an
+        answer that matches the survey's answer format.
+    TranslationError
+        If the model refuses, runs out of output tokens, or never gives a usable
+        answer for a batch of texts or translations.
+    """
+
+    run = await _open_run(config=config, decide_over_max_cost=decide_over_max_cost)
+    last = _ASSEMBLY_STEP if config.translate_to is None else _TRANSLATION_STEP
+    await _steps(run, confirm=None, last=last, pause=False)
+    await _schema(run)
+    return run.schema_notes
 
 
 async def run_survey_step(
