@@ -708,6 +708,44 @@ def test_over_max_cost_without_a_terminal_or_yes_stops(
     assert "Run pydelity again to continue" in result.stderr
 
 
+def test_overwrite_with_no_pause_replaces_a_proposed_schema_that_is_not_json(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+) -> None:
+    """The error for a broken ``schema_proposed.json`` gives options that replace it.
+
+    A run stops before any request with exit code 2 and names
+    ``--overwrite --no-pause``. A run with those options redoes every step and
+    writes a new proposal in place of the file.
+    """
+
+    answers = canned_answers(_SCAN)
+    (proposal,) = answers["proposal_answers"]  # ty: ignore[not-iterable]
+    mock = mock_providers(**answers)
+    pdf = str(pdf_path(_SCAN))
+    run_cli([pdf, "-y", "-d", "out", "--no-pause"])
+    path = Path("out/schema_proposed.json")
+    path.write_text("{", encoding="utf-8")
+    sent = len(mock.requests)
+
+    stopped = run_cli([pdf, "-y", "-d", "out"])
+
+    assert stopped.exit_code == ExitCode.INVALID_INPUT, stopped.output
+    assert "(--overwrite --no-pause)" in stopped.stderr
+    assert len(mock.requests) == sent
+
+    replaced = run_cli([pdf, "-y", "-d", "out", "--overwrite", "--no-pause"])
+
+    assert replaced.exit_code == ExitCode.COMPLETED, replaced.output
+    agents = [
+        request.agent for request in mock.requests[sent:] if request.route == "model"
+    ]
+    assert (agents[0], agents[-1]) == ("surveyor", "proposer")
+    assert json.loads(path.read_text(encoding="utf-8")) == proposal["domain_schema"]
+
+
 def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],

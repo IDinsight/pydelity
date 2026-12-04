@@ -672,6 +672,40 @@ def test_propose_schema_with_only_some_pages_warns_and_proposes_nothing(
     assert not names & {"schema", "schema_notes.json", "schema_proposed.json"}
 
 
+def test_propose_schema_with_overwrite_replaces_a_proposed_schema_that_is_not_json(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """`propose_schema` with ``overwrite`` replaces a broken ``schema_proposed.json``.
+
+    Without ``overwrite`` it stops before any request. With ``overwrite`` it never
+    pauses, so it redoes every step from the survey and writes a new proposal in
+    place of the file.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    pydelity.propose_schema(pdf_path(_SCAN), output_dir="out")
+    path = Path("out/schema_proposed.json")
+    path.write_text("{", encoding="utf-8")
+    sent = len(mock.requests)
+
+    with pytest.raises(ConfigError, match=r"schema_proposed\.json"):
+        pydelity.propose_schema(pdf_path(_SCAN), output_dir="out")
+
+    assert len(mock.requests) == sent
+
+    notes = pydelity.propose_schema(pdf_path(_SCAN), output_dir="out", overwrite=True)
+
+    agents = [
+        request.agent for request in mock.requests[sent:] if request.route == "model"
+    ]
+    assert (agents[0], agents[-1]) == ("surveyor", "proposer")
+    assert notes is not None
+    assert notes.schema_source == "proposed"
+    assert json.loads(path.read_text(encoding="utf-8")) == notes.domain_schema
+
+
 def test_survey_writes_the_step_outputs_but_no_run_record_or_report(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
