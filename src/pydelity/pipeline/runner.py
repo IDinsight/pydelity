@@ -25,9 +25,12 @@ judge, otherwise in assembly when it has a request to make, otherwise in transla
 otherwise in the domain schema. Before the verdicts exist, assembly is estimated as
 one chain across each break's two pages, and, when page-break verification's verifier
 is on, a decision at each break counts in the request count. Before ``document.json``
-exists, translation and the domain schema are estimated from every page's text layer.
-Translation is counted as sending every text, so with ``pause`` on such an estimate
-leaves out the domain schema when translation runs.
+exists, translation and the domain schema are estimated from every page's text layer,
+and translation is counted as sending every text. With ``pause`` on, such an estimate
+counts the domain schema after translation only when ``translation/`` holds a
+translation made with the run's translation inputs, apart from its texts, and
+``overwrite`` is off. The new document then most likely has the texts those answers
+translated, so translation reuses them and the run goes on to the domain schema.
 
 ``run.json`` is written when the run starts, with status ``running``, and again when
 it ends: ``completed``, ``paused`` (after a new survey, new page files or new verdict
@@ -185,6 +188,7 @@ from pydelity.translating.translation import (
     TRANSLATION_FOLDER_NAME,
     TranslationPlan,
     TranslationResult,
+    has_saved_translations,
     plan_translation,
     translate_document,
     translation_plain_request_sizes,
@@ -550,7 +554,13 @@ async def _assembly(
             result = await _ask_assembly_model(
                 plan,
                 confirm=confirm,
-                follows=_assembly_follows(plan, follows=follows, pause=pause),
+                follows=_assembly_follows(
+                    plan,
+                    config=config,
+                    follows=follows,
+                    pause=pause,
+                    pdf_sha256=run.pdf.sha256,
+                ),
                 run=run,
                 step=step,
             )
@@ -699,19 +709,30 @@ def _assembly_estimate(
 
 
 def _assembly_follows(
-    plan: AssemblyPlan, *, follows: Collection[str], pause: bool
+    plan: AssemblyPlan,
+    *,
+    config: Config,
+    follows: Collection[str],
+    pause: bool,
+    pdf_sha256: str,
 ) -> Collection[str]:
     """Find the later steps that an estimate made in assembly covers.
 
     With ``pause`` on, the run stops after assembly when it asks for a decision, a
     chain or the outline. Otherwise translation, when it runs, translates the new
-    document. Its estimate counts every text as sent for its translation, so the run
-    is expected to stop after translation, before the domain schema.
+    document, and the run stops before the domain schema when translation asks for
+    new translations. Translation's plan cannot be made before the new document
+    exists. So the domain schema is covered when ``translation/`` holds a
+    translation made with this run's translation inputs, apart from its texts,
+    since the new document most likely has the texts those answers translated. It
+    is left out when no such answer is saved, or when ``overwrite`` is set.
 
     Parameters
     ----------
     plan
         Assembly's plan, which builds a new document.
+    config
+        The run's settings.
     follows
         The later steps of this run, translation and the domain schema, that come
         after assembly unless the run pauses first.
@@ -719,6 +740,8 @@ def _assembly_follows(
         Whether the run pauses after assembly when it asks for a decision, a chain or
         the outline, and before the domain schema when translation asks for new
         translations.
+    pdf_sha256
+        The PDF's SHA-256 hex digest, for the saved translations' inputs.
 
     Returns
     -------
@@ -730,7 +753,9 @@ def _assembly_follows(
         return follows
     if _new_answers_planned(plan):
         return ()
-    if _TRANSLATION_STEP in follows:
+    if _TRANSLATION_STEP in follows and not has_saved_translations(
+        config, pdf_sha256=pdf_sha256
+    ):
         return (_TRANSLATION_STEP,)
     return follows
 
@@ -2941,8 +2966,10 @@ def _schema_estimate(
         reuse it, otherwise from the text layer; nothing when ``source`` is
         ``None``, or when the run would pause before the step. With ``pause`` on,
         a new document pauses the run before the step when assembly asks for a
-        decision, a chain or the outline, or when translation runs, since its
-        estimate counts every text as sent for its translation.
+        decision, a chain or the outline. While ``translate_to`` is set, it also
+        pauses the run when ``translation/`` holds no translation made with this
+        run's translation inputs, apart from its texts, or ``overwrite`` is set,
+        since translation then sends every text.
     """
 
     if source is None:
@@ -2950,7 +2977,11 @@ def _schema_estimate(
     document = plan.saved
     if document is None:
         if config.pause and (
-            _new_answers_planned(plan) or config.translate_to is not None
+            _new_answers_planned(plan)
+            or (
+                config.translate_to is not None
+                and not has_saved_translations(config, pdf_sha256=facts.pdf.sha256)
+            )
         ):
             return []
         return _schema_before_document(config=config, facts=facts, source=source)
@@ -3757,10 +3788,13 @@ async def run_estimate(*, config: Config) -> CostEstimate:
     every page's text-layer text. The domain schema is covered unless
     ``document_only`` is on, when the run would reach it: its request, unless its
     outputs or answer would be reused, from the saved ``document.json`` when assembly
-    would reuse it, and otherwise from every page's text layer. With ``pause`` on, it
-    is left out before ``document.json`` exists when translation runs, since
-    translation is counted as sending every text, which pauses the run before the
-    domain schema.
+    would reuse it, and otherwise from every page's text layer. With ``pause`` on and
+    ``translate_to`` set, it is left out when translation would ask for new
+    translations, which pauses the run before the domain schema. When assembly would
+    reuse ``document.json``, translation's plan tells. Before ``document.json``
+    exists, the step is counted only when ``translation/`` holds a translation made
+    with the run's translation inputs, apart from its texts, and ``overwrite`` is
+    off.
 
     Parameters
     ----------

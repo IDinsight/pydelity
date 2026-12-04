@@ -1551,6 +1551,47 @@ class TranslationResult:
     translations_asked: int
 
 
+def has_saved_translations(config: Config, *, pdf_sha256: str) -> bool:
+    """Tell whether ``translation/`` holds a translation made with this run's inputs.
+
+    It is for the cost estimate, made before assembly builds a new document, when
+    translation's plan cannot be made yet. The answers are read as the estimate's
+    other reads do, with no warning or log line and no file removed.
+
+    Parameters
+    ----------
+    config
+        The run's settings, with ``translate_to`` set.
+    pdf_sha256
+        The PDF's SHA-256 hex digest.
+
+    Returns
+    -------
+    bool
+        Whether a readable translation answer file has the inputs this run's batches
+        of translations start from, leaving out its texts. Those inputs are the
+        model, the language, the settings, the instructions, the prompt version and
+        the PDF. ``False`` when ``overwrite`` is set.
+    """
+
+    if config.overwrite:
+        return False
+    base = _base(config, pdf_sha256=pdf_sha256).model_dump(
+        exclude={"texts"}, mode="json"
+    )
+    answers = load_answers(
+        config.output_folder / TRANSLATION_FOLDER_NAME,
+        kind=_TRANSLATION_KIND,
+        model_type=TranslationAnswerFile,
+        quiet=True,
+        schema_version=TRANSLATION_ANSWER_SCHEMA_VERSION,
+    )
+    return any(
+        answer_file.inputs.model_dump(exclude={"texts"}, mode="json") == base
+        for answer_file in answers.values()
+    )
+
+
 def plan_translation(
     document: DocumentFile, *, config: Config, quiet: bool = False
 ) -> TranslationPlan:
