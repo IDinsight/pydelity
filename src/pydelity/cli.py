@@ -397,9 +397,9 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
     Raises
     ------
     typer.Exit
-        With exit code 2 when a setting, the API key or the PDF is invalid, 3 when the
-        run stops at an answer or because it cannot ask, 1 when the run fails, or 130
-        when it is interrupted with Ctrl+C.
+        With exit code 2 when a setting, the API key, the PDF or a domain schema of
+        yours is invalid, 3 when the run stops at an answer or because it cannot ask,
+        1 when the run fails, or 130 when it is interrupted with Ctrl+C.
     """
 
     _enable_logging(verbose=verbose)

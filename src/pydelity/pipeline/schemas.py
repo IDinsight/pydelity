@@ -17,6 +17,7 @@ from pydelity.assembling.schemas import DocumentFile
 from pydelity.costs.schemas import LedgerEntry, Money
 from pydelity.errors import WarningCode
 from pydelity.extracting.schemas import PageFile
+from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.providers.profiles import PdfTransport
 from pydelity.review import ReviewIssue
 from pydelity.surveying.schemas import PdfFacts, PdfSurvey
@@ -231,6 +232,12 @@ class RunResult(BaseModel):
 
     record: RunRecord | None
     """The contents of ``run.json``."""
+
+    schema_notes: SchemaNotesFile | None
+    """The contents of ``schema_notes.json``. A run returns the notes the domain
+    schema wrote or reused, and ``None`` when the step was skipped or not part of the
+    run. `pydelity.load` returns them only when they were made from the evidence pack
+    of the document it returns."""
 
     survey: PdfSurvey | None
     """The contents of ``pdf_survey.json``."""

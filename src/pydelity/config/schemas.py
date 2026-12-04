@@ -595,8 +595,9 @@ with warnings.catch_warnings():
         pause: bool = True
         """Whether to stop after a step that wrote new output, so it can be checked
         before the next step is paid for. After assembly, only a new decision, chain or
-        outline stops the run before translation, not new plain versions or reviews
-        alone."""
+        outline stops the run before translation and the domain schema, not new plain
+        versions or reviews alone. After translation, only new translations stop the
+        run before the domain schema."""
 
         pdf: Annotated[Path, AfterValidator(_check_file)]
         """The PDF to process."""
@@ -628,9 +629,10 @@ with warnings.catch_warnings():
         page-break verification, it judges each page break a second time without seeing
         the first verdict, and each way the two verdicts differ is a review issue. For
         assembly, it is a second request about each decision, chain, outline and batch
-        of plain versions, and for translation, about each batch of translations and of
-        their plain versions. It checks the answer against the same request and may
-        correct it. Each verifier request adds cost.
+        of plain versions, for translation, about each batch of translations and of
+        their plain versions, and for the domain schema, about the proposal or the
+        mapping. It checks the answer against the same request and may correct it.
+        Each verifier request adds cost.
         """
 
         @property
