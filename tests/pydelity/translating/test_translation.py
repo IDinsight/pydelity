@@ -280,7 +280,8 @@ def test_a_changed_target_language_replaces_the_translations_without_assembling(
     """A new ``translate_to`` translates again into it and asks assembly for nothing.
 
     Every text gets its German translation in place of its French one, the French
-    text is sent this time, and the only requests are translation's.
+    text is sent this time, and the only requests are translation's. The domain
+    schema reads no translation, so it is reused.
     """
 
     mock = _start(mock_providers, survey_answer)
@@ -298,9 +299,10 @@ def test_a_changed_target_language_replaces_the_translations_without_assembling(
     (request,) = _with_agent(mock, "translator", start=before)
     assert _FRENCH in _texts_sent(request)
     assert result.record is not None
-    assert [(step.name, step.status) for step in result.record.steps][-2:] == [
+    assert [(step.name, step.status) for step in result.record.steps][-3:] == [
         ("assembly", "reused"),
         ("translation", "completed"),
+        ("schema", "reused"),
     ]
     assert result.document is not None
     assert result.document.translation is not None
@@ -625,7 +627,9 @@ def test_a_run_pauses_after_assembly_before_translation(
 
     The earlier steps are made first without a run. The run that assembles pauses,
     says how to go on and sends nothing to translation. The next run reuses
-    ``document.json`` and goes straight on to translation.
+    ``document.json`` and goes straight on to translation, then pauses before the
+    domain schema, since translation asked for new translations. The run after it
+    reuses both and makes the domain schema.
     """
 
     mock = _start(mock_providers, survey_answer)
@@ -636,9 +640,10 @@ def test_a_run_pauses_after_assembly_before_translation(
 
     assert paused.record is not None
     assert paused.record.status == "paused"
-    assert [(step.name, step.status) for step in paused.record.steps][-2:] == [
+    assert [(step.name, step.status) for step in paused.record.steps][-3:] == [
         ("assembly", "completed"),
         ("translation", "skipped"),
+        ("schema", "skipped"),
     ]
     assert [request.target for request in _with_agent(mock, "joiner")] == [
         "u-p0000-002"
@@ -654,13 +659,27 @@ def test_a_run_pauses_after_assembly_before_translation(
     resumed = pydelity.run(pdf, output_dir="out", plain_text=False, translate_to="fr")
 
     assert resumed.record is not None
-    assert resumed.record.status == "completed"
-    assert [(step.name, step.status) for step in resumed.record.steps][-2:] == [
+    assert resumed.record.status == "paused"
+    assert [(step.name, step.status) for step in resumed.record.steps][-3:] == [
         ("assembly", "reused"),
         ("translation", "completed"),
+        ("schema", "skipped"),
     ]
     assert len(_with_agent(mock, "joiner")) == 1
     assert len(_with_agent(mock, "translator")) == 1
+    assert not _with_agent(mock, "proposer")
+
+    finished = pydelity.run(pdf, output_dir="out", plain_text=False, translate_to="fr")
+
+    assert finished.record is not None
+    assert finished.record.status == "completed"
+    assert [(step.name, step.status) for step in finished.record.steps][-3:] == [
+        ("assembly", "reused"),
+        ("translation", "reused"),
+        ("schema", "completed"),
+    ]
+    assert len(_with_agent(mock, "translator")) == 1
+    assert len(_with_agent(mock, "proposer")) == 1
 
 
 def test_translate_runs_every_step_without_pausing_and_then_reuses_the_document(
@@ -763,8 +782,9 @@ def test_translation_off_keeps_the_translations_and_on_again_reuses_them(
 
     With translation off, new assembly instructions make assembly write the
     document again. Each unchanged text keeps its translation, and nothing is sent
-    for translation. Turned on again into the same language, translation reuses
-    the saved answers and sends nothing.
+    for translation. The domain schema reads the same text, so it is reused. Turned
+    on again into the same language, translation reuses the saved answers and
+    sends nothing.
     """
 
     mock = _start(mock_providers, survey_answer)
@@ -788,7 +808,10 @@ def test_translation_off_keeps_the_translations_and_on_again_reuses_them(
     assert off.document.translation is not None
     assert off.document.translation.language == "fr"
     assert off.record is not None
-    assert [step.name for step in off.record.steps][-1] == "assembly"
+    assert [(step.name, step.status) for step in off.record.steps][-2:] == [
+        ("assembly", "completed"),
+        ("schema", "reused"),
+    ]
     before = len(mock.requests)
 
     on = pydelity.run(
@@ -804,10 +827,10 @@ def test_translation_off_keeps_the_translations_and_on_again_reuses_them(
     assert on.document is not None
     assert [text.translation for text in _texts(on.document)] == translations
     assert on.record is not None
-    assert [(step.name, step.status) for step in on.record.steps][-1] == (
-        "translation",
-        "completed",
-    )
+    assert [(step.name, step.status) for step in on.record.steps][-2:] == [
+        ("translation", "completed"),
+        ("schema", "reused"),
+    ]
 
 
 def test_translation_on_translates_every_text_once_with_plain_versions(
@@ -867,10 +890,10 @@ def test_translation_on_translates_every_text_once_with_plain_versions(
         if line.step == "translation"
     ) == [("simplifier", "batch 1"), ("translator", "batch 1")]
     assert result.record is not None
-    assert [(step.name, step.status) for step in result.record.steps][-1] == (
-        "translation",
-        "completed",
-    )
+    assert [(step.name, step.status) for step in result.record.steps][-2:] == [
+        ("translation", "completed"),
+        ("schema", "completed"),
+    ]
 
 
 def test_translation_s_model_setting_chooses_its_model_and_effort(

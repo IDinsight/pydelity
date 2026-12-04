@@ -35,6 +35,9 @@ _BREAK_LABELS = [
 # The 6-page fillable test form, with form fields and two repeated lines.
 _FORM = "irs_form_w9.pdf"
 
+# The 2-page scanned test PDF, with no text layer.
+_SCAN = "irs_form_1040a_1965_scan.pdf"
+
 # A verdict that the second item of a page carries on as the next page's first item.
 _SENTENCE_CONTINUES = {
     "containers": [],
@@ -783,7 +786,7 @@ def test_a_page_no_verifier_reviewed_says_so_in_the_report(
 
     The scan has two pages and one break, so with the survey and assembly five cards
     say no verifier ran, and so do the rows for assembly's outline and plain
-    versions answers.
+    versions answers and the domain schema's proposal.
     """
 
     answers = canned_answers("irs_form_1040a_1965_scan.pdf")
@@ -807,7 +810,7 @@ def test_a_page_no_verifier_reviewed_says_so_in_the_report(
 
     html = Path("out/report.html").read_text(encoding="utf-8")
     assert html.count("<dt>Verifier</dt><dd>no verifier ran</dd>") == 5
-    assert html.count("<td>no verifier ran</td>") == 2
+    assert html.count("<td>no verifier ran</td>") == 3
 
 
 def test_item_boxes_take_only_the_box_styles_and_the_item_list_keeps_its_own(
@@ -1220,3 +1223,34 @@ def test_report_shows_the_document_with_its_outline_joins_plain_versions_and_ver
         ("outline", "found 1 problem, listed for review"),
         ("plain", "passed"),
     ]
+
+
+def test_report_shows_the_domain_schema_its_source_and_where_each_section_goes(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """The report shows where the schema came from, the schema and each section.
+
+    The schema is shown whole, with an annotation pydelity does not use, and each
+    section of the outline shows its heading path, a link to its unit and the
+    schema node it goes to.
+    """
+
+    mock_providers(**canned_answers(_SCAN))
+
+    result = pydelity.run(pdf_path(_SCAN), output_dir="out", pause=False)
+
+    html = Path("out/report.html").read_text(encoding="utf-8")
+    start = html.index('id="domain-schema-title"')
+    section = html[start : html.index("</section>", start)]
+    assert "proposed by the model" in section
+    assert "schema_proposed.json" in section
+    assert "2 mapped, 0 left out" in section
+    assert html_text.escape('"x-review": "line numbers"') in section
+    notes = result.schema_notes
+    assert notes is not None
+    for note in notes.sections:
+        assert f'<a class="ref" href="#unit-{note.unit}">{note.unit}</a>' in section
+        assert html_text.escape(" / ".join(note.heading_path)) in section
+        assert f"<td>{note.path}</td>" in section

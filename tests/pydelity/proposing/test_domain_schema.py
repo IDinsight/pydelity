@@ -1,0 +1,914 @@
+"""Tests for the domain schema step: its requests, retries, providers and sources.
+
+Each test runs pydelity against the stand-in provider server and checks the domain
+schema's requests and the notes it writes. The scanned test PDF's canned proposal
+maps both sections of its outline to record types of its schema.
+"""
+
+# Standard Library
+import copy
+import json
+
+from collections.abc import Callable
+from decimal import Decimal
+from pathlib import Path
+
+# Third Party Library
+import pytest
+
+# Package Library
+import pydelity
+
+from pydelity.assembling.schemas import DocumentFile
+from pydelity.errors import (
+    BudgetExceededError,
+    ConfigError,
+    ProviderError,
+    PydelityWarning,
+    SchemaError,
+)
+from pydelity.proposing.prompts import evidence_pack
+from tests.fixtures.mock_providers import REFUSAL, MockProviders, RecordedRequest
+
+# The 2-page scanned test PDF, with no text layer.
+_SCAN = "irs_form_1040a_1965_scan.pdf"
+
+# A mapping of the scanned PDF's outline to the user's schema.
+_MAPPING = {
+    "sections": [
+        {"path": "/properties/lines/items", "reason": None, "unit": "u-p0000-001"},
+        {"path": None, "reason": "No dependents here.", "unit": "u-p0001-005"},
+    ]
+}
+
+# The OpenAI model the tests choose for the domain schema.
+_OPENAI = "openai:gpt-6.2-astra"
+
+# A user's schema with an enum value the scanned PDF does not print, no place for
+# text that fits no record type, and an annotation pydelity does not use.
+_USER_SCHEMA = {
+    "additionalProperties": False,
+    "properties": {
+        "lines": {
+            "items": {
+                "additionalProperties": False,
+                "properties": {
+                    "number": {"type": "string", "x-verbatim": True},
+                    "status": {"enum": ["Never printed"], "type": "string"},
+                },
+                "required": ["number", "status"],
+                "type": "object",
+            },
+            "type": "array",
+            "x-key": ["number"],
+            "x-source": "the tax office",
+        }
+    },
+    "required": ["lines"],
+    "type": "object",
+}
+
+
+def _edit_proposed() -> bytes:
+    """Edit ``out/schema_proposed.json`` as a user would, changing its description.
+
+    Returns
+    -------
+    bytes
+        The edited file's bytes.
+    """
+
+    path = Path("out/schema_proposed.json")
+    schema = json.loads(path.read_text(encoding="utf-8"))
+    schema["description"] = "The form's lines, as I want them."
+    path.write_text(json.dumps(schema, indent=2), encoding="utf-8")
+    return path.read_bytes()
+
+
+def _model_agents(mock: MockProviders, *, since: int = 0) -> list[str | None]:
+    """List the agents of the model requests the stand-in received.
+
+    Parameters
+    ----------
+    mock
+        The stand-in server.
+    since
+        How many of its requests to skip first.
+
+    Returns
+    -------
+    list[str | None]
+        Each model request's agent, in order.
+    """
+
+    return [
+        request.agent for request in mock.requests[since:] if request.route == "model"
+    ]
+
+
+def _pack_lines(text: str) -> list[dict[str, object]]:
+    """Read the JSON lines of an evidence pack's text.
+
+    Parameters
+    ----------
+    text
+        The pack's text.
+
+    Returns
+    -------
+    list[dict[str, object]]
+        Each line that holds a JSON object, in order.
+    """
+
+    return [json.loads(line) for line in text.splitlines() if line.startswith("{")]
+
+
+def _page_changed_later(answers: dict[str, object]) -> dict[str, object]:
+    """Make page 2's heading read differently when the page is extracted again.
+
+    Parameters
+    ----------
+    answers
+        The scanned PDF's canned answers.
+
+    Returns
+    -------
+    dict[str, object]
+        The answers, with page 2's extraction answer first as canned, then with its
+        heading's text changed.
+    """
+
+    pages = copy.deepcopy(answers["page_answers"])
+    assert isinstance(pages, dict)
+    first = pages[1]["extractor"]
+    changed = copy.deepcopy(first)
+    for item in changed["items"]:
+        if item["ref"] == "h1":
+            item["text"] += " (CONTINUED)"
+    pages[1] = pages[1] | {"extractor": [first, changed]}
+    return answers | {"page_answers": pages}
+
+
+def _schema_requests(mock: MockProviders) -> list[RecordedRequest]:
+    """List the domain schema's model requests, its verifier's included.
+
+    Parameters
+    ----------
+    mock
+        The stand-in server.
+
+    Returns
+    -------
+    list[RecordedRequest]
+        The requests of the proposer, the mapper and the verifier reviewing either.
+    """
+
+    agents = {"mapper", "proposer"}
+    return [
+        request
+        for request in mock.requests
+        if request.agent in agents or request.reviews in agents
+    ]
+
+
+def _write_user_schema() -> Path:
+    """Write the user's schema to ``my_schema.json``.
+
+    Returns
+    -------
+    Path
+        The file.
+    """
+
+    path = Path("my_schema.json")
+    path.write_text(json.dumps(_USER_SCHEMA, indent=2), encoding="utf-8")
+    return path
+
+
+def test_a_failed_schema_request_stops_with_the_provider_s_error_and_keeps_the_rest(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A proposal request the provider rejects stops the run with `ProviderError`.
+
+    The step writes no file, ``document.json`` is left as it was, and the next run
+    reuses every earlier step and asks only for the proposal.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+    pydelity.run(pdf, document_only=True, output_dir="out", pause=False)
+    document = Path("out/document.json").read_bytes()
+    mock.add_fault(message="The request is not valid.", route="model", status=400)
+
+    with pytest.raises(ProviderError, match=r"The request is not valid\."):
+        pydelity.run(pdf, output_dir="out", pause=False)
+
+    names = {path.name for path in Path("out").iterdir()}
+    assert not names & {"schema_notes.json", "schema_proposed.json"}
+    assert not list(Path("out").glob("schema/*.json"))
+    assert Path("out/document.json").read_bytes() == document
+    record = pydelity.load("out").record
+    assert record is not None
+    assert record.status == "failed"
+    sent = len(mock.requests)
+
+    retried = pydelity.run(pdf, output_dir="out", pause=False)
+
+    assert _model_agents(mock, since=sent) == ["proposer"]
+    assert retried.schema_notes is not None
+
+
+def test_a_mapping_failing_a_check_goes_back_and_is_kept_with_its_issue(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A mapping failing ``sections`` and ``paths`` is asked again, then kept.
+
+    The second request names every failure of the first. The last mapping still
+    leaves a section out, so it is kept with a review issue naming that section,
+    and the run completes.
+    """
+
+    unknown_path = {
+        "sections": [
+            {"path": "/properties/nope", "reason": None, "unit": "u-p0000-001"}
+        ]
+    }
+    one_section = {
+        "sections": [
+            {"path": "/properties/lines/items", "reason": None, "unit": "u-p0000-001"}
+        ]
+    }
+    mock = mock_providers(
+        **canned_answers(_SCAN), mapping_answers=[unknown_path, one_section]
+    )
+
+    result = pydelity.run(
+        pdf_path(_SCAN),
+        advanced={"schema": {"check_retries": 1}},
+        output_dir="out",
+        pause=False,
+        schema=_write_user_schema(),
+    )
+
+    first, retried = _schema_requests(mock)
+    assert (first.agent, retried.agent) == ("mapper", "mapper")
+    sent_back = "\n".join(retried.texts)
+    assert "paths: sections[0] (u-p0000-001)" in sent_back
+    assert "sections: u-p0001-005 is not in sections" in sent_back
+    notes = result.schema_notes
+    assert notes is not None
+    assert [(note.unit, note.path) for note in notes.sections] == [
+        ("u-p0000-001", "/properties/lines/items")
+    ]
+    assert {(check.name, check.attempts, check.passed) for check in notes.checks} == {
+        ("sections", 2, False),
+        ("paths", 2, True),
+    }
+    assert result.record is not None
+    assert result.record.status == "completed"
+    (issue,) = [issue for issue in result.record.review if issue.step == "schema"]
+    assert (issue.check, issue.details) == ("sections", {"section": "u-p0001-005"})
+    assert notes.issues == [issue]
+
+
+def test_a_proposal_failing_a_check_goes_back_with_its_failures_and_passes(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A proposal failing ``keys`` is asked again, naming the failure, and kept.
+
+    The second proposal passes every check, so the notes list no issue and record
+    two attempts for each check. With no instructions set for the step, neither
+    request carries any.
+    """
+
+    answers = canned_answers(_SCAN)
+    (proposal,) = answers["proposal_answers"]  # ty: ignore[not-iterable]
+    unkeyed = copy.deepcopy(proposal)
+    del unkeyed["domain_schema"]["properties"]["lines"]["x-key"]
+    mock = mock_providers(**answers | {"proposal_answers": [unkeyed, proposal]})
+
+    result = pydelity.run(pdf_path(_SCAN), output_dir="out", pause=False)
+
+    first, retried = _schema_requests(mock)
+    assert not any("keys: at /properties/lines" in text for text in first.texts)
+    assert any("keys: at /properties/lines" in text for text in retried.texts)
+    assert not any(
+        "The user's instructions for this PDF" in text
+        for request in (first, retried)
+        for text in request.texts
+    )
+    notes = result.schema_notes
+    assert notes is not None
+    assert notes.issues == []
+    assert {(check.name, check.attempts, check.passed) for check in notes.checks} == {
+        (name, 2, True)
+        for name in (
+            "keywords",
+            "keys",
+            "verbatim",
+            "enums",
+            "other_text",
+            "sections",
+            "paths",
+        )
+    }
+    saved = json.loads(Path("out/schema_proposed.json").read_text(encoding="utf-8"))
+    assert saved == proposal["domain_schema"]
+
+
+def test_a_proposed_schema_that_is_not_json_stops_the_run_and_is_left_as_it_is(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """An edit that breaks ``schema_proposed.json`` stops the next run before asking.
+
+    The error names the file, the line and column where the JSON breaks, and the
+    ways on. The file is left as it is. A run with ``document_only`` does not read
+    it, and only ``overwrite`` replaces it with a new proposal.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+    pydelity.run(pdf, output_dir="out", pause=False)
+    path = Path("out/schema_proposed.json")
+    path.write_text('{\n  "type": "object",\n  "properties": ,\n}\n', encoding="utf-8")
+    broken = (path.read_bytes(), path.stat().st_mtime_ns)
+    sent = len(mock.requests)
+
+    with pytest.raises(ConfigError) as raised:
+        pydelity.run(pdf, output_dir="out", pause=False)
+
+    message = str(raised.value)
+    assert f"The domain schema in {path.absolute()} cannot be used:" in message
+    assert "- not valid JSON at line 3, column 17: " in message
+    assert "fix the file, delete it to drop your edit, or rerun with overwrite" in (
+        message
+    )
+    assert len(mock.requests) == sent
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == broken
+
+    pydelity.run(pdf, document_only=True, output_dir="out", pause=False)
+
+    assert len(mock.requests) == sent
+    assert path.read_bytes() == broken[0]
+
+    replaced = pydelity.run(pdf, output_dir="out", overwrite=True, pause=False)
+
+    assert _model_agents(mock, since=sent)[-1] == "proposer"
+    assert replaced.schema_notes is not None
+    assert json.loads(path.read_text(encoding="utf-8")) == (
+        replaced.schema_notes.domain_schema
+    )
+
+
+def test_a_refused_proposal_stops_the_run_with_a_schema_error(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A refusal from the proposer stops the run with `SchemaError` naming the step.
+
+    The run is recorded as failed, and the document it wrote stays for the next
+    run.
+    """
+
+    mock_providers(**canned_answers(_SCAN) | {"proposal_answers": [REFUSAL]})
+
+    with pytest.raises(SchemaError) as raised:
+        pydelity.run(pdf_path(_SCAN), output_dir="out", pause=False)
+
+    assert "Domain schema" in str(raised.value)
+    assert "proposer" in str(raised.value)
+    loaded = pydelity.load("out")
+    assert loaded.record is not None
+    assert loaded.record.status == "failed"
+    assert loaded.document is not None
+    assert loaded.schema_notes is None
+
+
+def test_a_schema_request_that_could_pass_max_cost_needs_allowing(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A proposal that could take the folder over ``max_cost`` is not sent unasked.
+
+    Without ``allow_over_max_cost`` the run warns, raises `BudgetExceededError` and
+    sends nothing. With it, the run warns and makes the proposal.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+    first = pydelity.run(pdf, document_only=True, output_dir="out", pause=False)
+    assert first.record is not None
+    max_cost = str(Decimal(first.record.cost.output_folder_usd) + Decimal("0.05"))
+    sent = len(mock.requests)
+
+    with (
+        pytest.raises(BudgetExceededError),
+        pytest.warns(PydelityWarning, match="could go over max_cost"),
+    ):
+        pydelity.run(pdf, max_cost=max_cost, output_dir="out", pause=False)
+
+    assert len(mock.requests) == sent
+
+    with pytest.warns(PydelityWarning, match="could go over max_cost"):
+        allowed = pydelity.run(
+            pdf,
+            allow_over_max_cost=True,
+            max_cost=max_cost,
+            output_dir="out",
+            pause=False,
+        )
+
+    assert _model_agents(mock, since=sent) == ["proposer"]
+    assert allowed.schema_notes is not None
+
+
+def test_a_user_schema_set_or_removed_reruns_only_the_domain_schema(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """Setting a user schema maps the outline to it, and removing it reuses the rest.
+
+    The user's schema has an enum value the document does not print, no place for
+    text that fits no record type, and an annotation pydelity does not use. It is
+    used as it is, and its file is never written. Only one mapping request goes to
+    OpenAI, with the PDF and the schema, and every earlier step is reused. Without
+    the setting, the saved proposal is used again with no request.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN), mapping_answers=[_MAPPING])
+    pdf = pdf_path(_SCAN)
+    advanced = {"schema": {"model": _OPENAI}}
+    first = pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
+    proposed = Path("out/schema_proposed.json").read_bytes()
+    user_file = _write_user_schema()
+    written = (user_file.read_bytes(), user_file.stat().st_mtime_ns)
+    sent = len(mock.requests)
+
+    mapped = pydelity.run(
+        pdf, advanced=advanced, output_dir="out", schema=user_file, pause=False
+    )
+
+    (request,) = [request for request in mock.requests[sent:] if request.route]
+    assert (request.agent, request.target, request.provider) == (
+        "mapper",
+        "mapping",
+        "openai",
+    )
+    assert request.file_ids
+    assert any("Never printed" in text for text in request.texts)
+    assert mapped.record is not None
+    assert [(step.name, step.status) for step in mapped.record.steps] == [
+        ("survey", "reused"),
+        ("extraction", "reused"),
+        ("page_breaks", "reused"),
+        ("assembly", "reused"),
+        ("schema", "completed"),
+    ]
+    notes = mapped.schema_notes
+    assert notes is not None
+    assert (notes.schema_source, notes.schema_file) == (
+        "user",
+        str(user_file.absolute()),
+    )
+    assert notes.domain_schema == _USER_SCHEMA
+    assert notes.issues == []
+    assert [(note.unit, note.path, note.reason) for note in notes.sections] == [
+        ("u-p0000-001", "/properties/lines/items", None),
+        ("u-p0001-005", None, "No dependents here."),
+    ]
+    assert (user_file.read_bytes(), user_file.stat().st_mtime_ns) == written
+    assert Path("out/schema_proposed.json").read_bytes() == proposed
+    sent = len(mock.requests)
+
+    removed = pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
+
+    assert len(mock.requests) == sent
+    assert removed.record is not None
+    assert [step.status for step in removed.record.steps[:4]] == ["reused"] * 4
+    assert removed.schema_notes is not None
+    assert removed.schema_notes.schema_source == "proposed"
+    assert first.schema_notes is not None
+    assert removed.schema_notes.sections == first.schema_notes.sections
+
+
+def test_an_edited_proposal_is_mapped_again_and_kept_after_the_document_changes(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """An edited ``schema_proposed.json`` becomes the user's schema and is kept.
+
+    The next run maps the outline to it with no proposal. Once page 2 is extracted
+    again with other text, the outline is mapped to it again, and the file is never
+    written.
+    """
+
+    mock = mock_providers(
+        **_page_changed_later(canned_answers(_SCAN)), mapping_answers=[_MAPPING]
+    )
+    pdf = pdf_path(_SCAN)
+    pydelity.run(pdf, output_dir="out", pause=False)
+    path = Path("out/schema_proposed.json")
+    edited = _edit_proposed()
+    sent = len(mock.requests)
+
+    mapped = pydelity.run(pdf, output_dir="out", pause=False)
+
+    assert _model_agents(mock, since=sent) == ["mapper"]
+    assert mapped.schema_notes is not None
+    assert (mapped.schema_notes.schema_source, mapped.schema_notes.schema_file) == (
+        "edited",
+        "schema_proposed.json",
+    )
+    assert mapped.schema_notes.domain_schema == json.loads(edited)
+    Path("out/pages/0001.json").unlink()
+    sent = len(mock.requests)
+
+    changed = pydelity.run(pdf, output_dir="out", pause=False)
+
+    agents = _model_agents(mock, since=sent)
+    assert (agents[-1], agents.count("mapper"), agents.count("proposer")) == (
+        "mapper",
+        1,
+        0,
+    )
+    assert changed.schema_notes is not None
+    assert changed.schema_notes.schema_source == "edited"
+    assert changed.schema_notes.inputs != mapped.schema_notes.inputs
+    assert path.read_bytes() == edited
+
+
+def test_an_outline_with_no_sections_still_gets_a_schema_and_notes(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """A document without headings gets a proposed schema and notes with no section.
+
+    With a user's schema, there is nothing to map, so the notes list no section and
+    no request is made.
+    """
+
+    outline = {"left_out": [], "nodes": [], "unmatched": []}
+
+    mock, document = assemble_pdf(
+        [page_answer(page_item(text="Only one sentence."))], outline_answers=[outline]
+    )
+
+    assert document.outline.nodes == []
+    assert _model_agents(mock).count("proposer") == 1
+    proposed = pydelity.load("out").schema_notes
+    assert proposed is not None
+    assert proposed.sections == []
+    assert "other_text" in proposed.domain_schema["properties"]  # ty: ignore[unsupported-operator]
+    sent = len(mock.requests)
+
+    user = pydelity.run(
+        Path("blank.pdf"), output_dir="out", pause=False, schema=_write_user_schema()
+    )
+
+    assert len(mock.requests) == sent
+    assert user.schema_notes is not None
+    assert (user.schema_notes.schema_source, user.schema_notes.sections) == ("user", [])
+    assert user.schema_notes.answer is None
+
+
+def test_changing_the_step_s_effort_asks_for_a_new_proposal(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A new ``advanced.schema.effort`` proposes again and reuses every earlier step."""
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+    pydelity.run(pdf, output_dir="out", pause=False)
+    sent = len(mock.requests)
+
+    changed = pydelity.run(
+        pdf, advanced={"schema": {"effort": "low"}}, output_dir="out", pause=False
+    )
+
+    assert _model_agents(mock, since=sent) == ["proposer"]
+    assert changed.record is not None
+    assert [(step.name, step.status) for step in changed.record.steps] == [
+        ("survey", "reused"),
+        ("extraction", "reused"),
+        ("page_breaks", "reused"),
+        ("assembly", "reused"),
+        ("schema", "completed"),
+    ]
+
+
+def test_damaged_notes_are_warned_and_written_again_without_a_request(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A ``schema_notes.json`` that does not read is warned and made again.
+
+    The saved proposal is used, so no request is made, and the new notes match the
+    first run's.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    pdf = pdf_path(_SCAN)
+    first = pydelity.run(pdf, output_dir="out", pause=False)
+    Path("out/schema_notes.json").write_text("{not json", encoding="utf-8")
+    sent = len(mock.requests)
+
+    with pytest.warns(PydelityWarning, match=r"schema_notes\.json"):
+        again = pydelity.run(pdf, output_dir="out", pause=False)
+
+    assert len(mock.requests) == sent
+    assert again.record is not None
+    assert [(warning.code, warning.details) for warning in again.record.warnings] == [
+        ("damaged_output", {"file": "schema_notes.json"})
+    ]
+    assert first.schema_notes is not None
+    assert again.schema_notes is not None
+    assert again.schema_notes.sections == first.schema_notes.sections
+    assert pydelity.load("out").schema_notes == again.schema_notes
+
+
+def test_load_leaves_out_notes_made_from_another_document(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """`load` returns the notes only while they were made from its document.
+
+    After page 2 is extracted again with other text and the document is made again
+    with ``document_only``, the notes on disk are from the old document, so `load`
+    leaves them out.
+    """
+
+    mock_providers(**_page_changed_later(canned_answers(_SCAN)))
+    pdf = pdf_path(_SCAN)
+    first = pydelity.run(pdf, output_dir="out", pause=False)
+    assert pydelity.load("out").schema_notes == first.schema_notes
+    Path("out/pages/0001.json").unlink()
+
+    second = pydelity.run(pdf, document_only=True, output_dir="out", pause=False)
+
+    loaded = pydelity.load("out")
+    assert second.document is not None
+    assert loaded.document == second.document != first.document
+    assert Path("out/schema_notes.json").is_file()
+    assert loaded.schema_notes is None
+
+
+def test_overwrite_replaces_an_edited_proposal_with_a_new_one(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """``overwrite`` proposes afresh, replacing the user's edit and saved answers."""
+
+    answers = canned_answers(_SCAN)
+    (proposal,) = answers["proposal_answers"]  # ty: ignore[not-iterable]
+    mock = mock_providers(**answers)
+    pdf = pdf_path(_SCAN)
+    pydelity.run(pdf, output_dir="out", pause=False)
+    _edit_proposed()
+    sent = len(mock.requests)
+
+    replaced = pydelity.run(pdf, output_dir="out", overwrite=True, pause=False)
+
+    assert _model_agents(mock, since=sent)[-1] == "proposer"
+    assert replaced.schema_notes is not None
+    assert replaced.schema_notes.schema_source == "proposed"
+    saved = json.loads(Path("out/schema_proposed.json").read_text(encoding="utf-8"))
+    assert saved == proposal["domain_schema"]
+    assert len(list(Path("out/schema").glob("proposal-*.json"))) == 1
+
+
+def test_the_proposal_and_its_verifier_run_on_openai(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """With an OpenAI model and the step's verifier on, both requests go to OpenAI.
+
+    Both carry the PDF and the step's effort. The verifier passes the proposal, so
+    the notes say it was verified, and the ledger records each request under the
+    step with its agent and provider.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+
+    result = pydelity.run(
+        pdf_path(_SCAN),
+        advanced={"schema": {"effort": "low", "model": _OPENAI, "verify": True}},
+        output_dir="out",
+        pause=False,
+    )
+
+    assert [
+        (request.agent, request.reviews, request.provider)
+        for request in _schema_requests(mock)
+    ] == [("proposer", None, "openai"), ("verifier", "proposer", "openai")]
+    assert all(request.file_ids for request in _schema_requests(mock))
+    assert all(
+        '"effort": "low"' in json.dumps(request.body)
+        for request in _schema_requests(mock)
+    )
+    assert result.schema_notes is not None
+    assert result.schema_notes.verified
+    assert sorted(
+        (entry.agent, entry.provider)
+        for entry in result.ledger
+        if entry.step == "schema"
+    ) == [("proposer", "openai"), ("verifier", "openai")]
+
+
+def test_the_proposal_request_carries_the_printed_document_and_the_survey_s_upload(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """The proposal request holds the evidence pack and names the survey's upload.
+
+    The pack lists the outline, every unit in reading order with its content as
+    printed, a table cell by cell and a figure with its description and its printed
+    text, then the page furniture outside the reading flow. It holds no plain
+    version or translation, and a figure's description is not printed text.
+    """
+
+    figure = {
+        "cell": None,
+        "description": "A drawing of a sun.",
+        "description_language": "en",
+        "text": "Sunny days",
+    }
+    furniture = {"label": "Page furniture", "role": "artifact"}
+    pages = [
+        page_answer(
+            page_item(label="Heading", role="heading", text="Grade 3"),
+            page_item("table", table=table([["Term", "Topic"], ["Term 1", "Phonics"]])),
+            page_item("figure", figure=figure, label="Figure"),
+            page_item(text="Page 1", **furniture),
+        ),
+        page_answer(
+            page_item(text="The details of term 1."),
+            page_item(text="Page 2", **furniture),
+        ),
+    ]
+    outline = {
+        "left_out": [],
+        "nodes": [{"parent": None, "unit": "u-p0000-001"}],
+        "unmatched": [],
+    }
+
+    mock, document = assemble_pdf(
+        pages,
+        outline_answers=[outline],
+        plain_texts={"The details of term 1.": "Plain details."},
+        run={"translate_to": "fr"},
+    )
+
+    pack = evidence_pack(document)
+    (request,) = _schema_requests(mock)
+    assert any(pack.text in text for text in request.texts)
+    lines = _pack_lines(pack.text)
+    assert lines[0] == {"heading": "Grade 3", "parent": None, "section": "u-p0000-001"}
+    units = {line["unit"]: line for line in lines[1:]}
+    assert [(line["unit"], line["kind"]) for line in lines[1:]] == [
+        ("u-p0000-001", "text"),
+        ("u-p0000-002", "table"),
+        ("u-p0000-003", "figure"),
+        ("u-p0001-001", "text"),
+        ("u-p0000-004", "text"),
+        ("u-p0001-002", "text"),
+    ]
+    assert [
+        [cell["text"] for cell in row]
+        for row in units["u-p0000-002"]["rows"]  # ty: ignore[not-iterable]
+    ] == [["Term", "Topic"], ["Term 1", "Phonics"]]
+    assert (units["u-p0000-003"]["description"], units["u-p0000-003"]["text"]) == (
+        "A drawing of a sun.",
+        "Sunny days",
+    )
+    assert units["u-p0001-001"]["section"] == "u-p0000-001"
+    assert (units["u-p0000-004"]["text"], units["u-p0001-002"]["text"]) == (
+        "Page 1",
+        "Page 2",
+    )
+    assert "Plain details." not in pack.text
+    assert "[fr]" not in pack.text
+    assert {"Sunny days", "Term 1", "Page 2"} <= set(pack.printed)
+    assert "A drawing of a sun." not in pack.printed
+    (survey,) = [request for request in mock.requests if request.agent == "surveyor"]
+    assert request.file_ids == survey.file_ids != []
+    assert [request.route for request in mock.requests].count("upload") == 1
+
+
+def test_the_step_s_instructions_reach_only_its_proposer_and_verifier(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """The domain schema's instructions go to its requests, and no other step's do.
+
+    Assembly's instructions reach no domain schema request, and the domain schema's
+    reach no request of an earlier step.
+    """
+
+    mine = "Name each record type after a printed heading."
+    theirs = "Headings are printed in bold."
+    mock = mock_providers(**canned_answers(_SCAN))
+
+    pydelity.run(
+        pdf_path(_SCAN),
+        advanced={
+            "assembly": {"instructions": theirs},
+            "schema": {"instructions": mine, "verify": True},
+        },
+        output_dir="out",
+        pause=False,
+    )
+
+    schema = _schema_requests(mock)
+    others = [
+        request
+        for request in mock.requests
+        if request.route == "model" and request not in schema
+    ]
+    assert [(request.agent, request.reviews) for request in schema] == [
+        ("proposer", None),
+        ("verifier", "proposer"),
+    ]
+    assert all(any(mine in text for text in request.texts) for request in schema)
+    assert not any(theirs in text for request in schema for text in request.texts)
+    assert any(theirs in text for request in others for text in request.texts)
+    assert not any(mine in text for request in others for text in request.texts)
+
+
+def test_turning_the_verifier_on_later_reviews_the_saved_mapping_and_keeps_its_fix(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """The verifier turned on later reviews the saved mapping, asking for no new one.
+
+    Its first correction names a path the schema lacks, so it is sent back. The
+    second correction passes the checks and is kept, with no review issue.
+    """
+
+    def verdict(path: str) -> dict[str, object]:
+        """Write a verdict that maps page 2's section to this path."""
+
+        corrected = copy.deepcopy(_MAPPING)
+        corrected["sections"][1] |= {"path": path, "reason": None}
+        return {
+            "corrected": corrected,
+            "passed": False,
+            "problems": [
+                {"description": "The dependents are lines.", "ref": "u-p0001-005"}
+            ],
+        }
+
+    mock = mock_providers(
+        **canned_answers(_SCAN),
+        answer_verdicts={
+            "mapper": [verdict("/properties/missing"), verdict("/properties/lines")]
+        },
+        mapping_answers=[_MAPPING],
+    )
+    pdf = pdf_path(_SCAN)
+    user_file = _write_user_schema()
+    pydelity.run(pdf, output_dir="out", pause=False, schema=user_file)
+    sent = len(mock.requests)
+
+    reviewed = pydelity.run(
+        pdf,
+        advanced={"schema": {"verify": True}},
+        output_dir="out",
+        pause=False,
+        schema=user_file,
+    )
+
+    later = [request for request in _schema_requests(mock) if request.reviews]
+    assert _model_agents(mock, since=sent) == ["verifier", "verifier"]
+    assert [request.reviews for request in later] == ["mapper", "mapper"]
+    assert any("/properties/missing" in text for text in later[1].texts)
+    notes = reviewed.schema_notes
+    assert notes is not None
+    assert notes.verified
+    assert [(note.unit, note.path) for note in notes.sections] == [
+        ("u-p0000-001", "/properties/lines/items"),
+        ("u-p0001-005", "/properties/lines"),
+    ]
+    assert notes.issues == []

@@ -149,8 +149,9 @@ def canned_answers() -> Callable[[str], dict[str, object]]:
 
     The survey's answer gives the profile whose labels the page answers use, every
     page answer passes page extraction's checks against it, every break answer names
-    items of those page answers, and the outline answer names the heading units
-    assembly makes from them.
+    items of those page answers, the outline answer names the heading units
+    assembly makes from them, and the domain schema's proposal maps each section of
+    that outline.
 
     Returns
     -------
@@ -158,9 +159,9 @@ def canned_answers() -> Callable[[str], dict[str, object]]:
         Takes the PDF's file name in ``tests/fixtures/pdfs`` and returns
         `MockProviders`' ``answers`` (the survey's answer), ``page_answers`` (the
         extraction and verifier answers for each page), ``break_answers`` (the
-        answer for each break, which the judge and the verifier both get), and
-        ``chain_answers``, ``decision_answers`` and ``outline_answers``, as keyword
-        arguments.
+        answer for each break, which the judge and the verifier both get),
+        ``chain_answers``, ``decision_answers`` and ``outline_answers``, and
+        ``proposal_answers`` (the domain schema's proposal), as keyword arguments.
     """
 
     def answers(name: str) -> dict[str, object]:
@@ -173,10 +174,14 @@ def canned_answers() -> Callable[[str], dict[str, object]]:
         pages = read_page_answers(_FIXTURES_DIR / "extraction_answers" / file_name)
         breaks = read_break_answers(_FIXTURES_DIR / "break_answers" / file_name)
         assembly = read_assembly_answers(_FIXTURES_DIR / "assembly_answers" / file_name)
+        proposal = json.loads(
+            (_FIXTURES_DIR / "schema_answers" / file_name).read_text(encoding="utf-8")
+        )
         return {
             "answers": [survey],
             "break_answers": breaks,
             "page_answers": pages,
+            "proposal_answers": [proposal],
             **assembly,
         }
 

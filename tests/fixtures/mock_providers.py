@@ -25,9 +25,17 @@ outline answer. A plain-version request (``Plain versions, batch``) and a transl
 request (``Translation into <tag>, batch``) list their texts as JSON lines with IDs.
 Unless the caller gives answers for them, the reply gives each text ID the plain
 version the caller set for its text, or null (no change), and the translation the
-caller set for its text, or the text after ``[<tag>] ``. A request whose text holds
-"The answer to review:" is that step's verifier, and gets the caller's next verdict on
-the agent whose answer it reviews, or a verdict that passes the answer.
+caller set for its text, or the text after ``[<tag>] ``.
+
+The domain schema's requests are told apart by their first line too. A proposal
+request (``Domain schema proposal.``) gets the caller's next proposal answer and a
+mapping request (``Domain schema mapping.``) the next mapping answer. With none given,
+the reply is made from the outline the request lists: a proposal whose schema holds
+only the place for text that fits no record type, with every section mapped to it, or
+a mapping that leaves every section out. A request of assembly, translation or the
+domain schema whose text holds "The answer to review:" is that step's verifier, and
+gets the caller's next verdict on the agent whose answer it reviews, or a verdict that
+passes the answer.
 
 The answer `REFUSAL` makes the reply a refusal with no text, and `OUTPUT_LIMIT` a reply
 cut off at the output token limit. An upload succeeds and gets a new file ID. A model
@@ -96,8 +104,8 @@ from types import TracebackType
 from typing import Literal, Self, cast
 from urllib.parse import urlsplit
 
-# Text that only assembly's and translation's verifier requests hold: the heading of
-# the answer they review.
+# Text that only assembly's, translation's and the domain schema's verifier requests
+# hold: the heading of the answer they review.
 _ANSWER_VERIFIER_TEXT = "The answer to review:"
 
 # Anthropic's error type for each HTTP status that has its own type in the SDK. Other
@@ -123,14 +131,52 @@ _CHAIN_LINE = re.compile(r"Chain (u-\S+) across page indexes \d+ to \d+\.")
 # break.
 _DECISION_LINE = re.compile(r"Break to decide between page indexes (\d+) and ")
 
+# The domain schema the reply to a proposal request holds when the caller gave no
+# proposal answers: only the place for text that fits no record type.
+_DEFAULT_DOMAIN_SCHEMA: dict[str, object] = {
+    "additionalProperties": False,
+    "properties": {
+        "other_text": {
+            "items": {
+                "additionalProperties": False,
+                "properties": {
+                    "kind": {"type": "string"},
+                    "text": {"type": "string", "x-verbatim": True},
+                },
+                "required": ["text", "kind"],
+                "type": "object",
+            },
+            "type": "array",
+            "x-key": ["text"],
+        }
+    },
+    "required": ["other_text"],
+    "type": "object",
+}
+
+# The schema node the reply to a proposal request maps every section to when the
+# caller gave no proposal answers.
+_DEFAULT_SECTION_PATH = "/properties/other_text"
+
+# The reason the reply to a mapping request gives for leaving each section out when the
+# caller gave no mapping answers.
+_DEFAULT_SECTION_REASON = "Left out by the mock provider."
+
 # The lowest HTTP status code of a server error, which the SDKs retry.
 _FIRST_SERVER_ERROR_CODE = 500
 
 # The interface the server listens on.
 _HOST = "127.0.0.1"
 
+# The line that starts the text of each domain schema mapping request.
+_MAPPING_LINE = "Domain schema mapping."
+
 # The most characters of a reply's text that one streamed event carries.
 _MAX_PIECE_CHARACTERS = 64
+
+# The line before the outline sections a domain schema request lists, one JSON line
+# each, or ``none``.
+_OUTLINE_HEADING = "The document's outline, one section per line:\n"
 
 # The line that starts the text of the outline request.
 _OUTLINE_LINE = "Outline of the document's headings."
@@ -149,6 +195,9 @@ _PLAIN_LINE = re.compile(r"Plain versions, batch (\d+) of \d+\.")
 # this long.
 _POLL_INTERVAL_SECONDS = 0.05
 
+# The line that starts the text of each domain schema proposal request.
+_PROPOSAL_LINE = "Domain schema proposal."
+
 # Text that only the survey verifier's requests hold: the heading of the survey answer
 # it reviews.
 _SURVEY_VERIFIER_TEXT = "The survey answer to review:"
@@ -158,6 +207,9 @@ _TEMPORARY_STATUS_CODES = frozenset({408, 409, 429})
 
 # The streamed events that carry a piece of a reply's text.
 _TEXT_EVENTS = frozenset({"content_block_delta", "response.output_text.delta"})
+
+# The line after a domain schema request's outline sections.
+_UNITS_HEADING = "\nThe document's units in reading order, one per line:\n"
 
 # The line before the texts of a plain-version or translation request, one JSON line
 # each.
@@ -199,14 +251,17 @@ type _Event = tuple[str, dict[str, object]]
 
 # Which agent a model request comes from: ``surveyor`` or ``verifier`` for the survey,
 # ``extractor`` or ``verifier`` for page extraction, ``arbiter``, ``joiner``,
-# ``outliner``, ``simplifier`` or ``verifier`` for assembly, and ``translator``,
-# ``simplifier`` or ``verifier`` for translation. Page-break verification's judge and
-# verifier send the same request, so its requests have no agent here.
+# ``outliner``, ``simplifier`` or ``verifier`` for assembly, ``translator``,
+# ``simplifier`` or ``verifier`` for translation, and ``proposer``, ``mapper`` or
+# ``verifier`` for the domain schema. Page-break verification's judge and verifier send
+# the same request, so its requests have no agent here.
 type Agent = Literal[
     "arbiter",
     "extractor",
     "joiner",
+    "mapper",
     "outliner",
+    "proposer",
     "simplifier",
     "surveyor",
     "translator",
@@ -394,13 +449,14 @@ class _Target:
     """For a page extraction request, the page it is about; otherwise ``None``."""
 
     reviews: Agent | None
-    """For an assembly or translation verifier request, the agent whose answer it
-    reviews; otherwise ``None``."""
+    """For an assembly, translation or domain schema verifier request, the agent whose
+    answer it reviews; otherwise ``None``."""
 
     target: str | None
-    """For an assembly or translation request, what it is about: the chain's unit ID,
-    ``break <i>`` for the decision on the break after page index i, ``outline``, or
-    ``batch <n>`` for a plain-version or translation batch; otherwise ``None``."""
+    """For an assembly, translation or domain schema request, what it is about: the
+    chain's unit ID, ``break <i>`` for the decision on the break after page index i,
+    ``outline``, ``batch <n>`` for a plain-version or translation batch, ``proposal``
+    or ``mapping``; otherwise ``None``."""
 
 
 def _answer_list(given: Answer | Sequence[Answer]) -> list[str]:
@@ -931,6 +987,30 @@ def _openai_response(*, answer: str, model: str, usage: tuple[int, int]) -> _Rep
     return _Reply(payload=payload, status=200)
 
 
+def _outline_sections(body: Mapping[str, object]) -> list[str]:
+    """Read the outline sections a domain schema request lists.
+
+    Parameters
+    ----------
+    body
+        The model request's JSON body.
+
+    Returns
+    -------
+    list[str]
+        Each section's unit ID once, in the order the request lists them, or an empty
+        list when the request lists none.
+    """
+
+    for value in _strings(body):
+        if _OUTLINE_HEADING in value:
+            listed = value.split(_OUTLINE_HEADING, 1)[1].split(_UNITS_HEADING, 1)[0]
+            lines = [line for line in listed.splitlines() if line.strip() != "none"]
+            sections = [str(json.loads(line)["section"]) for line in lines if line]
+            return list(dict.fromkeys(sections))
+    return []
+
+
 def _parse_json(body: bytes) -> dict[str, object]:
     """Read a JSON request body.
 
@@ -1024,8 +1104,10 @@ def _request_target(body: Mapping[str, object]) -> _Target:
         requests.
     """
 
+    # The domain schema's lines are looked for first, since its requests carry the
+    # document's printed text, which another step's line could appear in.
     text = json.dumps(body, ensure_ascii=False)
-    found = _assembly_target(text)
+    found = _schema_target(text) or _assembly_target(text)
     if found is not None:
         worker, about = found
         reviewing = _ANSWER_VERIFIER_TEXT in text
@@ -1059,6 +1141,29 @@ def _request_target(body: Mapping[str, object]) -> _Target:
     return _Target(
         agent=agent, break_index=None, page_index=None, reviews=None, target=None
     )
+
+
+def _schema_target(text: str) -> tuple[Agent, str] | None:
+    """Tell which domain schema agent a model request is for, from its text.
+
+    Parameters
+    ----------
+    text
+        The request's JSON body, as text.
+
+    Returns
+    -------
+    tuple[Agent, str] | None
+        ``proposer`` and ``proposal``, or ``mapper`` and ``mapping``, for a request
+        that is or reviews a proposal or a mapping. ``None`` for another step's
+        request.
+    """
+
+    if _PROPOSAL_LINE in text:
+        return "proposer", "proposal"
+    if _MAPPING_LINE in text:
+        return "mapper", "mapping"
+    return None
 
 
 def _sent_texts(body: Mapping[str, object]) -> list[dict[str, object]]:
@@ -1168,8 +1273,8 @@ class RecordedRequest:
     ``x-stainless-read-timeout`` header, or ``None`` without that header."""
 
     reviews: Agent | None
-    """For an assembly or translation verifier request, the agent whose answer it
-    reviews; otherwise ``None``."""
+    """For an assembly, translation or domain schema verifier request, the agent whose
+    answer it reviews; otherwise ``None``."""
 
     route: Route | None
     """What the request did, or ``None`` for a path the server does not answer."""
@@ -1178,9 +1283,10 @@ class RecordedRequest:
     """The HTTP status the server replied with."""
 
     target: str | None
-    """For an assembly or translation request, what it is about: the chain's unit ID,
-    ``break <i>`` for the decision on the break after page index i, ``outline``, or
-    ``batch <n>`` for a plain-version or translation batch; otherwise ``None``."""
+    """For an assembly, translation or domain schema request, what it is about: the
+    chain's unit ID, ``break <i>`` for the decision on the break after page index i,
+    ``outline``, ``batch <n>`` for a plain-version or translation batch, ``proposal``
+    or ``mapping``; otherwise ``None``."""
 
     @property
     def file_ids(self) -> list[str]:
@@ -1194,6 +1300,12 @@ class RecordedRequest:
 
         return self.route == "model" and self.body.get("stream") is True
 
+    @property
+    def texts(self) -> list[str]:
+        """Every string a model request's body holds, at any depth, in order."""
+
+        return _strings(self.body) if self.route == "model" else []
+
 
 class MockProviders:
     """A stand-in for both providers' APIs, run on a loopback port in a thread.
@@ -1205,11 +1317,12 @@ class MockProviders:
         model request that names no page or break gets the next one; once they run
         out, the last one repeats.
     answer_verdicts
-        The verdicts of assembly's and translation's verifiers, by the agent whose
-        answer they review (``arbiter``, ``joiner``, ``outliner``, ``simplifier`` or
-        ``translator``): one verdict, or a list whose next item each verifier request
-        for that agent gets, the last one repeating. A verifier request with none here
-        gets a verdict that passes the answer.
+        The verdicts of assembly's, translation's and the domain schema's verifiers,
+        by the agent whose answer they review (``arbiter``, ``joiner``, ``mapper``,
+        ``outliner``, ``proposer``, ``simplifier`` or ``translator``): one verdict, or
+        a list whose next item each verifier request for that agent gets, the last
+        one repeating. A verifier request with none here gets a verdict that passes
+        the answer.
     chain_answers
         Assembly's chain answers, by the chain's unit ID, such as ``u-p0000-018``: one
         answer, or a list whose next item each request for that chain gets, the last
@@ -1255,6 +1368,15 @@ class MockProviders:
         none here gets HTTP 400.
     input_tokens
         The input tokens each model reply reports.
+    mapping_answers
+        The domain schema's mapping answers. Each mapping request gets the next one;
+        once they run out, the last one repeats. With none here, the reply leaves
+        every section the request lists out, with a reason.
+    proposal_answers
+        The domain schema's proposal answers. Each proposal request gets the next one;
+        once they run out, the last one repeats. With none here, the reply holds a
+        schema with only ``other_text`` at its root, and maps every section the
+        request lists to it.
     output_tokens
         The output tokens each model reply reports.
     port
@@ -1289,6 +1411,7 @@ class MockProviders:
         decision_answers: Mapping[int, Answer | Sequence[Answer]] | None = None,
         delay_seconds: float = 0.0,
         input_tokens: int = DEFAULT_INPUT_TOKENS,
+        mapping_answers: Sequence[Answer] = (),
         outline_answers: Sequence[Answer] = (),
         output_tokens: int = DEFAULT_OUTPUT_TOKENS,
         page_answers: Mapping[int, Mapping[str, Answer | Sequence[Answer]]]
@@ -1296,6 +1419,7 @@ class MockProviders:
         plain_answers: Sequence[Answer] = (),
         plain_texts: Mapping[str, str] | None = None,
         port: int = 0,
+        proposal_answers: Sequence[Answer] = (),
         survey_verdicts: Sequence[Answer] = (),
         translation_answers: Sequence[Answer] = (),
         translation_texts: Mapping[str, str] | None = None,
@@ -1317,7 +1441,9 @@ class MockProviders:
             (("arbiter", f"break {int(index)}"), _answer_list(given))
             for index, given in (decision_answers or {}).items()
         )
+        step_answers[("mapper", "mapping")] = _answer_list(mapping_answers)
         step_answers[("outliner", "outline")] = _answer_list(outline_answers)
+        step_answers[("proposer", "proposal")] = _answer_list(proposal_answers)
         step_answers[("simplifier", None)] = _answer_list(plain_answers)
         step_answers[("translator", None)] = _answer_list(translation_answers)
         self._answers = [_answer_text(item) for item in answers]
@@ -1547,7 +1673,9 @@ class MockProviders:
     def _step_answer(
         self, *, body: Mapping[str, object], target: _Target
     ) -> tuple[str | None, str]:
-        """Answer an assembly or translation request. Call with the lock held.
+        """Answer a later step's request. Call with the lock held.
+
+        A later step is assembly, translation or the domain schema.
 
         Parameters
         ----------
@@ -1560,7 +1688,9 @@ class MockProviders:
         -------
         tuple[str | None, str]
             The answer, or ``None`` when the caller gave none for a chain, decision or
-            outline request, and what was wanted, for the error message.
+            outline request, and what was wanted, for the error message. A proposal or
+            mapping request with no answer from the caller gets one made from the
+            outline sections it lists.
         """
 
         agent = str(target.agent)
@@ -1579,6 +1709,37 @@ class MockProviders:
             )
             return (
                 self._texts_answer(agent=agent, body=body) if given is None else given
+            ), agent
+        if agent in ("mapper", "proposer"):
+            given = _next_answer(
+                answers=self._step_answers,
+                key=(agent, target.target),
+                sent=self._step_answers_sent,
+            )
+            if given is not None:
+                return given, agent
+            sections = _outline_sections(body)
+            if agent == "mapper":
+                return _answer_text(
+                    {
+                        "sections": [
+                            {
+                                "path": None,
+                                "reason": _DEFAULT_SECTION_REASON,
+                                "unit": unit,
+                            }
+                            for unit in sections
+                        ]
+                    }
+                ), agent
+            return _answer_text(
+                {
+                    "domain_schema": _DEFAULT_DOMAIN_SCHEMA,
+                    "sections": [
+                        {"path": _DEFAULT_SECTION_PATH, "reason": None, "unit": unit}
+                        for unit in sections
+                    ],
+                }
             ), agent
         answer = _next_answer(
             answers=self._step_answers,

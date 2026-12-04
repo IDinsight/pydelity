@@ -161,10 +161,10 @@ def test_a_rerun_with_unchanged_inputs_reuses_everything(
 ) -> None:
     """A rerun whose inputs match measures nothing and sends nothing.
 
-    The survey, every page file, every verdict file and ``document.json`` are
-    reused. Settings outside their inputs, such as ``max_cost``, the provider
-    retries, the request timeouts and how many pages, breaks or assembly requests
-    run at once, may change without a rerun.
+    The survey, every page file, every verdict file, ``document.json`` and the
+    domain schema's notes are reused. Settings outside their inputs, such as
+    ``max_cost``, the provider retries, the request timeouts and how many pages,
+    breaks or assembly requests run at once, may change without a rerun.
     """
 
     mock = mock_providers(**canned_answers(_SCAN))
@@ -184,7 +184,7 @@ def test_a_rerun_with_unchanged_inputs_reuses_everything(
         output_dir="out",
     )
 
-    assert requests_after_first == 6
+    assert requests_after_first == 7
     assert _model_requests(mock) == requests_after_first
     assert first.facts is not None
     assert second.facts is not None
@@ -196,7 +196,9 @@ def test_a_rerun_with_unchanged_inputs_reuses_everything(
     assert first.document is not None
     assert second.document == first.document
     assert second.record is not None
-    survey_step, extraction_step, breaks_step, assembly_step = second.record.steps
+    survey_step, extraction_step, breaks_step, assembly_step, schema_step = (
+        second.record.steps
+    )
     assert (
         survey_step.status,
         survey_step.requests,
@@ -223,6 +225,13 @@ def test_a_rerun_with_unchanged_inputs_reuses_everything(
         "reused",
         0,
     )
+    assert (schema_step.name, schema_step.status, schema_step.requests) == (
+        "schema",
+        "reused",
+        0,
+    )
+    assert second.schema_notes is not None
+    assert second.schema_notes == first.schema_notes
     assert second.record.cost.run_usd == 0
 
 
@@ -398,21 +407,34 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
     assert sorted((entry.step, entry.agent) for entry in first.ledger[6:]) == [
         ("assembly", "outliner"),
         ("assembly", "simplifier"),
+        ("schema", "proposer"),
     ]
     cost = first.record.cost
-    assert set(cost.by_step) == {"survey", "extraction", "page_breaks", "assembly"}
+    assert set(cost.by_step) == {
+        "survey",
+        "extraction",
+        "page_breaks",
+        "assembly",
+        "schema",
+    }
     assert sum(cost.by_step.values()) == cost.run_usd
     assert [step.cost_usd for step in first.record.steps] == [
         cost.by_step["survey"],
         cost.by_step["extraction"],
         cost.by_step["page_breaks"],
         cost.by_step["assembly"],
+        cost.by_step["schema"],
     ]
     extraction = first.record.steps[1]
     assert extraction.outputs == ["pages/", "figures/"]
     assert extraction.pdf_transport is None
     assert first.record.steps[2].outputs == ["page_breaks/"]
     assert first.record.steps[3].outputs == ["assembly/", "document.json"]
+    assert first.record.steps[4].outputs == [
+        "schema/",
+        "schema_proposed.json",
+        "schema_notes.json",
+    ]
     Path("out/pages/0000.json").write_text("{", encoding="utf-8")
 
     with pytest.warns(PydelityWarning, match="extracting page 1"):
@@ -421,7 +443,9 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
     assert second.record is not None
     (warning,) = second.record.warnings
     assert (warning.code, warning.step) == ("damaged_output", "extraction")
-    survey_step, extraction_step, breaks_step, assembly_step = second.record.steps
+    survey_step, extraction_step, breaks_step, assembly_step, schema_step = (
+        second.record.steps
+    )
     assert survey_step.status == "reused"
     assert extraction_step.pages is not None
     assert extraction_step.pages.model_dump() == {
@@ -433,5 +457,6 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
     assert second.record.status == "paused"
     assert (breaks_step.status, breaks_step.breaks) == ("skipped", None)
     assert assembly_step.status == "skipped"
+    assert schema_step.status == "skipped"
     # Assembly did not run, so the issue from the earlier document.json is not listed.
     assert second.record.review == [issue]

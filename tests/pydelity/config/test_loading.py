@@ -23,6 +23,7 @@ from pydelity.config.schemas import (
     Config,
     ExtractionConfig,
     ModelPrices,
+    SchemaConfig,
     SurveyConfig,
     UploadsConfig,
 )
@@ -75,6 +76,17 @@ def _read_example(path: Path) -> dict:
 
     text = path.read_text(encoding="utf-8")
     return json.loads(text) if path.suffix == ".json" else yaml.safe_load(text)
+
+
+def test_a_missing_schema_file_is_a_settings_error_before_any_request(
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A ``schema`` naming no file is named in the settings error."""
+
+    with pytest.raises(ConfigError, match="schema") as raised:
+        resolve_config(pdf=pdf_path("irs_form_w9.pdf"), settings={"schema": "no.json"})
+
+    assert "no.json" in str(raised.value)
 
 
 @pytest.mark.parametrize(("source", "value"), [("keyword", -1), ("file", 3)])
@@ -391,6 +403,7 @@ def test_example_config_holds_every_setting_at_its_default(
     assert set(data) == _field_names(Config)
     assert set(advanced) == _field_names(AdvancedConfig)
     assert set(advanced["extraction"]) == _field_names(ExtractionConfig)
+    assert set(advanced["schema"]) == _field_names(SchemaConfig)
     assert set(advanced["survey"]) == _field_names(SurveyConfig)
     assert set(advanced["uploads"]) == _field_names(UploadsConfig)
     assert set(price_entry) == _field_names(ModelPrices)
@@ -467,6 +480,66 @@ def test_spellings_of_one_language_tag_resolve_to_one_standard_form(
 
     assert [config.languages for config in resolved] == [["en-US", "he"]] * 3
     assert len(fingerprints) == 1
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ({}, ("anthropic:claude-opus-5-5", "high", "anthropic:claude-opus-5-5")),
+        (
+            {
+                "advanced": {
+                    "schema": {"effort": "low", "model": "openai:gpt-6.2-astra"}
+                },
+                "model": "anthropic:claude-opus-5-5",
+            },
+            ("openai:gpt-6.2-astra", "low", "anthropic:claude-opus-5-5"),
+        ),
+    ],
+    ids=["default", "own-model-and-effort"],
+)
+def test_the_domain_schema_resolves_its_own_model_and_effort(
+    expected: tuple[str, str, str],
+    pdf_path: Callable[[str], Path],
+    settings: dict[str, object],
+) -> None:
+    """The domain schema uses its own model, else ``model``, else its default.
+
+    Its default is ``anthropic:claude-opus-5-5`` at effort ``high``. ``expected`` is
+    the domain schema's model and effort, then assembly's model, which its own
+    settings leave alone.
+    """
+
+    config = resolve_config(pdf=pdf_path("irs_form_w9.pdf"), settings=settings)
+
+    assert (
+        config.schema_model.setting,
+        config.advanced.schema.effort,
+        config.assembly_model.setting,
+    ) == expected
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ({"advanced": {"schema": {"verify": False}}, "verify": True}, (False, True)),
+        ({"advanced": {"schema": {"verify": True}}}, (True, False)),
+    ],
+    ids=["off-alone", "on-alone"],
+)
+def test_the_domain_schema_s_verifier_follows_verify_unless_set_alone(
+    expected: tuple[bool, bool],
+    pdf_path: Callable[[str], Path],
+    settings: dict[str, object],
+) -> None:
+    """The domain schema's own ``verify`` turns only its verifier on or off.
+
+    ``expected`` is whether the domain schema's verifier and assembly's run.
+    """
+
+    config = resolve_config(pdf=pdf_path("irs_form_w9.pdf"), settings=settings)
+
+    assert (config.verify_schema, config.verify_assembly) == expected
 
 
 @pytest.mark.parametrize("source", ["file", "keyword"])

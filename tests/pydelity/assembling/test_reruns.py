@@ -250,13 +250,23 @@ def test_a_failed_chain_request_stops_the_run_and_the_next_run_asks_only_for_it(
     )
     result = pydelity.run(_PDF, config=_SETTINGS | one_at_a_time)
 
-    assert _asked(retry.requests) == ["joiner u-p0002-001", "simplifier batch 1"]
+    # This stand-in holds none of the earlier server's uploads, so the first domain
+    # schema proposal request is refused for its file and sent again after a new
+    # upload.
+    assert _asked(retry.requests) == [
+        "joiner u-p0002-001",
+        "proposer proposal",
+        "proposer proposal",
+        "simplifier batch 1",
+    ]
+    assert [r.status for r in retry.requests if r.agent == "proposer"] == [404, 200]
     assert result.record is not None
     assert [(step.name, step.status) for step in result.record.steps] == [
         ("survey", "reused"),
         ("extraction", "reused"),
         ("page_breaks", "reused"),
         ("assembly", "completed"),
+        ("schema", "completed"),
     ]
     assert result.document is not None
     assert _text(result.document, "u-p0000-001") == "The first part carries on."
@@ -312,12 +322,18 @@ def test_a_page_made_again_rejoins_only_the_chains_holding_its_items(  # noqa: P
     )
     result = pydelity.run(_PDF, config=_SETTINGS)
 
+    # The page's new text changes what the domain schema reads, so it is proposed
+    # again. This stand-in holds none of the earlier server's uploads, so the first
+    # proposal request is refused for its file and sent again after a new upload.
     assert _asked(again.requests) == [
         "break 2",
         "extractor page 3",
         "joiner u-p0002-001",
+        "proposer proposal",
+        "proposer proposal",
         "simplifier batch 1",
     ]
+    assert [r.status for r in again.requests if r.agent == "proposer"] == [404, 200]
     (simplifier,) = [r for r in again.requests if r.agent == "simplifier"]
     assert "The second part ends here." in str(simplifier.body)
     assert "The first part carries on." not in str(simplifier.body)
@@ -400,6 +416,7 @@ def test_an_assembly_answer_cut_off_part_way_is_recorded_and_asked_again_next_ru
 
     assert _asked(mock.requests[before:]) == [
         "joiner u-p0000-001",
+        "proposer proposal",
         "simplifier batch 1",
     ]
     assert result.document is not None
@@ -513,6 +530,7 @@ def test_turning_the_verifier_on_later_reviews_the_kept_answers_only(
         ("extraction", "reused"),
         ("page_breaks", "reused"),
         ("assembly", "completed"),
+        ("schema", "reused"),
     ]
     assert result.document is not None
     assert result.document.assembly.verified

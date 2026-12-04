@@ -3310,10 +3310,10 @@ def test_a_verdict_naming_a_missing_item_is_skipped_and_listed_and_the_run_compl
     assert not [request for request in mock.requests if request.agent == "joiner"]
     record = pydelity.load("out").record
     assert record is not None
-    assert (record.steps[-1].name, record.steps[-1].status) == (
-        "assembly",
-        "completed",
-    )
+    assert [(step.name, step.status) for step in record.steps[-2:]] == [
+        ("assembly", "completed"),
+        ("schema", "completed"),
+    ]
 
 
 def test_chinese_text_across_a_break_joins_with_no_space(  # noqa: PLR0913, PLR0917 - fixtures

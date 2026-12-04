@@ -1,0 +1,77 @@
+{
+  "domain_schema": {
+    "additionalProperties": false,
+    "description": "An individual income tax return form: its numbered lines and its table of dependents.",
+    "properties": {
+      "dependents": {
+        "description": "The dependents listed in the form's table.",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "description": "The dependent's name as written.",
+              "type": "string",
+              "x-verbatim": true
+            },
+            "relationship": {
+              "description": "The dependent's relationship as written.",
+              "type": ["string", "null"],
+              "x-verbatim": true
+            }
+          },
+          "required": ["name", "relationship"],
+          "type": "object"
+        },
+        "type": "array",
+        "x-key": ["name"]
+      },
+      "lines": {
+        "description": "The form's lines, in the order printed.",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "number": {
+              "description": "The line's printed number.",
+              "type": "string",
+              "x-verbatim": true
+            },
+            "prompt": {
+              "description": "The line's printed prompt.",
+              "type": "string",
+              "x-verbatim": true
+            }
+          },
+          "required": ["number", "prompt"],
+          "type": "object"
+        },
+        "type": "array",
+        "x-key": ["number"],
+        "x-review": "line numbers"
+      },
+      "other_text": {
+        "description": "Text that fits no record type.",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "type": "string" },
+            "text": { "type": "string", "x-verbatim": true }
+          },
+          "required": ["text", "kind"],
+          "type": "object"
+        },
+        "type": "array",
+        "x-key": ["text"]
+      }
+    },
+    "required": ["lines", "dependents", "other_text"],
+    "type": "object"
+  },
+  "sections": [
+    { "path": "/properties/lines/items", "reason": null, "unit": "u-p0000-001" },
+    {
+      "path": "/properties/dependents/items",
+      "reason": null,
+      "unit": "u-p0001-005"
+    }
+  ]
+}

@@ -673,12 +673,14 @@ def test_a_narrowed_pages_judges_every_break_once_the_other_pages_are_current(
         "extraction",
         "page_breaks",
         "assembly",
+        "schema",
     ]
     assert (estimate.steps[2].breaks, estimate.steps[2].reused) == (1, False)
     assert _sent(mock) == [("break", 0), ("extractor", 0), ("extractor", 1)]
     assert second.record is not None
     assert [step.status for step in second.record.steps] == [
         "reused",
+        "completed",
         "completed",
         "completed",
         "completed",
@@ -1331,9 +1333,9 @@ def test_run_pauses_after_the_survey_and_page_extraction_then_judges(
         for record in records
         if record is not None
     ] == [
-        ("paused", ["completed", "skipped", "skipped", "skipped"]),
-        ("paused", ["reused", "completed", "skipped", "skipped"]),
-        ("paused", ["reused", "reused", "completed", "skipped"]),
+        ("paused", ["completed", "skipped", "skipped", "skipped", "skipped"]),
+        ("paused", ["reused", "completed", "skipped", "skipped", "skipped"]),
+        ("paused", ["reused", "reused", "completed", "skipped", "skipped"]),
     ]
     (break_file,) = runs[2].breaks
     assert break_file.verification is None
@@ -1456,6 +1458,7 @@ def test_the_step_s_instructions_reach_only_its_requests_and_rerun_only_it(
         "reused",
         "completed",
         "completed",
+        "reused",
     ]
     assert _sent(mock, start=before) == [
         ("break", 0),
