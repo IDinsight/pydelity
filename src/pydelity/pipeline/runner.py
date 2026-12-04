@@ -2700,6 +2700,7 @@ def _report_files(record: RunRecord, *, run: _Run) -> Path:
             output_folder=run.config.output_folder,
             pages=[run.pages[index] for index in run.selected if index in run.pages],
             record=record,
+            schema_notes=run.schema_notes,
             survey=run.survey,
         )
     )

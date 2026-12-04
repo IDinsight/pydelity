@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/step-5-domain-schema-20261203T231102Z-c1240117.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`DEV-006 is done; approve DEV-007 (the domain schema in the report) to start it`
+`DEV-007 is done; approve DEV-008 (reference pages, smoke script and package description) to start it`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
