@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/step-5-domain-schema-20261203T231102Z-c1240117.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`DEV-001 is done; continue with DEV-002 and approve its names?`
+`DEV-002 is done; continue with DEV-003 and approve its names?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
