@@ -19,6 +19,9 @@ All the settings for a pydelity run.
 
 - `advanced` (object ([`advanced`](#advanced))): Settings most runs never need
   to change.
+- `document_only` (boolean; default `false`): Whether to end the run once
+  `document.json` is written, and translated when `translate_to` is set, with no
+  domain schema.
 - `languages` (list of strings; default `[]`): The PDF's languages as BCP-47
   tags such as `en` or `ar`, in standard form.
 - `max_cost` (number or null; more than 0; default `null`): The most the output
@@ -49,6 +52,10 @@ All the settings for a pydelity run.
   gets a plain version beside it: its words without the marks and notation that
   annotate them. The text itself stays as printed. Turning it off keeps the
   plain versions `document.json` already holds for text that has not changed.
+- `schema` (path or null; default `null`): A JSON file holding your own domain
+  schema, the JSON Schema for this PDF's content. With it set, pydelity checks
+  the schema and maps the document's outline to it instead of proposing a
+  schema, and never writes to the file. If unset, the domain schema is proposed.
 - `translate_to` (string or null; default `null`): The language to translate
   `document.json`'s text into, as a BCP-47 tag such as `fr`, in standard form;
   no translation if unset. Turning it off keeps the translations `document.json`
@@ -80,6 +87,8 @@ Settings most runs never need to change.
   Settings for page-break verification.
 - `provider_retries` (integer; at least 0; at most 10; default `2`): How many
   times a request to the provider is retried after a temporary failure.
+- `schema` (object ([`advanced.schema`](#advancedschema))): Settings for the
+  domain schema.
 - `survey` (object ([`advanced.survey`](#advancedsurvey))): Settings for the
   survey step.
 - `translation` (object ([`advanced.translation`](#advancedtranslation))):
@@ -182,6 +191,37 @@ Settings for page-break verification.
 - `verify` (boolean or null; default `null`): Whether a verifier judges each
   page break a second time, without seeing the first verdict, so the two
   verdicts can be compared; `verify` if unset.
+
+## `advanced.schema`
+
+Settings for the domain schema, the JSON Schema for the PDF's content.
+
+- `check_retries` (integer; at least 0; at most 5; default `2`): How many times
+  a model may answer again after failing the domain schema's checks.
+- `effort` (one of `low`, `medium`, `high`; default `"high"`): How hard the
+  model thinks before answering.
+- `instructions` (string or null; default `null`): What is particular, different
+  or nuanced about this PDF, in your own words, for the domain schema's model
+  and its verifier, such as which records the schema should hold, or a language
+  other than English for its property names and descriptions. Blank text counts
+  as unset.
+- `max_output_tokens` (integer; more than 0; default `128000`): The most tokens
+  one of the domain schema's answers may contain, thinking included. The default
+  is the most that the domain schema's default model gives in one answer. A
+  model that allows fewer needs this lowered to that model's maximum. The spend
+  held against `max_cost` counts this many output tokens for each of the domain
+  schema's requests.
+- `model` (string or null; default `null`): The model for the domain schema, as
+  `<provider>:<model-id>`; `model`, or else the domain schema's default, if
+  unset.
+- `request_timeout_seconds` (number; more than 0; default `3600`): How long to
+  wait, in seconds, for each part of one of the domain schema's requests. Its
+  requests stream, so this limits each wait for the provider to connect, to take
+  the request or to send the next part of the answer, not the time the whole
+  answer takes. The model sends nothing while it thinks, so one wait can last as
+  long as its thinking.
+- `verify` (boolean or null; default `null`): Whether a verifier reviews each of
+  the domain schema's answers; `verify` if unset.
 
 ## `advanced.survey`
 

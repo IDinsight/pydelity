@@ -840,7 +840,8 @@ writes no `run.json` and no report, and does not prompt for input.
 - `BudgetExceededError`: A run would go over `max_cost` and the caller did not
   allow it.
 - [`Config`](../configuration/): All the settings for a pydelity run.
-- `ConfigError`: One or more settings are invalid.
+- `ConfigError`: One or more settings are invalid, or a domain schema the user
+  gave is unusable.
 - `CostEstimate`: A run's likely cost, estimated before it spends anything.
 - [`DocumentFile`](../document-json/): The contents of `document.json`: the
   whole PDF as one document.

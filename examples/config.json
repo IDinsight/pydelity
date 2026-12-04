@@ -41,6 +41,15 @@
       "verify": null
     },
     "provider_retries": 2,
+    "schema": {
+      "check_retries": 2,
+      "effort": "high",
+      "instructions": null,
+      "max_output_tokens": 128000,
+      "model": null,
+      "request_timeout_seconds": 3600,
+      "verify": null
+    },
     "survey": {
       "check_retries": 2,
       "effort": "high",
@@ -63,6 +72,7 @@
       "expiry_hours": null
     }
   },
+  "document_only": false,
   "languages": [],
   "max_cost": null,
   "model": null,
@@ -72,6 +82,7 @@
   "pause": true,
   "pdf": "document.pdf",
   "plain_text": true,
+  "schema": null,
   "translate_to": null,
   "verify": false
 }

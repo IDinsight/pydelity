@@ -69,7 +69,8 @@ A problem a person should review.
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
   `form_fields`, `text_dropped`, `text_added`, `images_dropped` or
-  `no_matching_label` or one of `labels`, `regions`, `rotation`,
+  `no_matching_label` or one of `keywords`, `keys`, `verbatim`, `enums`,
+  `other_text`, `sections`, `paths` or one of `labels`, `regions`, `rotation`,
   `page_numbering`, `artifacts`, `writing_direction`, `languages`,
   `artifact_label` or one of `rotation_differs`, `page_number_differs` or one of
   `translations`, `plain_versions` or `verifier`; required): What found the
@@ -93,7 +94,7 @@ A problem a person should review.
   `None` when no single page applies. For page-break verification, it is the
   page before the break.
 - `step` (one of `survey`, `extraction`, `page_breaks`, `assembly`,
-  `translation`; required): The step whose check found the problem.
+  `translation`, `schema`; required): The step whose check found the problem.
 
 ## `steps[]`
 

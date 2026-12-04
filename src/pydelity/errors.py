@@ -42,7 +42,13 @@ class BudgetExceededError(PydelityError):
 
 
 class ConfigError(PydelityError):
-    """One or more settings are invalid."""
+    """One or more settings are invalid, or a domain schema the user gave is unusable.
+
+    A domain schema given with ``schema``, or a ``schema_proposed.json`` the user
+    edited, is unusable when it cannot be read, is not valid JSON, or fails one of the
+    checks a domain schema the user gave must pass. The message names the file and
+    each problem.
+    """
 
 
 class ExitCode(IntEnum):
@@ -53,13 +59,14 @@ class ExitCode(IntEnum):
 
     FAILED = 1
     """The run failed: a provider error, a survey, page extraction, page-break
-    verification, assembly or translation error, or an unexpected error."""
+    verification, assembly, translation or domain schema error, or an unexpected
+    error."""
 
     INTERRUPTED = 130
     """The run was interrupted with Ctrl+C."""
 
     INVALID_INPUT = 2
-    """A setting, the API key or the PDF is invalid."""
+    """A setting, the API key, the PDF or a domain schema the user gave is invalid."""
 
     STOPPED = 3
     """The run stopped at the user's answer, or because input is not a terminal and
@@ -144,6 +151,15 @@ class ProviderError(PydelityError):
 
 class PydelityWarning(UserWarning):
     """A problem the user should know about that does not stop the run."""
+
+
+class SchemaError(PydelityError):
+    """The domain schema could not get a usable answer.
+
+    The model refused, ran out of output tokens, or never gave an answer that matches
+    the answer format. The message names the request and the model's role in it, the
+    proposer, the mapper or the verifier.
+    """
 
 
 class SurveyError(PydelityError):

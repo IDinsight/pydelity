@@ -141,7 +141,8 @@ A problem a person should review.
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
   `form_fields`, `text_dropped`, `text_added`, `images_dropped` or
-  `no_matching_label` or one of `labels`, `regions`, `rotation`,
+  `no_matching_label` or one of `keywords`, `keys`, `verbatim`, `enums`,
+  `other_text`, `sections`, `paths` or one of `labels`, `regions`, `rotation`,
   `page_numbering`, `artifacts`, `writing_direction`, `languages`,
   `artifact_label` or one of `rotation_differs`, `page_number_differs` or one of
   `translations`, `plain_versions` or `verifier`; required): What found the
@@ -165,7 +166,7 @@ A problem a person should review.
   `None` when no single page applies. For page-break verification, it is the
   page before the break.
 - `step` (one of `survey`, `extraction`, `page_breaks`, `assembly`,
-  `translation`; required): The step whose check found the problem.
+  `translation`, `schema`; required): The step whose check found the problem.
 
 ## `left_out[]`
 
@@ -235,21 +236,24 @@ How the document's translations were made.
 
 ## `assembly.answers[]`
 
-A model answer `document.json` was built from.
+A model answer that `document.json` or `schema_notes.json` was built from.
 
 - `checks` (list of (objects
   ([`assembly.answers[].checks[]`](#assemblyanswerschecks)) or object
   ([`decisions[].checks[]`](#decisionschecks)) or object
+  ([`assembly.answers[].checks[]` (SchemaCheckResult)](#assemblyanswerschecks-schemacheckresult))
+  or object
   ([`assembly.answers[].checks[]` (TranslationCheckResult)](#assemblyanswerschecks-translationcheckresult)));
   required): The result of each check on the answer used, the verifier's
   correction when it is used, in the order the checks run. A decision is checked
-  with page-break verification's checks, and a batch of translations with
-  translation's.
+  with page-break verification's checks, a batch of translations with
+  translation's, and a domain schema's answer with the domain schema's.
 - `file` (string; required): The answer file, relative to the output folder,
-  such as `assembly/chain-3f2a9c41d07b8e65.json` or
-  `translation/translation-5b07e1c93a2d4f68.json`.
-- `kind` (one of `chain`, `decision`, `outline`, `plain`, `translation`;
-  required): What the answer is about.
+  such as `assembly/chain-3f2a9c41d07b8e65.json`,
+  `translation/translation-5b07e1c93a2d4f68.json` or
+  `schema/proposal-9c2e47b1a0d3f856.json`.
+- `kind` (one of `chain`, `decision`, `outline`, `plain`, `translation`,
+  `proposal`, `mapping`; required): What the answer is about.
 - `page_index` (integer or null; required): The first page the answer is about
   (0-based): a chain's first page or the page before a decision's break, or
   `None` when no single page applies.
@@ -470,6 +474,19 @@ The result of one of assembly's checks on a model answer.
   `order`, `headings`, `navigation`, `plain_versions`; required): The check.
 - `passed` (boolean; required): Whether the answer passed: `failures` is empty.
 
+## `assembly.answers[].checks[]` (SchemaCheckResult)
+
+The result of one of the domain schema's checks on a model answer.
+
+- `attempts` (integer; required): How many answers were checked: 1 plus the
+  retries used.
+- `failures` (list of objects
+  ([`decisions[].checks[].failures[]`](#decisionschecksfailures)); required):
+  The problems the check found in the answer.
+- `name` (one of `keywords`, `keys`, `verbatim`, `enums`, `other_text`,
+  `sections`, `paths`; required): The check.
+- `passed` (boolean; required): Whether the answer passed: `failures` is empty.
+
 ## `assembly.answers[].checks[]` (TranslationCheckResult)
 
 The result of one of translation's checks on a model answer.
@@ -484,7 +501,7 @@ The result of one of translation's checks on a model answer.
 
 ## `assembly.answers[].verification`
 
-What the verifier made of a model answer `document.json` was built from.
+What the verifier made of a model answer that an output file was built from.
 
 - `attempts` (integer; required): How many verdicts the verifier gave: 1 plus
   the retries its correction used.
@@ -493,6 +510,8 @@ What the verifier made of a model answer `document.json` was built from.
 - `correction_failures` (list of (objects
   ([`assembly.answers[].checks[]`](#assemblyanswerschecks)) or object
   ([`decisions[].checks[]`](#decisionschecks)) or object
+  ([`assembly.answers[].checks[]` (SchemaCheckResult)](#assemblyanswerschecks-schemacheckresult))
+  or object
   ([`assembly.answers[].checks[]` (TranslationCheckResult)](#assemblyanswerschecks-translationcheckresult)));
   required): The checks a correction that is not used still failed; empty when
   it is used or there is none.

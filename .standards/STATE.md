@@ -12,8 +12,11 @@
 `.standards/docs/scope/step-5-domain-schema-20261203T231102Z-c1240117.md`
 `Architecture`:
 `.standards/docs/specs/step-5-domain-schema-20261203T231102Z-c1240117.md`
-`Development`: `NONE` `PromotionReason`: `NONE` `AuditTarget`: `NONE`
-`BlockedOn`: `NONE` `PendingVerificationCadence`: `NONE`
+`Development`:
+`.standards/docs/development/step-5-domain-schema-20261203T231102Z-c1240117.md`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`DEV-001 is done; continue with DEV-002 and approve its names?`
+`PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
 

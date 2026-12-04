@@ -48,15 +48,19 @@ from pydelity.review import (
     AssemblyCheckName,
     CheckFailure,
     ReviewIssue,
+    SchemaCheckName,
     TranslationCheckName,
 )
 from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
 from pydelity.verifying.schemas import BreakCheckResult, BreakPage, BreakVerdict
 
 # What a model answer is about: a chain of items joined across pages, a decision at a
-# break whose two judgments differ, the outline, a batch of plain versions, or a batch
-# of translations.
-type AnswerKind = Literal["chain", "decision", "outline", "plain", "translation"]
+# break whose two judgments differ, the outline, a batch of plain versions, a batch of
+# translations, a proposed domain schema with its mapping of the outline, or a mapping
+# of the outline to a domain schema the user gave or edited.
+type AnswerKind = Literal[
+    "chain", "decision", "outline", "plain", "translation", "proposal", "mapping"
+]
 
 # Why a piece of page content is left out of the document: it is an item that
 # repeats what the earlier page printed, a table row that repeats the earlier
@@ -138,6 +142,22 @@ class AssemblyCheckResult(_Output):
     """Whether the answer passed: ``failures`` is empty."""
 
 
+class SchemaCheckResult(_Output):
+    """The result of one of the domain schema's checks on a model answer."""
+
+    attempts: int
+    """How many answers were checked: 1 plus the retries used."""
+
+    failures: list[CheckFailure]
+    """The problems the check found in the answer."""
+
+    name: SchemaCheckName
+    """The check."""
+
+    passed: bool
+    """Whether the answer passed: ``failures`` is empty."""
+
+
 class TranslationCheckResult(_Output):
     """The result of one of translation's checks on a model answer."""
 
@@ -165,7 +185,10 @@ class AnswerVerification[VerdictT: AnswerVerdict](_Output):
     is used when it passes every check."""
 
     correction_failures: list[
-        AssemblyCheckResult | BreakCheckResult | TranslationCheckResult
+        AssemblyCheckResult
+        | BreakCheckResult
+        | SchemaCheckResult
+        | TranslationCheckResult
     ]
     """The checks a correction that is not used still failed; empty when it is used or
     there is none."""
@@ -175,7 +198,10 @@ class AnswerVerification[VerdictT: AnswerVerdict](_Output):
 
 
 class VerifierOutcome(_Output):
-    """What the verifier made of a model answer ``document.json`` was built from."""
+    """What the verifier made of a model answer that an output file was built from.
+
+    The output file is ``document.json`` or ``schema_notes.json``.
+    """
 
     attempts: int
     """How many verdicts the verifier gave: 1 plus the retries its correction used."""
@@ -184,7 +210,10 @@ class VerifierOutcome(_Output):
     """Whether the verifier's correction is used in place of the answer."""
 
     correction_failures: list[
-        AssemblyCheckResult | BreakCheckResult | TranslationCheckResult
+        AssemblyCheckResult
+        | BreakCheckResult
+        | SchemaCheckResult
+        | TranslationCheckResult
     ]
     """The checks a correction that is not used still failed; empty when it is used or
     there is none."""
@@ -198,17 +227,24 @@ class VerifierOutcome(_Output):
 
 
 class AnswerRecord(_Output):
-    """A model answer ``document.json`` was built from."""
+    """A model answer that ``document.json`` or ``schema_notes.json`` was built from."""
 
-    checks: list[AssemblyCheckResult | BreakCheckResult | TranslationCheckResult]
+    checks: list[
+        AssemblyCheckResult
+        | BreakCheckResult
+        | SchemaCheckResult
+        | TranslationCheckResult
+    ]
     """The result of each check on the answer used, the verifier's correction when it
     is used, in the order the checks run. A decision is checked with page-break
-    verification's checks, and a batch of translations with translation's."""
+    verification's checks, a batch of translations with translation's, and a domain
+    schema's answer with the domain schema's."""
 
     file: str
     """The answer file, relative to the output folder, such as
-    ``assembly/chain-3f2a9c41d07b8e65.json`` or
-    ``translation/translation-5b07e1c93a2d4f68.json``."""
+    ``assembly/chain-3f2a9c41d07b8e65.json``,
+    ``translation/translation-5b07e1c93a2d4f68.json`` or
+    ``schema/proposal-9c2e47b1a0d3f856.json``."""
 
     kind: AnswerKind
     """What the answer is about."""
