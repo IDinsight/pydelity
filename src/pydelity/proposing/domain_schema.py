@@ -6,10 +6,11 @@ applies:
 - ``schema`` is set: the user's file (``user``). ``schema_proposed.json`` is not read.
 - ``overwrite`` is set, or there is no ``schema_proposed.json``: a proposal
   (``proposed``).
-- ``schema_proposed.json`` holds a schema of a proposal saved in ``schema/``, apart
-  from spacing and key order: a proposal (``proposed``), since the user has not
-  edited it. A saved proposal holds the model's schema, and the verifier's correction
-  when it is kept, and both count.
+- ``schema_proposed.json`` holds the kept schema of a proposal saved in ``schema/``,
+  apart from spacing and key order: a proposal (``proposed``), since the user has not
+  edited it. The kept schema is the verifier's correction when it is used, and
+  otherwise the model's schema. So a file that holds the model's schema in place of a
+  used correction is the user's edit.
 - Anything else is the user's edit (``edited``), a file that does not read cleanly
   included.
 
@@ -446,7 +447,11 @@ def _outcome(
 
 
 def _proposed_schemas(output_folder: Path) -> set[str]:
-    """Find the canonical hashes of the schemas of the proposals saved in ``schema/``.
+    """Find the canonical hashes of the kept schemas of the proposals in ``schema/``.
+
+    A proposal's kept schema is the verifier's correction when it is used, and
+    otherwise the model's schema. The model's schema of a proposal whose correction is
+    used is left out, so a user who puts it back by hand has edited the file.
 
     Parameters
     ----------
@@ -456,9 +461,8 @@ def _proposed_schemas(output_folder: Path) -> set[str]:
     Returns
     -------
     set[str]
-        The canonical hash of each saved proposal's model schema, and of its kept
-        schema when the verifier's correction is kept. A damaged answer file is left
-        out without a warning, which planning gives.
+        The canonical hash of each saved proposal's kept schema. A damaged answer file
+        is left out without a warning, which planning gives.
     """
 
     saved = load_answers(
@@ -470,24 +474,20 @@ def _proposed_schemas(output_folder: Path) -> set[str]:
     )
     hashes = set()
     for answer_file in saved.values():
-        # A run stopped after the verifier's correction was saved can leave the
-        # model's schema in schema_proposed.json, so both schemas count.
-        kept, model = answer_file.kept, answer_file.answer
-        for schema in (model.domain_schema, kept.domain_schema):
-            # An answer file edited by hand can hold NaN, which no JSON file can.
-            try:
-                hashes.add(canonical_sha256(schema))
-            except ValueError:
-                continue
+        # An answer file edited by hand can hold NaN, which no JSON file can.
+        try:
+            hashes.add(canonical_sha256(answer_file.kept.domain_schema))
+        except ValueError:
+            continue
     return hashes
 
 
 def _remove_unedited_proposed(output_folder: Path) -> None:
     """Remove ``schema_proposed.json`` when pydelity wrote it, for ``overwrite``.
 
-    The file is pydelity's when it holds a schema of a proposal saved in ``schema/``.
-    A file that does not read cleanly, or holds any other schema, is the user's edit
-    and stays. Nothing is raised for it.
+    The file is pydelity's when it holds the kept schema of a proposal saved in
+    ``schema/``. A file that does not read cleanly, or holds any other schema, is the
+    user's edit and stays. Nothing is raised for it.
 
     Parameters
     ----------
@@ -1165,8 +1165,8 @@ def resolve_schema_source(config: Config) -> SchemaSource:
 
     The first rule that applies decides: ``schema`` set gives ``user``; ``overwrite``
     set or no ``schema_proposed.json`` gives ``proposed``; a
-    ``schema_proposed.json`` holding the model's schema or the kept correction of a
-    proposal saved in ``schema/`` gives ``proposed``; anything else gives ``edited``.
+    ``schema_proposed.json`` holding the kept schema of a proposal saved in
+    ``schema/`` gives ``proposed``; anything else gives ``edited``.
     A ``user`` or ``edited`` schema is read and checked here, and no file is written.
 
     Parameters
@@ -1206,7 +1206,7 @@ def resolve_schema_source(config: Config) -> SchemaSource:
     if config.overwrite or not path.exists():
         return proposed
     schema, problems = check_user_schema(path)
-    # A file pydelity wrote holds a saved proposal's schema, which may fail checks.
+    # A file pydelity wrote holds a saved proposal's kept schema, which may fail checks.
     if schema is not None:
         sha256 = canonical_sha256(schema)
         if sha256 in _proposed_schemas(config.output_folder):
