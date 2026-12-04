@@ -7,48 +7,49 @@ ReviewKind: IMPLEMENTATION
 # Review Report
 
 `Cycle`: `step-5-domain-schema-20261203T231102Z-c1240117` `ReviewKind`:
-`IMPLEMENTATION` `Status`: `BLOCKED` `User Style`: `tony`
+`IMPLEMENTATION` `Status`: `COMPLETE` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
 
 - Cycle mode `STANDARD`, completion policy `FULL_DELIVERABLE`, project mode
   `BROWNFIELD`. Entry for this pass: `Handoff.Kind: RESUME` from `TESTING`,
-  which closed recovery frame 1 (F-001); recovery inactive, no outstanding
+  which closed recovery frame 1 (F-002); recovery inactive, no outstanding
   obligations, `BlockedOn: NONE`.
-- Contract, by SHA-256 (first 16 hex digits) at `d860748`: scope
+- Contract, by SHA-256 (first 16 hex digits) at `9a68c51`: scope
   `.standards/docs/scope/step-5-domain-schema-20261203T231102Z-c1240117.md`
   (`438834fa9c1a54a5`, unchanged since the first pass), design
   `.standards/docs/specs/step-5-domain-schema-20261203T231102Z-c1240117.md`
-  (`a481846a49ec1f33`, changed at `6bfdc0d`), context `.standards/CONTEXT.md`
+  (`b356423f29cb50d2`, changed at `7df4727`), context `.standards/CONTEXT.md`
   (`448c1eaa06ef8cf9`, unchanged). Current acceptance set: `AC-001` to `AC-031`,
   `AC-033`, `AC-034`, `AC-036` to `AC-061`; `AC-032` and `AC-035` retired.
 - Development plan
   `.standards/docs/development/step-5-domain-schema-20261203T231102Z-c1240117.md`
-  (`12eee78fbcfb89b5`, `COMPLETE`, DEV-001 to DEV-008 `DONE`, cadence
-  `AFTER_IMPLEMENTATION`). Verification report
+  (`4e372aeb99d7886c`, `COMPLETE`, DEV-001 to DEV-008 `DONE`, cadence
+  `AFTER_IMPLEMENTATION`, `Current Increment: NONE`). Verification report
   `.standards/docs/verification/step-5-domain-schema-20261203T231102Z-c1240117.md`
-  (`569f14c150f2e1a6`, `REVERIFY`, `COMPLETE`, `FULL`, target `NONE`).
-- Repository: branch `tz6/step5` at `d860748`, clean tree. Baseline `ef8fe81`
+  (`32281ad1ccf9a0e1`, `REVERIFY`, `COMPLETE`, `FULL`, target `NONE`).
+- Repository: branch `tz6/step5` at `9a68c51`, clean tree. Baseline `ef8fe81`
   (the STANDARDS install on top of `478c814`, `v0.5.1`, the merge base with
-  `main`). The first pass assessed `ef8fe81..76f5ad6`. This pass adds
-  `76f5ad6..d860748`: `7fb58aa` (this report), `6bfdc0d` (design), `10903cd`
-  (`src/pydelity/proposing/domain_schema.py`, now `817b3d3f6495d3e2`, and the
-  plan) and `d860748` (`tests/pydelity/proposing/test_domain_schema.py`, now
-  `168750e1b9e1905d`, and the verification report and `STATE.md`). Both project
-  files match the identities the verification report records. No other project
-  file changed; `src/pydelity/pipeline/runner.py` is still `86889d8cb6dfff79`.
+  `main`). Earlier passes assessed `ef8fe81..76f5ad6` and `76f5ad6..d860748`.
+  This pass adds `d860748..9a68c51`: `85881d6` (this report and `STATE.md`),
+  `7df4727` (design), `88263f7` (`src/pydelity/proposing/domain_schema.py`, now
+  `93a4035a9590fd95`, and the plan) and `9a68c51`
+  (`tests/pydelity/proposing/test_domain_schema.py`, now `e97bb0dea635be8f`, the
+  verification report and `STATE.md`). Both project files match the identities
+  the plan and verification report record. No other project file changed;
+  `src/pydelity/pipeline/runner.py` is still `86889d8cb6dfff79`.
 - Environment: macOS (Darwin 25.6.0), Python 3.13.9 in `.venv`.
 - Project references loaded: `NONE` (`.standards/project-references/reviewer/`
   does not exist).
-- Inspected in depth this pass: the design's decisions 2 and 14, the **Data and
-  Control Flow** step, the `schema_proposed.json` file section, **Risks and
-  Follow-up**, **Alternatives** and the technical criteria for AC-027, AC-031
-  and AC-060; in `domain_schema.py`, `_proposed_schemas`,
-  `_remove_unedited_proposed`, `_review`, `_current`, `make_schema`,
-  `plan_schema` and `resolve_schema_source`; `read_schema_file`, `clear_answers`
-  and `load_answers`; the seven new test cases and `_stop_first_proposal`.
-  Everything inspected in the first pass, listed in its table below, is
-  unchanged and its conclusions stand.
+- Inspected in depth this pass: the design's decision 2, the AC-031 coverage and
+  technical criterion, step 4 of the build order, the two new **Risks and
+  Follow-up** entries and the two new **Alternatives**; in `domain_schema.py`,
+  the module docstring, `_current`, `_proposed_schemas`,
+  `_remove_unedited_proposed`, `_review`, `make_schema`, `plan_schema` and
+  `resolve_schema_source`; `kept` on `ProposalAnswerFile` and
+  `MappingAnswerFile` in `proposing/schemas.py`; the three new test cases, the
+  `_shortening_verdict` and `_undo_correction` helpers and the removed case.
+  Everything inspected in earlier passes is unchanged and its conclusions stand.
 - Not inspected line by line: `report/html.py`,
   `scripts/generate_reference_docs.py` and the generated pages, which Tester's
   tests and the generator's stale check cover; the shared widening in
@@ -63,41 +64,41 @@ ReviewKind: IMPLEMENTATION
 Tester's results are formal evidence; Developer self-checks are not counted;
 Reviewer probes are diagnostics (**Checks and Results**).
 
-| Obligation / criterion                 | Assessed evidence                                                                                        | Current disposition                                                                                                                                                                                    |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| AC-001, AC-002, AC-003, AC-004         | Verification report; `_document_steps`, `_schema`, `run_pipeline` start inspected                        | Supported.                                                                                                                                                                                             |
-| AC-005, AC-006                         | Verification report; `run_schema_step`, `_load_schema_notes` inspected                                   | Supported.                                                                                                                                                                                             |
-| AC-007, AC-008, AC-009                 | Verification report; prompts and verifier instructions inspected                                         | Supported.                                                                                                                                                                                             |
-| AC-010, AC-058                         | Verification report; `evidence_pack`, `run_with_pdf` use inspected                                       | Supported. `keep_page_furniture: true` not run by Tester; the pack walks `units` then `furniture`, so placed furniture appears in the flow, which matches the design.                                  |
-| AC-011, AC-012, AC-013, AC-014, AC-015 | Verification report; every check in `validators.py` inspected                                            | Supported.                                                                                                                                                                                             |
-| AC-016                                 | `ACCEPTED_KEYWORDS`, `check_keywords`; both providers' structured-output pages read on 2026-12-04        | Supported at the keyword level. Limitation L1 (recursion through `$ref`) is for projection's cycle.                                                                                                    |
-| AC-017, AC-018                         | Verification report; proposer output validator, `_write_proposed`, notes inspected                       | Supported.                                                                                                                                                                                             |
-| AC-019                                 | `grep` of `src/pydelity/proposing/`                                                                      | Supported. Limitation L2 (the example pointer `/properties/grades/items`).                                                                                                                             |
-| AC-020, AC-021, AC-022                 | Verification report; `check_sections`, `check_paths`, `heading_paths` inspected                          | Supported.                                                                                                                                                                                             |
-| AC-023, AC-024, AC-025, AC-026, AC-028 | Verification report; `resolve_schema_source`, `check_user_schema`, `read_schema_file` inspected          | Supported.                                                                                                                                                                                             |
-| AC-027                                 | Verification report; `::test_overwrite_with_a_user_schema_removes_only_pydelity_s_proposal`; probe 3     | Supported. F-001 resolved: after an `overwrite` run with `schema` set, removing `schema` proposes.                                                                                                     |
-| AC-029, AC-030                         | Verification report; fingerprints and `_current` inspected                                               | Supported.                                                                                                                                                                                             |
-| AC-031                                 | Verification report; `_proposed_schemas`, `_remove_unedited_proposed` inspected; probes 1 to 5           | F-001 resolved. Finding F-002: a user who undoes the verifier's correction by hand has the undo replaced with the correction, silently, and the edit is never mapped.                                  |
-| AC-060                                 | Verification report; the three `::test_an_overwrite_stopped_during_its_proposal...` rows; probes 1 and 2 | Supported. F-001 resolved: an `overwrite` that fails, is refused or is interrupted during its proposal leaves no file of pydelity's, and the next run proposes.                                        |
-| AC-061                                 | Verification report; `read_schema_file`, `_unusable` inspected                                           | Supported. `_remove_unedited_proposed` leaves a file that does not read cleanly in place.                                                                                                              |
-| AC-033, AC-034, AC-059                 | Verification report; `make_schema`, `_review`, `verify_proposal` inspected                               | Supported.                                                                                                                                                                                             |
-| AC-036, AC-037, AC-039, AC-040, AC-041 | Verification report; `_issues`, `_verifier_issues`, `_ask_schema_model` inspected                        | Supported.                                                                                                                                                                                             |
-| AC-038                                 | Verification report (F1, F2 resolved); `_schema_estimate`, `estimate_schema` inspected                   | Supported.                                                                                                                                                                                             |
-| AC-042                                 | Verification report; 480 tests pass                                                                      | Supported for the behavior tested. F-001's sequences are now covered. `::test_a_proposed_file_holding_the_model_s_schema_counts_as_pydelity_s` asserts the behavior F-002 reports and changes with it. |
-| AC-043                                 | Verification report                                                                                      | Permitted later dependency: CI on Python 3.13 and 3.14 with the required checks, on the pull request (Synchronizer reconciles).                                                                        |
-| AC-044, AC-045                         | Verification report (smoke 13 of 13 on macOS; build and `twine check --strict`)                          | AC-045 supported for the 0.5.1-numbered build. AC-044 on Linux and Windows: permitted later dependency, CI's smoke job (Synchronizer).                                                                 |
-| AC-046, AC-047                         | `pyproject.toml` description and keywords                                                                | Permitted later dependency: README (Documenter) and the 0.6.0 release.                                                                                                                                 |
-| AC-048 to AC-053                       | Generated pages exist; generator stale check passed for Tester                                           | Permitted later dependency: Documenter.                                                                                                                                                                |
-| AC-054 to AC-057                       | None                                                                                                     | Permitted later dependency: the user's real runs.                                                                                                                                                      |
+| Obligation / criterion                         | Assessed evidence                                                                                                                                                                                                                                                                                  | Current disposition                                                                                                                                                                                                                                        |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AC-001, AC-002, AC-003, AC-004                 | Verification report; `_document_steps`, `_schema`, `run_pipeline` start inspected                                                                                                                                                                                                                  | Supported.                                                                                                                                                                                                                                                 |
+| AC-005, AC-006                                 | Verification report; `run_schema_step`, `_load_schema_notes` inspected                                                                                                                                                                                                                             | Supported.                                                                                                                                                                                                                                                 |
+| AC-007, AC-008, AC-009                         | Verification report; prompts and verifier instructions inspected                                                                                                                                                                                                                                   | Supported.                                                                                                                                                                                                                                                 |
+| AC-010, AC-058                                 | Verification report; `evidence_pack`, `run_with_pdf` use inspected                                                                                                                                                                                                                                 | Supported. `keep_page_furniture: true` not run by Tester; the pack walks `units` then `furniture`, so placed furniture appears in the flow, which matches the design.                                                                                      |
+| AC-011, AC-012, AC-013, AC-014, AC-015         | Verification report; every check in `validators.py` inspected                                                                                                                                                                                                                                      | Supported.                                                                                                                                                                                                                                                 |
+| AC-016                                         | `ACCEPTED_KEYWORDS`, `check_keywords`; both providers' structured-output pages read on 2026-12-04                                                                                                                                                                                                  | Supported at the keyword level. Limitation L1 (recursion through `$ref`) is for projection's cycle.                                                                                                                                                        |
+| AC-017, AC-018                                 | Verification report; proposer output validator, `_write_proposed`, notes inspected                                                                                                                                                                                                                 | Supported.                                                                                                                                                                                                                                                 |
+| AC-019                                         | `grep` of `src/pydelity/proposing/`                                                                                                                                                                                                                                                                | Supported. Limitation L2 (the example pointer `/properties/grades/items`).                                                                                                                                                                                 |
+| AC-020, AC-021, AC-022                         | Verification report; `check_sections`, `check_paths`, `heading_paths` inspected                                                                                                                                                                                                                    | Supported.                                                                                                                                                                                                                                                 |
+| AC-023, AC-024, AC-025, AC-026, AC-028         | Verification report; `resolve_schema_source`, `check_user_schema`, `read_schema_file` inspected                                                                                                                                                                                                    | Supported.                                                                                                                                                                                                                                                 |
+| AC-027                                         | Verification report; `::test_overwrite_with_a_user_schema_removes_only_pydelity_s_proposal`; probes 3 and 6                                                                                                                                                                                        | Supported. After an `overwrite` run with `schema` set, removing `schema` proposes when the file was pydelity's (probe 3) and maps when it was the user's undo (probe 6).                                                                                   |
+| AC-029, AC-030                                 | Verification report; fingerprints and `_current` inspected                                                                                                                                                                                                                                         | Supported.                                                                                                                                                                                                                                                 |
+| AC-031                                         | Verification report; `::test_undoing_the_verifier_s_correction_by_hand_is_mapped_as_the_user_s_edit`, `::test_an_undone_correction_is_kept_and_mapped_after_a_refused_overwrite`, `::test_a_kept_correction_left_as_it_is_is_reused_with_no_request`; `_proposed_schemas` inspected; probes 1 to 8 | Supported. F-001 and F-002 resolved. The undo of the verifier's correction is mapped as `edited`, kept through the document changing and through a failed or `schema`-set `overwrite`. Limitation L4 (setting the file back to an earlier saved proposal). |
+| AC-060                                         | Verification report; the three `::test_an_overwrite_stopped_during_its_proposal...` rows; probes 1, 2, 7 and 8                                                                                                                                                                                     | Supported. An `overwrite` that fails, is refused or is interrupted during its proposal leaves no file of pydelity's. A stop during the verifier's review leaves a file the next run takes for pydelity's (probe 8).                                        |
+| AC-061                                         | Verification report; `read_schema_file`, `_unusable` inspected                                                                                                                                                                                                                                     | Supported. `_remove_unedited_proposed` leaves a file that does not read cleanly in place.                                                                                                                                                                  |
+| AC-033, AC-034, AC-059                         | Verification report; `make_schema`, `_review`, `verify_proposal` inspected                                                                                                                                                                                                                         | Supported.                                                                                                                                                                                                                                                 |
+| AC-036, AC-037, AC-039, AC-040, AC-041         | Verification report; `_issues`, `_verifier_issues`, `_ask_schema_model` inspected                                                                                                                                                                                                                  | Supported.                                                                                                                                                                                                                                                 |
+| AC-038                                         | Verification report (F1, F2 resolved); `_schema_estimate`, `estimate_schema` inspected                                                                                                                                                                                                             | Supported.                                                                                                                                                                                                                                                 |
+| AC-042                                         | Verification report; 482 tests pass                                                                                                                                                                                                                                                                | Supported. The case that asserted F-002's behavior is replaced by cases that assert the undo is kept, and Tester showed they fail on the source before the fix.                                                                                            |
+| AC-043                                         | Verification report                                                                                                                                                                                                                                                                                | Permitted later dependency: CI on Python 3.13 and 3.14 with the required checks, on the pull request (Synchronizer reconciles).                                                                                                                            |
+| AC-044, AC-045                                 | Verification report (smoke 13 of 13 on macOS; build and `twine check --strict`)                                                                                                                                                                                                                    | AC-045 supported for the 0.5.1-numbered build. AC-044 on Linux and Windows: permitted later dependency, CI's smoke job (Synchronizer).                                                                                                                     |
+| AC-046, AC-047                                 | `pyproject.toml` description and keywords                                                                                                                                                                                                                                                          | Permitted later dependency: README (Documenter) and the 0.6.0 release.                                                                                                                                                                                     |
+| AC-048, AC-049, AC-050, AC-051, AC-052, AC-053 | Generated pages exist; generator stale check passed for Tester                                                                                                                                                                                                                                     | Permitted later dependency: Documenter.                                                                                                                                                                                                                    |
+| AC-054, AC-055, AC-056, AC-057                 | None                                                                                                                                                                                                                                                                                               | Permitted later dependency: the user's real runs.                                                                                                                                                                                                          |
 
 Retired `AC-032` and `AC-035` are history only.
 
 ## Checks and Results
 
-All from `/Users/tzz/Projects/private/idi/pydelity` on 2026-12-04 at `d860748`,
+All from `/Users/tzz/Projects/private/idi/pydelity` on 2026-12-04 at `9a68c51`,
 clean tree before and after:
 
-- `.venv/bin/pytest --numprocesses auto -p no:cacheprovider -q`: 480 passed, 70
+- `.venv/bin/pytest --numprocesses auto -p no:cacheprovider -q`: 482 passed, 70
   warnings (the existing `missing_page_files` warnings), exit 0. Matches
   Tester's count.
 - `.venv/bin/pytest -p no:cacheprovider -q --doctest-modules src`: 58 passed, 1
@@ -107,41 +108,41 @@ clean tree before and after:
 - Reviewer probes, a scratch pytest file run with
   `PYTHONPATH=. .venv/bin/pytest -p tests.conftest -p no:cacheprovider -q -s --rootdir . <scratchpad>/probe_review.py`,
   using the suite's `canned_answers`, `mock_providers` and `pdf_path` fixtures
-  and its `_stop_first_proposal` and `_page_changed_later` helpers on
-  `irs_form_1040a_1965_scan.pdf`, no network. All five passed and printed:
-  1. Propose, then `overwrite` with the proposer refusing (`SchemaError`):
-     `schema_proposed.json` is gone; the next run resolves `proposed` and sends
-     one `proposer` request. (First pass: `edited`, one `mapper` request.)
-  2. A proposal kept failing `keys` (its `x-key` removed on every attempt), then
-     an `overwrite` interrupted by Ctrl+C during its proposal: the file is gone;
-     the next run resolves `proposed` and sends `proposer` requests. (First
-     pass: `ConfigError` asking the user to fix "your" edit.)
-  3. Propose, then `overwrite` with `schema` set: source `user` and the file is
-     gone; the next run without `schema` resolves `proposed` and sends one
-     `proposer` request. (First pass: `edited`, one `mapper` request.)
-  4. Verifier on (`advanced.schema.verify: true`); the verifier shortens the
-     proposal's `description` and its correction is kept, so
-     `schema_proposed.json` holds the correction. The user puts the model's
-     description back by hand (re-indented, so the bytes differ from anything
-     pydelity wrote). The next run resolves `proposed`, sends no request, and
-     writes the correction over the user's file.
-  5. As 4, then page 2 is extracted again with other text
-     (`_page_changed_later`, `out/pages/0001.json` deleted). The next run
-     resolves `proposed` and sends `proposer` and `verifier` requests; a new
-     proposal replaces the user's file.
-- Probes 4 and 5 against the source before the fix: `git archive 76f5ad6 src`
-  into the scratchpad, run with that `src` first on `PYTHONPATH` (confirmed by
-  `pydelity.__file__`) and the current tests. Probe 4 resolved `edited`, sent
-  `mapper` and `verifier` requests and left the user's file unchanged; probe 5
-  resolved `edited`, mapped again after the document changed, and left the file
-  unchanged. The change in `10903cd` causes F-002.
+  and its `_stop_first_proposal`, `_page_changed_later` and `_write_user_schema`
+  helpers on `irs_form_1040a_1965_scan.pdf`, no network. All eight passed and
+  printed:
+  1. Propose, then `overwrite` with the proposer refusing: the file is gone; the
+     next run resolves `proposed` and sends one `proposer` request.
+  2. A proposal kept failing `keys`, then an `overwrite` interrupted by Ctrl+C
+     during its proposal: the file is gone; the next run resolves `proposed`.
+  3. Propose, then `overwrite` with `schema` set: the file is gone; the next run
+     without `schema` resolves `proposed` and sends one `proposer` request.
+  4. Verifier on; its shortened `description` is kept. The user puts the model's
+     description back by hand, re-indented. The next run resolves `edited`,
+     sends `mapper` and `verifier` requests, and leaves the file's bytes
+     unchanged. (Last pass: `proposed`, no request, file overwritten.)
+  5. As 4, then page 2 is extracted again with other text. The next run resolves
+     `edited`, maps again, and leaves the file unchanged. (Last pass: a new
+     proposal replaced it.)
+  6. As 4, then `overwrite` with `schema` set: the undo is kept, bytes
+     unchanged; the next run without `schema` resolves `edited` and maps it.
+     This is the case Tester's AC-031 row rests on the shared check for.
+  7. The design's accepted risk: a run with the verifier off, then a run with it
+     on whose `_write_proposed` fails once (`OSError`) after the correction was
+     saved. The file holds the model's schema; the next run resolves `edited`
+     and maps it. After deleting the file, the next run resolves `proposed`,
+     sends no request, and writes the kept correction.
+  8. The wider window: a run with the verifier off, then a run with it on
+     interrupted by Ctrl+C during the verifier's request. The next run resolves
+     `proposed`, sends only the `verifier` request, and writes the correction.
 - Reused without rerunning: Tester's reference generator stale check,
   `uv build`, `twine check --strict` and the smoke script (13 of 13) on
-  `10903cd` with the test file `d860748` committed. `d860748` changed only that
-  test file and workflow records, so their inputs are unchanged.
+  `88263f7` with the test file that `9a68c51` committed (`e97bb0dea635be8f`, the
+  identity Tester recorded). `9a68c51` changed only that test file and workflow
+  records, so their inputs are unchanged.
 - Not run: CI on Python 3.14, Linux and Windows (later dependencies).
-- Superseded: the first pass's suite (473 passed) and probes 1 to 3 at
-  `76f5ad6`, replaced by the results above.
+- Superseded: the last pass's suite (480 passed) and probes 1 to 5 at `d860748`,
+  and the probes on `76f5ad6`'s source, replaced by the results above.
 
 ## Findings
 
@@ -185,26 +186,18 @@ clean tree before and after:
   counted as the user's edit, while a real edit is still kept as decision 2 and
   AC-031 require. Developer then implements it and Tester covers cases (a) and
   (b).
-- **Reassessment:** Resolved at `d860748`. Design `a481846a49ec1f33` (decisions
-  2 and 14) has `overwrite` remove `schema_proposed.json`, when it is a proposal
-  pydelity saved, just before it empties `schema/`, with or without `schema`,
-  and keep a file that does not read cleanly or holds any other schema.
-  `make_schema` calls `_remove_unedited_proposed` before `clear_answers`
-  (`domain_schema.py` `817b3d3f6495d3e2`, lines 1023-1028), and
-  `_remove_unedited_proposed` (lines 485-507) uses the same comparison as source
-  resolution and leaves an unreadable file alone. A run stopped before the step
-  removes and empties nothing; one stopped between the two leaves no file and
-  `schema/` whole, which the next run proposes from. Probes 1 to 3 now propose
-  (**Checks and Results**). Tester's new cases cover (a) as a refusal, a
-  provider error and Ctrl+C, (b) for pydelity's file and for an edit, and an
-  edit kept and mapped after a refused `overwrite`, its bytes and modification
-  time unchanged. The second change in the same commits, counting a saved
-  proposal's model schema as pydelity's, is not part of this correction and is
-  F-002.
+- **Reassessment:** Resolved at `d860748` and still resolved at `9a68c51`.
+  `overwrite` removes `schema_proposed.json`, when it is a proposal pydelity
+  saved, just before it empties `schema/`, with or without `schema`, and keeps a
+  file that does not read cleanly or holds any other schema. `make_schema` calls
+  `_remove_unedited_proposed` before `clear_answers`. Probes 1 to 3 propose at
+  both commits. F-002's fix narrows which schemas count as pydelity's; probes 1
+  to 3 use no verifier, so the kept schema is the model's and the narrowing does
+  not reach them.
 
 ### F-002 — Undoing the verifier's correction by hand is not kept as the user's edit
 
-`Severity`: `P2` `Status`: `OPEN` `Owner`: `ARCHITECT` `FailureType`:
+`Severity`: `P2` `Status`: `RESOLVED` `Owner`: `ARCHITECT` `FailureType`:
 `ARCHITECTURE`
 
 - **Reference:** design decision 2, rule "`schema_proposed.json` is a proposal
@@ -234,18 +227,19 @@ clean tree before and after:
   edited by the user. Each time they undo the correction again, the next run
   puts it back. This is against AC-031 ("never replaces it") and the design's
   own statement that an edit stays until a new proposal replaces it.
-- **Evidence:** probes 4 and 5 at `d860748` reproduce it; the same probes on the
-  source of `76f5ad6` keep the file and map it as `edited`, so the regression
-  comes from `10903cd`. The test at line 363 writes the model's schema into the
-  file by hand, which is the user's undo, and asserts it is replaced. The case
-  decision 2 adds this rule for, "a run stopped after the verifier's correction
-  was saved but before the file was written again", needs the verifier turned on
-  after a run without it and then a stop between two synchronous writes:
-  `_review` saves the answer file (line 576) and returns, and `make_schema` then
-  calls `_write_proposed` with no `await` between them. Under `asyncio.run` a
-  first Ctrl+C cancels the task at its next `await`, so only a failed second
-  write, a second Ctrl+C or a hard kill reaches that window. Neither the
-  design's risks nor its alternatives weigh the user's undo.
+- **Evidence:** probes 4 and 5 at `d860748` reproduced it; the same probes on
+  the source of `76f5ad6` kept the file and mapped it as `edited`, so the
+  regression came from `10903cd`. The test at line 363 wrote the model's schema
+  into the file by hand, which is the user's undo, and asserted it is replaced.
+  The case decision 2 added this rule for, "a run stopped after the verifier's
+  correction was saved but before the file was written again", needs the
+  verifier turned on after a run without it and then a stop between two
+  synchronous writes: `_review` saves the answer file (line 576) and returns,
+  and `make_schema` then calls `_write_proposed` with no `await` between them.
+  Under `asyncio.run` a first Ctrl+C cancels the task at its next `await`, so
+  only a failed second write, a second Ctrl+C or a hard kill reaches that
+  window. Neither the design's risks nor its alternatives weighed the user's
+  undo.
 - **Smallest correction:** The design decides how a `schema_proposed.json` that
   holds a saved proposal's model schema is told apart from the user undoing the
   verifier's correction, so that the undo is kept and mapped as an edit under
@@ -253,7 +247,23 @@ clean tree before and after:
   rule and naming the narrow stopped-write window under **Risks and Follow-up**
   is the simplest option; the choice is Architect's. Developer then implements
   it, and Tester replaces the test at line 363 and covers the undo.
-- **Reassessment:** Open.
+- **Reassessment:** Resolved at `9a68c51`. Design `b356423f29cb50d2`
+  (decision 2) counts only each saved proposal's kept schema as pydelity's, so
+  the undo is an edit; **Risks and Follow-up** names the stopped-write window
+  and how to recover, and **Alternatives** records the rejected model-schema
+  rule. `_proposed_schemas` (`domain_schema.py` `93a4035a9590fd95`, lines
+  449-482) now hashes only `answer_file.kept.domain_schema`; `kept` is the
+  correction whenever the answer file records it as used, whatever the current
+  verifier setting. `resolve_schema_source` and `_remove_unedited_proposed` use
+  the same set. Probes 4 and 5 now keep and map the undo; probe 6 keeps it
+  through an `overwrite` with `schema` set. Probe 7 confirms the design's
+  accepted window behaves as its risk says (mapped as `edited`, said so, and
+  deleting the file writes the correction again with no request). Probe 8
+  confirms the wide window, a stop during the verifier's request, still counts
+  the file as pydelity's, because the answer file is saved again only after the
+  review returns. Tester's three cases replace the one that asserted the defect,
+  and Tester showed two of them fail on the source before the fix and the third
+  fails on a mutant that stops counting kept corrections.
 
 ## Questions, Limitations, and Later Dependencies
 
@@ -272,37 +282,51 @@ clean tree before and after:
   real runs (AC-054) are where a steered property name would show.
 - L3 (non-material): `report/html.py` and the reference generator were checked
   through Tester's tests and the stale check, not line by line.
+- L4 (non-material), AC-031: a user who sets `schema_proposed.json` back by hand
+  to an earlier proposal still saved in `schema/` (one made for other inputs)
+  has the file taken for pydelity's and replaced with the proposal for the
+  current inputs. The design names this under **Risks and Follow-up** with the
+  way around it (copy the earlier proposal to another file and set `schema`). It
+  does not block this gate: the file is the same as one pydelity wrote, and it
+  cannot be told apart from a run stopped during the verifier's review of a new
+  proposal for changed inputs (the window probe 8 stops in, a whole model
+  request long), where replacing is right. Telling them apart needs more
+  mechanism than this rare case warrants. Documenter should state this limit
+  where the docs explain editing `schema_proposed.json`.
 - Permitted later dependencies, each under its AC: AC-043 and AC-044 on Linux
   and Windows (CI on the pull request; Synchronizer reconciles); AC-046 and
-  AC-048 to AC-053 (Documenter); AC-047 (the 0.6.0 release after sign-off);
-  AC-054 to AC-057 (the user's real runs).
+  AC-048, AC-049, AC-050, AC-051, AC-052 and AC-053 (Documenter); AC-047 (the
+  0.6.0 release after sign-off); AC-054, AC-055, AC-056 and AC-057 (the user's
+  real runs).
 - No blocking user question.
 
 ## Progress and Conclusion
 
-- First pass, at `76f5ad6`: input reconstruction, the inspection listed above,
-  the suite, doctests and lint, probes 1 to 3 and the AC-016 documentation
-  check. F-001 routed to Architect as recovery frame 1.
-- This pass, at `d860748`: changed inputs reconciled (design, plan, verification
+- First pass, at `76f5ad6`: input reconstruction, the full inspection, the
+  suite, doctests and lint, probes 1 to 3 and the AC-016 documentation check.
+  F-001 routed to Architect.
+- Second pass, at `d860748`: F-001 resolved; the fix's second change gave F-002,
+  routed to Architect.
+- This pass, at `9a68c51`: changed inputs reconciled (design, plan, verification
   report, `domain_schema.py`, the test file; scope, context and every other
-  project file unchanged, so the first pass's other conclusions stand). F-001
-  rechecked against its original cases and resolved. The fix's second change was
-  checked for regressions, giving F-002. Suite, doctests, lint, `ty` and
-  interrogate rerun.
-- Gate: not passed. F-002 is open and routed to Architect (`FAILURE`,
-  `ARCHITECTURE`), with a new recovery frame 1 resuming at
-  `REVIEWING_IMPLEMENTATION`.
-- Next action on resume: reconcile the changed design, plan, source and tests
-  against the identities above; recheck F-002 against probes 4 and 5, F-001
-  against probes 1 to 3, and the edit cases of AC-031 and AC-061; rerun the
-  suite, doctests and lint; then apply the gate again.
-- Plain-language summary: the step cannot move forward yet. The first problem is
-  fixed: a "redo everything" run that fails, or runs with the user's own schema,
-  no longer makes pydelity mistake its own `schema_proposed.json` for the user's
-  edit. But the same fix added a rule that causes a new problem. When the
-  checking request (the verifier) changes a proposal and the user changes it
-  back by hand, pydelity now treats the file as its own and quietly puts the
-  verifier's change back on every run, without a word. Before the fix, pydelity
-  kept the user's version, as the scope promises. The rule was added for a crash
-  in a very small window between two file writes. The Architect decides how to
-  handle both, then the Developer and Tester follow.
+  project file unchanged, so earlier conclusions stand). F-002 rechecked against
+  probes 4 and 5 and resolved; F-001 rechecked against probes 1 to 3; the undo
+  through `overwrite` with `schema` set, the accepted stopped-write window and
+  the wider verifier window probed (6 to 8). Suite, doctests, lint, `ty` and
+  interrogate rerun. `node .standards/bin/check.mjs` passed.
+- Gate: passed. Every current AC is supported or a permitted later dependency
+  with its owner; F-001 and F-002 are resolved; no material gap, open finding,
+  obligation or user question remains. This passes implementation review only;
+  documentation, final review and synchronization follow.
+- Plain-language summary: the step can move forward. The last problem is fixed:
+  when the checking request (the verifier) changes a proposal and the user
+  changes it back by hand, pydelity now keeps the user's version and uses it as
+  their schema, as the scope promises, including after a "redo everything" run
+  that fails or uses another schema. A crash in the tiny gap between two file
+  writes can still make pydelity treat its own file as the user's, but it says
+  so in the log and report, and deleting the file fixes it with no new request.
+  One narrow limit remains: copying an older proposal back into the file by hand
+  looks the same as pydelity's own file, so it gets replaced; the docs should
+  say to keep such a copy under another name. Not yet checked: CI on Linux,
+  Windows and Python 3.14, the docs, and real runs with real models, which come
+  later.
