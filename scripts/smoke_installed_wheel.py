@@ -5,11 +5,12 @@ The script makes a new virtual environment with ``venv`` and installs the wheel 
 pip, taking pydelity's dependencies from PyPI. It then starts the stand-in provider
 server from ``tests/fixtures/mock_providers.py`` and, for each provider, runs the
 ``pydelity`` command and the Python API on a committed test PDF, through the survey,
-page extraction, page-break verification, assembly and translation without a pause.
-Every run must complete with a page file for each page, a verdict for each page break
-and a ``document.json`` whose texts are all translated, its output folder must load,
-and the stand-in must have received exactly the requests listed in
-`EXPECTED_REQUESTS`, so no run can reach a real provider or spend money.
+page extraction, page-break verification, assembly, translation and the domain schema
+without a pause. Every run must complete with a page file for each page, a verdict for
+each page break, a ``document.json`` whose texts are all translated and a proposed
+domain schema with a place for each section, its output folder must load, and the
+stand-in must have received exactly the requests listed in `EXPECTED_REQUESTS`, so no
+run can reach a real provider or spend money.
 
 It uses the standard library only, so any Python 3.13 or later can run it, on Windows,
 macOS or Linux. Run it from anywhere after ``just build``::
@@ -45,8 +46,9 @@ from tests.fixtures.mock_providers import (  # noqa: E402
 
 # Python code the installed pydelity runs to check an output folder written by the
 # command. Every file must load, figure crops included, and the run must have completed
-# with a survey, a page file for each page, a verdict for each page break and a
-# document whose texts all hold their translation into the language given.
+# with a survey, a page file for each page, a verdict for each page break, a document
+# whose texts all hold their translation into the language given, and the notes of a
+# proposed domain schema with a place for each section.
 _LOAD_CHECK = """
 import sys
 import pydelity
@@ -71,6 +73,9 @@ if document.translation is None or document.translation.language != language:
 texts = [text for unit in document.units for text in unit_texts(unit)]
 if not texts or any(text.translation is None for text in texts):
     sys.exit("some of document.json's texts hold no translation")
+notes = result.schema_notes
+if notes is None or notes.schema_source != "proposed" or not notes.sections:
+    sys.exit("schema_notes.json is missing or holds no proposed schema with sections")
 """
 
 # The model each provider's runs use.
@@ -86,8 +91,9 @@ _PROVIDER_VARIABLES = (
 )
 
 # Python code the installed pydelity runs to survey the PDF, extract its pages, verify
-# its page breaks, assemble it and translate it through its Python API. It first prints
-# where pydelity was imported from, so the script can tell it is the installed copy.
+# its page breaks, assemble it, translate it and propose its domain schema through its
+# Python API. It first prints where pydelity was imported from, so the script can tell
+# it is the installed copy.
 _RUN_CHECK = """
 import sys
 import pydelity
@@ -109,6 +115,8 @@ if breaks != list(range(count - 1)):
 document = result.document
 if document is None or document.translation is None:
     sys.exit("run() returned no document, or a document with no translation")
+if result.schema_notes is None or not result.schema_notes.sections:
+    sys.exit("run() returned no domain schema notes, or notes with no sections")
 if pydelity.load(output_dir) != result:
     sys.exit("load() of the output folder differs from what run() returned")
 """
@@ -131,9 +139,9 @@ BREAK_ANSWERS_PATH = (
 # The requests each run sends with the default settings and `TRANSLATE_TO`, which run no
 # verifier, as (route, status): the survey's upload and its model request, an extractor
 # request for each of the PDF's 2 pages, a judge request for its 1 page break,
-# assembly's outline request and 1 batch of plain versions, then translation's 1 batch
-# and 1 batch of the translations' plain versions.
-EXPECTED_REQUESTS = [("upload", 200)] + [("model", 200)] * 8
+# assembly's outline request and 1 batch of plain versions, translation's 1 batch and
+# 1 batch of the translations' plain versions, then the domain schema's proposal.
+EXPECTED_REQUESTS = [("upload", 200)] + [("model", 200)] * 9
 
 # The most seconds the wheel's installation may take, downloads included.
 INSTALL_TIMEOUT_SECONDS = 1800
@@ -148,6 +156,12 @@ PDF_PATH = REPO_ROOT / "tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf"
 
 # The most seconds one run or check may take.
 RUN_TIMEOUT_SECONDS = 300
+
+# The domain schema proposal the stand-in gives for the test PDF: a schema and a place
+# for each section of the outline that assembly's outline answer gives.
+SCHEMA_ANSWER_PATH = (
+    REPO_ROOT / "tests/fixtures/schema_answers/irs_form_1040a_1965_scan.json"
+)
 
 # The language every run translates the document into, as a BCP-47 tag.
 TRANSLATE_TO = "fr"
@@ -534,8 +548,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(
         description="Install a pydelity wheel in a fresh environment and run the "
-        "survey, page extraction, page-break verification, assembly and translation "
-        "on a PDF with it against a stand-in provider server."
+        "survey, page extraction, page-break verification, assembly, translation and "
+        "the domain schema on a PDF with it against a stand-in provider server."
     )
     parser.add_argument(
         "--wheel",
@@ -548,6 +562,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     assembly_answers = read_assembly_answers(ASSEMBLY_ANSWERS_PATH)
     break_answers = json.loads(BREAK_ANSWERS_PATH.read_text(encoding="utf-8"))
     page_answers = json.loads(PAGE_ANSWERS_PATH.read_text(encoding="utf-8"))
+    # The stand-in answers each domain schema proposal request with this answer.
+    schema_answers: dict[str, object] = {
+        "proposal_answers": [json.loads(SCHEMA_ANSWER_PATH.read_text(encoding="utf-8"))]
+    }
     checks = _Checks()
 
     with tempfile.TemporaryDirectory(
@@ -562,6 +580,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             break_answers=break_answers,
             page_answers=page_answers,
             **assembly_answers,  # ty: ignore[invalid-argument-type]
+            **schema_answers,
         ) as mock:
             smoke = _Smoke(
                 checks=checks,

@@ -4,10 +4,11 @@
 Run it with ``just docs-reference``; ``just lint`` runs it before formatting Markdown.
 It writes one Markdown page per topic to ``docs/src/content/docs/reference/``: the
 settings, the ``pydelity`` command, the Python API, each output file, and the checks
-of the survey, page extraction, page-break verification, assembly and translation.
-The pages come from the Pydantic models and their field docstrings, the Typer
-command, the public functions and their NumPy docstrings, the checks' docstrings, and
-the constants the probe, the cost estimate and the page-break checks use. Prettier
+of the survey, page extraction, page-break verification, assembly, translation and
+the domain schema. The pages come from the Pydantic models and their field
+docstrings, the Typer command, the public functions and their NumPy docstrings, the
+checks' docstrings, and the constants the probe, the cost estimate, the page-break
+checks and the domain schema's checks use. Prettier
 formats the pages afterward, and running both again gives the same bytes, so CI
 catches a page the code has outgrown and a new page left uncommitted.
 """
@@ -34,7 +35,7 @@ from pathlib import Path
 import annotated_types
 import typer
 
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 from pydantic.fields import FieldInfo
 
 # Package Library
@@ -50,6 +51,8 @@ from pydelity.extracting import text_layer
 from pydelity.extracting import validators as extraction_checks
 from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline.schemas import RunRecord
+from pydelity.proposing import validators as schema_checks
+from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.providers.profiles import PROFILES
 from pydelity.providers.schemas import Uploads
 from pydelity.surveying import probe, validators
@@ -87,6 +90,7 @@ _CLASS_PAGES = {
     "PdfFacts": "pdf-facts-json",
     "PdfSurvey": "pdf-survey-json",
     "RunRecord": "run-json",
+    "SchemaNotesFile": "schema-notes-json",
 }
 
 # How a map's key is shown in a section heading, by field name.
@@ -113,6 +117,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 # JSON-facing names of the plain Python types settings and output fields use.
 _SIMPLE_TYPES: dict[object, str] = {
     Decimal: "number",
+    JsonValue: "any JSON value",
     Path: "path",
     bool: "boolean",
     datetime: "date and time (ISO 8601)",
@@ -952,7 +957,7 @@ def assembly_checks_page() -> _Page:
             "issues assembly records."
         ),
         name="assembly-checks",
-        order=15,
+        order=16,
         title="Assembly checks",
     )
 
@@ -1068,7 +1073,7 @@ def cost_page() -> _Page:
             "estimate uses."
         ),
         name="cost-jsonl",
-        order=10,
+        order=11,
         title="cost.jsonl",
     )
 
@@ -1141,7 +1146,7 @@ def extraction_checks_page() -> _Page:
             "with, and the other review issues page extraction records."
         ),
         name="extraction-checks",
-        order=13,
+        order=14,
         title="Page extraction checks",
     )
 
@@ -1209,25 +1214,34 @@ def main(argv: Sequence[str] | None = None) -> int:
             order=8,
             title="document.json",
         ),
+        model_file_page(
+            description="Every field of schema_notes.json.",
+            extra=[],
+            model=SchemaNotesFile,
+            name="schema-notes-json",
+            order=9,
+            title="schema_notes.json",
+        ),
         python_api_page(),
         model_file_page(
             description="Every field of run.json.",
             extra=[],
             model=RunRecord,
             name="run-json",
-            order=9,
+            order=10,
             title="run.json",
         ),
         survey_checks_page(),
         extraction_checks_page(),
         page_break_checks_page(),
         translation_checks_page(),
+        schema_checks_page(),
         model_file_page(
             description="Every field of uploads.json.",
             extra=[],
             model=Uploads,
             name="uploads-json",
-            order=11,
+            order=12,
             title="uploads.json",
         ),
     ]
@@ -1393,7 +1407,7 @@ def page_break_checks_page() -> _Page:
             "judge's, and how a box in two forms is listed."
         ),
         name="page-break-checks",
-        order=14,
+        order=15,
         title="Page-break checks",
     )
 
@@ -1458,6 +1472,103 @@ def python_api_page() -> _Page:
         name="python-api",
         order=3,
         title="Python API",
+    )
+
+
+def schema_checks_page() -> _Page:
+    """Describe the domain schema's checks, the keywords it accepts and its issues.
+
+    Returns
+    -------
+    _Page
+        The page.
+    """
+
+    nodes, sources = _docstring_parts(schema_checks.__doc__)[0].split("\n\n")[1:3]
+    checks = [
+        f"### `{name}`\n\n{_prose(_check_text(check.__doc__))}"
+        for name, check in schema_checks.CHECKS.items()
+    ]
+    keywords = _series(
+        [f"``{keyword}``" for keyword in schema_checks.ACCEPTED_KEYWORDS]
+    )
+    other_text = json.dumps(schema_checks.OTHER_TEXT_SCHEMA, indent=2)
+    body = "\n\n".join(
+        [
+            _prose(nodes),
+            _prose(sources),
+            _prose(
+                "A schema the user gave or edited that fails a check stops the run "
+                "with ``ConfigError`` before any request, and the message lists every "
+                "problem. For a proposal or a mapping, while retries remain "
+                "(``advanced.schema.check_retries``), an answer that fails a check is "
+                "sent back to the model with every failure listed. The answer given "
+                "at the last allowed attempt is used as it is, and each check it "
+                "still fails becomes a review issue. A proposed schema that still "
+                "holds ``NaN`` or an infinity at the last attempt is not usable, "
+                "since JSON cannot hold them, and the run stops with ``SchemaError``."
+            ),
+            _prose(
+                "While the domain schema's verifier is on (``advanced.schema.verify``, "
+                "or ``verify``), it reviews each proposal or mapping no verifier has "
+                "reviewed, the saved ones included. Its correction is used in place "
+                "of the answer when it passes every check of the answer's kind. "
+                "Otherwise the answer is used."
+            ),
+            _prose(
+                "Every review issue of the domain schema has ``schema`` as its "
+                "``step`` and no page or item. It is listed in ``schema_notes.json``'s "
+                "``issues`` and in ``run.json``'s ``review``."
+            ),
+            "## Accepted keywords",
+            _prose(
+                f"A domain schema uses only the JSON Schema keywords {keywords}, and "
+                "annotations whose names start with ``x-``. pydelity reads two "
+                "annotations of its own. ``x-key`` lists the fields that identify an "
+                "object in an array of objects, and ``x-verbatim`` marks a string "
+                "copied word for word from the document. Other annotations are kept "
+                "as they are."
+            ),
+            "## The `other_text` property",
+            _prose(
+                "Every proposed schema has an ``other_text`` property at its root, "
+                "and a record type may have one of its own. It holds text that fits "
+                "none of the schema's record types. Each has this schema, apart from "
+                "descriptions and annotations other than ``x-key`` and "
+                "``x-verbatim``."
+            ),
+            f"```json\n{other_text}\n```",
+            "## Checks",
+            *checks,
+            "## Reading a schema file",
+            _prose(
+                "The file the ``schema`` setting names, or an edited "
+                "``schema_proposed.json``, is read before the checks, without "
+                "being changed. "
+                # The summary line is left out, since the reading rules follow it.
+                + _check_text(schema_checks.read_schema_file.__doc__).split("\n\n")[1]
+            ),
+            "## Other review issue",
+            "### `verifier`",
+            _prose(
+                "A problem the domain schema's verifier found in a proposal or "
+                "mapping whose correction is not used, because it gave none or its "
+                "correction failed a check. Its ``details`` hold the answer ``file`` "
+                "in ``schema/``, the answer's ``kind``, ``proposal`` or ``mapping``, "
+                "and the ``ref`` the problem names, a section's heading unit ID or a "
+                "JSON Pointer."
+            ),
+        ]
+    )
+    return _Page(
+        body=body,
+        description=(
+            "The checks every domain schema goes through, the keywords it may use, "
+            "and the domain schema's review issues."
+        ),
+        name="schema-checks",
+        order=18,
+        title="Domain schema checks",
     )
 
 
@@ -1529,7 +1640,7 @@ def survey_checks_page() -> _Page:
             "with, and the survey verifier's review issues."
         ),
         name="survey-checks",
-        order=12,
+        order=13,
         title="Survey checks",
     )
 
@@ -1602,7 +1713,7 @@ def translation_checks_page() -> _Page:
             "issue translation records."
         ),
         name="translation-checks",
-        order=16,
+        order=17,
         title="Translation checks",
     )
 

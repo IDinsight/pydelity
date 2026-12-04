@@ -1018,7 +1018,8 @@ writes no `run.json` and no report, and does not prompt for input.
 - `RunResult`: What a run left in its output folder, read back as Python
   objects.
 - `SchemaError`: The domain schema could not get a usable answer.
-- `SchemaNotesFile`: The contents of `schema_notes.json`.
+- [`SchemaNotesFile`](../schema-notes-json/): The contents of
+  `schema_notes.json`.
 - `SurveyError`: The survey step could not produce a usable answer.
 - `TranslationError`: Translation could not get a usable answer for a batch of
   texts.

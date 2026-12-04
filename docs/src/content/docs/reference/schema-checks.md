@@ -1,0 +1,172 @@
+---
+title: Domain schema checks
+description:
+  The checks every domain schema goes through, the keywords it may use, and the
+  domain schema's review issues.
+sidebar:
+  order: 18
+---
+
+<!-- Generated from pydelity's code by scripts/generate_reference_docs.py. Run `just docs-reference` instead of editing this file. -->
+
+A domain schema uses a small part of JSON Schema that both providers accept, so
+code checks every keyword's value itself. Its schema nodes are the JSON objects
+at the root, at each value of `properties` and of the root's `$defs`, at
+`items`, and at each member of `anyOf`. Each node is named by its JSON Pointer
+(RFC 6901), such as `/properties/grades/items`. Property names are not keywords,
+so a property named `x-…` is a property. Annotations whose names start with `x-`
+are kept as they are, and only `x-key` and `x-verbatim` are checked.
+
+A proposal gets every check, in this order: `keywords`, `keys`, `verbatim`,
+`enums`, `other_text`, `sections` and `paths`. A mapping of the outline to a
+given schema gets `sections` and `paths`. A schema the user gave or edited is
+read strictly and gets `keywords`, `keys` and `verbatim`, with no model request.
+Each check returns every failure it finds, so one retry message can name them
+all. A failure's message starts with its check's name, and its `details` give
+the `section` (a heading unit's ID) and the `path` (a JSON Pointer) it is about.
+
+A schema the user gave or edited that fails a check stops the run with
+`ConfigError` before any request, and the message lists every problem. For a
+proposal or a mapping, while retries remain (`advanced.schema.check_retries`),
+an answer that fails a check is sent back to the model with every failure
+listed. The answer given at the last allowed attempt is used as it is, and each
+check it still fails becomes a review issue. A proposed schema that still holds
+`NaN` or an infinity at the last attempt is not usable, since JSON cannot hold
+them, and the run stops with `SchemaError`.
+
+While the domain schema's verifier is on (`advanced.schema.verify`, or
+`verify`), it reviews each proposal or mapping no verifier has reviewed, the
+saved ones included. Its correction is used in place of the answer when it
+passes every check of the answer's kind. Otherwise the answer is used.
+
+Every review issue of the domain schema has `schema` as its `step` and no page
+or item. It is listed in `schema_notes.json`'s `issues` and in `run.json`'s
+`review`.
+
+## Accepted keywords
+
+A domain schema uses only the JSON Schema keywords `$defs`, `$ref`,
+`additionalProperties`, `anyOf`, `description`, `enum`, `items`, `properties`,
+`required` and `type`, and annotations whose names start with `x-`. pydelity
+reads two annotations of its own. `x-key` lists the fields that identify an
+object in an array of objects, and `x-verbatim` marks a string copied word for
+word from the document. Other annotations are kept as they are.
+
+## The `other_text` property
+
+Every proposed schema has an `other_text` property at its root, and a record
+type may have one of its own. It holds text that fits none of the schema's
+record types. Each has this schema, apart from descriptions and annotations
+other than `x-key` and `x-verbatim`.
+
+```json
+{
+  "type": "array",
+  "x-key": ["text"],
+  "items": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "x-verbatim": true
+      },
+      "kind": {
+        "type": "string"
+      }
+    },
+    "required": ["text", "kind"],
+    "additionalProperties": false
+  }
+}
+```
+
+## Checks
+
+### `keywords`
+
+Check that the schema uses only the accepted keywords, each with a valid value.
+
+The root is a node whose `type` is `"object"`. A node's keys are the accepted
+keywords or annotations whose names start with `x-`. `type` is `array`,
+`boolean`, `integer`, `null`, `number`, `object` or `string`, or a non-empty
+list of distinct ones. `properties` maps names to nodes. `required` lists
+distinct names of the same node's `properties`. `additionalProperties` is
+`false`. `items` is a node. `enum` is a non-empty list of distinct strings,
+numbers, booleans or null. `anyOf` is a non-empty list of nodes. `$ref` is `#`
+or `#/$defs/<name>` naming an entry of the root's `$defs`. `$defs` is at the
+root only and maps names to nodes. `description` is a string.
+
+### `keys`
+
+Check that every array of objects has `x-key`, and no other node has it.
+
+An array of objects is a node whose `type` is or includes `array` and whose
+`items`, after following each `$ref`, is a node whose `type` is or includes
+`object`. Its `x-key` lists the item fields that identify an object in the
+array: at least one, each once, each a property of the items and in their
+`required`.
+
+### `verbatim`
+
+Check that `x-verbatim` is `true`, and only on strings.
+
+`x-verbatim` marks a string that is copied word for word from the document. It
+sits only on nodes whose `type` is `"string"`, or a list of `"string"` and
+`"null"`.
+
+### `enums`
+
+Check that every enum value is printed in the document.
+
+A string in an `enum` passes when it is part of one printed text: a unit's text,
+a list entry, a table cell, the text printed in a figure, or a form field's
+prompt, value or option, page furniture included. A figure's description does
+not count, since it is not printed. Both are compared after Unicode NFKC
+normalization and case folding, with each run of whitespace made one space and
+the ends trimmed. Numbers, booleans and null are not compared.
+
+### `other_text`
+
+Check that the root has `other_text` and every `other_text` has its schema.
+
+`other_text` holds text that fits none of the schema's record types. The root's
+`properties` must have it, and a record type may have one of its own. Every
+property named `other_text`, at any depth, is an array of objects with `text`
+(the text as printed, with `x-verbatim`) and `kind` (what kind of text it is),
+both required, no other property, and `x-key` naming `text`. Descriptions, other
+annotations, and the order of keys and of `required` do not matter.
+
+### `sections`
+
+Check that each section of the outline is given once, with a path or a reason.
+
+The sections are the distinct heading units of `document.json`'s outline. Every
+section given names one of them, and each of them is given once. A section has
+either the JSON Pointer of the schema node its content fills or a reason to
+leave it out, not both, and a reason is not blank.
+
+### `paths`
+
+Check that each section's path is the JSON Pointer of a schema node.
+
+The schema is the one the sections map: the proposed schema, or the schema the
+user gave or edited.
+
+## Reading a schema file
+
+The file the `schema` setting names, or an edited `schema_proposed.json`, is
+read before the checks, without being changed. The file is decoded as UTF-8 and
+parsed as JSON. `NaN`, `Infinity` and `-Infinity`, which Python's parser
+accepts, are not JSON. A file that is not valid JSON gives one problem with the
+line and column where the JSON breaks. Valid JSON reads cleanly when no name is
+repeated in an object and the top level is an object.
+
+## Other review issue
+
+### `verifier`
+
+A problem the domain schema's verifier found in a proposal or mapping whose
+correction is not used, because it gave none or its correction failed a check.
+Its `details` hold the answer `file` in `schema/`, the answer's `kind`,
+`proposal` or `mapping`, and the `ref` the problem names, a section's heading
+unit ID or a JSON Pointer.
