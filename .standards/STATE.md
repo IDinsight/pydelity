@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `SCOPING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,9 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `USER_REWORK` `From`: `REVIEWING_FINAL` `FailureType`: `SCOPING`
-`Reason`:
-`The user raised the final review's Q-1 and Q-2 and asked to fix F-004, F-005 and L11 in this cycle.`
+`Kind`: `FORWARD` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
+`The scope now maps units, boxes and the text before the first heading, checks record type reach and printed keys, and covers the report fixes and the estimate wording; design through docs rerun.`
 
 ## Recovery
 
@@ -39,7 +38,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 `From`: `REVIEWING_FINAL` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
 `The user raised the final review's Q-1 and Q-2 and asked to fix F-004, F-005 and L11 in this cycle.`
-`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `NONE`
+`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
 
 ## Outstanding Obligations
 
