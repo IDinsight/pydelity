@@ -14,7 +14,8 @@
 `.standards/docs/specs/step-5-domain-schema-20261203T231102Z-c1240117.md`
 `Development`:
 `.standards/docs/development/step-5-domain-schema-20261203T231102Z-c1240117.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Approve the revised development plan (DEV-009 to DEV-012) and the new names in its Plan Notes.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
