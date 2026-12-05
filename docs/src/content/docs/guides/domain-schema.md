@@ -101,11 +101,11 @@ places all the document's text.
 
 `parts` lists each unit or box whose content fills a different part of the
 schema from its section, named by its ID in `document.json`. A unit is a
-paragraph, list, table, figure or form field. A table or box without a heading
-of its own often needs an entry here. pydelity adds the pages the unit or box is
-on and the printed headings of the section it sits in. In this example, a
-proposal for the tax form sends the declaration that starts "Under penalties of
-perjury" to `other_text` rather than with the dependents:
+paragraph, list, table, figure, form field, piece of code or formula. A table or
+box without a heading of its own often needs an entry here. pydelity adds the
+pages the unit or box is on and the printed headings of the section it sits in.
+In this example, a proposal for the tax form sends the declaration that starts
+"Under penalties of perjury" to `other_text` rather than with the dependents:
 
 ```json
 {
@@ -121,10 +121,10 @@ perjury" to `other_text` rather than with the dependents:
 
 A unit goes where the most specific entry puts it. A section's heading goes with
 its section. Any other unit goes where its own entry in `parts` puts it, or else
-where the entry of the innermost box holding it puts it, or else where its
-section's entry puts it. For a unit before the first heading, that last entry is
-`before_first_heading`. A unit whose section is left out goes nowhere unless it,
-or a box holding it, has an entry in `parts`.
+where the innermost box that holds it and has an entry in `parts` puts it, or
+else where its section's entry puts it. For a unit before the first heading,
+that last entry is `before_first_heading`. A unit whose section is left out goes
+nowhere unless it, or a box holding it, has an entry in `parts`.
 
 `report.html` shows the same in its Domain schema section: where the schema came
 from, what the verifier did, the schema, a table of every entry with its place
@@ -236,7 +236,8 @@ schema completed (user schema; 2 sections mapped, 0 left out; 0 units and boxes 
 ### Write a schema
 
 A domain schema uses a small part of JSON Schema that both providers accept.
-This schema for a school report passes every check:
+This schema for a school report passes the `keywords`, `keys` and `verbatim`
+checks, the ones a user schema gets:
 
 ```json
 {
@@ -385,10 +386,11 @@ pack together. If the provider rejects it as too large, the run stops with a
 Code checks every proposal with ten checks, in this order:
 
 - `keywords` and `keys`: the rules for writing a schema above
-- `printed_keys`: each key field holds a value the document prints. It can't be
-  `null`, and it has `"x-verbatim": true` or an `enum`. A key the model numbers
-  or words itself, such as a sequence number or a figure's description, fails,
-  since two readings of the same items could give it differently.
+- `printed_keys`: each key field holds a value the document prints. It has a
+  `type`, can't be `null`, and has `"x-verbatim": true` or an `enum`. A key the
+  model numbers or words itself, such as a sequence number or a figure's
+  description, fails, since two readings of the same items could give it
+  differently.
 - `verbatim`: the rule for `x-verbatim` above
 - `enums`: every string in an `enum` is printed in the document
 - `other_text`: the root has `other_text`, and every `other_text` has its schema

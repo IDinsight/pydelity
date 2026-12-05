@@ -39,7 +39,7 @@ DATA_PATH = REPO_ROOT / ".coverage"
 def _badge_svg(*, total: str) -> str:
     """Return the SVG text of the badge for a total coverage figure.
 
-    The label sits on grey and the figure on blue whatever its value. The text has no
+    The label sits on gray and the figure on blue whatever its value. The text has no
     date or version, so the same figure always gives the same text.
 
     Parameters

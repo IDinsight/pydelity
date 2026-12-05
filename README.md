@@ -1,5 +1,6 @@
 # pydelity
 
+[![Test coverage](https://raw.githubusercontent.com/IDinsight/pydelity/main/coverage_badge.svg)](https://coverage.readthedocs.io/)
 [![Docstring coverage](https://raw.githubusercontent.com/IDinsight/pydelity/main/interrogate_badge.svg)](https://interrogate.readthedocs.io/)
 
 pydelity reads a PDF with Anthropic or OpenAI models and turns it into one

@@ -32,7 +32,8 @@ removed the cost estimate's maximum:
   0.5.1 (tag `v0.5.1`) through pull requests 33 and 34. Cycle
   `remove-the-maximum-cost-estimate-both-20261203T195017Z-16fad204`, with its
   records in commit `2b8131a` (`git fetch origin pull/33/head`).
-- The domain schema (step 5), for release as 0.6.0. Cycle
+- The domain schema (step 5), and a test coverage report and badge from
+  `just test`, for release as 0.6.0. Cycle
   `step-5-domain-schema-20261203T231102Z-c1240117`, with its records in the last
   commit of branch `tz6/step5` before STANDARDS is uninstalled.
 
@@ -817,12 +818,16 @@ later on KGForEdGlobal's side (the user's choice, 2026-11-30).
 - Output folders made by an earlier build. No fingerprint holds a code version,
   and the versions stay at 1 (see **Design rules**), so such a folder can reuse
   outputs the current code would make differently, such as a chain an older
-  check rejected that stays split. A file missing a field added since, such as a
-  page file holding a figure without `description_language`, fails to load: the
-  run warns `damaged_output`, makes it again and follows through the later
-  steps, and `load_run` raises `OutputError` on its folder, as 0.5.0 does on a
-  0.4.0 `cost.jsonl`. A file the change does not touch, such as a page file with
-  no figure, is reused. Use a new folder or `overwrite` for real runs after a
+  check rejected that stays split. A folder whose verdicts were made before the
+  spanning-cell checks were revised (`c5fdd7a`) reuses those verdicts and its
+  chain answers, and one assembled before a label in a split row could go on
+  past another break as one cell (`91d6d0c`) reuses its `document.json`, so such
+  a chain stays split. A file missing a field added since, such as a page file
+  holding a figure without `description_language`, fails to load: the run warns
+  `damaged_output`, makes it again and follows through the later steps, and
+  `load_run` raises `OutputError` on its folder, as 0.5.0 does on a 0.4.0
+  `cost.jsonl`. A file the change does not touch, such as a page file with no
+  figure, is reused. Use a new folder or `overwrite` for real runs after a
   change. An `overwrite` run still warns `damaged_output` for each saved file
   that no longer loads, since saved files are loaded before `overwrite` is
   checked. To ask assembly's chains again while reusing the survey, page files
@@ -977,7 +982,8 @@ From the user's real runs:
 - The Japanese gazette's 0.6 x 0.8 pt `Signature1` widget gives a `form_fields`
   review issue without a verifier, though no model made up a field for it.
 - Not exercised by real runs: a filled or handwritten form value, a page that is
-  one picture, and Ctrl+C at a CLI question on Windows.
+  one picture, Ctrl+C at a CLI question on Windows, and spend control, since no
+  real run has set `max_cost`.
 - A header row that a later page prints again can stay a body row where the
   verdict counts 0 repeated header rows. Seen three ways:
   - A CAPS page file from 0.2.0 put a strand label in the overview table's
@@ -1015,10 +1021,10 @@ From the user's real runs:
   `neighbor_pages` value, so no run has shown whether that, or the setting, cuts
   boxes in two forms.
 
-From 0.4.0's real runs, which the user accepted on 2026-11-30, on Anthropic
-models into `pydelity-output/real-0.4.0/` (the six PDFs with default settings,
-`neighbor_pages` 0 and 2 on the CAPS excerpt and the slides, and the gazette
-with verifiers):
+From 0.4.0's real runs, which the user accepted on 2026-11-30, made at `a5882e1`
+on Anthropic models into `pydelity-output/real-0.4.0/` (the six PDFs with
+default settings, `neighbor_pages` 0 on the CAPS excerpt and the slides and 2 on
+the CAPS excerpt, and the gazette with verifiers):
 
 - On the CAPS excerpt, an extractor request took about 10,400 input tokens at
   `neighbor_pages` 0, 15,300 to 20,200 at 1 and 20,200 to 29,900 at 2, by
@@ -1039,14 +1045,19 @@ R22 to R25), on Anthropic models into `pydelity-output/real-0.5.0/` and
 verifiers on for the CAPS excerpt and the W-9 instructions (`verify/`), and
 translation on copies of those folders (`translate/`), the Arabic and Chinese
 PDFs into English and the CAPS excerpt and the W-9 instructions into French. The
-user accepted the 2026-12-02 runs, made at `c37fff1`:
+2026-12-01 runs were made at `18ed378`. The user accepted the 2026-12-02 runs,
+made at `c37fff1`:
 
+- Every run completed, and each item, list entry and table row was in one place
+  (one unit, furniture entry or `left_out` record).
 - Joins followed the verdicts: the W-9 form's sentence across pages 1–2 and list
   across pages 3–4, the CAPS excerpt (rotation 90 on every page) as one table of
   7 rows across all eight pages, with its repeated titles, header rows and the
   "PHONICS (contd)" cell in `left_out`, and 5 chains in 6 breaks in the W-9
   instructions. No break's two judgments differed, so no decision ran on a real
   model, and the decision path rests on the tests.
+- The CAPS excerpt's verifier run had no heading unit, so no outline request
+  ran.
 - In the W-9 instructions, page 1's lead-in ("...(backup withholding), if:") and
   page 2's list of four conditions carry a `continue_entry` verdict. On
   2026-12-01 the lead-in became the start of list entry 1. On 2026-12-02 the
@@ -1092,6 +1103,12 @@ a joined table's role and pictures inside table cells, which 0.5.0 fixes (see
 - CAPS Grade 3's overview table at PDF pages 28–35 is one table, with READING
   AND VIEWING one cell holding its text from PDF pages 31 to 33, beside the
   merged row of PDF pages 31–32.
+- CAPS Grade 3's accepted run is
+  `real-0.5.0b/extra/caps_english_hl_grade_3_128k/`, whose `document.json` has
+  1,680 units. The copy it was made from,
+  `real-0.5.0b/extra/caps_english_hl_grade_3_split_rows/`, has no
+  `document.json`, since its outline used up the old 32,000-token limit and the
+  run stopped with `AssemblyError`.
 - The outline's answer lists each heading unit as a node or as left out with a
   reason, so its size follows the number of heading units: on CAPS Grade 3, 62
   to 78 nodes and 719 to 843 left out. Outline output tokens: CAPS Grade 3
@@ -1120,7 +1137,9 @@ a joined table's role and pictures inside table cells, which 0.5.0 fixes (see
   Hand-kept pins (the uv bound, CI's uv, Node, Prettier) go stale unless bumped,
   and a Prettier bump can reformat many files. zizmor's online audits can fail
   CI when an advisory names an action the repo uses. prek is pre-1.0. PyPI
-  versions are permanent.
+  versions are permanent. CI fails when `coverage_badge.svg` differs from the
+  one `just test` writes, so a change that moves the whole-percent coverage
+  figure, a Dependabot update included, must commit the badge.
 
 ## Pushed to later steps
 

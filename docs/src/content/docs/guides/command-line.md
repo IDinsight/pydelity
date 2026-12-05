@@ -125,8 +125,9 @@ Run completed: survey reused, extraction reused (2 pages selected: 0 extracted, 
 ```
 
 The domain schema's part names its schema, `proposed schema`, `edited schema` or
-`user schema`, how many sections of the outline it maps and leaves out, and its
-review issues.
+`user schema`, how many sections of the outline it maps and leaves out, how many
+units and boxes it places on their own (its entries in `parts`), and its review
+issues.
 
 An issue of assembly reads like this:
 
