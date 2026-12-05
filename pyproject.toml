@@ -48,7 +48,7 @@ dependencies = [
     "pymupdf>=2.1",
     "typer>=0.29.1",
 ]
-description = "Survey any PDF, extract its pages, verify its page breaks, assemble it into one document, translate it, and propose a domain schema for it or check and map yours, with Anthropic or OpenAI models and an optional verifier for each step. It writes a profile of the PDF, each page's items in reading order with their boxes and figure crops, whether content carries on across each page break, the whole document with its outline, plain versions and translations, and a JSON Schema for its content with each section's place in it, as JSON with a list of things to review."
+description = "Survey any PDF, extract its pages, verify its page breaks, assemble it into one document, translate it, and propose a domain schema for it or check and map yours, with Anthropic or OpenAI models and an optional verifier for each step."
 keywords = ["agents", "genai", "JSON", "JSON Schema", "llm", "PDF", "structured"]
 license = "MIT"
 license-files = ["LICENSE"]
