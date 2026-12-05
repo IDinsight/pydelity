@@ -1,8 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
-`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
-`PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -28,8 +27,9 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
-`Full verification of the user's rework (AC-062 to AC-074) is complete; the implementation is ready for review.`
+`Kind`: `FAILURE` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`:
+`IMPLEMENTATION` `Reason`:
+`The domain schema's instructions count page furniture as text before the first heading, which the sections check rejects (implementation review F-004).`
 
 ## Recovery
 
@@ -40,6 +40,13 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `REVIEWING_FINAL` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
 `The user raised the final review's Q-1 and Q-2 and asked to fix F-004, F-005 and L11 in this cycle.`
 `ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
+
+### Frame 2
+
+`From`: `REVIEWING_IMPLEMENTATION` `Owner`: `DEVELOPING` `FailureType`:
+`IMPLEMENTATION` `Reason`:
+`The domain schema's instructions count page furniture as text before the first heading, which the sections check rejects (implementation review F-004).`
+`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 
