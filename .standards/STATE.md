@@ -14,7 +14,8 @@
 `.standards/docs/specs/step-5-domain-schema-20261203T231102Z-c1240117.md`
 `Development`:
 `.standards/docs/development/step-5-domain-schema-20261203T231102Z-c1240117.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Developer: DEV-010 is done; continue with DEV-013 (a box's heading path when it opens with a heading)?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

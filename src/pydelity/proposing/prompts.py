@@ -109,11 +109,12 @@ heading unit as the outline lists it. Set path to the node that the section's co
 fills, and reason to null, or set reason to why the section is left out of the \
 schema, and path to null.
 
-The text before the first heading. The unit lines with no section that are not a \
-section's heading are the text before the first heading, such as a cover, or all the \
-document's text when the outline has no sections. When there are any, set \
-before_first_heading to a path and a null reason, or to a reason and a null path, as \
-for a section. When there are none, set before_first_heading to null.
+The text before the first heading. The units in reading order that have no section \
+and are not a section's heading are the text before the first heading, such as a \
+cover, or all the document's text when the outline has no sections. Page furniture is \
+never part of it. When there are any such units, set before_first_heading to a path \
+and a null reason, or to a reason and a null path, as for a section. When there are \
+none, set before_first_heading to null, even when some page furniture has no section.
 
 Units and boxes. In parts, give each unit or box whose content fills a different \
 place from its section, or from the text before the first heading, such as a table \
@@ -126,8 +127,9 @@ otherwise the entry of the innermost box that holds it and has an entry (a box h
 the units in it and in every box inside it); otherwise its section's entry; or, for \
 the text before the first heading, before_first_heading. A unit whose section is left \
 out goes nowhere unless it or a box holding it has an entry. Page furniture follows \
-the same rule. Give an entry in parts only for a unit or box that would otherwise go \
-to a different place."""
+the same rule, and furniture with no section goes where before_first_heading puts it, \
+or nowhere when before_first_heading is null. Give an entry in parts only for a unit \
+or box that would otherwise go to a different place."""
 
 # How the verifier reviews an answer, after the instructions the answer was given.
 _REVIEW = """\
