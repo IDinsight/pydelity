@@ -1,11 +1,12 @@
 """The domain schema's prompts, and the evidence pack they carry.
 
 The evidence pack is one text made by code from ``document.json``. It lists the
-document's outline, one section per line, then every unit of the reading flow in
-reading order, then the page furniture outside the reading flow. Each line is one
-JSON object. A unit's line gives its ID, kind, role, label, pages, the box it sits in,
-the outline section it sits under and its content. Every text is the text as printed:
-the pack holds no plain versions, translations, boxes on the page, sources, answers or
+document's outline, one section per line, then its boxes, then every unit of the
+reading flow in reading order, then the page furniture outside the reading flow. Each
+line is one JSON object. A box's line gives its ID, the box it sits in, its label and
+pages. A unit's line gives its ID, kind, role, label, pages, the box it sits in, the
+outline section it sits under and its content. Every text is the text as printed: the
+pack holds no plain versions, translations, places on the page, sources, answers or
 checks.
 
 The pack also lists every printed text it holds, which the ``enums`` check compares
@@ -15,16 +16,20 @@ domain schema depends on.
 The proposal request carries the whole PDF, then one text: ``Domain schema
 proposal.``, then the evidence pack. Its instructions say what the evidence is, how the
 schema is made and what the answer holds, then give the user's instructions for the
-domain schema. The answer is a JSON Schema for the document's content and, for each
-section of the outline, the JSON Pointer of the schema node it fills or a reason to
-leave it out. No prompt names a language as the document's, a document type or a
-writing direction. Property names and descriptions are in English unless the user's
-instructions ask for another language.
+domain schema. The answer is a JSON Schema for the document's content and three kinds
+of entry that say where the content goes in it: each section of the outline, the text
+before the first heading, and each unit or box whose content fills a different place
+from its section. An entry gives the JSON Pointer of the schema node it fills, or, for
+a section or the text before the first heading, a reason to leave it out. The
+instructions ask for keys whose values the document prints, or for the position form,
+and for an entry that reaches every record type. No prompt names a language as the
+document's, a document type or a writing direction. Property names and descriptions
+are in English unless the user's instructions ask for another language.
 
 The mapping request, for a schema the user gave or edited, carries the PDF, then
 ``Domain schema mapping.``, the evidence pack and the schema as one line of JSON. Its
-answer gives each section of the outline its place in that schema, or a reason to
-leave it out, and never changes the schema.
+answer gives the same three kinds of entry for that schema, and never changes the
+schema.
 
 A verifier request carries the PDF and the text of the answer's request, then the
 answer and the checks it still fails. Its instructions are the proposer's or the
@@ -42,7 +47,14 @@ from pydantic import JsonValue
 
 # Package Library
 from pydelity.assembling.chains import unit_texts
-from pydelity.assembling.schemas import DocumentFile, Outline, Unit, UnitCell, UnitField
+from pydelity.assembling.schemas import (
+    DocumentContainer,
+    DocumentFile,
+    Outline,
+    Unit,
+    UnitCell,
+    UnitField,
+)
 from pydelity.proposing.validators import ACCEPTED_KEYWORDS, OTHER_TEXT_SCHEMA
 from pydelity.utils.prompts import PromptPair
 from pydelity.verifying.prompts import json_line, with_user_instructions
@@ -50,17 +62,19 @@ from pydelity.verifying.prompts import json_line, with_user_instructions
 # What each line of the evidence pack holds.
 _PACK_FIELDS = """\
 A section of the outline comes with the ID of its heading unit, its parent's ID or \
-null at the top level, and its printed heading. A unit comes with its ID, kind, role, \
-label and page indexes (from 0), the ID of the box it sits in and of the section it \
-sits under when it has them, and its content as printed: its text, a list's entries, \
-a table's rows of cells, a figure's description and printed text, or a form field's \
-prompt, value and options."""
+null at the top level, and its printed heading. A box (a bordered or shaded area of \
+a page, which can run across pages) comes with its ID, the ID of the box it sits in \
+when it has one, its label and its page indexes (from 0). A unit comes with its ID, \
+kind, role, label and page indexes, the ID of the box it sits in and of the section \
+it sits under when it has them, and its content as printed: its text, a list's \
+entries, a table's rows of cells, a figure's description and printed text, or a form \
+field's prompt, value and options."""
 
 # What the evidence pack lists, after the PDF.
 _PACK_LINES = """\
 The PDF comes first. The text after it lists, one per line as JSON, the document's \
-outline, then its units in reading order, then the page furniture outside the \
-reading flow, such as running headers and page numbers."""
+outline, then its boxes, then its units in reading order, then the page furniture \
+outside the reading flow, such as running headers and page numbers."""
 
 # How the answer's checks are described to the model.
 _CHECKED = (
@@ -82,30 +96,52 @@ _PROPOSAL_EVIDENCE = (
     "for word are copied from the printed text these lines give."
 )
 
-# How an answer names the sections of the outline.
-_SECTIONS = """\
-Sections. In sections, give each section of the outline once, by the ID of its \
-heading unit as the outline lists it. Set path to the JSON Pointer of the schema node \
-that the section's content fills, and reason to null, or set reason to why the \
-section is left out of the schema, and path to null. A JSON Pointer names a schema \
-node by the keywords and names that lead to it from the root: "" for the root, then \
+# How an answer says where the document's content goes in the schema.
+_ENTRIES = """\
+Where the content goes. Give three kinds of entry, each with the JSON Pointer of the \
+schema node that the content fills. A JSON Pointer names a schema node by the \
+keywords and names that lead to it from the root: "" for the root, then \
 "/properties/<name>", "/items", "/anyOf/<n>" or "/$defs/<name>" for each step, with \
-"~" written "~0" and "/" written "~1" in a name, such as \
-"/properties/grades/items"."""
+"~" written "~0" and "/" written "~1" in a name, such as "/properties/grades/items".
+
+Sections. In sections, give each section of the outline once, by the ID of its \
+heading unit as the outline lists it. Set path to the node that the section's content \
+fills, and reason to null, or set reason to why the section is left out of the \
+schema, and path to null.
+
+The text before the first heading. The unit lines with no section that are not a \
+section's heading are the text before the first heading, such as a cover, or all the \
+document's text when the outline has no sections. When there are any, set \
+before_first_heading to a path and a null reason, or to a reason and a null path, as \
+for a section. When there are none, set before_first_heading to null.
+
+Units and boxes. In parts, give each unit or box whose content fills a different \
+place from its section, or from the text before the first heading, such as a table \
+or a box without a heading of its own. Name it by its ID from the lines, give each ID \
+once, and set path to the node it fills. A section's heading unit goes with its \
+section and is never in parts.
+
+Each unit goes where the most specific entry puts it: its own entry in parts; \
+otherwise the entry of the innermost box that holds it and has an entry (a box holds \
+the units in it and in every box inside it); otherwise its section's entry; or, for \
+the text before the first heading, before_first_heading. A unit whose section is left \
+out goes nowhere unless it or a box holding it has an entry. Page furniture follows \
+the same rule. Give an entry in parts only for a unit or box that would otherwise go \
+to a different place."""
 
 # How the verifier reviews an answer, after the instructions the answer was given.
 _REVIEW = """\
 How to review. Check the answer to review against what the request shows and the \
 instructions above. When it follows them and nothing material is wrong, set passed \
 to true, with no problems and corrected null. Otherwise set passed to false and list \
-each problem: in ref, the ID of the section's heading unit or the JSON Pointer of the \
-schema node it is about, as the request and the answer name them, or null when it is \
-about none in particular; and a description that says what is wrong and where, so \
-that a person can find it. Then set corrected to the whole answer again with every \
-problem fixed, in the answer's format and following the same instructions. Start \
-from the answer, fix what is wrong and keep what is right. List only problems that \
-change what the answer says, not matters of taste. Set corrected to null only when \
-you cannot correct the answer.
+each problem: in ref, the ID of the section's heading unit, the ID of the unit or \
+box, before_first_heading, or the JSON Pointer of the schema node it is about, as the \
+request and the answer name them, or null when it is about none in particular; and a \
+description that says what is wrong and where, so that a person can find it. Then set \
+corrected to the whole answer again with every problem fixed, in the answer's format \
+and following the same instructions. Start from the answer, fix what is wrong and \
+keep what is right. List only problems that change what the answer says, not matters \
+of taste. Set corrected to null only when you cannot correct the answer.
 
 The checks the answer still fails come after it. Code runs them to test the answer's \
 form and consistency, and a correction must pass them. Your correction is checked by \
@@ -128,13 +164,34 @@ class EvidencePack:
     sha256
         ``sha256:`` and the hex digest of ``text`` encoded as UTF-8.
     text
-        The outline, the units in reading order and the page furniture outside the
-        reading flow, one JSON line each, under a line that says what follows.
+        The outline, the boxes, the units in reading order and the page furniture
+        outside the reading flow, one JSON line each, under a line that says what
+        follows.
     """
 
     printed: tuple[str, ...]
     sha256: str
     text: str
+
+
+def _box_line(box: DocumentContainer) -> str:
+    """Write a box's line of the evidence pack.
+
+    Parameters
+    ----------
+    box
+        The box.
+
+    Returns
+    -------
+    str
+        The box's ID, the box it sits in when it has one, its label and its pages.
+    """
+
+    line: dict[str, object] = {"box": box.id}
+    if box.container is not None:
+        line["container"] = box.container
+    return json_line(line | {"label": box.label, "pages": box.pages})
 
 
 def _cell(cell: UnitCell) -> dict[str, object]:
@@ -355,11 +412,14 @@ def evidence_pack(document: DocumentFile) -> EvidencePack:
 
     units = {unit.id: unit for unit in [*document.units, *document.furniture]}
     outline = _outline_lines(document.outline, units=units)
+    boxes = [_box_line(box) for box in document.containers]
     flow = [_unit_line(unit) for unit in document.units]
     furniture = [_unit_line(unit) for unit in document.furniture]
     text = (
         "The document's outline, one section per line:\n"
         + ("\n".join(outline) or "none")
+        + "\nThe document's boxes, one per line:\n"
+        + ("\n".join(boxes) or "none")
         + "\nThe document's units in reading order, one per line:\n"
         + ("\n".join(flow) or "none")
         + "\nPage furniture outside the reading flow, one per line:\n"
@@ -421,17 +481,16 @@ def mapper_instructions(instructions: str | None) -> str:
     Returns
     -------
     str
-        The task, what the request holds, how to name the sections, and the user's
-        instructions when set.
+        The task, what the request holds, the entries that say where the content goes,
+        and the user's instructions when set.
     """
 
     system_message = (
-        "You map the sections of a document, a PDF, to a JSON Schema for its content. "
-        "A later step fills the schema with the document's content and puts each "
-        "section's content where you say. The schema is given, and you never change "
-        "it.\n\n"
+        "You map the content of a document, a PDF, to a JSON Schema for its content. "
+        "A later step fills the schema with the document's content and puts it where "
+        "you say. The schema is given, and you never change it.\n\n"
         f"{_MAPPING_EVIDENCE}\n\n"
-        f"{_SECTIONS}\n\n"
+        f"{_ENTRIES}\n\n"
         f"{_CHECKED}"
     )
     return with_user_instructions(system_message, instructions, subject="domain schema")
@@ -502,8 +561,9 @@ def proposer_instructions(instructions: str | None) -> str:
     Returns
     -------
     str
-        The task, what the request holds, how to make the schema, how to name the
-        sections, and the user's instructions when set.
+        The task, what the request holds, how to make the schema, the entries that say
+        where the content goes, how they reach every record type, and the user's
+        instructions when set.
     """
 
     keywords = ", ".join(f'"{keyword}"' for keyword in ACCEPTED_KEYWORDS)
@@ -511,8 +571,8 @@ def proposer_instructions(instructions: str | None) -> str:
         "You design a JSON Schema for the content of a document, a PDF. A later step "
         "fills the schema with the document's content, so every piece of content "
         "needs a place in it. You decide from the document what kinds of record it "
-        "holds and their fields. Also say where each section of the document's "
-        "outline goes in the schema.\n\n"
+        "holds and their fields. Also say where the document's content goes in the "
+        "schema.\n\n"
         f"{_PROPOSAL_EVIDENCE}\n\n"
         "The schema. Give it in domain_schema as a JSON object, not as a string. Its "
         'root is an object schema, with "type": "object". Write property names and '
@@ -523,9 +583,16 @@ def proposer_instructions(instructions: str | None) -> str:
         "the printed text the lines give, and use an enum only for values the "
         "document prints. Leave out fields for the IDs in the text and for where "
         "content was found, which the later step adds.\n\n"
-        'Keys. Give every array of objects "x-key": the item fields that identify an '
-        'object in the array, each a property of the items and in their "required". '
-        'No other node has "x-key".\n\n'
+        'Keys. Give every array of objects "x-key", in one of two forms. The first is '
+        "a list of the item fields whose values the document prints and that tell the "
+        'items apart, such as ["code"] or ["name", "year"]. Each is a property of the '
+        'items and in their "required", its "type" does not include "null", its "enum" '
+        'has no null, and it has "x-verbatim": true or an "enum". The second is the '
+        'string "position", for when no printed field tells the items apart, such as '
+        "the lines of a list or the rows of a table whose columns repeat. The later "
+        "step then tells the items apart by where they sit in the document. Never key "
+        "by a number or text you give the items yourself, such as a sequence number "
+        'or a description. No other node has "x-key".\n\n'
         'Text to copy. Put "x-verbatim": true on each string that the later step must '
         'copy word for word from the document. It goes only on a node whose "type" is '
         '"string", or "string" and "null".\n\n'
@@ -534,7 +601,17 @@ def proposer_instructions(instructions: str | None) -> str:
         f"{json_line(OTHER_TEXT_SCHEMA)}. The root's properties have one, for text "
         "that belongs to no record. A record type may have its own, for text that "
         "belongs to the record but fits none of its fields.\n\n"
-        f"{_SECTIONS}\n\n"
+        f"{_ENTRIES}\n\n"
+        "Reach. The record types are the items of each array of objects and each "
+        "object among the root's properties, other than other_text, each taken after "
+        'following "$ref". The later step fills a record type only from the entries '
+        "that reach it. An entry reaches the record type at its node, the record "
+        "types inside its node and the record types that hold its node, through "
+        '"$ref". The root\'s path, "", reaches none. So map the section, the text '
+        "before the first heading, or the unit or box whose content fills each record "
+        "type to that record type or to a node inside it. A cover, or a table or box "
+        "without a heading of its own, often needs an entry in before_first_heading or "
+        "in parts.\n\n"
         f"{_CHECKED}"
     )
     return with_user_instructions(system_message, instructions, subject="domain schema")
