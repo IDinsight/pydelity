@@ -2,8 +2,9 @@ name: CI
 
 # Runs the same commands that are executed locally: install, the hooks, every lint
 # recipe and the tests on Python 3.13, the tests on Python 3.14, and the build with the
-# wheel smoke test on Linux, macOS and Windows. The "Lint and test" job passes only when
-# all of them pass. Pull requests to main include Dependabot's.
+# wheel smoke test on Linux, macOS and Windows. On Python 3.13 it also checks that the
+# committed coverage badge matches the tests' coverage. The "Lint and test" job passes
+# only when all of them pass. Pull requests to main include Dependabot's.
 on:
   pull_request:
     branches: [main]
@@ -98,6 +99,16 @@ jobs:
 
       - name: Run the tests
         run: uv run --locked just test
+
+      # The test recipe rewrites the coverage badge, so a changed or untracked badge
+      # means the commit is missing the badge for its coverage.
+      - name: Fail if the coverage badge is out of date
+        run: |
+          changed="$(git status --porcelain -- coverage_badge.svg)"
+          if [[ -n "$changed" ]]; then
+            echo "::error file=coverage_badge.svg::coverage_badge.svg is out of date. Run 'just test' and commit it."
+            exit 1
+          fi
 
   test-py314:
     name: Test (Python 3.14)

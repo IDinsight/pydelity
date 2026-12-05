@@ -9,6 +9,7 @@ requires = ["setuptools>=77"]
 # Dev tools live in a dependency group, so they never appear in published metadata.
 [dependency-groups]
 dev = [
+    "coverage==7.17.3",
     "detect-secrets==1.5.0",
     "interrogate==1.7.0",
     "prek==0.5.11",
@@ -79,7 +80,7 @@ exclude_lines = [
 [tool.coverage.run]
 branch = true
 concurrency = ["thread"]
-omit = ["*/__init__.py", "*/tests/*"]
+patch = ["subprocess"]
 source = ["pydelity"]
 
 # interrogate: docstring coverage. Ruff's missing-docstring rules are off, so this is the
