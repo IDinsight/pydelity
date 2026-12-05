@@ -2316,11 +2316,12 @@ def _schema_section(notes: SchemaNotesFile) -> str:
         for section in notes.sections
     ]
     for part in notes.parts:
-        # A unit or box with no heading path sits before the first heading, unless it
-        # has no pages either, which only an ID that names nothing in the document has.
-        where = " / ".join(part.heading_path) or (
-            "Before the first heading" if part.pages else "-"
-        )
+        # An empty heading path means the unit or box sits before the first heading. A
+        # null one means it has no place in the outline.
+        if part.heading_path is None:
+            where = "-"
+        else:
+            where = " / ".join(part.heading_path) or "Before the first heading"
         rows.append(
             [
                 where,

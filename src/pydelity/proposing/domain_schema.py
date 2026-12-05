@@ -467,34 +467,40 @@ def _part_notes(parts: list[PartAnswer], *, document: DocumentFile) -> list[Part
     -------
     list[PartNote]
         Each entry in the answer's order. A unit's heading path is its
-        ``section_path_text``. A box's is that of the first unit of the reading flow
-        it holds, the units whose ``container`` is the box or a box inside it. An ID
-        that names nothing has no heading path and no pages.
+        ``section_path_text``. A box's comes from the first unit of the reading flow
+        it holds, the units whose ``container`` is the box or a box inside it. When
+        that unit is a section's heading, the box sits in that section and gets its
+        path, ending with the heading. Otherwise the box gets the unit's
+        ``section_path_text``. A box that holds no unit of the reading flow has no
+        heading path, and an ID that names nothing has no heading path and no pages.
     """
 
     units = {unit.id: unit for unit in [*document.units, *document.furniture]}
     boxes = {box.id: box for box in document.containers}
-    # The first unit of the reading flow that each box holds, found by walking up from
-    # each unit's box through the boxes it sits in.
-    first_units: dict[str, list[str]] = {}
+    sections = heading_paths(document)
+    # The heading path of each box, from the first unit of the reading flow it holds,
+    # found by walking up from each unit's box through the boxes it sits in.
+    box_paths: dict[str, list[str]] = {}
     for unit in document.units:
+        path = sections.get(unit.id, unit.section_path_text)
         box_id = unit.container
         seen: set[str] = set()
         while box_id is not None and box_id in boxes and box_id not in seen:
             seen.add(box_id)
-            first_units.setdefault(box_id, unit.section_path_text)
+            box_paths.setdefault(box_id, path)
             box_id = boxes[box_id].container
 
     notes = []
     for part in parts:
         unit = units.get(part.id)
         box = boxes.get(part.id)
+        heading_path: list[str] | None
         if unit is not None:
             heading_path, pages = unit.section_path_text, unit.pages
         elif box is not None:
-            heading_path, pages = first_units.get(box.id, []), box.pages
+            heading_path, pages = box_paths.get(box.id), box.pages
         else:
-            heading_path, pages = [], []
+            heading_path, pages = None, []
         notes.append(
             PartNote(heading_path=heading_path, id=part.id, pages=pages, path=part.path)
         )

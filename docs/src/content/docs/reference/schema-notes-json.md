@@ -193,11 +193,13 @@ A problem a person should review.
 
 A unit or box whose content fills a different place from its section.
 
-- `heading_path` (list of strings; required): The printed headings of the
-  section the unit or box sits in, from the top level of the outline down: a
-  unit's `section_path_text`, or for a box that of the first unit of the reading
-  flow it holds. Empty before the first heading, and for a box that holds no
-  unit of the reading flow or an ID that names nothing.
+- `heading_path` (list of strings or null; required): The printed headings of
+  the section the unit or box sits in, from the top level of the outline down. A
+  unit's is its `section_path_text`. A box's comes from the first unit of the
+  reading flow it holds. When that unit is a section's heading, the box sits in
+  that section, and the path ends with the heading. It is empty only for a unit
+  or box before the first heading, and null for a box that holds no unit of the
+  reading flow or an ID that names nothing.
 - `id` (string; required): The ID of the unit or box in `document.json`.
 - `pages` (list of integers; required): The pages the unit or box is on
   (0-based), in order; empty for an ID that names nothing.
