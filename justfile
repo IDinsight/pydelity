@@ -14,6 +14,7 @@ build:
     rm -rf dist
     uv build
     uv run --locked twine check --strict dist/*
+    uv run --locked python -c 'import sys, tomllib; n = len(tomllib.load(open("pyproject.toml", "rb"))["project"]["description"]); sys.exit(f"description in pyproject.toml has {n} characters, and PyPI accepts at most 512" if n > 512 else 0)'
 
 # Remove the dev environment, caches and build output (run `just install` afterwards)
 clean:
