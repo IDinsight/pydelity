@@ -1,4 +1,4 @@
-"""Fixtures for assembly's tests: page answers, verdicts and a stand-in set up for them.
+"""Fixtures for runs on blank pages: page answers, verdicts and a stand-in for them.
 
 Each test makes a small PDF of blank pages and gives the stand-in a page answer per
 page and a verdict per break, so the run's page files and verdict files hold exactly

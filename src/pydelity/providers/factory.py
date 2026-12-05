@@ -29,6 +29,7 @@ from pydelity.config.schemas import (
     Config,
     ExtractionConfig,
     PageBreaksConfig,
+    SchemaConfig,
     SurveyConfig,
     TranslationConfig,
 )
@@ -117,6 +118,7 @@ async def build_model(
     step_settings: AssemblyConfig
     | ExtractionConfig
     | PageBreaksConfig
+    | SchemaConfig
     | SurveyConfig
     | TranslationConfig,
 ) -> AsyncGenerator[LedgerModel]:

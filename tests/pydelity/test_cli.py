@@ -94,6 +94,91 @@ def _sent(mock: MockProviders) -> list[str]:
     return [str(request.route) for request in mock.requests]
 
 
+def test_a_failing_user_schema_stops_the_run_before_any_request(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+) -> None:
+    """``-s`` with a schema failing ``keys`` and ``verbatim`` stops before any request.
+
+    The command exits with an error that names the file and each problem, and the
+    file is left as it is.
+    """
+
+    schema = {
+        "properties": {
+            "count": {"type": "integer", "x-verbatim": True},
+            "lines": {
+                "items": {
+                    "properties": {"number": {"type": "string"}},
+                    "type": "object",
+                },
+                "type": "array",
+            },
+        },
+        "type": "object",
+    }
+    path = Path("bad.json")
+    path.write_text(json.dumps(schema), encoding="utf-8")
+    written = (path.read_bytes(), path.stat().st_mtime_ns)
+    mock = mock_providers(**canned_answers(_SCAN))
+
+    result = run_cli([str(pdf_path(_SCAN)), "-y", "-d", "out", "-s", str(path)])
+
+    assert result.exit_code == ExitCode.INVALID_INPUT, result.output
+    assert mock.requests == []
+    assert f"The domain schema in {path.absolute()} cannot be used:" in result.stderr
+    assert "- keys: at /properties/lines, " in result.stderr
+    assert "- verbatim: at /properties/count, " in result.stderr
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == written
+
+
+def test_a_final_proposal_failing_a_check_is_kept_and_its_issue_listed(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+) -> None:
+    """A proposal failing ``keys`` on every attempt is kept, and the run goes on.
+
+    It is asked again within the check retries, then kept as
+    ``schema_proposed.json``. Its failure is a review issue that names the step, the
+    check and the schema path, in ``run.json``, the summary and the report.
+    """
+
+    answers = canned_answers(_SCAN)
+    (proposal,) = answers["proposal_answers"]  # ty: ignore[not-iterable]
+    unkeyed = json.loads(json.dumps(proposal))
+    del unkeyed["domain_schema"]["properties"]["lines"]["x-key"]
+    mock = mock_providers(**answers | {"proposal_answers": [unkeyed] * 3})
+
+    result = run_cli([str(pdf_path(_SCAN)), "-y", "-d", "out", "-np"])
+
+    assert result.exit_code == ExitCode.COMPLETED, result.output
+    assert [request.agent for request in mock.requests].count("proposer") == 3
+    record = _record()
+    assert record.status == "completed"
+    (issue,) = [issue for issue in record.review if issue.step == "schema"]
+    assert (issue.check, issue.details) == ("keys", {"path": "/properties/lines"})
+    assert issue.message.startswith("keys: at /properties/lines, ")
+    saved = json.loads(Path("out/schema_proposed.json").read_text(encoding="utf-8"))
+    assert saved == unkeyed["domain_schema"]
+    notes = pydelity.load("out").schema_notes
+    assert notes is not None
+    assert {(check.name, check.attempts, check.passed) for check in notes.checks} >= {
+        ("keys", 3, False),
+        ("paths", 3, True),
+    }
+    assert (
+        "schema completed (proposed schema; 2 sections mapped, 0 left out; 0 units and "
+        "boxes placed on their own; 1 issue)" in (result.stderr)
+    )
+    assert f"  schema: {issue.message}" in result.stderr
+    report = Path("out/report.html").read_text(encoding="utf-8")
+    assert '<code dir="ltr">/properties/lines</code>' in report
+
+
 def test_a_missing_api_key_stops_after_saving_the_facts(
     monkeypatch: pytest.MonkeyPatch,
     pdf_path: Callable[[str], Path],
@@ -113,7 +198,7 @@ def test_a_missing_api_key_stops_after_saving_the_facts(
     assert loaded.record.status == "failed"
 
 
-def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PLR0915 - four runs in a row
+def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PLR0915 - five runs in a row
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
@@ -126,8 +211,10 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     extracts the pages with no verifier, which its estimate leaves out too, and
     pauses after the new page files. A third run reuses both, verifies the page
     break with its estimate before the request, and pauses after the new verdict
-    files. A fourth run reuses all three, assembles the document and lists its
-    review issue in the summary. Each step's estimate line gives its expected cost
+    files. A fourth run reuses all three, assembles the document, lists its
+    review issue in the summary and pauses after the new document. A fifth run
+    reuses all four and proposes the domain schema with its estimate before the
+    request. Each step's estimate line gives its expected cost
     and its request count, and the next line gives the output folder's spend.
     """
 
@@ -145,6 +232,7 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         ("extraction", "skipped"),
         ("page_breaks", "skipped"),
         ("assembly", "skipped"),
+        ("schema", "skipped"),
     ]
     assert re.fullmatch(
         r"Survey cost estimate: about \$[\d,]+\.\d{2} "
@@ -154,8 +242,8 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     assert "Extraction cost estimate" not in result.stderr
     assert (
         "Run paused: survey completed, extraction skipped, page_breaks skipped, "
-        "assembly skipped; cost $0.02 this run (survey $0.02), $0.02 in the output "
-        "folder; 0 review issues" in result.stderr
+        "assembly skipped, schema skipped; cost $0.02 this run (survey $0.02), $0.02 "
+        "in the output folder; 0 review issues" in result.stderr
     )
     assert "Paused after the new survey." in result.stderr
     assert "run pydelity again to extract the pages" in result.stderr
@@ -174,6 +262,7 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         ("extraction", "completed"),
         ("page_breaks", "skipped"),
         ("assembly", "skipped"),
+        ("schema", "skipped"),
     ]
     assert re.fullmatch(
         r"Extraction cost estimate: about \$[\d,]+\.\d{2} "
@@ -205,6 +294,7 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         ("extraction", "reused"),
         ("page_breaks", "completed"),
         ("assembly", "skipped"),
+        ("schema", "skipped"),
     ]
     assert re.fullmatch(
         r"Page-break verification cost estimate: about \$[\d,]+\.\d{2} "
@@ -228,12 +318,13 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     ]
     assert _sent(mock) == ["upload"] + ["model"] * 6
     record = _record(str(folder))
-    assert record.status == "completed"
+    assert record.status == "paused"
     assert [(step.name, step.status) for step in record.steps] == [
         ("survey", "reused"),
         ("extraction", "reused"),
         ("page_breaks", "reused"),
         ("assembly", "completed"),
+        ("schema", "skipped"),
     ]
     assert re.fullmatch(
         r"Assembly cost estimate: about \$[\d,]+\.\d{2} "
@@ -247,8 +338,36 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         "assembly, unit u-p0000-002, item p0000-002: page 1: heading_left_out"
         in assembled.stderr
     )
-    assert "Paused" not in assembled.stderr
+    assert (
+        "Paused after assembly wrote a new document. Check document.json and "
+        "report.html, then run pydelity again to make the domain schema"
+        in assembled.stderr
+    )
     assert (folder / "document.json").is_file()
+    assert not (folder / "schema_notes.json").exists()
+
+    schemed = run_cli([str(pdf_path(_SCAN)), "--yes"])
+
+    assert schemed.exit_code == ExitCode.COMPLETED, schemed.output
+    assert [request.agent for request in mock.requests[7:]] == ["proposer"]
+    record = _record(str(folder))
+    assert record.status == "completed"
+    assert [(step.name, step.status) for step in record.steps][-2:] == [
+        ("assembly", "reused"),
+        ("schema", "completed"),
+    ]
+    assert re.fullmatch(
+        r"Domain schema cost estimate: about \$[\d,]+\.\d{2} "
+        r"\(up to 3 requests to anthropic:claude-opus-5-5\)",
+        _log_line(schemed.stderr, "Domain schema cost estimate: "),
+    )
+    assert (
+        "schema completed (proposed schema; 2 sections mapped, 0 left out; 0 units and "
+        "boxes placed on their own; 0 issues)" in schemed.stderr
+    )
+    assert "Paused" not in schemed.stderr
+    assert (folder / "schema_proposed.json").is_file()
+    assert (folder / "schema_notes.json").is_file()
 
 
 def test_a_pdf_the_provider_rejects_ends_with_its_message(
@@ -405,6 +524,33 @@ def test_ctrl_c_at_the_question_records_an_interrupted_run(
     assert not list(Path("out").glob("*.tmp-*"))
 
 
+def test_document_only_ends_the_run_once_the_document_is_written(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+) -> None:
+    """``-do`` ends the run after assembly, with no domain schema request or file.
+
+    The estimate leaves the domain schema out, and the run's last step is assembly.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+
+    result = run_cli([str(pdf_path(_SCAN)), "-y", "-d", "out", "-do", "-np"])
+
+    assert result.exit_code == ExitCode.COMPLETED, result.output
+    assert "proposer" not in [request.agent for request in mock.requests]
+    record = _record()
+    assert record.status == "completed"
+    assert [step.name for step in record.steps][-1] == "assembly"
+    assert "Domain schema cost estimate" not in result.stderr
+    assert "Assembly cost estimate" in result.stderr
+    names = {path.name for path in Path("out").iterdir()}
+    assert "document.json" in names
+    assert not names & {"schema", "schema_notes.json", "schema_proposed.json"}
+
+
 def test_invalid_options_are_all_named_and_nothing_runs(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
@@ -462,7 +608,7 @@ def test_no_plain_text_makes_no_plain_versions_and_leaves_them_out_of_the_estima
 
     assert result.exit_code == ExitCode.COMPLETED, result.output
     agents = [request.agent for request in mock.requests if request.route == "model"]
-    assert agents[-1] == "outliner"
+    assert agents[-2:] == ["outliner", "proposer"]
     assert "simplifier" not in agents
     assert "Assembly cost estimate: about $" in result.stderr
     assert "(up to 6 requests to anthropic:claude-opus-5-5)" in result.stderr
@@ -562,6 +708,44 @@ def test_over_max_cost_without_a_terminal_or_yes_stops(
     assert "Run pydelity again to continue" in result.stderr
 
 
+def test_overwrite_with_no_pause_replaces_a_proposed_schema_that_is_not_json(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+) -> None:
+    """The error for a broken ``schema_proposed.json`` gives options that replace it.
+
+    A run stops before any request with exit code 2 and names
+    ``--overwrite --no-pause``. A run with those options redoes every step and
+    writes a new proposal in place of the file.
+    """
+
+    answers = canned_answers(_SCAN)
+    (proposal,) = answers["proposal_answers"]  # ty: ignore[not-iterable]
+    mock = mock_providers(**answers)
+    pdf = str(pdf_path(_SCAN))
+    run_cli([pdf, "-y", "-d", "out", "--no-pause"])
+    path = Path("out/schema_proposed.json")
+    path.write_text("{", encoding="utf-8")
+    sent = len(mock.requests)
+
+    stopped = run_cli([pdf, "-y", "-d", "out"])
+
+    assert stopped.exit_code == ExitCode.INVALID_INPUT, stopped.output
+    assert "(--overwrite --no-pause)" in stopped.stderr
+    assert len(mock.requests) == sent
+
+    replaced = run_cli([pdf, "-y", "-d", "out", "--overwrite", "--no-pause"])
+
+    assert replaced.exit_code == ExitCode.COMPLETED, replaced.output
+    agents = [
+        request.agent for request in mock.requests[sent:] if request.route == "model"
+    ]
+    assert (agents[0], agents[-1]) == ("surveyor", "proposer")
+    assert json.loads(path.read_text(encoding="utf-8")) == proposal["domain_schema"]
+
+
 def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
@@ -598,6 +782,7 @@ def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
         ("extraction", "completed"),
         ("page_breaks", "skipped"),
         ("assembly", "skipped"),
+        ("schema", "skipped"),
     ]
     (warning,) = record.warnings
     assert (warning.code, warning.step, warning.details) == (
@@ -606,10 +791,10 @@ def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
         {"page_indexes": [0]},
     )
     assert warning.message == (
-        "Page-break verification and assembly need a current page file for every "
-        "page, and page 1 has none. Run pydelity again without --pages (pages in the "
-        "config file), or with pages that include it, to verify the page breaks and "
-        "assemble the document."
+        "Page-break verification, assembly and the domain schema need a current page "
+        "file for every page, and page 1 has none. Run pydelity again without --pages "
+        "(pages in the config file), or with pages that include it, to verify the "
+        "page breaks, assemble the document and make the domain schema."
     )
     assert "Paused" not in result.stderr
     assert "Extraction cost estimate: about $" in result.stderr
@@ -617,9 +802,8 @@ def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
     assert "Page-break verification cost estimate" not in result.stderr
     assert (
         "Run completed: survey completed, extraction completed (1 page selected: 1 "
-        "extracted, 0 reused), page_breaks skipped, assembly skipped; cost $0.10 "
-        "this run (survey "
-        "$0.02, extraction $0.07)"
+        "extracted, 0 reused), page_breaks skipped, assembly skipped, schema "
+        "skipped; cost $0.10 this run (survey $0.02, extraction $0.07)"
     ) in result.stderr
     assert (
         "extraction, page 2, item p0001-001: labels: item 'f1' has the label "
@@ -710,7 +894,8 @@ def test_translate_to_translates_the_document_after_assembly(
     """``--translate-to`` and ``-t`` turn translation on into the language they name.
 
     The estimate before spending adds translation, the translation request names
-    the language, the run records a translation step after assembly, the summary
+    the language, the run records a translation step between assembly and the
+    domain schema, the summary
     counts the texts translated into it, and every text of ``document.json`` holds
     its translation.
     """
@@ -723,9 +908,10 @@ def test_translate_to_translates_the_document_after_assembly(
     (request,) = [request for request in mock.requests if request.agent == "translator"]
     assert request.target == "batch 1"
     assert "Translation into fr, batch 1 of 1." in json.dumps(request.body)
-    assert [(step.name, step.status) for step in _record().steps][-2:] == [
+    assert [(step.name, step.status) for step in _record().steps][-3:] == [
         ("assembly", "completed"),
         ("translation", "completed"),
+        ("schema", "completed"),
     ]
     assert "Translation cost estimate: about $" in result.stderr
     assert (
@@ -752,12 +938,13 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
 ) -> None:
     """``--verify`` and ``-vf`` turn every step's verifier on.
 
-    The survey, each page, the break and each of assembly's answers get a verifier
-    request after their own, the estimate before spending names each step's
-    verifier and counts its requests, and the ledger names each agent. The survey
-    and the page files hold the verifiers' reviews, the verdict file holds the
-    verifier's second judgment, which matches the first, and ``document.json``
-    says that assembly's answers were reviewed.
+    The survey, each page, the break, each of assembly's answers and the domain
+    schema's proposal get a verifier request after their own, the estimate before
+    spending names each step's verifier and counts its requests, and the ledger
+    names each agent. The survey and the page files hold the verifiers' reviews,
+    the verdict file holds the verifier's second judgment, which matches the
+    first, ``document.json`` says that assembly's answers were reviewed, and the
+    domain schema's notes say that its proposal was.
     """
 
     mock = mock_providers(**canned_answers(_SCAN), survey_verdicts=[survey_verdict()])
@@ -779,13 +966,17 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
         (1, None, "verifier"),
     ]
     assert agents[6:8] == [(None, 0, None), (None, 0, None)]
-    assert len(agents) == 12
+    assert len(agents) == 14
     # The outline and the plain versions can run at the same time.
-    assert sorted(f"{r.agent} {r.reviews}" for r in mock.requests[-4:]) == [
+    assert sorted(f"{r.agent} {r.reviews}" for r in mock.requests[-6:-2]) == [
         "outliner None",
         "simplifier None",
         "verifier outliner",
         "verifier simplifier",
+    ]
+    assert [f"{r.agent} {r.reviews}" for r in mock.requests[-2:]] == [
+        "proposer None",
+        "verifier proposer",
     ]
     assert "Extraction with its verifier cost estimate: about $" in result.stderr
     assert "(2 pages, up to 12 requests to anthropic:claude-opus-5-5)" in result.stderr
@@ -796,6 +987,7 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
     assert "(1 break, up to 6 requests to anthropic:claude-opus-5-5)" in result.stderr
     assert "Assembly with its verifier cost estimate: about $" in result.stderr
     assert "(up to 24 requests to anthropic:claude-opus-5-5)" in result.stderr
+    assert "Domain schema with its verifier cost estimate: about $" in result.stderr
     assert "2 answers reviewed by the verifier" in result.stderr
     loaded = pydelity.load("out")
     assert [(line.step, line.agent) for line in loaded.ledger[:2]] == [
@@ -813,6 +1005,8 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
         ("assembly", "simplifier"),
         ("assembly", "verifier"),
         ("assembly", "verifier"),
+        ("schema", "proposer"),
+        ("schema", "verifier"),
     ]
     assert loaded.survey is not None
     assert loaded.survey.verification is not None
@@ -826,6 +1020,8 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
         answer.verification is not None and answer.verification.passed
         for answer in loaded.document.assembly.answers
     )
+    assert loaded.schema_notes is not None
+    assert loaded.schema_notes.verified
 
 
 def test_verify_counts_the_survey_s_verifier_in_the_estimate_and_the_question(

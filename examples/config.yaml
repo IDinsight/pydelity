@@ -109,6 +109,37 @@ advanced:
   # How many times a request to the provider is retried after a temporary failure,
   # from 0 to 10.
   provider_retries: 2
+  # Settings for the domain schema, the JSON Schema for the PDF's content. They apply
+  # to the domain schema's requests and to its verifier's requests alike.
+  schema:
+    # How many times a model may answer again after failing the domain schema's
+    # checks, from 0 to 5.
+    check_retries: 2
+    # How hard the model thinks before answering: low, medium or high.
+    effort: high
+    # What is particular, different or nuanced about this PDF, in your own words,
+    # for the domain schema's model and its verifier, such as which records the
+    # schema should hold, or a language other than English for its property names
+    # and descriptions; none if null.
+    instructions: null
+    # The most tokens one of the domain schema's answers may contain, thinking
+    # included. The default is the most that the domain schema's default model gives
+    # in one answer. A model that allows fewer needs this lowered to that model's
+    # maximum. The spend held against max_cost counts this many output tokens for
+    # each of the domain schema's requests.
+    max_output_tokens: 128000
+    # The model for the domain schema, as <provider>:<model-id>; model, or else the
+    # domain schema's default (anthropic:claude-opus-5-5), if null.
+    model: null
+    # How many seconds to wait for each part of one of the domain schema's requests.
+    # Its requests stream, so this limits each wait for the provider to connect, to
+    # take the request or to send the next part of the answer, not the time the whole
+    # answer takes. The model sends nothing while it thinks, so one wait can last as
+    # long as its thinking.
+    request_timeout_seconds: 3600
+    # Whether a verifier reviews each of the domain schema's answers, at extra cost;
+    # verify if null.
+    verify: null
   # Settings for the survey step. They apply to the survey's requests and to its
   # verifier's requests alike.
   survey:
@@ -157,6 +188,10 @@ advanced:
     # null.
     expiry_hours: null
 
+# Whether to end the run once document.json is written, and translated when
+# translate_to is set, with no domain schema.
+document_only: false
+
 # The PDF's languages as BCP-47 tags, such as [en] or [en, ar].
 languages: []
 
@@ -190,6 +225,12 @@ pdf: document.pdf
 # printed. Turning it off keeps the plain versions document.json already holds for
 # text that has not changed.
 plain_text: true
+
+# A JSON file holding your own domain schema, the JSON Schema for this PDF's content.
+# With it set, pydelity checks the schema and maps the document's outline to it
+# instead of proposing a schema, and never writes to the file. If null, the domain
+# schema is proposed. A schema given on the command line wins over this one.
+schema: null
 
 # The language to translate document.json's text into, as a BCP-47 tag such as fr;
 # no translation if null. Turning it off keeps the translations document.json

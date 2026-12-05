@@ -128,6 +128,40 @@ def test_aextract_runs_the_survey_first_and_load_reads_the_page_files(
     assert isinstance(loaded.pages[0], pydelity.PageFile)
 
 
+def test_apropose_schema_runs_every_earlier_step_without_pausing_and_reuses_it(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """`apropose_schema` runs every step in one call, never pausing, and proposes.
+
+    Assembly asks for an outline, where `run` would pause by default, and the call
+    goes on to the proposal. It writes no run record or report, like `survey`.
+    `propose_schema` then reuses every output and sends nothing, and `load` reads the
+    same notes.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+
+    awaited = asyncio.run(pydelity.apropose_schema(pdf_path(_SCAN), output_dir="out"))
+
+    assert isinstance(awaited, pydelity.SchemaNotesFile)
+    agents = [str(request.agent) for request in mock.requests if request.route]
+    assert "outliner" in agents
+    assert agents[-1] == "proposer"
+    names = {path.name for path in Path("out").iterdir()}
+    assert {"document.json", "schema", "schema_notes.json"} <= names
+    assert "schema_proposed.json" in names
+    assert not names & set(_RUN_ONLY_FILES)
+    requests = len(mock.requests)
+
+    synced = pydelity.propose_schema(pdf_path(_SCAN), output_dir="out")
+
+    assert len(mock.requests) == requests
+    assert synced == awaited
+    assert pydelity.load("out").schema_notes == awaited
+
+
 def test_assemble_with_only_some_pages_warns_and_assembles_nothing(
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
@@ -573,6 +607,103 @@ def test_pages_past_the_pdf_stop_every_function_before_any_request(
 
     assert mock.requests == []
     assert not Path("out").exists()
+
+
+def test_propose_schema_maps_a_user_schema_and_proposes_nothing(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """With ``schema`` set, `propose_schema` maps the outline to it and proposes none.
+
+    It sends one mapping request after the earlier steps and no proposal request,
+    writes no ``schema_proposed.json``, and returns notes on the user's schema.
+    """
+
+    user_schema = {
+        "additionalProperties": False,
+        "properties": {"lines": {"type": "string"}},
+        "required": ["lines"],
+        "type": "object",
+    }
+    Path("mine.json").write_text(json.dumps(user_schema), encoding="utf-8")
+    mock = mock_providers(**canned_answers(_SCAN))
+
+    notes = pydelity.propose_schema(
+        pdf_path(_SCAN), output_dir="out", schema="mine.json"
+    )
+
+    assert notes is not None
+    agents = [request.agent for request in mock.requests if request.route == "model"]
+    assert (agents[-1], agents.count("mapper"), agents.count("proposer")) == (
+        "mapper",
+        1,
+        0,
+    )
+    assert (notes.schema_source, notes.domain_schema) == ("user", user_schema)
+    assert not Path("out/schema_proposed.json").exists()
+
+
+def test_propose_schema_with_only_some_pages_warns_and_proposes_nothing(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """With ``pages`` leaving page 1 without a page file, nothing is proposed.
+
+    `propose_schema` surveys the PDF and extracts page 2, then warns which page has
+    no page file and returns ``None``, with no later request and no domain schema
+    file.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+
+    with pytest.warns(PydelityWarning, match="page 1 has none") as caught:
+        notes = pydelity.propose_schema(pdf_path(_SCAN), output_dir="out", pages=2)
+
+    assert notes is None
+    assert any("make the domain schema" in str(item.message) for item in caught)
+    assert [
+        (request.agent, request.page_index)
+        for request in mock.requests
+        if request.route == "model"
+    ] == [("surveyor", None), ("extractor", 1)]
+    names = {path.name for path in Path("out").iterdir()}
+    assert not names & {"schema", "schema_notes.json", "schema_proposed.json"}
+
+
+def test_propose_schema_with_overwrite_replaces_a_proposed_schema_that_is_not_json(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """`propose_schema` with ``overwrite`` replaces a broken ``schema_proposed.json``.
+
+    Without ``overwrite`` it stops before any request. With ``overwrite`` it never
+    pauses, so it redoes every step from the survey and writes a new proposal in
+    place of the file.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    pydelity.propose_schema(pdf_path(_SCAN), output_dir="out")
+    path = Path("out/schema_proposed.json")
+    path.write_text("{", encoding="utf-8")
+    sent = len(mock.requests)
+
+    with pytest.raises(ConfigError, match=r"schema_proposed\.json"):
+        pydelity.propose_schema(pdf_path(_SCAN), output_dir="out")
+
+    assert len(mock.requests) == sent
+
+    notes = pydelity.propose_schema(pdf_path(_SCAN), output_dir="out", overwrite=True)
+
+    agents = [
+        request.agent for request in mock.requests[sent:] if request.route == "model"
+    ]
+    assert (agents[0], agents[-1]) == ("surveyor", "proposer")
+    assert notes is not None
+    assert notes.schema_source == "proposed"
+    assert json.loads(path.read_text(encoding="utf-8")) == notes.domain_schema
 
 
 def test_survey_writes_the_step_outputs_but_no_run_record_or_report(

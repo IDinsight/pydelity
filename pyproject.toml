@@ -9,6 +9,7 @@ requires = ["setuptools>=77"]
 # Dev tools live in a dependency group, so they never appear in published metadata.
 [dependency-groups]
 dev = [
+    "coverage==7.17.3",
     "detect-secrets==1.5.0",
     "interrogate==1.7.0",
     "prek==0.5.11",
@@ -47,8 +48,8 @@ dependencies = [
     "pymupdf>=2.1",
     "typer>=0.29.1",
 ]
-description = "Survey any PDF, extract its pages, verify its page breaks, assemble it into one document and translate it with Anthropic or OpenAI models, with an optional verifier for each step. It writes a profile of the PDF, each page's items in reading order with their boxes and figure crops, whether content carries on across each page break, and the whole document with its outline, plain versions and translations, as JSON with a list of things to review."
-keywords = ["agents", "genai", "JSON", "llm", "PDF", "structured"]
+description = "Survey any PDF, extract its pages, verify its page breaks, assemble it into one document, translate it, and propose a domain schema for it or check and map yours, with Anthropic or OpenAI models and an optional verifier for each step. It writes a profile of the PDF, each page's items in reading order with their boxes and figure crops, whether content carries on across each page break, the whole document with its outline, plain versions and translations, and a JSON Schema for its content with each section's place in it, as JSON with a list of things to review."
+keywords = ["agents", "genai", "JSON", "JSON Schema", "llm", "PDF", "structured"]
 license = "MIT"
 license-files = ["LICENSE"]
 maintainers = [{name = "IDinsight DSEM", email = "dsem@idinsight.org" }]
@@ -79,7 +80,7 @@ exclude_lines = [
 [tool.coverage.run]
 branch = true
 concurrency = ["thread"]
-omit = ["*/__init__.py", "*/tests/*"]
+patch = ["subprocess"]
 source = ["pydelity"]
 
 # interrogate: docstring coverage. Ruff's missing-docstring rules are off, so this is the

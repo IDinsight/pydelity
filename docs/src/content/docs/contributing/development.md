@@ -18,11 +18,12 @@ This page is for people changing pydelity itself. To use pydelity, see
 
 Everything else is pinned in the repo, so you don't need to install it yourself.
 [prek](https://prek.j178.dev/) (which runs the git hooks), Ruff, ty,
-interrogate, pytest, twine and zizmor are pinned in `pyproject.toml` and
-installed into `.venv` by `just install`. Run one directly with `uv run`, for
-example `uv run prek run --all-files`. Prettier and markdownlint, and the
-Node.js they run on, are pinned in `.pre-commit-config.yaml`. prek sets them up
-the first time a git hook or `just lint-markdown` needs them.
+interrogate, pytest, coverage.py, twine and zizmor are pinned in
+`pyproject.toml` and installed into `.venv` by `just install`. Run one directly
+with `uv run`, for example `uv run prek run --all-files`. Prettier and
+markdownlint, and the Node.js they run on, are pinned in
+`.pre-commit-config.yaml`. prek sets them up the first time a git hook or
+`just lint-markdown` needs them.
 
 Without just installed, `uv run --locked just <recipe>` runs the pinned just
 instead. If you'd rather have `prek` on your `PATH` too, install it with
@@ -58,7 +59,7 @@ just test
 | `just lint-markdown`  | Format every Markdown file with Prettier, then lint it with markdownlint                                       |
 | `just lint-python`    | Fix and format the Python code with Ruff, type-check it with ty, and check docstring coverage with interrogate |
 | `just lint-workflows` | Audit the GitHub Actions workflows, the hook config and the Dependabot config with zizmor                      |
-| `just test`           | Run the tests, then the docstring examples, in random order, and stop at the first failure                     |
+| `just test`           | Run the tests, then the docstring examples, in random order, stop at the first failure, then report coverage   |
 
 ## Tests
 
@@ -66,6 +67,18 @@ just test
   in the docstrings under `src/`. It stops at the first failure. To run
   everything and collect every failure instead, use `KEEP_GOING=1 just test`.
   The failures and errors are also written to `.cache/test-errors`.
+- When every test and example passes, `just test` prints one coverage report for
+  both together. It lists each module of the `pydelity` package with its
+  statements and branches, the lines and branches no test or example ran, and
+  its percentage, then the total. Code a test runs in a child process, such as
+  `python -m pydelity`, counts too. There is no minimum, so the figure never
+  fails `just test`. Then it writes the total, as a whole percent, to
+  `coverage_badge.svg`, the badge at the top of the README. When a test or
+  example fails, no report prints and the badge stays as it was. The coverage
+  data is kept in `.coverage`, which git ignores.
+- Commit `coverage_badge.svg` whenever `just test` changes it. CI runs
+  `just test` on Python 3.13, the version in `.python-version`, and fails "Lint
+  and test" when the badge it writes differs from the committed one.
 - Tests run in a random order. pytest prints the seed at the top
   (`Using --randomly-seed=...`). `uv run pytest --randomly-seed=<seed>` runs the
   tests again in that shuffled order, in one process. It doesn't repeat which
@@ -80,8 +93,8 @@ just test
 
 CI runs the tests on Python 3.13 and 3.14. It also builds the wheel and, on
 Linux, macOS and Windows, installs it in a fresh environment and runs every
-step, from the survey to assembly and translation, against the stand-in server
-(`scripts/smoke_installed_wheel.py`).
+step, from the survey to assembly, translation and the domain schema, against
+the stand-in server (`scripts/smoke_installed_wheel.py`).
 
 ## Dependencies
 
@@ -102,12 +115,14 @@ in one step, and keep the lists in alphabetical order.
   same one. Runtime dependencies get a minimum version (`uv add` writes `>=`),
   so pydelity installs alongside other packages.
 - Afterwards, run `just lint` and `just test`, and commit `pyproject.toml` and
-  `uv.lock` together. CI fails if the lock does not match `pyproject.toml`.
+  `uv.lock` together, with `coverage_badge.svg` when `just test` changed it. CI
+  fails if the lock does not match `pyproject.toml`.
 - After pulling someone else's dependency change, run `just install`.
 - Each month, Dependabot opens up to four pull requests that move the pins to
   newer releases, one for each kind of pin: the GitHub Actions in the workflows,
   the docs site's npm packages, the git hooks' versions and the Python packages
-  in `uv.lock`.
+  in `uv.lock`. One whose update changes the coverage figure fails CI until
+  someone runs `just test` on its branch and commits the badge.
 
 ## Git hooks
 

@@ -8,8 +8,9 @@ sidebar:
 <!-- Generated from pydelity's code by scripts/generate_reference_docs.py. Run `just docs-reference` instead of editing this file. -->
 
 `import pydelity` gives these functions and classes. `assemble`, `estimate`,
-`extract`, `measure`, `run`, `survey`, `translate` and `verify_breaks` also have
-async forms, named with an `a` prefix, to await in code that runs an event loop.
+`extract`, `measure`, `propose_schema`, `run`, `survey`, `translate` and
+`verify_breaks` also have async forms, named with an `a` prefix, to await in
+code that runs an event loop.
 
 ## Functions
 
@@ -152,7 +153,9 @@ Estimate what a run on a PDF would cost (the sync version of `aestimate`).
 **Raises**
 
 - `ConfigError`: Listing every invalid setting, or naming a config file that
-  cannot be read, or `pages` naming a page past the PDF's last page.
+  cannot be read, or `pages` naming a page past the PDF's last page. Also before
+  any request, naming the file and each problem, when the `schema` file or an
+  edited `schema_proposed.json` is not valid JSON or fails a check.
 - `PdfError`: If the PDF is empty, password-protected or cannot be opened.
 - `RuntimeError`: If called while an event loop is running, as in Jupyter or
   async code. Use `await pydelity.aestimate(...)` there instead.
@@ -179,7 +182,8 @@ page-break verification whenever the run would reach it, with the breaks whose
 verdict would not be reused, and assembly whenever the run would reach it. While
 `translate_to` is set, it covers translation whenever the run would reach it,
 from the saved `document.json` when assembly would reuse it, and otherwise from
-every page's stored text. No API key is needed.
+every page's stored text. Unless `document_only` is on, it covers the domain
+schema whenever the run would reach it, the same way. No API key is needed.
 
 **Parameters**
 
@@ -197,7 +201,9 @@ every page's stored text. No API key is needed.
 **Raises**
 
 - `ConfigError`: Listing every invalid setting, or naming a config file that
-  cannot be read, or `pages` naming a page past the PDF's last page.
+  cannot be read, or `pages` naming a page past the PDF's last page. Also before
+  any request, naming the file and each problem, when the `schema` file or an
+  edited `schema_proposed.json` is not valid JSON or fails a check.
 - `PdfError`: If the PDF is empty, password-protected or cannot be opened.
 
 ### `extract`
@@ -306,26 +312,28 @@ including in a running event loop.
 
 **Parameters**
 
-- `output_dir`: The output folder of an earlier `run`, `assemble`,
-  `verify_breaks`, `extract`, `survey` or `measure`.
+- `output_dir`: The output folder of an earlier `run`, `propose_schema`,
+  `assemble`, `verify_breaks`, `extract`, `survey` or `measure`.
 
 **Returns**
 
 - `RunResult`: The folder's `run.json`, `pdf_facts.json`, `pdf_survey.json`,
   `cost.jsonl`, the page files in `pages/` made from the PDF in
   `pdf_facts.json`, in page order, the verdict files in `page_breaks/` made from
-  that PDF and from two of those page files as written, in break order, and
+  that PDF and from two of those page files as written, in break order,
   `document.json` when it was made from that PDF and from every page file and
-  verdict file returned, as written. A part is `None`, or empty, when its files
-  are absent; the pages, verdicts and document are empty or `None` without
-  `pdf_facts.json`.
+  verdict file returned, as written, and `schema_notes.json` when it was made
+  from that document's evidence pack. A part is `None`, or empty, when its files
+  are absent; the pages, verdicts, document and notes are empty or `None`
+  without `pdf_facts.json`.
 
 **Raises**
 
 - `OutputError`: If the folder does not exist, holds none of those files, or
   holds one that is not valid JSON, does not match its schema or has another
-  major schema version, verdict files and `document.json` included, or a page
-  file of the folder's PDF names a figure image that is missing.
+  major schema version, verdict files, `document.json` and `schema_notes.json`
+  included, or a page file of the folder's PDF names a figure image that is
+  missing.
 
 ### `measure`
 
@@ -393,6 +401,138 @@ No API key is needed and no model is called. Only the `pdf`, `output_dir` and
   cannot be read.
 - `PdfError`: If the PDF is empty, password-protected or cannot be opened.
 
+### `propose_schema`
+
+```python
+def propose_schema(
+    pdf: str | PathLike[str] | None = None,
+    *,
+    allow_over_max_cost: bool = False,
+    config: ConfigSource | None = None,
+    **settings: object,
+) -> SchemaNotesFile | None
+```
+
+Propose a PDF's domain schema (the sync version of `apropose_schema`).
+
+**Parameters**
+
+- `pdf`: The PDF. Overrides a `pdf` in `config`.
+- `allow_over_max_cost`: Whether to continue, with a warning, when the run could
+  exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
+- `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
+  mapping of settings.
+- `**settings`: Settings by name. They override `config`.
+
+**Returns**
+
+- `SchemaNotesFile | None`: The domain schema's notes, which hold the schema, or
+  `None` when a page has no current page file.
+
+**Raises**
+
+- `AssemblyError`: If a verdict file is missing, damaged or out of date, the
+  model refuses, runs out of output tokens, or never gives a usable answer for a
+  chain, or the assembled document does not hold every piece of page content
+  once.
+- `BudgetExceededError`: If the run could go over `max_cost` and
+  `allow_over_max_cost` is not set.
+- `ConfigError`: Listing every invalid setting, or naming a config file that
+  cannot be read, or `pages` naming a page past the PDF's last page. Also before
+  any request, naming the file and each problem, when the `schema` file or an
+  edited `schema_proposed.json` is not valid JSON or fails a check.
+- `ExtractionError`: If a model refuses, runs out of output tokens, or never
+  gives a usable answer for a page.
+- `MissingApiKeyError`: If the API key of a step's provider is not set.
+- `PageBreakError`: If a model refuses, runs out of output tokens, or never
+  gives a usable answer for a break.
+- `PdfError`: If the PDF is empty, password-protected or cannot be opened.
+- `ProviderError`: If the provider rejects the upload for an invalid API key or
+  as too large, or a request fails after the provider retries.
+- `RuntimeError`: If called while an event loop is running, as in Jupyter or
+  async code. Use `await pydelity.apropose_schema(...)` there instead.
+- `SchemaError`: If the domain schema's model refuses, runs out of output
+  tokens, or never gives a usable answer.
+- `SurveyError`: If the survey's model refuses, runs out of output tokens, or
+  never gives an answer that matches the survey's answer format.
+- `TranslationError`: If `translate_to` is set and the model refuses, runs out
+  of output tokens, or never gives a usable answer for a batch of texts or
+  translations.
+
+### `apropose_schema`
+
+```python
+async def apropose_schema(
+    pdf: str | PathLike[str] | None = None,
+    *,
+    allow_over_max_cost: bool = False,
+    config: ConfigSource | None = None,
+    **settings: object,
+) -> SchemaNotesFile | None
+```
+
+Propose a domain schema for a PDF's content, running earlier steps first.
+
+The survey, the page files, the verdict files and `document.json` are reused
+when their inputs are unchanged, and otherwise made, as `aassemble` makes them,
+and so are the translations when `translate_to` is set, as `atranslate` makes
+them. Then the model proposes a JSON Schema for the document's content from the
+PDF and the document, and says which part of the schema each section of the
+document's outline and the text before its first heading fill, or why they are
+left out, and which part each unit or box fills when it differs from its
+section's. The proposal is saved in `schema/`, the schema in
+`schema_proposed.json`, and the notes in `schema_notes.json`. With `schema` set,
+or after you edit `schema_proposed.json`, that schema is checked before any
+request, and the model maps the document to it instead; neither file is ever
+written. The answer and the notes are reused when the document's content, the
+PDF, the schema and the domain schema's settings are unchanged. With `pages`
+set, nothing is proposed unless the document is assembled, as in `aassemble`. It
+never pauses, writes no `run.json` and no report, and does not prompt for input.
+
+**Parameters**
+
+- `pdf`: The PDF. Overrides a `pdf` in `config`.
+- `allow_over_max_cost`: Whether to continue, with a warning, when the run could
+  exceed `max_cost`. If false, such a run raises `BudgetExceededError` instead.
+- `config`: A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a
+  mapping of settings.
+- `**settings`: Settings by name, such as `schema="my_schema.json"` or
+  `advanced={"schema": {"instructions": "One record per learning outcome."}}`.
+  They override `config`.
+
+**Returns**
+
+- `SchemaNotesFile | None`: The domain schema's notes, which hold the schema, or
+  `None` when a page has no current page file.
+
+**Raises**
+
+- `AssemblyError`: If a verdict file is missing, damaged or out of date, the
+  model refuses, runs out of output tokens, or never gives a usable answer for a
+  chain, or the assembled document does not hold every piece of page content
+  once.
+- `BudgetExceededError`: If the run could go over `max_cost` and
+  `allow_over_max_cost` is not set.
+- `ConfigError`: Listing every invalid setting, or naming a config file that
+  cannot be read, or `pages` naming a page past the PDF's last page. Also before
+  any request, naming the file and each problem, when the `schema` file or an
+  edited `schema_proposed.json` is not valid JSON or fails a check.
+- `ExtractionError`: If a model refuses, runs out of output tokens, or never
+  gives a usable answer for a page.
+- `MissingApiKeyError`: If the API key of a step's provider is not set.
+- `PageBreakError`: If a model refuses, runs out of output tokens, or never
+  gives a usable answer for a break.
+- `PdfError`: If the PDF is empty, password-protected or cannot be opened.
+- `ProviderError`: If the provider rejects the upload for an invalid API key or
+  as too large, or a request fails after the provider retries.
+- `SchemaError`: If the domain schema's model refuses, runs out of output
+  tokens, or never gives a usable answer.
+- `SurveyError`: If the survey's model refuses, runs out of output tokens, or
+  never gives an answer that matches the survey's answer format.
+- `TranslationError`: If `translate_to` is set and the model refuses, runs out
+  of output tokens, or never gives a usable answer for a batch of texts or
+  translations.
+
 ### `run`
 
 ```python
@@ -421,7 +561,7 @@ Run pydelity on a PDF (the sync version of `arun`).
 **Returns**
 
 - `RunResult`: The run's record, facts, survey, selected pages' page files,
-  verdict files, document and the output folder's ledger.
+  verdict files, document, domain schema notes and the output folder's ledger.
 
 **Raises**
 
@@ -432,7 +572,9 @@ Run pydelity on a PDF (the sync version of `arun`).
 - `BudgetExceededError`: If the run could go over `max_cost` and
   `allow_over_max_cost` is not set.
 - `ConfigError`: Listing every invalid setting, or naming a config file that
-  cannot be read, or `pages` naming a page past the PDF's last page.
+  cannot be read, or `pages` naming a page past the PDF's last page. Also before
+  any request, naming the file and each problem, when the `schema` file or an
+  edited `schema_proposed.json` is not valid JSON or fails a check.
 - `ExtractionError`: If a model refuses, runs out of output tokens, or never
   gives a usable answer for a page.
 - `MissingApiKeyError`: If the API key of a step's provider is not set.
@@ -443,6 +585,8 @@ Run pydelity on a PDF (the sync version of `arun`).
   as too large, or a request fails after the provider retries.
 - `RuntimeError`: If called while an event loop is running, as in Jupyter or
   async code. Use `await pydelity.arun(...)` there instead.
+- `SchemaError`: If the domain schema's model refuses, runs out of output
+  tokens, or never gives a usable answer.
 - `SurveyError`: If the model refuses, runs out of output tokens, or never gives
   an answer that matches the survey's answer format.
 - `TranslationError`: If the model refuses, runs out of output tokens, or never
@@ -474,13 +618,17 @@ file, page-break verification then reuses or writes a verdict file in
 `document.json`, the whole PDF as one document in reading order. A PDF of one
 page has no breaks and is assembled. While `translate_to` is set, translation
 then adds each text's translation to `document.json`, or reuses the saved
-translations. With `pause` on, the default, a run that made a new survey or
-wrote new page files or verdict files ends there with status `paused`, so that
-output can be checked before the next step is paid for, and the next run goes
-on. A run that would translate also pauses before translation when assembly
-asked the model for a decision, a chain or the outline. The run is recorded in
-`run.json` and `report.html`, also when it fails, stops or pauses, and does not
-prompt for input.
+translations. Last, unless `document_only` is on, the domain schema proposes a
+JSON Schema for the document's content, or maps the document to your `schema` or
+an edited `schema_proposed.json`, as `apropose_schema` does; a schema of yours
+is checked before any request. With `pause` on, the default, a run that made a
+new survey or wrote new page files or verdict files ends there with status
+`paused`, so that output can be checked before the next step is paid for, and
+the next run goes on. A run also pauses before translation and the domain schema
+when assembly asked the model for a decision, a chain or the outline, and before
+the domain schema when translation asked for new translations. The run is
+recorded in `run.json` and `report.html`, also when it fails, stops or pauses,
+and does not prompt for input.
 
 **Parameters**
 
@@ -496,7 +644,7 @@ prompt for input.
 **Returns**
 
 - `RunResult`: The run's record, facts, survey, selected pages' page files,
-  verdict files, document and the output folder's ledger.
+  verdict files, document, domain schema notes and the output folder's ledger.
 
 **Raises**
 
@@ -507,7 +655,9 @@ prompt for input.
 - `BudgetExceededError`: If the run could go over `max_cost` and
   `allow_over_max_cost` is not set.
 - `ConfigError`: Listing every invalid setting, or naming a config file that
-  cannot be read, or `pages` naming a page past the PDF's last page.
+  cannot be read, or `pages` naming a page past the PDF's last page. Also before
+  any request, naming the file and each problem, when the `schema` file or an
+  edited `schema_proposed.json` is not valid JSON or fails a check.
 - `ExtractionError`: If a model refuses, runs out of output tokens, or never
   gives a usable answer for a page.
 - `MissingApiKeyError`: If the API key of a step's provider is not set.
@@ -516,6 +666,8 @@ prompt for input.
 - `PdfError`: If the PDF is empty, password-protected or cannot be opened.
 - `ProviderError`: If the provider rejects the upload for an invalid API key or
   as too large, or a request fails after the provider retries.
+- `SchemaError`: If the domain schema's model refuses, runs out of output
+  tokens, or never gives a usable answer.
 - `SurveyError`: If the model refuses, runs out of output tokens, or never gives
   an answer that matches the survey's answer format.
 - `TranslationError`: If the model refuses, runs out of output tokens, or never
@@ -840,7 +992,8 @@ writes no `run.json` and no report, and does not prompt for input.
 - `BudgetExceededError`: A run would go over `max_cost` and the caller did not
   allow it.
 - [`Config`](../configuration/): All the settings for a pydelity run.
-- `ConfigError`: One or more settings are invalid.
+- `ConfigError`: One or more settings are invalid, or a domain schema the user
+  gave is unusable.
 - `CostEstimate`: A run's likely cost, estimated before it spends anything.
 - [`DocumentFile`](../document-json/): The contents of `document.json`: the
   whole PDF as one document.
@@ -865,6 +1018,9 @@ writes no `run.json` and no report, and does not prompt for input.
 - [`RunRecord`](../run-json/): The contents of `run.json`: one run on one PDF.
 - `RunResult`: What a run left in its output folder, read back as Python
   objects.
+- `SchemaError`: The domain schema could not get a usable answer.
+- [`SchemaNotesFile`](../schema-notes-json/): The contents of
+  `schema_notes.json`.
 - `SurveyError`: The survey step could not produce a usable answer.
 - `TranslationError`: Translation could not get a usable answer for a batch of
   texts.

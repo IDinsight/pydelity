@@ -1,20 +1,23 @@
 """``report.html``, the page that shows a run's results.
 
 It shows the run, its cost and review issues, the profile, the facts, the pages, the
-page breaks and the document. Each extracted page shows its items and containers
-drawn over the page image, beside a list of its items. Other pages show the survey's
-regions and the form fields. Each page break shows its two pages with the items and
-containers its verdict names drawn over them, and the verdict below. The document
-shows its units in reading order, each joined unit with the pages it spans, its page
-furniture, containers, continuation markers and the content left out as repeats,
-with each assembly issue, such as a chain that stays split, on its unit. It is static
-HTML with its stylesheet inlined, so it runs no JavaScript and loads nothing from
-elsewhere. Every string taken from the PDF, the settings or the model is
-HTML-escaped.
+page breaks, the document and the domain schema. Each extracted page shows its items
+and containers drawn over the page image, beside a list of its items. Other pages
+show the survey's regions and the form fields. Each page break shows its two pages
+with the items and containers its verdict names drawn over them, and the verdict
+below. The document shows its units in reading order, each joined unit with the
+pages it spans, its page furniture, containers, continuation markers and the content
+left out as repeats, with each assembly issue, such as a chain that stays split, on
+its unit. The domain schema shows where it came from, the schema itself and each
+section of the outline with the schema node it goes to or the reason it is left out.
+It is static HTML with its stylesheet inlined, so it runs no JavaScript and loads
+nothing from elsewhere. Every string taken from the PDF, the settings, the user's
+schema or the model is HTML-escaped.
 """
 
 # Standard Library
 import html
+import json
 import re
 
 from collections import Counter, defaultdict
@@ -55,6 +58,7 @@ from pydelity.extracting.schemas import (
     TableCell,
 )
 from pydelity.pipeline.schemas import RunRecord
+from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.report.schemas import PageImage, ReportManifest
 from pydelity.review import ReviewIssue
 from pydelity.surveying.schemas import (
@@ -79,8 +83,21 @@ from pydelity.verifying.schemas import (
 # Assembly's name in the review issues.
 _ASSEMBLY_STEP = "assembly"
 
+# How a box's ID starts in ``document.json``. A unit's ID starts with ``u-``.
+_BOX_PREFIX = "c-"
+
 # Page-break verification's name in the review issues.
 _BREAKS_STEP = "page_breaks"
+
+# The domain schema's name in the review issues.
+_SCHEMA_STEP = "schema"
+
+# Where a domain schema came from, by its source in ``schema_notes.json``.
+_SCHEMA_SOURCES = {
+    "edited": "edited by you in schema_proposed.json",
+    "proposed": "proposed by the model",
+    "user": "yours, given with the schema setting",
+}
 
 # Translation's name in the review issues. It comes before `_STEP_TITLES` and
 # `_UNIT_STEPS`, which use it.
@@ -91,6 +108,7 @@ _STEP_TITLES = {
     _ASSEMBLY_STEP: "Assembly",
     _BREAKS_STEP: "Page-break verification",
     "extraction": "Page extraction",
+    _SCHEMA_STEP: "Domain schema",
     "survey": "Survey",
     _TRANSLATION_STEP: "Translation",
 }
@@ -2016,8 +2034,9 @@ def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
     """Write a review issue's row in the review section, linked to where it is.
 
     A break's issue links to the break's card, and an assembly or translation issue
-    to its page and to its unit's card when a unit applies. Any other issue links to
-    its page and to the box it names.
+    to its page and to its unit's card when a unit applies. A domain schema issue,
+    which has no page, shows the section, unit, box, text or schema path it names.
+    Any other issue links to its page and to the box it names.
 
     Parameters
     ----------
@@ -2029,9 +2048,12 @@ def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
     Returns
     -------
     list[str]
-        The issue's check, page or pages, item or unit, and message.
+        The issue's check, page or pages, item or unit, and message, or for a domain
+        schema issue, its check, what it names and its message.
     """
 
+    if issue.step == _SCHEMA_STEP:
+        return [issue.check, _Html(_schema_place(issue)), issue.message]
     index, item_id = issue.page_index, issue.item_id
     if issue.step == _BREAKS_STEP and index is not None:
         place = _Html(
@@ -2079,13 +2101,17 @@ def _review_section(review: list[ReviewIssue], *, item_units: dict[str, str]) ->
             (issue for issue in review if issue.step == step),
             key=lambda issue: -1 if issue.page_index is None else issue.page_index,
         )
-        place = "Pages" if step == _BREAKS_STEP else "Page"
-        part = "Unit" if step in _UNIT_STEPS else "Item"
+        if step == _SCHEMA_STEP:
+            headers = ["Check", "Section, unit, box or schema path", "Issue"]
+        else:
+            place = "Pages" if step == _BREAKS_STEP else "Page"
+            part = "Unit" if step in _UNIT_STEPS else "Item"
+            headers = ["Check", place, part, "Issue"]
         parts.append(
             f"<h3>{_escape(_STEP_TITLES.get(step, step))}</h3>"
             + _table(
                 caption=None,
-                headers=["Check", place, part, "Issue"],
+                headers=headers,
                 rows=[_review_row(issue, item_units=item_units) for issue in issues],
             )
         )
@@ -2138,6 +2164,187 @@ def _run_header(
         items.append(("Error", record.error))
     name = Path(pdf.path).name
     return f"<header><h1>{_escape(name)}</h1>{_definitions(items)}</header>"
+
+
+def _schema_entry(path: str | None, *, reason: str | None) -> str:
+    """Show where an entry of the domain schema's notes puts its content.
+
+    Parameters
+    ----------
+    path
+        The entry's schema path, or ``None`` when it is left out.
+    reason
+        Why the entry is left out, or ``None``.
+
+    Returns
+    -------
+    str
+        The path as code, or ``left out:`` and the reason.
+    """
+
+    if path is None:
+        return f"left out: {reason or ''}"
+    return _Html(_schema_path(path))
+
+
+def _schema_path(path: str) -> str:
+    """Show a schema path as code.
+
+    Parameters
+    ----------
+    path
+        The JSON Pointer of a schema node.
+
+    Returns
+    -------
+    str
+        A ``code`` element. The root's pointer is empty, so it shows as ``the root``,
+        as the checks' messages name it.
+    """
+
+    return f'<code dir="ltr">{_escape(path or "the root")}</code>'
+
+
+def _schema_place(issue: ReviewIssue) -> str:
+    """Show the section, unit, box, text or schema path a domain schema issue names.
+
+    A check's issue names them in ``details`` as ``section``, ``part``,
+    ``before_first_heading`` and ``path``. A verifier issue names one in ``ref``: a
+    JSON Pointer when it starts with ``/`` or is empty (the root),
+    ``before_first_heading``, a box's ID, or else a unit's ID, such as a section's
+    heading unit.
+
+    Parameters
+    ----------
+    issue
+        The issue, from the domain schema.
+
+    Returns
+    -------
+    str
+        The text before the first heading, a link to each unit's card, each box's ID
+        and each path as code, or ``-`` when the issue names none of them.
+    """
+
+    details = issue.details
+    section, part, path = (
+        details.get("section"),
+        details.get("part"),
+        details.get("path"),
+    )
+    before = details.get("before_first_heading") is True
+    ref = details.get("ref")
+    if isinstance(ref, str):
+        if ref == "" or ref.startswith("/"):
+            path = ref
+        elif ref == "before_first_heading":
+            before = True
+        else:
+            part = ref
+    parts = []
+    if before:
+        parts.append("the text before the first heading")
+    if isinstance(section, str):
+        parts.append(_unit_link(section))
+    if isinstance(part, str):
+        parts.append(_unit_or_box(part))
+    if isinstance(path, str):
+        parts.append(_schema_path(path))
+    return " ".join(parts) or "-"
+
+
+def _schema_section(notes: SchemaNotesFile) -> str:
+    """Show the domain schema, where it came from and where the content goes.
+
+    Parameters
+    ----------
+    notes
+        The domain schema's notes.
+
+    Returns
+    -------
+    str
+        The section's HTML, with the source, the counts and what the verifier did,
+        the schema as indented JSON, a table of the notes' entries, and the model
+        answer the notes come from when there is one. The step's review issues are in
+        the review section.
+    """
+
+    mapped = sum(section.path is not None for section in notes.sections)
+    left = len(notes.sections) - mapped
+    issues = len(notes.issues)
+    before = notes.before_first_heading
+    if before is None:
+        before_text = "none"
+    else:
+        before_text = "mapped" if before.path is not None else "left out"
+    placed = len(notes.parts)
+    counts = [
+        ("Source", _SCHEMA_SOURCES[notes.schema_source]),
+        ("Schema file", notes.schema_file),
+        ("Model", notes.inputs.model),
+        ("Sections", f"{mapped} mapped, {left} left out"),
+        ("Before the first heading", before_text),
+        (
+            "Units and boxes",
+            f"{placed} placed on {'its' if placed == 1 else 'their'} own",
+        ),
+        ("Review issues", f"{issues} issue{'' if issues == 1 else 's'}"),
+        (
+            "Verifier",
+            "no verifier ran"
+            if notes.answer is None
+            else _answers_verifier([notes.answer]),
+        ),
+    ]
+    schema = json.dumps(notes.domain_schema, ensure_ascii=False, indent=2)
+    rows: list[list[str]] = []
+    if before is not None:
+        rows.append(
+            [
+                "Before the first heading",
+                "-",
+                _schema_entry(before.path, reason=before.reason),
+            ]
+        )
+    rows += [
+        [
+            " / ".join(section.heading_path),
+            _Html(_unit_link(section.unit)),
+            _schema_entry(section.path, reason=section.reason),
+        ]
+        for section in notes.sections
+    ]
+    for part in notes.parts:
+        # An empty heading path means the unit or box sits before the first heading. A
+        # null one means it has no place in the outline.
+        if part.heading_path is None:
+            where = "-"
+        else:
+            where = " / ".join(part.heading_path) or "Before the first heading"
+        rows.append(
+            [
+                where,
+                _Html(_unit_or_box(part.id)),
+                _schema_entry(part.path, reason=None),
+            ]
+        )
+    parts = [
+        _definitions(counts),
+        "<h3>Schema</h3>",
+        f'<pre class="schema-json" dir="ltr"><code>{_escape(schema)}</code></pre>',
+        "<h3>Entries</h3>",
+        _table(
+            caption=None,
+            headers=["Where", "Unit or box", "Schema path or reason"],
+            rows=rows,
+        )
+        if rows
+        else "<p>The document has no sections and no text to map.</p>",
+    ]
+    if notes.answer is not None:
+        parts += ["<h3>Model answer</h3>", _answers_table([notes.answer])]
+    return _section("domain-schema", "Domain schema", "".join(parts))
 
 
 def _section(anchor: str, title: str, body: str) -> str:
@@ -2496,6 +2703,25 @@ def _unit_link(unit_id: str) -> str:
     return f'<a class="ref" href="#unit-{escaped}">{escaped}</a>'
 
 
+def _unit_or_box(part_id: str) -> str:
+    """Show a unit's ID as a link to its card, or a box's ID as code.
+
+    Parameters
+    ----------
+    part_id
+        The ID of a unit or box, as ``document.json`` gives it.
+
+    Returns
+    -------
+    str
+        An ``a`` element for a unit, or a ``code`` element for a box.
+    """
+
+    if part_id.startswith(_BOX_PREFIX):
+        return f"<code>{_escape(part_id)}</code>"
+    return _unit_link(part_id)
+
+
 def _unit_table(table: UnitTable) -> str:
     """Show a table unit as an HTML table, with its spans, header rows and figures.
 
@@ -2657,6 +2883,9 @@ class ReportInputs:
     record: RunRecord
     """The run's record, as written to ``run.json``."""
 
+    schema_notes: SchemaNotesFile | None
+    """The domain schema's notes, if the run made or reused them."""
+
     survey: PdfSurvey | None
     """The survey, if the run made or reused one."""
 
@@ -2728,6 +2957,8 @@ def write_report(inputs: ReportInputs) -> Path:
                 document, boxed=boxed, item_units=item_units, review=record.review
             )
         )
+    if inputs.schema_notes is not None:
+        parts.append(_schema_section(inputs.schema_notes))
     parts.append("</main>")
 
     stylesheet = files("pydelity.report").joinpath("report.css").read_text("utf-8")

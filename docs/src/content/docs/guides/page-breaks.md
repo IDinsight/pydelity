@@ -117,9 +117,10 @@ again has both of its breaks judged again. So check the extracted pages in
 again. The next run reuses the survey and the page files and goes on to
 page-break verification.
 
-A new PDF therefore takes four runs: the survey, page extraction, page-break
-verification, then assembly. A run in which page-break verification writes new
-verdict files stops before assembly, so you can check the verdicts. See
+A new PDF therefore takes five runs: the survey, page extraction, page-break
+verification, assembly, then the domain schema. A run in which page-break
+verification writes new verdict files stops before assembly, so you can check
+the verdicts. See
 [Check the verdicts first](../assembly/#check-the-verdicts-first). To run every
 step without stopping, turn the pause off with `--no-pause` (`-np`),
 `pause: false` in a config file or `pause=False` in Python. A run that reuses
@@ -140,12 +141,13 @@ page has no current page file, pydelity extracts the selected pages, sends no
 page-break request and warns you:
 
 ```text
-Page-break verification and assembly need a current page file for every page, and page 2 has none. Run pydelity again without --pages (pages in the config file), or with pages that include it, to verify the page breaks and assemble the document.
+Page-break verification, assembly and the domain schema need a current page file for every page, and page 2 has none. Run pydelity again without --pages (pages in the config file), or with pages that include it, to verify the page breaks, assemble the document and make the domain schema.
 ```
 
-The run still completes, and `run.json` records page-break verification and
-assembly as `skipped`. pydelity never extracts the other pages on its own to
-fill the gaps.
+The run still completes, and `run.json` records page-break verification,
+assembly and the domain schema as `skipped`. With `document_only` on, the
+message leaves out the domain schema. pydelity never extracts the other pages on
+its own to fill the gaps.
 
 Pages extracted by earlier runs count. If earlier runs left a current page file
 for every page you leave out, a run with `pages` set judges every break in the

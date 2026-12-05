@@ -4,7 +4,7 @@ description:
   The fields of cost.jsonl and of the cost estimate, and the figures the
   estimate uses.
 sidebar:
-  order: 10
+  order: 11
 ---
 
 <!-- Generated from pydelity's code by scripts/generate_reference_docs.py. Run `just docs-reference` instead of editing this file. -->
@@ -17,8 +17,10 @@ response pydelity received, in the order received.
 One model request that returned a response, as a line of `cost.jsonl`.
 
 - `agent` (string; required): The step's agent that made the request: `surveyor`
-  or `verifier` for the survey, `extractor` or `verifier` for page extraction,
-  `judge` or `verifier` for page-break verification.
+  for the survey, `extractor` for page extraction, `judge` for page-break
+  verification, `arbiter`, `joiner`, `outliner` or `simplifier` for assembly,
+  `translator` or `simplifier` for translation, `proposer` or `mapper` for the
+  domain schema, and `verifier` for a verifier's requests in any step.
 - `cache_read_tokens` (integer; required): Input tokens read from the provider's
   prompt cache (included in `input_tokens`).
 - `cache_write_tokens` (integer; required): Input tokens written to the
@@ -114,11 +116,19 @@ The figures the cost estimate and the `max_cost` checks use.
   decision on a break whose two judgments differ, thinking included, for the
   estimate. A decision is a page-break verdict, so it is set to the same value
   as one.
+- `TYPICAL_MAPPING_OUTPUT_TOKENS` = `4000`: The output tokens of a typical
+  mapping of the document to a schema the user gave or edited, thinking
+  included, for the estimate. It is not measured yet. A mapping holds a schema
+  path or a reason for each section and for the text before the first heading,
+  and a schema path for each unit or box placed on its own.
 - `TYPICAL_OUTLINE_OUTPUT_TOKENS` = `1500`: The output tokens of a typical
   outline, thinking included, for the estimate. Six real runs with Anthropic's
   model gave 200 to 1,480 tokens an outline.
 - `TYPICAL_OUTPUT_TOKENS` = `8000`: The output tokens of a typical survey
   answer, thinking included, for the estimate.
+- `TYPICAL_PACK_CHARS_PER_PAGE` = `1200`: The characters each page adds to the
+  domain schema's evidence pack beyond its text layer, for unit IDs and
+  structure, when the pack is sized before `document.json` exists.
 - `TYPICAL_PAGE_OUTPUT_TOKENS` = `4000`: The output tokens of a typical page
   extraction, thinking included, before the page's text is counted, for the
   estimate.
@@ -131,6 +141,9 @@ The figures the cost estimate and the `max_cost` checks use.
   of plain versions, thinking included, for the estimate of assembly and of
   translation. Most texts need no change and are answered with null. Six real
   runs of assembly with Anthropic's model gave 70 to 1,850 tokens a batch.
+- `TYPICAL_PROPOSAL_OUTPUT_TOKENS` = `16000`: The output tokens of a typical
+  domain schema proposal, thinking included, for the estimate. It is not
+  measured yet. A proposal holds the whole schema and a place for each section.
 - `TYPICAL_SURVEY_VERDICT_OUTPUT_TOKENS` = `6000`: The output tokens of a
   typical verdict on the survey, thinking included, for the estimate: three
   quarters of a typical survey answer, as for a page.

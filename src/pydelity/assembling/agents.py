@@ -6,9 +6,10 @@ answer given at the last allowed attempt is accepted as it is. The caller keeps 
 chain split when its answer still fails a check, and keeps an outline or a batch of
 plain versions that still fails one with its failures listed.
 
-The verifier's agent runs the checks on a verdict's correction, when it has one, and
-sends the verdict back while retries remain. A verdict whose correction still fails a
-check on the last attempt is accepted as it is, and the caller keeps the answer.
+The verifier's agent, which the domain schema's verifier uses too, runs the checks on
+a verdict's correction, when it has one, and sends the verdict back while retries
+remain. A verdict whose correction still fails a check on the last attempt is accepted
+as it is, and the caller keeps the answer.
 """
 
 # Standard Library
@@ -36,6 +37,7 @@ from pydelity.assembling.validators import (
     run_outline_checks,
     run_plain_checks,
 )
+from pydelity.proposing.schemas import MappingVerifierVerdict, ProposalVerifierVerdict
 from pydelity.providers.factory import structured_output
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import AssemblyCheckName, CheckFailure
@@ -315,8 +317,10 @@ def create_plain_agent(
 def create_verifier_agent[  # noqa: PLR0913 - the request's parts and checks
     VerdictT: ChainVerifierVerdict
     | DecisionVerifierVerdict
+    | MappingVerifierVerdict
     | OutlineVerifierVerdict
     | PlainVerifierVerdict
+    | ProposalVerifierVerdict
     | TranslationVerifierVerdict,
     NameT: str,
 ](
@@ -328,7 +332,7 @@ def create_verifier_agent[  # noqa: PLR0913 - the request's parts and checks
     model: LedgerModel,
     verdict_type: type[VerdictT],
 ) -> Agent[None, VerdictT]:
-    """Create the agent that reviews one of assembly's or translation's answers.
+    """Create the agent that reviews an answer of assembly, translation or the schema.
 
     Its output validator runs every check on a verdict's correction, when it has one.
     While retries remain, a correction that fails a check is sent back.

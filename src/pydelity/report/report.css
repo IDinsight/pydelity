@@ -300,3 +300,7 @@ figcaption {
   font-weight: 600;
   margin-block: 0.25rem 0;
 }
+
+.schema-json {
+  overflow-x: auto;
+}

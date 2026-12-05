@@ -101,23 +101,27 @@ A problem a person should review.
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
   `form_fields`, `text_dropped`, `text_added`, `images_dropped` or
-  `no_matching_label` or one of `labels`, `regions`, `rotation`,
-  `page_numbering`, `artifacts`, `writing_direction`, `languages`,
-  `artifact_label` or one of `rotation_differs`, `page_number_differs` or one of
-  `translations`, `plain_versions` or `verifier`; required): What found the
-  problem: a check, a hint or another source. `step` says whose, since two steps
-  can have checks and hints of the same name.
+  `no_matching_label` or one of `keywords`, `keys`, `printed_keys`, `verbatim`,
+  `enums`, `other_text`, `sections`, `parts`, `paths`, `reach` or one of
+  `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
+  `writing_direction`, `languages`, `artifact_label` or one of
+  `rotation_differs`, `page_number_differs` or one of `translations`,
+  `plain_versions` or `verifier`; required): What found the problem: a check, a
+  hint or another source. `step` says whose, since two steps can have checks and
+  hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
-  page or `{"item": "p0004-002"}` on a page break. A `no_matching_label` issue
-  gives the `kind` and `role` that no label fits, with the items' refs and IDs
-  (`item_refs`, `item_ids`). A `verifier` issue gives the problem's `category`,
-  with its `item_ref` on a page. A `verdicts_differ` issue gives the
-  difference's `details`, with the `field`, the `kept` and `verifier` values,
-  and the `item`, `entry` and `cell` where they apply. A `box_forms_differ`
-  issue gives the box's ID on the page before the break and on the page after it
-  (`earlier`, `later`), and the `verdict` that records it, `kept` or `verifier`.
+  page, `{"item": "p0004-002"}` on a page break, or
+  `{"path": "/properties/grades", "section": "u-p0002-001"}` in the domain
+  schema. A `no_matching_label` issue gives the `kind` and `role` that no label
+  fits, with the items' refs and IDs (`item_refs`, `item_ids`). A `verifier`
+  issue gives the problem's `category`, with its `item_ref` on a page. A
+  `verdicts_differ` issue gives the difference's `details`, with the `field`,
+  the `kept` and `verifier` values, and the `item`, `entry` and `cell` where
+  they apply. A `box_forms_differ` issue gives the box's ID on the page before
+  the break and on the page after it (`earlier`, `later`), and the `verdict`
+  that records it, `kept` or `verifier`.
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
 - `message` (string; required): What is wrong.
@@ -125,7 +129,7 @@ A problem a person should review.
   `None` when no single page applies. For page-break verification, it is the
   page before the break.
 - `step` (one of `survey`, `extraction`, `page_breaks`, `assembly`,
-  `translation`; required): The step whose check found the problem.
+  `translation`, `schema`; required): The step whose check found the problem.
 
 ## `verdict`
 
@@ -183,6 +187,12 @@ A problem a check found in a model's answer, or a difference from a hint.
   value as `kept` and `verifier`, the `item` and `entry` where the piece ends on
   the earlier page, and the `cell` of a cell join, such as
   `{"entry": "p0004-002.3", "field": "join", "item": "p0004-002", "kept": "continue_entry", "verifier": "new_entry"}`.
+  A domain schema check gives, where they apply, the JSON Pointer of the schema
+  node it is about as `path`, the heading unit's ID of the outline section it is
+  about as `section`, the ID of the unit or box it is about as `part`, and
+  `before_first_heading` as `true` for the entry for the text before the first
+  heading, such as `{"path": "/properties/grades"}` or
+  `{"path": "/properties/grades/items", "section": "u-p0002-001"}`.
 - `message` (string; required): What is wrong or differs, starting with the name
   of the check, hint or comparison.
 - `page_index` (integer or null; required): The page the problem is on, or

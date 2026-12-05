@@ -23,6 +23,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal
 
 # Package Library
 from pydelity.config.schemas import Config
@@ -64,12 +65,23 @@ TYPICAL_CHAIN_OUTPUT_TOKENS = 1_000
 # set to the same value as one.
 TYPICAL_DECISION_OUTPUT_TOKENS = 4_000
 
+# The output tokens of a typical mapping of the document to a schema the user gave or
+# edited, thinking included, for the estimate. It is not measured yet. A mapping holds
+# a schema path or a reason for each section and for the text before the first
+# heading, and a schema path for each unit or box placed on its own.
+TYPICAL_MAPPING_OUTPUT_TOKENS = 4_000
+
 # The output tokens of a typical outline, thinking included, for the estimate. Six
 # real runs with Anthropic's model gave 200 to 1,480 tokens an outline.
 TYPICAL_OUTLINE_OUTPUT_TOKENS = 1_500
 
 # The output tokens of a typical survey answer, thinking included, for the estimate.
 TYPICAL_OUTPUT_TOKENS = 8_000
+
+# The characters each page adds to the domain schema's evidence pack beyond its text
+# layer, for unit IDs and structure, when the pack is sized before ``document.json``
+# exists.
+TYPICAL_PACK_CHARS_PER_PAGE = 1_200
 
 # The output tokens of a typical page extraction, thinking included, before the
 # page's text is counted, for the estimate.
@@ -86,6 +98,11 @@ TYPICAL_PDF_TOKENS_PER_PAGE = 3_000
 # answered with null. Six real runs of assembly with Anthropic's model gave 70 to
 # 1,850 tokens a batch.
 TYPICAL_PLAIN_OUTPUT_TOKENS = 1_500
+
+# The output tokens of a typical domain schema proposal, thinking included, for the
+# estimate. It is not measured yet. A proposal holds the whole schema and a place for
+# each section.
+TYPICAL_PROPOSAL_OUTPUT_TOKENS = 16_000
 
 # The output tokens of a typical verdict on the survey, thinking included, for the
 # estimate: three quarters of a typical survey answer, as for a page.
@@ -254,7 +271,9 @@ def _unpriced_message(model: str) -> str:
 
 @dataclass(frozen=True)
 class AssemblyRequestSize:
-    """How large one of assembly's or translation's requests is, for their estimates.
+    """How large a request of assembly, translation or the domain schema is.
+
+    It is for their estimates.
 
     Attributes
     ----------
@@ -268,8 +287,8 @@ class AssemblyRequestSize:
         for a chain, none for the outline or a batch of plain versions or
         translations.
     pdf_pages
-        How many pages of the PDF the request carries: every page for the outline,
-        none for the other requests.
+        How many pages of the PDF the request carries: every page for the outline and
+        the domain schema's requests, none for the other requests.
     """
 
     answered: bool
@@ -842,6 +861,97 @@ def estimate_run(
         spent_usd=spent_usd,
         steps=list(steps),
         warnings=[_unpriced_message(model) for model in unpriced],
+    )
+
+
+def estimate_schema(
+    *,
+    config: Config,
+    kind: Literal["mapping", "proposal"],
+    size: AssemblyRequestSize | None,
+) -> StepEstimate:
+    """Estimate what the domain schema will cost, before anything is spent.
+
+    The request's input tokens are its size divided by `PROMPT_CHARS_PER_TOKEN`,
+    plus `TYPICAL_PDF_TOKENS_PER_PAGE` for each page of the PDF, or the provider's
+    ``pdf_tokens_per_page`` when that is lower. The expected cost is one proposer
+    request with `TYPICAL_PROPOSAL_OUTPUT_TOKENS` of output, or one mapper request
+    with `TYPICAL_MAPPING_OUTPUT_TOKENS`, unless its answer is saved. While the domain
+    schema's verifier is on, one verifier request sends the same request with the
+    answer added and gives a verdict as long as the answer. The expected cost prices
+    the input at the plain input price, where a provider can charge it as a cache
+    write, and counts the text and the PDF at typical rates, so it can come out lower
+    or higher than what the step pays. The request count is the first request and
+    every check retry of each.
+
+    Parameters
+    ----------
+    config
+        The run's settings, with the domain schema's model and settings.
+    kind
+        ``proposal`` or ``mapping``, the answer the request asks for.
+    size
+        The request's size, answered when only the verifier's review is to be sent,
+        or ``None`` when nothing is to be sent.
+
+    Returns
+    -------
+    StepEstimate
+        The step's expected cost and request count; reused when nothing is to be
+        sent.
+    """
+
+    choice = config.schema_model
+    model = choice.setting
+    settings = config.advanced.schema
+    verify = config.verify_schema
+    asked = size is not None and not size.answered
+    reviewed = size is not None and verify
+    expected: list[Decimal | None] = []
+    if size is not None:
+        typical = (
+            TYPICAL_PROPOSAL_OUTPUT_TOKENS
+            if kind == "proposal"
+            else TYPICAL_MAPPING_OUTPUT_TOKENS
+        )
+        answer = min(settings.max_output_tokens, typical)
+        typical_pdf = min(
+            TYPICAL_PDF_TOKENS_PER_PAGE, choice.profile.pdf_tokens_per_page
+        )
+        request = (
+            math.ceil(size.chars / PROMPT_CHARS_PER_TOKEN)
+            + size.images * choice.profile.image_tokens
+            + size.pdf_pages * typical_pdf
+        )
+        if asked:
+            expected.append(
+                _price(
+                    config=config,
+                    input_tokens=request,
+                    model=model,
+                    output_tokens=answer,
+                )
+            )
+        if reviewed:
+            expected.append(
+                _price(
+                    config=config,
+                    input_tokens=request + answer,
+                    model=model,
+                    output_tokens=answer,
+                )
+            )
+
+    requests = int(asked) + int(reviewed)
+    return StepEstimate(
+        breaks=None,
+        expected_usd=_sum_or_none(expected),
+        model=model,
+        name="schema",
+        pages=None,
+        requests_max=requests * (settings.check_retries + 1),
+        reused=not requests,
+        verifier=reviewed,
     )
 
 

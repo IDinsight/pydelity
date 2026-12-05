@@ -8,6 +8,7 @@ needs a provider.
 # Standard Library
 import json
 import re
+import warnings
 
 from decimal import Decimal
 from pathlib import Path
@@ -31,6 +32,7 @@ from pydelity.providers.profiles import (
     DEFAULT_ASSEMBLY_MODEL,
     DEFAULT_EXTRACTION_MODEL,
     DEFAULT_PAGE_BREAKS_MODEL,
+    DEFAULT_SCHEMA_MODEL,
     DEFAULT_SURVEY_MODEL,
     DEFAULT_TRANSLATION_MODEL,
     ModelChoice,
@@ -44,6 +46,14 @@ _DEFAULT_OUTPUT_PARENT = "pydelity-output"
 # One item of a page list: a page number or a range of page numbers, such as ``8`` or
 # ``1-5``. Only ASCII digits count.
 _PAGE_ITEM = re.compile(r"([0-9]+)(?:-([0-9]+))?")
+
+# The warning Pydantic gives when a settings class has a field named ``schema``, which
+# hides the deprecated ``BaseModel.schema()`` method. pydelity never calls that method,
+# so the warning is ignored for the two ``schema`` settings only.
+_SCHEMA_FIELD_WARNING = (
+    r'Field name "schema" in "(AdvancedConfig|Config)" shadows an attribute in parent '
+    r'"BaseModel"'
+)
 
 
 def _absolute(path: Path) -> Path:
@@ -80,6 +90,33 @@ def _blank_as_unset(text: str) -> str | None:
     """
 
     return text if text.strip() else None
+
+
+def _check_file(path: Path) -> Path:
+    """Accept a path to a file that exists, made absolute.
+
+    Parameters
+    ----------
+    path
+        The path as given.
+
+    Returns
+    -------
+    Path
+        The absolute path.
+
+    Raises
+    ------
+    ValueError
+        If nothing exists at the path, or it is not a file.
+    """
+
+    absolute = _absolute(path)
+    if not absolute.exists():
+        raise ValueError(f"no such file: {path}")
+    if not absolute.is_file():
+        raise ValueError(f"not a file: {path}")
+    return absolute
 
 
 def _check_language_tag(tag: str) -> str:
@@ -170,33 +207,6 @@ def _check_pages(text: str) -> str:
     return ",".join(
         str(first) if first == last else f"{first}-{last}" for first, last in ranges
     )
-
-
-def _check_pdf(path: Path) -> Path:
-    """Accept a PDF path that exists and is a file, made absolute.
-
-    Parameters
-    ----------
-    path
-        The PDF path as given.
-
-    Returns
-    -------
-    Path
-        The absolute path.
-
-    Raises
-    ------
-    ValueError
-        If nothing exists at the path, or it is not a file.
-    """
-
-    absolute = _absolute(path)
-    if not absolute.exists():
-        raise ValueError(f"no such file: {path}")
-    if not absolute.is_file():
-        raise ValueError(f"not a file: {path}")
-    return absolute
 
 
 def _int_as_page(value: object) -> object:
@@ -369,6 +379,50 @@ class PageBreaksConfig(BaseModel):
     first verdict, so the two verdicts can be compared; ``verify`` if unset."""
 
 
+class SchemaConfig(BaseModel):
+    """Settings for the domain schema, the JSON Schema for the PDF's content.
+
+    They apply to the domain schema's requests and to its verifier's requests alike.
+    """
+
+    model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
+
+    check_retries: Annotated[int, Field(ge=0, le=5)] = 2
+    """How many times a model may answer again after failing the domain schema's
+    checks."""
+
+    effort: Literal["low", "medium", "high"] = "high"
+    """How hard the model thinks before answering."""
+
+    instructions: Annotated[str, AfterValidator(_blank_as_unset)] | None = None
+    """What is particular, different or nuanced about this PDF, in your own words, for
+    the domain schema's model and its verifier, such as which records the schema
+    should hold, or a language other than English for its property names and
+    descriptions. Blank text counts as unset."""
+
+    max_output_tokens: Annotated[int, Field(gt=0)] = 128_000
+    """The most tokens one of the domain schema's answers may contain, thinking
+    included. The default is the most that the domain schema's default model gives in
+    one answer. A model that allows fewer needs this lowered to that model's maximum.
+    The spend held against ``max_cost`` counts this many output tokens for each of the
+    domain schema's requests."""
+
+    model: Annotated[str, AfterValidator(_check_model_setting)] | None = None
+    """The model for the domain schema, as ``<provider>:<model-id>``; ``model``, or
+    else the domain schema's default, if unset."""
+
+    request_timeout_seconds: Annotated[float, Field(gt=0)] = 3_600
+    """How long to wait, in seconds, for each part of one of the domain schema's
+    requests. Its requests stream, so this limits each wait for the provider to
+    connect, to take the request or to send the next part of the answer, not the time
+    the whole answer takes. The model sends nothing while it thinks, so one wait can
+    last as long as its thinking."""
+
+    verify: bool | None = None
+    """Whether a verifier reviews each of the domain schema's answers; ``verify`` if
+    unset."""
+
+
 class SurveyConfig(BaseModel):
     """Settings for the survey step.
 
@@ -443,229 +497,283 @@ class UploadsConfig(BaseModel):
     """How long the provider keeps an uploaded PDF; the provider's maximum if unset."""
 
 
-class AdvancedConfig(BaseModel):
-    """Settings most runs never need to change."""
-
-    model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
-
-    assembly: AssemblyConfig = Field(default_factory=AssemblyConfig)
-    """Settings for assembly."""
-
-    extraction: ExtractionConfig = Field(default_factory=ExtractionConfig)
-    """Settings for page extraction."""
-
-    models: dict[Annotated[str, AfterValidator(_check_model_setting)], ModelPrices] = (
-        Field(default_factory=dict)
+# Both classes have a setting named ``schema``.
+with warnings.catch_warnings():
+    warnings.filterwarnings(
+        "ignore", category=UserWarning, message=_SCHEMA_FIELD_WARNING
     )
-    """Prices for models, by ``<provider>:<model-id>``."""
 
-    page_breaks: PageBreaksConfig = Field(default_factory=PageBreaksConfig)
-    """Settings for page-break verification."""
+    class AdvancedConfig(BaseModel):
+        """Settings most runs never need to change."""
 
-    provider_retries: Annotated[int, Field(ge=0, le=10)] = 2
-    """How many times a request to the provider is retried after a temporary failure."""
+        model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
 
-    survey: SurveyConfig = Field(default_factory=SurveyConfig)
-    """Settings for the survey step."""
+        assembly: AssemblyConfig = Field(default_factory=AssemblyConfig)
+        """Settings for assembly."""
 
-    translation: TranslationConfig = Field(default_factory=TranslationConfig)
-    """Settings for translation."""
+        extraction: ExtractionConfig = Field(default_factory=ExtractionConfig)
+        """Settings for page extraction."""
 
-    uploads: UploadsConfig = Field(default_factory=UploadsConfig)
-    """Settings for PDFs uploaded to the provider."""
+        models: dict[
+            Annotated[str, AfterValidator(_check_model_setting)], ModelPrices
+        ] = Field(default_factory=dict)
+        """Prices for models, by ``<provider>:<model-id>``."""
 
+        page_breaks: PageBreaksConfig = Field(default_factory=PageBreaksConfig)
+        """Settings for page-break verification."""
 
-class Config(BaseModel):
-    """All the settings for a pydelity run.
+        provider_retries: Annotated[int, Field(ge=0, le=10)] = 2
+        """How many times a request to the provider is retried after a temporary
+        failure."""
 
-    Keywords (or command-line options) override an optional JSON or YAML file, which
-    overrides these defaults. `pydelity.config.loading.resolve_config` merges and
-    validates them.
-    """
-
-    model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
-
-    advanced: AdvancedConfig = Field(default_factory=AdvancedConfig)
-    """Settings most runs never need to change."""
-
-    languages: list[Annotated[str, AfterValidator(_check_language_tag)]] = Field(
-        default_factory=list
-    )
-    """The PDF's languages as BCP-47 tags such as ``en`` or ``ar``, in standard form."""
-
-    max_cost: Annotated[Decimal, Field(gt=0)] | None = None
-    """The most the output folder's model requests may cost, in US dollars."""
-
-    model: Annotated[str, AfterValidator(_check_model_setting)] | None = None
-    """The model for every step, as ``<provider>:<model-id>``; each step's default if
-    unset.
-
-    The provider is ``anthropic`` or ``openai``, and the model ID is sent to the
-    provider as given.
-    """
-
-    output_dir: Annotated[Path, AfterValidator(_check_output_dir)] | None = None
-    """The output folder; ``pydelity-output/<PDF name>`` in the current folder if unset.
-    """
-
-    overwrite: bool = False
-    """Whether to redo steps whose outputs could be reused."""
-
-    pages: (
-        Annotated[str, BeforeValidator(_int_as_page), AfterValidator(_check_pages)]
-        | None
-    ) = None
-    """The pages to extract, numbered from 1 as a PDF viewer shows them, such as
-    ``1-5,8``; every page if unset. The survey always reads every page.
-
-    Page-break verification and assembly run only when every page has an
-    up-to-date page file, from this run or an earlier one.
-    """
-
-    pause: bool = True
-    """Whether to stop after a step that wrote new output, so it can be checked before
-    the next step is paid for. After assembly, only a new decision, chain or outline
-    stops the run before translation, not new plain versions or reviews alone."""
-
-    pdf: Annotated[Path, AfterValidator(_check_pdf)]
-    """The PDF to process."""
-
-    plain_text: bool = True
-    """Whether each text in ``document.json`` gets a plain version beside it: its words
-    without the marks and notation that annotate them. The text itself stays as
-    printed. Turning it off keeps the plain versions ``document.json`` already holds
-    for text that has not changed."""
-
-    translate_to: Annotated[str, AfterValidator(_check_language_tag)] | None = None
-    """The language to translate ``document.json``'s text into, as a BCP-47 tag such
-    as ``fr``, in standard form; no translation if unset. Turning it off keeps the
-    translations ``document.json`` already holds for text that has not changed."""
-
-    verify: bool = False
-    """Whether a verifier checks each step's answer.
-
-    For the survey and page extraction, the verifier is a second request to the
-    step's model, which checks the answer against the PDF and may correct it. For
-    page-break verification, it judges each page break a second time without seeing
-    the first verdict, and each way the two verdicts differ is a review issue. For
-    assembly, it is a second request about each decision, chain, outline and batch
-    of plain versions, and for translation, about each batch of translations and of
-    their plain versions. It checks the answer against the same request and may
-    correct it. Each verifier request adds cost.
-    """
-
-    @property
-    def assembly_model(self) -> ModelChoice:
-        """The assembly model.
-
-        It is ``advanced.assembly.model``, else ``model``, else assembly's default.
-        """
-
-        setting = self.advanced.assembly.model or self.model or DEFAULT_ASSEMBLY_MODEL
-        return parse_model(setting)
-
-    @property
-    def extraction_model(self) -> ModelChoice:
-        """The page extraction model.
-
-        It is ``advanced.extraction.model``, else ``model``, else page extraction's
-        default.
-        """
-
-        setting = (
-            self.advanced.extraction.model or self.model or DEFAULT_EXTRACTION_MODEL
+        schema: SchemaConfig = Field(  # ty: ignore[incompatible-attribute-override]
+            default_factory=SchemaConfig
         )
-        return parse_model(setting)
+        """Settings for the domain schema."""
 
-    @property
-    def output_folder(self) -> Path:
-        """The output folder, with the default applied when none is set."""
+        survey: SurveyConfig = Field(default_factory=SurveyConfig)
+        """Settings for the survey step."""
 
-        if self.output_dir is not None:
-            return self.output_dir
-        return Path(_DEFAULT_OUTPUT_PARENT).absolute() / self.pdf.stem
+        translation: TranslationConfig = Field(default_factory=TranslationConfig)
+        """Settings for translation."""
 
-    @property
-    def page_breaks_model(self) -> ModelChoice:
-        """The page-break verification model.
+        uploads: UploadsConfig = Field(default_factory=UploadsConfig)
+        """Settings for PDFs uploaded to the provider."""
 
-        It is ``advanced.page_breaks.model``, else ``model``, else page-break
-        verification's default.
+    class Config(BaseModel):
+        """All the settings for a pydelity run.
+
+        Keywords (or command-line options) override an optional JSON or YAML file,
+        which overrides these defaults. `pydelity.config.loading.resolve_config` merges
+        and validates them.
         """
 
-        setting = (
-            self.advanced.page_breaks.model or self.model or DEFAULT_PAGE_BREAKS_MODEL
+        model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
+
+        advanced: AdvancedConfig = Field(default_factory=AdvancedConfig)
+        """Settings most runs never need to change."""
+
+        document_only: bool = False
+        """Whether to end the run once ``document.json`` is written, and translated
+        when ``translate_to`` is set, with no domain schema."""
+
+        languages: list[Annotated[str, AfterValidator(_check_language_tag)]] = Field(
+            default_factory=list
         )
-        return parse_model(setting)
+        """The PDF's languages as BCP-47 tags such as ``en`` or ``ar``, in standard
+        form."""
 
-    @property
-    def survey_model(self) -> ModelChoice:
-        """The survey model: ``model``, else the survey's default."""
+        max_cost: Annotated[Decimal, Field(gt=0)] | None = None
+        """The most the output folder's model requests may cost, in US dollars."""
 
-        return parse_model(self.model or DEFAULT_SURVEY_MODEL)
+        model: Annotated[str, AfterValidator(_check_model_setting)] | None = None
+        """The model for every step, as ``<provider>:<model-id>``; each step's default
+        if unset.
 
-    @property
-    def translation_model(self) -> ModelChoice:
-        """The translation model.
-
-        It is ``advanced.translation.model``, else ``model``, else translation's
-        default.
+        The provider is ``anthropic`` or ``openai``, and the model ID is sent to the
+        provider as given.
         """
 
-        setting = (
-            self.advanced.translation.model or self.model or DEFAULT_TRANSLATION_MODEL
-        )
-        return parse_model(setting)
+        output_dir: Annotated[Path, AfterValidator(_check_output_dir)] | None = None
+        """The output folder; ``pydelity-output/<PDF name>`` in the current folder if
+        unset."""
 
-    @property
-    def verify_assembly(self) -> bool:
-        """Whether assembly's verifier runs.
+        overwrite: bool = False
+        """Whether to redo steps whose outputs could be reused."""
 
-        It is ``advanced.assembly.verify`` when set, else ``verify``.
+        pages: (
+            Annotated[str, BeforeValidator(_int_as_page), AfterValidator(_check_pages)]
+            | None
+        ) = None
+        """The pages to extract, numbered from 1 as a PDF viewer shows them, such as
+        ``1-5,8``; every page if unset. The survey always reads every page.
+
+        Page-break verification and assembly run only when every page has an
+        up-to-date page file, from this run or an earlier one.
         """
 
-        override = self.advanced.assembly.verify
-        return self.verify if override is None else override
+        pause: bool = True
+        """Whether to stop after a step that wrote new output, so it can be checked
+        before the next step is paid for. After assembly, only a new decision, chain or
+        outline stops the run before translation and the domain schema, not new plain
+        versions or reviews alone. After translation, only new translations stop the
+        run before the domain schema."""
 
-    @property
-    def verify_extraction(self) -> bool:
-        """Whether page extraction's verifier runs.
+        pdf: Annotated[Path, AfterValidator(_check_file)]
+        """The PDF to process."""
 
-        It is ``advanced.extraction.verify`` when set, else ``verify``.
+        plain_text: bool = True
+        """Whether each text in ``document.json`` gets a plain version beside it: its
+        words without the marks and notation that annotate them. The text itself stays
+        as printed. Turning it off keeps the plain versions ``document.json`` already
+        holds for text that has not changed."""
+
+        schema: (  # ty: ignore[incompatible-attribute-override]
+            Annotated[Path, AfterValidator(_check_file)] | None
+        ) = None
+        """A JSON file holding your own domain schema, the JSON Schema for this PDF's
+        content. With it set, pydelity checks the schema and maps the document to it
+        instead of proposing a schema, and never writes to the file. If unset, the
+        domain schema is proposed."""
+
+        translate_to: Annotated[str, AfterValidator(_check_language_tag)] | None = None
+        """The language to translate ``document.json``'s text into, as a BCP-47 tag such
+        as ``fr``, in standard form; no translation if unset. Turning it off keeps the
+        translations ``document.json`` already holds for text that has not changed."""
+
+        verify: bool = False
+        """Whether a verifier checks each step's answer.
+
+        For the survey and page extraction, the verifier is a second request to the
+        step's model, which checks the answer against the PDF and may correct it. For
+        page-break verification, it judges each page break a second time without seeing
+        the first verdict, and each way the two verdicts differ is a review issue. For
+        assembly, it is a second request about each decision, chain, outline and batch
+        of plain versions, for translation, about each batch of translations and of
+        their plain versions, and for the domain schema, about the proposal or the
+        mapping. It checks the answer against the same request and may correct it.
+        Each verifier request adds cost.
         """
 
-        override = self.advanced.extraction.verify
-        return self.verify if override is None else override
+        @property
+        def assembly_model(self) -> ModelChoice:
+            """The assembly model.
 
-    @property
-    def verify_page_breaks(self) -> bool:
-        """Whether page-break verification's verifier runs.
+            It is ``advanced.assembly.model``, else ``model``, else assembly's default.
+            """
 
-        It is ``advanced.page_breaks.verify`` when set, else ``verify``.
-        """
+            setting = (
+                self.advanced.assembly.model or self.model or DEFAULT_ASSEMBLY_MODEL
+            )
+            return parse_model(setting)
 
-        override = self.advanced.page_breaks.verify
-        return self.verify if override is None else override
+        @property
+        def extraction_model(self) -> ModelChoice:
+            """The page extraction model.
 
-    @property
-    def verify_survey(self) -> bool:
-        """Whether the survey's verifier runs.
+            It is ``advanced.extraction.model``, else ``model``, else page extraction's
+            default.
+            """
 
-        It is ``advanced.survey.verify`` when set, else ``verify``.
-        """
+            setting = (
+                self.advanced.extraction.model or self.model or DEFAULT_EXTRACTION_MODEL
+            )
+            return parse_model(setting)
 
-        override = self.advanced.survey.verify
-        return self.verify if override is None else override
+        @property
+        def output_folder(self) -> Path:
+            """The output folder, with the default applied when none is set."""
 
-    @property
-    def verify_translation(self) -> bool:
-        """Whether translation's verifier runs.
+            if self.output_dir is not None:
+                return self.output_dir
+            return Path(_DEFAULT_OUTPUT_PARENT).absolute() / self.pdf.stem
 
-        It is ``advanced.translation.verify`` when set, else ``verify``.
-        """
+        @property
+        def page_breaks_model(self) -> ModelChoice:
+            """The page-break verification model.
 
-        override = self.advanced.translation.verify
-        return self.verify if override is None else override
+            It is ``advanced.page_breaks.model``, else ``model``, else page-break
+            verification's default.
+            """
+
+            setting = (
+                self.advanced.page_breaks.model
+                or self.model
+                or DEFAULT_PAGE_BREAKS_MODEL
+            )
+            return parse_model(setting)
+
+        @property
+        def schema_model(self) -> ModelChoice:
+            """The domain schema model.
+
+            It is ``advanced.schema.model``, else ``model``, else the domain schema's
+            default.
+            """
+
+            setting = self.advanced.schema.model or self.model or DEFAULT_SCHEMA_MODEL
+            return parse_model(setting)
+
+        @property
+        def survey_model(self) -> ModelChoice:
+            """The survey model: ``model``, else the survey's default."""
+
+            return parse_model(self.model or DEFAULT_SURVEY_MODEL)
+
+        @property
+        def translation_model(self) -> ModelChoice:
+            """The translation model.
+
+            It is ``advanced.translation.model``, else ``model``, else translation's
+            default.
+            """
+
+            setting = (
+                self.advanced.translation.model
+                or self.model
+                or DEFAULT_TRANSLATION_MODEL
+            )
+            return parse_model(setting)
+
+        @property
+        def verify_assembly(self) -> bool:
+            """Whether assembly's verifier runs.
+
+            It is ``advanced.assembly.verify`` when set, else ``verify``.
+            """
+
+            override = self.advanced.assembly.verify
+            return self.verify if override is None else override
+
+        @property
+        def verify_extraction(self) -> bool:
+            """Whether page extraction's verifier runs.
+
+            It is ``advanced.extraction.verify`` when set, else ``verify``.
+            """
+
+            override = self.advanced.extraction.verify
+            return self.verify if override is None else override
+
+        @property
+        def verify_page_breaks(self) -> bool:
+            """Whether page-break verification's verifier runs.
+
+            It is ``advanced.page_breaks.verify`` when set, else ``verify``.
+            """
+
+            override = self.advanced.page_breaks.verify
+            return self.verify if override is None else override
+
+        @property
+        def verify_schema(self) -> bool:
+            """Whether the domain schema's verifier runs.
+
+            It is ``advanced.schema.verify`` when set, else ``verify``.
+            """
+
+            override = self.advanced.schema.verify
+            return self.verify if override is None else override
+
+        @property
+        def verify_survey(self) -> bool:
+            """Whether the survey's verifier runs.
+
+            It is ``advanced.survey.verify`` when set, else ``verify``.
+            """
+
+            override = self.advanced.survey.verify
+            return self.verify if override is None else override
+
+        @property
+        def verify_translation(self) -> bool:
+            """Whether translation's verifier runs.
+
+            It is ``advanced.translation.verify`` when set, else ``verify``.
+            """
+
+            override = self.advanced.translation.verify
+            return self.verify if override is None else override
 
 
 class ProviderEnv(BaseSettings):

@@ -63,16 +63,21 @@ lint-python:
 lint-workflows:
     uv run --locked zizmor --persona=auditor .
 
-# Run the tests in parallel, then the docstring examples in src/, in random order and stop at the first failure; KEEP_GOING=1 runs them all and writes every failure to .cache/test-errors
+# Run the tests in parallel, then the docstring examples in src/, in random order and stop at the first failure, then report their coverage and write coverage_badge.svg; KEEP_GOING=1 runs them all and writes every failure to .cache/test-errors
 test:
     #!/usr/bin/env bash
     set -euo pipefail
     # The tests run in one worker process per CPU (pytest-xdist). The docstring
     # examples run in a pytest session of their own: collecting src/ puts it on
     # sys.path, which the tests forbid so that they use the installed package.
+    # Both sessions write their coverage to .coverage, and the second prints the
+    # report over both. A failure prints no report and leaves the badge as it was.
     if [[ "${KEEP_GOING:-0}" != "1" ]]; then
-        uv run --locked pytest --exitfirst --numprocesses auto
-        exec uv run --locked pytest --exitfirst --doctest-modules src
+        uv run --locked pytest --exitfirst --numprocesses auto --cov --cov-report=
+        uv run --locked pytest --exitfirst --doctest-modules src --cov --cov-append \
+            --cov-report=term-missing --no-cov-on-fail
+        uv run --locked python scripts/write_coverage_badge.py
+        exit 0
     fi
 
     # Run every test and example, show the output as usual, and keep pytest's failure
@@ -81,8 +86,14 @@ test:
     log=".cache/test-output"
     trap 'rm -f "$log"' EXIT
     status=0
-    uv run --locked pytest --numprocesses auto --tb=long -rfE 2>&1 | tee "$log" || status=$?
-    uv run --locked pytest --tb=long -rfE --doctest-modules src 2>&1 | tee -a "$log" || status=$?
+    uv run --locked pytest --numprocesses auto --tb=long -rfE --cov --cov-report= 2>&1 \
+        | tee "$log" || status=$?
+    report="term-missing"
+    if [[ "$status" != "0" ]]; then
+        report=""
+    fi
+    uv run --locked pytest --tb=long -rfE --doctest-modules src --cov --cov-append \
+        --cov-report="$report" --no-cov-on-fail 2>&1 | tee -a "$log" || status=$?
     awk '/^=+ (FAILURES|ERRORS) =+$/ { keep = 1 } keep' "$log" > .cache/test-errors
     # With no failure, keep each session's summary line (an interpreter warning can
     # print after it, so the log's last line is not always the summary).
@@ -90,4 +101,7 @@ test:
         grep -E '^=+ .+ in [0-9.]+s' "$log" > .cache/test-errors || tail -n 1 "$log" > .cache/test-errors
     fi
     echo "Test failures and errors written to .cache/test-errors"
+    if [[ "$status" == "0" ]]; then
+        uv run --locked python scripts/write_coverage_badge.py
+    fi
     exit "$status"

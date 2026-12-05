@@ -88,9 +88,11 @@ Paused after assembly wrote a new document. Check document.json and report.html,
 Check the document in `report.html` before you pay to translate it. Then run the
 same command again. The next run reuses the document and goes on to translation.
 A run in which assembly made only new plain versions or verifier reviews, or no
-request at all, doesn't pause. To run every step without stopping, turn the
-pause off with `--no-pause` (`-np`), `pause: false` in a config file or
-`pause=False` in Python.
+request at all, doesn't pause. In the same way, a run in which translation made
+new translations stops before the domain schema, so you can check them first.
+See [Check the document first](../domain-schema/#check-the-document-first). To
+run every step without stopping, turn the pause off with `--no-pause` (`-np`),
+`pause: false` in a config file or `pause=False` in Python.
 
 ## Choose the model
 

@@ -153,13 +153,15 @@ Assembly joins what the verdicts link, so check the verdicts in `report.html`
 before you pay for assembly. Then run the same command again. The next run
 reuses the survey, the page files and the verdicts and goes on to assembly.
 
-A new PDF therefore takes four runs: the survey, page extraction, page-break
-verification, then assembly. With `translate_to` set, the run that assembles the
-document also translates it, unless assembly asked the model for a decision, a
-chain or the outline. Then that run stops before translation, and a fifth run
-translates the document. See
-[Translate the document](../translation/#check-the-document-first). To run every
-step without stopping, turn the pause off with `--no-pause` (`-np`),
+A new PDF therefore takes up to five runs: the survey, page extraction,
+page-break verification, assembly, then the domain schema. With `translate_to`
+set it can take six, because a run that made new translations stops again before
+the domain schema. The run that assembles the document goes on to the domain
+schema, or to translation when `translate_to` is set, unless assembly asked the
+model for a decision, a chain or the outline. Then that run stops before the
+next step, so you can check the document. See
+[Check the document first](../domain-schema/#check-the-document-first). To run
+every step without stopping, turn the pause off with `--no-pause` (`-np`),
 `pause: false` in a config file or `pause=False` in Python. A run that reuses
 every verdict file never pauses before assembly. A PDF with one page has no
 breaks, so the run that extracts its page pauses before assembly instead.
@@ -173,13 +175,13 @@ When `pages` leaves out a page that has no current page file, pydelity extracts
 the selected pages, judges no break, assembles nothing and warns you:
 
 ```text
-Page-break verification and assembly need a current page file for every page, and page 2 has none. Run pydelity again without --pages (pages in the config file), or with pages that include it, to verify the page breaks and assemble the document.
+Page-break verification, assembly and the domain schema need a current page file for every page, and page 2 has none. Run pydelity again without --pages (pages in the config file), or with pages that include it, to verify the page breaks, assemble the document and make the domain schema.
 ```
 
-The run still completes, and `run.json` records page-break verification and
-assembly as `skipped`, and translation too when `translate_to` is set. A
-`document.json` from an earlier run stays in the folder until assembly runs
-again.
+The run still completes, and `run.json` records page-break verification,
+assembly and the domain schema as `skipped`, and translation too when
+`translate_to` is set. A `document.json` from an earlier run stays in the folder
+until assembly runs again.
 
 ## Choose the model
 

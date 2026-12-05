@@ -3,12 +3,12 @@
 A step's checks find problems in a model's answer, and its hints compare the answer
 with what pydelity measured or the survey found. Checks still failing on the kept
 answer, and hint differences that no verifier accepted, become review issues. So do
-the problems the verifiers of the survey, page extraction, assembly and translation
-find when their corrections are not kept, the ways page-break verification's two
-judgments of a break differ, and what assembly could not do or the outline's model
-reported. Each
-step saves its own issues with its output, and ``run.json`` lists them all. The
-check and hint names are part of the ``run.json`` contract.
+the problems the verifiers of the survey, page extraction, assembly, translation and
+the domain schema find when their corrections are not kept, the ways page-break
+verification's two judgments of a break differ, and what assembly could not do or the
+outline's model reported. Each step saves its own issues with its output, and
+``run.json`` lists them all. The check and hint names are part of the ``run.json``
+contract.
 """
 
 # Standard Library
@@ -96,6 +96,23 @@ type ExtractionHintName = Literal[
 # back: content that no label in the profile fits.
 type ExtractionIssueName = Literal["no_matching_label"]
 
+# The domain schema's checks on each answer, in the order they run: on a proposed
+# schema and its mapping of the document, or on a mapping of the document to a schema
+# the user gave or edited. A failure may send the answer back. A schema the user gave
+# or edited is checked by ``keywords``, ``keys`` and ``verbatim`` before any request.
+type SchemaCheckName = Literal[
+    "keywords",
+    "keys",
+    "printed_keys",
+    "verbatim",
+    "enums",
+    "other_text",
+    "sections",
+    "parts",
+    "paths",
+    "reach",
+]
+
 # The name of what found a review issue, in any step.
 type IssueName = (
     AssemblyCheckName
@@ -107,6 +124,7 @@ type IssueName = (
     | ExtractionCheckName
     | ExtractionHintName
     | ExtractionIssueName
+    | SchemaCheckName
     | SurveyCheckName
     | SurveyHintName
     | TranslationCheckName
@@ -115,7 +133,7 @@ type IssueName = (
 
 # The steps whose problems go on the review list.
 type StepName = Literal[
-    "survey", "extraction", "page_breaks", "assembly", "translation"
+    "survey", "extraction", "page_breaks", "assembly", "translation", "schema"
 ]
 
 # The survey's checks, C1 to C8 in order.
@@ -139,8 +157,8 @@ type SurveyHintName = Literal["rotation_differs", "page_number_differs"]
 # answer back.
 type TranslationCheckName = Literal["translations", "plain_versions"]
 
-# A problem the verifier of the survey, page extraction, assembly or translation found
-# whose correction was not kept.
+# A problem the verifier of the survey, page extraction, assembly, translation or the
+# domain schema found whose correction was not kept.
 type VerifierIssueName = Literal["verifier"]
 
 
@@ -168,7 +186,13 @@ class CheckFailure(_Output):
     as ``kept`` and ``verifier``, the ``item`` and ``entry`` where the piece ends on
     the earlier page, and the ``cell`` of a cell join, such as
     ``{"entry": "p0004-002.3", "field": "join", "item": "p0004-002", "kept":
-    "continue_entry", "verifier": "new_entry"}``."""
+    "continue_entry", "verifier": "new_entry"}``. A domain schema check gives, where
+    they apply, the JSON Pointer of the schema node it is about as ``path``, the
+    heading unit's ID of the outline section it is about as ``section``, the ID of the
+    unit or box it is about as ``part``, and ``before_first_heading`` as ``true`` for
+    the entry for the text before the first heading, such as
+    ``{"path": "/properties/grades"}`` or
+    ``{"path": "/properties/grades/items", "section": "u-p0002-001"}``."""
 
     message: str
     """What is wrong or differs, starting with the name of the check, hint or
@@ -193,8 +217,9 @@ class ReviewIssue(_Output):
     details: dict[str, object]
     """The values the problem is about. A survey hint gives values such as
     ``{"measured": 90, "profile": 0}``, and a check gives its failure's ``details``,
-    such as ``{"item_ref": "t3"}`` on a page or ``{"item": "p0004-002"}`` on a page
-    break. A ``no_matching_label`` issue gives the ``kind`` and ``role`` that no
+    such as ``{"item_ref": "t3"}`` on a page, ``{"item": "p0004-002"}`` on a page
+    break, or ``{"path": "/properties/grades", "section": "u-p0002-001"}`` in the
+    domain schema. A ``no_matching_label`` issue gives the ``kind`` and ``role`` that no
     label fits, with the items' refs and IDs (``item_refs``, ``item_ids``). A
     ``verifier`` issue gives the problem's ``category``, with its ``item_ref`` on a
     page. A ``verdicts_differ`` issue gives the difference's ``details``, with the

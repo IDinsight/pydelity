@@ -2,8 +2,8 @@
 title: pydelity
 description:
   Survey any PDF, extract each page's content, verify its page breaks, assemble
-  it into one document and translate it with Anthropic or OpenAI models, as
-  faithful, structured JSON.
+  it into one document, translate it and make a JSON Schema for its content with
+  Anthropic or OpenAI models, as faithful, structured JSON.
 ---
 
 pydelity turns PDFs into structured JSON with Anthropic or OpenAI models. It
@@ -25,14 +25,19 @@ works in steps:
   it.
 - **Translation**, when you ask for it, adds a translation of each text to
   `document.json`.
+- **The domain schema** proposes a JSON Schema for the PDF's content, the kinds
+  of record it holds and their fields, and says where the document's content
+  goes in it. Give your own schema instead, and pydelity checks it and maps the
+  document to it.
 
 Each step has an optional verifier, a second request to the same model. For the
 survey and page extraction, it reviews the step's answer against the PDF and may
 correct it. For page-break verification, it judges each break a second time
 without seeing the first verdict, and each way the two verdicts differ goes on
-the review list. For assembly and translation, it reviews each answer and may
-correct it. Verifiers are off unless you turn them on, because each one adds
-cost. Every step keeps a list of things for a person to review.
+the review list. For assembly, translation and the domain schema, it reviews
+each answer and may correct it. Verifiers are off unless you turn them on,
+because each one adds cost. Every step keeps a list of things for a person to
+review.
 
 ## Quickstart
 
@@ -77,14 +82,24 @@ cost. Every step keeps a list of things for a person to review.
 
 9. Run the same command a fourth time to assemble the document. pydelity reuses
    the earlier steps' outputs, shows what assembly will likely cost and asks
-   again. It writes `pydelity-output/document/document.json`.
+   again. It writes `pydelity-output/document/document.json` and, when the model
+   decided how content joins or made the outline, stops so you can check it.
 
 10. Reload `report.html` to see the document's units in reading order, its
     outline and its plain versions.
 
+11. Run the same command a fifth time to make the domain schema. pydelity reuses
+    the document, shows what the domain schema will likely cost and asks again.
+    It writes `schema_proposed.json`, a JSON Schema for the PDF's content, and
+    `schema_notes.json`.
+
+12. Reload `report.html` to see the schema and where the document's content goes
+    in it.
+
 To translate the document too, add `--translate-to` and a language tag, such as
-`pydelity document.pdf --translate-to fr`. To run every step at once, add
-`--no-pause`.
+`pydelity document.pdf --translate-to fr`. To use your own schema, add
+`--schema` and its file. To stop once `document.json` is written, add
+`--document-only`. To run every step at once, add `--no-pause`.
 
 See [Install pydelity](start/install/) for other ways to install and the
 platforms PyMuPDF doesn't support, and [Your first run](start/first-survey/) for
@@ -95,17 +110,18 @@ a walkthrough.
 - [Install pydelity](start/install/): install it on Windows, macOS or Linux and
   set an API key.
 - [Your first run](start/first-survey/): follow a PDF from the command line
-  through the survey, page extraction, page-break verification and assembly to
-  the report.
+  through the survey, page extraction, page-break verification, assembly and the
+  domain schema to the report.
 - Guides: keep [settings](guides/configuration/) in a file, use the
   [command line](guides/command-line/) or [Python](guides/python/),
   [extract pages](guides/page-extraction/),
   [verify page breaks](guides/page-breaks/),
   [assemble the document](guides/assembly/),
-  [translate it](guides/translation/), turn on [verifiers](guides/verifiers/),
-  choose [models](guides/models-and-providers/), control [costs](guides/costs/),
-  rerun and resume [runs](guides/reruns/), and read the
-  [output files](guides/outputs/).
+  [translate it](guides/translation/),
+  [make the domain schema](guides/domain-schema/), turn on
+  [verifiers](guides/verifiers/), choose [models](guides/models-and-providers/),
+  control [costs](guides/costs/), rerun and resume [runs](guides/reruns/), and
+  read the [output files](guides/outputs/).
 - [Reference](reference/configuration/): look up exact setting names, files and
   fields.
 - [FAQ](faq/): get short answers to common questions, including what each step

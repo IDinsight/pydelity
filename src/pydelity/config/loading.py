@@ -41,7 +41,7 @@ _FILE_SUFFIXES = (".json", ".yaml", ".yml")
 _INPUT_SHOWN_CHARS = 60
 
 # The top-level settings that hold paths.
-_PATH_SETTINGS = ("output_dir", "pdf")
+_PATH_SETTINGS = ("output_dir", "pdf", "schema")
 
 # Where the settings can come from, besides keywords: a JSON or YAML file, a `Config`,
 # or a mapping of settings.

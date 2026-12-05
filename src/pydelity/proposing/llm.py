@@ -1,0 +1,519 @@
+"""Asking the model for the domain schema, or for the document's place in one.
+
+The proposal request carries the whole PDF, attached as the survey attaches it, then
+one text part: ``Domain schema proposal.`` and the evidence pack. The mapping request,
+for a schema the user gave or edited, carries the PDF, then ``Domain schema
+mapping.``, the evidence pack and the schema. Each ends with a cache point, so retries
+read all of it from the provider's prompt cache. Both go through assembly's
+`run_with_pdf` with the domain schema's model and settings, so they stream, and their
+errors are the domain schema's.
+
+A verifier request carries the PDF and the text part of the answer's request, then the
+answer with the checks it still fails, and a cache point. Its correction is used only
+when it passes every check of the answer's kind; a proposal's corrected schema must
+also hold no ``NaN`` or infinity, which JSON cannot hold.
+"""
+
+# Standard Library
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+
+# Third Party Library
+from pydantic import JsonValue
+
+# Package Library
+from pydelity.assembling.agents import create_verifier_agent
+from pydelity.assembling.llm import StepModel, run_with_pdf
+from pydelity.assembling.prompts import review_text
+from pydelity.assembling.schemas import (
+    AnswerVerification,
+    DocumentFile,
+    SchemaCheckResult,
+)
+from pydelity.config.schemas import Config
+from pydelity.proposing.agents import (
+    SCHEMA_LABEL,
+    create_mapper_agent,
+    create_proposer_agent,
+)
+from pydelity.proposing.prompts import (
+    EvidencePack,
+    mapper_instructions,
+    mapping_request,
+    proposal_request,
+    proposer_instructions,
+    verifier_instructions,
+)
+from pydelity.proposing.schemas import (
+    MappingAnswer,
+    MappingVerifierVerdict,
+    ProposalAnswer,
+    ProposalVerifierVerdict,
+)
+from pydelity.proposing.validators import (
+    check_results,
+    run_mapping_checks,
+    run_proposal_checks,
+)
+from pydelity.providers.profiles import PdfTransport
+from pydelity.review import CheckFailure, SchemaCheckName
+from pydelity.utils.fingerprints import canonical_json
+from pydelity.utils.pdf import PdfInfo
+
+# The names of the domain schema's agents that map the document to a given schema,
+# propose a schema and review an answer, in the ledger and in errors.
+MAPPER = "mapper"
+PROPOSER = "proposer"
+VERIFIER = "verifier"
+
+
+def _correction_failures(
+    corrected: ProposalAnswer, *, document: DocumentFile, printed: Sequence[str]
+) -> dict[SchemaCheckName, list[CheckFailure]]:
+    """Run every check on a proposal's correction, and refuse a schema JSON cannot hold.
+
+    Parameters
+    ----------
+    corrected
+        The verifier's corrected proposal.
+    document
+        The contents of ``document.json``.
+    printed
+        Every printed text of the evidence pack.
+
+    Returns
+    -------
+    dict[SchemaCheckName, list[CheckFailure]]
+        Each check's failures, with one more ``keywords`` failure when the schema
+        holds ``NaN`` or an infinity.
+    """
+
+    failures = run_proposal_checks(corrected, document=document, printed=printed)
+    try:
+        canonical_json(corrected.domain_schema)
+    except ValueError:
+        failures["keywords"] = [
+            *failures["keywords"],
+            CheckFailure(
+                details={"path": ""},
+                message="keywords: the schema holds NaN or an infinity, which JSON "
+                "does not allow",
+                page_index=None,
+            ),
+        ]
+    return failures
+
+
+def _verification[VerdictT: MappingVerifierVerdict | ProposalVerifierVerdict](
+    verdict: VerdictT,
+    *,
+    attempts: int,
+    checks: Sequence[SchemaCheckResult],
+    verification_type: type[AnswerVerification[VerdictT]],
+) -> AnswerVerification[VerdictT]:
+    """Record the verifier's review, using its correction when it passes every check.
+
+    Parameters
+    ----------
+    verdict
+        The verdict the verifier gave.
+    attempts
+        How many verdicts the verifier gave.
+    checks
+        Each check's result on the verdict's correction, empty when it has none.
+    verification_type
+        The review's model for the kind of answer reviewed.
+
+    Returns
+    -------
+    AnswerVerification[VerdictT]
+        The review, with the checks a correction that is not used still fails.
+    """
+
+    applied = verdict.corrected is not None and all(check.passed for check in checks)
+    return verification_type(
+        attempts=attempts,
+        correction_applied=applied,
+        correction_failures=[]
+        if applied
+        else [check for check in checks if not check.passed],
+        verdict=verdict,
+    )
+
+
+@dataclass(frozen=True)
+class MappingResult:
+    """The mapper's accepted answer.
+
+    Attributes
+    ----------
+    answer
+        The accepted answer.
+    attempts
+        How many answers the model gave: 1 plus the retries used.
+    failures
+        Each check's failures on the accepted answer, in the order the checks run.
+    """
+
+    answer: MappingAnswer
+    attempts: int
+    failures: dict[SchemaCheckName, list[CheckFailure]]
+
+
+@dataclass(frozen=True)
+class ProposalResult:
+    """The proposer's accepted answer.
+
+    Attributes
+    ----------
+    answer
+        The accepted answer.
+    attempts
+        How many answers the model gave: 1 plus the retries used.
+    failures
+        Each check's failures on the accepted answer, in the order the checks run.
+    """
+
+    answer: ProposalAnswer
+    attempts: int
+    failures: dict[SchemaCheckName, list[CheckFailure]]
+
+
+async def ask_mapper(  # noqa: PLR0913 - the request's parts and the PDF
+    pack: EvidencePack,
+    *,
+    config: Config,
+    document: DocumentFile,
+    model: StepModel,
+    on_attached: Callable[[PdfTransport], None],
+    pdf: PdfInfo,
+    schema: Mapping[str, JsonValue],
+) -> MappingResult:
+    """Attach the PDF and ask the model to map the document to a schema, with checks.
+
+    The PDF is attached as in `ask_proposer`.
+
+    Parameters
+    ----------
+    pack
+        The document's evidence pack.
+    config
+        The run's settings, for the upload and the output folder.
+    document
+        The contents of ``document.json``, which the answer's entries are checked
+        against.
+    model
+        The domain schema's model and settings. Requests are recorded for the
+        mapper, with no page and no target.
+    on_attached
+        Called with how the request carries the PDF, each time the PDF is attached,
+        before the request is sent.
+    pdf
+        The PDF.
+    schema
+        The schema the user gave or edited.
+
+    Returns
+    -------
+    MappingResult
+        The accepted answer, the number of answers and the checks it still fails.
+
+    Raises
+    ------
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large,
+        or a request fails after the provider retries.
+    SchemaError
+        If the model refuses, runs out of output tokens, or never gives an answer
+        that matches the answer format.
+    """
+
+    prompts = mapping_request(
+        pack, instructions=model.settings.instructions, schema=schema
+    )
+    created = create_mapper_agent(
+        check_retries=model.settings.check_retries,
+        document=document,
+        instructions=prompts.system_message,
+        model=model.model.for_agent(agent=MAPPER),
+        schema=schema,
+    )
+    result = await run_with_pdf(
+        created,
+        config=config,
+        model=model,
+        on_attached=on_attached,
+        pdf=pdf,
+        texts=[prompts.user_message],
+        where=f"{SCHEMA_LABEL}, {MAPPER}",
+    )
+    return MappingResult(
+        answer=result.output,
+        attempts=result.usage.requests,
+        failures=run_mapping_checks(result.output, document=document, schema=schema),
+    )
+
+
+async def ask_proposer(  # noqa: PLR0913 - the request's parts and the PDF
+    pack: EvidencePack,
+    *,
+    config: Config,
+    document: DocumentFile,
+    model: StepModel,
+    on_attached: Callable[[PdfTransport], None],
+    pdf: PdfInfo,
+) -> ProposalResult:
+    """Attach the PDF and ask the model for the domain schema, with the checks enforced.
+
+    The PDF's upload on the step's provider is reused or made, or the PDF goes inside
+    the request when the upload fails. If the provider answers that it no longer has
+    the uploaded file, the PDF is uploaded again once and the request starts over.
+
+    Parameters
+    ----------
+    pack
+        The document's evidence pack.
+    config
+        The run's settings, for the upload and the output folder.
+    document
+        The contents of ``document.json``, which the answer's entries are checked
+        against.
+    model
+        The domain schema's model and settings. Requests are recorded for the
+        proposer, with no page and no target.
+    on_attached
+        Called with how the request carries the PDF, each time the PDF is attached,
+        before the request is sent.
+    pdf
+        The PDF.
+
+    Returns
+    -------
+    ProposalResult
+        The accepted answer, the number of answers and the checks it still fails.
+
+    Raises
+    ------
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large,
+        or a request fails after the provider retries.
+    SchemaError
+        If the model refuses, runs out of output tokens, or never gives an answer
+        that matches the answer format and holds a schema JSON can hold.
+    """
+
+    prompts = proposal_request(pack, instructions=model.settings.instructions)
+    created = create_proposer_agent(
+        check_retries=model.settings.check_retries,
+        document=document,
+        instructions=prompts.system_message,
+        model=model.model.for_agent(agent=PROPOSER),
+        printed=pack.printed,
+    )
+    result = await run_with_pdf(
+        created,
+        config=config,
+        model=model,
+        on_attached=on_attached,
+        pdf=pdf,
+        texts=[prompts.user_message],
+        where=f"{SCHEMA_LABEL}, {PROPOSER}",
+    )
+    return ProposalResult(
+        answer=result.output,
+        attempts=result.usage.requests,
+        failures=run_proposal_checks(
+            result.output, document=document, printed=pack.printed
+        ),
+    )
+
+
+async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
+    pack: EvidencePack,
+    *,
+    answer: MappingAnswer,
+    config: Config,
+    document: DocumentFile,
+    model: StepModel,
+    on_attached: Callable[[PdfTransport], None],
+    pdf: PdfInfo,
+    schema: Mapping[str, JsonValue],
+) -> AnswerVerification[MappingVerifierVerdict]:
+    """Attach the PDF and ask the verifier to review a mapping, checks enforced.
+
+    The PDF is attached as for the mapping's request.
+
+    Parameters
+    ----------
+    pack
+        The document's evidence pack.
+    answer
+        The mapper's accepted answer.
+    config
+        The run's settings, for the upload and the output folder.
+    document
+        The contents of ``document.json``.
+    model
+        The domain schema's model and settings. Requests are recorded for the
+        verifier, with no page and no target.
+    on_attached
+        Called with how the request carries the PDF, each time the PDF is attached,
+        before the request is sent.
+    pdf
+        The PDF.
+    schema
+        The schema the user gave or edited.
+
+    Returns
+    -------
+    AnswerVerification[MappingVerifierVerdict]
+        The review, with whether its correction is used.
+
+    Raises
+    ------
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large,
+        or a request fails after the provider retries.
+    SchemaError
+        If the verifier refuses, runs out of output tokens, or never gives a verdict
+        that matches the verdict format.
+    """
+
+    def check_correction(
+        verdict: MappingVerifierVerdict,
+    ) -> dict[SchemaCheckName, list[CheckFailure]]:
+        """Run the checks on the verdict's correction, if it has one."""
+
+        corrected = verdict.corrected
+        if corrected is None:
+            return {}
+        return run_mapping_checks(corrected, document=document, schema=schema)
+
+    label = f"{SCHEMA_LABEL}, {VERIFIER}"
+    created = create_verifier_agent(
+        check_retries=model.settings.check_retries,
+        correction_failures=check_correction,
+        instructions=verifier_instructions(
+            mapper_instructions(None), instructions=model.settings.instructions
+        ),
+        label=label,
+        model=model.model.for_agent(agent=VERIFIER),
+        verdict_type=MappingVerifierVerdict,
+    )
+    result = await run_with_pdf(
+        created,
+        config=config,
+        model=model,
+        on_attached=on_attached,
+        pdf=pdf,
+        texts=[
+            mapping_request(pack, instructions=None, schema=schema).user_message,
+            review_text(
+                answer,
+                failures=run_mapping_checks(answer, document=document, schema=schema),
+            ),
+        ],
+        where=label,
+    )
+    attempts = result.usage.requests
+    return _verification(
+        result.output,
+        attempts=attempts,
+        checks=check_results(check_correction(result.output), attempts=attempts),
+        verification_type=AnswerVerification[MappingVerifierVerdict],
+    )
+
+
+async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
+    pack: EvidencePack,
+    *,
+    answer: ProposalAnswer,
+    config: Config,
+    document: DocumentFile,
+    model: StepModel,
+    on_attached: Callable[[PdfTransport], None],
+    pdf: PdfInfo,
+) -> AnswerVerification[ProposalVerifierVerdict]:
+    """Attach the PDF and ask the verifier to review a proposal, checks enforced.
+
+    The PDF is attached as for the proposal's request.
+
+    Parameters
+    ----------
+    pack
+        The document's evidence pack.
+    answer
+        The proposer's accepted answer.
+    config
+        The run's settings, for the upload and the output folder.
+    document
+        The contents of ``document.json``.
+    model
+        The domain schema's model and settings. Requests are recorded for the
+        verifier, with no page and no target.
+    on_attached
+        Called with how the request carries the PDF, each time the PDF is attached,
+        before the request is sent.
+    pdf
+        The PDF.
+
+    Returns
+    -------
+    AnswerVerification[ProposalVerifierVerdict]
+        The review, with whether its correction is used.
+
+    Raises
+    ------
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large,
+        or a request fails after the provider retries.
+    SchemaError
+        If the verifier refuses, runs out of output tokens, or never gives a verdict
+        that matches the verdict format.
+    """
+
+    def check_correction(
+        verdict: ProposalVerifierVerdict,
+    ) -> dict[SchemaCheckName, list[CheckFailure]]:
+        """Run the checks on the verdict's correction, if it has one."""
+
+        corrected = verdict.corrected
+        if corrected is None:
+            return {}
+        return _correction_failures(corrected, document=document, printed=pack.printed)
+
+    label = f"{SCHEMA_LABEL}, {VERIFIER}"
+    created = create_verifier_agent(
+        check_retries=model.settings.check_retries,
+        correction_failures=check_correction,
+        instructions=verifier_instructions(
+            proposer_instructions(None), instructions=model.settings.instructions
+        ),
+        label=label,
+        model=model.model.for_agent(agent=VERIFIER),
+        verdict_type=ProposalVerifierVerdict,
+    )
+    result = await run_with_pdf(
+        created,
+        config=config,
+        model=model,
+        on_attached=on_attached,
+        pdf=pdf,
+        texts=[
+            proposal_request(pack, instructions=None).user_message,
+            review_text(
+                answer,
+                failures=run_proposal_checks(
+                    answer, document=document, printed=pack.printed
+                ),
+            ),
+        ],
+        where=label,
+    )
+    attempts = result.usage.requests
+    return _verification(
+        result.output,
+        attempts=attempts,
+        checks=check_results(check_correction(result.output), attempts=attempts),
+        verification_type=AnswerVerification[ProposalVerifierVerdict],
+    )

@@ -27,10 +27,12 @@ pydelity [OPTIONS] [pdf]
   &lt;provider&gt;:&lt;model-id&gt; with provider anthropic or openai. If unset,
   the survey uses anthropic:claude-opus-5-5, page extraction uses
   anthropic:claude-opus-5-5, page-break verification uses
-  anthropic:claude-opus-5-5, assembly uses anthropic:claude-opus-5-5 and
-  translation uses anthropic:claude-opus-5-5. advanced.extraction.model,
-  advanced.page_breaks.model, advanced.assembly.model and
-  advanced.translation.model in the config file override it for their step.
+  anthropic:claude-opus-5-5, assembly uses anthropic:claude-opus-5-5,
+  translation uses anthropic:claude-opus-5-5 and the domain schema uses
+  anthropic:claude-opus-5-5. advanced.extraction.model,
+  advanced.page_breaks.model, advanced.assembly.model,
+  advanced.translation.model and advanced.schema.model in the config file
+  override it for their step.
 - `--max-cost`, `-mc` `USD`: The most the output folder's model requests may
   cost, in US dollars.
 - `--overwrite`, `-o`: Redo steps whose outputs could be reused.
@@ -42,6 +44,10 @@ pydelity [OPTIONS] [pdf]
   language, as a BCP-47 tag such as fr; no translation if unset.
 - `--no-plain-text`, `-npt`: Give the text in document.json no new plain
   versions. Plain versions it already holds are kept.
+- `--schema`, `-s` `FILE`: A JSON file holding your own domain schema. pydelity
+  checks it and maps the document's outline to it instead of proposing a schema.
+- `--document-only`, `-do`: End the run once document.json is written, and
+  translated with --translate-to, with no domain schema.
 - `--yes`, `-y`: Go ahead without asking, even over max_cost (after its
   warning).
 - `--verbose`, `-v`: Also show progress and details, such as the settings in
@@ -53,8 +59,10 @@ pydelity [OPTIONS] [pdf]
 
 - `0`: The run completed, with or without review issues.
 - `1`: The run failed: a provider error, a survey, page extraction, page-break
-  verification, assembly or translation error, or an unexpected error.
-- `2`: A setting, the API key or the PDF is invalid.
+  verification, assembly, translation or domain schema error, or an unexpected
+  error.
+- `2`: A setting, the API key, the PDF or a domain schema the user gave is
+  invalid.
 - `3`: The run stopped at the user's answer, or because input is not a terminal
   and `--yes` was not given.
 - `130`: The run was interrupted with Ctrl+C.

@@ -330,7 +330,7 @@ def test_an_estimate_and_a_run_s_confirmation_hold_no_maximum_cost(
             "reused",
             "verifier",
         }
-    ] * 4
+    ] * 5
 
 
 def test_an_unpriced_model_trips_max_cost_with_no_projection(
@@ -502,9 +502,9 @@ def test_estimate_writes_nothing_and_a_reusable_survey_costs_nothing(
 
     Before the first run, the survey would pause the run, so only the survey is
     estimated. After a run through every step with the verifiers on, the survey,
-    every page file, every verdict file and assembly's answers are reused, so no
-    step's figures include a verifier. The estimate also reports the folder's spend
-    so far.
+    every page file, every verdict file, assembly's answers and the domain schema's
+    notes are reused, so no step's figures include a verifier. The estimate also
+    reports the folder's spend so far.
     """
 
     mock = mock_providers(**canned_answers(_SCAN), survey_verdicts=[survey_verdict()])
@@ -531,6 +531,7 @@ def test_estimate_writes_nothing_and_a_reusable_survey_costs_nothing(
         ("extraction", True, False),
         ("page_breaks", True, False),
         ("assembly", True, False),
+        ("schema", True, False),
     ]
     assert (after.expected_usd, after.over_max_cost) == (0, False)
     assert run.record is not None
@@ -662,10 +663,10 @@ def test_the_estimate_adds_translation_only_with_translate_to_and_its_verifier_w
 ) -> None:
     """Translation is estimated only when ``translate_to`` is set.
 
-    Without it, the estimate ends with assembly. With it, translation comes last,
-    counting a batch of translations and a batch of their plain versions with
-    their check retries, and doubling its requests only when its verifier is on.
-    The run's figures are the steps' sums.
+    Without it, the domain schema follows assembly. With it, translation comes
+    between them, counting a batch of translations and a batch of their plain
+    versions with their check retries, and doubling its requests only when its
+    verifier is on. The run's figures are the steps' sums.
     """
 
     mock = mock_providers(answers=[survey_answer()])
@@ -681,11 +682,11 @@ def test_the_estimate_adds_translation_only_with_translate_to_and_its_verifier_w
 
     assert mock.requests == []
     assert [[step.name for step in estimate.steps] for estimate in estimates] == [
-        ["survey", "extraction", "page_breaks", "assembly"],
-        ["survey", "extraction", "page_breaks", "assembly", "translation"],
-        ["survey", "extraction", "page_breaks", "assembly", "translation"],
+        ["survey", "extraction", "page_breaks", "assembly", "schema"],
+        ["survey", "extraction", "page_breaks", "assembly", "translation", "schema"],
+        ["survey", "extraction", "page_breaks", "assembly", "translation", "schema"],
     ]
-    without, with_verifier = (estimate.steps[-1] for estimate in estimates[1:])
+    without, with_verifier = (estimate.steps[4] for estimate in estimates[1:])
     assert [
         (step.model, step.pages, step.breaks, step.requests_max, step.verifier)
         for step in (without, with_verifier)
@@ -711,9 +712,11 @@ def test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_
     its page-break requests with theirs, and assembly a chain for the break, the
     outline and the plain versions with theirs, with each step's verifier requests
     only when the verifier is on, which the step's estimate says. With the
-    verifiers on, assembly also counts a decision for the break. With only page 2
-    selected, page 1 would have no page file, so the run would judge no break and
-    not assemble, and the estimate leaves both steps out. The run's figures are the
+    verifiers on, assembly also counts a decision for the break. The domain schema
+    counts its proposal with its check retries, and a verifier request for each
+    attempt only with its verifier on. With only page 2 selected, page 1 would have
+    no page file, so the run would judge no break, not assemble and make no domain
+    schema, and the estimate leaves those steps out. The run's figures are the
     steps' sums.
     """
 
@@ -730,8 +733,8 @@ def test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_
 
     assert mock.requests == []
     assert [[step.name for step in estimate.steps] for estimate in estimates] == [
-        ["survey", "extraction", "page_breaks", "assembly"],
-        ["survey", "extraction", "page_breaks", "assembly"],
+        ["survey", "extraction", "page_breaks", "assembly", "schema"],
+        ["survey", "extraction", "page_breaks", "assembly", "schema"],
         ["survey", "extraction"],
         ["survey", "extraction"],
     ]
@@ -770,7 +773,17 @@ def test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_
         ("anthropic:claude-opus-5-5", None, None, 9, False),
         ("anthropic:claude-opus-5-5", None, None, 24, True),
     ]
-    for without, with_verifier in (pages[:2], pages[2:], breaks, assembly):
+    schema = [estimate.steps[4] for estimate in estimates[:2]]
+    # One proposal with three attempts, and with the verifier on a verifier request
+    # for each attempt.
+    assert [
+        (step.model, step.pages, step.breaks, step.requests_max, step.verifier)
+        for step in schema
+    ] == [
+        ("anthropic:claude-opus-5-5", None, None, 3, False),
+        ("anthropic:claude-opus-5-5", None, None, 6, True),
+    ]
+    for without, with_verifier in (pages[:2], pages[2:], breaks, assembly, schema):
         assert without.expected_usd is not None
         assert with_verifier.expected_usd is not None
         assert without.expected_usd < with_verifier.expected_usd
@@ -796,19 +809,20 @@ def test_the_estimate_leaves_plain_versions_out_with_plain_text_off(
     )
 
     assert mock.requests == []
-    assert [(step.name, step.requests_max) for step in plain.steps[3:]] == [
+    assert [(step.name, step.requests_max) for step in plain.steps[3:5]] == [
         ("assembly", 9),
         ("translation", 6),
     ]
-    assert [(step.name, step.requests_max) for step in no_plain.steps[3:]] == [
+    assert [(step.name, step.requests_max) for step in no_plain.steps[3:5]] == [
         ("assembly", 6),
         ("translation", 3),
     ]
-    for with_plain, without in zip(plain.steps[3:], no_plain.steps[3:], strict=True):
+    for with_plain, without in zip(plain.steps[3:5], no_plain.steps[3:5], strict=True):
         assert with_plain.expected_usd is not None
         assert without.expected_usd is not None
         assert 0 < without.expected_usd < with_plain.expected_usd
     assert no_plain.steps[:3] == plain.steps[:3]
+    assert no_plain.steps[5:] == plain.steps[5:]
 
 
 @pytest.mark.parametrize(("neighbor_pages", "images"), [(0, 5), (2, 19)])
