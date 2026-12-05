@@ -118,13 +118,14 @@ A problem a person should review.
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
   `form_fields`, `text_dropped`, `text_added`, `images_dropped` or
-  `no_matching_label` or one of `keywords`, `keys`, `verbatim`, `enums`,
-  `other_text`, `sections`, `paths` or one of `labels`, `regions`, `rotation`,
-  `page_numbering`, `artifacts`, `writing_direction`, `languages`,
-  `artifact_label` or one of `rotation_differs`, `page_number_differs` or one of
-  `translations`, `plain_versions` or `verifier`; required): What found the
-  problem: a check, a hint or another source. `step` says whose, since two steps
-  can have checks and hints of the same name.
+  `no_matching_label` or one of `keywords`, `keys`, `printed_keys`, `verbatim`,
+  `enums`, `other_text`, `sections`, `parts`, `paths`, `reach` or one of
+  `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
+  `writing_direction`, `languages`, `artifact_label` or one of
+  `rotation_differs`, `page_number_differs` or one of `translations`,
+  `plain_versions` or `verifier`; required): What found the problem: a check, a
+  hint or another source. `step` says whose, since two steps can have checks and
+  hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a

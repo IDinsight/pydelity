@@ -30,17 +30,22 @@ from pydelity.errors import (
 )
 from pydelity.proposing import domain_schema
 from pydelity.proposing.prompts import evidence_pack
+from pydelity.proposing.schemas import BeforeFirstHeadingAnswer, PartNote
+from pydelity.proposing.validators import OTHER_TEXT_SCHEMA
 from tests.fixtures.mock_providers import REFUSAL, MockProviders, RecordedRequest
 
 # The 2-page scanned test PDF, with no text layer.
 _SCAN = "irs_form_1040a_1965_scan.pdf"
 
-# A mapping of the scanned PDF's outline to the user's schema.
-_MAPPING = {
+# A mapping of the scanned PDF's outline to the user's schema, with the table under its
+# second heading given a place of its own.
+_MAPPING: dict[str, Any] = {
+    "before_first_heading": None,
+    "parts": [{"id": "u-p0001-006", "path": "/properties/lines/items"}],
     "sections": [
         {"path": "/properties/lines/items", "reason": None, "unit": "u-p0000-001"},
         {"path": None, "reason": "No dependents here.", "unit": "u-p0001-005"},
-    ]
+    ],
 }
 
 # A ``schema_proposed.json`` the user broke, with a syntax error at line 3, column 17.
@@ -50,10 +55,21 @@ _NOT_JSON = '{\n  "type": "object",\n  "properties": ,\n}\n'
 _OPENAI = "openai:gpt-6.2-astra"
 
 # A user's schema with an enum value the scanned PDF does not print, no place for
-# text that fits no record type, and an annotation pydelity does not use.
+# text that fits no record type, an annotation pydelity does not use, an array keyed by
+# a number the document need not print, and one keyed by position.
 _USER_SCHEMA = {
     "additionalProperties": False,
     "properties": {
+        "amounts": {
+            "items": {
+                "additionalProperties": False,
+                "properties": {"cents": {"type": "integer"}},
+                "required": ["cents"],
+                "type": "object",
+            },
+            "type": "array",
+            "x-key": ["cents"],
+        },
         "lines": {
             "items": {
                 "additionalProperties": False,
@@ -67,9 +83,19 @@ _USER_SCHEMA = {
             "type": "array",
             "x-key": ["number"],
             "x-source": "the tax office",
-        }
+        },
+        "signatures": {
+            "items": {
+                "additionalProperties": False,
+                "properties": {"name": {"type": "string"}},
+                "required": ["name"],
+                "type": "object",
+            },
+            "type": "array",
+            "x-key": "position",
+        },
     },
-    "required": ["lines"],
+    "required": ["amounts", "lines", "signatures"],
     "type": "object",
 }
 
@@ -261,6 +287,23 @@ def _undo_correction(proposal: dict[str, Any]) -> tuple[bytes, int]:
     return path.read_bytes(), path.stat().st_mtime_ns
 
 
+def _unit_ref(unit_id: str) -> str:
+    """Write the report's link to a unit's card.
+
+    Parameters
+    ----------
+    unit_id
+        The unit's ID.
+
+    Returns
+    -------
+    str
+        The link's HTML.
+    """
+
+    return f'<a class="ref" href="#unit-{unit_id}">{unit_id}</a>'
+
+
 def _write_user_schema() -> Path:
     """Write the user's schema to ``my_schema.json``.
 
@@ -317,7 +360,8 @@ def test_a_kept_correction_left_as_it_is_is_reused_with_no_request(
 ) -> None:
     """A ``schema_proposed.json`` holding the verifier's kept correction is pydelity's.
 
-    The verifier shortens the proposal's description, and the correction is kept. A
+    The verifier shortens the proposal's description, the correction is kept, and
+    the report's domain schema section says the verifier corrected the answer. A
     rerun with the same inputs takes the file for pydelity's proposal, sends no
     request, and leaves the correction in the file.
     """
@@ -333,6 +377,12 @@ def test_a_kept_correction_left_as_it_is_is_reused_with_no_request(
     pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
     path = Path("out/schema_proposed.json")
     assert json.loads(path.read_text(encoding="utf-8")) == corrected["domain_schema"]
+    html = Path("out/report.html").read_text(encoding="utf-8")
+    start = html.index('id="domain-schema-title"')
+    assert (
+        "<dt>Verifier</dt><dd>1 of 1 answers reviewed: 0 passed, 1 corrected, 0 "
+        "listed for review</dd>"
+    ) in html[start : html.index("</section>", start)]
     sent = len(mock.requests)
 
     again = pydelity.run(pdf, advanced=advanced, output_dir="out", pause=False)
@@ -349,7 +399,7 @@ def test_a_mapping_failing_a_check_goes_back_and_is_kept_with_its_issue(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
 ) -> None:
-    """A mapping failing ``sections`` and ``paths`` is asked again, then kept.
+    """A mapping failing ``sections``, ``parts`` and ``paths`` is asked again, and kept.
 
     The second request names every failure of the first. The last mapping still
     leaves a section out, so it is kept with a review issue naming that section,
@@ -357,14 +407,18 @@ def test_a_mapping_failing_a_check_goes_back_and_is_kept_with_its_issue(
     """
 
     unknown_path = {
+        "before_first_heading": None,
+        "parts": [{"id": "u-p0000-001", "path": "/properties/lines/items"}],
         "sections": [
             {"path": "/properties/nope", "reason": None, "unit": "u-p0000-001"}
-        ]
+        ],
     }
     one_section = {
+        "before_first_heading": None,
+        "parts": [],
         "sections": [
             {"path": "/properties/lines/items", "reason": None, "unit": "u-p0000-001"}
-        ]
+        ],
     }
     mock = mock_providers(
         **canned_answers(_SCAN), mapping_answers=[unknown_path, one_section]
@@ -382,6 +436,7 @@ def test_a_mapping_failing_a_check_goes_back_and_is_kept_with_its_issue(
     assert (first.agent, retried.agent) == ("mapper", "mapper")
     sent_back = "\n".join(retried.texts)
     assert "paths: sections[0] (u-p0000-001)" in sent_back
+    assert "parts: parts[0] names u-p0000-001, the heading unit" in sent_back
     assert "sections: u-p0001-005 is not in sections" in sent_back
     notes = result.schema_notes
     assert notes is not None
@@ -390,6 +445,7 @@ def test_a_mapping_failing_a_check_goes_back_and_is_kept_with_its_issue(
     ]
     assert {(check.name, check.attempts, check.passed) for check in notes.checks} == {
         ("sections", 2, False),
+        ("parts", 2, True),
         ("paths", 2, True),
     }
     assert result.record is not None
@@ -435,15 +491,157 @@ def test_a_proposal_failing_a_check_goes_back_with_its_failures_and_passes(
         for name in (
             "keywords",
             "keys",
+            "printed_keys",
             "verbatim",
             "enums",
             "other_text",
             "sections",
+            "parts",
             "paths",
+            "reach",
         )
     }
     saved = json.loads(Path("out/schema_proposed.json").read_text(encoding="utf-8"))
     assert saved == proposal["domain_schema"]
+
+
+def test_a_proposal_maps_the_cover_and_places_a_unit_and_a_box_inside_a_box(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """The pack lists the boxes, and the proposal places the cover, a unit and a box.
+
+    The cover comes before the first heading, and a table sits in a box inside
+    another box. The pack lists each box with the box it sits in. The notes keep
+    the cover's place and each part with its heading path and pages, and a part
+    naming no unit or box is kept with a review issue, since no retry is allowed.
+    The report shows each entry and the issue.
+    """
+
+    page = page_answer(
+        page_item(text="Annual plan"),
+        page_item(label="Heading", role="heading", text="Grade 3"),
+        page_item(text="Learners read every day."),
+        page_item("table", container="b2", table=table([["Term"], ["Term 1"]])),
+    )
+    page["containers"] = [
+        {"box": [50, 50, 950, 950], "container": None, "label": "Plan", "ref": "b1"},
+        {"box": [60, 60, 940, 940], "container": "b1", "label": "Grid", "ref": "b2"},
+    ]
+    outline = {
+        "left_out": [],
+        "nodes": [{"parent": None, "unit": "u-p0000-002"}],
+        "unmatched": [],
+    }
+
+    def record(field: str) -> dict[str, object]:
+        """Write an array of objects keyed by one printed field."""
+
+        return {
+            "items": {
+                "additionalProperties": False,
+                "properties": {field: {"type": "string", "x-verbatim": True}},
+                "required": [field],
+                "type": "object",
+            },
+            "type": "array",
+            "x-key": [field],
+        }
+
+    proposal = {
+        "before_first_heading": {"path": "/properties/cover", "reason": None},
+        "domain_schema": {
+            "additionalProperties": False,
+            "properties": {
+                "cover": {
+                    "additionalProperties": False,
+                    "properties": {"title": {"type": "string", "x-verbatim": True}},
+                    "required": ["title"],
+                    "type": "object",
+                },
+                "grades": record("name"),
+                "other_text": OTHER_TEXT_SCHEMA,
+                "terms": record("term"),
+            },
+            "required": ["cover", "grades", "other_text", "terms"],
+            "type": "object",
+        },
+        "parts": [
+            {"id": "u-p0000-003", "path": "/properties/other_text"},
+            {"id": "c-p0000-c02", "path": "/properties/terms/items"},
+            {"id": "u-p0009-001", "path": "/properties/other_text"},
+        ],
+        "sections": [
+            {"path": "/properties/grades/items", "reason": None, "unit": "u-p0000-002"}
+        ],
+    }
+
+    mock, document = assemble_pdf(
+        [page],
+        outline_answers=[outline],
+        proposal_answers=[proposal],
+        run={"advanced": {"schema": {"check_retries": 0}}},
+    )
+
+    (request,) = _schema_requests(mock)
+    pack = evidence_pack(document)
+    assert any(pack.text in text for text in request.texts)
+    assert [line for line in _pack_lines(pack.text) if "box" in line] == [
+        {"box": "c-p0000-c01", "label": "Plan", "pages": [0]},
+        {
+            "box": "c-p0000-c02",
+            "container": "c-p0000-c01",
+            "label": "Grid",
+            "pages": [0],
+        },
+    ]
+    notes = pydelity.load("out").schema_notes
+    assert notes is not None
+    assert notes.before_first_heading == BeforeFirstHeadingAnswer(
+        path="/properties/cover", reason=None
+    )
+    assert notes.parts == [
+        PartNote(
+            heading_path=["Grade 3"],
+            id="u-p0000-003",
+            pages=[0],
+            path="/properties/other_text",
+        ),
+        PartNote(
+            heading_path=["Grade 3"],
+            id="c-p0000-c02",
+            pages=[0],
+            path="/properties/terms/items",
+        ),
+        PartNote(
+            heading_path=[], id="u-p0009-001", pages=[], path="/properties/other_text"
+        ),
+    ]
+    failed = {check.name for check in notes.checks if not check.passed}
+    assert failed == {"parts"}
+    (issue,) = notes.issues
+    assert (issue.check, issue.details) == ("parts", {"part": "u-p0009-001"})
+    html = Path("out/report.html").read_text(encoding="utf-8")
+    start = html.index('id="domain-schema-title"')
+    section = html[start : html.index("</section>", start)]
+    assert "<dt>Before the first heading</dt><dd>mapped</dd>" in section
+    assert "<dt>Units and boxes</dt><dd>3 placed on their own</dd>" in section
+    for row in (
+        ("Before the first heading", "-", "/properties/cover"),
+        ("Grade 3", _unit_ref("u-p0000-003"), "/properties/other_text"),
+        ("Grade 3", "<code>c-p0000-c02</code>", "/properties/terms/items"),
+        ("-", _unit_ref("u-p0009-001"), "/properties/other_text"),
+    ):
+        where, part, path = row
+        assert (
+            f'<tr><td>{where}</td><td>{part}</td><td><code dir="ltr">{path}</code>'
+            "</td></tr>"
+        ) in section
+    start = html.index('id="review-title"')
+    review = html[start : html.index("</section>", start)]
+    assert f"<tr><td>parts</td><td>{_unit_ref('u-p0009-001')}</td>" in review
 
 
 def test_a_proposed_schema_that_is_not_json_stops_the_run_and_is_left_as_it_is(
@@ -558,6 +756,38 @@ def test_a_schema_request_that_could_pass_max_cost_needs_allowing(
     assert allowed.schema_notes is not None
 
 
+def test_a_user_schema_for_a_document_with_no_units_needs_no_request(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A document with no units and no sections has nothing to map to a user schema.
+
+    No request is made, the notes hold no entry and no answer, and the report says
+    that no verifier ran and that there is nothing to map.
+    """
+
+    outline = {"left_out": [], "nodes": [], "unmatched": []}
+    schema = _write_user_schema()
+
+    mock, document = assemble_pdf(
+        [page_answer()], outline_answers=[outline], run={"schema": str(schema)}
+    )
+
+    assert (document.units, document.outline.nodes) == ([], [])
+    assert "mapper" not in _model_agents(mock)
+    assert "proposer" not in _model_agents(mock)
+    notes = pydelity.load("out").schema_notes
+    assert notes is not None
+    assert (notes.schema_source, notes.answer) == ("user", None)
+    assert (notes.before_first_heading, notes.parts, notes.sections) == (None, [], [])
+    html = Path("out/report.html").read_text(encoding="utf-8")
+    start = html.index('id="domain-schema-title"')
+    section = html[start : html.index("</section>", start)]
+    assert "<dt>Verifier</dt><dd>no verifier ran</dd>" in section
+    assert "<p>The document has no sections and no text to map.</p>" in section
+    assert "Model answer" not in section
+
+
 def test_a_user_schema_set_or_removed_reruns_only_the_domain_schema(
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
@@ -566,10 +796,12 @@ def test_a_user_schema_set_or_removed_reruns_only_the_domain_schema(
     """Setting a user schema maps the outline to it, and removing it reuses the rest.
 
     The user's schema has an enum value the document does not print, no place for
-    text that fits no record type, and an annotation pydelity does not use. It is
-    used as it is, and its file is never written. Only one mapping request goes to
-    OpenAI, with the PDF and the schema, and every earlier step is reused. Without
-    the setting, the saved proposal is used again with no request.
+    text that fits no record type, an annotation pydelity does not use, a key the
+    document need not print, a key by position, and record types no entry reaches.
+    It is used as it is, with no issue, and its file is never written. Only one
+    mapping request goes to OpenAI, with the PDF and the schema, and every earlier
+    step is reused. Without the setting, the saved proposal is used again with no
+    request.
     """
 
     mock = mock_providers(**canned_answers(_SCAN), mapping_answers=[_MAPPING])
@@ -613,6 +845,10 @@ def test_a_user_schema_set_or_removed_reruns_only_the_domain_schema(
         ("u-p0000-001", "/properties/lines/items", None),
         ("u-p0001-005", None, "No dependents here."),
     ]
+    assert [(part.id, part.path) for part in notes.parts] == [
+        ("u-p0001-006", "/properties/lines/items")
+    ]
+    assert [check.name for check in notes.checks] == ["sections", "parts", "paths"]
     assert (user_file.read_bytes(), user_file.stat().st_mtime_ns) == written
     assert Path("out/schema_proposed.json").read_bytes() == proposed
     sent = len(mock.requests)
@@ -716,10 +952,10 @@ def test_an_outline_with_no_sections_still_gets_a_schema_and_notes(
     page_answer: Callable[..., dict[str, object]],
     page_item: Callable[..., dict[str, object]],
 ) -> None:
-    """A document without headings gets a proposed schema and notes with no section.
+    """A document without headings has all its text placed as text before a heading.
 
-    With a user's schema, there is nothing to map, so the notes list no section and
-    no request is made.
+    The proposal gives that text a place and the notes list no section. With a
+    user's schema, one mapping request says where that text goes.
     """
 
     outline = {"left_out": [], "nodes": [], "unmatched": []}
@@ -733,6 +969,8 @@ def test_an_outline_with_no_sections_still_gets_a_schema_and_notes(
     proposed = pydelity.load("out").schema_notes
     assert proposed is not None
     assert proposed.sections == []
+    assert proposed.before_first_heading is not None
+    assert proposed.before_first_heading.path == "/properties/other_text"
     assert "other_text" in proposed.domain_schema["properties"]  # ty: ignore[unsupported-operator]
     sent = len(mock.requests)
 
@@ -740,10 +978,14 @@ def test_an_outline_with_no_sections_still_gets_a_schema_and_notes(
         Path("blank.pdf"), output_dir="out", pause=False, schema=_write_user_schema()
     )
 
-    assert len(mock.requests) == sent
-    assert user.schema_notes is not None
-    assert (user.schema_notes.schema_source, user.schema_notes.sections) == ("user", [])
-    assert user.schema_notes.answer is None
+    assert _model_agents(mock, since=sent) == ["mapper"]
+    notes = user.schema_notes
+    assert notes is not None
+    assert (notes.schema_source, notes.sections) == ("user", [])
+    assert notes.before_first_heading is not None
+    assert notes.before_first_heading.reason == "Left out by the mock provider."
+    assert notes.answer is not None
+    assert notes.issues == []
 
 
 @pytest.mark.parametrize(

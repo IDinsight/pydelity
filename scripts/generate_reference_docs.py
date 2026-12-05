@@ -1524,10 +1524,14 @@ def schema_checks_page() -> _Page:
             _prose(
                 f"A domain schema uses only the JSON Schema keywords {keywords}, and "
                 "annotations whose names start with ``x-``. pydelity reads two "
-                "annotations of its own. ``x-key`` lists the fields that identify an "
-                "object in an array of objects, and ``x-verbatim`` marks a string "
-                "copied word for word from the document. Other annotations are kept "
-                "as they are."
+                "annotations of its own. ``x-key`` says how the objects in an array "
+                "of objects are told apart, either by a list of their fields or, "
+                'with the string ``"position"``, by where they sit in the document. A '
+                "proposed schema's key fields hold values the document prints, as "
+                "the ``printed_keys`` check describes. A schema the user gave or "
+                "edited may key by any fields its items require. ``x-verbatim`` "
+                "marks a string copied word for word from the document. Other "
+                "annotations are kept as they are."
             ),
             "## The `other_text` property",
             _prose(
@@ -1555,8 +1559,9 @@ def schema_checks_page() -> _Page:
                 "mapping whose correction is not used, because it gave none or its "
                 "correction failed a check. Its ``details`` hold the answer ``file`` "
                 "in ``schema/``, the answer's ``kind``, ``proposal`` or ``mapping``, "
-                "and the ``ref`` the problem names, a section's heading unit ID or a "
-                "JSON Pointer."
+                "and the ``ref`` the problem names. A ``ref`` is a section's heading "
+                "unit ID, a unit or box ID, ``before_first_heading``, or a JSON "
+                'Pointer, which is ``""`` for the root.'
             ),
         ]
     )

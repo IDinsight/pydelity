@@ -30,12 +30,13 @@ caller set for its text, or the text after ``[<tag>] ``.
 The domain schema's requests are told apart by their first line too. A proposal
 request (``Domain schema proposal.``) gets the caller's next proposal answer and a
 mapping request (``Domain schema mapping.``) the next mapping answer. With none given,
-the reply is made from the outline the request lists: a proposal whose schema holds
-only the place for text that fits no record type, with every section mapped to it, or
-a mapping that leaves every section out. A request of assembly, translation or the
-domain schema whose text holds "The answer to review:" is that step's verifier, and
-gets the caller's next verdict on the agent whose answer it reviews, or a verdict that
-passes the answer.
+the reply is made from the evidence pack the request carries: a proposal whose schema
+holds only the place for text that fits no record type, with every section, and the
+text before the first heading when the pack has some, mapped to it, or a mapping that
+leaves them all out. Neither gives a unit or box a place of its own. A request of
+assembly, translation or the domain schema whose text holds "The answer to review:" is
+that step's verifier, and gets the caller's next verdict on the agent whose answer it
+reviews, or a verdict that passes the answer.
 
 The answer `REFUSAL` makes the reply a refusal with no text, and `OUTPUT_LIMIT` a reply
 cut off at the output token limit. An upload succeeds and gets a new file ID. A model
@@ -120,6 +121,9 @@ _ANTHROPIC_ERROR_TYPES = {
     529: "overloaded_error",
 }
 
+# The line before the boxes a domain schema request lists, after its outline sections.
+_BOXES_HEADING = "\nThe document's boxes, one per line:\n"
+
 # The line that starts the text of each page-break request, naming the page before
 # its break.
 _BREAK_LINE = re.compile(r"Page break between page indexes (\d+) and ")
@@ -154,16 +158,19 @@ _DEFAULT_DOMAIN_SCHEMA: dict[str, object] = {
     "type": "object",
 }
 
-# The schema node the reply to a proposal request maps every section to when the
-# caller gave no proposal answers.
+# The schema node the reply to a proposal request maps every section, and the text
+# before the first heading, to when the caller gave no proposal answers.
 _DEFAULT_SECTION_PATH = "/properties/other_text"
 
-# The reason the reply to a mapping request gives for leaving each section out when the
-# caller gave no mapping answers.
+# The reason the reply to a mapping request gives for leaving each section, and the text
+# before the first heading, out when the caller gave no mapping answers.
 _DEFAULT_SECTION_REASON = "Left out by the mock provider."
 
 # The lowest HTTP status code of a server error, which the SDKs retry.
 _FIRST_SERVER_ERROR_CODE = 500
+
+# The line before the page furniture a domain schema request lists, after its units.
+_FURNITURE_HEADING = "\nPage furniture outside the reading flow, one per line:\n"
 
 # The interface the server listens on.
 _HOST = "127.0.0.1"
@@ -208,7 +215,7 @@ _TEMPORARY_STATUS_CODES = frozenset({408, 409, 429})
 # The streamed events that carry a piece of a reply's text.
 _TEXT_EVENTS = frozenset({"content_block_delta", "response.output_text.delta"})
 
-# The line after a domain schema request's outline sections.
+# The line before the units a domain schema request lists, after its boxes.
 _UNITS_HEADING = "\nThe document's units in reading order, one per line:\n"
 
 # The line before the texts of a plain-version or translation request, one JSON line
@@ -987,8 +994,8 @@ def _openai_response(*, answer: str, model: str, usage: tuple[int, int]) -> _Rep
     return _Reply(payload=payload, status=200)
 
 
-def _outline_sections(body: Mapping[str, object]) -> list[str]:
-    """Read the outline sections a domain schema request lists.
+def _pack_entries(body: Mapping[str, object]) -> tuple[list[str], bool]:
+    """Read what the evidence pack of a domain schema request gives entries for.
 
     Parameters
     ----------
@@ -997,18 +1004,32 @@ def _outline_sections(body: Mapping[str, object]) -> list[str]:
 
     Returns
     -------
-    list[str]
-        Each section's unit ID once, in the order the request lists them, or an empty
-        list when the request lists none.
+    tuple[list[str], bool]
+        Each outline section's unit ID once, in the order the pack lists them, and
+        whether the reading flow has text before the first heading: a unit with no
+        ``section`` that is no section's heading. An empty list and ``False`` when
+        the request carries no pack.
     """
 
     for value in _strings(body):
-        if _OUTLINE_HEADING in value:
-            listed = value.split(_OUTLINE_HEADING, 1)[1].split(_UNITS_HEADING, 1)[0]
-            lines = [line for line in listed.splitlines() if line.strip() != "none"]
-            sections = [str(json.loads(line)["section"]) for line in lines if line]
-            return list(dict.fromkeys(sections))
-    return []
+        if _OUTLINE_HEADING not in value:
+            continue
+        pack = value.split(_OUTLINE_HEADING, 1)[1]
+        outline = pack.split(_BOXES_HEADING, 1)[0]
+        flow = pack.split(_UNITS_HEADING, 1)[1].split(_FURNITURE_HEADING, 1)[0]
+        sections = list(
+            dict.fromkeys(
+                str(json.loads(line)["section"])
+                for line in outline.splitlines()
+                if line.startswith("{")
+            )
+        )
+        units = [json.loads(line) for line in flow.splitlines() if line.startswith("{")]
+        before = any(
+            "section" not in unit and unit["unit"] not in sections for unit in units
+        )
+        return sections, before
+    return [], False
 
 
 def _parse_json(body: bytes) -> dict[str, object]:
@@ -1371,12 +1392,14 @@ class MockProviders:
     mapping_answers
         The domain schema's mapping answers. Each mapping request gets the next one;
         once they run out, the last one repeats. With none here, the reply leaves
-        every section the request lists out, with a reason.
+        every section the request lists, and the text before the first heading when
+        the request has some, out with a reason.
     proposal_answers
         The domain schema's proposal answers. Each proposal request gets the next one;
         once they run out, the last one repeats. With none here, the reply holds a
         schema with only ``other_text`` at its root, and maps every section the
-        request lists to it.
+        request lists, and the text before the first heading when the request has
+        some, to it.
     output_tokens
         The output tokens each model reply reports.
     port
@@ -1718,10 +1741,16 @@ class MockProviders:
             )
             if given is not None:
                 return given, agent
-            sections = _outline_sections(body)
+            sections, before = _pack_entries(body)
             if agent == "mapper":
                 return _answer_text(
                     {
+                        "before_first_heading": (
+                            {"path": None, "reason": _DEFAULT_SECTION_REASON}
+                            if before
+                            else None
+                        ),
+                        "parts": [],
                         "sections": [
                             {
                                 "path": None,
@@ -1729,12 +1758,18 @@ class MockProviders:
                                 "unit": unit,
                             }
                             for unit in sections
-                        ]
+                        ],
                     }
                 ), agent
             return _answer_text(
                 {
                     "domain_schema": _DEFAULT_DOMAIN_SCHEMA,
+                    "before_first_heading": (
+                        {"path": _DEFAULT_SECTION_PATH, "reason": None}
+                        if before
+                        else None
+                    ),
+                    "parts": [],
                     "sections": [
                         {"path": _DEFAULT_SECTION_PATH, "reason": None, "unit": unit}
                         for unit in sections

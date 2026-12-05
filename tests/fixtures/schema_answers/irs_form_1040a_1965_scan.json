@@ -66,6 +66,8 @@
     "required": ["lines", "dependents", "other_text"],
     "type": "object"
   },
+  "before_first_heading": null,
+  "parts": [],
   "sections": [
     { "path": "/properties/lines/items", "reason": null, "unit": "u-p0000-001" },
     {

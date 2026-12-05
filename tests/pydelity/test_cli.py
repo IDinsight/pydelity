@@ -171,8 +171,8 @@ def test_a_final_proposal_failing_a_check_is_kept_and_its_issue_listed(
         ("paths", 3, True),
     }
     assert (
-        "schema completed (proposed schema; 2 sections mapped, 0 left out; 1 issue)"
-        in (result.stderr)
+        "schema completed (proposed schema; 2 sections mapped, 0 left out; 0 units and "
+        "boxes placed on their own; 1 issue)" in (result.stderr)
     )
     assert f"  schema: {issue.message}" in result.stderr
     report = Path("out/report.html").read_text(encoding="utf-8")
@@ -362,8 +362,8 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         _log_line(schemed.stderr, "Domain schema cost estimate: "),
     )
     assert (
-        "schema completed (proposed schema; 2 sections mapped, 0 left out; 0 issues)"
-        in schemed.stderr
+        "schema completed (proposed schema; 2 sections mapped, 0 left out; 0 units and "
+        "boxes placed on their own; 0 issues)" in schemed.stderr
     )
     assert "Paused" not in schemed.stderr
     assert (folder / "schema_proposed.json").is_file()

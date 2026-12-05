@@ -17,13 +17,16 @@ at the root, at each value of `properties` and of the root's `$defs`, at
 so a property named `x-…` is a property. Annotations whose names start with `x-`
 are kept as they are, and only `x-key` and `x-verbatim` are checked.
 
-A proposal gets every check, in this order: `keywords`, `keys`, `verbatim`,
-`enums`, `other_text`, `sections` and `paths`. A mapping of the outline to a
-given schema gets `sections` and `paths`. A schema the user gave or edited is
-read strictly and gets `keywords`, `keys` and `verbatim`, with no model request.
-Each check returns every failure it finds, so one retry message can name them
-all. A failure's message starts with its check's name, and its `details` give
-the `section` (a heading unit's ID) and the `path` (a JSON Pointer) it is about.
+A proposal gets every check, in this order: `keywords`, `keys`, `printed_keys`,
+`verbatim`, `enums`, `other_text`, `sections`, `parts`, `paths` and `reach`. A
+mapping of the document to a given schema gets `sections`, `parts` and `paths`.
+A schema the user gave or edited is read strictly and gets `keywords`, `keys`
+and `verbatim`, with no model request. Each check returns every failure it
+finds, so one retry message can name them all. A failure's message starts with
+its check's name. Its `details` give, where they apply, the `section` (a
+section's heading unit ID), the `part` (a unit or box ID),
+`before_first_heading` (`true` for the entry for the text before the first
+heading) and the `path` (a JSON Pointer) it is about.
 
 A schema the user gave or edited that fails a check stops the run with
 `ConfigError` before any request, and the message lists every problem. For a
@@ -48,9 +51,13 @@ or item. It is listed in `schema_notes.json`'s `issues` and in `run.json`'s
 A domain schema uses only the JSON Schema keywords `$defs`, `$ref`,
 `additionalProperties`, `anyOf`, `description`, `enum`, `items`, `properties`,
 `required` and `type`, and annotations whose names start with `x-`. pydelity
-reads two annotations of its own. `x-key` lists the fields that identify an
-object in an array of objects, and `x-verbatim` marks a string copied word for
-word from the document. Other annotations are kept as they are.
+reads two annotations of its own. `x-key` says how the objects in an array of
+objects are told apart, either by a list of their fields or, with the string
+`"position"`, by where they sit in the document. A proposed schema's key fields
+hold values the document prints, as the `printed_keys` check describes. A schema
+the user gave or edited may key by any fields its items require. `x-verbatim`
+marks a string copied word for word from the document. Other annotations are
+kept as they are.
 
 ## The `other_text` property
 
@@ -102,9 +109,23 @@ Check that every array of objects has `x-key`, and no other node has it.
 
 An array of objects is a node whose `type` is or includes `array` and whose
 `items`, after following each `$ref`, is a node whose `type` is or includes
-`object`. Its `x-key` lists the item fields that identify an object in the
-array: at least one, each once, each a property of the items and in their
-`required`.
+`object`. Its `x-key` takes one of two forms. A list names the item fields that
+identify an object in the array: at least one, each once, each a property of the
+items and in their `required`. The string `"position"` says that the items are
+told apart by where they sit in the document, such as the lines of a list or the
+rows of a table whose columns repeat.
+
+### `printed_keys`
+
+Check that the key fields of a proposed schema hold values the document prints.
+
+For each array of objects whose `x-key` lists fields as `check_keys` accepts
+them, each field's node, after following `$ref`, has a `type` that does not
+include `null`, no `null` in its `enum`, and `x-verbatim: true` or an `enum`. A
+key that holds a number or a text the model makes up, such as a sequence number
+or a description, would differ between two models reading the same items. An
+array whose items no printed field tells apart takes `"x-key": "position"`
+instead.
 
 ### `verbatim`
 
@@ -138,19 +159,48 @@ annotations, and the order of keys and of `required` do not matter.
 
 ### `sections`
 
-Check that each section of the outline is given once, with a path or a reason.
+Check that each section is given once, and the text before the first heading.
 
 The sections are the distinct heading units of `document.json`'s outline. Every
-section given names one of them, and each of them is given once. A section has
-either the JSON Pointer of the schema node its content fills or a reason to
-leave it out, not both, and a reason is not blank.
+section given names one of them, and each of them is given once. The text before
+the first heading is every unit of the reading flow whose `section_path` is
+empty and that is no section's heading, such as a cover, or all the document's
+text when the outline has no sections. Its entry, `before_first_heading`, is
+given when the document has such text and null otherwise. A section and that
+entry each have either the JSON Pointer of the schema node their content fills
+or a reason to leave it out, not both, and a reason is not blank.
+
+### `parts`
+
+Check that each unit or box given a place of its own is one, given once.
+
+Each entry in `parts` names a unit of the reading flow, a unit of page
+furniture, or a box of `document.json`, and no section's heading unit, since a
+heading goes with its section. No unit or box is given twice. Each entry has a
+schema path, which the answer's format requires.
 
 ### `paths`
 
-Check that each section's path is the JSON Pointer of a schema node.
+Check that each entry's path is the JSON Pointer of a schema node.
 
-The schema is the one the sections map: the proposed schema, or the schema the
-user gave or edited.
+The entries are the one for the text before the first heading, the sections and
+the units and boxes in `parts`. The schema is the one they map: the proposed
+schema, or the schema the user gave or edited.
+
+### `reach`
+
+Check that every record type of a proposed schema is reached by some entry.
+
+A record type is the item node of each array of objects, other than an
+`other_text` array's, and each object node among the root's `properties`, other
+than `other_text`, such as a cover. It is named by the node it leads to after
+following `$ref`. A node leads to the nodes in its `properties`, `items` and
+`anyOf`, and to the node its `$ref` names, unless that is `#`. An entry's path
+reaches every record type its node leads to, through any number of links, and
+every record type that leads to its node, so an entry at a record type, at its
+array, inside it, or at a record type that holds it reaches it. Every kind of
+entry counts. The root's path, `""`, reaches none, and a path that names no node
+reaches none.
 
 ## Reading a schema file
 
@@ -168,5 +218,6 @@ repeated in an object and the top level is an object.
 A problem the domain schema's verifier found in a proposal or mapping whose
 correction is not used, because it gave none or its correction failed a check.
 Its `details` hold the answer `file` in `schema/`, the answer's `kind`,
-`proposal` or `mapping`, and the `ref` the problem names, a section's heading
-unit ID or a JSON Pointer.
+`proposal` or `mapping`, and the `ref` the problem names. A `ref` is a section's
+heading unit ID, a unit or box ID, `before_first_heading`, or a JSON Pointer,
+which is `""` for the root.

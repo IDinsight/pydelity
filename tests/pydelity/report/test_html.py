@@ -1,6 +1,7 @@
 """Tests for the HTML report written at the end of each run."""
 
 # Standard Library
+import copy
 import html as html_text
 import os
 import re
@@ -785,8 +786,9 @@ def test_a_page_no_verifier_reviewed_says_so_in_the_report(
     """With the verifiers off, every step's cards say so.
 
     The scan has two pages and one break, so with the survey and assembly five cards
-    say no verifier ran, and so do the rows for assembly's outline and plain
-    versions answers and the domain schema's proposal.
+    say no verifier ran, and so does the domain schema's section. The rows for
+    assembly's outline and plain versions answers and the domain schema's proposal
+    say the same.
     """
 
     answers = canned_answers("irs_form_1040a_1965_scan.pdf")
@@ -809,7 +811,7 @@ def test_a_page_no_verifier_reviewed_says_so_in_the_report(
     )
 
     html = Path("out/report.html").read_text(encoding="utf-8")
-    assert html.count("<dt>Verifier</dt><dd>no verifier ran</dd>") == 5
+    assert html.count("<dt>Verifier</dt><dd>no verifier ran</dd>") == 6
     assert html.count("<td>no verifier ran</td>") == 3
 
 
@@ -1225,19 +1227,26 @@ def test_report_shows_the_document_with_its_outline_joins_plain_versions_and_ver
     ]
 
 
-def test_report_shows_the_domain_schema_its_source_and_where_each_section_goes(
+def test_report_shows_the_domain_schema_its_source_and_where_each_entry_goes(
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
 ) -> None:
-    """The report shows where the schema came from, the schema and each section.
+    """The report shows where the schema came from, the schema and each entry.
 
-    The schema is shown whole, with an annotation pydelity does not use, and each
-    section of the outline shows its heading path, a link to its unit and the
-    schema node it goes to.
+    The schema is shown whole, with an annotation pydelity does not use. Each
+    section shows its heading path, a link to its unit and the schema node it goes
+    to as code, and a section mapped to the root shows ``the root``. A unit placed on
+    its own shows the heading path it sits under, a link and its node. With no text
+    before the first heading, the facts say so.
     """
 
-    mock_providers(**canned_answers(_SCAN))
+    answers = canned_answers(_SCAN)
+    (proposal,) = answers["proposal_answers"]  # ty: ignore[not-iterable]
+    proposal = copy.deepcopy(proposal)
+    proposal["sections"][1]["path"] = ""
+    proposal["parts"] = [{"id": "u-p0001-006", "path": "/properties/dependents/items"}]
+    mock_providers(**answers | {"proposal_answers": [proposal]})
 
     result = pydelity.run(pdf_path(_SCAN), output_dir="out", pause=False)
 
@@ -1246,11 +1255,27 @@ def test_report_shows_the_domain_schema_its_source_and_where_each_section_goes(
     section = html[start : html.index("</section>", start)]
     assert "proposed by the model" in section
     assert "schema_proposed.json" in section
-    assert "2 mapped, 0 left out" in section
+    assert "<dt>Sections</dt><dd>2 mapped, 0 left out</dd>" in section
+    assert "<dt>Before the first heading</dt><dd>none</dd>" in section
+    assert "<dt>Units and boxes</dt><dd>1 placed on its own</dd>" in section
     assert html_text.escape('"x-review": "line numbers"') in section
     notes = result.schema_notes
     assert notes is not None
-    for note in notes.sections:
-        assert f'<a class="ref" href="#unit-{note.unit}">{note.unit}</a>' in section
-        assert html_text.escape(" / ".join(note.heading_path)) in section
-        assert f"<td>{note.path}</td>" in section
+    assert notes.issues == []
+    (part,) = notes.parts
+    rows = [
+        (note.heading_path, note.unit, note.path or "the root")
+        for note in notes.sections
+    ]
+    rows.append((part.heading_path, part.id, part.path))
+    assert [path for _, _, path in rows] == [
+        "/properties/lines/items",
+        "the root",
+        "/properties/dependents/items",
+    ]
+    for heading_path, unit, path in rows:
+        assert (
+            f"<tr><td>{html_text.escape(' / '.join(heading_path))}</td>"
+            f'<td><a class="ref" href="#unit-{unit}">{unit}</a></td>'
+            f'<td><code dir="ltr">{path}</code></td></tr>'
+        ) in section

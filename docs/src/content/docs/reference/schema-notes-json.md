@@ -9,8 +9,20 @@ sidebar:
 
 The contents of `schema_notes.json`.
 
-It holds the domain schema in use, and where each section of the document's
-outline goes in it.
+It holds the domain schema in use, and where the document's content goes in it.
+A schema node is named by its JSON Pointer, `""` for the root.
+
+Each unit of `document.json` goes where the most specific entry puts it. A
+section's heading unit goes with its section. Any other unit goes where its own
+entry in `parts` puts it. Without one, it goes where the entry of the innermost
+box holding it puts it, among the boxes with an entry in `parts`. A box holds
+the units whose `container` is that box or a box inside it. Without such a box,
+a unit goes where the entry of its section, the last ID of its `section_path`,
+puts it, and with an empty `section_path`, where `before_first_heading` puts it.
+A unit whose section is left out goes nowhere unless it or a box holding it has
+an entry. Page furniture outside the reading flow follows the same rule by its
+own `section_path`. With an empty one and no `before_first_heading` entry, it
+goes nowhere.
 
 ## `schema_notes.json`
 
@@ -18,14 +30,17 @@ The contents of `schema_notes.json`.
 
 - `answer` (object ([`answer`](#answer)) or null; required): The answer the
   notes come from: its file, kind, checks and the verifier's outcome. `None`
-  when no request was needed, for a schema the user gave or edited and an
-  outline with no sections.
+  when no request was needed, for a schema the user gave or edited and a
+  document with no outline sections and no units in its reading flow.
+- `before_first_heading` (object
+  ([`before_first_heading`](#before_first_heading)) or null; required): Where
+  the text before the first heading goes, with a schema node or a reason, as the
+  answer used gives it; `None` when the answer gives none.
 - `checks` (list of objects ([`checks[]`](#checks)); required): The result of
   each check on the answer used, in the order the checks run. The failures a
   kept answer still has are in `issues`.
 - `domain_schema` (map of string to any JSON value; required): The domain schema
-  the sections go to, as proposed or as read from its file, every annotation
-  kept.
+  the entries map, as proposed or as read from its file, every annotation kept.
 - `fingerprint` (string; required): `sha256:` fingerprint of `inputs`.
 - `inputs` (object ([`inputs`](#inputs)) or object
   ([`inputs` (ProposalInputs)](#inputs-proposalinputs)); required): What the
@@ -33,6 +48,8 @@ The contents of `schema_notes.json`.
   hash.
 - `issues` (list of objects ([`issues[]`](#issues)); required): The domain
   schema's review issues.
+- `parts` (list of objects ([`parts[]`](#parts)); required): Each unit or box
+  the answer used gives a place of its own, in its order.
 - `pydelity_version` (string; required): The pydelity version that wrote the
   file.
 - `schema_file` (string; required): Where the domain schema is:
@@ -75,6 +92,16 @@ A model answer that `document.json` or `schema_notes.json` was built from.
   required): What the step's verifier made of the answer, or `None` when no
   verifier reviewed it.
 
+## `before_first_heading`
+
+Where the text before the document's first heading goes in the domain schema.
+
+- `path` (string or null; required): The JSON Pointer of the schema node that
+  the text fills, such as `/properties/cover`, or `""` for the root; null when
+  the text is left out.
+- `reason` (string or null; required): Why the text is left out of the schema;
+  null when it goes to a schema node.
+
 ## `checks[]`
 
 The result of one of the domain schema's checks on a model answer.
@@ -83,8 +110,8 @@ The result of one of the domain schema's checks on a model answer.
   retries used.
 - `failures` (list of objects ([`checks[].failures[]`](#checksfailures));
   required): The problems the check found in the answer.
-- `name` (one of `keywords`, `keys`, `verbatim`, `enums`, `other_text`,
-  `sections`, `paths`; required): The check.
+- `name` (one of `keywords`, `keys`, `printed_keys`, `verbatim`, `enums`,
+  `other_text`, `sections`, `parts`, `paths`, `reach`; required): The check.
 - `passed` (boolean; required): Whether the answer passed: `failures` is empty.
 
 ## `inputs`
@@ -132,13 +159,14 @@ A problem a person should review.
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
   `form_fields`, `text_dropped`, `text_added`, `images_dropped` or
-  `no_matching_label` or one of `keywords`, `keys`, `verbatim`, `enums`,
-  `other_text`, `sections`, `paths` or one of `labels`, `regions`, `rotation`,
-  `page_numbering`, `artifacts`, `writing_direction`, `languages`,
-  `artifact_label` or one of `rotation_differs`, `page_number_differs` or one of
-  `translations`, `plain_versions` or `verifier`; required): What found the
-  problem: a check, a hint or another source. `step` says whose, since two steps
-  can have checks and hints of the same name.
+  `no_matching_label` or one of `keywords`, `keys`, `printed_keys`, `verbatim`,
+  `enums`, `other_text`, `sections`, `parts`, `paths`, `reach` or one of
+  `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
+  `writing_direction`, `languages`, `artifact_label` or one of
+  `rotation_differs`, `page_number_differs` or one of `translations`,
+  `plain_versions` or `verifier`; required): What found the problem: a check, a
+  hint or another source. `step` says whose, since two steps can have checks and
+  hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
@@ -161,6 +189,21 @@ A problem a person should review.
 - `step` (one of `survey`, `extraction`, `page_breaks`, `assembly`,
   `translation`, `schema`; required): The step whose check found the problem.
 
+## `parts[]`
+
+A unit or box whose content fills a different place from its section.
+
+- `heading_path` (list of strings; required): The printed headings of the
+  section the unit or box sits in, from the top level of the outline down: a
+  unit's `section_path_text`, or for a box that of the first unit of the reading
+  flow it holds. Empty before the first heading, and for a box that holds no
+  unit of the reading flow or an ID that names nothing.
+- `id` (string; required): The ID of the unit or box in `document.json`.
+- `pages` (list of integers; required): The pages the unit or box is on
+  (0-based), in order; empty for an ID that names nothing.
+- `path` (string; required): The JSON Pointer of the schema node that the unit's
+  or box's content fills, `""` for the root.
+
 ## `sections[]`
 
 One section of the document's outline and where it goes in the domain schema.
@@ -169,8 +212,8 @@ One section of the document's outline and where it goes in the domain schema.
   level of the outline down to this section, a heading with no text giving its
   label; empty for an ID that is no section of the outline.
 - `path` (string or null; required): The JSON Pointer of the schema node that
-  the section's content fills, such as `/properties/grades/items`; `None` when
-  the section is left out.
+  the section's content fills, such as `/properties/grades/items`, or `""` for
+  the root; `None` when the section is left out.
 - `reason` (string or null; required): Why the section is left out of the
   schema; `None` when it goes to a schema node.
 - `unit` (string; required): The ID of the section's heading unit in
