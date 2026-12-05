@@ -128,16 +128,16 @@ domain schema row in its step table ("Agreed design directions") and its "Step 5
   used. pydelity tells its own file from an edit by comparing it with the kept
   schema of each proposal saved in `schema/` (a design choice).
 - Every kind of model request the step makes has the opt-in verifier
-  (`advanced.schema.verify`), which may return a full correction, kept when it
-  passes every check.
+  (`advanced.schema.verify`).
 - A proposal is reused while the evidence pack, the PDF, the step's model,
   settings, instructions and prompt version are unchanged, and a mapping also
   while the schema is (a design choice). New translations or plain versions
   reuse it. A user schema is in no earlier step's fingerprint and seeds no
   page-profile label.
-- `document_only` (`--document-only`/`-do`) ends a run once `document.json` is
-  written, and translated when `translate_to` is set. `propose_schema` and
-  `apropose_schema` ignore it.
+- A default run goes through every step. `document_only`
+  (`--document-only`/`-do`) ends a run once `document.json` is written, and
+  translated when `translate_to` is set. `propose_schema` and `apropose_schema`
+  ignore it.
 - With `pause` on, a run stops before the domain schema when assembly asked for
   a decision, a chain or the outline, or translation made new translations.
   There is no pause after the domain schema and no `--review-schema` option
@@ -240,8 +240,6 @@ design directions") and its "Step 4 (assembly) design points":
   images the PDF places inside a table that no figure covers, and the user chose
   a hint on the review list over a check that sends the answer back. Pictures
   drawn as vector graphics are not counted.
-- Assembly's and translation's verifiers review each answer and may return a
-  full correction, kept when it passes every check.
 - pydelity is for general PDF use. `document.json` has no KGForEdGlobal fields,
   segment IDs or written mapping, and any adapter comes later on KGForEdGlobal's
   side.
@@ -365,17 +363,12 @@ Design rules:
 - No backwards compatibility while pydelity has no public users: no aliases,
   deprecation warnings, migrations or defaults kept for old files.
   `PROBE_VERSION`, each `PROMPT_VERSION` and every output `schema_version` stay
-  at their first value, so real runs after a prompt change use new output
-  folders or `--overwrite`. 0.4.0 changed the survey's and page extraction's
-  instructions and kept them all at 1 (the user's choice, 2026-11-30).
-  Assembly's and translation's versions start at 1 (`"1.0"` for `document.json`)
-  and stayed there through the user's reworks of step 4, `section_path_text`
-  included (2026-12-01). The reworks of 2026-12-02 kept page extraction's and
-  page-break verification's versions at 1 too, though they added
-  `description_language` and `cell` to page files and `continuing_cells` to
-  verdicts. The domain schema's versions start at 1 (`"1.0"` for
-  `schema_notes.json`). When to raise them, and when to start keeping backwards
-  compatibility, is open, likely once pydelity has public users.
+  at their first value (1, or `"1.0"` for `document.json` and
+  `schema_notes.json`) even when prompts or output fields change, as every
+  release and rework so far has done, so real runs after such a change use new
+  output folders or `--overwrite` (see **Risks**). When to raise them, and when
+  to start keeping backwards compatibility, is open, likely once pydelity has
+  public users.
 - `advanced.extraction.neighbor_pages` sets how many pages before and after its
   own page each page extraction request shows: a whole number from 0 to 2,
   default 1, one number for both sides, with 0 turning the neighboring pages
@@ -436,14 +429,11 @@ Working with the user:
 
 ## Answers to the brief's open questions
 
-The numbers follow **Open questions for Scoper to settle with the user** in the
-brief. The built steps, the rules above, the pipeline outcomes and **Pushed to
-later steps** settle the others.
-
-- **1.** A default run goes through all six steps. `document_only` stops it
-  after `document.json` (built in 0.6.0).
-- **8.** A user-supplied domain schema does not seed page-profile labels, so
-  changing it reruns only steps 5–6.
+The built steps, the rules above, the pipeline outcomes and **Pushed to later
+steps** settle every one of the brief's **Open questions for Scoper to settle
+with the user**. Questions 1 (a default run goes through every step) and 8 (a
+user schema seeds no page-profile label) are under the domain schema's
+decisions.
 
 ## What step 6 builds on
 
@@ -484,19 +474,15 @@ step 6 most needs to know:
   as `x-verbatim`, compares with `text`.
 - **`schema_notes.json` holds the schema and where the content goes.**
   `SchemaNotesFile` in `proposing/schemas.py` holds `domain_schema` (the schema
-  in use, every annotation kept), `schema_source` and `schema_file`, `sections`
-  (each outline section's heading unit `unit`, its `heading_path`, and the JSON
-  Pointer `path` of the schema node its content fills, or a `reason` to leave it
-  out), `before_first_heading` (`path` or `reason` for the text before the first
-  heading, or `null`), `parts` (each unit or box placed on its own: `id`,
+  in use, every annotation kept), `schema_source` and `schema_file`, the entries
+  (`sections`, `before_first_heading`, and `parts`, each part with its `id`,
   `pages`, `heading_path` and `path`), `checks`, `issues`, `answer`, `verified`,
-  `inputs` and `fingerprint`. A part's `heading_path` is `[]` only for a unit or
-  box before the first heading, and `null` for a box that holds no unit of the
-  reading flow. Projection reads the entries by the rule under **User
-  decisions** (the most specific entry wins), and a path of `""` is the root.
-  `inputs.evidence_sha256` is the SHA-256 of the evidence pack made from
-  `document.json`, so projection can tell whether the notes match the document
-  it reads, as `load` does. `RunResult.schema_notes` returns them.
+  `inputs` and `fingerprint`. **User decisions** says what each entry holds and
+  the rule that places each unit. A part's `heading_path` is `[]` only for a
+  unit or box before the first heading, and `null` for a box that holds no unit
+  of the reading flow. `inputs.evidence_sha256` is the SHA-256 of the evidence
+  pack made from `document.json`, so projection can tell whether the notes match
+  the document it reads, as `load` does. `RunResult.schema_notes` returns them.
 - **Schemas are not guaranteed to pass every check.** A proposal still failing a
   check after its retries is kept, written and listed, such as an enum value the
   document doesn't print or a section given twice. A user or edited schema
@@ -570,21 +556,26 @@ step 6 most needs to know:
   that leaves them all out. Content continues across breaks in
   `irs_w9_instructions.pdf` (sentences cross PDF pages 2–3, 4–5 and 6–7) and in
   the CAPS excerpt's tables.
-- **Real-run costs.** In 0.2.0's acceptance runs (5 PDFs, 18 pages), the surveys
-  and page extraction cost $0.79 and $2.09 on Anthropic without verifiers and
-  $1.58 and $3.39 with them, and $1.78 and $3.00 on OpenAI without verifiers and
-  $2.03 and $4.16 with them. In 0.3.0, the 120-page GPF math PDF cost $28.34 on
-  Anthropic without verifiers ($1.81 survey, $16.79 page extraction, $9.75
-  page-break verification). In 0.4.0, the survey, page extraction and page-break
-  verification of six PDFs cost $8.80 on Anthropic without verifiers, against
-  estimates of $12.62. In step 4's runs of 2026-12-01, every step on the same
-  six PDFs cost $9.90 on Anthropic without verifiers, assembly $1.55 of it, and
-  in the runs of 2026-12-02 $9.80, assembly $1.53 of it (see **Observations left
-  for later**). In step 5's first real runs, on 2026-12-04, before the notes
-  gained `before_first_heading` and `parts` and the key and reach checks, a
-  domain schema proposal cost $0.14 to $0.46 on five short PDFs and $1.24 to
-  $4.59 on PDFs of 59 to 257 pages ($3.60 on CAPS Grade 3), mostly for the
-  input. Its verifier pays for the PDF again ($3.45 on CAPS Grade 3).
+- **Real-run costs.** On Anthropic without verifiers, unless noted:
+  - 0.2.0's acceptance runs (5 PDFs, 18 pages): the surveys and page extraction
+    $0.79 and $2.09, or $1.58 and $3.39 with verifiers; on OpenAI $1.78 and
+    $3.00, or $2.03 and $4.16 with verifiers.
+  - 0.3.0: the 120-page GPF math PDF $28.34 ($1.81 survey, $16.79 page
+    extraction, $9.75 page-break verification).
+  - 0.4.0: the survey, page extraction and page-break verification of six PDFs
+    $8.80, against $12.62 estimated.
+  - Step 4, every step on the same six PDFs: $9.90 on 2026-12-01 and $9.80 on
+    2026-12-02 ($14.50 estimated), assembly about $1.50 of each ($1.91 expected
+    on 2026-12-02); with verifiers on the CAPS excerpt and the W-9 instructions,
+    $8.46 ($12.94). On 2026-12-02, translation cost $0.18 to $1.54 a PDF, each
+    below its estimate. On 2026-12-03, every step on large PDFs cost $37.27
+    (CAPS Grade 3), $48.13 (GPF reading), $49.55 (GPF math) and $60.52 (the
+    Afrikaans guide).
+  - Step 5's first real runs, on 2026-12-04, before the notes gained
+    `before_first_heading` and `parts` and the key and reach checks: a domain
+    schema proposal $0.14 to $0.46 on five short PDFs and $1.24 to $4.59 on PDFs
+    of 59 to 257 pages ($3.60 on CAPS Grade 3), mostly for the input. Its
+    verifier pays for the PDF again ($3.45 on CAPS Grade 3).
 
 ## KGForEdGlobal sources
 
@@ -727,14 +718,8 @@ later on KGForEdGlobal's side (the user's choice, 2026-11-30).
   can copy items from a neighboring page, which the `text_added` hint catches
   only in part. Page extraction's `PROMPT_VERSION` stayed 1 when 0.3.0 added the
   rules and the neighboring pages, and when 0.4.0 added the label sentence and
-  `neighbor_pages`. Page files written before 0.4.0 have no
-  `inputs.context.neighbor_pages`, so they fail to load, are warned
-  `damaged_output` and are extracted again, and `load_run` on a folder holding
-  them raises `OutputError`. A later prompt change at version 1 would reuse
-  0.4.0's page files. The survey's `PROMPT_VERSION` also stayed 1, so a
-  `pdf_survey.json` from 0.3.0 is reused without the furniture-label rule and
-  with no `artifact_label` result in its `checks`. The neighbors' rotations (up
-  to four at `neighbor_pages` 2) are not in a page's fingerprint.
+  `neighbor_pages`. The neighbors' rotations (up to four at `neighbor_pages` 2)
+  are not in a page's fingerprint.
 - The neighboring pages, sent at full size, raise page extraction's cost. In the
   0.3.0 runs, at one page on each side, it cost 69% more on the whole CAPS PDF
   without verifiers ($18.76 against $11.08) and 86% more with them ($33.07
@@ -764,15 +749,11 @@ later on KGForEdGlobal's side (the user's choice, 2026-11-30).
   region boxes are often off, and page boxes rest on the models (see **Pushed to
   later steps**).
 - Every chain makes a request, a sentence the verdict already says how to join
-  included. A chain across many pages sends one image per page, and a provider
-  can reject a long one as too large, which stops the run with `ProviderError`.
-  No windowing exists (see **Pushed to later steps**).
+  included, and a chain across many pages can be too large for the provider (see
+  **Pushed to later steps**).
 - Plain versions cost output tokens for every text, even one that needs no
-  change (`null`), and translation's plain versions send the translated text
-  again. A text already in the target language is copied as its translation but
-  still goes to translation's simplifier for a plain version, though assembly
-  made one for the same text, which costs extra on a document mostly in that
-  language.
+  change (`null`), and translation pays for plain versions again (see **Pushed
+  to later steps**).
 - The outline request carries the PDF as the survey sends it, so a page whose
   content is turned sideways shows sideways there, though its headings' text and
   boxes are given upright. A page with a rotation attribute shows upright only
@@ -790,18 +771,16 @@ later on KGForEdGlobal's side (the user's choice, 2026-11-30).
   in place.
 - Answer files are never removed except by `overwrite`, so `assembly/`,
   `translation/` and `schema/` grow across reruns with changed inputs.
-- The domain schema's request carries the whole PDF and the whole evidence pack,
-  so a PDF long enough for the two together to pass the model's context window
-  stops the run with `ProviderError`, even when the survey, which sends the PDF
-  alone, fit. Its verifier pays for the PDF again. The step's estimate can come
-  out lower or higher than what it pays: on the first real runs it was about 3%
-  to 33% low on documents of 59 to 257 pages and high on short ones. It prices
-  the input as plain input where Anthropic bills a cache write, and counts the
-  pack at four characters a token and the PDF at 3,000 tokens a page, where the
-  runs showed about 2.2 to 2.5 characters and 1,900 to 2,500 tokens. The
-  counting was kept on purpose (the user's choice, 2026-12-04); `max_cost` still
-  guards each request at its most. The notes' unit and box entries and the new
-  checks' retries add to the answer.
+- The domain schema's request carries the whole PDF and the whole evidence pack
+  (see **Pushed to later steps** for a PDF too long for that), and its verifier
+  pays for the PDF again. The step's estimate can come out lower or higher than
+  what it pays: on the first real runs it was about 3% to 33% low on documents
+  of 59 to 257 pages and high on short ones. It prices the input as plain input
+  where Anthropic bills a cache write, and counts the pack at four characters a
+  token and the PDF at 3,000 tokens a page, where the runs showed about 2.2 to
+  2.5 characters and 1,900 to 2,500 tokens. The counting was kept on purpose
+  (the user's choice, 2026-12-04); `max_cost` still guards each request at its
+  most.
 - The `reach` check is a floor, not proof that each table or box has an entry of
   its own. An entry at a record type reaches every record type it holds, and an
   entry at a shared `$defs` entry reaches every record type that uses it, so a
@@ -835,35 +814,21 @@ later on KGForEdGlobal's side (the user's choice, 2026-11-30).
 - No test sends assembly's arbiter or a verifier request to OpenAI, and step 4's
   real runs use Anthropic only. Their output types transform cleanly for
   OpenAI's strict mode and use the same agent factory as the tested requests.
-- 0.5.0 can't read a `cost.jsonl` written by 0.4.0, whose lines have no
-  `target`, so it raises `OutputError` on a 0.4.0 output folder. Use a new
-  folder. Assembly's `PROMPT_VERSION` stayed 1 through step 4's reworks, so a
-  folder made with an earlier build of step 4 reuses its saved answers and
-  `document.json`, which can hold text a `repeat` text join dropped or code
-  whose indentation a join removed. Run such a folder again with `overwrite`. A
-  page file holding a figure and written before `description_language` existed
-  fails to load, so a run warns `damaged_output`, extracts the page again and
-  follows through page-break verification and assembly, and `load_run` raises
-  `OutputError` on its folder. Extraction's `PROMPT_VERSION` stayed 1, so a page
-  file with no figure is reused. In the same way, a page file holding a figure,
-  a verdict file holding a piece, an assembly decision file holding a piece and
-  a `document.json` holding such a decision fail to load when written before
-  `cell` and `continuing_cells` existed, and are made again. A page file with no
-  figure and a verdict file with no piece are reused, so a picture an old answer
-  left out of a table stays missing. A folder whose verdicts were made after
-  `continuing_cells` existed but before the spanning-cell checks were revised
-  (`c5fdd7a`) reuses those verdicts and its chain answers, so a chain whose
-  correct answer the old checks rejected stays split. Run such folders again
-  with `overwrite`. A folder assembled before a label in a split row could go on
-  past another break as one cell (`91d6d0c`) reuses its `document.json`, since
-  its fingerprint holds no code version, so such a chain stays split. Removing
-  `document.json` and `assembly/` from a copy of the folder makes assembly ask
-  every chain again while it reuses the survey, page files and verdicts.
-  Removing only `document.json` checks the saved answers again with no request,
-  so the chain joins only if its saved answer passes. Raising assembly's output
-  limit to 128,000 asks every saved assembly answer again, since
-  `max_output_tokens` is among each answer's inputs, while a config file that
-  sets the old value keeps it.
+- Output folders made by an earlier build. No fingerprint holds a code version,
+  and the versions stay at 1 (see **Design rules**), so such a folder can reuse
+  outputs the current code would make differently, such as a chain an older
+  check rejected that stays split. A file missing a field added since, such as a
+  page file holding a figure without `description_language`, fails to load: the
+  run warns `damaged_output`, makes it again and follows through the later
+  steps, and `load_run` raises `OutputError` on its folder, as 0.5.0 does on a
+  0.4.0 `cost.jsonl`. A file the change does not touch, such as a page file with
+  no figure, is reused. Use a new folder or `overwrite` for real runs after a
+  change. An `overwrite` run still warns `damaged_output` for each saved file
+  that no longer loads, since saved files are loaded before `overwrite` is
+  checked. To ask assembly's chains again while reusing the survey, page files
+  and verdicts, remove `document.json` and `assembly/` from a copy of the
+  folder. Removing only `document.json` checks the saved answers again with no
+  request.
 - Code can't tell a page table's columns, so assembly's checks of a cell that
   goes on past a break look at rows only. These model errors keep every piece's
   text and pass, and the verifier is the guard: a spanning cell that also takes
@@ -1001,20 +966,14 @@ From the user's real runs:
 - The survey can leave out the page furniture label, so page extraction labels
   furniture `other` with `no_matching_label` issues. The one-page Japanese
   gazette's survey did once, and so did the survey's verifier in one whole-CAPS
-  run with verifiers in 0.3.0 (140 issues), though it kept the label in a later
-  run. Since 0.4.0 the survey's instructions, the surveyor's and its verifier's,
-  say that an answer listing page furniture gives a label the role `artifact`,
-  and the `artifact_label` check (C8) enforces it. A failing answer or verifier
-  correction goes back within the survey's check retries, a correction that
-  still fails is not kept, and a kept answer that still fails goes on the review
-  list. The check applies only when the answer lists page furniture. A label
-  with role `artifact` that the profile then drops (an empty name, a name an
-  earlier label uses, or a model-made `other`) passes it without reaching page
-  extraction. C1 reports the first two. Code can't check label descriptions
-  against page extraction's rules without the page images. Seeing that "per-term
-  requirement tables" contradicts the one-column box rule takes knowing the
-  boxes are one column, and matching words would work only in English and would
-  also flag real ruled tables.
+  run in 0.3.0 (140 issues). Since 0.4.0 the `artifact_label` check (C8) holds
+  an answer that lists page furniture to a label with role `artifact` (see
+  **Design rules**). Every survey in 0.4.0's real runs passed it on the first
+  attempt, so sending an answer back for it rests on mocked tests. A label with
+  role `artifact` that the profile then drops (an empty name, a name an earlier
+  label uses, or a model-made `other`) passes it without reaching page
+  extraction, and C1 reports the first two. Code can't check label descriptions
+  against page extraction's rules without the page images.
 - The Japanese gazette's 0.6 x 0.8 pt `Signature1` widget gives a `form_fields`
   review issue without a verifier, though no model made up a field for it.
 - Not exercised by real runs: a filled or handwritten form value, a page that is
@@ -1038,12 +997,9 @@ From the user's real runs:
   widths, with and without the neighboring pages. Illustrations inside table
   cells were extracted as figures after the table (nine breaks), and the
   verdicts end at the table.
-- In the GPF math run with the neighboring pages, page extraction left out the
-  six small illustrations on page index 32 (PDF page 33), which an earlier run
-  gave as figures, and nothing noted it, since `text_dropped` covers text only.
-  One page in one run does not tie it to the neighboring pages. Since 0.5.0 the
-  `images_dropped` hint lists an image inside a table that no figure covers. A
-  left-out picture outside any table is still not noted.
+- In one GPF math run, page extraction left out the six small illustrations on
+  page index 32 (PDF page 33), which an earlier run gave as figures. Nothing
+  notes a left-out picture outside a table (see **Risks**).
 - On the whole CAPS PDF, the neighboring pages and the one-form rule cut the
   breaks where a box is a table on one page and a container on the other from 8
   to none without verifiers and from 13 to 3 with them (0065-0066, 0085-0086 and
@@ -1054,270 +1010,100 @@ From the user's real runs:
   described the one-column requirement boxes as tables, and page extraction gets
   each label's description. In the run with verifiers, the descriptions may have
   pushed the 3 boxes above toward tables. Since 0.4.0 page extraction's label
-  instructions, the extractor's and its verifier's, say "An item's kind follows
-  the rules above, never a label's description." before the labels. The change
-  adds no model call. One pair of runs can't separate its effect from run-to-run
-  variation, so whether it cuts boxes in two forms is not known.
+  instructions say that an item's kind follows the rules, never a label's
+  description. 0.4.0's runs gave the CAPS excerpt one table a page at every
+  `neighbor_pages` value, so no run has shown whether that, or the setting, cuts
+  boxes in two forms.
 
-From 0.4.0's real runs, which the user accepted on 2026-11-30 (its final
-review's R9 to R12 and L3):
+From 0.4.0's real runs, which the user accepted on 2026-11-30, on Anthropic
+models into `pydelity-output/real-0.4.0/` (the six PDFs with default settings,
+`neighbor_pages` 0 and 2 on the CAPS excerpt and the slides, and the gazette
+with verifiers):
 
-- The user ran 0.4.0 at `a5882e1` on Anthropic models into
-  `pydelity-output/real-0.4.0/`: default settings on the slides, the W-9, the
-  CAPS excerpt, the Arabic and the Chinese PDFs and the Japanese gazette;
-  `neighbor_pages` 0 on the CAPS excerpt and the slides and 2 on the CAPS
-  excerpt, each from a copy of the default run's survey; and the gazette with
-  verifiers. Every run completed. Every survey listed page furniture with a
-  label of role `artifact` and passed all eight checks on the first attempt, the
-  gazette's included, and no run listed `no_matching_label`. So no real run sent
-  an answer back for `artifact_label`, and that path rests on mocked tests.
-- Review lists without verifiers: slides `text_dropped` 4 (the footer line on
-  four slides), W-9 `text_added` 1, Arabic `text_dropped` 12 and `text_added`
-  10, gazette `form_fields` 1, `text_dropped` 1 and `text_added` 6, CAPS excerpt
-  and Chinese none. The gazette with verifiers had none. Against 0.3.0 with one
-  page on each side, the lists were equal (Arabic, CAPS, Chinese) or shorter
-  (the slides lost `reading_order` 1, and the W-9's `text_added` fell from 6 to
-  1).
-- Neighboring pages: on the CAPS excerpt, an extractor request took about 10,400
-  input tokens at 0, 15,300 to 20,200 at 1 and 20,200 to 29,900 at 2, by
-  distance from the ends, about 4,800 tokens a page image. The CAPS excerpt's
-  text was the same at 0, 1 and 2, one table a page as in 0.3.0, so these runs
-  don't show the setting's or the label sentence's effect on boxes in two forms.
-  The slides at 0 differed from 1 on three slides, only in line breaks and how
-  contact lines were grouped.
-- Spend against the printed estimate, default runs: slides $3.11 ($5.46), W-9
-  $2.16 ($2.44), CAPS excerpt $1.73 ($2.90), Arabic $0.90 ($0.78), Chinese $0.69
-  ($0.72), gazette $0.21 ($0.32), $8.80 in all against $12.62. The Arabic
-  extraction went over ($0.66 against $0.37, with one retry), as the estimate
-  counts too few tokens for non-Latin text. Page extraction on the CAPS excerpt
-  cost $0.61, $0.96 and $1.20 at 0, 1 and 2 ($1.08, $1.38 and $1.59 estimated),
-  and on the slides $0.97 at 0 and $1.84 at 1 ($1.90 and $2.53). The gazette
-  with verifiers cost $0.36 ($0.64). All runs cost $11.94. No `max_cost` was
-  set, so spend control was not exercised.
-- Page extraction's check retries rose on the slides, from 4 in 0.3.0 to 11 at 1
-  and 3 at 0, adding about $0.19 to the default run, and its requests rose on
-  the W-9 (6 to 7) and the Arabic and Chinese PDFs (2 to 3). The INFO log does
-  not say which checks failed, so the cause is unknown. The kept answers pass
-  every check.
+- On the CAPS excerpt, an extractor request took about 10,400 input tokens at
+  `neighbor_pages` 0, 15,300 to 20,200 at 1 and 20,200 to 29,900 at 2, by
+  distance from the ends. Page extraction cost $0.61, $0.96 and $1.20 there
+  ($1.08, $1.38 and $1.59 estimated), and on the slides $0.97 at 0 and $1.84 at
+  1 ($1.90 and $2.53). The slides at 0 differed from 1 on three slides, only in
+  line breaks and how contact lines were grouped.
+- The Arabic extraction went over its estimate ($0.66 against $0.37, with one
+  retry), as the estimate counts too few tokens for non-Latin text.
+- Page extraction's check retries rose on the slides, from 4 in 0.3.0 to 11 at
+  `neighbor_pages` 1 and 3 at 0, and its requests rose on the W-9 (6 to 7) and
+  the Arabic and Chinese PDFs (2 to 3). The INFO log does not say which checks
+  failed, so the cause is unknown. The kept answers pass every check.
 
-From step 4's real runs of 2026-12-01 (its final review's R9), made before a
-figure's description had its own language and before assembly's estimate used
-measured sizes:
+From step 4's real runs of 2026-12-01 and 2026-12-02 (its final review's R9 and
+R22 to R25), on Anthropic models into `pydelity-output/real-0.5.0/` and
+`real-0.5.0b/`: the six PDFs with default settings and pauses off (`default/`),
+verifiers on for the CAPS excerpt and the W-9 instructions (`verify/`), and
+translation on copies of those folders (`translate/`), the Arabic and Chinese
+PDFs into English and the CAPS excerpt and the W-9 instructions into French. The
+user accepted the 2026-12-02 runs, made at `c37fff1`:
 
-- The user ran step 4 at `18ed378` on Anthropic models into
-  `pydelity-output/real-0.5.0/`: default settings with pauses off on the six
-  PDFs of 0.4.0's runs (`default/`), verifiers on for the CAPS excerpt and the
-  W-9 instructions (`verify/`), and translation on copies of those folders
-  (`translate/`): the Arabic and Chinese PDFs into English with the verifier
-  off, and the CAPS excerpt and the W-9 instructions into French with verifiers
-  on. Every run completed, and every item and list entry is in one unit,
-  furniture entry or `left_out` record.
-- Joins followed the verdicts. The W-9 form joined a sentence across pages 1–2
-  and a list across pages 3–4. The CAPS excerpt (rotation 90 on every page)
-  became one table across all eight pages, 7 rows from 16 page rows, with the 7
-  repeated titles and header rows and the "PHONICS (contd)" cell in `left_out`.
-  The slides, the Arabic and the Chinese PDFs had no chain. With verifiers, the
-  W-9 instructions joined 5 chains in 6 breaks. In no run did a break's two
-  judgments differ, so no decision ran, and the decision path rests on the
-  tests.
-- The default runs' outlines held 1 to 28 headings, `section_path_text` agreed
-  with `section_path`, and each left out 1 to 3 headings with a fitting reason.
-  The CAPS excerpt's verifier run had no heading unit, so no outline request
-  ran.
-- Plain versions: every text has one. In the default runs, 19 differ from their
-  text, all on the W-9 form (footnote marks and asterisks removed), and the
-  model answered "no change" for all 46 CAPS texts, the cell with "/f/"
-  included. The W-9 instructions' verifier run made 225, none different from its
-  text. The prompts leave the choice to the model, and whether this is enough is
-  the user's call in acceptance.
-- Review lists without verifiers, against 0.4.0's runs with the same extraction
-  code: equal for the slides, the Arabic PDF, the gazette and the CAPS excerpt
-  (none), the W-9 form's `text_added` rose from 1 to 5, the Chinese PDF's from
-  none to 1, and the slides gained `no_matching_label` 1, besides each run's
-  `heading_left_out`.
-- Translation read sound against the source. Numbers carried over in every text.
-  Into French, the verifier rejected three batches of the W-9 instructions for
-  real errors (a dropped "beginning", a custodial account called a deposit
-  account, and "dealer" given the word for "broker"), and each correction passed
-  and was kept. Terms vary between batches: "backup withholding" became "retenue
-  de sauvegarde" 25 times and "retenue de réserve" 11 times, and the CAPS grades
-  are "grades" in the table and "classes" in the page footers.
-- The IRS logo's description, written in Arabic or Chinese, was copied
-  untranslated into English, because it took the language of the letters "IRS"
-  inside the logo. 0.5.0 gives a description its own language, so it is now
-  translated.
+- Joins followed the verdicts: the W-9 form's sentence across pages 1–2 and list
+  across pages 3–4, the CAPS excerpt (rotation 90 on every page) as one table of
+  7 rows across all eight pages, with its repeated titles, header rows and the
+  "PHONICS (contd)" cell in `left_out`, and 5 chains in 6 breaks in the W-9
+  instructions. No break's two judgments differed, so no decision ran on a real
+  model, and the decision path rests on the tests.
+- In the W-9 instructions, page 1's lead-in ("...(backup withholding), if:") and
+  page 2's list of four conditions carry a `continue_entry` verdict. On
+  2026-12-01 the lead-in became the start of list entry 1. On 2026-12-02 the
+  chain answer put the lead-in and condition 1 in one text unit and left
+  conditions 2 to 4 as their own list, which passes `verdict_joins` and which
+  the user accepted. The "1." marker is not kept either way, since a unit entry
+  takes its first source's marker and a text item has none.
+- Plain versions: every text has one, and few differ from their text: about 20
+  on the W-9 form (footnote marks and asterisks removed), and the "•" bullets of
+  17 cells in the CAPS excerpt's verifier run. "/f/" stays in every CAPS plain
+  version. The prompts leave the choice to the model.
+- Translation read sound against the source, and numbers carried over in every
+  text. Each time, the verifier corrected real errors in three French batches.
+  Terms can vary between batches: on 2026-12-01 "backup withholding" became
+  "retenue de sauvegarde" 25 times and "retenue de réserve" 11 times, and the
+  CAPS grades were "grades" in the table and "classes" in the page footers; on
+  2026-12-02 it was "retenue de sauvegarde" all 37 times.
 - A paragraph that carries on into the next column of the same page stays two
   units (the Chinese PDF's page 2 splits one word across two), since assembly
   joins only across page breaks.
 - Page files read the Arabic PDF as right to left with no column order. Whether
   it serves as the two-column right-to-left PDF for acceptance is the user's
   call.
-- Spend against the printed estimate, default runs: slides $3.19 ($8.63), W-9
-  form $2.51 ($3.98), CAPS excerpt $2.19 ($4.64), Arabic $0.92 ($1.34), Chinese
-  $0.84 ($1.19), gazette $0.25 ($0.60), $9.90 in all against $20.38. Assembly
-  cost $1.55 against $7.76, with 3 `joiner`, 6 `outliner` and 10 `simplifier`
-  requests, each passing every check on the first attempt. 0.5.0's estimate
-  gives these runs $1.91 for assembly before the page files exist and $1.43 once
-  they and the verdicts exist. With verifiers, the CAPS excerpt cost $3.45
-  (about $9.31 estimated) and the W-9 instructions $4.40 (about $9.24).
-  Translation cost $0.19 and $0.17 into English (about $0.35 and $0.34) and
-  $0.52 and $1.63 into French with verifiers (about $1.15 and $2.34).
-- The page files holding a figure (on the slides, the Arabic and Chinese PDFs,
-  the gazette and the W-9 instructions) fail to load in 0.5.0, so a run in these
-  folders extracts those pages again and assembles again. The CAPS excerpt and
-  the W-9 form have no figure. The runs are made again for acceptance.
 
-From step 4's runs of 2026-12-02 (its final review's R22 to R25), made on the
-code the final review assessed at `c37fff1`, after a figure's description had
-its own language and assembly's estimate used measured sizes, and before the
-fixes for cells that go on past a break, joined roles and pictures in table
-cells. The user accepted all three sets on 2026-12-02:
+From step 4's extra runs of 2026-12-02 and 2026-12-03 (its final review's R35 to
+R38, R46 to R48 and R57 to R60), into `real-0.5.0b/extra/`, on the imnci PDF,
+the Global Proficiency Frameworks for Mathematics and for Reading
+(`data/gpf_math.pdf`, 183 pages, and `data/gpf_reading.pdf`, 194 pages), the
+CAPS English Home Language Grade 3 guide (`data/caps_english_hl_grade_3_fs.pdf`)
+and the Afrikaans Grade 1 maths guide (`data/afrikaans_math_grade_1_term_1.pdf`,
+257 pages). The first runs found faults in cells that span rows across a break,
+a joined table's role and pictures inside table cells, which 0.5.0 fixes (see
+**User decisions**). The user accepted the reruns' pages on 2026-12-03:
 
-- The user ran into `pydelity-output/real-0.5.0b/`: default settings with pauses
-  off on the six PDFs (`default/`), verifiers on for the CAPS excerpt and the
-  W-9 instructions (`verify/`), and translation on copies of those folders
-  (`translate/`): the Arabic and Chinese PDFs into English with the verifier
-  off, and the CAPS excerpt and the W-9 instructions into French with it on.
-  Every run completed with no error or warning, every assembly answer passed
-  every check on the first attempt, and every item, list entry and table row is
-  in one place.
-- Joins followed the verdicts, as on 2026-12-01: the W-9 form's sentence across
-  pages 1–2 and list across pages 3–4, the CAPS excerpt as one table of 7 rows
-  across all eight pages, and 5 chains in 6 breaks in the W-9 instructions. No
-  break's two judgments differed, so no decision ran on real models.
-- In the W-9 instructions, page 1's lead-in ("...(backup withholding), if:") and
-  page 2's list of four conditions carry a `continue_entry` verdict. This time
-  the chain answer put the lead-in and condition 1 in one text unit and left
-  conditions 2 to 4 as their own list. On 2026-12-01 the lead-in became the
-  start of list entry 1. The "1." marker is not kept either way, since a unit
-  entry takes its first source's marker and a text item has none. The answer
-  passes `verdict_joins`, and the user accepted it.
-- Plain versions: 20 differ from their text on the W-9 form and none on the
-  other default runs. In the CAPS excerpt's verifier run, 17 cells differ only
-  by their "•" bullets removed. "/f/" stays in every CAPS plain version.
-- The IRS logo's descriptions carry `ar` and `zh-Hans` with item language `en`,
-  and translation into English now translates them. `verified` is `true` in both
-  `verify/` runs and `false` in every `default/` run.
-- Review lists match 2026-12-01's apart from model variation (one more or fewer
-  `text_added`, fewer `heading_left_out` and `no_matching_label`).
-- Translation: every text has a translation and its plain version. The verifier
-  corrected three French batches, one on "(homophones)" in the CAPS excerpt and
-  two on "registered at all times during the tax year" in the W-9 instructions,
-  and "backup withholding" is "retenue de sauvegarde" all 37 times. No plain
-  version of a translation differs from its translation.
-- Spend against the estimate: the default runs cost $9.80 against $14.50
-  estimated at the start ($12.19 once the surveys exist), assembly $1.53 against
-  $1.91 expected (slides $0.25 against $0.71, CAPS excerpt $0.47 against $0.42,
-  W-9 form $0.50 against $0.41). The verifier runs cost $8.46 against $12.94,
-  assembly $2.27 against $1.88. Translation cost $0.64 against about $0.93 for
-  the CAPS excerpt and $1.54 against $1.90 for the W-9 instructions into French,
-  and $0.19 and $0.18 against $0.25 and $0.24 for the Arabic and Chinese PDFs
-  into English.
-
-From step 4's extra runs of 2026-12-02, on the imnci PDF, the Global Proficiency
-Frameworks for Mathematics and for Reading (`data/gpf_math.pdf`, 183 pages, and
-`data/gpf_reading.pdf`, 194 pages), the CAPS English Home Language Grade 3 guide
-(`data/caps_english_hl_grade_3_fs.pdf`) and the Afrikaans Grade 1 maths guide
-(`data/afrikaans_math_grade_1_term_1.pdf`, 257 pages). They found three faults,
-which 0.5.0 fixes (see **User decisions**). Reruns of the pages concerned with
-the fixes are read in step 4's final review:
-
-- Cells that span rows across a break. GPF math hit it at 2 of its 35 split
-  rows, both in Table 3. At PDF pages 21–22 the model cut the N5 and N5.1 spans
-  from three rows to two and left "relative magnitude", the end of N5.1's text,
-  in a cell of its own, so N5.1.3 lost N5 and N5.1. At pages 22–23 the verdict
-  merged the separate rows M1.2.2 and M1.2.3 into one cell with one set of grade
-  marks, and M1.2.3 to M1.2.9 lost M1 and M1.2. GPF reading hit it at 5 of its
-  56 split rows, each a real split row beside spanning cells that go on empty,
-  and the model ended 12 spans at the break, such as at pages 19–20, where
-  R1.3.2 and R1.3.3 lost R1 and R1.3. No text was lost. The verdicts could only
-  merge whole rows, and assembly's check allowed one row with cells from both
-  pages.
-- A joined table's role. On the Afrikaans guide, the "Kontrolelys • Checklist"
-  box on PDF page 10 and the table that carries it on to page 11 became one
-  table with role `heading`, from its first piece, a heading item. The outline
-  made it a node, so the 14 units under it had "heading", its label, as the last
-  `section_path_text` entry. CAPS Grade 3 had one more at PDF pages 89–90, which
-  the outline left out.
-- Pictures inside table cells. On the Afrikaans guide, page extraction left out
-  all 7 pictures in the support materials table on PDF page 8 (its English
-  version on page 9 kept them), all 19 in the manipulatives checklist on page
-  11, and the row of resource pictures in the week 10 table on page 212, which
-  came out as one empty cell. Only the QR card's printed text on page 8 was
-  flagged, by `text_dropped`. The pictures on those pages are placed images 19
-  to 107 points on their shorter side, and the parts of composite pictures 11 to
-  15 points. GPF math pages 21–23 and CAPS Grade 3 pages 89–90 place no image.
-
-From step 4's reruns of 2026-12-03 (its final review's R35 to R38), made with
-`overwrite` and pauses off into the same `extra/` folders on the code with those
-fixes. They cost $49.55 (GPF math), $48.13 (GPF reading), $60.52 (Afrikaans) and
-$37.27 (CAPS Grade 3):
-
-- GPF math, GPF reading and the Afrikaans guide show the fixes, and the user
-  accepted their pages on 2026-12-03. Each of GPF math's 70 and GPF reading's 20
-  cells that go on past a break is one cell whose rows cover the first row after
-  the break, and none of their joined tables has role `heading`. At GPF math PDF
-  pages 21–22, the verdict reads page 22's top strip, which holds only "relative
-  magnitude", as a new row and not as the rest of N5.1.3's row, so the table
-  holds one empty row inside the N5 and N5.1 spans. Nothing is lost, and the
-  user accepted it as it is. On the Afrikaans guide, 88 pictures on 26 pages sit
-  in their table cells, and `images_dropped` lists none.
+- Each of GPF math's 70 and GPF reading's 20 cells that go on past a break is
+  one cell, and on the Afrikaans guide 88 pictures on 26 pages sit in their
+  table cells, with no `images_dropped`. At GPF math PDF pages 21–22, the
+  verdict reads page 22's top strip, which holds only "relative magnitude", as a
+  new row, so the table holds one empty row inside the N5 and N5.1 spans.
+  Nothing is lost, and the user accepted it as it is.
 - No real run shows the joined-role fix. Afrikaans PDF pages 10–11 and CAPS
-  Grade 3 PDF pages 89–90 joined nothing this time, so the fix rests on the
-  tests.
-- CAPS Grade 3's overview table at PDF pages 28–35 stayed eight tables, with a
-  `chain_split` issue. Its row split at PDF pages 31–32 holds the label READING
-  AND VIEWING, which goes on past the break at pages 32–33, and assembly's check
-  rejected every answer for that shape. 0.5.0 fixes it, so such a label is one
-  cell over all its pages (see **User decisions**).
-- An `overwrite` run still warns `damaged_output` for each saved file that an
-  earlier build wrote and that no longer loads, 323 on GPF math, since saved
-  files are loaded before `overwrite` is checked. The run makes each file again,
-  as the warning says.
-
-From the CAPS Grade 3 rerun of 2026-12-03 on the code that keeps a label in a
-split row as one cell (step 4's final review, R46 to R48), into the copy
-`real-0.5.0b/extra/caps_english_hl_grade_3_split_rows/`:
-
-- The PDF had been saved again by macOS that day, so the run warned
-  `other_pdf_in_folder` and made every step again. It cost $37.08 (survey $1.81,
-  extraction $19.08, page breaks $11.08, assembly $5.11) and stopped with
-  `AssemblyError`, because the outline used all 32,000 output tokens. No
-  `document.json` was written, and the chain and plain-version answers stayed in
-  `assembly/`.
-- Its 17 chains each joined and passed every check on the first attempt. The
-  overview table at PDF pages 28–35 is one table on a real model, with READING
+  Grade 3 PDF pages 89–90 joined nothing, so the fix rests on the tests.
+- CAPS Grade 3's overview table at PDF pages 28–35 is one table, with READING
   AND VIEWING one cell holding its text from PDF pages 31 to 33, beside the
-  merged row of PDF pages 31–32. PDF pages 89–90 joined nothing again.
+  merged row of PDF pages 31–32.
 - The outline's answer lists each heading unit as a node or as left out with a
-  reason, so its size follows the number of heading units, about 780 on CAPS
-  Grade 3 (62 nodes and 719 left out in the earlier 2026-12-03 rerun). Outline
-  output tokens in the real runs: CAPS Grade 3 26,331, 29,302 and 32,000 (cut
-  off), the Afrikaans guide 21,482 and 12,261, imnci 18,537, GPF reading 4,884
-  and 6,034, GPF math 2,455 and 2,267, and every PDF of 16 pages or fewer under
-  1,900. The design had sized the outline only on PDFs of 16 pages or fewer.
-  0.5.0 raises assembly's limit to 128,000 (see **User decisions**).
-
-From the CAPS Grade 3 run of 2026-12-03 with the 128,000 limit (step 4's final
-review, R57 to R60), into `real-0.5.0b/extra/caps_english_hl_grade_3_128k/`, a
-copy of the folder above:
-
-- The run used the default settings with pauses off and completed with no error
-  or warning. It reused the survey, the 142 page files and the 141 verdicts.
-  Assembly made 36 requests for $5.14 in 4 minutes 18 seconds and wrote
-  `document.json` with 1,680 units.
-- The outline used 32,344 output tokens, over the old 32,000 limit and about a
-  quarter of the new one, with 396,023 input tokens ($2.63). The 18 chain
-  requests used at most 2,774 output tokens and the 17 plain-version batches at
-  most 2,357. No answer used up its output tokens or timed out.
-- The overview table at PDF pages 28–35 is one table unit, with READING AND
-  VIEWING one cell holding its text from PDF pages 31 to 33, beside the merged
-  row of PDF pages 31–32. Its chain passed every check on the second attempt,
-  and every other answer on the first. PDF pages 89–90 joined nothing and gave
-  no outline node. The outline has 78 nodes and leaves out 843 heading units
-  with a reason.
-- The user accepted PDF pages 28–35 and 89–90 on 2026-12-03, which completed
-  CAPS Grade 3's acceptance for step 4.
+  reason, so its size follows the number of heading units: on CAPS Grade 3, 62
+  to 78 nodes and 719 to 843 left out. Outline output tokens: CAPS Grade 3
+  26,331, 29,302, 32,000 (cut off at the old limit) and 32,344 (at 128,000, with
+  396,023 input tokens, $2.63), the Afrikaans guide 21,482 and 12,261, imnci
+  18,537, GPF reading 4,884 and 6,034, GPF math 2,455 and 2,267, and every PDF
+  of 16 pages or fewer under 1,900. At 128,000, CAPS Grade 3's assembly made 36
+  requests for $5.14 in 4 minutes 18 seconds, a chain used at most 2,774 output
+  tokens and a plain-version batch at most 2,357, and no answer used up its
+  output tokens or timed out.
+- A PDF saved again by macOS counts as another PDF: the run warned
+  `other_pdf_in_folder` and made every step again.
 
 ## Loose ends
 
@@ -1363,10 +1149,7 @@ whenever work is moved out of the current step.
   ID and entry. Step 5 only records the entries and the key form (the user's
   choices, 2026-12-04).
 - **Per-step settings (projection).** As every step from page extraction to the
-  domain schema has:
-  - a pause after the step when it wrote new output and a later step follows, so
-    the user can check it before paying for the next, under the one `pause`
-    setting (`--no-pause`/`-np` turns every pause off)
+  domain schema has, besides the pause before it (above):
   - an optional `advanced.<step>.model`, else the global `model`, else the
     step's own default constant in `providers/profiles.py`
     (`anthropic:claude-opus-5-5`), with `advanced.<step>.effort` defaulting to
