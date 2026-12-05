@@ -612,8 +612,8 @@ with warnings.catch_warnings():
             Annotated[Path, AfterValidator(_check_file)] | None
         ) = None
         """A JSON file holding your own domain schema, the JSON Schema for this PDF's
-        content. With it set, pydelity checks the schema and maps the document's outline
-        to it instead of proposing a schema, and never writes to the file. If unset, the
+        content. With it set, pydelity checks the schema and maps the document to it
+        instead of proposing a schema, and never writes to the file. If unset, the
         domain schema is proposed."""
 
         translate_to: Annotated[str, AfterValidator(_check_language_tag)] | None = None

@@ -24,9 +24,9 @@ It works in steps:
 - **Translation**, when you ask for it, adds a translation of each text to
   `document.json`.
 - **The domain schema** proposes a JSON Schema for the PDF's content, the kinds
-  of record it holds and their fields, and says where each section of the
-  outline goes in it. You can edit the proposal, or give your own schema, and
-  pydelity checks it and maps the outline to it.
+  of record it holds and their fields, and says where the document's content
+  goes in it. You can edit the proposal, or give your own schema, and pydelity
+  checks it and maps the document to it.
 
 Each step has an optional verifier, a second request to the same model. For the
 survey and page extraction, it reviews the step's answer against the PDF and may
@@ -122,8 +122,8 @@ pydelity document.pdf
 
 Run it a fifth time to make the domain schema. It writes `schema_proposed.json`,
 a JSON Schema for the PDF's content, and `schema_notes.json`, which says where
-each section of the outline goes in it. If you edit `schema_proposed.json`,
-later runs keep your edit and use it, until you delete the file or rerun with
+the document's content goes in it. If you edit `schema_proposed.json`, later
+runs keep your edit and use it, until you delete the file or rerun with
 `--overwrite --no-pause`:
 
 ```sh
@@ -174,11 +174,16 @@ async def main() -> None:
             if unit.text is not None:
                 print(unit.id, unit.kind, unit.text.text, unit.text.plain)
 
-    # The domain schema, and where each section of the outline goes in it.
+    # The domain schema, and where the document's content goes in it.
     if result.schema_notes is not None:
         print(result.schema_notes.domain_schema)
         for section in result.schema_notes.sections:
-            print(section.heading_path, section.path or section.reason)
+            # path is None for a section left out, and "" for the schema's root.
+            place = section.reason if section.path is None else section.path
+            print(section.heading_path, place)
+        # Each unit or box that goes somewhere other than its section.
+        for part in result.schema_notes.parts:
+            print(part.id, part.path)
 
     # Each issue is something a person should check.
     for issue in result.record.review:

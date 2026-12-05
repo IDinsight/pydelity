@@ -110,9 +110,15 @@ provider's own figure when that is lower, and the evidence pack made from
 `document.json`. When assembly will write a new `document.json` and the estimate
 is made before it does, it counts every page's stored text in place of the
 evidence pack. A mapping's typical answer is shorter than a proposal's, so
-mapping the outline to a schema of yours costs less. For the form above, the
+mapping the document to a schema of yours costs less. For the form above, the
 estimate was about $0.12 for a mapping. A saved answer that will be reused costs
 nothing.
+
+The domain schema's estimate can come out lower or higher than what the step
+pays. Anthropic bills the step's input as a cache write, which costs more than
+the plain input the estimate prices. The PDF and the evidence pack can also take
+more or fewer tokens than the estimate counts, and a check retry or a longer
+answer adds to the cost.
 
 Where an estimate counts a page's stored text, a scanned page with little stored
 text gets only a small allowance, so the estimate can be low. Each estimate is a
@@ -228,7 +234,7 @@ the requests that read a page, `judge` for the requests that judge a page break,
 `arbiter` for assembly's decisions, `joiner` for its chains, `outliner` for its
 outline, `simplifier` for plain versions in assembly and translation,
 `translator` for translations, `proposer` for a proposed domain schema, `mapper`
-for a mapping of the outline to a schema of yours, and `verifier` for a
+for a mapping of the document to a schema of yours, and `verifier` for a
 verifier's requests in any step. Page extraction's lines also name the page, and
 page-break verification's lines name the page before the break in `page_index`.
 Assembly's and translation's lines name what the request was about in `target`:

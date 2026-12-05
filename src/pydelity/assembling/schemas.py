@@ -56,8 +56,8 @@ from pydelity.verifying.schemas import BreakCheckResult, BreakPage, BreakVerdict
 
 # What a model answer is about: a chain of items joined across pages, a decision at a
 # break whose two judgments differ, the outline, a batch of plain versions, a batch of
-# translations, a proposed domain schema with its mapping of the outline, or a mapping
-# of the outline to a domain schema the user gave or edited.
+# translations, a proposed domain schema with its mapping of the document, or a
+# mapping of the document to a domain schema the user gave or edited.
 type AnswerKind = Literal[
     "chain", "decision", "outline", "plain", "translation", "proposal", "mapping"
 ]

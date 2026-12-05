@@ -117,9 +117,10 @@ The figures the cost estimate and the `max_cost` checks use.
   estimate. A decision is a page-break verdict, so it is set to the same value
   as one.
 - `TYPICAL_MAPPING_OUTPUT_TOKENS` = `4000`: The output tokens of a typical
-  mapping of the outline to a schema the user gave or edited, thinking included,
-  for the estimate. It is not measured yet. A mapping holds a schema path or a
-  reason for each section.
+  mapping of the document to a schema the user gave or edited, thinking
+  included, for the estimate. It is not measured yet. A mapping holds a schema
+  path or a reason for each section and for the text before the first heading,
+  and a schema path for each unit or box placed on its own.
 - `TYPICAL_OUTLINE_OUTPUT_TOKENS` = `1500`: The output tokens of a typical
   outline, thinking included, for the estimate. Six real runs with Anthropic's
   model gave 200 to 1,480 tokens an outline.

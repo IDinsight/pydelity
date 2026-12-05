@@ -212,11 +212,12 @@ pydelity reuses the document, estimates the domain schema and asks again:
 
 The model reads the PDF and the document and proposes a JSON Schema for the
 PDF's content: the kinds of record it holds and their fields. pydelity saves it
-as `schema_proposed.json`. `schema_notes.json` says where each section of the
-document's outline goes in the schema. You can edit `schema_proposed.json`, and
-later runs keep your edit, or give your own schema with `--schema`. To stop once
-`document.json` is written, add `--document-only`. See
-[Make the domain schema](../../guides/domain-schema/).
+as `schema_proposed.json`. `schema_notes.json` says where the document's content
+goes in the schema: each section of the outline, the text before the first
+heading, and each table, list or box that goes somewhere other than its section.
+You can edit `schema_proposed.json`, and later runs keep your edit, or give your
+own schema with `--schema`. To stop once `document.json` is written, add
+`--document-only`. See [Make the domain schema](../../guides/domain-schema/).
 
 ## Find the results
 
@@ -231,7 +232,7 @@ The output folder now holds:
 | `assembly/`            | Assembly's model answers, which later runs reuse                      |
 | `translation/`         | Translation's model answers, when you translate                       |
 | `schema_proposed.json` | The domain schema the model proposed, which you can edit              |
-| `schema_notes.json`    | Where each section of the outline goes in the domain schema           |
+| `schema_notes.json`    | Where the document's content goes in the domain schema                |
 | `schema/`              | The domain schema's model answers, which later runs reuse             |
 | `figures/`             | An image of each figure the pages hold                                |
 | `pdf_facts.json`       | What pydelity measured in the PDF before calling a model              |
@@ -243,8 +244,8 @@ The output folder now holds:
 
 Reload `report.html`. Its Document section shows the outline and each unit in
 reading order, with its plain version and translation, and its Domain schema
-section shows the schema and each section's place in it. Start with the review
-issues. Each one links to its page, item, page break or unit.
+section shows the schema and where the document's content goes in it. Start with
+the review issues. Each one links to its page, item, page break or unit.
 [Read the outputs](../../guides/outputs/) explains each file and what to check.
 
 ## Run it again

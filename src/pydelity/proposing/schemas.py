@@ -178,7 +178,7 @@ class ProposalInputs(_Output):
 
 
 class MappingInputs(ProposalInputs):
-    """What a mapping of the outline to a given domain schema depends on.
+    """What a mapping of the document to a given domain schema depends on.
 
     Its fingerprint covers the schema too.
     """

@@ -111,8 +111,8 @@ not changed. See [Plain versions](../assembly/#plain-versions) and
 **The domain schema** (`schema_proposed.json` and `schema_notes.json`) is reused
 as long as everything it was made from is unchanged:
 
-- the evidence pack pydelity makes from `document.json`: its outline, units and
-  page furniture, with the text as printed
+- the evidence pack pydelity makes from `document.json`: its outline, boxes,
+  units and page furniture, with the text as printed
 - the PDF's content
 - the domain schema's model: `advanced.schema.model`, else `model`, else the
   default
@@ -155,10 +155,11 @@ When a run reuses a step, that step makes no model request and costs nothing.
 The command's summary shows the step as `reused`, for page extraction how many
 pages were extracted and reused, for page-break verification how many breaks
 were judged and reused, for assembly and translation what the document holds,
-and for the domain schema where the schema came from and where the sections go:
+and for the domain schema where the schema came from and where the sections,
+units and boxes go:
 
 ```text
-Run completed: survey reused, extraction reused (2 pages selected: 0 extracted, 2 reused), page_breaks reused (1 break: 0 judged, 1 reused), assembly reused (31 units in the reading flow, 0 outside it; outline of 2 headings, reused; 0 plain versions made), schema reused (proposed schema; 2 sections mapped, 0 left out; 0 issues); cost $0.00 this run, ...
+Run completed: survey reused, extraction reused (2 pages selected: 0 extracted, 2 reused), page_breaks reused (1 break: 0 judged, 1 reused), assembly reused (31 units in the reading flow, 0 outside it; outline of 2 headings, reused; 0 plain versions made), schema reused (proposed schema; 2 sections mapped, 0 left out; 0 units and boxes placed on their own; 0 issues); cost $0.00 this run, ...
 ```
 
 ## Change the pages you select

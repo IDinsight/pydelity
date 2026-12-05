@@ -186,9 +186,11 @@ class CheckFailure(_Output):
     as ``kept`` and ``verifier``, the ``item`` and ``entry`` where the piece ends on
     the earlier page, and the ``cell`` of a cell join, such as
     ``{"entry": "p0004-002.3", "field": "join", "item": "p0004-002", "kept":
-    "continue_entry", "verifier": "new_entry"}``. A domain schema check gives the JSON
-    Pointer of the schema node it is about as ``path``, the heading unit's ID of the
-    outline section it is about as ``section``, or both, such as
+    "continue_entry", "verifier": "new_entry"}``. A domain schema check gives, where
+    they apply, the JSON Pointer of the schema node it is about as ``path``, the
+    heading unit's ID of the outline section it is about as ``section``, the ID of the
+    unit or box it is about as ``part``, and ``before_first_heading`` as ``true`` for
+    the entry for the text before the first heading, such as
     ``{"path": "/properties/grades"}`` or
     ``{"path": "/properties/grades/items", "section": "u-p0002-001"}``."""
 

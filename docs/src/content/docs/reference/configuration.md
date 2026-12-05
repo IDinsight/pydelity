@@ -55,8 +55,8 @@ All the settings for a pydelity run.
   plain versions `document.json` already holds for text that has not changed.
 - `schema` (path or null; default `null`): A JSON file holding your own domain
   schema, the JSON Schema for this PDF's content. With it set, pydelity checks
-  the schema and maps the document's outline to it instead of proposing a
-  schema, and never writes to the file. If unset, the domain schema is proposed.
+  the schema and maps the document to it instead of proposing a schema, and
+  never writes to the file. If unset, the domain schema is proposed.
 - `translate_to` (string or null; default `null`): The language to translate
   `document.json`'s text into, as a BCP-47 tag such as `fr`, in standard form;
   no translation if unset. Turning it off keeps the translations `document.json`

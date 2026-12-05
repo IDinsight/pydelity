@@ -14,18 +14,18 @@ and error.
 
 ## The functions
 
-| Function          | What it does                                                                                                                 | Needs an API key | Calls a model |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------- | ------------- |
-| `ameasure`        | Measures the PDF and saves `pdf_facts.json`                                                                                  | No               | No            |
-| `aestimate`       | Estimates what a run would cost, and writes nothing                                                                          | No               | No            |
-| `asurvey`         | Runs the survey and saves `pdf_survey.json`, with no `run.json` or report                                                    | Yes              | Yes           |
-| `aextract`        | Runs the survey if needed, then extracts the selected pages, with no `run.json` or report                                    | Yes              | Yes           |
-| `averify_breaks`  | Runs the survey and page extraction if needed, then judges every page break, with no `run.json` or report                    | Yes              | Yes           |
-| `aassemble`       | Runs the earlier steps if needed, then assembles `document.json`, with no `run.json` or report                               | Yes              | Yes           |
-| `atranslate`      | Runs assembly and the steps before it if needed, then translates `document.json`, with no `run.json` or report               | Yes              | Yes           |
-| `apropose_schema` | Runs the earlier steps if needed, then proposes the domain schema or maps the outline to yours, with no `run.json` or report | Yes              | Yes           |
-| `arun`            | Runs everything the command does and returns all of it                                                                       | Yes              | Yes           |
-| `load`            | Reads an existing output folder back as Python objects                                                                       | No               | No            |
+| Function          | What it does                                                                                                                  | Needs an API key | Calls a model |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------- | ------------- |
+| `ameasure`        | Measures the PDF and saves `pdf_facts.json`                                                                                   | No               | No            |
+| `aestimate`       | Estimates what a run would cost, and writes nothing                                                                           | No               | No            |
+| `asurvey`         | Runs the survey and saves `pdf_survey.json`, with no `run.json` or report                                                     | Yes              | Yes           |
+| `aextract`        | Runs the survey if needed, then extracts the selected pages, with no `run.json` or report                                     | Yes              | Yes           |
+| `averify_breaks`  | Runs the survey and page extraction if needed, then judges every page break, with no `run.json` or report                     | Yes              | Yes           |
+| `aassemble`       | Runs the earlier steps if needed, then assembles `document.json`, with no `run.json` or report                                | Yes              | Yes           |
+| `atranslate`      | Runs assembly and the steps before it if needed, then translates `document.json`, with no `run.json` or report                | Yes              | Yes           |
+| `apropose_schema` | Runs the earlier steps if needed, then proposes the domain schema or maps the document to yours, with no `run.json` or report | Yes              | Yes           |
+| `arun`            | Runs everything the command does and returns all of it                                                                        | Yes              | Yes           |
+| `load`            | Reads an existing output folder back as Python objects                                                                        | No               | No            |
 
 `ameasure`, `aestimate`, `asurvey`, `aextract`, `averify_breaks`, `aassemble`,
 `atranslate`, `apropose_schema` and `arun` reuse saved results the same way the
@@ -251,10 +251,22 @@ if notes is not None:
         # Each section of the outline: its heading unit and its place in the
         # schema, or why it is left out.
         print(section.unit, " / ".join(section.heading_path))
-        print("  ", section.path or f"left out: {section.reason}")
+        if section.path is None:
+            print("  left out:", section.reason)
+        else:
+            # A path of "" is the schema's root.
+            print("  schema path:", section.path or "the root")
+    # The text before the first heading, such as a cover. None when there is none.
+    before = notes.before_first_heading
+    if before is not None:
+        place = before.reason if before.path is None else before.path
+        print("before the first heading:", place)
+    # Each unit or box whose content fills a different part from its section.
+    for part in notes.parts:
+        print(part.id, part.pages, part.path)
 ```
 
-To map the outline to your own schema, pass `schema="my_schema.json"`. Your
+To map the document to your own schema, pass `schema="my_schema.json"`. Your
 schema, or an edited `schema_proposed.json`, is checked before any request, and
 a schema that fails a check raises a `ConfigError` that lists its problems. To
 replace an edited `schema_proposed.json` with a new proposal, pass

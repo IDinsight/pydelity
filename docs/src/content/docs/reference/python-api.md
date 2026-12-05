@@ -478,15 +478,16 @@ when their inputs are unchanged, and otherwise made, as `aassemble` makes them,
 and so are the translations when `translate_to` is set, as `atranslate` makes
 them. Then the model proposes a JSON Schema for the document's content from the
 PDF and the document, and says which part of the schema each section of the
-document's outline fills, or why it is left out. The proposal is saved in
-`schema/`, the schema in `schema_proposed.json`, and the notes in
-`schema_notes.json`. With `schema` set, or after you edit
-`schema_proposed.json`, that schema is checked before any request, and the model
-maps the outline to it instead; neither file is ever written. The answer and the
-notes are reused when the document's content, the PDF, the schema and the domain
-schema's settings are unchanged. With `pages` set, nothing is proposed unless
-the document is assembled, as in `aassemble`. It never pauses, writes no
-`run.json` and no report, and does not prompt for input.
+document's outline and the text before its first heading fill, or why they are
+left out, and which part each unit or box fills when it differs from its
+section's. The proposal is saved in `schema/`, the schema in
+`schema_proposed.json`, and the notes in `schema_notes.json`. With `schema` set,
+or after you edit `schema_proposed.json`, that schema is checked before any
+request, and the model maps the document to it instead; neither file is ever
+written. The answer and the notes are reused when the document's content, the
+PDF, the schema and the domain schema's settings are unchanged. With `pages`
+set, nothing is proposed unless the document is assembled, as in `aassemble`. It
+never pauses, writes no `run.json` and no report, and does not prompt for input.
 
 **Parameters**
 
@@ -618,7 +619,7 @@ file, page-break verification then reuses or writes a verdict file in
 page has no breaks and is assembled. While `translate_to` is set, translation
 then adds each text's translation to `document.json`, or reuses the saved
 translations. Last, unless `document_only` is on, the domain schema proposes a
-JSON Schema for the document's content, or maps the outline to your `schema` or
+JSON Schema for the document's content, or maps the document to your `schema` or
 an edited `schema_proposed.json`, as `apropose_schema` does; a schema of yours
 is checked before any request. With `pause` on, the default, a run that made a
 new survey or wrote new page files or verdict files ends there with status

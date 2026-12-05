@@ -174,26 +174,29 @@ them with translations into that language. See
 
 A JSON Schema for the PDF's content, in `schema_proposed.json`: the kinds of
 record the document holds, such as a table's rows or a form's lines, and their
-fields. `schema_notes.json` says, for each section of the document's outline,
-which part of the schema its content fills, or why it is left out. The model
-proposes the schema from the PDF and `document.json`, and code checks it, for
-example that every enum value is printed in the document. See
+fields. `schema_notes.json` says, for each section of the document's outline and
+for the text before the first heading, which part of the schema its content
+fills, or why it is left out, and gives a table, list or box its own place when
+it fills a different part from its section. The model proposes the schema from
+the PDF and `document.json`, and code checks it, for example that every enum
+value is printed in the document. See
 [Make the domain schema](../guides/domain-schema/).
 
 ### Can I change the proposed schema?
 
 Yes. Edit `schema_proposed.json` and run again. pydelity sees the edit, checks
-the file and maps the outline to your version, and it never overwrites the edit.
-Delete the file, or rerun with `--overwrite --no-pause`, to get a proposal
+the file and maps the document to your version, and it never overwrites the
+edit. Delete the file, or rerun with `--overwrite --no-pause`, to get a proposal
 again. Deleting it costs nothing when the proposal is still saved. See
 [Edit the proposed schema](../guides/domain-schema/#edit-the-proposed-schema).
 
 ### Can I use my own schema?
 
 Yes. Pass `--schema my_schema.json`. pydelity checks it before any request and
-the model maps the outline to it. It must use only the JSON Schema keywords
-pydelity accepts, give every array of objects an `x-key` and put `x-verbatim`
-only on strings. It need not have `other_text`. See
+the model maps the document to it. It must use only the JSON Schema keywords
+pydelity accepts, give every array of objects an `x-key` (its key fields, or
+`"position"`) and put `x-verbatim` only on strings. It need not have
+`other_text`. See
 [Use your own schema](../guides/domain-schema/#use-your-own-schema).
 
 ### Why did my run stop after assembly or translation?

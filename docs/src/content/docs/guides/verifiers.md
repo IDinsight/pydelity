@@ -158,7 +158,7 @@ been translated. See [Translate the document](../translation/).
 request carries the PDF and the text of the answer's request again, followed by
 the answer and the checks it still fails. It looks for what the checks can't
 find, such as a record type that doesn't fit the document, a field that is
-missing or a section placed in the wrong part of the schema. See
+missing, or a section, unit or box placed in the wrong part of the schema. See
 [How an answer is checked](../domain-schema/#how-an-answer-is-checked).
 
 ## What the verifier changes
@@ -245,7 +245,9 @@ verification's verifier sends each break's request again, so it costs about as
 much as the first judgment. When the verifier's request follows soon after the
 first judgment, a provider that caches prompts, such as Anthropic, can read most
 of its input from the cache, and it then costs much less. The cost estimate
-doesn't count caching, so it can be higher than what you pay. Check retries add
+doesn't count caching, so a verifier's request can cost less than its estimate.
+The domain schema's estimate can come out lower or higher than what the step
+pays, as [The estimate](../costs/#the-estimate) explains. Check retries add
 more.
 
 The cost estimate includes a step's verifier when it will run, and names it. For
@@ -294,7 +296,9 @@ covers verifier requests like any other. See [Control costs](../costs/).
   "Verifier" line counts assembly's answers, such as
   `6 of 6 answers reviewed: 4 passed, 1 corrected, 1 listed for review`, and its
   tables of model answers give each answer's outcome, as for a page. The "Domain
-  schema" section's model answer table does the same.
+  schema" section's "Verifier" line counts its answer in the same way, such as
+  `1 of 1 answers reviewed: 1 passed, 0 corrected, 0 listed for review`, or says
+  `no verifier ran`, and its model answer table gives the answer's outcome.
 - **The command's log.** With `--verbose`, the survey's line and each page's
   line give the outcome: `verifier passed`, `verifier corrected the survey` (or
   `verifier corrected the extraction` on a page), such as

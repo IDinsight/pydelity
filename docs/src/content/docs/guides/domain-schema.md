@@ -7,12 +7,14 @@ description:
 
 The domain schema is the step after assembly, or after translation when
 `translate_to` is set. It makes a JSON Schema for the PDF's content: the kinds
-of record the document holds and their fields. It also says, for each section of
-`document.json`'s outline, which part of the schema the section's content fills,
-or why the section is left out.
+of record the document holds and their fields. It also says where the content of
+`document.json` goes in the schema. Each section of the outline, and the text
+before the first heading, gets the part of the schema it fills or a reason to
+leave it out. A table, list or box that fills a different part from its section
+gets a place of its own.
 
 With no schema of yours, the model proposes one. With your own schema, pydelity
-checks it and the model maps the outline to it. If you turn on the domain
+checks it and the model maps the document to it. If you turn on the domain
 schema's verifier, a second request reviews each answer and can correct it.
 
 ## Run it
@@ -43,9 +45,9 @@ The step writes three things to the output folder:
 
 - `schema_proposed.json`: the proposed schema alone, ready to open, edit or use
   elsewhere. It is written only for a proposal.
-- `schema_notes.json`: the schema in use, where it came from, each section of
-  the outline with its place in the schema or the reason it is left out, the
-  checks on the model's answer, and the step's review issues.
+- `schema_notes.json`: the schema in use, where it came from, where the
+  document's content goes in it, the checks on the model's answer, and the
+  step's review issues.
 - `schema/`: the model's answers, as `schema/proposal-<16 hex digits>.json` or
   `schema/mapping-<16 hex digits>.json`.
 
@@ -71,9 +73,12 @@ dependents, among others:
 }
 ```
 
-Each section in `schema_notes.json` names its heading unit in `document.json`,
-the printed headings from the top of the outline down to it, and the JSON
-Pointer of the schema node its content fills:
+`schema_notes.json` places the content with three kinds of entry. They name a
+schema node by its JSON Pointer, in which `""` is the root.
+
+Each section in `sections` names its heading unit in `document.json`, the
+printed headings from the top of the outline down to it, and the JSON Pointer of
+the schema node its content fills:
 
 ```json
 {
@@ -87,9 +92,43 @@ Pointer of the schema node its content fills:
 }
 ```
 
-A section left out has `path` set to `null` and a `reason`. `report.html` shows
-the same in its Domain schema section: where the schema came from, the schema,
-each section's place in it, and the model's answer. See the
+A section left out has `path` set to `null` and a `reason`.
+
+`before_first_heading` places the text before the outline's first heading, such
+as a cover or a masthead, with a `path` or a `reason` in the same way. It is
+`null` when the document has no such text. When the outline has no sections, it
+places all the document's text.
+
+`parts` lists each unit or box whose content fills a different part of the
+schema from its section, named by its ID in `document.json`. A unit is a
+paragraph, list, table, figure or form field. A table or box without a heading
+of its own often needs an entry here. pydelity adds the pages the unit or box is
+on and the printed headings of the section it sits in. In this example, a
+proposal for the tax form sends the declaration that starts "Under penalties of
+perjury" to `other_text` rather than with the dependents:
+
+```json
+{
+  "heading_path": [
+    "1040A U.S. Individual Income Tax Return (Less than $10,000 total income)",
+    "14. DEPENDENTS OTHER THAN THOSE CLAIMED IN ITEM 13."
+  ],
+  "id": "u-p0001-010",
+  "pages": [1],
+  "path": "/properties/other_text"
+}
+```
+
+A unit goes where the most specific entry puts it. A section's heading goes with
+its section. Any other unit goes where its own entry in `parts` puts it, or else
+where the entry of the innermost box holding it puts it, or else where its
+section's entry puts it. For a unit before the first heading, that last entry is
+`before_first_heading`. A unit whose section is left out goes nowhere unless it,
+or a box holding it, has an entry in `parts`.
+
+`report.html` shows the same in its Domain schema section: where the schema came
+from, what the verifier did, the schema, a table of every entry with its place
+in the schema or the reason it is left out, and the model's answer. See the
 [schema_notes.json reference](../../reference/schema-notes-json/).
 
 ## Check the document first
@@ -124,11 +163,11 @@ run without the setting goes on to the domain schema and reuses the rest.
 
 Open `schema_proposed.json` in an editor, change it and save it. The next run
 sees that the file is no longer the schema pydelity proposed and uses it as your
-schema. It checks the file before any request, then the model maps the outline
+schema. It checks the file before any request, then the model maps the document
 to it. Its summary line names the schema as edited:
 
 ```text
-schema completed (edited schema; 2 sections mapped, 0 left out; 0 issues)
+schema completed (edited schema; 2 sections mapped, 0 left out; 0 units and boxes placed on their own; 0 issues)
 ```
 
 The report gives the source as "edited by you in schema_proposed.json". pydelity
@@ -184,13 +223,14 @@ pydelity document.pdf --schema my_schema.json
 ```
 
 A path in a config file is relative to the config file. pydelity checks the file
-before any request, then the model maps the outline to it. pydelity never writes
-to your file. While `schema` is set, the domain schema doesn't use
-`schema_proposed.json`, and an `overwrite` run removes it only if pydelity wrote
-it. The summary line names the schema as yours:
+before any request, then the model maps the document to it, with the same three
+kinds of entry as a proposal. pydelity never writes to your file. While `schema`
+is set, the domain schema doesn't use `schema_proposed.json`, and an `overwrite`
+run removes it only if pydelity wrote it. The summary line names the schema as
+yours:
 
 ```text
-schema completed (user schema; 2 sections mapped, 0 left out; 0 issues)
+schema completed (user schema; 2 sections mapped, 0 left out; 0 units and boxes placed on their own; 0 issues)
 ```
 
 ### Write a schema
@@ -218,9 +258,23 @@ This schema for a school report passes every check:
         "required": ["subject", "term", "score"],
         "additionalProperties": false
       }
+    },
+    "attendance": {
+      "type": "array",
+      "description": "One row of the attendance table for each week, in the order printed.",
+      "x-key": "position",
+      "items": {
+        "type": "object",
+        "properties": {
+          "days_present": { "type": "integer" },
+          "days_absent": { "type": "integer" }
+        },
+        "required": ["days_present", "days_absent"],
+        "additionalProperties": false
+      }
     }
   },
-  "required": ["grades"],
+  "required": ["grades", "attendance"],
   "additionalProperties": false
 }
 ```
@@ -235,9 +289,12 @@ Follow these rules:
   annotation instead.
 - `additionalProperties` is only `false`. `$ref` is `#` or `#/$defs/<name>`, and
   `$defs` is only at the root. `required` names properties of the same node.
-- Give every array of objects `x-key`: the item fields that identify one object
-  in the array, at least one, each a property of the items and in their
-  `required`. No other node has `x-key`.
+- Give every array of objects `x-key`, which says how its objects are told
+  apart. Use a list of the item fields that identify one object in the array, at
+  least one, each a property of the items and in their `required`, such as
+  `["subject", "term"]` above. When no field tells the objects apart, use the
+  string `"position"`: they are told apart by where they sit in the document,
+  such as the weeks of the attendance table above. No other node has `x-key`.
 - Put `"x-verbatim": true` on each string copied word for word from the
   document. It goes only on a node whose `type` is `"string"`, or `"string"` and
   `"null"`.
@@ -248,8 +305,9 @@ Your schema need not have an `other_text` property. pydelity asks for one at the
 root of every proposal, an array of objects with the `text` as printed and its
 `kind`, for text that fits none of the record types. A proposal that still lacks
 it after the retries is used, and the failure goes on the review list. Your
-schema gets only the `keywords`, `keys` and `verbatim` checks, so its enum
-values need not be printed in the document.
+schema gets only the `keywords`, `keys` and `verbatim` checks. So its enum
+values need not be printed in the document, its key fields can be any fields the
+items require, and a record type need not be reached by an entry of the notes.
 
 A file that breaks the rules stops the run before anything is sent, with its
 problems listed, and the command exits with code 2:
@@ -257,7 +315,7 @@ problems listed, and the command exits with code 2:
 ```text
 The domain schema in /path/to/bad_schema.json cannot be used:
 - keywords: at the root, "title" is not an accepted keyword. Use only "$defs", "$ref", "additionalProperties", "anyOf", "description", "enum", "items", "properties", "required", "type", and annotations whose names start with "x-"
-- keys: at /properties/grades, the array of objects has no "x-key". Add "x-key" with the item fields that identify an object in the array, each in the items' "required"
+- keys: at /properties/grades, the array of objects has no "x-key". Give it the item fields that identify an object in the array, each in the items' "required", or "position" when the items are told apart by where they sit in the document
 - verbatim: at /properties/score, "x-verbatim" is only for strings: a "type" of "string", or of "string" and "null"
 ```
 
@@ -305,15 +363,15 @@ These instructions go to the domain schema only.
 
 The proposal request carries the whole PDF, pydelity's instructions, your
 `advanced.schema.instructions` and an evidence pack. pydelity makes the evidence
-pack from `document.json`. It lists the outline's sections, then every unit of
-the reading flow in reading order, then the page furniture, each with its ID,
-kind, role, label, pages, section and content. The text is the text as printed.
-The pack holds no plain versions, translations, positions on the page or model
-answers.
+pack from `document.json`. It lists the outline's sections, then the boxes, then
+every unit of the reading flow in reading order, then the page furniture, each
+with its ID, kind, role, label, pages, the box it sits in, its section and its
+content. The text is the text as printed. The pack holds no plain versions,
+translations, positions on the page or model answers.
 
 The mapping request, for a schema of yours, carries the same PDF and evidence
-pack and your schema. Its answer gives each section of the outline its place in
-the schema, or a reason to leave it out, and never changes the schema.
+pack and your schema. Its answer gives the same three kinds of entry as a
+proposal and never changes the schema.
 
 The PDF goes as an upload to the domain schema's provider. The step reuses the
 survey's upload, recorded in `uploads.json`, when both use the same provider.
@@ -324,18 +382,32 @@ pack together. If the provider rejects it as too large, the run stops with a
 
 ## How an answer is checked
 
-Code checks every proposal with seven checks, in this order:
+Code checks every proposal with ten checks, in this order:
 
-- `keywords`, `keys` and `verbatim`: the rules for writing a schema above
+- `keywords` and `keys`: the rules for writing a schema above
+- `printed_keys`: each key field holds a value the document prints. It can't be
+  `null`, and it has `"x-verbatim": true` or an `enum`. A key the model numbers
+  or words itself, such as a sequence number or a figure's description, fails,
+  since two readings of the same items could give it differently.
+- `verbatim`: the rule for `x-verbatim` above
 - `enums`: every string in an `enum` is printed in the document
 - `other_text`: the root has `other_text`, and every `other_text` has its schema
-- `sections`: each section of the outline is given once, with a path or a reason
-- `paths`: each section's path is the JSON Pointer of a schema node
+- `sections`: each section of the outline is given once, with a path or a
+  reason, and `before_first_heading` is given when the document has text before
+  its first heading, and is `null` otherwise
+- `parts`: each entry in `parts` names a unit or box of `document.json` other
+  than a section's heading, and none is named twice
+- `paths`: each entry's path is the JSON Pointer of a schema node
+- `reach`: every record type is reached by an entry. A record type is the
+  objects of an array of objects, or an object among the root's properties, such
+  as a cover, apart from `other_text`. An entry reaches it when its path is at
+  the record type or its array, inside it, or at a record type that holds it. A
+  path to the root reaches none.
 
-A mapping gets the `sections` and `paths` checks. The `enums` check compares
-text after Unicode NFKC normalization and case folding, with each run of
-whitespace made one space, and passes a value that is part of one printed text.
-So `Term 1` passes inside `Term 10`.
+A mapping gets the `sections`, `parts` and `paths` checks. The `enums` check
+compares text after Unicode NFKC normalization and case folding, with each run
+of whitespace made one space, and passes a value that is part of one printed
+text. So `Term 1` passes inside `Term 10`.
 
 An answer that fails a check goes back to the model with every failure listed,
 up to `advanced.schema.check_retries` times (2 by default). Then the last answer
@@ -353,7 +425,9 @@ schema only. It reviews each proposal or mapping, and its correction is used
 when it passes every check. Otherwise the answer is used, and each problem the
 verifier found goes on the review list. The verifier's request carries the PDF
 again, so it about doubles the step's cost. Turning it on later reviews the
-saved answer and asks for no new one. See
+saved answer and asks for no new one. The report's Domain schema section says
+whether a verifier reviewed the answer in use and whether it passed it, its
+correction is used, or its problems are on the review list. See
 [Review answers with a verifier](../verifiers/).
 
 ## Answers are saved

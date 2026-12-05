@@ -26,9 +26,9 @@ works in steps:
 - **Translation**, when you ask for it, adds a translation of each text to
   `document.json`.
 - **The domain schema** proposes a JSON Schema for the PDF's content, the kinds
-  of record it holds and their fields, and says where each section of the
-  outline goes in it. Give your own schema instead, and pydelity checks it and
-  maps the outline to it.
+  of record it holds and their fields, and says where the document's content
+  goes in it. Give your own schema instead, and pydelity checks it and maps the
+  document to it.
 
 Each step has an optional verifier, a second request to the same model. For the
 survey and page extraction, it reviews the step's answer against the PDF and may
@@ -93,8 +93,8 @@ review.
     It writes `schema_proposed.json`, a JSON Schema for the PDF's content, and
     `schema_notes.json`.
 
-12. Reload `report.html` to see the schema and where each section of the outline
-    goes in it.
+12. Reload `report.html` to see the schema and where the document's content goes
+    in it.
 
 To translate the document too, add `--translate-to` and a language tag, such as
 `pydelity document.pdf --translate-to fr`. To use your own schema, add

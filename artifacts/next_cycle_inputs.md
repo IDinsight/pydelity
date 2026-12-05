@@ -51,22 +51,23 @@ to 5 are history. The user styles, which hold the code conventions, are in
 A rule marked as a design choice was an Architect's rather than the user's, and
 a later Architect may revisit it.
 
-The domain schema (step 5's cycle, the user's choices of 2026-12-03). They
-replace the brief's domain schema row in its step table ("Agreed design
-directions") and its "Step 5 (schema proposal) design points":
+The domain schema (step 5's cycle, the user's choices of 2026-12-03 to
+2026-12-05, the later ones after the first real runs). They replace the brief's
+domain schema row in its step table ("Agreed design directions") and its "Step 5
+(schema proposal) design points":
 
 - Without a user schema, the model proposes `schema_proposed.json` from an
   evidence pack that code builds from `document.json`, with the whole PDF beside
   it, sent as the survey sends it, so the model sees the styling and layout
-  `document.json` doesn't keep. The pack holds the outline, every unit of the
-  reading flow and the page furniture, one JSON line each, with IDs, kinds,
-  roles, labels, pages, containers, sections and the text as printed. It has no
-  token budget, no sampling and no splitting, and no plain versions or
-  translations.
+  `document.json` doesn't keep. The pack holds the outline, the boxes, every
+  unit of the reading flow and the page furniture, one JSON line each, with IDs,
+  kinds, roles, labels, pages, the box each sits in, sections and the text as
+  printed. It has no token budget, no sampling and no splitting, and no plain
+  versions or translations.
 - One request per document (a design choice). A proposal (`proposer`) holds the
-  schema and the section mapping together. For a user or edited schema, a
-  mapping (`mapper`) holds the sections only. Requests are batched only where
-  several like requests exist, so the step batches nothing.
+  schema and the notes' entries together. For a user or edited schema, a mapping
+  (`mapper`) holds the entries only. Requests are batched only where several
+  like requests exist, so the step batches nothing.
 - The model decides the record types, such as Grade, Term, Skill Area,
   Sub-strand and Skill for a curriculum. No code rule marks text as a record,
   and code never adds, removes or renames anything in a proposed, edited or user
@@ -80,27 +81,47 @@ directions") and its "Step 5 (schema proposal) design points":
   whose names start with `x-` (a design choice, from both providers'
   documentation). The subset is valid JSON Schema (draft 2020-12). Other `x-`
   annotations pass through untouched, so a consumer can tag schema paths.
-- `x-key` sits on every array of objects and nowhere else, its fields each a
-  required property of the items. `x-verbatim: true` sits only on strings. Code
-  checks both on every schema.
+- `x-key` sits on every array of objects and nowhere else, in one of two forms:
+  a list of item fields, each a required property of the items, or the string
+  `"position"`, which says that the items are told apart by where they sit in
+  the document (2026-12-04). In a proposal, every key field holds a value the
+  document prints: it can't be null and has `x-verbatim: true` or an `enum`
+  (`printed_keys`), so that no key is a number or text the model makes up, which
+  two of projection's windows would give differently. A proposal uses the
+  position form when no printed field tells the items apart, such as a list's
+  lines. `x-verbatim: true` sits only on strings. Code checks `x-key`'s form and
+  `x-verbatim` on every schema.
 - Text that fits none of the record types sits inside the record it belongs to,
   or in a top-level list when it belongs to none. Each such list is an array
   named `other_text` of `{text, kind}` objects, `text` with `x-verbatim`, both
   required, `x-key: ["text"]` (a design choice). A proposal must have one at its
   root. Code recognizes them by name. A user schema need not have one, and its
   `other_text` properties are not checked.
-- The notes are a JSON file that code checks, `schema_notes.json`. Each section
-  of the outline gives its heading unit, its printed `heading_path`, and either
-  the JSON Pointer of the schema node its content fills or a reason to leave it
-  out. The notes also hold a copy of the schema in use (`domain_schema`), its
-  source (`proposed`, `edited` or `user`), the checks, the review issues and the
-  answer, so projection reads one file. Content before the first section, or
-  outside every section, is not in the notes, and projection decides where it
-  goes.
+- The notes are a JSON file that code checks, `schema_notes.json`, with three
+  kinds of entry (2026-12-04). Each section of the outline (`sections`) gives
+  its heading unit, its printed `heading_path`, and either the JSON Pointer of
+  the schema node its content fills or a reason to leave it out.
+  `before_first_heading` does the same for the text before the outline's first
+  heading, such as a cover, and is `null` when there is none; with no outline
+  sections it covers all the text. `parts` names each unit or box whose content
+  fills a different node from its section's, such as a table or box without a
+  heading of its own, with its node. A JSON Pointer of `""` is the root. Each
+  unit goes where the most specific entry puts it: its own entry in `parts`,
+  else the entry of the innermost box holding it, else its section's entry, or
+  `before_first_heading` for a unit before the first heading
+  (`SchemaNotesFile`'s docstring states the rule). The notes also hold a copy of
+  the schema in use (`domain_schema`), its source (`proposed`, `edited` or
+  `user`), the checks, the review issues and the answer, so projection reads one
+  file.
+- Every record type of a proposal is reached by some entry (`reach`,
+  2026-12-04): an entry at it, at its array, inside it, or at a record type that
+  holds it, following `$ref`. A path to the root reaches none.
 - A user schema (`schema`, `--schema`/`-s`) passes structural checks only
-  (`keywords`, `keys`, `verbatim`), and the model still maps its sections. Its
-  enum values are not checked against the document. A user or edited schema that
-  fails a check stops the run with `ConfigError` before any request.
+  (`keywords`, `keys` with either form, `verbatim`), and the model still maps
+  the document to it with the same three kinds of entry. Its enum values are not
+  checked against the document, its key fields need not be printed, and its
+  record types need not be reached. A user or edited schema that fails a check
+  stops the run with `ConfigError` before any request.
 - A proposal the user edits is kept from then on as the user's schema
   (`edited`), even when the edit breaks its JSON, which then stops every run
   that includes the step until the file is fixed or deleted or `overwrite` is
@@ -461,33 +482,43 @@ step 6 most needs to know:
   continuation markers and marks included, and a plain version sits beside it
   without replacing it. A check that a value matches the PDF word for word, such
   as `x-verbatim`, compares with `text`.
-- **`schema_notes.json` holds the schema and where each section goes.**
+- **`schema_notes.json` holds the schema and where the content goes.**
   `SchemaNotesFile` in `proposing/schemas.py` holds `domain_schema` (the schema
   in use, every annotation kept), `schema_source` and `schema_file`, `sections`
   (each outline section's heading unit `unit`, its `heading_path`, and the JSON
   Pointer `path` of the schema node its content fills, or a `reason` to leave it
-  out), `checks`, `issues`, `answer`, `verified`, `inputs` and `fingerprint`.
+  out), `before_first_heading` (`path` or `reason` for the text before the first
+  heading, or `null`), `parts` (each unit or box placed on its own: `id`,
+  `pages`, `heading_path` and `path`), `checks`, `issues`, `answer`, `verified`,
+  `inputs` and `fingerprint`. A part's `heading_path` is `[]` only for a unit or
+  box before the first heading, and `null` for a box that holds no unit of the
+  reading flow. Projection reads the entries by the rule under **User
+  decisions** (the most specific entry wins), and a path of `""` is the root.
   `inputs.evidence_sha256` is the SHA-256 of the evidence pack made from
   `document.json`, so projection can tell whether the notes match the document
   it reads, as `load` does. `RunResult.schema_notes` returns them.
 - **Schemas are not guaranteed to pass every check.** A proposal still failing a
   check after its retries is kept, written and listed, such as an enum value the
   document doesn't print or a section given twice. A user or edited schema
-  passed only `keywords`, `keys` and `verbatim`, may have no `other_text`, and
-  may use the name `other_text` for another shape, so check the shape before
-  treating it as the place for unmatched text. The subset allows a `$ref` that
-  refers to itself (`#`, or a `$defs` entry that refers to itself) and `anyOf`
-  beside `type`. Read `issues` and `checks` rather than assume the shape.
+  passed only `keywords`, `keys` and `verbatim`, may key by fields the document
+  doesn't print, may leave record types that no entry reaches, may have no
+  `other_text`, and may use the name `other_text` for another shape, so check
+  the shape before treating it as the place for unmatched text. The subset
+  allows a `$ref` that refers to itself (`#`, or a `$defs` entry that refers to
+  itself) and `anyOf` beside `type`. Read `issues` and `checks` rather than
+  assume the shape.
 - **The evidence pack and heading paths can be reused.** `evidence_pack` and
   `heading_paths` in `proposing/prompts.py` render `document.json` as one JSON
-  line per section, unit and piece of page furniture, and give each section its
-  printed headings. Projection's windows may build on them.
+  line per section, box, unit and piece of page furniture, and give each section
+  its printed headings. Projection's windows may build on them.
 - **IDs can change.** Item IDs follow reading-order position (`p0003-007`, list
   entries `<item id>.<k>`, containers `p<NNNN>-c<nn>`), a unit takes its
   earliest item's ID, and a list entry its unit's ID and position
   (`u-p0003-007.2`). A page extracted again can number its items differently, so
   an output that cites unit or item IDs must depend on the `document.json` it
-  read.
+  read. The same holds for the notes' `parts` and for the items of an array
+  keyed by `"position"`, which projection keys by the places in `document.json`
+  they cite; a page extracted again also makes the domain schema run again.
 - **Positions and roles.** Boxes are `[x0, y0, x1, y1]` in points on the
   displayed page, origin top left. Page furniture has role `artifact`, contents
   pages role `navigation`, and captions name what they caption in `caption_of`.
@@ -532,11 +563,13 @@ step 6 most needs to know:
   break's judge and verifier send the same request, so they take that break's
   answers in turn. Only `irs_form_1040a_1965_scan` has canned answer files, one
   per step under `tests/fixtures/` (`schema_answers/` for the domain schema), so
-  step 6 needs answers for the PDFs it tests. With no canned answer, the
-  stand-in proposes a schema holding only `other_text` with every section mapped
-  to it, or a mapping that leaves every section out. Content continues across
-  breaks in `irs_w9_instructions.pdf` (sentences cross PDF pages 2–3, 4–5 and
-  6–7) and in the CAPS excerpt's tables.
+  step 6 needs answers for the PDFs it tests. Its domain schema answer gives
+  `before_first_heading` and `parts` and passes every check. With no canned
+  answer, the stand-in proposes a schema holding only `other_text` with every
+  section, and the text before the first heading, mapped to it, or a mapping
+  that leaves them all out. Content continues across breaks in
+  `irs_w9_instructions.pdf` (sentences cross PDF pages 2–3, 4–5 and 6–7) and in
+  the CAPS excerpt's tables.
 - **Real-run costs.** In 0.2.0's acceptance runs (5 PDFs, 18 pages), the surveys
   and page extraction cost $0.79 and $2.09 on Anthropic without verifiers and
   $1.58 and $3.39 with them, and $1.78 and $3.00 on OpenAI without verifiers and
@@ -547,9 +580,11 @@ step 6 most needs to know:
   estimates of $12.62. In step 4's runs of 2026-12-01, every step on the same
   six PDFs cost $9.90 on Anthropic without verifiers, assembly $1.55 of it, and
   in the runs of 2026-12-02 $9.80, assembly $1.53 of it (see **Observations left
-  for later**). The domain schema's real cost is unmeasured until step 5's real
-  runs. The scope's rough count was about $3 for a proposal on CAPS Grade 3,
-  most of it the PDF, and its verifier pays for the PDF again.
+  for later**). In step 5's first real runs, on 2026-12-04, before the notes
+  gained `before_first_heading` and `parts` and the key and reach checks, a
+  domain schema proposal cost $0.14 to $0.46 on five short PDFs and $1.24 to
+  $4.59 on PDFs of 59 to 257 pages ($3.60 on CAPS Grade 3), mostly for the
+  input. Its verifier pays for the PDF again ($3.45 on CAPS Grade 3).
 
 ## KGForEdGlobal sources
 
@@ -570,10 +605,10 @@ from it needs updating for PydanticAI 2.69 or later (output retries are
 Scoped before the pipeline was split into one cycle per step. Assembly (step 4)
 and the domain schema (step 5) are built, and **User decisions** records where
 they depart from the outcomes first scoped for them, such as the notes as
-`schema_notes.json` rather than `schema_notes.md`, and a user schema whose
-sections are still mapped. The KGForEdGlobal compatibility outcome is dropped:
-`document.json` is not shaped to KGForEdGlobal, and any adapter comes later on
-KGForEdGlobal's side (the user's choice, 2026-11-30).
+`schema_notes.json` rather than `schema_notes.md`, and a user schema to which
+the document is still mapped. The KGForEdGlobal compatibility outcome is
+dropped: `document.json` is not shaped to KGForEdGlobal, and any adapter comes
+later on KGForEdGlobal's side (the user's choice, 2026-11-30).
 
 - Projection (step 6): `domain.json` validates against the schema, `x-verbatim`
   strings match their cited items, cited IDs exist, objects get stable IDs from
@@ -758,10 +793,22 @@ KGForEdGlobal's side (the user's choice, 2026-11-30).
 - The domain schema's request carries the whole PDF and the whole evidence pack,
   so a PDF long enough for the two together to pass the model's context window
   stops the run with `ProviderError`, even when the survey, which sends the PDF
-  alone, fit. Its verifier pays for the PDF again. The estimate's typical
-  answers (16,000 output tokens for a proposal, 4,000 for a mapping) and its
-  1,200 characters a page for the pack before `document.json` exists are
-  unmeasured.
+  alone, fit. Its verifier pays for the PDF again. The step's estimate can come
+  out lower or higher than what it pays: on the first real runs it was about 3%
+  to 33% low on documents of 59 to 257 pages and high on short ones. It prices
+  the input as plain input where Anthropic bills a cache write, and counts the
+  pack at four characters a token and the PDF at 3,000 tokens a page, where the
+  runs showed about 2.2 to 2.5 characters and 1,900 to 2,500 tokens. The
+  counting was kept on purpose (the user's choice, 2026-12-04); `max_cost` still
+  guards each request at its most. The notes' unit and box entries and the new
+  checks' retries add to the answer.
+- The `reach` check is a floor, not proof that each table or box has an entry of
+  its own. An entry at a record type reaches every record type it holds, and an
+  entry at a shared `$defs` entry reaches every record type that uses it, so a
+  proposal can pass with a broad path above a table that deserves its own entry.
+  A key field with an `enum` of numbers passes `printed_keys`, and `enums`
+  compares only strings, so a model could still key by numbers it chose. The
+  instructions and the verifier are the guard for both.
 - No provider holds a proposal to its format. The schema is a free-form JSON
   object, so OpenAI's native output sends `strict: false` for the proposal and
   its verdict, and Anthropic's prompted output holds no answer to a format. A
@@ -1305,10 +1352,16 @@ whenever work is moved out of the current step.
   step 6).** The saved schema keeps its `x-` annotations and has no citation
   fields. Projection strips or keeps the annotations, adds citation fields, and
   rewrites the schema for OpenAI's strict mode (every property required,
-  `additionalProperties: false` everywhere). Anthropic's native structured
-  output accepts no recursive schema and no `anyOf` beside `type`, both of which
-  the accepted subset allows, and pydelity uses prompted output on Anthropic
-  today.
+  `additionalProperties: false` everywhere, so `"x-key": "position"` goes with
+  the other annotations). Anthropic's native structured output accepts no
+  recursive schema and no `anyOf` beside `type`, both of which the accepted
+  subset allows, and pydelity uses prompted output on Anthropic today.
+- **Reading the notes and the position form (projection, step 6).** Projection
+  places each unit by the notes' rule (the most specific entry wins), and keys
+  the items of an array whose `x-key` is `"position"` by the places in
+  `document.json` it cites, such as a table's unit ID and row or a list's unit
+  ID and entry. Step 5 only records the entries and the key form (the user's
+  choices, 2026-12-04).
 - **Per-step settings (projection).** As every step from page extraction to the
   domain schema has:
   - a pause after the step when it wrote new output and a later step follows, so
@@ -1336,6 +1389,11 @@ whenever work is moved out of the current step.
   whose request passes the model's context window stops the run with
   `ProviderError`. Sampling, splitting or sending the PDF in parts would avoid
   that.
+- **The `--schema` help text (domain schema, not yet scheduled).** The help for
+  `--schema` in `cli.py` says pydelity maps the document's outline to the user's
+  schema. The mapping now also places the text before the first heading and the
+  units and boxes that go somewhere else, so the help could say "maps the
+  document to it", as the `schema` setting's docstring does.
 - **Joining very long chains in windows (assembly, not yet scheduled).** A chain
   request sends one image per page, so a chain across many pages can be too
   large for the provider and stop the run. Joining it in overlapping windows

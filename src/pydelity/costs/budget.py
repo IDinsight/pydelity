@@ -65,9 +65,10 @@ TYPICAL_CHAIN_OUTPUT_TOKENS = 1_000
 # set to the same value as one.
 TYPICAL_DECISION_OUTPUT_TOKENS = 4_000
 
-# The output tokens of a typical mapping of the outline to a schema the user gave or
+# The output tokens of a typical mapping of the document to a schema the user gave or
 # edited, thinking included, for the estimate. It is not measured yet. A mapping holds
-# a schema path or a reason for each section.
+# a schema path or a reason for each section and for the text before the first
+# heading, and a schema path for each unit or box placed on its own.
 TYPICAL_MAPPING_OUTPUT_TOKENS = 4_000
 
 # The output tokens of a typical outline, thinking included, for the estimate. Six

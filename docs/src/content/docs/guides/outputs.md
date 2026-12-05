@@ -8,24 +8,24 @@ description:
 Every run writes to one output folder, `pydelity-output/<PDF name>/` unless you
 set `output_dir`.
 
-| File                   | What it holds                                                             | Reference                                                      |
-| ---------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `report.html`          | The results as a page to open in a browser                                |                                                                |
-| `report/`              | The report's page images and their list                                   |                                                                |
-| `run.json`             | The latest run: settings, status, cost, warnings and review list          | [run.json](../../reference/run-json/)                          |
-| `pdf_facts.json`       | What pydelity measured in the PDF                                         | [pdf_facts.json](../../reference/pdf-facts-json/)              |
-| `pdf_survey.json`      | The survey's checked answer                                               | [pdf_survey.json](../../reference/pdf-survey-json/)            |
-| `pages/`               | One page file per extracted page, such as `pages/0003.json`               | [Page file](../../reference/page-json/)                        |
-| `figures/`             | An image of each figure, such as `figures/p0003-004.png`                  | [Page file](../../reference/page-json/#itemsfigure)            |
-| `page_breaks/`         | One verdict file per page break, such as `page_breaks/0003-0004.json`     | [Verdict file](../../reference/page-break-json/)               |
-| `document.json`        | The whole PDF as one document, with its translations if any               | [document.json](../../reference/document-json/)                |
-| `assembly/`            | Assembly's model answers, one file each                                   | [document.json](../../reference/document-json/#assembly)       |
-| `translation/`         | Translation's model answers, one file each                                | [document.json](../../reference/document-json/#translation)    |
-| `schema_proposed.json` | The domain schema the model proposed, which you can edit                  | [Make the domain schema](../domain-schema/)                    |
-| `schema_notes.json`    | The domain schema in use and where each section of the outline goes in it | [schema_notes.json](../../reference/schema-notes-json/)        |
-| `schema/`              | The domain schema's model answers, one file each                          | [schema_notes.json](../../reference/schema-notes-json/#answer) |
-| `cost.jsonl`           | One line per model request, from every run                                | [cost.jsonl](../../reference/cost-jsonl/)                      |
-| `uploads.json`         | The PDF's uploads to providers                                            | [uploads.json](../../reference/uploads-json/)                  |
+| File                   | What it holds                                                         | Reference                                                      |
+| ---------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `report.html`          | The results as a page to open in a browser                            |                                                                |
+| `report/`              | The report's page images and their list                               |                                                                |
+| `run.json`             | The latest run: settings, status, cost, warnings and review list      | [run.json](../../reference/run-json/)                          |
+| `pdf_facts.json`       | What pydelity measured in the PDF                                     | [pdf_facts.json](../../reference/pdf-facts-json/)              |
+| `pdf_survey.json`      | The survey's checked answer                                           | [pdf_survey.json](../../reference/pdf-survey-json/)            |
+| `pages/`               | One page file per extracted page, such as `pages/0003.json`           | [Page file](../../reference/page-json/)                        |
+| `figures/`             | An image of each figure, such as `figures/p0003-004.png`              | [Page file](../../reference/page-json/#itemsfigure)            |
+| `page_breaks/`         | One verdict file per page break, such as `page_breaks/0003-0004.json` | [Verdict file](../../reference/page-break-json/)               |
+| `document.json`        | The whole PDF as one document, with its translations if any           | [document.json](../../reference/document-json/)                |
+| `assembly/`            | Assembly's model answers, one file each                               | [document.json](../../reference/document-json/#assembly)       |
+| `translation/`         | Translation's model answers, one file each                            | [document.json](../../reference/document-json/#translation)    |
+| `schema_proposed.json` | The domain schema the model proposed, which you can edit              | [Make the domain schema](../domain-schema/)                    |
+| `schema_notes.json`    | The domain schema in use and where the document's content goes in it  | [schema_notes.json](../../reference/schema-notes-json/)        |
+| `schema/`              | The domain schema's model answers, one file each                      | [schema_notes.json](../../reference/schema-notes-json/#answer) |
+| `cost.jsonl`           | One line per model request, from every run                            | [cost.jsonl](../../reference/cost-jsonl/)                      |
+| `uploads.json`         | The PDF's uploads to providers                                        | [uploads.json](../../reference/uploads-json/)                  |
 
 Pages in the JSON files are numbered by `page_index`, which starts at 0, so the
 PDF's first page is page 0 and its page file is `pages/0000.json`. The `pages`
@@ -50,8 +50,8 @@ Open `report.html` in any browser. It shows:
 - each page break's verdict, beside its two pages
 - the document: its outline, its units in reading order and what assembly and
   translation found
-- the domain schema: where it came from, the schema, each section's place in it
-  and the model's answer
+- the domain schema: where it came from, what its verifier found, the schema,
+  where the document's content goes in it and the model's answer
 
 On a page that hasn't been extracted, the image shows the survey's regions and
 any form fields. On an extracted page, it shows every item as a box numbered in
@@ -92,11 +92,16 @@ Each review issue of assembly or translation links to its unit's card.
 Below the document, the "Domain schema" section gives the schema's source
 (proposed by the model, edited by you in `schema_proposed.json`, or yours, given
 with the `schema` setting), its file, the model, how many sections are mapped
-and left out, and how many review issues it has. Then come the schema as
-indented JSON, a table of the outline's sections with each one's unit and its
-schema path or the reason it is left out, and the model's answer with its checks
-and its verifier's review. Each review issue of the domain schema links to the
-section's unit card and names the schema path.
+and left out, whether the text before the first heading is mapped, left out or
+absent, how many units and boxes have a place of their own, how many review
+issues it has, and what the verifier found, or that no verifier ran. Then come
+the schema as indented JSON and a table of the entries: the text before the
+first heading, each section, then each unit and box with a place of its own.
+Each row gives where the content sits in the outline, the unit or box, and the
+schema path or the reason it is left out. A path to the root shows as
+`the root`. Last is the model's answer with its checks and its verifier's
+review. Each review issue of the domain schema links to the unit card it names
+and gives the box, the schema path, or the text before the first heading.
 
 The report is a single page with no scripts, and it loads nothing from the
 internet. It shows images from the `report/` and `figures/` folders next to it,
@@ -413,8 +418,8 @@ each of its `pieces` in the page files and in the report.
 
 ## schema_notes.json
 
-`schema_notes.json` holds the domain schema in use and where each section of the
-outline goes in it. It is written when the domain schema runs.
+`schema_notes.json` holds the domain schema in use and where the document's
+content goes in it. It is written when the domain schema runs.
 
 - `domain_schema`: the schema, as proposed or as read from its file, with every
   annotation kept
@@ -424,6 +429,11 @@ outline goes in it. It is written when the domain schema runs.
 - `sections`: each section of the outline, with its heading unit (`unit`), the
   printed headings down to it (`heading_path`), and the JSON Pointer of the
   schema node its content fills (`path`) or the reason it is left out (`reason`)
+- `before_first_heading`: where the text before the first heading goes, with a
+  `path` or a `reason`, or `null` when the document has no such text
+- `parts`: each unit or box whose content fills a different part of the schema
+  from its section, with its ID (`id`), its pages, the printed headings of the
+  section it sits in (`heading_path`) and its schema node (`path`)
 - `checks` and `issues`: each check's result on the answer used, and the domain
   schema's review issues, the same ones `run.json` lists
 - `answer` and `verified`: the model answer the notes come from, with its file

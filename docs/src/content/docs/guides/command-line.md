@@ -39,7 +39,7 @@ pydelity document.pdf --translate-to fr
 # Make no new plain versions. Those document.json already holds are kept.
 pydelity document.pdf --no-plain-text
 
-# Map the document's outline to your own domain schema.
+# Map the document to your own domain schema.
 pydelity document.pdf --schema my_schema.json
 
 # Stop once document.json is written, with no domain schema.
@@ -106,7 +106,7 @@ and what it writes:
 
 ```text
 Domain schema: no saved proposal for these inputs; asking the model
-Domain schema: wrote schema/proposal-10cffb38a7f8aba8.json
+Domain schema: wrote schema/proposal-680d9b83f9c9bd09.json
 Domain schema: wrote schema_proposed.json
 Domain schema: wrote schema_notes.json
 ```
@@ -121,7 +121,7 @@ item's ID. A page break's issue names both pages in its message, such as
 when it has one. The summary's first line looks like this:
 
 ```text
-Run completed: survey reused, extraction reused (2 pages selected: 0 extracted, 2 reused), page_breaks reused (1 break: 0 judged, 1 reused), assembly reused (31 units in the reading flow, 0 outside it; outline of 2 headings, reused; 0 plain versions made), translation completed (36 texts into fr: 36 sent, 0 reused, 0 already in it; 36 plain versions made), schema completed (proposed schema; 2 sections mapped, 0 left out; 0 issues); ...
+Run completed: survey reused, extraction reused (2 pages selected: 0 extracted, 2 reused), page_breaks reused (1 break: 0 judged, 1 reused), assembly reused (31 units in the reading flow, 0 outside it; outline of 2 headings, reused; 0 plain versions made), translation completed (36 texts into fr: 36 sent, 0 reused, 0 already in it; 36 plain versions made), schema completed (proposed schema; 2 sections mapped, 0 left out; 0 units and boxes placed on their own; 0 issues); ...
 ```
 
 The domain schema's part names its schema, `proposed schema`, `edited schema` or
