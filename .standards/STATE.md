@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,9 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `USER_REWORK` `From`: `DEVELOPING` `FailureType`: `ARCHITECTURE`
-`Reason`:
-`The user asked to fix implementation review L7: a box that opens with a top-level heading shows as "Before the first heading" in the notes and report.`
+`Kind`: `RESUME` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
+`The design now gives a box that opens with a section's heading that section's path, and the report shows "Before the first heading" only for an empty one (L7).`
 
 ## Recovery
 
@@ -47,13 +46,6 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `IMPLEMENTATION` `Reason`:
 `The domain schema's instructions count page furniture as text before the first heading, which the sections check rejects (implementation review F-004).`
 `ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `NONE`
-
-### Frame 3
-
-`From`: `DEVELOPING` `Owner`: `ARCHITECTING` `FailureType`: `ARCHITECTURE`
-`Reason`:
-`The user asked to fix implementation review L7: a box that opens with a top-level heading shows as "Before the first heading" in the notes and report.`
-`ResumeAt`: `DEVELOPING` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 
