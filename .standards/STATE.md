@@ -14,7 +14,8 @@
 `.standards/docs/specs/step-5-domain-schema-20261203T231102Z-c1240117.md`
 `Development`:
 `.standards/docs/development/step-5-domain-schema-20261203T231102Z-c1240117.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`The final review (.standards/docs/reviews/step-5-domain-schema-20261203T231102Z-c1240117/final-deliverable.md, Progress and Conclusion) needs two things from the user. G-1 (AC-054 to AC-057): real Anthropic runs on the code at 7b63b8c or later, in copies of the earlier run folders with schema_proposed.json, schema_notes.json and schema/ deleted first: default settings on a two-column right-to-left PDF, a Chinese or Japanese PDF, a tax or fillable form, a slide deck and CAPS Grade 3 (compared with KGForEdGlobal's hierarchy); one run with the verifier on; one with a user schema; one with an edit of a new proposal; then the user's acceptance or issues. G-2 (AC-043, AC-044 on Linux and Windows): an open pull request for tz6/step5 into main, so CI runs on the reviewed head.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
