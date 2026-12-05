@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/step-5-domain-schema-20261203T231102Z-c1240117.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Approve the revised development plan (DEV-009 to DEV-012) and the new names in its Plan Notes.`
+`Developer: DEV-009 is done; continue with DEV-010 (box lines in the evidence pack, and prompts for the new entries and keys)?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

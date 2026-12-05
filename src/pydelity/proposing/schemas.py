@@ -1,17 +1,21 @@
 """The domain schema's model answers, what they are made from, and its notes file.
 
 Without a domain schema from the user, one request asks the model for a JSON Schema
-for the document's content together with where each section of the document's
-outline goes in it (`ProposalAnswer`). With a domain schema the user gave or edited,
-one request asks only where each section goes (`MappingAnswer`). A section is named by
-the ID of its heading unit and goes to a schema node, named by its JSON Pointer, or is
-left out with a reason (`SectionAnswer`). The schema is a JSON object, kept as the
-model gave it or as the file held it, every annotation included.
+for the document's content together with where the document's content goes in it
+(`ProposalAnswer`). With a domain schema the user gave or edited, one request asks only
+where the content goes (`MappingAnswer`). The answer gives three kinds of entry. Each
+section of the document's outline, named by the ID of its heading unit, goes to a
+schema node or is left out with a reason (`SectionAnswer`). The text before the first
+heading, such as a cover, does the same (`BeforeFirstHeadingAnswer`). A unit or box
+whose content fills a different place from its section is named by its ID and goes to
+a schema node (`PartAnswer`). A schema node is named by its JSON Pointer, ``""`` for
+the root. The schema is a JSON object, kept as the model gave it or as the file held
+it, every annotation included.
 
 Each accepted answer is saved in ``schema/`` as an answer file (`ProposalAnswerFile`
 or `MappingAnswerFile`), with the verifier's review when the domain schema's verifier
 is on. ``schema_notes.json`` (`SchemaNotesFile`) holds the schema in use, where it came
-from, and each section with its schema node or reason.
+from, and the answer's entries.
 
 Output models accept fields they do not know, so a file written by a newer pydelity
 with the same major ``schema_version`` still loads.
@@ -41,12 +45,40 @@ class _Output(BaseModel):
     model_config = ConfigDict(use_attribute_docstrings=True)
 
 
+class BeforeFirstHeadingAnswer(_Output):
+    """Where the text before the document's first heading goes in the domain schema.
+
+    That text is every unit of the reading flow above the first heading, such as a
+    cover or a masthead, or all the document's text when its outline has no
+    sections.
+    """
+
+    path: str | None
+    """The JSON Pointer of the schema node that the text fills, such as
+    ``/properties/cover``, or ``""`` for the root; null when the text is left out."""
+
+    reason: str | None
+    """Why the text is left out of the schema; null when it goes to a schema node."""
+
+
+class PartAnswer(_Output):
+    """A unit or box whose content fills a different place from its section."""
+
+    id: str
+    """The ID of the unit or box in ``document.json``, such as ``u-p0004-002`` or
+    ``c-p0022-c01``."""
+
+    path: str
+    """The JSON Pointer of the schema node that the unit's or box's content fills."""
+
+
 class SectionAnswer(_Output):
     """Where one section of the document's outline goes in the domain schema."""
 
     path: str | None
     """The JSON Pointer of the schema node that the section's content fills, such as
-    ``/properties/grades/items``; null when the section is left out."""
+    ``/properties/grades/items``, or ``""`` for the root; null when the section is
+    left out."""
 
     reason: str | None
     """Why the section is left out of the schema; null when it goes to a schema
@@ -57,7 +89,15 @@ class SectionAnswer(_Output):
 
 
 class MappingAnswer(_Output):
-    """Where each section of the document's outline goes in a given domain schema."""
+    """Where the document's content goes in a given domain schema."""
+
+    before_first_heading: BeforeFirstHeadingAnswer | None
+    """Where the text before the first heading goes; null when the document has no
+    such text."""
+
+    parts: list[PartAnswer]
+    """Each unit or box whose content fills a different place from its section, or
+    from the text before the first heading, once."""
 
     sections: list[SectionAnswer]
     """Each section of the outline once, with the node of the given schema it goes to
@@ -65,10 +105,20 @@ class MappingAnswer(_Output):
 
 
 class ProposalAnswer(_Output):
-    """A domain schema for the document's content, and where each section goes in it."""
+    """A domain schema for the document's content, and where the content goes in it."""
 
+    # The schema comes first, so that the model writes it before the entries that
+    # point into it.
     domain_schema: dict[str, JsonValue]
     """The JSON Schema for the document's content, as a JSON object."""
+
+    before_first_heading: BeforeFirstHeadingAnswer | None
+    """Where the text before the first heading goes; null when the document has no
+    such text."""
+
+    parts: list[PartAnswer]
+    """Each unit or box whose content fills a different place from its section, or
+    from the text before the first heading, once."""
 
     sections: list[SectionAnswer]
     """Each section of the outline once, with the node of ``domain_schema`` it goes
@@ -76,19 +126,19 @@ class ProposalAnswer(_Output):
 
 
 class MappingVerifierVerdict(AnswerVerdict):
-    """The verifier's verdict on where each section goes in a given domain schema."""
+    """The verifier's verdict on where the content goes in a given domain schema."""
 
     corrected: MappingAnswer | None
-    """Every section again with every problem fixed; null when the answer passed or
+    """Every entry again with every problem fixed; null when the answer passed or
     cannot be corrected."""
 
 
 class ProposalVerifierVerdict(AnswerVerdict):
-    """The verifier's verdict on a proposed domain schema and its sections."""
+    """The verifier's verdict on a proposed domain schema and its entries."""
 
     corrected: ProposalAnswer | None
-    """The whole schema and every section again with every problem fixed; null when
-    the answer passed or cannot be corrected."""
+    """The whole schema and every entry again with every problem fixed; null when the
+    answer passed or cannot be corrected."""
 
 
 class SchemaSettings(_Output):
@@ -228,6 +278,27 @@ class ProposalAnswerFile(_Output):
         return verification.verdict.corrected or self.answer
 
 
+class PartNote(_Output):
+    """A unit or box whose content fills a different place from its section."""
+
+    heading_path: list[str]
+    """The printed headings of the section the unit or box sits in, from the top
+    level of the outline down: a unit's ``section_path_text``, or for a box that of
+    the first unit of the reading flow it holds. Empty before the first heading, and
+    for a box that holds no unit of the reading flow or an ID that names nothing."""
+
+    id: str
+    """The ID of the unit or box in ``document.json``."""
+
+    pages: list[int]
+    """The pages the unit or box is on (0-based), in order; empty for an ID that
+    names nothing."""
+
+    path: str
+    """The JSON Pointer of the schema node that the unit's or box's content fills,
+    ``""`` for the root."""
+
+
 class SectionNote(_Output):
     """One section of the document's outline and where it goes in the domain schema."""
 
@@ -238,7 +309,8 @@ class SectionNote(_Output):
 
     path: str | None
     """The JSON Pointer of the schema node that the section's content fills, such as
-    ``/properties/grades/items``; ``None`` when the section is left out."""
+    ``/properties/grades/items``, or ``""`` for the root; ``None`` when the section
+    is left out."""
 
     reason: str | None
     """Why the section is left out of the schema; ``None`` when it goes to a schema
@@ -251,22 +323,38 @@ class SectionNote(_Output):
 class SchemaNotesFile(_Output):
     """The contents of ``schema_notes.json``.
 
-    It holds the domain schema in use, and where each section of the document's outline
-    goes in it.
+    It holds the domain schema in use, and where the document's content goes in it.
+    A schema node is named by its JSON Pointer, ``""`` for the root.
+
+    Each unit of ``document.json`` goes where the most specific entry puts it. A
+    section's heading unit goes with its section. Any other unit goes where its own
+    entry in ``parts`` puts it. Without one, it goes where the entry of the innermost
+    box holding it puts it, among the boxes with an entry in ``parts``. A box holds
+    the units whose ``container`` is that box or a box inside it. Without such a box,
+    a unit goes where the entry of its section, the last ID of its ``section_path``,
+    puts it, and with an empty ``section_path``, where ``before_first_heading`` puts
+    it. A unit whose section is left out goes nowhere unless it or a box holding it
+    has an entry. Page furniture outside the reading flow follows the same rule by its
+    own ``section_path``. With an empty one and no ``before_first_heading`` entry, it
+    goes nowhere.
     """
 
     answer: AnswerRecord | None
     """The answer the notes come from: its file, kind, checks and the verifier's
     outcome. ``None`` when no request was needed, for a schema the user gave or edited
-    and an outline with no sections."""
+    and a document with no outline sections and no units in its reading flow."""
+
+    before_first_heading: BeforeFirstHeadingAnswer | None
+    """Where the text before the first heading goes, with a schema node or a reason,
+    as the answer used gives it; ``None`` when the answer gives none."""
 
     checks: list[SchemaCheckResult]
     """The result of each check on the answer used, in the order the checks run. The
     failures a kept answer still has are in ``issues``."""
 
     domain_schema: dict[str, JsonValue]
-    """The domain schema the sections go to, as proposed or as read from its file,
-    every annotation kept."""
+    """The domain schema the entries map, as proposed or as read from its file, every
+    annotation kept."""
 
     fingerprint: str
     """``sha256:`` fingerprint of ``inputs``."""
@@ -277,6 +365,9 @@ class SchemaNotesFile(_Output):
 
     issues: list[ReviewIssue]
     """The domain schema's review issues."""
+
+    parts: list[PartNote]
+    """Each unit or box the answer used gives a place of its own, in its order."""
 
     pydelity_version: str
     """The pydelity version that wrote the file."""

@@ -8,13 +8,16 @@ as ``/properties/grades/items``. Property names are not keywords, so a property 
 ``x-…`` is a property. Annotations whose names start with ``x-`` are kept as they are,
 and only ``x-key`` and ``x-verbatim`` are checked.
 
-A proposal gets every check, in this order: ``keywords``, ``keys``, ``verbatim``,
-``enums``, ``other_text``, ``sections`` and ``paths``. A mapping of the outline to a
-given schema gets ``sections`` and ``paths``. A schema the user gave or edited is
-read strictly and gets ``keywords``, ``keys`` and ``verbatim``, with no model
-request. Each check returns every failure it finds, so one retry message can name
-them all. A failure's message starts with its check's name, and its ``details`` give
-the ``section`` (a heading unit's ID) and the ``path`` (a JSON Pointer) it is about.
+A proposal gets every check, in this order: ``keywords``, ``keys``,
+``printed_keys``, ``verbatim``, ``enums``, ``other_text``, ``sections``, ``parts``,
+``paths`` and ``reach``. A mapping of the document to a given schema gets
+``sections``, ``parts`` and ``paths``. A schema the user gave or edited is read
+strictly and gets ``keywords``, ``keys`` and ``verbatim``, with no model request. Each
+check returns every failure it finds, so one retry message can name them all. A
+failure's message starts with its check's name. Its ``details`` give, where they
+apply, the ``section`` (a section's heading unit ID), the ``part`` (a unit or box ID),
+``before_first_heading`` (``true`` for the entry for the text before the first
+heading) and the ``path`` (a JSON Pointer) it is about.
 """
 
 # Standard Library
@@ -32,14 +35,32 @@ from typing import Any
 from pydantic import JsonValue
 
 # Package Library
-from pydelity.assembling.schemas import Outline, SchemaCheckResult
-from pydelity.proposing.schemas import MappingAnswer, ProposalAnswer, SectionAnswer
+from pydelity.assembling.schemas import DocumentFile, SchemaCheckResult
+from pydelity.proposing.schemas import MappingAnswer, ProposalAnswer
 from pydelity.review import CheckFailure, SchemaCheckName
 from pydelity.utils.fingerprints import fingerprint
 from pydelity.verifying.prompts import json_line
 
+# A model answer whose entries say where the document's content goes in a schema.
+type _Answer = MappingAnswer | ProposalAnswer
+
 # A schema node: a JSON object of a domain schema.
 type _Node = Mapping[str, JsonValue]
+
+# What an "x-key" can be, for the messages about a missing or malformed one.
+_KEY_FORMS = (
+    "Give it the item fields that identify an object in the array, each in the items' "
+    '"required", or "position" when the items are told apart by where they sit in the '
+    "document"
+)
+
+# What a key field must be in a proposed schema, for the messages about one that is
+# not.
+_PRINTED_KEY = (
+    'Key by fields whose values the document prints, each with a "type" that does '
+    'not include "null" and with "x-verbatim": true or an "enum", or use "x-key": '
+    '"position" when no printed field tells the items apart'
+)
 
 # The JSON types a node's "type" can name.
 _TYPES = ("array", "boolean", "integer", "null", "number", "object", "string")
@@ -79,6 +100,10 @@ OTHER_TEXT_SCHEMA: dict[str, JsonValue] = {
         "additionalProperties": False,
     },
 }
+
+# The "x-key" of an array whose items are told apart by where they sit in the
+# document, such as the lines of a list or the rows of a table whose columns repeat.
+POSITION_KEY = "position"
 
 
 def _additional_properties_problems(value: JsonValue) -> list[str]:
@@ -136,22 +161,80 @@ def _array_item(node: _Node, *, schema: _Node) -> _Node | None:
         before or one that names no node.
     """
 
-    if "array" not in _types(node):
-        return None
     item = node.get("items")
-    seen: set[str] = set()
-    while isinstance(item, Mapping):
-        ref = item.get("$ref")
-        if not isinstance(ref, str) or ref in seen:
-            break
-        seen.add(ref)
-        target = _ref_target(ref, schema=schema)
-        if target is None:
-            break
-        item = target
-    if isinstance(item, Mapping) and "object" in _types(item):
-        return item
-    return None
+    if "array" not in _types(node) or not isinstance(item, Mapping):
+        return None
+    _, item = _follow_refs("", node=item, schema=schema)
+    return item if "object" in _types(item) else None
+
+
+def _before_first_heading(document: DocumentFile) -> list[str]:
+    """List the units of the text before the document's first heading.
+
+    Parameters
+    ----------
+    document
+        The contents of ``document.json``.
+
+    Returns
+    -------
+    list[str]
+        The ID of each unit of the reading flow whose ``section_path`` is empty and
+        that is no section's heading unit, in reading order. When the outline has no
+        sections, every unit of the reading flow.
+    """
+
+    headings = {node.unit for node in document.outline.nodes}
+    return [
+        unit.id
+        for unit in document.units
+        if not unit.section_path and unit.id not in headings
+    ]
+
+
+def _before_first_heading_failures(
+    answer: _Answer, *, document: DocumentFile
+) -> list[CheckFailure]:
+    """Check the entry for the text before the first heading.
+
+    Parameters
+    ----------
+    answer
+        The proposal or mapping.
+    document
+        The contents of ``document.json``.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A ``sections`` failure when the entry is null but the document has such
+        text, when it is given but the document has none, or when it has a problem
+        with its path and reason; otherwise nothing.
+    """
+
+    units = _before_first_heading(document)
+    entry = answer.before_first_heading
+    if entry is None and units:
+        message = (
+            "before_first_heading is null, but the document has text before its "
+            f"first heading, such as {units[0]}. Give the JSON Pointer of the schema "
+            "node that text fills, or a reason to leave it out"
+        )
+    elif entry is not None and not units:
+        message = (
+            "before_first_heading is given, but the document has no text before its "
+            "first heading. Set it to null"
+        )
+    else:
+        problem = (
+            None
+            if entry is None
+            else _entry_problem(path=entry.path, reason=entry.reason)
+        )
+        if problem is None:
+            return []
+        message = f"before_first_heading {problem}"
+    return [_failure("sections", message, before_first_heading=True)]
 
 
 def _children(pointer: str, *, node: _Node, root: bool) -> list[tuple[str, _Node]]:
@@ -317,6 +400,37 @@ def _description_problems(value: JsonValue) -> list[str]:
     return [] if isinstance(value, str) else ['"description" must be a string']
 
 
+def _entry_problem(*, path: str | None, reason: str | None) -> str | None:
+    """Check that an entry has a schema path or a reason, but not both.
+
+    Parameters
+    ----------
+    path
+        The entry's JSON Pointer, or ``None``.
+    reason
+        The entry's reason to leave its content out, or ``None``.
+
+    Returns
+    -------
+    str | None
+        The problem, or ``None`` when there is none.
+    """
+
+    if path is None and reason is None:
+        return (
+            "has neither a path nor a reason. Give the JSON Pointer of the schema "
+            "node it fills, or a reason to leave it out"
+        )
+    if path is not None and reason is not None:
+        return (
+            "has both a path and a reason. Give the JSON Pointer of the schema node "
+            "it fills, or a reason to leave it out, and set the other to null"
+        )
+    if reason is not None and not reason.strip():
+        return "has a blank reason. Say why it is left out"
+    return None
+
+
 def _enum_key(value: JsonValue) -> tuple[str, JsonValue]:
     """Give an enum value with its JSON type, so values compare as JSON values do.
 
@@ -412,10 +526,12 @@ def _escape(name: str) -> str:
     return name.replace("~", "~0").replace("/", "~1")
 
 
-def _failure(
+def _failure(  # noqa: PLR0913 - each detail a failure can name
     check: SchemaCheckName,
     message: str,
     *,
+    before_first_heading: bool = False,
+    part: str | None = None,
     path: str | None = None,
     section: str | None = None,
 ) -> CheckFailure:
@@ -427,6 +543,11 @@ def _failure(
         The check that failed.
     message
         What is wrong.
+    before_first_heading
+        Whether the problem is about the entry for the text before the first
+        heading.
+    part
+        The ID of the unit or box whose entry the problem is about, if any.
     path
         The JSON Pointer of the part of the schema the problem is about, if any.
     section
@@ -439,11 +560,53 @@ def _failure(
     """
 
     details: dict[str, object] = {}
+    if before_first_heading:
+        details["before_first_heading"] = True
+    if part is not None:
+        details["part"] = part
     if path is not None:
         details["path"] = path
     if section is not None:
         details["section"] = section
     return CheckFailure(details=details, message=f"{check}: {message}", page_index=None)
+
+
+def _follow_refs(pointer: str, *, node: _Node, schema: _Node) -> tuple[str, _Node]:
+    """Follow a node's ``$ref`` to the node it names, then that node's, and so on.
+
+    Parameters
+    ----------
+    pointer
+        The node's JSON Pointer.
+    node
+        The node.
+    schema
+        The whole schema.
+
+    Returns
+    -------
+    tuple[str, _Node]
+        The JSON Pointer and node of the last node reached: the first one with no
+        ``$ref``, one whose ``$ref`` was followed before, or one whose ``$ref`` names
+        no node.
+
+    Examples
+    --------
+    >>> schema = {"$defs": {"a": {"$ref": "#/$defs/b"}, "b": {"type": "string"}}}
+    >>> _follow_refs("/items", node={"$ref": "#/$defs/a"}, schema=schema)
+    ('/$defs/b', {'type': 'string'})
+    """
+
+    seen: set[str] = set()
+    while True:
+        ref = node.get("$ref")
+        if not isinstance(ref, str) or ref in seen:
+            return pointer, node
+        seen.add(ref)
+        target = _ref_target(ref, schema=schema)
+        if target is None:
+            return pointer, node
+        pointer, node = _ref_pointer(ref), target
 
 
 def _items_problems(value: JsonValue) -> list[str]:
@@ -501,22 +664,27 @@ def _key_problems(node: _Node, *, item: _Node) -> list[str]:
     Returns
     -------
     list[str]
-        A problem when ``x-key`` is missing or is not a non-empty list of strings,
-        one when it names a field twice, and one for each field it names that is
-        not a property of the item or not in its ``required``.
+        No problem for ``"position"``. Otherwise a problem when ``x-key`` is missing
+        or is not a non-empty list of strings, one when it names a field twice, and
+        one for each field it names that is not a property of the item or not in
+        its ``required``.
     """
 
     if "x-key" not in node:
-        return [
-            'the array of objects has no "x-key". Add "x-key" with the item fields '
-            'that identify an object in the array, each in the items\' "required"'
-        ]
+        return [f'the array of objects has no "x-key". {_KEY_FORMS}']
     keys = node["x-key"]
-    if not isinstance(keys, list) or not keys:
-        return ['"x-key" must be a non-empty list of item field names']
+    if keys == POSITION_KEY:
+        return []
+    if (
+        not isinstance(keys, list)
+        or not keys
+        or not all(isinstance(key, str) for key in keys)
+    ):
+        return [
+            '"x-key" is neither "position" nor a non-empty list of item field names. '
+            f"{_KEY_FORMS}"
+        ]
     names = [key for key in keys if isinstance(key, str)]
-    if len(names) < len(keys):
-        return ['"x-key" must be a non-empty list of item field names']
 
     problems = []
     if len(set(names)) < len(names):
@@ -601,6 +769,65 @@ def _line_column(text: str, index: int) -> tuple[int, int]:
     return line, column
 
 
+def _linked(pointer: str, *, links: Mapping[str, Sequence[str]]) -> set[str]:
+    """List the nodes a node leads to through any number of links, itself included.
+
+    Parameters
+    ----------
+    pointer
+        The node's JSON Pointer.
+    links
+        The pointers of the nodes each node leads to, by the node's pointer.
+
+    Returns
+    -------
+    set[str]
+        The pointer of every node reached.
+    """
+
+    found = {pointer}
+    stack = [pointer]
+    while stack:
+        for target in links.get(stack.pop(), ()):
+            if target not in found:
+                found.add(target)
+                stack.append(target)
+    return found
+
+
+def _links(schema: _Node) -> dict[str, list[str]]:
+    """Give the nodes each schema node leads to.
+
+    A node leads to the nodes in its ``properties``, ``items`` and ``anyOf``, and to
+    the node its ``$ref`` names unless the ``$ref`` is ``#``. The root does not lead
+    to the entries of its ``$defs``.
+
+    Parameters
+    ----------
+    schema
+        The whole schema.
+
+    Returns
+    -------
+    dict[str, list[str]]
+        For each node's JSON Pointer, in document order, the pointers of the nodes it
+        leads to.
+    """
+
+    links: dict[str, list[str]] = {}
+    for pointer, node in _schema_nodes(schema):
+        targets = [child for child, _ in _children(pointer, node=node, root=False)]
+        ref = node.get("$ref")
+        if (
+            isinstance(ref, str)
+            and ref != "#"
+            and _ref_target(ref, schema=schema) is not None
+        ):
+            targets.append(_ref_pointer(ref))
+        links[pointer] = targets
+    return links
+
+
 def _named_nodes_problems(value: JsonValue, *, keyword: str) -> list[str]:
     """Check a ``properties`` or ``$defs`` value.
 
@@ -674,6 +901,117 @@ def _parse(data: bytes) -> tuple[JsonValue, list[str]]:
             "JSON value"
         ]
     return value, problems
+
+
+def _printed_key_problems(field: _Node) -> list[str]:
+    """Check that a key field of a proposed schema holds a value the document prints.
+
+    Parameters
+    ----------
+    field
+        The field's node, after following its ``$ref``.
+
+    Returns
+    -------
+    list[str]
+        A problem when the field has no ``type``, or one that includes ``null``,
+        one when its ``enum`` holds ``null``, and one when it has neither
+        ``x-verbatim: true`` nor an ``enum``.
+    """
+
+    types = _types(field)
+    enum = field.get("enum")
+    problems = []
+    if not types:
+        problems.append('has no "type"')
+    elif "null" in types:
+        problems.append('can be null by its "type"')
+    if isinstance(enum, list) and None in enum:
+        problems.append('can be null by its "enum"')
+    if field.get("x-verbatim") is not True and not isinstance(enum, list):
+        problems.append('has neither "x-verbatim": true nor an "enum"')
+    return problems
+
+
+def _record_types(schema: _Node) -> set[str]:
+    """Name the record types of a schema, the objects a record is made of.
+
+    A record type is the item node of each array of objects, other than an
+    ``other_text`` array's, and each node of the root's ``properties``, other than
+    ``other_text``, whose ``type`` is or includes ``object``. Each is named by the
+    JSON Pointer of the node it leads to after following ``$ref``, so arrays whose
+    items name the same entry of ``$defs`` share one record type.
+
+    Parameters
+    ----------
+    schema
+        The whole schema.
+
+    Returns
+    -------
+    set[str]
+        The record types' JSON Pointers.
+
+    Examples
+    --------
+    >>> schema = {
+    ...     "type": "object",
+    ...     "properties": {
+    ...         "cover": {"type": "object"},
+    ...         "grades": {"type": "array", "items": {"$ref": "#/$defs/grade"}},
+    ...     },
+    ...     "$defs": {"grade": {"type": "object"}},
+    ... }
+    >>> sorted(_record_types(schema))
+    ['/$defs/grade', '/properties/cover']
+    """
+
+    names: set[str] = set()
+    for pointer, node in _schema_nodes(schema):
+        items = node.get("items")
+        if (
+            _array_item(node, schema=schema) is not None
+            and isinstance(items, Mapping)
+            and not pointer.endswith("/properties/other_text")
+        ):
+            names.add(_follow_refs(f"{pointer}/items", node=items, schema=schema)[0])
+    properties = schema.get("properties")
+    if isinstance(properties, dict):
+        for name, child in properties.items():
+            if name == "other_text" or not isinstance(child, dict):
+                continue
+            pointer, node = _follow_refs(
+                f"/properties/{_escape(name)}", node=child, schema=schema
+            )
+            if "object" in _types(node):
+                names.add(pointer)
+    return names
+
+
+def _ref_pointer(ref: str) -> str:
+    """Give the JSON Pointer of the node a ``$ref`` names.
+
+    Parameters
+    ----------
+    ref
+        A ``$ref`` that names a node: ``#`` or ``#/$defs/<name>``.
+
+    Returns
+    -------
+    str
+        ``""`` for ``#``, else ``/$defs/`` and the entry's name, escaped as in the
+        pointers of `_schema_nodes`.
+
+    Examples
+    --------
+    >>> _ref_pointer("#/$defs/a~1b")
+    '/$defs/a~1b'
+    """
+
+    if ref == "#":
+        return ""
+    name = ref.removeprefix("#/$defs/").replace("~1", "/").replace("~0", "~")
+    return f"/$defs/{_escape(name)}"
 
 
 def _ref_problems(value: JsonValue, *, schema: _Node) -> list[str]:
@@ -794,35 +1132,6 @@ def _schema_nodes(schema: _Node) -> list[tuple[str, _Node]]:
         nodes.append((pointer, node))
         stack.extend(reversed(_children(pointer, node=node, root=node is schema)))
     return nodes
-
-
-def _section_problem(section: SectionAnswer) -> str | None:
-    """Check that a section has a schema path or a reason, but not both.
-
-    Parameters
-    ----------
-    section
-        The section.
-
-    Returns
-    -------
-    str | None
-        The problem, or ``None`` when there is none.
-    """
-
-    if section.path is None and section.reason is None:
-        return (
-            "has neither a path nor a reason. Give the JSON Pointer of the schema "
-            "node it fills, or a reason to leave it out"
-        )
-    if section.path is not None and section.reason is not None:
-        return (
-            "has both a path and a reason. Give the JSON Pointer of the schema node "
-            "it fills, or a reason to leave it out, and set the other to null"
-        )
-    if section.reason is not None and not section.reason.strip():
-        return "has a blank reason. Say why the section is left out"
-    return None
 
 
 def _shape(value: JsonValue) -> JsonValue:
@@ -1031,9 +1340,11 @@ def check_keys(schema: _Node) -> list[CheckFailure]:
 
     An array of objects is a node whose ``type`` is or includes ``array`` and whose
     ``items``, after following each ``$ref``, is a node whose ``type`` is or
-    includes ``object``. Its ``x-key`` lists the item fields that identify an object
-    in the array: at least one, each once, each a property of the items and in
-    their ``required``.
+    includes ``object``. Its ``x-key`` takes one of two forms. A list names the item
+    fields that identify an object in the array: at least one, each once, each a
+    property of the items and in their ``required``. The string ``"position"`` says
+    that the items are told apart by where they sit in the document, such as the
+    lines of a list or the rows of a table whose columns repeat.
 
     Parameters
     ----------
@@ -1159,40 +1470,230 @@ def check_other_text(schema: _Node) -> list[CheckFailure]:
     return failures
 
 
-def check_paths(
-    sections: Sequence[SectionAnswer], *, schema: _Node
-) -> list[CheckFailure]:
-    """Check that each section's path is the JSON Pointer of a schema node.
+def check_parts(answer: _Answer, *, document: DocumentFile) -> list[CheckFailure]:
+    """Check that each unit or box given a place of its own is one, given once.
 
-    The schema is the one the sections map: the proposed schema, or the schema the
-    user gave or edited.
+    Each entry in ``parts`` names a unit of the reading flow, a unit of page
+    furniture, or a box of ``document.json``, and no section's heading unit, since a
+    heading goes with its section. No unit or box is given twice. Each entry has a
+    schema path, which the answer's format requires.
 
     Parameters
     ----------
-    sections
-        The answer's sections.
-    schema
-        The schema the sections map.
+    answer
+        The proposal or mapping.
+    document
+        The contents of ``document.json``.
 
     Returns
     -------
     list[CheckFailure]
-        One failure for each path that names no schema node, in the answer's order.
+        One failure for each entry that names a section's heading or nothing in the
+        document, in the answer's order, then one for each ID given more than once.
+    """
+
+    headings = {node.unit for node in document.outline.nodes}
+    known = {unit.id for unit in [*document.units, *document.furniture]}
+    known |= {box.id for box in document.containers}
+    failures = []
+    for index, part in enumerate(answer.parts):
+        if part.id in headings:
+            message = (
+                f"parts[{index}] names {part.id}, the heading unit of a section. A "
+                "heading goes with its section, so give the section its place in "
+                "sections instead"
+            )
+        elif part.id not in known:
+            message = (
+                f"parts[{index}] names {part.id}, which is no unit or box of the "
+                "document. Give only IDs of the units and boxes the document's lines "
+                "list"
+            )
+        else:
+            continue
+        failures.append(_failure("parts", message, part=part.id))
+
+    for part_id, count in Counter(part.id for part in answer.parts).items():
+        if count > 1:
+            failures.append(
+                _failure(
+                    "parts",
+                    f"{part_id} is given {count} times in parts. Give each unit or box "
+                    "once",
+                    part=part_id,
+                )
+            )
+    return failures
+
+
+def check_paths(answer: _Answer, *, schema: _Node) -> list[CheckFailure]:
+    """Check that each entry's path is the JSON Pointer of a schema node.
+
+    The entries are the one for the text before the first heading, the sections and
+    the units and boxes in ``parts``. The schema is the one they map: the proposed
+    schema, or the schema the user gave or edited.
+
+    Parameters
+    ----------
+    answer
+        The proposal or mapping.
+    schema
+        The schema the entries map.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One failure for each path that names no schema node, in the answer's order:
+        the text before the first heading, then the sections, then the parts.
     """
 
     nodes = {pointer for pointer, _ in _schema_nodes(schema)}
-    return [
+    hint = (
+        'Give the JSON Pointer of a node, such as "/properties/<name>" or '
+        '"/properties/<name>/items"'
+    )
+    failures = []
+    entry = answer.before_first_heading
+    if entry is not None and entry.path is not None and entry.path not in nodes:
+        failures.append(
+            _failure(
+                "paths",
+                f"before_first_heading has the path {json_line(entry.path)}, which is "
+                f"not a schema node. {hint}",
+                before_first_heading=True,
+                path=entry.path,
+            )
+        )
+    failures.extend(
         _failure(
             "paths",
             f"sections[{index}] ({section.unit}) has the path "
-            f"{json_line(section.path)}, which is not a schema node. Give the JSON "
-            'Pointer of a node, such as "/properties/<name>" or '
-            '"/properties/<name>/items"',
+            f"{json_line(section.path)}, which is not a schema node. {hint}",
             path=section.path,
             section=section.unit,
         )
-        for index, section in enumerate(sections)
+        for index, section in enumerate(answer.sections)
         if section.path is not None and section.path not in nodes
+    )
+    failures.extend(
+        _failure(
+            "paths",
+            f"parts[{index}] ({part.id}) has the path {json_line(part.path)}, which "
+            f"is not a schema node. {hint}",
+            part=part.id,
+            path=part.path,
+        )
+        for index, part in enumerate(answer.parts)
+        if part.path not in nodes
+    )
+    return failures
+
+
+def check_printed_keys(schema: _Node) -> list[CheckFailure]:
+    """Check that the key fields of a proposed schema hold values the document prints.
+
+    For each array of objects whose ``x-key`` lists fields as `check_keys` accepts
+    them, each field's node, after following ``$ref``, has a ``type`` that does not
+    include ``null``, no ``null`` in its ``enum``, and ``x-verbatim: true`` or an
+    ``enum``. A key that holds a number or a text the model makes up, such as a
+    sequence number or a description, would differ between two models reading the
+    same items. An array whose items no printed field tells apart takes
+    ``"x-key": "position"`` instead.
+
+    Parameters
+    ----------
+    schema
+        The proposed schema.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One failure for each key field that is not printed, array by array.
+    """
+
+    failures = []
+    for pointer, node in _schema_nodes(schema):
+        item = _array_item(node, schema=schema)
+        keys = node.get("x-key")
+        properties = None if item is None else item.get("properties")
+        if (
+            item is None
+            or not isinstance(keys, list)
+            or not isinstance(properties, dict)
+            or _key_problems(node, item=item)
+        ):
+            continue
+        for name in keys:
+            field = properties.get(name) if isinstance(name, str) else None
+            if not isinstance(field, dict):
+                continue
+            _, field = _follow_refs("", node=field, schema=schema)
+            problems = _printed_key_problems(field)
+            if problems:
+                failures.append(
+                    _failure(
+                        "printed_keys",
+                        f'at {_where(pointer)}, the key field "{name}" '
+                        f"{' and '.join(problems)}. {_PRINTED_KEY}",
+                        path=pointer,
+                    )
+                )
+    return failures
+
+
+def check_reach(answer: ProposalAnswer) -> list[CheckFailure]:
+    """Check that every record type of a proposed schema is reached by some entry.
+
+    A record type is the item node of each array of objects, other than an
+    ``other_text`` array's, and each object node among the root's ``properties``,
+    other than ``other_text``, such as a cover. It is named by the node it leads to
+    after following ``$ref``. A node leads to the nodes in its ``properties``,
+    ``items`` and ``anyOf``, and to the node its ``$ref`` names, unless that is
+    ``#``. An entry's path reaches every record type its node leads to, through any
+    number of links, and every record type that leads to its node, so an entry at a
+    record type, at its array, inside it, or at a record type that holds it reaches
+    it. Every kind of entry counts. The root's path, ``""``, reaches none, and a path
+    that names no node reaches none.
+
+    Parameters
+    ----------
+    answer
+        The proposal.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One failure for each record type no entry reaches, in schema order.
+    """
+
+    schema = answer.domain_schema
+    links = _links(schema)
+    sources: dict[str, list[str]] = {pointer: [] for pointer in links}
+    for pointer, targets in links.items():
+        for target in targets:
+            sources.setdefault(target, []).append(pointer)
+
+    paths = [part.path for part in answer.parts]
+    paths += [section.path for section in answer.sections if section.path is not None]
+    entry = answer.before_first_heading
+    if entry is not None and entry.path is not None:
+        paths.append(entry.path)
+    reached: set[str] = set()
+    for path in paths:
+        if path and path in links:
+            reached |= _linked(path, links=links) | _linked(path, links=sources)
+
+    record_types = _record_types(schema)
+    return [
+        _failure(
+            "reach",
+            f"the record type at {_where(pointer)} is reached by no entry. Map the "
+            "section, the text before the first heading, or the unit or box whose "
+            "content fills it to it or to a node inside it",
+            path=pointer,
+        )
+        for pointer, _ in _schema_nodes(schema)
+        if pointer in record_types and pointer not in reached
     ]
 
 
@@ -1226,35 +1727,41 @@ def check_results(
     ]
 
 
-def check_sections(
-    sections: Sequence[SectionAnswer], *, outline: Outline
-) -> list[CheckFailure]:
-    """Check that each section of the outline is given once, with a path or a reason.
+def check_sections(answer: _Answer, *, document: DocumentFile) -> list[CheckFailure]:
+    """Check that each section is given once, and the text before the first heading.
 
     The sections are the distinct heading units of ``document.json``'s outline.
-    Every section given names one of them, and each of them is given once. A section
-    has either the JSON Pointer of the schema node its content fills or a reason to
-    leave it out, not both, and a reason is not blank.
+    Every section given names one of them, and each of them is given once. The text
+    before the first heading is every unit of the reading flow whose
+    ``section_path`` is empty and that is no section's heading, such as a cover, or
+    all the document's text when the outline has no sections. Its entry,
+    ``before_first_heading``, is given when the document has such text and null
+    otherwise. A section and that entry each have either the JSON Pointer of the
+    schema node their content fills or a reason to leave it out, not both, and a
+    reason is not blank.
 
     Parameters
     ----------
-    sections
-        The answer's sections.
-    outline
-        The outline of ``document.json``.
+    answer
+        The proposal or mapping.
+    document
+        The contents of ``document.json``.
 
     Returns
     -------
     list[CheckFailure]
-        One failure for each section that names no section of the outline or has a
-        problem with its path and reason, in the answer's order, then one for each
-        section of the outline given more than once or not at all, in outline order.
+        One failure when the entry for the text before the first heading is missing,
+        not wanted, or has a problem with its path and reason. Then one for each
+        section that names no section of the outline or has such a problem, in the
+        answer's order, then one for each section of the outline given more than
+        once or not at all, in outline order.
     """
 
-    expected = list(dict.fromkeys(node.unit for node in outline.nodes))
+    failures = _before_first_heading_failures(answer, document=document)
+    expected = list(dict.fromkeys(node.unit for node in document.outline.nodes))
     known = set(expected)
-    failures = []
-    for index, section in enumerate(sections):
+    counts = Counter(section.unit for section in answer.sections)
+    for index, section in enumerate(answer.sections):
         if section.unit not in known:
             failures.append(
                 _failure(
@@ -1264,7 +1771,7 @@ def check_sections(
                     section=section.unit,
                 )
             )
-        problem = _section_problem(section)
+        problem = _entry_problem(path=section.path, reason=section.reason)
         if problem is not None:
             failures.append(
                 _failure(
@@ -1274,7 +1781,6 @@ def check_sections(
                 )
             )
 
-    counts = Counter(section.unit for section in sections)
     for unit_id in expected:
         if counts[unit_id] > 1:
             message = (
@@ -1296,8 +1802,9 @@ def check_user_schema(path: Path) -> tuple[dict[str, JsonValue] | None, list[str
     """Read a schema the user gave or edited, and check it with no model request.
 
     The file must read cleanly (`read_schema_file`). Then the schema gets the
-    ``keywords``, ``keys`` and ``verbatim`` checks. Its enum values need not be
-    printed in the document, and it needs no ``other_text``.
+    ``keywords``, ``keys`` and ``verbatim`` checks, with either form of ``x-key``.
+    Its enum values and key fields need not be printed in the document, it needs no
+    ``other_text``, and its record types need not be reached by an entry.
 
     Parameters
     ----------
@@ -1362,11 +1869,14 @@ def check_verbatim(schema: _Node) -> list[CheckFailure]:
 CHECKS: dict[SchemaCheckName, Callable[..., list[CheckFailure]]] = {
     "keywords": check_keywords,
     "keys": check_keys,
+    "printed_keys": check_printed_keys,
     "verbatim": check_verbatim,
     "enums": check_enums,
     "other_text": check_other_text,
     "sections": check_sections,
+    "parts": check_parts,
     "paths": check_paths,
+    "reach": check_reach,
 }
 
 
@@ -1433,34 +1943,35 @@ def retry_message(failures: Mapping[SchemaCheckName, list[CheckFailure]]) -> str
 
 
 def run_mapping_checks(
-    answer: MappingAnswer, *, outline: Outline, schema: _Node
+    answer: MappingAnswer, *, document: DocumentFile, schema: _Node
 ) -> dict[SchemaCheckName, list[CheckFailure]]:
-    """Run the checks on a mapping of the outline to a given schema, in order.
+    """Run the checks on a mapping of the document to a given schema, in order.
 
     Parameters
     ----------
     answer
         The mapping.
-    outline
-        The outline of ``document.json``.
+    document
+        The contents of ``document.json``.
     schema
         The schema the user gave or edited.
 
     Returns
     -------
     dict[SchemaCheckName, list[CheckFailure]]
-        The failures of ``sections`` and ``paths``, with an empty list for a check
-        that passed.
+        The failures of ``sections``, ``parts`` and ``paths``, with an empty list for
+        a check that passed.
     """
 
     return {
-        "sections": check_sections(answer.sections, outline=outline),
-        "paths": check_paths(answer.sections, schema=schema),
+        "sections": check_sections(answer, document=document),
+        "parts": check_parts(answer, document=document),
+        "paths": check_paths(answer, schema=schema),
     }
 
 
 def run_proposal_checks(
-    answer: ProposalAnswer, *, outline: Outline, printed: Sequence[str]
+    answer: ProposalAnswer, *, document: DocumentFile, printed: Sequence[str]
 ) -> dict[SchemaCheckName, list[CheckFailure]]:
     """Run every check on a proposal, in order.
 
@@ -1468,8 +1979,8 @@ def run_proposal_checks(
     ----------
     answer
         The proposal.
-    outline
-        The outline of ``document.json``.
+    document
+        The contents of ``document.json``.
     printed
         Every printed text of the evidence pack.
 
@@ -1484,9 +1995,12 @@ def run_proposal_checks(
     return {
         "keywords": check_keywords(schema),
         "keys": check_keys(schema),
+        "printed_keys": check_printed_keys(schema),
         "verbatim": check_verbatim(schema),
         "enums": check_enums(schema, printed=printed),
         "other_text": check_other_text(schema),
-        "sections": check_sections(answer.sections, outline=outline),
-        "paths": check_paths(answer.sections, schema=schema),
+        "sections": check_sections(answer, document=document),
+        "parts": check_parts(answer, document=document),
+        "paths": check_paths(answer, schema=schema),
+        "reach": check_reach(answer),
     }

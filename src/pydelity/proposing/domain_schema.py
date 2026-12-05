@@ -1,4 +1,4 @@
-"""The domain schema: a JSON Schema for the PDF's content, and where each section goes.
+"""The domain schema: a JSON Schema for the PDF's content, and where the content goes.
 
 Which schema the step uses is settled once, before any request, by the first rule that
 applies:
@@ -19,9 +19,12 @@ and ``verbatim`` checks, or the run stops with `ConfigError` before any request.
 pydelity never writes to the user's file or to an edited ``schema_proposed.json``.
 
 For a proposal, the model proposes the schema from the PDF and the evidence pack, and
-says for each section of ``document.json``'s outline which schema node its content
-fills, or why it is left out. For a ``user`` or ``edited`` schema, the model maps each
-section to that schema the same way, and an outline with no sections needs no request.
+says for each section of ``document.json``'s outline, and for the text before the
+first heading, which schema node its content fills, or why it is left out. It also
+names each unit or box whose content fills a different place from its section, with
+that place. For a ``user`` or ``edited`` schema, the model maps the document to that
+schema the same way. A document with no outline sections and no units in its reading
+flow needs no mapping request.
 An answer's fingerprint covers the evidence pack, the PDF, the domain schema's model,
 settings and instructions, the prompt version, and for a mapping the schema's
 canonical hash. So new translations or plain versions reuse it, while anything that
@@ -29,8 +32,9 @@ changes the pack asks again.
 
 Each answer is saved in ``schema/`` as soon as it is accepted. The outputs are then
 written from it: ``schema_proposed.json``, the proposed schema alone, for a proposal
-only, then ``schema_notes.json``, which holds the schema, each section's heading path
-and place, the checks on the answer and the step's review issues. When the notes have
+only, then ``schema_notes.json``, which holds the schema, the answer's entries with the
+heading paths of their sections, the checks on the answer and the step's review
+issues. When the notes have
 a matching fingerprint and source, ``overwrite`` is not set, and for a proposal
 ``schema_proposed.json`` holds the notes' schema, the outputs are used as they are.
 Otherwise a saved answer with a matching fingerprint is written out again with no
@@ -86,9 +90,12 @@ from pydelity.proposing.prompts import (
     heading_paths,
 )
 from pydelity.proposing.schemas import (
+    BeforeFirstHeadingAnswer,
     MappingAnswerFile,
     MappingInputs,
     MappingVerifierVerdict,
+    PartAnswer,
+    PartNote,
     ProposalAnswerFile,
     ProposalInputs,
     ProposalVerifierVerdict,
@@ -174,7 +181,7 @@ async def _ask_mapping(  # noqa: PLR0913 - the plan, the request's parts and the
     pdf: PdfInfo,
     schema: Mapping[str, JsonValue],
 ) -> MappingAnswerFile:
-    """Ask the model to map the outline to a schema, and save its answer file.
+    """Ask the model to map the document to a schema, and save its answer file.
 
     Parameters
     ----------
@@ -202,9 +209,9 @@ async def _ask_mapping(  # noqa: PLR0913 - the plan, the request's parts and the
     result = await ask_mapper(
         plan.pack,
         config=config,
+        document=plan.document,
         model=model,
         on_attached=on_attached,
-        outline=plan.document.outline,
         pdf=pdf,
         schema=schema,
     )
@@ -258,9 +265,9 @@ async def _ask_proposal(
     result = await ask_proposer(
         plan.pack,
         config=config,
+        document=plan.document,
         model=model,
         on_attached=on_attached,
-        outline=plan.document.outline,
         pdf=pdf,
     )
     answer_file = ProposalAnswerFile(
@@ -446,6 +453,54 @@ def _outcome(
     )
 
 
+def _part_notes(parts: list[PartAnswer], *, document: DocumentFile) -> list[PartNote]:
+    """Add the heading path and pages of each unit or box given a place of its own.
+
+    Parameters
+    ----------
+    parts
+        The answer's unit and box entries.
+    document
+        The contents of ``document.json``.
+
+    Returns
+    -------
+    list[PartNote]
+        Each entry in the answer's order. A unit's heading path is its
+        ``section_path_text``. A box's is that of the first unit of the reading flow
+        it holds, the units whose ``container`` is the box or a box inside it. An ID
+        that names nothing has no heading path and no pages.
+    """
+
+    units = {unit.id: unit for unit in [*document.units, *document.furniture]}
+    boxes = {box.id: box for box in document.containers}
+    # The first unit of the reading flow that each box holds, found by walking up from
+    # each unit's box through the boxes it sits in.
+    first_units: dict[str, list[str]] = {}
+    for unit in document.units:
+        box_id = unit.container
+        seen: set[str] = set()
+        while box_id is not None and box_id in boxes and box_id not in seen:
+            seen.add(box_id)
+            first_units.setdefault(box_id, unit.section_path_text)
+            box_id = boxes[box_id].container
+
+    notes = []
+    for part in parts:
+        unit = units.get(part.id)
+        box = boxes.get(part.id)
+        if unit is not None:
+            heading_path, pages = unit.section_path_text, unit.pages
+        elif box is not None:
+            heading_path, pages = first_units.get(box.id, []), box.pages
+        else:
+            heading_path, pages = [], []
+        notes.append(
+            PartNote(heading_path=heading_path, id=part.id, pages=pages, path=part.path)
+        )
+    return notes
+
+
 def _proposed_schemas(output_folder: Path) -> set[str]:
     """Find the canonical hashes of the kept schemas of the proposals in ``schema/``.
 
@@ -544,16 +599,15 @@ async def _review(  # noqa: PLR0913 - the answer, the plan and the request's par
         If a mapping's plan has no schema.
     """
 
-    outline = plan.document.outline
     reviewed: MappingAnswerFile | ProposalAnswerFile
     if isinstance(answer_file, ProposalAnswerFile):
         proposal_review = await verify_proposal(
             plan.pack,
             answer=answer_file.answer,
             config=config,
+            document=plan.document,
             model=model,
             on_attached=on_attached,
-            outline=outline,
             pdf=pdf,
         )
         reviewed = answer_file.model_copy(update={"verification": proposal_review})
@@ -565,9 +619,9 @@ async def _review(  # noqa: PLR0913 - the answer, the plan and the request's par
             plan.pack,
             answer=answer_file.answer,
             config=config,
+            document=plan.document,
             model=model,
             on_attached=on_attached,
-            outline=outline,
             pdf=pdf,
             schema=schema,
         )
@@ -749,8 +803,8 @@ def _write_notes(
     Parameters
     ----------
     answer_file
-        The proposal or mapping, saved in ``schema/``, or ``None`` when an outline
-        with no sections needed no mapping.
+        The proposal or mapping, saved in ``schema/``, or ``None`` when a document
+        with no outline sections and no units needed no mapping.
     output_folder
         The output folder.
     plan
@@ -767,23 +821,35 @@ def _write_notes(
         If a mapping's plan has no schema.
     """
 
-    outline = plan.document.outline
+    document = plan.document
+    before_first_heading: BeforeFirstHeadingAnswer | None = None
+    parts: list[PartAnswer] = []
     sections: list[SectionAnswer] = []
     failures: dict[SchemaCheckName, list[CheckFailure]] = {}
     # The checks are run again on the answer kept, which is the one written.
     if isinstance(answer_file, ProposalAnswerFile):
         kept = answer_file.kept
         schema = kept.domain_schema
-        failures = run_proposal_checks(kept, outline=outline, printed=plan.pack.printed)
-        sections = kept.sections
+        failures = run_proposal_checks(
+            kept, document=document, printed=plan.pack.printed
+        )
+        before_first_heading, parts, sections = (
+            kept.before_first_heading,
+            kept.parts,
+            kept.sections,
+        )
     else:
         schema = plan.source.schema
         if schema is None:
             raise RuntimeError("a mapping needs the schema it maps")
         if answer_file is not None:
             kept = answer_file.kept
-            failures = run_mapping_checks(kept, outline=outline, schema=schema)
-            sections = kept.sections
+            failures = run_mapping_checks(kept, document=document, schema=schema)
+            before_first_heading, parts, sections = (
+                kept.before_first_heading,
+                kept.parts,
+                kept.sections,
+            )
 
     record = None
     checks = []
@@ -805,14 +871,16 @@ def _write_notes(
     issues = _issues(failures)
     if record is not None:
         issues += _verifier_issues(record)
-    paths = heading_paths(plan.document)
+    paths = heading_paths(document)
     notes = SchemaNotesFile(
         answer=record,
+        before_first_heading=before_first_heading,
         checks=checks,
         domain_schema=schema,
         fingerprint=_notes_fingerprint(plan.inputs),
         inputs=plan.inputs,
         issues=issues,
+        parts=_part_notes(parts, document=document),
         pydelity_version=version("pydelity"),
         schema_file=plan.source.schema_file,
         schema_source=plan.source.kind,
@@ -890,13 +958,17 @@ class SchemaPlan:
     def asks_answer(self) -> bool:
         """Whether a proposal or a mapping is to be asked for.
 
-        A proposal always needs an answer. A mapping needs none when the outline has
-        no sections.
+        A proposal always needs an answer. A mapping needs none when it has no entry
+        to give: the outline has no sections and the reading flow has no units.
         """
 
         if self.notes is not None or self.saved is not None:
             return False
-        return self.source.kind == "proposed" or bool(self.document.outline.nodes)
+        return (
+            self.source.kind == "proposed"
+            or bool(self.document.outline.nodes)
+            or bool(self.document.units)
+        )
 
     @property
     def asks_model(self) -> bool:
@@ -1156,7 +1228,7 @@ def plan_schema(
                 noun=noun,
             )
         else:
-            logger.info("Domain schema: the outline has no sections to map")
+            logger.info("Domain schema: the document has no sections or text to map")
     return plan
 
 

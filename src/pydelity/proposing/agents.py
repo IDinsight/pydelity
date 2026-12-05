@@ -1,4 +1,4 @@
-"""The domain schema's agents, which propose a schema or map the outline to one.
+"""The domain schema's agents, which propose a schema or map the document to one.
 
 The proposer's output validator first makes sure the proposed schema is JSON: an
 answer holding ``NaN`` or an infinity is sent back, and an answer that still holds one
@@ -17,7 +17,7 @@ from pydantic import JsonValue
 from pydantic_ai import Agent, ModelRetry, RunContext
 
 # Package Library
-from pydelity.assembling.schemas import Outline
+from pydelity.assembling.schemas import DocumentFile
 from pydelity.proposing.schemas import MappingAnswer, ProposalAnswer
 from pydelity.proposing.validators import (
     retry_message,
@@ -100,25 +100,25 @@ def _check(
 def create_mapper_agent(
     *,
     check_retries: int,
+    document: DocumentFile,
     instructions: str,
     model: LedgerModel,
-    outline: Outline,
     schema: Mapping[str, JsonValue],
 ) -> Agent[None, MappingAnswer]:
-    """Create the agent that maps the outline to a schema the user gave or edited.
+    """Create the agent that maps the document to a schema the user gave or edited.
 
     Parameters
     ----------
     check_retries
         How many times the model may answer again. An answer that does not match
         `MappingAnswer` also uses one.
+    document
+        The contents of ``document.json``, which the answer's entries are checked
+        against.
     instructions
         The request's instructions.
     model
         The model, wrapped for the mapper.
-    outline
-        The outline of ``document.json``, which the answer's sections are checked
-        against.
     schema
         The schema, which the answer's paths are checked against.
 
@@ -153,7 +153,7 @@ def create_mapper_agent(
         """
 
         _check(
-            run_mapping_checks(answer, outline=outline, schema=schema),
+            run_mapping_checks(answer, document=document, schema=schema),
             kept="the mapping",
             label=f"{SCHEMA_LABEL}, mapper",
             run=run,
@@ -166,9 +166,9 @@ def create_mapper_agent(
 def create_proposer_agent(
     *,
     check_retries: int,
+    document: DocumentFile,
     instructions: str,
     model: LedgerModel,
-    outline: Outline,
     printed: Sequence[str],
 ) -> Agent[None, ProposalAnswer]:
     """Create the agent that proposes the domain schema.
@@ -179,13 +179,13 @@ def create_proposer_agent(
         How many times the model may answer again. An answer that does not match
         `ProposalAnswer`, or whose schema holds ``NaN`` or an infinity, also uses
         one.
+    document
+        The contents of ``document.json``, which the answer's entries are checked
+        against.
     instructions
         The request's instructions.
     model
         The model, wrapped for the proposer.
-    outline
-        The outline of ``document.json``, which the answer's sections are checked
-        against.
     printed
         Every printed text of the evidence pack, which enum values are checked
         against.
@@ -239,7 +239,7 @@ def create_proposer_agent(
             )
             raise ModelRetry(_NOT_JSON) from error
         _check(
-            run_proposal_checks(answer, outline=outline, printed=printed),
+            run_proposal_checks(answer, document=document, printed=printed),
             kept="the schema",
             label=label,
             run=run,

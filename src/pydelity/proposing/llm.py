@@ -1,4 +1,4 @@
-"""Asking the model for the domain schema, or for the outline's place in one.
+"""Asking the model for the domain schema, or for the document's place in one.
 
 The proposal request carries the whole PDF, attached as the survey attaches it, then
 one text part: ``Domain schema proposal.`` and the evidence pack. The mapping request,
@@ -25,7 +25,11 @@ from pydantic import JsonValue
 from pydelity.assembling.agents import create_verifier_agent
 from pydelity.assembling.llm import StepModel, run_with_pdf
 from pydelity.assembling.prompts import review_text
-from pydelity.assembling.schemas import AnswerVerification, Outline, SchemaCheckResult
+from pydelity.assembling.schemas import (
+    AnswerVerification,
+    DocumentFile,
+    SchemaCheckResult,
+)
 from pydelity.config.schemas import Config
 from pydelity.proposing.agents import (
     SCHEMA_LABEL,
@@ -56,7 +60,7 @@ from pydelity.review import CheckFailure, SchemaCheckName
 from pydelity.utils.fingerprints import canonical_json
 from pydelity.utils.pdf import PdfInfo
 
-# The names of the domain schema's agents that map the outline to a given schema,
+# The names of the domain schema's agents that map the document to a given schema,
 # propose a schema and review an answer, in the ledger and in errors.
 MAPPER = "mapper"
 PROPOSER = "proposer"
@@ -64,7 +68,7 @@ VERIFIER = "verifier"
 
 
 def _correction_failures(
-    corrected: ProposalAnswer, *, outline: Outline, printed: Sequence[str]
+    corrected: ProposalAnswer, *, document: DocumentFile, printed: Sequence[str]
 ) -> dict[SchemaCheckName, list[CheckFailure]]:
     """Run every check on a proposal's correction, and refuse a schema JSON cannot hold.
 
@@ -72,8 +76,8 @@ def _correction_failures(
     ----------
     corrected
         The verifier's corrected proposal.
-    outline
-        The outline of ``document.json``.
+    document
+        The contents of ``document.json``.
     printed
         Every printed text of the evidence pack.
 
@@ -84,7 +88,7 @@ def _correction_failures(
         holds ``NaN`` or an infinity.
     """
 
-    failures = run_proposal_checks(corrected, outline=outline, printed=printed)
+    failures = run_proposal_checks(corrected, document=document, printed=printed)
     try:
         canonical_json(corrected.domain_schema)
     except ValueError:
@@ -179,13 +183,13 @@ async def ask_mapper(  # noqa: PLR0913 - the request's parts and the PDF
     pack: EvidencePack,
     *,
     config: Config,
+    document: DocumentFile,
     model: StepModel,
     on_attached: Callable[[PdfTransport], None],
-    outline: Outline,
     pdf: PdfInfo,
     schema: Mapping[str, JsonValue],
 ) -> MappingResult:
-    """Attach the PDF and ask the model to map the outline to a schema, with checks.
+    """Attach the PDF and ask the model to map the document to a schema, with checks.
 
     The PDF is attached as in `ask_proposer`.
 
@@ -195,15 +199,15 @@ async def ask_mapper(  # noqa: PLR0913 - the request's parts and the PDF
         The document's evidence pack.
     config
         The run's settings, for the upload and the output folder.
+    document
+        The contents of ``document.json``, which the answer's entries are checked
+        against.
     model
         The domain schema's model and settings. Requests are recorded for the
         mapper, with no page and no target.
     on_attached
         Called with how the request carries the PDF, each time the PDF is attached,
         before the request is sent.
-    outline
-        The outline of ``document.json``, which the answer's sections are checked
-        against.
     pdf
         The PDF.
     schema
@@ -229,9 +233,9 @@ async def ask_mapper(  # noqa: PLR0913 - the request's parts and the PDF
     )
     created = create_mapper_agent(
         check_retries=model.settings.check_retries,
+        document=document,
         instructions=prompts.system_message,
         model=model.model.for_agent(agent=MAPPER),
-        outline=outline,
         schema=schema,
     )
     result = await run_with_pdf(
@@ -246,7 +250,7 @@ async def ask_mapper(  # noqa: PLR0913 - the request's parts and the PDF
     return MappingResult(
         answer=result.output,
         attempts=result.usage.requests,
-        failures=run_mapping_checks(result.output, outline=outline, schema=schema),
+        failures=run_mapping_checks(result.output, document=document, schema=schema),
     )
 
 
@@ -254,9 +258,9 @@ async def ask_proposer(  # noqa: PLR0913 - the request's parts and the PDF
     pack: EvidencePack,
     *,
     config: Config,
+    document: DocumentFile,
     model: StepModel,
     on_attached: Callable[[PdfTransport], None],
-    outline: Outline,
     pdf: PdfInfo,
 ) -> ProposalResult:
     """Attach the PDF and ask the model for the domain schema, with the checks enforced.
@@ -271,15 +275,15 @@ async def ask_proposer(  # noqa: PLR0913 - the request's parts and the PDF
         The document's evidence pack.
     config
         The run's settings, for the upload and the output folder.
+    document
+        The contents of ``document.json``, which the answer's entries are checked
+        against.
     model
         The domain schema's model and settings. Requests are recorded for the
         proposer, with no page and no target.
     on_attached
         Called with how the request carries the PDF, each time the PDF is attached,
         before the request is sent.
-    outline
-        The outline of ``document.json``, which the answer's sections are checked
-        against.
     pdf
         The PDF.
 
@@ -301,9 +305,9 @@ async def ask_proposer(  # noqa: PLR0913 - the request's parts and the PDF
     prompts = proposal_request(pack, instructions=model.settings.instructions)
     created = create_proposer_agent(
         check_retries=model.settings.check_retries,
+        document=document,
         instructions=prompts.system_message,
         model=model.model.for_agent(agent=PROPOSER),
-        outline=outline,
         printed=pack.printed,
     )
     result = await run_with_pdf(
@@ -319,7 +323,7 @@ async def ask_proposer(  # noqa: PLR0913 - the request's parts and the PDF
         answer=result.output,
         attempts=result.usage.requests,
         failures=run_proposal_checks(
-            result.output, outline=outline, printed=pack.printed
+            result.output, document=document, printed=pack.printed
         ),
     )
 
@@ -329,9 +333,9 @@ async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
     *,
     answer: MappingAnswer,
     config: Config,
+    document: DocumentFile,
     model: StepModel,
     on_attached: Callable[[PdfTransport], None],
-    outline: Outline,
     pdf: PdfInfo,
     schema: Mapping[str, JsonValue],
 ) -> AnswerVerification[MappingVerifierVerdict]:
@@ -347,14 +351,14 @@ async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
         The mapper's accepted answer.
     config
         The run's settings, for the upload and the output folder.
+    document
+        The contents of ``document.json``.
     model
         The domain schema's model and settings. Requests are recorded for the
         verifier, with no page and no target.
     on_attached
         Called with how the request carries the PDF, each time the PDF is attached,
         before the request is sent.
-    outline
-        The outline of ``document.json``.
     pdf
         The PDF.
     schema
@@ -383,7 +387,7 @@ async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
         corrected = verdict.corrected
         if corrected is None:
             return {}
-        return run_mapping_checks(corrected, outline=outline, schema=schema)
+        return run_mapping_checks(corrected, document=document, schema=schema)
 
     label = f"{SCHEMA_LABEL}, {VERIFIER}"
     created = create_verifier_agent(
@@ -406,7 +410,7 @@ async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
             mapping_request(pack, instructions=None, schema=schema).user_message,
             review_text(
                 answer,
-                failures=run_mapping_checks(answer, outline=outline, schema=schema),
+                failures=run_mapping_checks(answer, document=document, schema=schema),
             ),
         ],
         where=label,
@@ -425,9 +429,9 @@ async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
     *,
     answer: ProposalAnswer,
     config: Config,
+    document: DocumentFile,
     model: StepModel,
     on_attached: Callable[[PdfTransport], None],
-    outline: Outline,
     pdf: PdfInfo,
 ) -> AnswerVerification[ProposalVerifierVerdict]:
     """Attach the PDF and ask the verifier to review a proposal, checks enforced.
@@ -442,14 +446,14 @@ async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
         The proposer's accepted answer.
     config
         The run's settings, for the upload and the output folder.
+    document
+        The contents of ``document.json``.
     model
         The domain schema's model and settings. Requests are recorded for the
         verifier, with no page and no target.
     on_attached
         Called with how the request carries the PDF, each time the PDF is attached,
         before the request is sent.
-    outline
-        The outline of ``document.json``.
     pdf
         The PDF.
 
@@ -476,7 +480,7 @@ async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
         corrected = verdict.corrected
         if corrected is None:
             return {}
-        return _correction_failures(corrected, outline=outline, printed=pack.printed)
+        return _correction_failures(corrected, document=document, printed=pack.printed)
 
     label = f"{SCHEMA_LABEL}, {VERIFIER}"
     created = create_verifier_agent(
@@ -500,7 +504,7 @@ async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
             review_text(
                 answer,
                 failures=run_proposal_checks(
-                    answer, outline=outline, printed=pack.printed
+                    answer, document=document, printed=pack.printed
                 ),
             ),
         ],

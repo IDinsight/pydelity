@@ -3010,15 +3010,22 @@ def _schema_summary(notes: SchemaNotesFile) -> str:
     Returns
     -------
     str
-        Such as `` (proposed schema; 9 sections mapped, 3 left out; 2 issues)``.
+        Such as `` (proposed schema; 9 sections mapped, 3 left out; 4 units and
+        boxes placed on their own; 2 issues)``.
     """
 
     mapped = sum(section.path is not None for section in notes.sections)
+    parts = len(notes.parts)
+    placed = (
+        "1 unit or box placed on its own"
+        if parts == 1
+        else f"{parts} units and boxes placed on their own"
+    )
     issues = len(notes.issues)
     return (
         f" ({notes.schema_source} schema; {mapped} section"
         f"{'' if mapped == 1 else 's'} mapped, {len(notes.sections) - mapped} left "
-        f"out; {issues} issue{'' if issues == 1 else 's'})"
+        f"out; {placed}; {issues} issue{'' if issues == 1 else 's'})"
     )
 
 

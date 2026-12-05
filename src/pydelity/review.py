@@ -97,17 +97,20 @@ type ExtractionHintName = Literal[
 type ExtractionIssueName = Literal["no_matching_label"]
 
 # The domain schema's checks on each answer, in the order they run: on a proposed
-# schema and its mapping of the outline, or on a mapping of the outline to a schema the
-# user gave or edited. A failure may send the answer back. A schema the user gave or
-# edited is checked by ``keywords``, ``keys`` and ``verbatim`` before any request.
+# schema and its mapping of the document, or on a mapping of the document to a schema
+# the user gave or edited. A failure may send the answer back. A schema the user gave
+# or edited is checked by ``keywords``, ``keys`` and ``verbatim`` before any request.
 type SchemaCheckName = Literal[
     "keywords",
     "keys",
+    "printed_keys",
     "verbatim",
     "enums",
     "other_text",
     "sections",
+    "parts",
     "paths",
+    "reach",
 ]
 
 # The name of what found a review issue, in any step.
