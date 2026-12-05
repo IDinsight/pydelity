@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/IDinsight/pydelity/compare/v0.5.1...v0.6.0) (2026-12-05)
+
+
+### Features
+
+* propose or check a domain schema for the document ([#39](https://github.com/IDinsight/pydelity/issues/39)) ([edc0852](https://github.com/IDinsight/pydelity/commit/edc085242cf4309e07f7161b8e3a46aced328a95))
+
 ## [0.5.1](https://github.com/IDinsight/pydelity/compare/v0.5.0...v0.5.1) (2026-12-03)
 
 
