@@ -1263,6 +1263,7 @@ def test_report_shows_the_domain_schema_its_source_and_where_each_entry_goes(
     assert notes is not None
     assert notes.issues == []
     (part,) = notes.parts
+    assert part.heading_path is not None
     rows = [
         (note.heading_path, note.unit, note.path or "the root")
         for note in notes.sections

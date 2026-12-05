@@ -194,8 +194,8 @@ def _document(*, cover: bool = False, sections: bool = True) -> DocumentFile:
     """Build the parts of a ``document.json`` the checks on answers read.
 
     The document has two boxes on its first page, the second inside the first, a
-    body unit, a table, a unit of page furniture, and three headings, the third
-    under the second.
+    body unit, a table, a unit of page furniture outside every section, and three
+    headings, the third under the second.
 
     Parameters
     ----------
@@ -233,11 +233,7 @@ def _document(*, cover: bool = False, sections: bool = True) -> DocumentFile:
                 container="c-p0000-c01", id="c-p0000-c02"
             ),
         ],
-        furniture=[
-            Unit.model_construct(
-                id="u-p0001-005", section_path=["u-p0001-001"] if sections else []
-            )
-        ],
+        furniture=[Unit.model_construct(id="u-p0001-005", section_path=[])],
         outline=Outline(left_out=[], nodes=nodes if sections else [], unmatched=[]),
         units=[
             Unit.model_construct(id=unit_id, section_path=path if sections else [])
@@ -288,10 +284,11 @@ def test_before_first_heading_is_given_only_for_text_before_the_first_heading() 
     """The entry is given when units come before the first heading, and null if not.
 
     A body unit outside every section, such as a cover, is text before the first
-    heading, and so is every unit when the outline has no sections. A null entry for
-    such text, an entry for text that is not there, and an entry with both a path
-    and a reason or a blank reason each fail as ``sections``, naming the entry. The
-    root's path is a place for it.
+    heading, and so is every unit when the outline has no sections. Page furniture
+    outside every section is not, so it needs no entry. A null entry for such text,
+    an entry for text that is not there, and an entry with both a path and a reason
+    or a blank reason each fail as ``sections``, naming the entry. The root's path
+    is a place for it.
     """
 
     cover = _document(cover=True)

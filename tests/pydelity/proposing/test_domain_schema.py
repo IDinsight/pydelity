@@ -29,7 +29,11 @@ from pydelity.errors import (
     SchemaError,
 )
 from pydelity.proposing import domain_schema
-from pydelity.proposing.prompts import evidence_pack
+from pydelity.proposing.prompts import (
+    evidence_pack,
+    mapper_instructions,
+    proposer_instructions,
+)
 from pydelity.proposing.schemas import BeforeFirstHeadingAnswer, PartNote
 from pydelity.proposing.validators import OTHER_TEXT_SCHEMA
 from tests.fixtures.mock_providers import REFUSAL, MockProviders, RecordedRequest
@@ -180,6 +184,32 @@ def _page_changed_later(answers: dict[str, object]) -> dict[str, object]:
     return answers | {"page_answers": pages}
 
 
+def _record(field: str) -> dict[str, object]:
+    """Write an array of objects keyed by one printed field.
+
+    Parameters
+    ----------
+    field
+        The name of the items' one field, a string copied word for word.
+
+    Returns
+    -------
+    dict[str, object]
+        The array's schema.
+    """
+
+    return {
+        "items": {
+            "additionalProperties": False,
+            "properties": {field: {"type": "string", "x-verbatim": True}},
+            "required": [field],
+            "type": "object",
+        },
+        "type": "array",
+        "x-key": [field],
+    }
+
+
 def _schema_requests(mock: MockProviders) -> list[RecordedRequest]:
     """List the domain schema's model requests, its verifier's included.
 
@@ -316,6 +346,84 @@ def _write_user_schema() -> Path:
     path = Path("my_schema.json")
     path.write_text(json.dumps(_USER_SCHEMA, indent=2), encoding="utf-8")
     return path
+
+
+def test_a_box_part_sits_in_the_section_of_the_first_unit_it_holds(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """A box in parts gets the heading path of the first unit of the reading flow in it.
+
+    A box that opens with a section's heading sits in that section, whether the
+    heading is at the top level or under another. A box whose first unit comes
+    before the first heading has an empty path, and a box that holds no unit has
+    none. The report shows each place, with "Before the first heading" only for the
+    empty path.
+    """
+
+    page = page_answer(
+        page_item(container="b1", text="Annual plan"),
+        page_item(container="b2", label="Heading", role="heading", text="Grade 3"),
+        page_item(container="b2", text="Learners read every day."),
+        page_item(container="b3", label="Heading", role="heading", text="Term 1"),
+        page_item(container="b3", text="Read a story aloud."),
+    )
+    page["containers"] = [
+        {"box": [50, 50, 950, 200], "container": None, "label": "Cover", "ref": "b1"},
+        {"box": [50, 250, 950, 850], "container": None, "label": "Grade", "ref": "b2"},
+        {"box": [60, 500, 940, 800], "container": "b2", "label": "Term", "ref": "b3"},
+        {"box": [50, 900, 950, 950], "container": None, "label": "Logo", "ref": "b4"},
+    ]
+    outline = {
+        "left_out": [],
+        "nodes": [
+            {"parent": None, "unit": "u-p0000-002"},
+            {"parent": "u-p0000-002", "unit": "u-p0000-004"},
+        ],
+        "unmatched": [],
+    }
+    boxes = ["c-p0000-c01", "c-p0000-c02", "c-p0000-c03", "c-p0000-c04"]
+    proposal = {
+        "before_first_heading": {"path": "/properties/other_text", "reason": None},
+        "domain_schema": {
+            "additionalProperties": False,
+            "properties": {
+                "grades": _record("name"),
+                "other_text": OTHER_TEXT_SCHEMA,
+                "terms": _record("term"),
+            },
+            "required": ["grades", "other_text", "terms"],
+            "type": "object",
+        },
+        "parts": [{"id": box, "path": "/properties/other_text"} for box in boxes],
+        "sections": [
+            {"path": "/properties/grades/items", "reason": None, "unit": "u-p0000-002"},
+            {"path": "/properties/terms/items", "reason": None, "unit": "u-p0000-004"},
+        ],
+    }
+
+    assemble_pdf([page], outline_answers=[outline], proposal_answers=[proposal])
+
+    notes = pydelity.load("out").schema_notes
+    assert notes is not None
+    assert [check.name for check in notes.checks if not check.passed] == []
+    places = [[], ["Grade 3"], ["Grade 3", "Term 1"], None]
+    assert notes.parts == [
+        PartNote(heading_path=place, id=box, pages=[0], path="/properties/other_text")
+        for box, place in zip(boxes, places, strict=True)
+    ]
+    saved = json.loads(Path("out/schema_notes.json").read_text(encoding="utf-8"))
+    assert saved["parts"][3]["heading_path"] is None
+    html = Path("out/report.html").read_text(encoding="utf-8")
+    start = html.index('id="domain-schema-title"')
+    section = html[start : html.index("</section>", start)]
+    wheres = ["Before the first heading", "Grade 3", "Grade 3 / Term 1", "-"]
+    for box, where in zip(boxes, wheres, strict=True):
+        assert (
+            f"<tr><td>{where}</td><td><code>{box}</code></td>"
+            '<td><code dir="ltr">/properties/other_text</code></td></tr>'
+        ) in section
 
 
 def test_a_failed_schema_request_stops_with_the_provider_s_error_and_keeps_the_rest(
@@ -535,21 +643,6 @@ def test_a_proposal_maps_the_cover_and_places_a_unit_and_a_box_inside_a_box(
         "nodes": [{"parent": None, "unit": "u-p0000-002"}],
         "unmatched": [],
     }
-
-    def record(field: str) -> dict[str, object]:
-        """Write an array of objects keyed by one printed field."""
-
-        return {
-            "items": {
-                "additionalProperties": False,
-                "properties": {field: {"type": "string", "x-verbatim": True}},
-                "required": [field],
-                "type": "object",
-            },
-            "type": "array",
-            "x-key": [field],
-        }
-
     proposal = {
         "before_first_heading": {"path": "/properties/cover", "reason": None},
         "domain_schema": {
@@ -561,9 +654,9 @@ def test_a_proposal_maps_the_cover_and_places_a_unit_and_a_box_inside_a_box(
                     "required": ["title"],
                     "type": "object",
                 },
-                "grades": record("name"),
+                "grades": _record("name"),
                 "other_text": OTHER_TEXT_SCHEMA,
-                "terms": record("term"),
+                "terms": _record("term"),
             },
             "required": ["cover", "grades", "other_text", "terms"],
             "type": "object",
@@ -616,7 +709,7 @@ def test_a_proposal_maps_the_cover_and_places_a_unit_and_a_box_inside_a_box(
             path="/properties/terms/items",
         ),
         PartNote(
-            heading_path=[], id="u-p0009-001", pages=[], path="/properties/other_text"
+            heading_path=None, id="u-p0009-001", pages=[], path="/properties/other_text"
         ),
     ]
     failed = {check.name for check in notes.checks if not check.passed}
@@ -1310,6 +1403,32 @@ def test_overwrite_with_a_user_schema_removes_only_pydelity_s_proposal(  # noqa:
     assert later.schema_notes.schema_source == source
     expected = json.loads(edited) if edited else proposal["domain_schema"]
     assert json.loads(path.read_text(encoding="utf-8")) == expected
+
+
+def test_the_instructions_leave_furniture_out_of_the_text_before_any_heading() -> None:
+    """The proposer's and mapper's instructions count no page furniture there.
+
+    The text before the first heading is the units of the reading flow with no
+    section that are not a section's heading. Page furniture with no section, such
+    as a logo above the first heading, needs no entry, and goes where the entry puts
+    it. The verifiers' instructions quote these.
+    """
+
+    for instructions in (proposer_instructions(None), mapper_instructions(None)):
+        assert (
+            "The units in reading order that have no section and are not a section's "
+            "heading are the text before the first heading"
+        ) in instructions
+        assert "Page furniture is never part of it." in instructions
+        assert (
+            "set before_first_heading to null, even when some page furniture has no "
+            "section"
+        ) in instructions
+        assert (
+            "furniture with no section goes where before_first_heading puts it, or "
+            "nowhere when before_first_heading is null"
+        ) in instructions
+        assert "unit lines with no section" not in instructions
 
 
 def test_the_proposal_and_its_verifier_run_on_openai(
