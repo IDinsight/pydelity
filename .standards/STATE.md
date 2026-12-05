@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `SYNCHRONIZING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -14,8 +14,7 @@
 `.standards/docs/specs/step-5-domain-schema-20261203T231102Z-c1240117.md`
 `Development`:
 `.standards/docs/development/step-5-domain-schema-20261203T231102Z-c1240117.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Final review gaps G-1 and G-2 (.standards/docs/reviews/step-5-domain-schema-20261203T231102Z-c1240117/final-deliverable.md, Progress and Conclusion): the user's real Anthropic runs on the corrected code (AC-054 to AC-057), reviewed and accepted, and a CI run on 50c33be or a later head through an open pull request into main (AC-043, AC-044, AC-079).`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
@@ -28,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `RESUME` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
-`The docs now describe the coverage report and badge and carry the final review's L13 and L14 fixes; frame 1's rerun is done and the final review resumes.`
+`Kind`: `FORWARD` `From`: `REVIEWING_FINAL` `FailureType`: `NONE` `Reason`:
+`The final review passes: the user accepted the 11 default runs on the corrected code and chose not to repeat the verifier, user schema and edited proposal runs.`
 
 ## Recovery
 
