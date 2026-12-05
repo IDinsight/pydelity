@@ -14,7 +14,8 @@
 `.standards/docs/specs/step-5-domain-schema-20261203T231102Z-c1240117.md`
 `Development`:
 `.standards/docs/development/step-5-domain-schema-20261203T231102Z-c1240117.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Final review gaps G-1 and G-2 (.standards/docs/reviews/step-5-domain-schema-20261203T231102Z-c1240117/final-deliverable.md, Progress and Conclusion): the user's real Anthropic runs on the corrected code (AC-054 to AC-057), reviewed and accepted, and a CI run on 50c33be or a later head through an open pull request into main (AC-043, AC-044, AC-079).`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

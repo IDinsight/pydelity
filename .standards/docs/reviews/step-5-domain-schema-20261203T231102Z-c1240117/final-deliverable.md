@@ -13,82 +13,91 @@ ReviewKind: FINAL_DELIVERABLE
 
 - Entry for this pass: `REVIEWING_FINAL`, cycle mode `STANDARD`, completion
   policy `FULL_DELIVERABLE`, project mode `BROWNFIELD`. `Handoff.Kind: RESUME`
-  from `DOCUMENTING`. Recovery frame 1 of the user's rework of 2026-12-04
-  (`Owner` `SCOPING`, `RerunThrough` `DOCUMENTING`) reached its boundary at
-  `c27c3d0` and was popped. Before this review started, the user's rework of
-  2026-12-05 (trim `artifacts/next_cycle_inputs.md`) pushed a new frame 1
-  (`Owner` `DOCUMENTING`, `RerunThrough` `NONE`), which Documenter popped at
-  `7b63b8c`. Recovery inactive, no outstanding obligations, `BlockedOn: NONE` at
-  entry, `BaselineReconciliation` and `PendingVerificationCadence` `NONE`.
-  `node .standards/bin/check.mjs` passed at entry.
-- HEAD `7b63b8c` (= `origin/tz6/step5`), clean tree. Baseline `ef8fe81` (the
-  STANDARDS install on `478c814`, `v0.5.1`). The last pass assessed `6523399`
-  and then the user's real runs at `d982010`. Since then: `951e3ce` (this
-  report, the route to Scoper), `127ba33` and `54a1801` (scope), `2e94f4e` and
-  `fde8a44` (design), `e9dfb98` (plan), `461f34e`, `06d71f5`, `c88b5b5`,
-  `1f75ef0` and `d639806` (source), `1839201` and `613d0a3` (tests and the
-  verification report), `b251709`, `571e2e7` and `b24185b` (the implementation
-  review), `c27c3d0` (README, ten docs pages, docstrings, the regenerated
-  reference pages, `next_cycle_inputs.md`, the documentation record) and
-  `7b63b8c` (the trim of `next_cycle_inputs.md`).
-- Input identities, SHA-256 (first 16 hex digits): scope `956c74b3ee8e32d6`,
-  design `d0e1d1683ef4bd8b`, plan `e66fc228ab7f24e2` (`COMPLETE`, every step
-  `DONE`, cadence `AFTER_IMPLEMENTATION`, `Current Increment: NONE`),
-  verification report `dacc5e1ed5a95f2c` (`REVERIFY`, `COMPLETE`, `FULL`, target
-  `NONE`), implementation review `7d9e39804b5039c8` (`COMPLETE`), documentation
-  record `cdd58ab40e60173f` (`COMPLETE`), `.standards/CONTEXT.md`
-  `448c1eaa06ef8cf9` (unchanged), `README.md` `616dfd229df36bc8`,
-  `artifacts/next_cycle_inputs.md` `40d1cb4e35648bc1`, `pyproject.toml`
-  `31d91fb54c0ad9c9` (unchanged), `uv.lock` `f986a4fdceff0ecf` (unchanged since
-  `6523399`). Git trees (first 12 hex digits): `src` `79e03530490b`, `tests`
-  `5a9e21b16c91`, `scripts` `dfe8e681e093`, `examples` `dd0d5b2d53e8`
-  (unchanged), `.github` `704d53b0d000` (unchanged), `docs/src/content/docs`
-  `5fa68548615c`.
+  from `DOCUMENTING`. Recovery frame 1 of the user's rework of 2026-12-05 after
+  this review's pass at `7b63b8c` (`Owner` `SCOPING`, `ResumeAt`
+  `REVIEWING_FINAL`, `RerunThrough` `DOCUMENTING`) reached its boundary at
+  `50c33be` and was popped. Recovery inactive, no outstanding obligations,
+  `BlockedOn: NONE` at entry, `BaselineReconciliation` and
+  `PendingVerificationCadence` `NONE`. `node .standards/bin/check.mjs` passed at
+  entry.
+- HEAD `50c33be` (= `origin/tz6/step5`), clean tree. Baseline `ef8fe81` (the
+  STANDARDS install on `478c814`, `v0.5.1`). Since the last pass (`7b63b8c`):
+  `88dc0c9` and `2b74146` (this report and the route to Scoper), `afa182f`
+  (scope), `7ab43e3` and `934a8ba` (design), `4b5a33b` (DEV-014), `b0d3e40`
+  (plan), `ad26278` (verification report), `80397e3` (implementation review),
+  `50c33be` (README, three docs pages, the handoff notes, the badge script's
+  docstring, the documentation record). `src/`, `tests/` and `examples/` are
+  unchanged since `7b63b8c`.
+- Input identities, SHA-256 (first 16 hex digits): scope `543729780c1c5b9e`,
+  design `1cd25f4b54d2c0fd`, plan `96eaa3c0d0f0e52a` (`COMPLETE`, DEV-001 to
+  DEV-014 `DONE`, cadence `AFTER_IMPLEMENTATION`, `Current Increment: NONE`),
+  verification report `53e993a9050b301b` (`REVERIFY`, `COMPLETE`, `FULL`, target
+  `NONE`), implementation review `1d51e774b653a44c` (`COMPLETE`), documentation
+  record `1104cebfe63529ad` (`COMPLETE`), `.standards/CONTEXT.md`
+  `448c1eaa06ef8cf9` (unchanged), `README.md` `e1a721617c15dc44`,
+  `artifacts/next_cycle_inputs.md` `caa6ff5d99a22eda`, `pyproject.toml`
+  `c698b7ffc055eed4`, `uv.lock` `a03a058ce589ed0f`, `justfile`
+  `30cbcfe681615b70`, `.github/workflows/ci.yml` `00ca2c63f5809f26`,
+  `scripts/write_coverage_badge.py` `48fba186ca96295d`, `coverage_badge.svg`
+  `df3129a6b5e02102`, `contributing/development.md` `1c935bea63217660`,
+  `guides/domain-schema.md` `8b05c9201ca71fe3`, `guides/command-line.md`
+  `dfd0b4cdc113b735`. Git trees (first 12 hex digits): `src` `79e03530490b`,
+  `tests` `5a9e21b16c91`, `examples` `dd0d5b2d53e8` (all three unchanged),
+  `scripts` `8ca633768ddc`, `.github` `5a176c625729`, `docs/src/content/docs`
+  `2992a8bae791`. Each matches the identities the plan, the verification
+  report, the implementation review and the documentation record give.
 - Current acceptance set: `AC-001` to `AC-011`, `AC-013` to `AC-019`, `AC-023`,
   `AC-025`, `AC-027` to `AC-031`, `AC-033`, `AC-034`, `AC-036` to `AC-040`,
-  `AC-042` to `AC-065`, `AC-067` to `AC-074`. Retired since the last pass:
-  `AC-012`, `AC-020`, `AC-021`, `AC-022`, `AC-024`, `AC-026`, `AC-041`,
-  `AC-066`, with `AC-032` and `AC-035` from before.
+  `AC-042` to `AC-065`, `AC-067` to `AC-080`. New since the last pass: `AC-075`
+  to `AC-080`. Retired, unchanged: `AC-012`, `AC-020`, `AC-021`, `AC-022`,
+  `AC-024`, `AC-026`, `AC-032`, `AC-035`, `AC-041`, `AC-066`.
 - Project references loaded: `NONE` (`.standards/project-references/reviewer/`
   does not exist).
-- Inspected in depth this pass: the scope's rework (items 2, 3, 7, 10 and 11,
-  the non-goals and assumptions); the design's decisions 11, 17 and 23, the
-  technical criteria for `AC-068` to `AC-070`, and the risk on output folders
-  from earlier builds; `_schema_section`, `_schema_entry`, `_schema_path`,
-  `_answers_verifier` and `_schema_place` in `src/pydelity/report/html.py`
-  against this report's F-004 and F-005; `estimate_schema`'s docstring; every
-  source change since the implementation review's pass at `613d0a3`; the
-  implementation review's sixth pass; the documentation record and its three
-  reruns. Two read-only helper agents read the changed docs against the code and
-  the trimmed handoff notes against the version before; this pass checked each
-  of their claims before relying on it (R36, R37).
+- Inspected in depth this pass: the scope's section 12, its new non-goal and the
+  docs bullets `AC-075` and `AC-076`; the design's decision 24, **Test
+  coverage**, its criteria and risks; DEV-014's six files and the script's later
+  docstring change; the `test` and `clean` recipes; `ci.yml`'s `lint-and-test`,
+  `test-py314` and `gate`; `.gitignore` and `.python-version`; the verification
+  report's rows and evidence for `AC-075` to `AC-080`; the implementation
+  review's seventh pass; the documentation record's coverage rerun; every
+  changed passage of the README, the three docs pages and the handoff notes,
+  against the code and against the handoff notes at `c27c3d0`, before the trim.
+- Not reread this pass: code under `src/` and the generated reference pages,
+  unchanged since the last pass read them (R31 to R35 there).
 - Session: this conversation was opened by a `/reviewer` invocation and holds no
   authoring history. Reviewer model: Claude Opus 5.5; the authoring models are
   not recorded.
+- User style `tony`: DEV-014 removes `omit` outright and adds no alias, fallback
+  or setting kept for older runs. Nothing to report under the style.
 
 ## Contract and Evidence Assessment
 
-Tester's results are formal evidence; Reviewer checks (R31 onward under **Checks
-and Results**) are diagnostics. Since the implementation review's pass at
-`613d0a3` the source changed only in docstrings (R31), so its code and test
-conclusions, and the technical criteria it checked under each AC, still apply.
+Tester's results are formal evidence; Reviewer checks (R40 onward under
+**Checks and Results**) are diagnostics. Since the last pass, no code under
+`src/` and no test changed, so its conclusions on `AC-001` to `AC-074` and the
+technical criteria under them still apply; the suite passes again (R41).
 
-| Obligation / criterion                                                                                                               | Assessed evidence                                                                                                                      | Current disposition                                                                                                                                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| AC-001 to AC-011, AC-013 to AC-019, AC-023, AC-025, AC-027 to AC-030, AC-033, AC-034, AC-036, AC-037, AC-039, AC-040, AC-058, AC-059 | Verification report rows; implementation review sixth pass and probes 10 to 15; R31, R32                                               | Supported.                                                                                                                                                                     |
-| AC-031, AC-060, AC-061                                                                                                               | Verification report; implementation review (the functions behind them unchanged since `087c63b`); the last pass's R13; R32             | Supported. F-003 stays resolved.                                                                                                                                               |
-| AC-062, AC-063, AC-064, AC-065, AC-067, AC-072, AC-073, AC-074                                                                       | Verification report; implementation review rows and probes 10 to 15 on the 11 real documents' `document.json`; R32                     | Supported in code and tests. Whether models give useful entries and printed keys on real documents is G-1 (`AC-054` to `AC-057`).                                              |
-| AC-068                                                                                                                               | Verification report (report test, cover and box test, box place test); R33                                                             | Supported. F-004 resolved.                                                                                                                                                     |
-| AC-069                                                                                                                               | Verification report; R33                                                                                                               | Supported. F-005 resolved.                                                                                                                                                     |
-| AC-038, AC-070                                                                                                                       | Verification report; `costs/budget.py` lines 877 to 885 (R34)                                                                          | Supported. The docstring says the estimate "can come out lower or higher than what the step pays" and no longer says it overestimates; the counting and pricing are unchanged. |
-| AC-042                                                                                                                               | Verification report; R32 (495 pass)                                                                                                    | Supported.                                                                                                                                                                     |
-| AC-043, AC-044 on Linux and Windows                                                                                                  | R38                                                                                                                                    | Gap G-2: no CI run on the reviewed head. Pull request 36 is closed at `d982010`, and CI runs only on pull requests to `main`.                                                  |
-| AC-044 on macOS, AC-045                                                                                                              | Verification report: smoke 13 of 13, `uv build`, `twine check --strict`, clean-venv install, on `d639806`; R31 (docstrings only since) | Supported. The 0.6.0-numbered artifacts come from the release.                                                                                                                 |
-| AC-046                                                                                                                               | `pyproject.toml` unchanged; `README.md` lines 5 to 39                                                                                  | Supported. The README's intro names the domain schema, the edit, the user schema and its verifier.                                                                             |
-| AC-047                                                                                                                               | Release files, `.github/`, `uv.lock` unchanged                                                                                         | Supported for release readiness. L9 stands: the pull request's squash title must be a `feat:` title.                                                                           |
-| AC-048, AC-049, AC-050, AC-051, AC-071                                                                                               | Documentation record; R35, R36                                                                                                         | Supported. L13 lists five small wording slips, none of which leads a reader to a wrong command, setting or result.                                                             |
-| AC-052, AC-053                                                                                                                       | Documentation record; R37                                                                                                              | Supported. L14 lists details the user's trim dropped, and one sentence it got wrong, all about earlier steps' runs.                                                            |
-| AC-054, AC-055, AC-056, AC-057                                                                                                       | None on the corrected code (R39)                                                                                                       | Gap G-1: the scope rests acceptance on the user's review of real runs, and the code the earlier runs used has changed.                                                         |
+| Obligation / criterion                                                                                                               | Assessed evidence                                                                                                      | Current disposition                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AC-001 to AC-011, AC-013 to AC-019, AC-023, AC-025, AC-027 to AC-030, AC-033, AC-034, AC-036, AC-037, AC-039, AC-040, AC-058, AC-059 | Verification report; implementation review; the last pass's R31 to R33; R41                                            | Supported.                                                                                                                                                                                                                |
+| AC-031, AC-060, AC-061                                                                                                               | Verification report; implementation review; R41                                                                        | Supported. F-003 stays resolved.                                                                                                                                                                                          |
+| AC-062, AC-063, AC-064, AC-065, AC-067, AC-072, AC-073, AC-074                                                                       | Verification report; implementation review and its probes 10 to 15; R41                                                | Supported in code and tests. Whether models give useful entries and printed keys on real documents is G-1 (`AC-054` to `AC-057`).                                                                                         |
+| AC-068, AC-069                                                                                                                       | Verification report; the last pass's R33; R41                                                                          | Supported. F-004 and F-005 stay resolved.                                                                                                                                                                                 |
+| AC-038, AC-070                                                                                                                       | Verification report; the last pass's R34                                                                               | Supported.                                                                                                                                                                                                                |
+| AC-042                                                                                                                               | Verification report; R41 (495 pass, 61 examples)                                                                       | Supported.                                                                                                                                                                                                                |
+| AC-043, AC-044 on Linux and Windows                                                                                                  | R46                                                                                                                    | Gap G-2, narrowed: CI passed on `2b74146`, whose `src/` and tests are today's, but no CI run uses the current workflow and test recipe.                                                                                   |
+| AC-044 on macOS, AC-045                                                                                                              | Verification report: smoke 13 of 13, `uv build`, `twine check --strict` on `b0d3e40`; R40 (no code change since)       | Supported. The 0.6.0-numbered artifacts come from the release.                                                                                                                                                            |
+| AC-046                                                                                                                               | `README.md` lines 1 to 40; `pyproject.toml` (only the `dev` group and the coverage settings changed)                   | Supported.                                                                                                                                                                                                                |
+| AC-047                                                                                                                               | Release files unchanged; `ci.yml` changed only in `lint-and-test`                                                      | Supported for release readiness. L9 stands: the pull request's squash title must be a `feat:` title.                                                                                                                      |
+| AC-048, AC-049, AC-050, AC-051, AC-071                                                                                               | Documentation record; the last pass's R35 and R36; R42, R43                                                            | Supported. L13 resolved.                                                                                                                                                                                                  |
+| AC-075                                                                                                                               | R43                                                                                                                    | Supported. Each of the five statements now matches the code.                                                                                                                                                              |
+| AC-052, AC-053                                                                                                                       | Documentation record; the last pass's R37; R44                                                                         | Supported. The cycle's entry names the coverage report and badge.                                                                                                                                                         |
+| AC-076                                                                                                                               | R44                                                                                                                    | Supported. L14 resolved.                                                                                                                                                                                                  |
+| AC-077                                                                                                                               | Verification report (AC-077 row, passing and failing runs in both modes); implementation review's probes; R41          | Supported. One report over both sessions, 83 module rows, then the total; no minimum anywhere.                                                                                                                            |
+| AC-078                                                                                                                               | Verification report (AC-078 row); R41; R45 (README)                                                                    | Supported. `just test` writes the committed bytes; the README shows the badge on the line before the docstring badge, so the two render side by side.                                                                     |
+| AC-079                                                                                                                               | Verification report (the step run in a scratch clone); implementation review; `ci.yml` read (R45); R46                 | Supported locally. Part of G-2: the step has not run on GitHub.                                                                                                                                                           |
+| AC-080                                                                                                                               | R45                                                                                                                    | Supported.                                                                                                                                                                                                                |
+| AC-054, AC-055, AC-056, AC-057                                                                                                       | None on the corrected code (R47)                                                                                       | Gap G-1: the scope rests acceptance on the user's review of real runs, made again on the corrected code.                                                                                                                  |
 
 Retired `AC-012`, `AC-020`, `AC-021`, `AC-022`, `AC-024`, `AC-026`, `AC-032`,
 `AC-035`, `AC-041` and `AC-066` are history only.
@@ -96,121 +105,95 @@ Retired `AC-012`, `AC-020`, `AC-021`, `AC-022`, `AC-024`, `AC-026`, `AC-032`,
 ## Checks and Results
 
 This pass, from `/Users/tzz/Projects/private/idi/pydelity` on 2026-12-05 at
-`7b63b8c`, clean tree apart from this report, macOS (Darwin 25.6.0), Python
-3.13.9 in `.venv`:
+`50c33be`, clean tree apart from this report, macOS (Darwin 25.6.0), Python
+3.13.9 in `.venv`, `coverage` 7.17.3, `pytest-cov` 7.1.0. Commands that use
+`uv`, `pnpm` or `gh` ran outside the sandbox, which blocks uv's cache and fails
+GitHub's TLS check. Logs are in the session scratchpad (`fr_*.log`).
 
-- **R31.** `git diff 613d0a3 7b63b8c -- src scripts tests`: six source files
-  changed, `api.py`, `assembling/schemas.py`, `config/schemas.py`,
-  `costs/budget.py`, `proposing/schemas.py` and `review.py`. A scratch script
-  compared each file's AST at both commits with every docstring and string
-  statement blanked: all six equal, so the changes are prose only, as the
-  documentation record says. Their SHA-256 match the record.
-- **R32.** `.venv/bin/pytest --numprocesses auto -p no:cacheprovider -q`: 495
-  passed, 70 warnings (the existing `missing_page_files` warnings), exit 0.
-  `--doctest-modules src`: 61 passed, 1 skipped. `ruff check`,
-  `ruff format --check`, `ty check` on `scripts src tests`: passed.
-  `interrogate scripts src tests`: 100%.
-- **R33.** `report/html.py` read against F-004 and F-005. `_schema_entry` shows
-  a path through `_schema_path`, which renders `""` as `the root` in code (line
-  2205); a left-out entry shows `left out:` and its reason. Every row of the
-  entries table (the text before the first heading, each section, each unit or
-  box) goes through `_schema_entry`, so no row's cell is empty. The facts above
-  the table gain a "Verifier" line: `no verifier ran` when the notes have no
-  answer record, else `_answers_verifier` on it, which counts reviewed, passed,
-  corrected and listed for review, so a pass, a used correction and problems
-  without a used correction read differently (design decision 23 and the
-  `AC-069` criterion). Tester's report tests cover the root, the three verifier
-  outcomes and no verifier.
-- **R34.** `estimate_schema`'s docstring in `costs/budget.py` (lines 877 to
-  885): it prices the input as plain input "where a provider can charge it as a
-  cache write" and counts the text and the PDF at typical rates, "so it can come
-  out lower or higher than what the step pays". `grep -i` of `docs/` and
-  `README.md` for "overestimat", "errs high" and "can be higher": none left for
-  the domain schema.
-- **R35.** `git archive HEAD` into a scratch git repository, then
-  `.venv/bin/python scripts/generate_reference_docs.py` (18 pages) and
-  `.venv/bin/prek exec prettier-markdown -- node scripts/format_markdown.mjs`
-  there (outside the sandbox, which blocks prek's log under `~/.cache`). The
-  scratch tree stayed clean and `diff -r` against
-  `docs/src/content/docs/reference/` finds only an empty, untracked `.claude/`
-  folder of the editor's: the committed pages are what the generator makes. In
-  `docs/`, `pnpm run build` (40 pages) and `pnpm run check-links` ("Checked
-  local links and fragments in 40 HTML pages."), exit 0, with the installed
-  `node_modules`. `prek run markdownlint-cli2 --all-files`: Passed. SHA-256 of
-  `README.md`, the ten changed pages, the eight regenerated pages and the six
-  docstring files match the documentation record's newest identities.
-  `reference/schema-notes-json.md` names `""` as the root (L10 resolved).
-- **R36.** A read-only helper agent read every passage of `README.md` and the
-  ten hand-written pages changed since `6523399` against `proposing/`,
-  `report/html.py`, `pipeline/runner.py`, `costs/budget.py` and `api.py`, with
-  small `.venv/bin/python` snippets and no model request. This pass checked each
-  claim it raised against the files. Accurate: the ten checks, their order and
-  which run on proposals, mappings and user schemas; `sections`, `parts`,
-  `paths` and `reach` as described, including what a record type is and that
-  `""` reaches none; both `x-key` forms; the three kinds of entry and their
-  fields; the report's counts, entries table, `the root` and Verifier line; the
-  summary lines; the evidence pack's order; the estimate's wording. The guide's
-  school-report schema passes `check_user_schema` and `printed_keys`; its broken
-  example gives the three lines the guide prints, word for word. Confirmed
-  slips, all small (L13): `guides/domain-schema.md` lines 123 to 125 say a unit
-  goes where "the innermost box holding it" puts it, leaving out "that has an
-  entry", which the instructions (`prompts.py` lines 125 to 127) and the
-  generated `reference/schema-notes-json.md` both state; lines 388 and 389 say a
-  key field can't be `null` and has `x-verbatim` or an `enum`, leaving out that
-  it needs a `type` (`validators.py` line 925); line 103 lists a unit's kinds
-  without `code` and `formula`; line 239 says the school-report schema "passes
-  every check", meaning the three a user schema gets; `guides/command-line.md`
-  lines 127 to 129, unchanged, describe the summary's domain schema part without
-  the "units and boxes placed on their own" count the example above them shows.
-  Not checked: the guide's $0.12 mapping estimate, the answer file's hash and
-  the quoted part entry, which the documentation record took from stand-in runs.
-- **R37.** A second read-only helper agent compared `next_cycle_inputs.md` at
-  `c27c3d0` and `7b63b8c`; this pass checked each claim against both versions.
-  `AC-052` holds: lines 31 to 34 give 0.5.1's pull requests 33 and 34 and
-  records at `2b8131a`, and **Loose ends** has no 0.5.1 publish entry. `AC-053`
-  holds: the cycle's entry (lines 35 to 37); the step 5 decisions on the three
-  kinds of entry and `""` (100 to 112), both key forms (84 to 93),
-  `printed_keys` and `reach` on proposals only, boxes in the pack (62) and the
-  estimate erring both ways (776 to 783); projection keying position-form items
-  by the places it cites (505 to 507, 1145 to 1150); **Pushed to later steps**
-  with the pause after the domain schema (1130 to 1136) and the `--schema` help
-  text (1175 to 1179), and no entry this cycle completed. Every bold
-  cross-reference points to a section that holds what it promises. Confirmed
-  losses and one error, all about earlier steps' runs (L14): line 1020 now says
-  0.4.0 ran `neighbor_pages` "0 and 2 on the CAPS excerpt and the slides", where
-  the old text had 2 on the CAPS excerpt only; the trim dropped the accepted
-  CAPS Grade 3 step 4 run's folder
-  (`real-0.5.0b/extra/caps_english_hl_grade_3_128k/`, 1,680 units) and that
-  `..._split_rows/` has no `document.json`, the commits behind the older
-  real-run folders (`a5882e1`, `18ed378`, `c5fdd7a`, `91d6d0c`), that no real
-  run has set `max_cost`, that every item, list entry and table row was in one
-  place, and that the CAPS excerpt's verifier run had no heading unit.
-  `pydelity-output/real-0.5.0b/` is not in this checkout.
-- **R38.** `gh pr list --head tz6/step5 --state all`,
-  `gh run list --branch tz6/step5` (outside the sandbox, which fails GitHub's
-  TLS check) and `.github/workflows/*.yml`. Pull request 36 is closed, head
-  `d982010`; 35 is closed too; no pull request is open for `tz6/step5`. `ci.yml`
-  and `trufflehog-pr.yml` run on pull requests to `main` and pushes to `main`
-  only, so `7b63b8c` has no CI run. The last runs are on `d982010` (CI, Docs and
-  TruffleHog, all success), before the rework's source changes.
-- **R39.** `pydelity-output/` and `pydelity-output/real-0.6.0/` hold the folders
-  the last pass read (latest change 2026-12-04 18:23). No `schema_notes.json` is
-  newer than `src/pydelity/proposing/prompts.py`: no real run uses the corrected
-  code. The user's inputs still serve: `check_user_schema` passes
-  `inputs/caps_user_schema.json` and gives `inputs/caps_user_schema_bad.json`'s
-  three problems, now with the two `x-key` forms named;
-  `inputs/schema-verify.yaml` turns on only the domain schema's verifier.
+- **R40.** `git diff 7b63b8c 50c33be`: no change under `src/`, `tests/` or
+  `examples/`. Outside `.standards/`, the changes are DEV-014's six files, the
+  README, three docs pages and the handoff notes. `git diff 4b5a33b 50c33be` on
+  DEV-014's files: only "grey" became "gray" in `_badge_svg`'s docstring (the
+  implementation review's L11), so Tester's evidence for the script holds.
+- **R41.** `uv run --locked just test`: exit 0 in 52 seconds. 495 passed and 70
+  warnings, then 61 examples passed and 1 skipped. One `tests coverage` header
+  after the examples, 83 module rows, then
+  `TOTAL 12620 426 3270 344 95%`, the totals Tester and the implementation
+  review recorded. `coverage_badge.svg` kept its committed bytes and
+  `git status` stayed clean; `.coverage` is left and ignored. The recipe's
+  failure paths were not run again: the recipe is unchanged since `4b5a33b`, and
+  Tester and the implementation review each ran them in both modes.
+- **R42.** `ruff check`, `ruff format --check`, `ty check` on
+  `scripts src tests`: passed. `interrogate scripts src tests`: 100%, its badge
+  unchanged. `uv lock --check`: passed.
+  `uv run --locked prek run markdownlint-cli2 --all-files`: Passed. In `docs/`,
+  `pnpm run build` exit 0 and `pnpm run check-links` "Checked local links and
+  fragments in 40 HTML pages." The tree stayed clean. The reference generator
+  was not run again: no code changed since the last pass's R35 showed the
+  committed pages are what it makes, and no page under `reference/` changed.
+- **R43.** `AC-075`, the docs against the code. `guides/domain-schema.md`: a
+  unit is "a paragraph, list, table, figure, form field, piece of code or
+  formula", the kinds `reference/document-json.md` gives (`text`, `list`,
+  `table`, `figure`, `field`, `code`, `formula`); a unit without its own entry
+  goes where "the innermost box that holds it and has an entry in `parts`" puts
+  it, as `proposing/prompts.py` and `reference/schema-notes-json.md` say; the
+  school-report schema passes "the `keywords`, `keys` and `verbatim` checks, the
+  ones a user schema gets", the three `check_user_schema` runs
+  (`validators.py` line 1824); a key field "has a `type`, can't be `null`, and
+  has `"x-verbatim": true` or an `enum`", the four problems of
+  `_printed_key_problems`. `guides/command-line.md`: the summary gives "how many
+  units and boxes it places on their own (its entries in `parts`)", which
+  `_schema_summary` counts as `len(notes.parts)`. A `grep` of the hand-written
+  pages finds none of the old wordings; the remaining "every check" sentences
+  are about verifier corrections and assembly, and are accurate.
+- **R44.** `AC-076`, `next_cycle_inputs.md` against its text at `c27c3d0`, before
+  the trim. 0.4.0's runs: made at `a5882e1`, `neighbor_pages` 0 on the CAPS
+  excerpt and the slides and 2 on the CAPS excerpt, as the old text said. Step
+  4's 2026-12-01 runs made at `18ed378`. Every item, list entry and table row in
+  one place. The CAPS excerpt's verifier run had no heading unit. CAPS Grade 3's
+  accepted folder `real-0.5.0b/extra/caps_english_hl_grade_3_128k/` with 1,680
+  units, and `..._split_rows/` without `document.json` because its outline used
+  up the 32,000-token limit. `c5fdd7a` and `91d6d0c` in the reuse risk. No real
+  run has set `max_cost`, under not exercised by real runs. Each matches the old
+  text. The cycle's entry (lines 35 to 38) and the repo-setup risks name the
+  coverage report and the badge CI checks.
+- **R45.** `AC-077` to `AC-080` in the docs. `contributing/development.md`:
+  coverage.py among the pinned tools; the `just test` row; one report for the
+  tests and the examples together, each module's statements, branches, missed
+  lines and branches and percentage, then the total; code a test runs in a child
+  process counts (`patch = ["subprocess"]`); no minimum; the total written to
+  `coverage_badge.svg`; no report and the badge untouched on a failure; data in
+  `.coverage`, which `.gitignore` lists; commit the badge when `just test`
+  changes it, since CI runs `just test` on Python 3.13 (`.python-version`) and
+  fails "Lint and test" otherwise; the same for a dependency change and a
+  Dependabot pull request that moves the figure. Each claim matches the
+  `justfile`, `pyproject.toml`, `.gitignore`, `ci.yml` and the owners' evidence.
+  `README.md`: the "Test coverage" badge, linked to coverage.py's docs, on the
+  line before the docstring badge.
+- **R46.** `gh pr list --head tz6/step5 --state all` and
+  `gh run list --branch tz6/step5`: pull request 37, a draft, was opened at
+  2026-12-05 16:26 UTC and closed at 16:37. CI, Docs and TruffleHog passed on
+  `7b63b8c`, `88dc0c9` and `2b74146`; on `2b74146` every CI job passed: "Lint
+  and test (Python 3.13)", "Test (Python 3.14)", the wheel on Linux, macOS and
+  Windows, and "Lint and test". `src/` and the tests at `2b74146` are today's,
+  so that run is evidence for the code under `AC-043` and `AC-044`. Since
+  `2b74146`, `ci.yml`, the `test` recipe, the coverage settings, the lock and
+  the badge changed, and no pull request is open, so no CI run has used them:
+  `just test` with coverage on Linux and on Python 3.14, and the badge step,
+  have never run on GitHub (the implementation review's L10).
+- **R47.** `pydelity-output/`: the newest `schema_notes.json` is from
+  2026-12-04 18:24, before the corrected code (`d639806`, 2026-12-05 09:27). No
+  real run uses it.
 
 Earlier passes, kept for history:
 
-- **R11 to R18**, at `6523399`: superseded by R31 to R35 and R38 where they
-  overlap. R5, R6 and R8 (release files unchanged) still apply.
-- **R19 to R30**, the user's real runs at `d982010` on the code before the
-  rework (11 default proposals, two verifier runs, user schema runs, edited
-  proposal runs, reuse and a second CAPS proposal): superseded for acceptance,
-  since the rework changes the evidence pack, the instructions, the checks, the
-  notes and the report. They remain the evidence for Q-1, Q-2, F-004, F-005 and
-  L11 below. Their full text is in this report at `951e3ce`.
+- **R31 to R39**, at `7b63b8c`: R31, R33, R34 and R35 still apply, since the
+  code and the generated pages they read are unchanged. R32 is superseded by R41
+  and R42, R36 and R37 by R43 and R44 for the passages fixed since, R38 by R46
+  and R39 by R47. Their full text is in this report at `2b74146`.
+- **R11 to R30**, at `6523399` and the user's real runs at `d982010`:
+  superseded, as the last pass recorded. They remain the evidence for Q-1, Q-2,
+  F-004, F-005 and L11. Their full text is in this report at `951e3ce`.
 
 ## Findings
 
@@ -236,12 +219,9 @@ Earlier passes, kept for history:
   also passed `pause=False`.
 - **Smallest correction:** Architect decides how the way on works with the pause
   on; Developer, Tester and Documenter follow.
-- **Reassessment:** Resolved at `6523399` (R13 there): the error and the docs
-  name `--overwrite --no-pause`, and following it replaces the file on the CLI,
-  in Python and from `propose_schema`. Still resolved at `7b63b8c`:
-  `_EDITED_WAYS_ON` and the functions behind it are unchanged since `087c63b`,
-  Tester's `overwrite` cases pass (R32), and the guide's error example still
-  matches the string.
+- **Reassessment:** Resolved at `6523399` (R13 there). Still resolved at
+  `50c33be`: the code behind it is unchanged since `087c63b`, and Tester's
+  `overwrite` cases pass (R41).
 
 ### F-004 — The report shows an empty cell for a section mapped to the schema's root
 
@@ -249,38 +229,32 @@ Earlier passes, kept for history:
 `IMPLEMENTATION`
 
 - **Reference:** `src/pydelity/report/html.py` `_schema_section`, the rows of
-  the Sections table (`section.path if section.path is not None else ...`), at
-  `d982010`. Design **Report** and decision 11. Then `AC-041`, now `AC-068`.
+  the Sections table, at `d982010`. Design **Report** and decision 11. Then
+  `AC-041`, now `AC-068`.
 - **Failure case:** the user's default run of `irs_pub1_arabic.pdf` (R19). The
-  proposer mapped the top section (`u-p0000-002`) to `""`, the whole schema, and
-  `report.html` showed that row with an empty "Schema path or reason" cell. The
-  CAPS user schema run (R22), the edited W-9 run (R23), imnci (R24) and the
-  Wolof framework (R30) had such rows too.
+  proposer mapped the top section to `""`, the whole schema, and `report.html`
+  showed that row with an empty "Schema path or reason" cell. Other runs (R22,
+  R23, R24, R30) had such rows too.
 - **Impact:** the reader could not tell a section mapped to the whole schema
   from one with no path and no reason.
 - **Evidence:** the Arabic `report.html` row and `schema_notes.json`
   (`"path": ""`, `"reason": null`); no test mapped a section to `""`.
 - **Smallest correction:** show a root mapping as `_schema_place` names it ("the
   root", as code), and cover it with a report case.
-- **Reassessment:** Resolved at `7b63b8c`. The scope's `AC-068` now asks for it
-  ("A path to the schema's root shows as the root, never as an empty cell").
-  `_schema_entry` and `_schema_path` show `""` as `the root` in code for every
-  kind of entry (R33); Tester's report test maps an entry to `""`; the
-  implementation review's probe 13 renders it. The guide and
-  `reference/schema-notes-json.md` name `""` as the root (R35).
+- **Reassessment:** Resolved at `7b63b8c` (R33 there). Still resolved at
+  `50c33be`: `report/html.py` and its tests are unchanged and pass (R41).
 
 ### F-005 — The report does not say whether the domain schema's verifier ran or what it did
 
 `Severity`: `P2` `Status`: `RESOLVED` `Owner`: `ARCHITECT` `FailureType`:
 `ARCHITECTURE`
 
-- **Reference:** scope section 7 and design **Report** at `d982010`, which
-  listed the section's contents without the verifier;
+- **Reference:** scope section 7 and design **Report** at `d982010`;
   `src/pydelity/report/html.py` `_schema_section`. Then `AC-056` with `AC-041`
   and `AC-059`, now `AC-069`.
 - **Failure case:** the user's verifier runs (R21). The CAPS and Arabic reports'
   Domain schema sections read the same as the default runs', with nothing about
-  the review, while every other step's section says what its verifier did.
+  the review.
 - **Impact:** a reader could not tell a reviewed schema from one never reviewed,
   nor that the schema in use was the verifier's correction.
 - **Evidence:** both runs' `schema_notes.json` had `verified: true` and the
@@ -288,38 +262,35 @@ Earlier passes, kept for history:
 - **Smallest correction:** the design adds the verifier's result to the section,
   Developer shows it as the other steps word theirs, Tester covers off, passed
   and corrected, Documenter describes it.
-- **Reassessment:** Resolved at `7b63b8c`. The scope's `AC-069` and design
-  decision 23 add it; the section's "Verifier" line says `no verifier ran` or
-  counts reviewed, passed, corrected and listed (R33); Tester's report tests
-  cover each outcome; `guides/verifiers.md`, `guides/outputs.md` and
-  `guides/domain-schema.md` describe it with the text a stand-in run printed
-  (documentation record).
+- **Reassessment:** Resolved at `7b63b8c` (R33 there). Still resolved at
+  `50c33be`: the code, its tests and the three guides describing it are
+  unchanged, and the tests pass (R41).
 
 New material findings in this pass: none.
 
 ## Questions, Limitations, and Later Dependencies
 
 - **G-1 (`AC-054` to `AC-057`): open, blocking.** No real run uses the corrected
-  code (R39). The scope rests acceptance on the user's review of real Anthropic
-  runs and says they are made again on the corrected code. Required user action:
-  see **Progress and Conclusion**.
-- **G-2 (`AC-043`, `AC-044` on Linux and Windows): open, blocking.** No CI run
-  on the reviewed head (R38). Required user action: see **Progress and
-  Conclusion**.
-- **Q-1 (`AC-054`, `AC-055`): settled by the user's rework of 2026-12-04.** The
-  notes now place the text before the first heading and any unit or box that
-  fills a different place (`AC-062`, `AC-063`, `AC-067`), and `reach` checks
-  that every record type of a proposal is reached (`AC-065`). Whether models
-  reach CAPS's cover and skills overview, the W-9's code tables and GPF
-  reading's Table 1 is for G-1's runs.
-- **Q-2 (`AC-054`, `AC-055`): settled by the user's rework of 2026-12-04.**
-  Every `x-key` of a proposal is printed fields (not null, with `x-verbatim` or
-  an enum) or `"position"` (`AC-072`, `AC-073`), and projection keys
-  position-form items by the places it cites (scope assumption). Whether models
-  pick printed keys where the document prints them is for G-1's runs.
-- **L11 (`AC-038`): settled.** The user chose to keep the counting and correct
-  the wording (`AC-070`, `AC-071`): `estimate_schema`'s docstring (R34) and
-  `guides/costs.md`.
+  code (R47). The scope rests acceptance on the user's review of real Anthropic
+  runs made again on the corrected code. Required user action: see **Progress
+  and Conclusion**. Recorded in `Active Work.BlockedOn`.
+- **G-2 (`AC-043`, `AC-044` on Linux and Windows, `AC-079`): open, blocking,
+  narrowed.** CI passed on `2b74146` for today's code and tests (R46). What
+  remains is a CI run of the current workflow and test recipe: `just test` with
+  coverage on Linux and on Python 3.14, and the badge step, whose figure must
+  match the committed 95%. Required user action: see **Progress and
+  Conclusion**. Recorded in `Active Work.BlockedOn`.
+- **Q-1, Q-2 (`AC-054`, `AC-055`) and L11 (`AC-038`): settled** by the user's
+  rework of 2026-12-04, as the last pass recorded. Whether models reach every
+  record type and pick printed keys on real documents is for G-1's runs.
+- **L13: resolved** (R43). **L14: resolved** (R44).
+- **L15 (non-material), `AC-076`:** in the handoff notes, the restored sentences
+  on the CAPS excerpt's verifier run (no heading unit, seen on 2026-12-01) and
+  on every item, list entry and table row being in one place sit in a list
+  introduced by "The user accepted the 2026-12-02 runs". The list already holds
+  findings from both days and names the date where the two differ, the
+  sentences match the old text, and nothing projection or a later run needs
+  depends on which day each was seen.
 - **L6 (non-material), `AC-050`:** `reference/schema-checks.md` still says every
   proposed schema has a root `other_text`, while a kept proposal still lacking
   it after the retries is used and listed. Unchanged; the guide states the
@@ -328,85 +299,51 @@ New material findings in this pass: none.
   non-breaking `feat:` title, such as "feat: propose or check a domain schema
   for the document", for release-please to open 0.6.0. Set at merge, after
   sign-off.
-- **L10: resolved.** `reference/schema-notes-json.md` and the guide name `""` as
-  the root (R35).
-- **L12:** raised to F-005, now resolved.
-- **L13 (non-material), `AC-048`, `AC-049`, `AC-051`:** the five wording slips
-  in R36. None changes what a user runs, sets or gets: the box rule is stated in
-  full in the instructions the model follows and in the generated reference
-  page, `printed_keys` runs only on the model's proposals, and the others leave
-  out a detail the same page shows. Documenter can correct them on any later
-  pass.
-- **L14 (non-material), `AC-053` and the user's trim:** the losses and the
-  `neighbor_pages` error in R37. `AC-052`, `AC-053` and this cycle's decisions
-  hold. The dropped details describe step 4's and 0.4.0's real runs, and the
-  folders they name are not in this checkout. If the user wants them back, it is
-  a rework for Documenter. The user asked for L13 and L14 to be fixed in this
-  cycle (**Progress and Conclusion**).
 - **After G-1:** each earlier cycle's handoff notes record its accepted real
-  runs (such as "From step 4's extra runs"). Once the user accepts the new runs,
-  Reviewer checks whether `AC-053` ("describes this cycle as it does the earlier
-  ones") needs their outcomes recorded, which would be Documenter's.
-- The implementation review's limitations L1 to L6, L8 and L9 stand as it
-  recorded them, non-material.
+  runs. Once the user accepts the new runs, Reviewer checks whether `AC-053`
+  ("describes this cycle as it does the earlier ones") needs their outcomes
+  recorded, which would be Documenter's.
+- The implementation review's limitations L1 to L6, L8 to L10 and L12 stand as
+  it recorded them, non-material. Its L11 is resolved (R40).
 
 ## Progress and Conclusion
 
-- Done this pass, at `7b63b8c`: inputs reconciled with the last pass's
-  identities and the rework's records; every current AC accounted for; F-003
-  rechecked, F-004 and F-005 resolved; Q-1, Q-2 and L11 settled; R31 to R39.
+- Done this pass, at `50c33be`: inputs reconciled with the last pass's
+  identities and the rework's records; every current AC accounted for, the new
+  `AC-075` to `AC-080` included; F-003, F-004 and F-005 rechecked; L13 and L14
+  resolved; R40 to R47.
 - Gate: does not pass. Status `BLOCKED`. No open finding. Two evidence gaps
-  remain, both needing the user, recorded in `Active Work.BlockedOn` until the
-  user's rework below:
+  remain, both needing the user, recorded in `Active Work.BlockedOn`:
   - **G-1:** with the user's own keys and real Anthropic models, on the code at
-    `7b63b8c` or later: copy the earlier run folders into a new folder (such as
-    `pydelity-output/real-0.6.0b/`) and, in each copy, delete
-    `schema_proposed.json`, `schema_notes.json` and `schema/` (design risk
-    "Output folders from this cycle's earlier builds stop being reused": an old
-    `schema_proposed.json` would otherwise count as an edit and be mapped). Then
-    run with default settings on `irs_pub1_arabic` (two-column right to left),
-    `irs_pub1_chinese_simplified` or the Japanese gazette, `irs_form_w9`,
-    `bls_navigating_slides` and `caps_english_hl_grade_3_fs` (compared with
-    KGForEdGlobal's Grade, Term, Skill Area, Sub-strand and Skill); once with
-    `inputs/schema-verify.yaml`; once with `--schema` (such as
-    `inputs/caps_user_schema.json`, which still passes; a schema with a list of
-    grades at its root would map all four grades); and once with an edit of a
-    proposal the corrected code made (such as the W-9's). The earlier steps are
-    reused at no cost; the earlier runs' prices put this set at about $9, or $12
-    with the verifier on CAPS, and more if the new checks send proposals back.
-    Then review the schemas, notes, review lists and reports and accept them or
-    raise issues.
-  - **G-2:** open a draft pull request for `tz6/step5` into `main` (or let
-    Reviewer open it), so CI runs on the reviewed head: Python 3.13 and 3.14,
-    the wheel on Linux, macOS and Windows, and TruffleHog.
-- Next action: when the user reports the runs, read each new folder (`run.json`,
+    `d639806` or later (`src/` is the same through `50c33be`): copy the earlier
+    run folders into a new folder (such as `pydelity-output/real-0.6.0b/`) and,
+    in each copy, delete `schema_proposed.json`, `schema_notes.json` and
+    `schema/` (an old `schema_proposed.json` would otherwise count as an edit
+    and be mapped). Then run with default settings on `irs_pub1_arabic`
+    (two-column right to left), `irs_pub1_chinese_simplified` or the Japanese
+    gazette, `irs_form_w9`, `bls_navigating_slides` and
+    `caps_english_hl_grade_3_fs` (compared with KGForEdGlobal's Grade, Term,
+    Skill Area, Sub-strand and Skill); once with `inputs/schema-verify.yaml`;
+    once with `--schema` (such as `inputs/caps_user_schema.json`); and once with
+    an edit of a proposal the corrected code made (such as the W-9's). The
+    earlier steps are reused at no cost; the earlier runs' prices put this set
+    at about $9, or $12 with the verifier on CAPS, and more if the new checks
+    send proposals back. Then review the schemas, notes, review lists and
+    reports and accept them or raise issues.
+  - **G-2:** open a pull request for `tz6/step5` into `main` (a draft is
+    enough) and leave it open until CI finishes on `50c33be` or a later head
+    that this review then reads, or let Reviewer open it.
+- Next action: when the user reports, read each new run folder (`run.json`,
   `cost.jsonl`, `schema_notes.json`, `schema_proposed.json`, `schema/`,
   `report.html`) against the code, as R19 to R30 did; read the pull request's
   CI; record the user's acceptance or route the issues they raise; then recheck
   these inputs and apply the gate.
-- Summary: the rework's code, tests and docs hold up. The report now shows a
-  section mapped to the whole schema as "the root" and says what the verifier
-  did, so both report findings are closed. The new checks for unreached record
-  types and made-up keys, and the notes' new entries, are in and tested. The
-  estimate's wording now says it can come out lower or higher. The docs match
-  the code apart from five small wording slips, and the handoff notes keep what
-  projection needs; the trim dropped some details of earlier steps' runs, which
-  you can ask to restore. Two things are left before this review can pass: real
-  runs on the corrected code, which only you can make and accept, and a CI run
-  on the current branch, which needs an open pull request.
-- The user's decision of 2026-12-05, after this pass: fix L13's five wording
-  slips and L14's handoff-note error and losses in this cycle, and have
-  `just test` also report test coverage for the test suite and the docstring
-  examples. `Active Work.Request` records the rework. The coverage request adds
-  an obligation the scope does not hold (its constraint keeps the repo setup as
-  it is unless the work needs a change), so the earliest owner it invalidates is
-  Scoper.
-- Routing: `USER_REWORK` to `SCOPING` (`FailureType: SCOPING`), recovery frame 1
-  (`From` and `ResumeAt` `REVIEWING_FINAL`, `RerunThrough` `NONE`). Scoper, as
-  the frame's owner, settles the coverage request with the user and plans the
-  rerun, which carries L13 and L14 to Documenter. `BlockedOn` is cleared; G-1
-  and G-2 stay open here and are raised again when the frame returns.
-- For the resumed review: the rework names no change under `src/`, so real runs
-  made on `7b63b8c`'s source while it goes on stay valid evidence for G-1 if the
-  source is still the same when this review resumes. G-2 needs CI on the head
-  this review then reads.
+- Summary: the coverage work and the doc fixes hold up. `just test` prints one
+  coverage table and a 95% total, writes the badge, and leaves the badge alone
+  when a test fails; CI is set to fail a pull request whose badge is out of
+  date. The five wording slips are fixed, and the handoff notes have back the
+  details the trim dropped, now correct. Nothing new is wrong. Two things are
+  still missing before this review can pass: real runs on the corrected code,
+  which only you can make and accept, and one CI run on the current commit,
+  which needs an open pull request. The last CI run, on `2b74146`, passed but
+  came before the coverage changes.
