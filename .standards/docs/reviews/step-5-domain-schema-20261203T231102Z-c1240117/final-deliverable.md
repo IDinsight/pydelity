@@ -341,7 +341,8 @@ New material findings in this pass: none.
   `neighbor_pages` error in R37. `AC-052`, `AC-053` and this cycle's decisions
   hold. The dropped details describe step 4's and 0.4.0's real runs, and the
   folders they name are not in this checkout. If the user wants them back, it is
-  a rework for Documenter.
+  a rework for Documenter. The user asked for L13 and L14 to be fixed in this
+  cycle (**Progress and Conclusion**).
 - **After G-1:** each earlier cycle's handoff notes record its accepted real
   runs (such as "From step 4's extra runs"). Once the user accepts the new runs,
   Reviewer checks whether `AC-053` ("describes this cycle as it does the earlier
@@ -355,7 +356,8 @@ New material findings in this pass: none.
   identities and the rework's records; every current AC accounted for; F-003
   rechecked, F-004 and F-005 resolved; Q-1, Q-2 and L11 settled; R31 to R39.
 - Gate: does not pass. Status `BLOCKED`. No open finding. Two evidence gaps
-  remain, both needing the user, recorded in `Active Work.BlockedOn`:
+  remain, both needing the user, recorded in `Active Work.BlockedOn` until the
+  user's rework below:
   - **G-1:** with the user's own keys and real Anthropic models, on the code at
     `7b63b8c` or later: copy the earlier run folders into a new folder (such as
     `pydelity-output/real-0.6.0b/`) and, in each copy, delete
@@ -392,3 +394,19 @@ New material findings in this pass: none.
   you can ask to restore. Two things are left before this review can pass: real
   runs on the corrected code, which only you can make and accept, and a CI run
   on the current branch, which needs an open pull request.
+- The user's decision of 2026-12-05, after this pass: fix L13's five wording
+  slips and L14's handoff-note error and losses in this cycle, and have
+  `just test` also report test coverage for the test suite and the docstring
+  examples. `Active Work.Request` records the rework. The coverage request adds
+  an obligation the scope does not hold (its constraint keeps the repo setup as
+  it is unless the work needs a change), so the earliest owner it invalidates is
+  Scoper.
+- Routing: `USER_REWORK` to `SCOPING` (`FailureType: SCOPING`), recovery frame 1
+  (`From` and `ResumeAt` `REVIEWING_FINAL`, `RerunThrough` `NONE`). Scoper, as
+  the frame's owner, settles the coverage request with the user and plans the
+  rerun, which carries L13 and L14 to Documenter. `BlockedOn` is cleared; G-1
+  and G-2 stay open here and are raised again when the frame returns.
+- For the resumed review: the rework names no change under `src/`, so real runs
+  made on `7b63b8c`'s source while it goes on stay valid evidence for G-1 if the
+  source is still the same when this review resumes. G-2 needs CI on the head
+  this review then reads.
