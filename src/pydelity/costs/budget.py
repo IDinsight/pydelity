@@ -877,9 +877,11 @@ def estimate_schema(
     request with `TYPICAL_PROPOSAL_OUTPUT_TOKENS` of output, or one mapper request
     with `TYPICAL_MAPPING_OUTPUT_TOKENS`, unless its answer is saved. While the domain
     schema's verifier is on, one verifier request sends the same request with the
-    answer added and gives a verdict as long as the answer. The expected cost ignores
-    prompt caching, so it overestimates the input's cost. The request count is the
-    first request and every check retry of each.
+    answer added and gives a verdict as long as the answer. The expected cost prices
+    the input at the plain input price, where a provider can charge it as a cache
+    write, and counts the text and the PDF at typical rates, so it can come out lower
+    or higher than what the step pays. The request count is the first request and
+    every check retry of each.
 
     Parameters
     ----------
