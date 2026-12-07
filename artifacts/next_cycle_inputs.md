@@ -1266,3 +1266,10 @@ whenever work is moved out of the current step.
   cache point at the end of each chain request charges the write on every first
   answer. On Opus 5.5 that pays off only when chains average about one retry for
   every four.
+
+- **Plain versions and translations of part of a text (projection or
+  translation, not yet scheduled).** `domain.json` gives a copied text's plain
+  version and translation, as `document.json` holds them, only when the value
+  copies the whole text. A value that copies part of a text, such as a key taken
+  from a longer heading, gets neither (the user's choice, 2026-12-07). Giving
+  those parts their own would need model requests.

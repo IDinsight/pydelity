@@ -1,0 +1,344 @@
+<!-- STANDARDS
+Artifact: SCOPE
+Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
+-->
+
+# Projection: fill the domain schema
+
+## Goal
+
+pydelity turns a PDF into `document.json`, then proposes a domain schema for the
+document's content, or maps the document to the user's schema, and records in
+`schema_notes.json` which part of the schema each section, box and unit fills.
+Nothing fills the schema yet.
+
+Projection is the step after the domain schema. It fills the schema with the
+document's content and writes `domain.json`, which a program can read without
+opening `document.json`. It also writes a coverage report that shows which
+content nothing in `domain.json` cites, which copied text needed another try,
+and where answers disagreed. Projection works like the steps before it. It runs
+from the CLI, the config file and Python, resumes, keeps to the spend controls,
+puts its problems on the review list and in `report.html`, and has a guide and
+reference pages.
+
+## Constraints
+
+- Projection reads `document.json` and `schema_notes.json` from the run's output
+  folder. The notes hold the schema in use (`domain_schema`), its source
+  (`proposed`, `edited` or `user`) and the entries that place each unit
+  (`sections`, `before_first_heading` and `parts`). They belong to the
+  `document.json` whose evidence pack hash they record.
+- Projection fills any schema the accepted keyword subset allows, from any of
+  the three sources. Neither input is guaranteed to pass its own checks.
+- Document-type agnostic. No core logic, prompt, output field or default may
+  assume a document type, language or writing direction. Document knowledge
+  comes only from the survey's profile, the domain schema and projection's own
+  instructions.
+- The established design rules apply. The model decides, and code gathers
+  inputs, checks answers and records provenance. A check may send an answer back
+  within `check_retries`, and a final answer still failing it is kept and
+  listed. A hint never sends an answer back. A run stops only on an unusable
+  answer or a provider error after the provider retries. A verifier is a second
+  request to the step's own model, on all of the step's work or none, and its
+  correction is kept only when it passes every check. Each model gets one
+  structured-output mode: prompted on Anthropic, native on OpenAI where the
+  model supports it. pydelity keeps and checks no per-model limits.
+- Every Python function that runs has an async twin with an `a` prefix, and
+  `load` stays sync. The CLI asks once before spending (`--yes` answers yes),
+  and Python never asks.
+- The user approves the names of settings, CLI options, files and folders before
+  the build step that creates them. The step's package is
+  `src/pydelity/projecting/`. Every CLI option has a short form, and there is no
+  `--quiet`.
+- Shipped code, config, docstrings and docs never mention the development
+  process: no dates, DEV or AC IDs, cycles, STANDARDS roles, KGForEdGlobal or
+  numbered steps.
+- No backwards compatibility is kept. A setting, CLI option, function, output
+  field or file format this work changes is replaced outright, with no aliases,
+  deprecation warnings, migrations or fallbacks for older files. Output
+  `schema_version`s and `PROMPT_VERSION`s stay at their first value.
+- Automated tests mock every model call and make no network call to a provider.
+  Test PDFs are real public documents the user approves, under 500 KB each.
+- Python 3.13 and 3.14. Scripts, `just` recipes, hooks and CI work without
+  `.standards/`. A new runtime dependency's minimum version is its latest stable
+  release on the day it is added.
+- Target maturity: Level 3 (internally testable).
+- Acceptance rests on the user's review of real runs on Anthropic models, with
+  mocked tests showing that every projection request also works on OpenAI (the
+  user's choice, 2026-12-07).
+- Reviews raise only major issues. On input the release targets, a finding must
+  make the delivered output wrong, lose money, fail a run, or break a function
+  the acceptance review relies on. Smaller problems are recorded as limitations
+  (the user's choice, 2026-12-07).
+
+## Non-goals
+
+- Changes to the domain schema step: its proposals, checks, accepted keyword
+  subset, the notes' format, or the rule that places each unit. Projection reads
+  them as they are.
+- Plain versions or translations of a value that copies only part of a text,
+  such as a key taken from a longer heading (moved to **Pushed to later steps**
+  in `artifacts/next_cycle_inputs.md`).
+- Any change to KGForEdGlobal, an adapter from `domain.json` to its KG, and KG,
+  Learning Component and Learning Progression logic. `domain.json` holds no
+  consumer-specific fields.
+- A parity target with KGForEdGlobal's CAPS KG (the brief's E16), and a
+  pass/fail target for cost or for the estimate's accuracy.
+- A `--review-schema` option. The one `pause` setting covers checking the schema
+  before projection.
+- Items under **Pushed to later steps** that name another step or no step yet,
+  such as content that continues between pages that do not follow each other, an
+  evidence pack longer than one request, very long chains, an outline longer
+  than one answer, filled-down table views, and a stage that fixes review
+  issues.
+- A hosted service, a web UI beyond the HTML report, telemetry and other Level 4
+  features.
+
+## Work
+
+### 1. Fill the schema from the document
+
+**Intent:** Turn `document.json`'s content into the structure the domain schema
+describes, with each value traceable to the document and checked against it, so
+a program can use `domain.json` on its own.
+
+**Done when:**
+
+- `AC-001`: Projection sends each unit of `document.json`'s reading flow to fill
+  the schema node that the notes' most specific entry gives it. That is the
+  unit's own `parts` entry, else the entry of the innermost box holding it, else
+  its section's entry, else `before_first_heading` for a unit before the first
+  heading. Content that its entry leaves out with a reason, or that no entry
+  places, is not sent to be filled.
+- `AC-002`: The part of `domain.json` that fills the schema validates against
+  the schema in use (JSON Schema draft 2020-12, with `x-` annotations ignored).
+  When it still fails after projection's check retries, `domain.json` is written
+  anyway and each failure is on the review list.
+- `AC-003`: Each object in `domain.json`, and each `x-verbatim` string, cites
+  the places in `document.json` its content came from. A place is a unit, or a
+  list entry, table row or table cell within one.
+- `AC-004`: Every citation in `domain.json` names a place that exists in the
+  `document.json` projection read. An answer that cites a missing place, or a
+  place outside the content its request was given, is sent back within
+  projection's check retries, and a final answer that still does so is listed on
+  the review list.
+- `AC-005`: Each `x-verbatim` string in `domain.json` copies word for word the
+  printed text (`text`, not its plain version or translation) of the places it
+  cites, all of it or a part, with only whitespace and list markers allowed to
+  differ. It is compared with the places it cites and with no other text. A
+  string that still differs after projection's check retries is kept and listed
+  on the review list.
+- `AC-006`: Next to each `x-verbatim` string that copies a whole text from
+  `document.json`, `domain.json` gives that text's plain version and translation
+  as `document.json` holds them, or `null` where it holds none. A string that
+  copies only part of a text gets neither (the user's choice, 2026-12-07).
+- `AC-007`: Each citation in `domain.json` gives the pages of the place it
+  cites, so a reader can find where a value came from in the PDF without
+  `document.json` (the user's choice, 2026-12-07).
+- `AC-008`: When only the plain versions or translations in `document.json`
+  change, a run updates their copies in `domain.json` and makes no projection
+  request.
+
+**Depends on:** None.
+
+### 2. Merge the answers into one tree
+
+**Intent:** Projection fills the schema in many requests. Their answers must
+come together as one tree whose objects keep the same identity across requests
+and runs, in document order, with disagreements made visible.
+
+**Done when:**
+
+- `AC-009`: Each object in `domain.json` has an ID built from its key path: the
+  property names and `x-key` values from the root down to it, with the cited
+  places standing in for the key of an array keyed by position. The same inputs
+  give the same IDs.
+- `AC-010`: Objects that different requests give with the same key path are one
+  object in `domain.json`, with the arrays inside them merged by `x-key`. When
+  requests give one of its fields different values, `domain.json` keeps one
+  value, and the review list names the object, the field and each value with its
+  citations.
+- `AC-011`: The items of an array whose `x-key` is `"position"` are told apart
+  by the `document.json` places they cite, such as a table's unit and row or a
+  list's unit and entry. Two requests that cite the same place give one item,
+  and items that cite different places stay apart.
+- `AC-012`: The items of each array in `domain.json` follow the reading order of
+  the content they cite in `document.json`.
+
+**Depends on:** 1.
+
+### 3. Report coverage
+
+**Intent:** Show the user what the filled schema leaves out and where the
+answers needed work, so they can judge `domain.json` without reading every
+value.
+
+**Done when:**
+
+- `AC-013`: Projection writes a coverage report that lists, by section, each
+  place in `document.json`'s reading flow whose content no value in
+  `domain.json` cites, either directly or through a place that holds it. The
+  report tells apart content the notes leave out with a reason, content no entry
+  places, and content sent to be filled that nothing cites.
+- `AC-014`: The coverage report lists each check retry caused by an `x-verbatim`
+  string that differed from its cited text, and each merge conflict that
+  `AC-010` puts on the review list.
+
+**Depends on:** 1, 2.
+
+### 4. Work with any valid schema and imperfect inputs
+
+**Intent:** Projection has to fill whatever schema the earlier steps hand it,
+from a document that may keep earlier failures, on either provider.
+
+**Done when:**
+
+- `AC-015`: Projection's requests work on Anthropic and OpenAI for every schema
+  the accepted subset allows, from each of the three sources, including a `$ref`
+  that refers to itself, `anyOf` beside `type`, `"x-key": "position"` and other
+  `x-` annotations. The schema files the domain schema step wrote and the user's
+  schema file stay unchanged.
+- `AC-016`: Projection runs to the end and writes `domain.json` and the coverage
+  report on inputs that keep failures from earlier steps. These include a
+  `document.json` with `chain_split` units, `verdict_not_applied` issues, or
+  `null` plain versions and translations, a proposal still failing a check, such
+  as a section given twice, and a user schema keyed by fields the document does
+  not print, with record types no entry reaches, or with no `other_text` or an
+  `other_text` of another shape.
+- `AC-017`: A run stops in projection only on an unusable answer (none in the
+  answer format within the retries, a refusal, or used-up output tokens) or a
+  provider error after the provider retries. Python raises projection's own
+  error type, and the CLI shows the error.
+- `AC-018`: Projection fills only from schema notes made for the `document.json`
+  it reads. When `document.json`'s printed content has changed since the notes
+  were made, the domain schema runs again before projection.
+
+**Depends on:** 1.
+
+### 5. Control when projection runs and what it spends
+
+**Intent:** Give projection the per-step settings, pause, stopping point, cost
+estimate and spend control the other steps have, so the user decides when and
+how much projection spends.
+
+**Done when:**
+
+- `AC-019`: Projection's model is `advanced.<step>.model` when set, else the
+  global `model`, else projection's own default `anthropic:claude-opus-5-5`.
+  `advanced.<step>.effort` sets its effort, `high` by default.
+- `AC-020`: Projection has a verifier, off by default, turned on by `verify`
+  (`--verify`/`-vf`) or by `advanced.<step>.verify` (`null` follows `verify`, no
+  CLI option), with a `Config.verify_<step>` property. The verifier reviews all
+  of projection's answers or none, its correction is kept only when it passes
+  every check, and the problems it finds go on the review list.
+- `AC-021`: `advanced.<step>.instructions`, set from the config file or Python
+  with no CLI option, are sent only to projection's models.
+- `AC-022`: With `pause` on, a run that wrote a new domain schema proposal or
+  mapping stops before projection. With `pause` off, or when the domain schema
+  reused its notes, the run goes on to projection.
+- `AC-023`: A run can end once the domain schema is made, skipping projection,
+  through a setting available from the config file, Python and the CLI, where
+  its option has a short form. A default run goes on through projection (the
+  user's choice, 2026-12-07).
+- `AC-024`: The cost estimate before a run includes projection's expected cost
+  and request count when projection will run without a pause before it. It
+  leaves projection out when the run will pause before projection or end before
+  it, and prices projection's verifier only when the verifier runs.
+- `AC-025`: Projection's requests are held to `max_cost` as the other steps'
+  requests are. The CLI asks at most once per run before the folder's spend
+  could pass it, and Python raises `BudgetExceededError` unless
+  `allow_over_max_cost` is set.
+- `AC-026`: Run again after an interruption during projection, a run asks only
+  the projection requests that have no saved answer. A rerun with unchanged
+  inputs makes no projection request. A change to `document.json`'s printed
+  content, the schema notes, or projection's model, settings or instructions
+  makes projection ask again the requests the change affects, and `overwrite`
+  redoes projection.
+
+**Depends on:** 1.
+
+### 6. Use projection from Python and the CLI, with its records
+
+**Intent:** Make projection reachable and visible the way every other step is.
+
+**Done when:**
+
+- `AC-027`: Python has a sync and async pair that runs or reuses the earlier
+  steps, then projection, and returns projection's output without pausing or
+  asking. `run` and `arun` include projection, `RunResult` returns its output,
+  and `load` returns that output only when it matches the `document.json` and
+  schema notes it was made from.
+- `AC-028`: The CLI runs projection as part of a default run, names its outputs
+  in the run summary and shows its errors. The warning for missing page files
+  names projection among the steps it skips.
+- `AC-029`: `run.json` records projection as a step with its outputs and review
+  issues, and `cost.jsonl` names each projection request's agent and target.
+- `AC-030`: `report.html` lists projection's review issues and shows the
+  coverage report.
+
+**Depends on:** 1 to 5.
+
+### 7. Document projection
+
+**Intent:** Users and consumers can learn what projection does and what its
+outputs hold.
+
+**Done when:**
+
+- `AC-031`: Generated reference pages cover `domain.json`, the coverage report,
+  and projection's settings and checks, and CI's check for stale generated pages
+  passes.
+- `AC-032`: The docs site has a projection guide in its sidebar that explains
+  how projection fills the schema, what `domain.json` and the coverage report
+  hold, how to end a run before projection, and projection's settings. The
+  README and docs describe projection wherever they describe the pipeline's
+  steps, and `just docs-build` passes.
+
+**Depends on:** 1 to 6.
+
+### 8. Meet the project's quality gates and conventions
+
+**Intent:** Keep the new step to the same standard as the released steps.
+
+**Done when:**
+
+- `AC-033`: Automated tests cover projection on mocked Anthropic and OpenAI
+  providers, every kind of projection request including the verifier, with
+  canned answers for at least `irs_form_1040a_1965_scan`, and make no network
+  call to a provider.
+- `AC-034`: `just lint`, `just test` and `just build` pass as CI runs them, and
+  `coverage_badge.svg` matches the one `just test` writes.
+- `AC-035`: No projection prompt, code path, output field or default names or
+  assumes a document type, language or writing direction.
+- `AC-036`: Shipped code, config, docstrings and docs that this work adds or
+  changes do not mention the development process.
+
+**Depends on:** 1 to 7.
+
+### 9. Accept projection on real runs
+
+**Intent:** The user judges projection's output on real documents, as with every
+earlier step.
+
+**Done when:**
+
+- `AC-037`: The user reviews real runs that include projection, on Anthropic
+  models and PDFs of their choice covering a two-column right-to-left PDF, a
+  Chinese or Japanese PDF, a tax or fillable form, a slide deck or image-heavy
+  PDF, and CAPS, and accepts them. Each run's estimate and spend are reported.
+  Real runs use the user's API keys only with their go-ahead.
+
+**Depends on:** 1 to 6.
+
+## Assumptions
+
+- Release: one `feat:` commit, not marked breaking, which release-please turns
+  into 0.7.0.
+- `domain.json` and the coverage report are pydelity's outputs, like
+  `document.json`. Hand edits to them are not kept.
+- The user's review of CAPS may compare `domain.json`'s hierarchy with
+  KGForEdGlobal's hand-written CAPS config (the brief's E16), as the user's
+  judgment and not as a parity target.
+- The brief's "Step 6 (projection) design points" (windows, ancestor keys,
+  pointer mode, merging) and the pushed item on sending the domain schema to a
+  provider as an output schema are input for Architect, not scope.
