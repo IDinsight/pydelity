@@ -815,7 +815,7 @@ def _links(schema: _Node) -> dict[str, list[str]]:
     """
 
     links: dict[str, list[str]] = {}
-    for pointer, node in _schema_nodes(schema):
+    for pointer, node in schema_nodes(schema):
         targets = [child for child, _ in _children(pointer, node=node, root=False)]
         ref = node.get("$ref")
         if (
@@ -967,7 +967,7 @@ def _record_types(schema: _Node) -> set[str]:
     """
 
     names: set[str] = set()
-    for pointer, node in _schema_nodes(schema):
+    for pointer, node in schema_nodes(schema):
         items = node.get("items")
         if (
             _array_item(node, schema=schema) is not None
@@ -1000,7 +1000,7 @@ def _ref_pointer(ref: str) -> str:
     -------
     str
         ``""`` for ``#``, else ``/$defs/`` and the entry's name, escaped as in the
-        pointers of `_schema_nodes`.
+        pointers of `schema_nodes`.
 
     Examples
     --------
@@ -1099,39 +1099,6 @@ def _required_problems(value: JsonValue, *, node: _Node) -> list[str]:
         if not isinstance(properties, dict) or name not in properties
     )
     return problems
-
-
-def _schema_nodes(schema: _Node) -> list[tuple[str, _Node]]:
-    """List every schema node with its JSON Pointer, root first, in document order.
-
-    Parameters
-    ----------
-    schema
-        The whole schema.
-
-    Returns
-    -------
-    list[tuple[str, _Node]]
-        Each node and its JSON Pointer, ``""`` for the root. ``$ref`` is not
-        followed, so each node is listed once.
-
-    Examples
-    --------
-    >>> schema = {
-    ...     "type": "object",
-    ...     "properties": {"a/b": {"type": "array", "items": {"type": "string"}}},
-    ... }
-    >>> [pointer for pointer, _ in _schema_nodes(schema)]
-    ['', '/properties/a~1b', '/properties/a~1b/items']
-    """
-
-    nodes: list[tuple[str, _Node]] = []
-    stack: list[tuple[str, _Node]] = [("", schema)]
-    while stack:
-        pointer, node = stack.pop()
-        nodes.append((pointer, node))
-        stack.extend(reversed(_children(pointer, node=node, root=node is schema)))
-    return nodes
 
 
 def _shape(value: JsonValue) -> JsonValue:
@@ -1317,7 +1284,7 @@ def check_enums(schema: _Node, *, printed: Sequence[str]) -> list[CheckFailure]:
     # part of one printed text.
     haystack = "\n".join(_comparable(text) for text in printed)
     failures = []
-    for pointer, node in _schema_nodes(schema):
+    for pointer, node in schema_nodes(schema):
         values = node.get("enum")
         if not isinstance(values, list):
             continue
@@ -1359,7 +1326,7 @@ def check_keys(schema: _Node) -> list[CheckFailure]:
     """
 
     failures = []
-    for pointer, node in _schema_nodes(schema):
+    for pointer, node in schema_nodes(schema):
         item = _array_item(node, schema=schema)
         if item is not None:
             problems = _key_problems(node, item=item)
@@ -1405,7 +1372,7 @@ def check_keywords(schema: _Node) -> list[CheckFailure]:
         failures.append(
             _failure("keywords", 'at the root, "type" must be "object"', path="")
         )
-    for pointer, node in _schema_nodes(schema):
+    for pointer, node in schema_nodes(schema):
         for key, value in node.items():
             if key.startswith("x-"):
                 continue
@@ -1451,7 +1418,7 @@ def check_other_text(schema: _Node) -> list[CheckFailure]:
                 path="",
             )
         )
-    for pointer, node in _schema_nodes(schema):
+    for pointer, node in schema_nodes(schema):
         properties = node.get("properties")
         if not isinstance(properties, dict) or "other_text" not in properties:
             continue
@@ -1547,7 +1514,7 @@ def check_paths(answer: _Answer, *, schema: _Node) -> list[CheckFailure]:
         the text before the first heading, then the sections, then the parts.
     """
 
-    nodes = {pointer for pointer, _ in _schema_nodes(schema)}
+    nodes = {pointer for pointer, _ in schema_nodes(schema)}
     hint = (
         'Give the JSON Pointer of a node, such as "/properties/<name>" or '
         '"/properties/<name>/items"'
@@ -1612,7 +1579,7 @@ def check_printed_keys(schema: _Node) -> list[CheckFailure]:
     """
 
     failures = []
-    for pointer, node in _schema_nodes(schema):
+    for pointer, node in schema_nodes(schema):
         item = _array_item(node, schema=schema)
         keys = node.get("x-key")
         properties = None if item is None else item.get("properties")
@@ -1692,7 +1659,7 @@ def check_reach(answer: ProposalAnswer) -> list[CheckFailure]:
             "content fills it to it or to a node inside it",
             path=pointer,
         )
-        for pointer, _ in _schema_nodes(schema)
+        for pointer, _ in schema_nodes(schema)
         if pointer in record_types and pointer not in reached
     ]
 
@@ -1844,7 +1811,7 @@ def check_verbatim(schema: _Node) -> list[CheckFailure]:
     """
 
     failures = []
-    for pointer, node in _schema_nodes(schema):
+    for pointer, node in schema_nodes(schema):
         if "x-verbatim" not in node:
             continue
         if node["x-verbatim"] is not True:
@@ -2004,3 +1971,36 @@ def run_proposal_checks(
         "paths": check_paths(answer, schema=schema),
         "reach": check_reach(answer),
     }
+
+
+def schema_nodes(schema: _Node) -> list[tuple[str, _Node]]:
+    """List every schema node with its JSON Pointer, root first, in document order.
+
+    Parameters
+    ----------
+    schema
+        The whole schema.
+
+    Returns
+    -------
+    list[tuple[str, _Node]]
+        Each node and its JSON Pointer, ``""`` for the root. ``$ref`` is not
+        followed, so each node is listed once.
+
+    Examples
+    --------
+    >>> schema = {
+    ...     "type": "object",
+    ...     "properties": {"a/b": {"type": "array", "items": {"type": "string"}}},
+    ... }
+    >>> [pointer for pointer, _ in schema_nodes(schema)]
+    ['', '/properties/a~1b', '/properties/a~1b/items']
+    """
+
+    nodes: list[tuple[str, _Node]] = []
+    stack: list[tuple[str, _Node]] = [("", schema)]
+    while stack:
+        pointer, node = stack.pop()
+        nodes.append((pointer, node))
+        stack.extend(reversed(_children(pointer, node=node, root=node is schema)))
+    return nodes

@@ -115,7 +115,7 @@ sandbox blocks uv's cache):
 
 ### DEV-002 — Places, placement and windows
 
-`Status`: `PENDING` `Depends On`: `DEV-001` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-001` `Acceptance`:
 `AC-001, AC-007, AC-012, AC-016`
 
 **Goal**
@@ -130,6 +130,9 @@ which content each request gets.
   reading-order position; the placement rule and each unit's outcome (`placed`,
   `left_out`, `not_placed`, `unknown_path`); windows with `WINDOW_CHARS` chunks
   and their context headings.
+- `MODIFY` `src/pydelity/proposing/validators.py`: `_schema_nodes` becomes the
+  public `schema_nodes`, with no behavior change, so placement can tell an
+  unknown path (moved here from DEV-003, which needs it too).
 
 **Expected Outcome**
 
@@ -145,6 +148,34 @@ and `schema_notes.json` with no spending, by a run of
 (`python -m tests.fixtures.mock_providers` with the form's canned answers), and
 print each unit's outcome and each window's ID, units and size from a Python
 call on that output folder.
+
+Evidence (2026-12-07, working tree on `0c02fc7` with DEV-001 and DEV-002
+uncommitted; tools from `.venv/bin`, new modules imported with `PYTHONPATH=src`
+because the strict editable install predates them):
+
+- `ruff check src`, `ruff format --check src`, `ty check`: all passed.
+  `interrogate scripts src tests`: 100.0%.
+- `pytest -q -n 8 -p no:randomly`: 495 passed. `pytest --doctest-modules src`:
+  62 passed, 1 skipped.
+- Stand-in run (no real spend): `python -m tests.fixtures.mock_providers` with
+  the form's survey, extraction, break and assembly answers, then
+  `pydelity tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf -d <folder> --no-pause --yes`
+  wrote `document.json` (31 units) and `schema_notes.json` (the stand-in's
+  `other_text` schema, 2 sections).
+- Scratch script on that folder: all 31 units `placed`; windows
+  `section:u-p0000-001` (24 units, 1,674 characters) and `section:u-p0001-005`
+  (7 units, 680 characters, context `u-p0000-001`); 52 places, table rows and
+  cells with pages, positions and holders. With edited notes: a left-out section
+  gives 24 `left_out` units with the entry's reason, a part entry with an
+  unknown path gives `unknown_path`, a repeated section entry is ignored, and
+  with no `before_first_heading` nothing breaks. With the limit lowered to 300
+  characters the windows split into `#1`… chunks in reading order, a unit over
+  the limit stands alone, and later chunks get the section's heading as context.
+- Box rule on an edited copy: a unit in a box inside a box with an entry goes to
+  that entry, a heading unit in a box keeps its section, and a unit in two boxes
+  that hold each other falls back to its section without looping.
+- Limitation: the form has no boxes, so the box rule was checked only on an
+  edited copy.
 
 ### DEV-003 — Answer form and per-answer checks
 
@@ -165,8 +196,8 @@ against it with the `shape`, `places`, `citations` and `verbatim` checks.
 - `CREATE` `src/pydelity/projecting/validators.py`: the subset instance
   validator, the comparison form, and the four checks with retry messages.
 - `MODIFY` `src/pydelity/proposing/validators.py`: make public only the private
-  helpers projection reuses (schema walking, `$ref` following, JSON Pointer
-  escaping, types), with no behavior change.
+  helpers projection reuses (`$ref` following, JSON Pointer escaping, types),
+  with no behavior change. `schema_nodes` is already public from DEV-002.
 
 **Expected Outcome**
 
