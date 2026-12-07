@@ -1,0 +1,356 @@
+<!-- STANDARDS
+Artifact: DEVELOPMENT
+Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
+-->
+
+# Development Plan
+
+`Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
+`Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
+
+## Implementation Contract
+
+- `Scope`:
+  `.standards/docs/scope/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
+- `Architecture`:
+  `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
+- `Request`: projection, the step after the domain schema: fill the schema in
+  use from `document.json` and `schema_notes.json`, write `domain.json` and the
+  coverage report, wired into the pipeline, Python API, CLI, estimate, spend
+  control, `run.json` and `report.html`.
+
+## Build Steps
+
+### DEV-001 — Projection settings, names and output models
+
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`:
+`AC-003, AC-006, AC-007, AC-017, AC-019, AC-020, AC-021, AC-023, AC-029`
+
+**Goal**
+
+Add every contract the rest of the step builds on: settings, model default,
+review names, error type, schema versions, the answer record's new kind and
+check result, the shared request machinery's projection case, and the projection
+package's output models.
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/config/schemas.py`: `ProjectionConfig` at
+  `advanced.projection` (`check_retries`, `concurrent_requests`, `effort`,
+  `instructions`, `max_output_tokens`, `model`, `request_timeout_seconds`,
+  `verify`), `Config.schema_only`, `Config.projection_model`,
+  `Config.verify_projection`.
+- `MODIFY` `src/pydelity/providers/profiles.py`: `DEFAULT_PROJECTION_MODEL`.
+- `MODIFY` `src/pydelity/review.py`: `projection` in `StepName`,
+  `ProjectionCheckName`, `ProjectionIssueName`, both in `IssueName`.
+- `MODIFY` `src/pydelity/errors.py`: `ProjectionError`.
+- `MODIFY` `src/pydelity/schema_versions.py`: versions for `domain.json`,
+  `domain_coverage.json` and the answer files in `projection/`.
+- `MODIFY` `src/pydelity/assembling/schemas.py`: `window` in `AnswerKind`,
+  `ProjectionCheckResult`, `AnswerRecord.checks` and the other unions that list
+  check results.
+- `MODIFY` `src/pydelity/assembling/llm.py`: `StepModel` takes
+  `ProjectionConfig` (step `projection`, its `concurrent_requests`), and
+  `run_agent` raises `ProjectionError` for it.
+- `CREATE` `src/pydelity/projecting/__init__.py`,
+  `src/pydelity/projecting/schemas.py`: `WindowAnswer`, `WindowVerifierVerdict`,
+  `WindowInputs`, `WindowAnswerFile`, `Citation`, the `objects` and `strings`
+  entries, `DomainFile`, the coverage report's parts and `DomainCoverageFile`.
+- `MODIFY` `examples/config.json`, `examples/config.yaml`: `advanced.projection`
+  and `schema_only` at their defaults, since the examples hold every setting.
+
+**Expected Outcome**
+
+`Config` loads `advanced.projection` and `schema_only` from a config file or
+Python, rejects unknown keys under `advanced.projection`, and resolves
+`projection_model` and `verify_projection` by the design's fallbacks. The output
+models build and give JSON schemas. Nothing runs projection yet. `schema_only`
+is stored but has no effect until DEV-006.
+
+**Self-Check**
+
+From the repository root: `uv run ruff check src`,
+`uv run ruff format --check src`, `uv run ty check`, `uv run interrogate src`,
+the existing tests for the changed packages
+(`uv run pytest tests/pydelity/config tests/pydelity/assembling tests/pydelity/proposing tests/pydelity/test_package.py -q`),
+and a Python call that prints `Config().projection_model`,
+`Config(verify=True).verify_projection` and
+`DomainFile.model_json_schema()["properties"].keys()`.
+
+Evidence (2026-12-07, working tree on `0c02fc7` with this step's changes
+uncommitted; tools run from `.venv/bin` in the repository root because the
+sandbox blocks uv's cache):
+
+- `ruff check src`, `ruff format --check src`, `ty check`: all passed.
+- `interrogate scripts src tests`: 100.0%, passed.
+- `pytest -q -n 8 -p no:randomly`: 495 passed. `pytest --doctest-modules src`:
+  61 passed, 1 skipped. The first run of the changed packages' tests failed 4:
+  two because `examples/config.*` lacked the new settings (fixed by adding
+  them), and two domain schema reload tests because a saved `verbatim` check
+  result loaded as projection's (fixed, see the notes below).
+- Python call: `projection_model` is `anthropic:claude-opus-5-5` by default and
+  follows `model`; `verify_projection` follows `verify`; an unknown key under
+  `advanced.projection` is rejected at `('advanced', 'projection', 'windows')`;
+  `DomainFile` and `DomainCoverageFile` give their JSON schemas; a window
+  record's `verbatim` check reloads as `ProjectionCheckResult` and a proposal's
+  as `SchemaCheckResult`.
+- Limitation: generated reference pages built from the changed models, such as
+  the configuration page, are stale until Documenter regenerates them, so CI's
+  stale-page check would fail on this tree. `just lint` was not run, since it
+  regenerates them.
+
+**Implementation Notes**
+
+- `domain.json`'s answer records and a window's answer file read their check
+  results as `ProjectionCheckResult` through `mode="before"` validators, because
+  the domain schema and projection both have a `verbatim` check and the
+  check-result unions cannot tell them apart by value. `ProjectionCheckResult`
+  is last in those unions so the other steps' files load as before.
+- The `verify`, `pause` and `document_only` docstrings and example comments are
+  updated with the behavior they describe, in DEV-005 and DEV-006.
+- The project uses a strict editable install, so a new package needs
+  `uv sync --locked` (or `just install`) before it can be imported.
+
+### DEV-002 — Places, placement and windows
+
+`Status`: `PENDING` `Depends On`: `DEV-001` `Acceptance`:
+`AC-001, AC-007, AC-012, AC-016`
+
+**Goal**
+
+Code that reads `document.json` and the notes and decides, with no request,
+which content each request gets.
+
+**Affected Area**
+
+- `CREATE` `src/pydelity/projecting/places.py`: place references (unit, list
+  entry, table row, cell), each place's printed texts, `Text`s, pages and
+  reading-order position; the placement rule and each unit's outcome (`placed`,
+  `left_out`, `not_placed`, `unknown_path`); windows with `WINDOW_CHARS` chunks
+  and their context headings.
+
+**Expected Outcome**
+
+For any `document.json` and notes, every unit of the reading flow gets one
+outcome, every placed unit is in one window, windows come in reading order, and
+notes that give a section twice or name an unknown path do not raise.
+
+**Self-Check**
+
+Lint, format, `ty` and `interrogate` as in DEV-001. Then make `document.json`
+and `schema_notes.json` with no spending, by a run of
+`tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` against the stand-in server
+(`python -m tests.fixtures.mock_providers` with the form's canned answers), and
+print each unit's outcome and each window's ID, units and size from a Python
+call on that output folder.
+
+### DEV-003 — Answer form and per-answer checks
+
+`Status`: `PENDING` `Depends On`: `DEV-002` `Acceptance`:
+`AC-002, AC-003, AC-004, AC-005, AC-015, AC-035`
+
+**Goal**
+
+Turn the schema in use into the answer form the model fills, and check an answer
+against it with the `shape`, `places`, `citations` and `verbatim` checks.
+
+**Affected Area**
+
+- `CREATE` `src/pydelity/projecting/prompts.py` (first part):
+  `PROMPT_VERSION = 1` and the answer form transform (citation property, copy
+  and quote forms, key sentences, `x-` annotations removed), on a deep copy of
+  the schema.
+- `CREATE` `src/pydelity/projecting/validators.py`: the subset instance
+  validator, the comparison form, and the four checks with retry messages.
+- `MODIFY` `src/pydelity/proposing/validators.py`: make public only the private
+  helpers projection reuses (schema walking, `$ref` following, JSON Pointer
+  escaping, types), with no behavior change.
+
+**Expected Outcome**
+
+The answer form for a recursive schema, one with `anyOf` beside `type` and one
+with `"x-key": "position"` keeps recursion and `anyOf`, and the notes' schema
+dict is unchanged afterward. A hand-written answer that cites a missing place,
+leaves out a citation or misquotes a text fails the matching check with a
+message naming the pointer and places.
+
+**Self-Check**
+
+Lint, format, `ty` and `interrogate`; the existing domain schema tests
+(`uv run pytest tests/pydelity/proposing -q`) after the helpers become public;
+and a Python call on DEV-002's output folder that prints the answer form and the
+check failures of one passing and one failing hand-written answer.
+
+### DEV-004 — Merge, domain.json content and coverage report
+
+`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`:
+`AC-002, AC-003, AC-005, AC-006, AC-007, AC-009, AC-010, AC-011, AC-012, AC-013, AC-014, AC-016`
+
+**Goal**
+
+Code that turns the kept window answers into `domain.json`'s content and the
+coverage report, deciding no content.
+
+**Affected Area**
+
+- `CREATE` `src/pydelity/projecting/merging.py`: resolving copies and quotes,
+  removing citation properties into the `objects` and `strings` tables, the
+  merge by key path (keyed arrays, position keys by shared places, conflicts as
+  `values_differ` issues), key paths and IDs, array order by earliest citation,
+  whole-tree validation as `domain_invalid` issues, and the coverage report.
+
+**Expected Outcome**
+
+Merging two hand-written answers that share a parent record gives one record
+with merged arrays; a differing scalar gives one kept value and a
+`values_differ` issue; IDs and order repeat byte for byte on the same input; an
+answer that fails its checks merges without raising; uncited places are listed
+by section with their reasons.
+
+**Self-Check**
+
+Lint, format, `ty` and `interrogate`, and a Python call on DEV-002's output
+folder that merges hand-written answers and prints `value`, the `objects` IDs,
+the issues and the coverage report, run twice to compare the output.
+
+### DEV-005 — Projector and verifier requests, answer files and reuse
+
+`Status`: `PENDING` `Depends On`: `DEV-004` `Acceptance`:
+`AC-001, AC-004, AC-005, AC-008, AC-015, AC-016, AC-017, AC-020, AC-021, AC-026`
+
+**Goal**
+
+The step module: plan the windows, send projector requests concurrently with
+check retries, run the verifier when on, save and reuse answers by fingerprint,
+merge, and write `domain.json` and `domain_coverage.json`.
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/projecting/prompts.py` (second part): projector and
+  verifier instructions, window lines with `place` references, and request text
+  starting `Projection window <window id>.`.
+- `CREATE` `src/pydelity/projecting/agents.py`,
+  `src/pydelity/projecting/llm.py`: the `projector` and `verifier` agents with
+  `WindowAnswer` as output type and the checks as the output validator, as in
+  `proposing/`.
+- `CREATE` `src/pydelity/projecting/projection.py`: `plan_projection`,
+  `make_projection`, `ProjectionPlan`, `ProjectionResult`; the folder
+  `projection/` with `window-<16 hex>.json` answer files, `sent_back` records,
+  reuse of answers and outputs, `overwrite`, and atomic writes.
+
+**Expected Outcome**
+
+`plan_projection` on DEV-002's output folder lists windows, their fingerprints
+and which ones need a request, with no request sent. Changing only a plain
+version or translation keeps every fingerprint. `make_projection` sends only the
+windows with no saved answer. Requests first run end to end through the pipeline
+in DEV-006.
+
+**Self-Check**
+
+Lint, format, `ty` and `interrogate`; a Python call printing `plan_projection`'s
+windows and reuse decisions on DEV-002's output folder, before and after editing
+one plain version in its `document.json`.
+
+### DEV-006 — Pipeline, Python API and CLI
+
+`Status`: `PENDING` `Depends On`: `DEV-005` `Acceptance`:
+`AC-018, AC-022, AC-023, AC-024, AC-025, AC-026, AC-027, AC-028, AC-029`
+
+**Goal**
+
+Make projection a step of every run: after the domain schema, with its pause,
+`schema_only`, freshness rule, estimate, spend control, `run.json` record,
+review list, `RunResult` fields, `load`, Python pair and CLI.
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/pipeline/runner.py`: step order, `_TITLES`, pause
+  before projection, `schema_only`, skip when the notes do not match the
+  document, estimate rules, the step model on the run's `SpendGuard`, `run.json`
+  outputs and status, `_review`, `run_projection_step`, `load_run`, and the
+  `missing_page_files` message.
+- `MODIFY` `src/pydelity/pipeline/schemas.py`: `RunResult.domain` and
+  `RunResult.domain_coverage`.
+- `MODIFY` `src/pydelity/costs/budget.py`: `estimate_projection` and its
+  constants.
+- `MODIFY` `src/pydelity/api.py`, `src/pydelity/__init__.py`:
+  `project`/`aproject`, `run`/`arun` through projection, exports
+  `ProjectionError`, `DomainFile` and `DomainCoverageFile`.
+- `MODIFY` `src/pydelity/cli.py`: `--schema-only`/`-so`, the summary line and
+  `ProjectionError` handling.
+
+**Expected Outcome**
+
+A default run goes on through projection and writes `domain.json` and
+`domain_coverage.json`; `--schema-only` ends after the domain schema; with
+`pause` on, a run that writes new notes stops before projection; a rerun with
+unchanged inputs makes no projection request; the estimate has a projection line
+only when projection runs with no pause before it.
+
+**Self-Check**
+
+Lint, format, `ty` and `interrogate`; the existing test suite
+(`uv run pytest -q -p no:randomly`) with its failures recorded, since existing
+tests that expect a run to end at the domain schema, and the stand-in, which has
+no projection route yet, are Tester's to update; a stand-in run with
+`--schema-only`; and, only with the user's go-ahead, one real run on Anthropic
+of `irs_form_1040a_1965_scan.pdf` with its estimate and spend recorded.
+
+**Implementation Notes**
+
+The design keeps these modules in one step so the package stays buildable.
+
+### DEV-007 — Projection section in report.html
+
+`Status`: `PENDING` `Depends On`: `DEV-006` `Acceptance`: `AC-030`
+
+**Goal**
+
+Show projection in `report.html` after the domain schema: windows, objects, the
+coverage report (uncited places by section with reasons, verbatim retries,
+conflicts), and projection's review issues under it.
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/report/html.py`: a projection section and issue
+  placement for `step="projection"`.
+
+**Expected Outcome**
+
+The `report.html` of a run that reached projection has the projection section; a
+run that ended before projection has none.
+
+**Self-Check**
+
+Lint, format, `ty` and `interrogate`; the existing report tests
+(`uv run pytest tests/pydelity/report -q`); and opening `report.html` of
+DEV-006's run.
+
+---
+
+## Plan Notes
+
+- Names to approve with this plan (scope **Constraints**, design **Decision**):
+  the step noun `projection`; the settings `advanced.projection.*` and
+  `schema_only` (`--schema-only`/`-so`); the files `domain.json` and
+  `domain_coverage.json`; the folder `projection/` with answer files
+  `window-<16 hex digits>.json`; `project`/`aproject`; `Config.projection_model`
+  and `Config.verify_projection`; the agent `projector`; `ProjectionError`; the
+  checks `shape`, `places`, `citations`, `verbatim` and the issues
+  `values_differ`, `domain_invalid`.
+- Out of this plan: the reference pages, guide, sidebar and README (`AC-031`,
+  `AC-032`) are Documenter's, including the generator script's new pages; the
+  tests, the stand-in's projection route and canned answers (`AC-033`) are
+  Tester's; `AC-037` is the user's acceptance of real runs. `AC-034`, `AC-035`
+  and `AC-036` apply to every step.
+- Self-checks run `ruff`, `ty` and `interrogate` directly rather than
+  `just lint`, because `just lint` regenerates the reference pages, which are
+  Documenter's. `just test` and `just build` are run before the handoff to
+  Tester.
+- Real runs use the user's API keys only with their go-ahead and record estimate
+  and spend.
+- Project references loaded: `NONE` (`.standards/project-references/developer/`
+  does not exist).

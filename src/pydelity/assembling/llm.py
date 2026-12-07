@@ -10,13 +10,15 @@ plain-version request carries one text part with a batch of texts. Translation s
 its plain-version requests through `ask_simplifier` and `verify_plain` too, with its
 own model and settings in `StepModel`, so their errors are translation's. The domain
 schema sends its requests through `run_with_pdf` and `run_agent` with its own model and
-settings, so their errors are the domain schema's. A verifier request carries the
+settings, so their errors are the domain schema's, and projection sends its requests
+through `run_agent` with its own model and settings, so their errors are
+projection's. A verifier request carries the
 request of the answer it reviews, then a text part with that answer and the checks it
 still fails. Every request ends with a cache point, so retries read all of it from the
 provider's prompt cache. Anthropic requests also cache the instructions, which are the
 same for every request of one kind in a run. OpenAI caches such prefixes itself.
-Assembly's and the domain schema's requests stream, since an answer may hold up to the
-step's ``max_output_tokens`` tokens. Translation's do not.
+Assembly's, the domain schema's and projection's requests stream, since an answer may
+hold up to the step's ``max_output_tokens`` tokens. Translation's do not.
 """
 
 # Standard Library
@@ -86,11 +88,13 @@ from pydelity.assembling.validators import (
 from pydelity.config.schemas import (
     AssemblyConfig,
     Config,
+    ProjectionConfig,
     SchemaConfig,
     TranslationConfig,
 )
 from pydelity.errors import (
     AssemblyError,
+    ProjectionError,
     ProviderError,
     SchemaError,
     TranslationError,
@@ -368,7 +372,8 @@ class StepModel:
 
     Assembly's requests use assembly's. Translation's plain-version requests use
     translation's, so their settings, instructions and errors are translation's. The
-    domain schema's requests use the domain schema's.
+    domain schema's requests use the domain schema's, and projection's use
+    projection's.
 
     Attributes
     ----------
@@ -383,7 +388,7 @@ class StepModel:
 
     choice: ModelChoice
     model: LedgerModel
-    settings: AssemblyConfig | SchemaConfig | TranslationConfig
+    settings: AssemblyConfig | ProjectionConfig | SchemaConfig | TranslationConfig
 
     @property
     def concurrent_requests(self) -> int:
@@ -397,13 +402,15 @@ class StepModel:
         return self.settings.concurrent_requests
 
     @property
-    def step(self) -> Literal["assembly", "schema", "translation"]:
+    def step(self) -> Literal["assembly", "projection", "schema", "translation"]:
         """The step the requests belong to, from its settings."""
 
         if isinstance(self.settings, TranslationConfig):
             return "translation"
         if isinstance(self.settings, SchemaConfig):
             return "schema"
+        if isinstance(self.settings, ProjectionConfig):
+            return "projection"
         return "assembly"
 
 
@@ -662,14 +669,14 @@ async def run_agent[OutputT](
 ) -> AgentRunResult[OutputT]:
     """Run an agent once, turning a failed answer into the step's error.
 
-    Assembly's and the domain schema's requests stream, since their answers may be
-    long. Translation's do not.
+    Assembly's, the domain schema's and projection's requests stream, since their
+    answers may be long. Translation's do not.
 
     Parameters
     ----------
     agent
         The arbiter's, the joiner's, the outliner's, the simplifier's, one of the
-        domain schema's, or the verifier's agent.
+        domain schema's, the projector's, or the verifier's agent.
     content
         The request's content.
     model
@@ -691,6 +698,8 @@ async def run_agent[OutputT](
         If the model refuses, runs out of output tokens, or never gives an answer
         that matches the answer format, for assembly's model. The message starts
         with ``where``.
+    ProjectionError
+        Instead of `AssemblyError`, for projection's model.
     ProviderError
         If a request fails after the provider retries. With ``upload_error`` set,
         the error also gives the upload error.
@@ -700,8 +709,11 @@ async def run_agent[OutputT](
         Instead of `AssemblyError`, for translation's model.
     """
 
-    error_types: dict[str, type[AssemblyError | SchemaError | TranslationError]] = {
+    error_types: dict[
+        str, type[AssemblyError | ProjectionError | SchemaError | TranslationError]
+    ] = {
         "assembly": AssemblyError,
+        "projection": ProjectionError,
         "schema": SchemaError,
         "translation": TranslationError,
     }

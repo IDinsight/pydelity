@@ -103,6 +103,15 @@ class PdfError(PydelityError):
     """The PDF is empty, password-protected or cannot be opened."""
 
 
+class ProjectionError(PydelityError):
+    """Projection could not get a usable answer for a window of the document.
+
+    The model refused, ran out of output tokens, or never gave an answer that matches
+    the answer format. The message names the window and the model's role in it, the
+    projector or the verifier.
+    """
+
+
 class ProviderError(PydelityError):
     """A model provider failed or rejected a request after its retries.
 

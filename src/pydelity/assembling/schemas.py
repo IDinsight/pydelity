@@ -47,6 +47,7 @@ from pydelity.providers.profiles import Effort
 from pydelity.review import (
     AssemblyCheckName,
     CheckFailure,
+    ProjectionCheckName,
     ReviewIssue,
     SchemaCheckName,
     TranslationCheckName,
@@ -59,7 +60,14 @@ from pydelity.verifying.schemas import BreakCheckResult, BreakPage, BreakVerdict
 # translations, a proposed domain schema with its mapping of the document, or a
 # mapping of the document to a domain schema the user gave or edited.
 type AnswerKind = Literal[
-    "chain", "decision", "outline", "plain", "translation", "proposal", "mapping"
+    "chain",
+    "decision",
+    "outline",
+    "plain",
+    "translation",
+    "proposal",
+    "mapping",
+    "window",
 ]
 
 # Why a piece of page content is left out of the document: it is an item that
@@ -78,6 +86,41 @@ class _Output(BaseModel):
     model_config = ConfigDict(use_attribute_docstrings=True)
 
 
+def _projection_results(data: dict[str, object], *, field: str) -> dict[str, object]:
+    """Read the check results in one field of a window's record as projection's.
+
+    Two steps can have checks of the same name, such as ``verbatim``, so a check result
+    read from a file fits more than one class. A window's answer is checked only by
+    projection's checks.
+
+    Parameters
+    ----------
+    data
+        The record as given.
+    field
+        The field that holds the check results.
+
+    Returns
+    -------
+    dict[str, object]
+        A copy of the record, with each check result in the field given as a
+        `ProjectionCheckResult`.
+    """
+
+    results = data.get(field)
+    if not isinstance(results, list):
+        return data
+    return {
+        **data,
+        field: [
+            ProjectionCheckResult.model_validate(result)
+            if isinstance(result, dict)
+            else result
+            for result in results
+        ],
+    }
+
+
 class AnswerProblem(_Output):
     """A problem the verifier found in a model answer."""
 
@@ -92,8 +135,8 @@ class AnswerProblem(_Output):
 class AnswerVerdict(_Output):
     """Base for the verifier's verdicts: whether the answer passed, and its problems.
 
-    Each kind of answer of assembly, translation and the domain schema has its own
-    verdict, which adds the corrected answer.
+    Each kind of answer of assembly, translation, the domain schema and projection has
+    its own verdict, which adds the corrected answer.
     """
 
     passed: bool
@@ -136,6 +179,22 @@ class AssemblyCheckResult(_Output):
     """The problems the check found in the answer."""
 
     name: AssemblyCheckName
+    """The check."""
+
+    passed: bool
+    """Whether the answer passed: ``failures`` is empty."""
+
+
+class ProjectionCheckResult(_Output):
+    """The result of one of projection's checks on a model answer."""
+
+    attempts: int
+    """How many answers were checked: 1 plus the retries used."""
+
+    failures: list[CheckFailure]
+    """The problems the check found in the answer."""
+
+    name: ProjectionCheckName
     """The check."""
 
     passed: bool
@@ -189,6 +248,7 @@ class AnswerVerification[VerdictT: AnswerVerdict](_Output):
         | BreakCheckResult
         | SchemaCheckResult
         | TranslationCheckResult
+        | ProjectionCheckResult
     ]
     """The checks a correction that is not used still failed; empty when it is used or
     there is none."""
@@ -200,7 +260,7 @@ class AnswerVerification[VerdictT: AnswerVerdict](_Output):
 class VerifierOutcome(_Output):
     """What the verifier made of a model answer that an output file was built from.
 
-    The output file is ``document.json`` or ``schema_notes.json``.
+    The output file is ``document.json``, ``schema_notes.json`` or ``domain.json``.
     """
 
     attempts: int
@@ -214,6 +274,7 @@ class VerifierOutcome(_Output):
         | BreakCheckResult
         | SchemaCheckResult
         | TranslationCheckResult
+        | ProjectionCheckResult
     ]
     """The checks a correction that is not used still failed; empty when it is used or
     there is none."""
@@ -227,24 +288,30 @@ class VerifierOutcome(_Output):
 
 
 class AnswerRecord(_Output):
-    """A model answer that ``document.json`` or ``schema_notes.json`` was built from."""
+    """A model answer that an output file was built from.
+
+    The output file is ``document.json``, ``schema_notes.json`` or ``domain.json``.
+    """
 
     checks: list[
         AssemblyCheckResult
         | BreakCheckResult
         | SchemaCheckResult
         | TranslationCheckResult
+        | ProjectionCheckResult
     ]
     """The result of each check on the answer used, the verifier's correction when it
     is used, in the order the checks run. A decision is checked with page-break
-    verification's checks, a batch of translations with translation's, and a domain
-    schema's answer with the domain schema's."""
+    verification's checks, a batch of translations with translation's, a domain
+    schema's answer with the domain schema's, and a window's answer with
+    projection's."""
 
     file: str
     """The answer file, relative to the output folder, such as
     ``assembly/chain-3f2a9c41d07b8e65.json``,
-    ``translation/translation-5b07e1c93a2d4f68.json`` or
-    ``schema/proposal-9c2e47b1a0d3f856.json``."""
+    ``translation/translation-5b07e1c93a2d4f68.json``,
+    ``schema/proposal-9c2e47b1a0d3f856.json`` or
+    ``projection/window-7d1e0a5c93b2f486.json``."""
 
     kind: AnswerKind
     """What the answer is about."""
@@ -254,12 +321,40 @@ class AnswerRecord(_Output):
     page before a decision's break, or ``None`` when no single page applies."""
 
     target: str | None
-    """What the answer is about besides its page: a chain's unit ID, or ``None``,
-    as for a batch of plain versions."""
+    """What the answer is about besides its page: a chain's unit ID, a window's ID,
+    or ``None``, as for a batch of plain versions."""
 
     verification: VerifierOutcome | None
     """What the step's verifier made of the answer, or ``None`` when no verifier
     reviewed it."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _window_checks(cls, data: object) -> object:
+        """Read a window's check results as projection's.
+
+        Parameters
+        ----------
+        data
+            The record as given.
+
+        Returns
+        -------
+        object
+            The record, with the check results of a window's answer and of the
+            verifier's correction read as `ProjectionCheckResult`s.
+        """
+
+        if not isinstance(data, dict) or data.get("kind") != "window":
+            return data
+
+        data = _projection_results(dict(data), field="checks")
+        verification = data.get("verification")
+        if isinstance(verification, dict):
+            data["verification"] = _projection_results(
+                verification, field="correction_failures"
+            )
+        return data
 
 
 class AssemblySettings(_Output):

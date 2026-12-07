@@ -3,10 +3,11 @@
 A step's checks find problems in a model's answer, and its hints compare the answer
 with what pydelity measured or the survey found. Checks still failing on the kept
 answer, and hint differences that no verifier accepted, become review issues. So do
-the problems the verifiers of the survey, page extraction, assembly, translation and
-the domain schema find when their corrections are not kept, the ways page-break
-verification's two judgments of a break differ, and what assembly could not do or the
-outline's model reported. Each step saves its own issues with its output, and
+the problems the verifiers of the survey, page extraction, assembly, translation, the
+domain schema and projection find when their corrections are not kept, the ways
+page-break verification's two judgments of a break differ, what assembly could not do
+or the outline's model reported, and where projection's answers disagree or its filled
+schema fails validation. Each step saves its own issues with its output, and
 ``run.json`` lists them all. The check and hint names are part of the ``run.json``
 contract.
 """
@@ -96,6 +97,15 @@ type ExtractionHintName = Literal[
 # back: content that no label in the profile fits.
 type ExtractionIssueName = Literal["no_matching_label"]
 
+# Projection's checks on each answer for a window of the document, in the order they
+# run. A failure may send the answer back.
+type ProjectionCheckName = Literal["shape", "places", "citations", "verbatim"]
+
+# Projection's other review issues, found once every answer is merged and never sent
+# back: two answers that give one field different values, and a part of the filled
+# schema that fails validation against the domain schema.
+type ProjectionIssueName = Literal["values_differ", "domain_invalid"]
+
 # The domain schema's checks on each answer, in the order they run: on a proposed
 # schema and its mapping of the document, or on a mapping of the document to a schema
 # the user gave or edited. A failure may send the answer back. A schema the user gave
@@ -124,6 +134,8 @@ type IssueName = (
     | ExtractionCheckName
     | ExtractionHintName
     | ExtractionIssueName
+    | ProjectionCheckName
+    | ProjectionIssueName
     | SchemaCheckName
     | SurveyCheckName
     | SurveyHintName
@@ -133,7 +145,13 @@ type IssueName = (
 
 # The steps whose problems go on the review list.
 type StepName = Literal[
-    "survey", "extraction", "page_breaks", "assembly", "translation", "schema"
+    "survey",
+    "extraction",
+    "page_breaks",
+    "assembly",
+    "translation",
+    "schema",
+    "projection",
 ]
 
 # The survey's checks, C1 to C8 in order.
@@ -157,8 +175,8 @@ type SurveyHintName = Literal["rotation_differs", "page_number_differs"]
 # answer back.
 type TranslationCheckName = Literal["translations", "plain_versions"]
 
-# A problem the verifier of the survey, page extraction, assembly, translation or the
-# domain schema found whose correction was not kept.
+# A problem the verifier of the survey, page extraction, assembly, translation, the
+# domain schema or projection found whose correction was not kept.
 type VerifierIssueName = Literal["verifier"]
 
 
