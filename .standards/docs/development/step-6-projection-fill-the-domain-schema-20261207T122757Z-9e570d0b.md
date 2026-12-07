@@ -275,7 +275,7 @@ installed tree):
 
 ### DEV-004 — Merge, domain.json content and coverage report
 
-`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-003` `Acceptance`:
 `AC-002, AC-003, AC-005, AC-006, AC-007, AC-009, AC-010, AC-011, AC-012, AC-013, AC-014, AC-016`
 
 **Goal**
@@ -304,6 +304,64 @@ by section with their reasons.
 Lint, format, `ty` and `interrogate`, and a Python call on DEV-002's output
 folder that merges hand-written answers and prints `value`, the `objects` IDs,
 the issues and the coverage report, run twice to compare the output.
+
+Evidence (2026-12-07, working tree on `f2c28dd` with DEV-004 uncommitted; tools
+from `.venv/bin`; `uv sync --locked` run so the new module imports from the
+installed tree):
+
+- `ruff check src`, `ruff format --check src`, `ty check`: all passed.
+  `interrogate scripts src tests`: 100.0%.
+- `pytest -q -n 8 -p no:randomly`: 495 passed. `pytest --doctest-modules src`:
+  69 passed, 1 skipped. DEV-003's scratch check gives the same results after the
+  walk changes.
+- Python call on DEV-002's stand-in folder, with a hand-made schema (a record
+  holding a year, an array keyed by `number`, an array keyed by position and an
+  array of verbatim strings) and four hand-made windows: two answers that share
+  the parent record give one `return` with merged `items`. The same key from two
+  answers is one item, with a `values_differ` issue naming the object, property
+  and both values with windows and citations. Keys `"5"`, `" 5"` and `"5 "` are
+  one item with ID `["return","items",{"number":"5"}]`. Items sort by earliest
+  citation (`5`, `6`, `7`, `8`, `15`), not by answer order. Position-keyed items
+  citing the same cell in two answers are one item; one citing two cells joins
+  the items of both, transitively. An item with no citation and an unresolvable
+  copy gets `{"$index":3}`, a `null` value and sorts last. A string in the place
+  of a number, a missing required field and that `null` give `domain_invalid`
+  issues with instance and schema pointers. Copies of a place with one text are
+  `whole` with the text's plain version; quotes of part of a text are not.
+  Citations carry pages. The answers are unchanged, and two runs give
+  byte-identical output. No answers give `value` `None`.
+- Coverage with the stand-in's own schema and windows: an `other_text` item
+  given in both windows is one item with a `values_differ` issue on `kind`.
+  Cited units are not listed; the table with one cited cell lists its other
+  cells of that row, and rows with no printed text are skipped. Uncited units
+  are `uncited` with path and window. With the first section's entry removed and
+  the second left out, the report lists 24 `not_placed` and 7 `left_out` places
+  with the entry's reason. `verbatim_retries` lists the projector and verifier
+  answers sent back with `verbatim` failures only.
+- Limitation: the stand-in has no list entries or boxes, so entries in coverage
+  were checked only through the same rule as cells.
+
+**Implementation Notes**
+
+- `projecting/validators.py` now gives the walk's findings to the merge
+  (`walk_answer`, with `AnswerWalk`, `ArrayItems`, `Cited` and `Problem`) and
+  validates the merged value (`validate_value`): every `required` holds, no
+  citation property is accepted, verbatim strings are strings and their `enum`
+  is checked. Each problem keeps the schema node that found it, which
+  `domain_invalid` issues give as `schema_path`.
+- Items keyed by fields merge only with items of equal key; items missing a key
+  field merge only with other such items by shared places, so two records with
+  different keys are never joined through a place they share. Items grouped by
+  key keep the first item's key values, so key values that differ only in
+  whitespace raise no conflict.
+- An object's own places for position keys include those of its verbatim strings
+  in its properties and in its arrays of strings.
+- A copy is `whole` only when its place has exactly one printed text, since the
+  plain version and translation come from that one text.
+- A copy that resolves to `null` is not in `strings`.
+- `merge_answers`, `coverage_sections` and `verbatim_retries` give the parts of
+  `domain.json` and `domain_coverage.json`; DEV-005 writes the files around
+  them.
 
 ### DEV-005 — Projector and verifier requests, answer files and reuse
 

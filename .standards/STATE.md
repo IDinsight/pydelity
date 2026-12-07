@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-004 (merge, domain.json content and coverage report)?`
+`Continue with DEV-005 (projector and verifier requests, answer files and reuse)?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
