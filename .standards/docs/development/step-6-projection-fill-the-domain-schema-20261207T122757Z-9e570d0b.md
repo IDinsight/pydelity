@@ -179,7 +179,7 @@ because the strict editable install predates them):
 
 ### DEV-003 — Answer form and per-answer checks
 
-`Status`: `PENDING` `Depends On`: `DEV-002` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-002` `Acceptance`:
 `AC-002, AC-003, AC-004, AC-005, AC-015, AC-035`
 
 **Goal**
@@ -213,6 +213,65 @@ Lint, format, `ty` and `interrogate`; the existing domain schema tests
 (`uv run pytest tests/pydelity/proposing -q`) after the helpers become public;
 and a Python call on DEV-002's output folder that prints the answer form and the
 check failures of one passing and one failing hand-written answer.
+
+Evidence (2026-12-07, working tree on `20ed03d` with DEV-003 uncommitted; tools
+from `.venv/bin`; `uv sync --locked` run once so the new modules import from the
+installed tree):
+
+- `ruff check src`, `ruff format --check src`, `ty check`: all passed.
+  `interrogate scripts src tests`: 100.0%.
+- `pytest tests/pydelity/proposing -q` after the helpers became public: 44
+  passed. `pytest -q -n 8 -p no:randomly`: 495 passed.
+  `pytest --doctest-modules src`: 68 passed, 1 skipped. A run with
+  `PYTHONPATH=src` failed only `test_package_loads_from_installed_tree_not_src`,
+  which checks that the package is not loaded from `src`; it passed after the
+  sync.
+- Python call on DEV-002's stand-in folder: the answer form of the stand-in's
+  `other_text` schema has `$cites` first in each object's properties and
+  `required`, `text` as a choice of copy and quote, the key sentence on
+  `other_text`, and no `x-` annotations. A recursive schema keeps `$ref` and
+  `$defs`; a schema with `anyOf` beside `type` keeps both and, since it names a
+  property `$cites`, gets `$cites2`; a position-keyed array gets the "places
+  they cite" sentence, a verbatim `["string", "null"]` with `enum` keeps `null`
+  as a third choice and states the enum in its description, and a property named
+  `x-note` stays. Each schema dict, and the notes' schema, is unchanged
+  afterward.
+- Checks on window `section:u-p0001-005`: a hand-written answer with copies and
+  a quote passes all four. A failing answer gets 4 `shape` failures (a number
+  for a string, a plain string for a verbatim field, an extra property, a
+  missing required field), 1 `places` (an unknown place), 1 `citations` (an
+  empty `$cites` at the target) and 1 `verbatim` (a quote not in its place's
+  text, with that text in the message); details give `window`, `pointer` and
+  `places`. Other cases: a place from another window that is not context fails
+  `places`; a copy of a unit with 6 texts fails `verbatim`; `anyOf` takes the
+  first fitting choice (3, `"n/a"`, null pass, and `"other"` names each choice's
+  problem); with the target at `/$defs/node/properties/title`, an item above it
+  needs only its key field and no citation, and with the target at
+  `/$defs/node/properties/children`, items below it need every required field
+  and a citation; a `null` answer passes every check. The comparison form drops
+  `•`, a recorded `2.` and whitespace but keeps `-5` (no space after the dash).
+- Limitation: the stand-in document records no list markers, so markers from
+  `document.json` were checked only through `comparison_form`'s arguments.
+
+**Implementation Notes**
+
+- Public names in `proposing/validators.py`: `escape`, `node_types`,
+  `ref_pointer` and `ref_target`, moved among the public functions.
+  `_follow_refs` stays private, since projection follows each `$ref` itself to
+  see every node of a chain. Behavior is unchanged.
+- The checks walk the schema in use, not the answer form, so `x-key` and
+  `x-verbatim` stay visible. A node with `$ref` beside other keywords is checked
+  against both. A value is at the target when any node of its `$ref` chain is
+  the window's path.
+- `shape` does not report a missing citation property, though the answer form
+  lists it in `required`. `citations` reports it, so one problem is named once.
+- A verbatim node's `enum` applies to the text a copy or quote gives, so the
+  per-answer checks leave it to the whole-tree validation after the merge
+  (DEV-004). An `anyOf` on a verbatim node, which the subset allows but no
+  sensible schema uses, is replaced in the answer form and left to that
+  validation too.
+- `check_results`, `entry_markers` and `retry_message` are in
+  `projecting/validators.py` for DEV-005's requests.
 
 ### DEV-004 — Merge, domain.json content and coverage report
 
