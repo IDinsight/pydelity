@@ -365,7 +365,7 @@ installed tree):
 
 ### DEV-005 — Projector and verifier requests, answer files and reuse
 
-`Status`: `PENDING` `Depends On`: `DEV-004` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-004` `Acceptance`:
 `AC-001, AC-004, AC-005, AC-008, AC-015, AC-016, AC-017, AC-020, AC-021, AC-026`
 
 **Goal**
@@ -401,6 +401,65 @@ in DEV-006.
 Lint, format, `ty` and `interrogate`; a Python call printing `plan_projection`'s
 windows and reuse decisions on DEV-002's output folder, before and after editing
 one plain version in its `document.json`.
+
+Evidence (2026-12-07, working tree on `9d27875` with DEV-005 uncommitted; tools
+from `.venv/bin`; `uv sync --locked` run so the new modules import from the
+installed tree):
+
+- `ruff check src`, `ruff format --check src`, `ty check`: all passed.
+  `interrogate scripts src tests`: 100.0%.
+- `pytest -q -n 8 -p no:randomly`: 495 passed. `pytest --doctest-modules src`:
+  69 passed, 1 skipped.
+- Python call on a copy of DEV-002's stand-in folder, with a local PydanticAI
+  `FunctionModel` standing in for the provider, so no request left the machine
+  and nothing was spent:
+  - `plan_projection` lists `section:u-p0000-001` (24 units) and
+    `section:u-p0001-005` (7 units, context `u-p0000-001`), each with its
+    fingerprint, no saved answer and a pending request. Every window shares one
+    instructions string, ending with the answer form. The request text starts
+    `Projection window section:u-p0001-005.`, then the target, the heading path,
+    the context heading and the units, with `place` on rows and cells.
+  - After editing one unit's plain version in `document.json`, both window
+    fingerprints are unchanged and only `inputs.document_sha256` changes.
+  - `make_projection` sent only projector requests. A first answer with a
+    misquote and a place outside the window was sent back once and recorded in
+    `sent_back` with its `places` and `verbatim` failures. An answer still
+    failing `verbatim` at the last attempt was kept with its failure as a review
+    issue. `domain.json` holds the merged value, records with
+    `projection/window-<16 hex>.json`, strings with the edited plain version;
+    `domain_coverage.json` lists 22 and 5 uncited places and the three
+    `verbatim` retries.
+  - A second run reused `domain.json` and made no request. With one answer file
+    and `domain.json` removed, only that window was asked. With the verifier
+    turned on, only two verifier requests were sent and `verified` became true.
+    A further plain-version edit merged `domain.json` again with no request and
+    the new plain version. `overwrite` emptied `projection/` and asked every
+    window again.
+- Not yet run: a real provider request, which comes with the pipeline in
+  DEV-006.
+
+**Implementation Notes**
+
+- Each window's request is a `PromptPair`, as in the domain schema: the
+  instructions end with the answer form and its citation property, so they are
+  the same for every window and the provider caches them, and the window's text
+  follows with a cache point. The instructions are built once per run and
+  shared. The verifier's instructions hold the projector's, answer form
+  included, and its text is the window's text, then `review_text` and a cache
+  point.
+- `projecting/agents.py` has its own verifier agent rather than assembly's,
+  since it records each correction sent back in the answer file's `sent_back`.
+- A projector answer holding `NaN` or an infinity is sent back, as the domain
+  schema's proposer does, and is unusable on the last attempt. A verifier
+  correction holding one fails `shape`, so it is not kept.
+- `plan_projection` reads `document.json`'s bytes from the output folder for
+  `inputs.document_sha256`, so the runner calls it after `document.json` is
+  written.
+- `ProjectionPlan.pending` lists the windows a request is planned for, for the
+  estimate in DEV-006: a window with no saved answer, or with the verifier on, a
+  saved answer no verifier reviewed.
+- Verifier issues carry the window ID in `details` besides the answer file, kind
+  and `ref`.
 
 ### DEV-006 — Pipeline, Python API and CLI
 
