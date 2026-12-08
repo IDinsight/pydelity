@@ -5,12 +5,12 @@ The script makes a new virtual environment with ``venv`` and installs the wheel 
 pip, taking pydelity's dependencies from PyPI. It then starts the stand-in provider
 server from ``tests/fixtures/mock_providers.py`` and, for each provider, runs the
 ``pydelity`` command and the Python API on a committed test PDF, through the survey,
-page extraction, page-break verification, assembly, translation and the domain schema
-without a pause. Every run must complete with a page file for each page, a verdict for
-each page break, a ``document.json`` whose texts are all translated and a proposed
-domain schema with a place for each section, its output folder must load, and the
-stand-in must have received exactly the requests listed in `EXPECTED_REQUESTS`, so no
-run can reach a real provider or spend money.
+page extraction, page-break verification, assembly, translation, the domain schema and
+projection without a pause. Every run must complete with a page file for each page, a
+verdict for each page break, a ``document.json`` whose texts are all translated and a
+proposed domain schema with a place for each section, its output folder must load, and
+the stand-in must have received exactly the requests listed in `EXPECTED_REQUESTS`, so
+no run can reach a real provider or spend money.
 
 It uses the standard library only, so any Python 3.13 or later can run it, on Windows,
 macOS or Linux. Run it from anywhere after ``just build``::
@@ -91,9 +91,9 @@ _PROVIDER_VARIABLES = (
 )
 
 # Python code the installed pydelity runs to survey the PDF, extract its pages, verify
-# its page breaks, assemble it, translate it and propose its domain schema through its
-# Python API. It first prints where pydelity was imported from, so the script can tell
-# it is the installed copy.
+# its page breaks, assemble it, translate it, propose its domain schema and fill it
+# through its Python API. It first prints where pydelity was imported from, so the
+# script can tell it is the installed copy.
 _RUN_CHECK = """
 import sys
 import pydelity
@@ -140,8 +140,9 @@ BREAK_ANSWERS_PATH = (
 # verifier, as (route, status): the survey's upload and its model request, an extractor
 # request for each of the PDF's 2 pages, a judge request for its 1 page break,
 # assembly's outline request and 1 batch of plain versions, translation's 1 batch and
-# 1 batch of the translations' plain versions, then the domain schema's proposal.
-EXPECTED_REQUESTS = [("upload", 200)] + [("model", 200)] * 9
+# 1 batch of the translations' plain versions, the domain schema's proposal, then
+# projection's request for each of its 2 windows.
+EXPECTED_REQUESTS = [("upload", 200)] + [("model", 200)] * 11
 
 # The most seconds the wheel's installation may take, downloads included.
 INSTALL_TIMEOUT_SECONDS = 1800
@@ -548,8 +549,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(
         description="Install a pydelity wheel in a fresh environment and run the "
-        "survey, page extraction, page-break verification, assembly, translation and "
-        "the domain schema on a PDF with it against a stand-in provider server."
+        "survey, page extraction, page-break verification, assembly, translation, "
+        "the domain schema and projection on a PDF with it against a stand-in provider "
+        "server."
     )
     parser.add_argument(
         "--wheel",
