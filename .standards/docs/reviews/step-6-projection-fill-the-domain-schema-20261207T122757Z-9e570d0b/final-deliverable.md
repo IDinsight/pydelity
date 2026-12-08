@@ -84,7 +84,7 @@ changed, and the full suite, lint, build and wheel smoke test pass again on
 | AC-034 quality gates | Diagnostics on `e7ac1c3`: `just lint`, `just test` (516 passed; doctests 72 passed, 1 skipped; 95%), `just build`, wheel smoke test (13 of 13), `prek` (18 hooks); `coverage_badge.svg` and tree unchanged | Supported. CI's Python 3.14 job not run here |
 | AC-035 neutrality | Implementation review; docs' only document names are worked examples (the tax form) | Supported |
 | AC-036 no process terms | Search of every added line in `README.md`, `docs`, `scripts`, `src` since `291a2cd` | Supported, no match |
-| AC-037 real runs accepted by the user | Two real runs: `pydelity-output/imnci` (`data/imnci.pdf`, 94 pages, a clinical chart booklet) and `pydelity-output/gpf_math` (`data/gpf_math.pdf`, 183 pages, a framework of tables). Neither is one of the five kinds the scope names. The other runs are still to come | **Material gap**. The runs show F-001 to F-004, so runs made before they are fixed cannot support acceptance |
+| AC-037 real runs accepted by the user | Four real runs: `pydelity-output/imnci` (`data/imnci.pdf`, 94 pages, a clinical chart booklet), `pydelity-output/gpf_math` (`data/gpf_math.pdf`, 183 pages) and `pydelity-output/gpf_reading` (`data/gpf_reading.pdf`, 194 pages), two frameworks of tables, and `pydelity-output/caps_english_hl_grade_3_fs` (`data/caps_english_hl_grade_3_fs.pdf`, 142 pages), the CAPS kind the scope names. The two-column right-to-left, Chinese or Japanese, tax or fillable form and slide deck kinds are still to come | **Material gap**. The runs show F-001 to F-004, so runs made before they are fixed cannot support acceptance |
 
 Technical acceptance criteria: unchanged since the implementation review, which
 found them all held; the docstring-only changes do not affect them. **Docs**
@@ -183,6 +183,60 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   - Coverage: 61 uncited places, nearly all table header rows, grade-number
     rows, table titles and text inside figures. 2 places `left_out` (the table
     of contents, with the notes' reason).
+- The user's third real run, read on 2026-12-08 at HEAD `15ac65c`, which
+  differs from `e7ac1c3` only in this report and `STATE.md`. Folder
+  `pydelity-output/gpf_reading`: `run.json` `1765a80af448`, `domain.json`
+  `8345cb811f59`, `domain_coverage.json` `1ca179fd9b4d`, `cost.jsonl`
+  `5cd8f3265e6c` (SHA-256 prefixes). pydelity 0.6.0, run
+  `20261208T192750Z-f33a9e46`, status `completed`, no warnings. Survey to the
+  domain schema reused (schema `proposed`). Projection: 106 windows, 113
+  requests to `anthropic:claude-opus-5-5` (7 second attempts, all for left-out
+  required properties), $9.15, 4 min 16 s. `verified` false. The estimate is
+  not recorded.
+  - Issues: 30 `values_differ`, one `domain_invalid` (root `other_text`
+    missing again, F-003).
+  - Table 4 (`meets_descriptors`): the answers give 76 rows, and `domain.json`
+    keeps 8. All 26 single-window `values_differ` issues are these rows
+    (F-001).
+  - `complexity_grades/0/notes_paragraphs`: window `section:u-p0099-001`, which
+    comes first, gives `[]`; window `section:u-p0099-004` gives the two
+    paragraphs `u-p0099-005` and `u-p0099-006`. `domain.json` keeps `[]`, and
+    the coverage report lists both paragraphs as `uncited` although the model
+    cited them (F-004, content lost).
+  - `listening_examples/0` to `/2` `criteria` (a required string): the first
+    window of each grade gives the criteria paragraph, and later windows of the
+    same grade give the grade's heading text instead of `null`. The paragraph
+    is kept because it comes first. See the limitation below.
+  - Coverage otherwise: uncited table titles, contents headings and back-cover
+    text; 3 places `left_out` (the table of contents).
+- The user's fourth real run, read on 2026-12-08 at HEAD `15ac65c`. Folder
+  `pydelity-output/caps_english_hl_grade_3_fs`: `run.json` `2476008748f6`,
+  `domain.json` `dede70b6ba2e`, `domain_coverage.json` `8c636c87e291`,
+  `cost.jsonl` `991000adf052` (SHA-256 prefixes). pydelity 0.6.0, run
+  `20261208T193249Z-03df4784`, status `completed`, no warnings. Survey to the
+  domain schema reused (schema `proposed`). Projection: 80 windows, 98
+  requests to `anthropic:claude-opus-5-5` (18 second attempts: 68 marker
+  failures, 25 other verbatim failures, 7 left-out properties), $8.71, 7 min
+  18 s. `verified` false. The estimate is not recorded.
+  - Issues: 86 `values_differ`, all with every value from one window (F-001),
+    and one `domain_invalid` (root `other_text` missing, F-003).
+  - Records given versus kept in arrays keyed by position: `time_blocks` 15 to
+    1 (the Grade R daily programme), `activity_lists` 5 to 1, `skill_groups`
+    30 to 24, `content_groups` 187 to 182 (for example "Weeks 1 - 5" and
+    "Weeks 6 - 10" of one term, which share the term's heading
+    `u-p0059-009`), `informal_suggestions` 94 to 79, `formal_activities` 129
+    to 100. 73 records lost in all (F-001). Arrays keyed by fields keep every
+    item.
+  - Markers: all 128 list items have `marker` `null` (F-002).
+  - Section numbers: the schema has verbatim `number` fields for grade plans,
+    policy sections and contents entries. Every one is `null` in
+    `domain.json`. The model quoted `"3.1"` from the heading `"3.1 GRADE R"`,
+    and `"1.1"` from the contents entry `u-p0005-003.2`, whose marker is `1.1`.
+    `document.json` records 31 entry markers, among them `1.1` to `3.4`, and
+    the comparison drops a recorded marker at the start of any text, so
+    `comparison_form("3.1 GRADE R")` is `GRADER` and the quote `3.1` is not in
+    it (F-002).
+  - Coverage: 20 uncited places, all table labels and repeated headings.
 
 ## Findings
 
@@ -208,8 +262,11 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   `u-p0009-003/r1/c1`, which become one list item.
 - **Impact:** wrong output. Rows and list items are lost from `domain.json`
   wherever records share a spanned cell, a common label or one cell's text: 29
-  records in `imnci`, and 261 of Table 4's 278 rows in `gpf_math`, where every
-  sub-table collapses to one row. Classification tables are where this happens most, and
+  records in `imnci`, 261 of Table 4's 278 rows in `gpf_math` and 68 of its
+  76 rows in `gpf_reading`, where every sub-table collapses to one row, and 73
+  records in CAPS, where the Grade R daily programme keeps 1 of its 15 time
+  blocks. Losses where the folded records' values are equal raise no issue,
+  so the review list understates them. Classification tables are where this happens most, and
   they are the core content of chart booklets like this one. Each loss raises a
   `values_differ` issue that misdescribes it as two requests disagreeing. A
   loss where the values are equal, or fill in each other's missing
@@ -244,7 +301,7 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   answers. AC-011's wording ("items that cite different places stay apart")
   already calls for this, so no scope change is needed.
 
-### F-002 — A verbatim `marker` can never pass, so every list marker is lost
+### F-002 — A quote of a leading marker or number can never pass, so list markers and section numbers are lost
 
 `Severity`: `P2` `Status`: `OPEN` `Owner`: `Architect` `FailureType`:
 `ARCHITECTURE`
@@ -258,13 +315,20 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   `•`. A place's text leaves out the entry's marker, and the comparison drops a
   leading marker from the quote, so the quote is either not in the text or
   empty. The check sends the answer back, and the model then gives `null`.
+  The same happens inside a text: a recorded marker such as `3.1` is dropped
+  from the start of any cited text, so in CAPS a quote of the section number
+  `3.1` from the heading "3.1 GRADE R" fails, and every `number` field ends
+  `null`.
 - **Impact:** wrong output. 1,063 of 1,064 list items in `domain.json` have no
   marker, so numbered steps lose their numbers. It also costs money: 89 windows
   were sent back for it (551 failures), part of the $4.95 spent on second and
-  third attempts. This will happen with any schema that keeps markers, which
-  the step-5 schema proposes for lists.
+  third attempts. In CAPS, all 128 list markers and every section and
+  contents number are `null`. This will happen with any schema that keeps
+  markers or numbers, which the step-5 schema proposes for lists and
+  numbered sections.
 - **Evidence:** the `verbatim_retries` list in `domain_coverage.json`; the
-  marker counts and the `comparison_form` results above.
+  marker counts and the `comparison_form` results above; the CAPS
+  `verbatim` send-backs and `null` numbers.
 - **Smallest correction:** a verbatim string is checked only against each
   place's `text`, but `document.json` keeps part of the printed line, the
   entry's marker, outside `text`. The general fix is to check against what is
@@ -273,7 +337,8 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
     `document.json` records one, at the start of that entry's line.
   - A quote passes when it is in that text with only whitespace dropped, or in
     the marker-free comparison form used now. So a quote of a marker (`•`,
-    `1.`), a quote that keeps the marker, and one that leaves it out all pass.
+    `1.`), a leading number (`3.1` from "3.1 GRADE R"), a quote that keeps the
+    marker, and one that leaves it out all pass.
   - "Holds no text" tests the quote with only whitespace dropped, so a quote
     that is just a marker is not treated as empty.
   - The window fingerprint does not cover the checks, so saved answers with
@@ -305,8 +370,8 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   validates it rejects it. The review list reports an error the user cannot
   fix by rerunning. The domain schema step adds `other_text` catch-alls widely,
   so this will be common.
-- **Evidence:** the `domain_invalid` issue in `gpf_math/run.json`; the notes'
-  paths listed above.
+- **Evidence:** the `domain_invalid` issue in the `run.json` of `gpf_math`,
+  `gpf_reading` and CAPS; the notes' paths listed above.
 - **Smallest correction:** after merging, give each required property that no
   answer gave the empty value its schema allows: `[]` for an array, `null`
   when the type allows `null`. Only a required property that allows neither
@@ -329,14 +394,15 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   In `gpf_math`, `before_first_heading` gives `publication.disclaimers` its
   paragraphs and the two back-cover windows give `[]`. That raised a
   `values_differ` issue, and the paragraphs were kept only because their
-  window comes first. If the content came from a later window, the earliest
-  window's `[]` would be kept and the content lost.
+  window comes first. In `gpf_reading` the order is the other way round:
+  `complexity_grades/0/notes_paragraphs` keeps the earlier window's `[]`, and
+  the later window's two paragraphs (`u-p0099-005`, `u-p0099-006`) are lost.
 - **Impact:** wrong output whenever a window earlier in reading order lacks an
   array's content that a later window has, and a false `values_differ` issue
   whenever any window lacks it. Arrays of records are merged item by item and
   are not affected; arrays of strings and other values are.
 - **Evidence:** the two multi-window `values_differ` issues in `gpf_math`; the
-  merge rule as written.
+  `complexity_grades` issue and the two `uncited` places in `gpf_reading`.
 - **Smallest correction:** treat `[]` as no value, like `null`. An empty array
   and another value at one location are one, and the other value is kept with
   its citations. Then Developer and Tester (content from a later window after
@@ -354,8 +420,9 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   it: real runs use the user's API keys only with their go-ahead, and the
   acceptance is the user's. Required: the run folders (with `run.json`,
   `cost.jsonl`, `domain.json`, `domain_coverage.json`) on the current code, the
-  estimate and spend of each, and the user's stated acceptance. Recorded in
-  `Active Work.BlockedOn`. Next check: confirm the five kinds are covered, that
+  estimate and spend of each, and the user's stated acceptance. The user is
+  running them, so it is no longer a question in `Active Work.BlockedOn`. Next
+  check: confirm the five kinds are covered, that
   each run completed projection on Anthropic models on HEAD `e7ac1c3` or
   docs-only successors, read the estimate and spend from each folder, and
   record the user's acceptance.
@@ -384,6 +451,12 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   but they make up most of the $4.95 spent on second and third attempts in
   the `imnci` run. Whether to accept a missing empty array, or to say more
   about it in the instructions, is the user's call.
+- Not a finding: in `gpf_reading`, a window that holds only a grade's heading
+  fills the required `criteria` with that heading instead of `null`, as the
+  instructions ask. Here the right paragraph won because its window comes
+  first, and each case is on the review list (AC-010). The Architect may want
+  to look at it alongside F-004, since a later window's wrong value would win
+  in the other order.
 - Permitted later dependencies: `NONE`. AC-031 and AC-032 are resolved.
 
 ## Progress and Conclusion
@@ -392,7 +465,9 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   findings, all in the design's merge and check rules and all owned by the
   Architect: F-001 (P1, AC-011) and F-002 (P2, AC-005) from `imnci`, and F-003
   (P2, AC-002) and F-004 (P2, AC-010) from `gpf_math`, which also showed
-  F-001 at a much larger scale. The rest is supported: the documentation
+  F-001 at a much larger scale. `gpf_reading` shows F-001, F-003 and F-004
+  again, F-004 with content lost. CAPS shows F-001, F-002 (markers and section
+  numbers) and F-003. The rest is supported: the documentation
   matches the code it describes, the generated pages are current, and every
   CI-equivalent check except Python 3.14 passes on `e7ac1c3`.
 - Gate: not passed. F-001 to F-004 are open, and AC-037 still has no evidence
@@ -404,14 +479,17 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   review and Documenter as the corrections require).
 - Next action on resume: compare inputs with the identities above, then
   recheck each finding against the saved runs. F-001: re-merged from saved
-  answers, `imnci`'s page 6 table has three rows, `gpf_math`'s Table 4 has 278
-  rows, and no `values_differ` issue has all its values from one window.
-  F-003 and F-004: re-merged `gpf_math` has `other_text` and no
-  `domain_invalid` issue, and no `values_differ` issue for `[]`. F-002: a
-  rerun's list items have their markers. After that, assess AC-037 from the
+  answers, `imnci`'s page 6 table has three rows, Table 4 has 278 rows in
+  `gpf_math` and 76 in `gpf_reading`, and no `values_differ` issue has all its
+  values from one window. F-003 and F-004: re-merged `gpf_math` and
+  `gpf_reading` have `other_text` and no `domain_invalid` issue, no
+  `values_differ` issue for `[]`, and `gpf_reading`'s
+  `complexity_grades/0/notes_paragraphs` holds its two paragraphs. F-002: a
+  rerun's list items have their markers, and CAPS's section and contents
+  numbers are filled. After that, assess AC-037 from the
   user's runs of the five scoped kinds on the fixed code, with each run's
   estimate and spend and the user's acceptance.
-- Plain-language summary: the work cannot move on yet. Two real runs finished,
+- Plain-language summary: the work cannot move on yet. Four real runs finished,
   but their output loses content. When several table rows or list items point
   at the same piece of the page, such as a shared heading, they are merged into
   one and the rest are lost: in the GPF math framework, Table 4 kept 17 of its

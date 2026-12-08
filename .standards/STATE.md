@@ -29,7 +29,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 `Kind`: `FAILURE` `From`: `REVIEWING_FINAL` `FailureType`: `ARCHITECTURE`
 `Reason`:
-`Final review on the imnci and gpf_math real runs: the merge folds position-keyed items that share any cited place (final-deliverable.md#F-001, AC-011); no verbatim quote of a list marker can pass (F-002, AC-005); a required property nothing fills is left out (F-003, AC-002); an empty array conflicts with and can replace content (F-004, AC-010).`
+`Final review on the imnci and gpf_math real runs: the merge folds position-keyed items that share any cited place (final-deliverable.md#F-001, AC-011); no verbatim quote of a leading list marker or section number can pass (F-002, AC-005); a required property nothing fills is left out (F-003, AC-002); an empty array conflicts with and can replace content (F-004, AC-010).`
 
 ## Recovery
 
@@ -39,7 +39,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 `From`: `REVIEWING_FINAL` `Owner`: `ARCHITECTING` `FailureType`: `ARCHITECTURE`
 `Reason`:
-`Final review on the imnci and gpf_math real runs: the merge folds position-keyed items that share any cited place (final-deliverable.md#F-001, AC-011); no verbatim quote of a list marker can pass (F-002, AC-005); a required property nothing fills is left out (F-003, AC-002); an empty array conflicts with and can replace content (F-004, AC-010).`
+`Final review on the imnci and gpf_math real runs: the merge folds position-keyed items that share any cited place (final-deliverable.md#F-001, AC-011); no verbatim quote of a leading list marker or section number can pass (F-002, AC-005); a required property nothing fills is left out (F-003, AC-002); an empty array conflicts with and can replace content (F-004, AC-010).`
 `ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
