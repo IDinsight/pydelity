@@ -7,320 +7,343 @@ ReviewKind: IMPLEMENTATION
 # Review Report
 
 `Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b` `ReviewKind`: `IMPLEMENTATION`
-`Status`: `BLOCKED` `User Style`: `tony`
+`Status`: `COMPLETE` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
+
+This is the second pass, after recovery frame 1 (design rules for object nodes
+and `anyOf`) reran Architect, Developer and Tester and returned here.
 
 - Cycle mode `STANDARD`, completion policy `FULL_DELIVERABLE`, project mode
   `BROWNFIELD`. Current acceptance set: AC-001 to AC-037, no retired IDs.
 - Scope
   `.standards/docs/scope/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-  (blob `f395c36de2b8`). Design
+  (blob `f395c36de2b8`, unchanged since the first pass). Design
   `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-  (blob `5ffd42c34383`). Plan
+  (blob `3d5cc8cd714c`, was `5ffd42c34383`; changed by `4b422ec`). Plan
   `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-  (blob `c62c04e948a3`, `COMPLETE`, DEV-001 to DEV-007 `DONE`). Verification
-  report
+  (blob `a8c84a100398`, `COMPLETE`, DEV-001 to DEV-008 `DONE`, cadence
+  `AFTER_IMPLEMENTATION`, `Current Increment` `NONE`). Verification report
   `.standards/docs/verification/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-  (blob `6022a08db67a`, `COMPLETE`, `FULL`). Context `.standards/CONTEXT.md`
-  (blob `f1ed59cd42a7`).
-- Range: `main...HEAD`, merge base `477d215`, HEAD `11331f8` on `tz6/step6`,
-  clean tree. `11331f8` commits the two Tester changes the verification report
-  lists as uncommitted (`tests/pydelity/verifying/test_verification.py`,
-  `scripts/smoke_installed_wheel.py`) and touches no source. The last source
-  change is `83d46b9` (`projecting/validators.py`).
-- Inspected: all of `src/pydelity/projecting/` (`places.py`, `projection.py`,
-  `llm.py`, `agents.py`, `prompts.py`, `schemas.py`; `validators.py` and
-  `merging.py` by targeted reading and reproducers), the branch diffs of
-  `pipeline/runner.py`, `pipeline/schemas.py`, `api.py`, `cli.py`,
-  `config/schemas.py`, `costs/budget.py`, `assembling/llm.py`,
-  `assembling/schemas.py`, `errors.py`, `providers/factory.py`,
-  `report/html.py` (escaping), and `proposing/validators.py`'s accepted subset
-  (`check_keywords`, `ACCEPTED_KEYWORDS`). Tests read:
-  `tests/pydelity/projecting/test_projection.py` (test list and the grades
-  merge test). Not inspected line by line: the report section's layout, the
-  examples' comments, and the test changes outside `projecting/`.
+  (blob `d2f6470afea5`, `COMPLETE`, `REVERIFY`, `FULL`). Context
+  `.standards/CONTEXT.md` (blob `f1ed59cd42a7`, unchanged). This report before
+  this pass: blob `6610356883df`.
+- Range: `main...HEAD`, merge base `477d215`, HEAD `291a2cd` on `tz6/step6`,
+  clean tree. Since the first pass (HEAD `11331f8`): `4c9875a` (this report),
+  `4b422ec` (design), `7dde2b1` (DEV-008 source:
+  `projecting/validators.py` blob `8e3eae74f65b`, `projecting/merging.py`
+  `8f212599ffba`, `projecting/prompts.py` `8799f1fdacbe`,
+  `projecting/schemas.py` `5774f2c4cceb`, `report/html.py` `3a7904c1805d`),
+  `291a2cd` (Tester's six tests in
+  `tests/pydelity/projecting/test_projection.py`, blob `c7a211c88257`). No
+  other source, test, dependency or configuration change.
+- Inspected in this pass: `projecting/validators.py` in full (the new walk),
+  the `merging.py` diff with `_combine`, `_groups`, `_merge_items`, `_read`,
+  `_resolve`, `_settle` and `merge_answers` read, the `prompts.py`,
+  `schemas.py` and `report/html.py` diffs, `answer_form`,
+  `citation_property` and the projector rules on `null` and citations, the six
+  new tests, and every other user of `schema_path` and `ArrayItems`. The first
+  pass's inspection of the rest of the branch stays valid: no file it covered
+  changed apart from those above.
 - User style `.standards/user-styles/reviewer/tony.md` (blob `f522cb51e7db`):
-  no backwards compatibility. No compatibility code the contract did not ask
-  for was found.
+  no backwards compatibility. The fix removes `ArrayItems.objects` and makes
+  `DomainObject.schema_path` nullable outright, with no alias, migration or
+  fallback. No compatibility code was found.
 - Project references loaded: `NONE` (`.standards/project-references/reviewer/`
   does not exist).
 - Session: this chat began with the Reviewer invocation and holds no authoring
-  history. Two helper subagents in this session searched `merging.py` and
-  `validators.py`/`prompts.py` for defects; every finding below was rerun and
-  checked by Reviewer, and their claims were not taken as evidence on their
-  own. The authoring sessions' models are not known.
-- The scope's review rule applies: only defects that make delivered output
-  wrong, lose money, fail a run, or break a function the acceptance review
-  relies on, on input the release targets. The release targets every schema
-  the accepted subset allows, from any of the three sources (scope
-  **Constraints**, AC-015, AC-016).
+  history. No helper agent was used in this pass. The authoring sessions'
+  models are not known.
+- The scope's review rule applies as in the first pass: only defects that make
+  delivered output wrong, lose money, fail a run, or break a function the
+  acceptance review relies on, on input the release targets (every schema the
+  accepted subset allows, from any of the three sources).
 
 ## Contract and Evidence Assessment
 
+"Tests" are Tester's formal evidence in the verification report. "Repro" are
+Reviewer diagnostics (see **Checks and Results**).
+
 | Obligation / criterion | Assessed evidence | Current disposition |
 | --- | --- | --- |
-| AC-001 placement and windows | `places.py` read in full; placement test; design rule order matches `SchemaNotesFile` | Supported |
-| AC-002 validation, `domain.json` always written | F-1 fix `83d46b9`; reproducers | Finding: F-001 (a failing value under `anyOf` yields a misleading root-of-subtree issue and raw answer form) |
-| AC-003 citations on objects and verbatim strings | reproducers | Finding: F-001, F-002, F-003, F-004 |
-| AC-004 places check | reproducer for open `anyOf` choices | Finding: F-004 (a missing place under a later choice passes) |
-| AC-005 verbatim copies resolved and compared | reproducers | Finding: F-001, F-003, F-004 (copies left as `{"copy": ...}` objects) |
-| AC-006 plain and translation beside whole copies | grades merge test; `_resolve` read | Supported where copies resolve; see F-001 and F-003 |
-| AC-007 pages on citations | grades merge test | Supported |
-| AC-008 plain or translation change, no request | `_text_sha256`, `window_request` (printed text only); grades test second run | Supported |
-| AC-009 key-path IDs | grades and position tests; nested keyed arrays rerun | Supported |
-| AC-010 merge and `values_differ` | grades test | Supported, apart from F-002 (whole arrays compared) |
-| AC-011 position keys by shared places | position test | Supported for typed object items; F-002 for `anyOf` items |
-| AC-012 order by reading order | grades and position tests | Supported |
-| AC-013 coverage by section | placement test; coverage code path | Supported, but F-001 and F-002 make cited places count as uncited |
-| AC-014 verbatim retries and conflicts in coverage | failing-answer and grades tests | Supported |
-| AC-015 every schema the subset allows, both providers | subset read; reproducers on `anyOf`, untyped object nodes | Finding: F-001 to F-004. Tester's evidence covers recursion and `anyOf` beside `type` with typed object choices only |
-| AC-016 imperfect inputs | tests listed by Tester; reproducer | Finding: F-005 (a kept proposal failing `keywords` can crash projection) |
-| AC-017 stops only on unusable answers or provider errors | `run_agent` mapping read; refusal and cut-off tests | Finding: F-005 (`KeyError` from a check) |
-| AC-018 fresh notes | `_projection` freshness test in `runner.py`; reruns test | Supported |
-| AC-019 model and effort | `ProjectionConfig`, `projection_model` read; settings test | Supported |
-| AC-020 verifier | `verify_window`, `_verification`; verifier test | Supported |
-| AC-021 instructions | settings test; `plan_projection` | Supported |
-| AC-022 pause | `_document_steps`, `_schema` (`schema_asked`) read; CLI test | Supported |
-| AC-023 `schema_only` | config, CLI and runner read; `-so` test | Supported |
-| AC-024 estimate | `estimate_projection`, `_projection_estimate`, `_schema_ahead` read; budget tests | Supported (accuracy has no target) |
-| AC-025 `max_cost` | `_step_model` on the run's guard; `SpendGuard.reserve` read; max_cost test | Supported |
-| AC-026 reuse and resume | `plan_projection`, `_reused`, `_answer_window` read; refusal resume test | Supported |
-| AC-027 Python API | `run_projection_step`, `project`/`aproject`, `load_run`/`_load_domain` read; tests | Supported |
-| AC-028 CLI | `cli.py` diff; CLI tests | Supported |
-| AC-029 `run.json` and `cost.jsonl` | `_projection` outputs, `for_target(agent=..., target=window.id)`; runner test | Supported |
-| AC-030 `report.html` | report tests; escaping checked | Supported |
-| AC-031 reference pages | Tester report | Permitted later dependency: Documenter, generated pages committed and CI's changed-file check passing |
-| AC-032 docs guide | Tester report | Permitted later dependency: Documenter, guide in sidebar, README and docs, `just docs-build` passing |
-| AC-033 mocked providers | test suite run below | Supported; coverage gaps for F-001 to F-005 go to Tester in the rerun |
-| AC-034 quality gates | suite, ruff, ty below; Tester's `just` runs on `83d46b9` | Supported for this phase |
-| AC-035 neutrality | grep of `projecting/` | Supported; the verifier prompt's example pointer `/grades/0/name` is a limitation, not a finding |
-| AC-036 no process terms | grep of the branch's added lines in `src`, `scripts`, `examples`, `tests`, `docs`, `README.md` | Supported, no match |
-| AC-037 real runs | none in this phase | Permitted later dependency: the user's real runs at sign-off |
+| AC-001 placement and windows | Placement test; first-pass reading of `places.py` (unchanged) | Supported |
+| AC-002 validation, `domain.json` always written; no-fit `anyOf` value reported where its closest choice fails | Nullable-record test (`shape` and `domain_invalid` at `/grade/level`); repro t1 and n1 case 2 (`/school/head/role`) | Supported. F-001 resolved |
+| AC-003 citations on records and verbatim strings; every JSON object resolved or recorded, `value` free of citation and copy forms | Nullable, untyped and open-record tests; repro t5, n1 case 1 (4,095 records, no `$cites` or `"copy"` left) | Supported. F-001 and F-003 resolved |
+| AC-004 every citation, copy and quote checked whatever node describes it | Open-record test (missing place under the second choice sent back); repro t6 | Supported. F-004 resolved |
+| AC-005 verbatim copies resolved and compared | Failing-answer, verifier, nullable, two-kinds, untyped and open-record tests | Supported. F-001, F-003, F-004 resolved |
+| AC-006 plain and translation beside whole copies | Grades merge test; `_resolve` read | Supported |
+| AC-007 pages on citations | Grades, nullable and open-record tests | Supported |
+| AC-008 plain or translation change, no request | Grades test second run; fingerprint code unchanged | Supported |
+| AC-009 key-path IDs | Grades, position and two-kinds tests (`{"$place":…}` IDs for `anyOf` items) | Supported |
+| AC-010 merge, `values_differ`; `null` gives way | Grades test; null-gives-way test; repro t4 (earlier window's `null` no longer hides a later value) | Supported. The `null` rule matches the projector rule "set it to null when … the window does not give a field's value", so it hides no disagreement |
+| AC-011 position keys by shared places, whatever node describes the items | Position-key and two-kinds tests; repro t3 | Supported. F-002 resolved |
+| AC-012 order by reading order | Grades, position and two-kinds tests | Supported |
+| AC-013 coverage by section | Placement and nullable-record tests (places under a record in `anyOf` not listed as uncited) | Supported |
+| AC-014 verbatim retries and conflicts in coverage | Failing-answer and grades tests; null test (no conflict) | Supported |
+| AC-015 every schema the subset allows, both providers | Recursion/`anyOf` test on both providers; five new schema-shape tests; repro t1, t3, t5, t6, n1 cases 1 to 3 | Supported. The answer form reaches both providers as prompt text inside the fixed `WindowAnswer` envelope, so the default-provider runs of the new shapes stand for both |
+| AC-016 imperfect inputs | Tests listed by Tester; unknown-type test | Supported. F-005 resolved |
+| AC-017 stops only on unusable answers or provider errors; nothing raises whatever the keyword values | Refusal and cut-off tests; unknown-type test; Tester's 32-value crash probe; repro t7 and the merge fuzz | Supported |
+| AC-018 fresh notes | First pass (unchanged code); Tester's rerun test | Supported |
+| AC-019 model and effort | First pass: `ProjectionConfig`, `projection_model`; settings test (code unchanged) | Supported |
+| AC-020 verifier | First pass: `verify_window`, `_verification`; verifier test (code unchanged) | Supported |
+| AC-021 instructions | First pass: settings test, `plan_projection` (code unchanged) | Supported |
+| AC-022 pause | First pass: `_document_steps`, `_schema`; CLI test (code unchanged) | Supported |
+| AC-023 `schema_only` | First pass: config, CLI and runner; `-so` test (code unchanged) | Supported |
+| AC-024 estimate | First pass: `estimate_projection`, `_projection_estimate`; budget tests (code unchanged) | Supported (accuracy has no target) |
+| AC-025 `max_cost` | First pass: `_step_model`, `SpendGuard.reserve`; max_cost test (code unchanged) | Supported |
+| AC-026 reuse and resume | First pass: `plan_projection`, `_reused`, `_answer_window`; refusal resume test (code unchanged) | Supported |
+| AC-027 Python API | First pass: `run_projection_step`, `project`/`aproject`, `load_run`; tests and wheel smoke test (code unchanged) | Supported |
+| AC-028 CLI | First pass: `cli.py` diff; CLI tests (code unchanged) | Supported |
+| AC-029 `run.json` and `cost.jsonl` | First pass: `_projection` outputs; runner test (code unchanged) | Supported |
+| AC-030 `report.html` | Report tests; open-record run writes a `null` schema path; `report/html.py` diff read (`-` shown, else escaped as before) | Supported |
+| AC-031 reference pages | Verification report | Permitted later dependency: Documenter. Projection's reference pages generated (including `DomainObject.schema_path` now `str \| None`), every regenerated page committed, and CI's changed-file check after `just lint` passing |
+| AC-032 docs guide | Verification report | Permitted later dependency: Documenter. The guide, sidebar entry, README and docs updates, and `just docs-build` passing |
+| AC-033 mocked providers | Suite run below | Supported |
+| AC-034 quality gates | Suite, doctests, ruff, ty, interrogate below; Tester's `just lint`, `just test`, `just build`, wheel smoke test and `prek` on `7dde2b1` with the test change `291a2cd` commits | Supported for this phase; CI's changed-file check waits on AC-031 |
+| AC-035 neutrality | Search of the added `projecting/` lines | Supported (only "Examples" docstring headings matched) |
+| AC-036 no process terms | Search of every added line in `src`, `scripts`, `tests`, `examples`, `docs`, `README.md` since `11331f8` | Supported, no match |
+| AC-037 real runs | None in this phase | Permitted later dependency: the user's real runs at sign-off, with estimate and spend reported |
 
-Technical acceptance criteria: the design's AC-015 criterion (output type
-`WindowAnswer` for every schema; notes' schema unchanged) holds. The AC-017
-criterion ("no check, merge or validation failure raises") fails by F-005. The
-AC-003 and AC-005 criteria fail by F-001, F-003 and F-004.
+Technical acceptance criteria in the revised design all hold: AC-002 (no-fit
+value reported at its closest choice's failing locations), AC-003/AC-007,
+AC-003/AC-015 (every JSON object resolved or recorded; no citation property or
+copy/quote form in `value`), AC-004 (every citation, copy and quote checked),
+AC-005, AC-010/AC-011 (records merge by key or shared places whatever node
+describes the items; `null` never displaces a value), AC-006, AC-008/AC-026,
+AC-015 (`WindowAnswer` for every schema; notes' schema unchanged), AC-017 (no
+walk, check, merge or validation failure raises), AC-018, AC-024.
 
 ## Checks and Results
 
-All from `/Users/tzz/Projects/private/idi/pydelity` on HEAD `11331f8`, clean
+All from `/Users/tzz/Projects/private/idi/pydelity` on HEAD `291a2cd`, clean
 tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08.
 
-- `.venv/bin/pytest --numprocesses auto -q -p no:randomly tests`: exit 0, 510
+- `node .standards/bin/check.mjs`: passed (before and after this pass).
+- `.venv/bin/pytest --numprocesses auto -q -p no:randomly tests`: exit 0, 516
   passed.
+- `.venv/bin/pytest --doctest-modules src -q -p no:randomly`: 72 passed, 1
+  skipped.
 - `.venv/bin/ruff check src scripts tests`, `.venv/bin/ruff format --check src scripts tests`,
-  `.venv/bin/ty check`: all passed.
-- `node .standards/bin/check.mjs`: passed.
-- `git diff main...HEAD` added lines searched for AC/DEV/F IDs, dates, role
-  names, `KGForEd`, step numbers and "cycle": no match. `projecting/*.py`
-  searched for document types, languages and directions: only example pointers.
-- Reproducers, scratch scripts calling `merge_answers`, `run_projection_checks`,
-  `validate_value` and `answer_form` directly with hand-built places, windows,
-  schemas and answers, rerun by Reviewer with `.venv/bin/python`
-  (`/tmp/claude-501/mrev/t1_anyof_raw.py`, `t3_anyof_items.py`;
-  `/tmp/claude-501/projrev/t1_anyof_choice_no_type.py`,
-  `t5_untyped_object.py`, `t6_anyof_open_choices.py`, `t7_unknown_type.py`).
-  These folders are temporary; each finding states its input so it can be
-  rebuilt. Every schema used passes `check_keywords`, `check_keys` and
-  `check_verbatim` except F-005's, which is a kept proposal failing `keywords`
-  on purpose.
-- Not run: `just lint`, `just test`, `just build` (the Tester ran them on
-  `83d46b9`; `11331f8` adds no source change), Python 3.14, real providers.
+  `.venv/bin/ty check`: all passed. `.venv/bin/interrogate src`: 100%, tree
+  left clean.
+- Test validity: `tests/pydelity/projecting/test_projection.py` run with
+  `PYTHONPATH` set to the source of `11331f8` (extracted with `git archive`,
+  `pydelity.__file__` confirmed): the six new tests fail, the other 12 pass.
+  This confirms the Tester's claim that each new test observes its fix.
+- Reproducers: the first pass's 14 scripts, copied to
+  `/private/tmp/claude-501/s/427220629949/scratchpad/rev/` and run against both
+  the `11331f8` source and HEAD. Output differs only for the five findings'
+  cases (t1, t3, t5, t1-no-type, t6, t7) and the `null` case (t4), each now as
+  the revised design says; the other seven (baseline, nested keys, coverage,
+  `anyOf` variants, `$cites` collision, comparison form, target rule) are
+  unchanged.
+- New probes, `n1_probe.py` in the same folder:
+  1. A recursive document tree of six record kinds under `anyOf`, three of
+     them holding child blocks, depth 6, 4,095 records: `walk_answer` 2.1 s,
+     `run_projection_checks` 2.1 s, `merge_answers` with validation 3.9 s;
+     4,096 objects, 4,095 strings, no issue, no `$cites` or copy form in
+     `value`. The cost grows with records × depth × choices, not
+     exponentially.
+  2. Nested nullable records with an `enum` miss two levels down: one `shape`
+     failure and one `domain_invalid` at `/school/head/role`, text resolved,
+     every record recorded.
+  3. A nullable union of two record kinds (`anyOf` inside an `anyOf` choice):
+     resolved, `schema_path` `/$defs/org`, no issue.
+  4. A string under `anyOf` of a record and `null`: one "fits none of the
+     `anyOf` choices" problem naming each choice's first problem, in the checks
+     and in validation.
+- The first pass's merge fuzz (`fuzz.py`: random, often malformed answers over
+  keyed, positional, nested and recursive arrays): no exception, no duplicate
+  object ID, deterministic.
+- Process-term and neutrality searches as in the table above.
+- Not run by Reviewer: `just lint`, `just test`, `just build`, the wheel smoke
+  test and `prek`. Tester ran them on `7dde2b1` with the test change that
+  `291a2cd` commits; `291a2cd` changes only that test file and workflow
+  records, and the suite, ruff and ty pass on it here. Not run anywhere:
+  Python 3.14, real providers (AC-037).
+- Superseded: the first pass's results on `11331f8`.
 
 ## Findings
 
+No open findings. The five findings of the first pass are resolved.
+
 ### F-001 — A value under `anyOf` stays in answer form when anything inside it fails a check
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `DEVELOPER` `FailureType`:
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `DEVELOPER` `FailureType`:
 `IMPLEMENTATION`
 
-- **Reference:** `src/pydelity/projecting/validators.py:784-833`
-  (`_walk_choices`), `src/pydelity/projecting/merging.py:808-862` (`_read`
-  falls back to `_Plain`), HEAD `11331f8`. AC-002, AC-003, AC-005, AC-013,
-  AC-015; design **Merge** ("Each copy or quote is resolved ... each citation
-  property is removed").
-- **Failure case:** schema with `"school": {"anyOf": [{"$ref": "#/$defs/school"}, {"type": "null"}]}`,
-  the usual way to write a nullable record. `school` is a closed object with a
-  verbatim `name`, `level` with `enum ["primary", "secondary"]` and a
-  position-keyed `classes` array of objects with a verbatim `label`. A kept
-  answer gives `"level": "Primary"` (or leaves `level` out) and is otherwise
-  correct.
-- **Impact:** `domain.json`'s `value` holds the raw answer form under
-  `/school`: `$cites` arrays and `{"copy": "u1"}` objects instead of text.
-  `objects` holds only the root and `strings` is empty, so nothing under
-  `/school` has an ID or citations. The coverage report lists `u2` and `u3` as
-  uncited. The only issue is a misleading `domain_invalid` at `/school`
-  ("`$cites` is not a property of this object") instead of one at
-  `/school/level`. With two windows, the second window's new class is dropped
-  as a `values_differ`. A kept answer with a failure is an expected outcome of
-  real runs, so one small miss can ruin a whole subtree, up to the whole
-  document when the root's main record is nullable.
-- **Evidence:** `t1_anyof_raw.py`: the same bad answer with `school` as a
-  plain `$ref` (control) gives resolved text, four objects, three strings and
-  one `domain_invalid` at `/school/level`. Cause: `_walk_choices` keeps a
-  choice's walk only when it has no problem at all, so with any failure below
-  it nothing in the subtree is recorded, and `_read` writes unrecorded values
-  as given.
-- **Smallest correction:** when no choice fits, still walk the value with the
-  choice it fits best (for example the one whose type matches and with the
-  fewest problems), so copies resolve, citation properties are removed,
-  objects and strings are recorded, and the failure is reported at the leaf
-  that fails. Tester adds a regression test.
-- **Reassessment:** not yet.
+- **Reference:** first pass at HEAD `11331f8`:
+  `src/pydelity/projecting/validators.py:784-833` (`_walk_choices`),
+  `src/pydelity/projecting/merging.py:808-862`. AC-002, AC-003, AC-005,
+  AC-013, AC-015.
+- **Failure case:** `school` is `anyOf` of a `$ref` to a closed record and
+  `null`; a kept answer gives `"level": "Primary"` (an `enum` miss) or leaves
+  `level` out.
+- **Impact:** `value` held `$cites` and `{"copy": …}` under `/school`, nothing
+  under it had IDs or citations, the coverage report listed its places as
+  uncited, and the only issue was a misleading one at `/school`.
+- **Evidence:** reproducer `t1_anyof_raw.py`.
+- **Smallest correction:** walk a value that fits no choice with its closest
+  choice and report failures where they are found.
+- **Reassessment:** resolved at HEAD `291a2cd`. `_choose` in
+  `validators.py:453-529` picks every fitting choice, else the closest
+  admitting choice, and `_walk` reads the value with it. `t1_anyof_raw.py`
+  now gives resolved text, objects `/school` and both classes, three strings
+  and one `domain_invalid` at `/school/level`; a missing `level` is reported at
+  `/school` as "the object has no "level""; with two windows the second
+  window's class is kept and the only conflict is `level`. Probe n1 case 2
+  shows the same two levels down. Tester's nullable-record test fails on
+  `11331f8` and passes on HEAD.
 
 ### F-002 — Arrays whose items are an `anyOf` of objects are merged as plain values, so later windows' items are lost
 
-`Severity`: `P1` `Status`: `OPEN` `Owner`: `DEVELOPER` `FailureType`:
+`Severity`: `P1` `Status`: `RESOLVED` `Owner`: `DEVELOPER` `FailureType`:
 `IMPLEMENTATION`
 
-- **Reference:** `src/pydelity/projecting/validators.py:768`
-  (`ArrayItems.objects` looks only at `type` along the items' `$ref` chain),
-  `src/pydelity/projecting/merging.py:269` (`_combine`) and `:963`
-  (`_settle`), HEAD `11331f8`. AC-010, AC-011, AC-013, AC-015; design
-  **Merge** ("An array keyed by `"position"`, one with no usable `x-key` ...
-  items whose own citations ... share a place are one item").
-- **Failure case:** `"blocks": {"type": "array", "items": {"anyOf": [{"$ref": "#/$defs/paragraph"}, {"$ref": "#/$defs/note"}]}}`,
-  both closed objects with a verbatim field. The schema passes every
-  user-schema check; `check_keys` needs no `x-key` for it. Window A gives a
-  paragraph citing `u1` and a note citing `u2`; window B gives a paragraph
-  citing `u3`. The same applies to `items: {"anyOf": [{"$ref": ...}, {"type": "null"}]}`.
-- **Impact:** `value` keeps only window A's two items, with a `values_differ`
-  at `/blocks`. B's "Second paragraph." is lost and `u3` is reported uncited
-  although B cited it. Every window filling such an array after the first
-  loses its items.
-- **Evidence:** `t3_anyof_items.py` output: `{"blocks": [{"text": "First paragraph."}, {"note": "A note."}]}`
-  and one `values_differ`.
-- **Smallest correction:** treat an array as an array of objects when its
-  items' choices are objects (following `$ref` and `anyOf`, ignoring `null`
-  choices), so its items merge by key or shared places as the design says.
-  Tester adds a regression test.
-- **Reassessment:** not yet.
+- **Reference:** first pass at HEAD `11331f8`:
+  `src/pydelity/projecting/validators.py:768` (`ArrayItems.objects`),
+  `src/pydelity/projecting/merging.py:269` and `:963`. AC-010, AC-011,
+  AC-013, AC-015.
+- **Failure case:** `blocks` items are `anyOf` of two closed record kinds;
+  window A gives two items, window B a third.
+- **Impact:** B's item was dropped with a `values_differ`, and its place was
+  reported uncited.
+- **Evidence:** reproducer `t3_anyof_items.py`.
+- **Smallest correction:** merge arrays holding records item by item whatever
+  node describes their items.
+- **Reassessment:** resolved at HEAD `291a2cd`. `ArrayItems.objects` is gone;
+  `_combine` and `_settle` in `merging.py` merge arrays item by item when
+  either holds a record (`_holds_records`). `t3_anyof_items.py` now keeps all
+  three items, each with its own `{"$place":…}` ID, and no conflict. Tester's
+  two-record-kinds test fails on `11331f8` and passes on HEAD.
 
 ### F-003 — Object nodes without `"type": "object"` are not treated as objects
 
-`Severity`: `P2` `Status`: `OPEN` `Owner`: `ARCHITECT` `FailureType`:
+`Severity`: `P2` `Status`: `RESOLVED` `Owner`: `ARCHITECT` `FailureType`:
 `ARCHITECTURE`
 
-- **Reference:** design **Answer form** ("Each object node (one whose `type`
-  is or includes `object`) gains the citation property"); code following it at
-  `src/pydelity/projecting/prompts.py:448-451` and
-  `src/pydelity/projecting/validators.py:969` and `:995`, HEAD `11331f8`.
-  AC-003, AC-005, AC-015.
-- **Failure case:** the accepted subset requires `type` only at the root. (a)
-  A nested node `"school": {"properties": {"name": {"type": "string", "x-verbatim": true}}, "required": ["name"], "additionalProperties": false}`
-  with no `type`; answer `{"$cites": ["u-1"], "school": {"name": {"copy": "u-1"}}}`.
-  (b) Items `{"type": "object", "anyOf": [{"properties": {"name": ...}, "required": ["name"], "additionalProperties": false}, {...org...}]}`
-  in a position-keyed array: the choices carry no `type`.
-- **Impact:** (a) every check passes, yet `domain.json` holds
-  `{"school": {"name": {"copy": "u-1"}}}`, `strings` is empty, and the only
-  issue is `domain_invalid` "expected a string, got an object": wrong output.
-  (b) no answer can pass: with `$cites` each closed choice rejects it
-  (`shape`), without it `citations` fails. Every such window spends all its
-  check retries, each a request holding up to 128,000 output tokens, and a
-  false failure is listed.
-- **Evidence:** `t5_untyped_object.py` and `t1_anyof_choice_no_type.py`
-  outputs as above; `check_keywords`, `check_keys` and `check_verbatim` report
-  nothing for either schema. Choices that carry `"type": "object"` work.
-- **Smallest correction:** Architect defines which nodes are object nodes for
-  the answer form, the checks and the merge so that every schema the subset
-  allows works: at least nodes with object keywords (`properties`,
-  `required`, `additionalProperties`) and no `type`, and `anyOf` choices under
-  an object node, which must accept the citation property. Developer then
-  applies it.
-- **Reassessment:** not yet.
+- **Reference:** first pass: design **Answer form** (object nodes by `type`
+  only), blob `5ffd42c34383`; code at HEAD `11331f8`. AC-003, AC-005, AC-015.
+- **Failure case:** (a) a nested record node with `properties` and no `type`;
+  (b) untyped `anyOf` choices under a typed object item of a position-keyed
+  array.
+- **Impact:** (a) `value` kept `{"copy": …}` with no issue but a type
+  mismatch; (b) no answer could pass, so every such window spent all its
+  retries.
+- **Evidence:** reproducers `t5_untyped_object.py`,
+  `t1_anyof_choice_no_type.py`.
+- **Smallest correction:** define object nodes to include untyped nodes with
+  object keywords and untyped choices, then apply it.
+- **Reassessment:** resolved. The design (blob `3d5cc8cd714c`, **Answer
+  form**, **Walking an answer**) defines an object node as one whose `type`
+  includes `object` or an untyped node with `properties`, `required` or
+  `additionalProperties`, choices and `$defs` included, and makes every
+  non-copy JSON object a record. `object_node` in `prompts.py` and the walk
+  apply it. `t5_untyped_object.py`: the answer form gives `school` `$cites`,
+  the copy resolves, and an answer without `school`'s citations now fails
+  `citations`. `t1_anyof_choice_no_type.py`: each choice gets `$cites`, and
+  the answer with citations passes all four checks. Tester's untyped-records
+  test fails on `11331f8` and passes on HEAD.
 
 ### F-004 — Only the first `anyOf` choice a value fits is walked, so properties of later open choices are never checked or resolved
 
-`Severity`: `P2` `Status`: `OPEN` `Owner`: `ARCHITECT` `FailureType`:
+`Severity`: `P2` `Status`: `RESOLVED` `Owner`: `ARCHITECT` `FailureType`:
 `ARCHITECTURE`
 
-- **Reference:** design **Checks** ("at an `anyOf` it takes the first branch
-  the value fits"); code at `src/pydelity/projecting/validators.py:784-833`,
-  HEAD `11331f8`. AC-004, AC-005, AC-015.
-- **Failure case:** `"contact": {"anyOf": [{"type": "object", "properties": {"phone": V}, "required": ["phone"]}, {"type": "object", "properties": {"email": V}, "required": ["email"]}]}`
-  with `V` a verbatim string and no `additionalProperties: false` on the
-  choices. Answer gives both `phone` (copy of `u-1`) and `email` (copy of
-  `u-9`, a place that does not exist, or of `u-2`, a real one).
-- **Impact:** every check passes, including `places` with a missing place.
-  `domain.json` holds `"email": {"copy": "u-9"}` (or `{"copy": "u-2"}`)
-  unresolved, with no issue at all: silent wrong output.
-- **Evidence:** `t6_anyof_open_choices.py` output as above.
-- **Smallest correction:** Architect revises the `anyOf` rule so that every
-  property a value holds is walked with a choice that defines it (for
-  example, walk every choice the value fits, or prefer the choice that
-  defines the most of the value's properties), and so that F-001's no-fit
-  case is defined. Developer then applies it.
-- **Reassessment:** not yet.
+- **Reference:** first pass: design **Checks** ("at an `anyOf` it takes the
+  first branch the value fits"), blob `5ffd42c34383`. AC-004, AC-005, AC-015.
+- **Failure case:** `contact` is `anyOf` of two open records naming `phone`
+  and `email`; the answer copies `email` from a missing place.
+- **Impact:** every check passed and `value` kept `{"copy": "u-9"}` with no
+  issue.
+- **Evidence:** reproducer `t6_anyof_open_choices.py`.
+- **Smallest correction:** walk every property with a choice that defines it,
+  and define the no-fit case.
+- **Reassessment:** resolved. The design's **Walking an answer** chooses every
+  fitting choice and defines the closest-choice and fits-none cases; `_walk`
+  applies every chosen node. `t6_anyof_open_choices.py`: the copy of `u-9`
+  fails `places` and resolves to `null`; a copy of `u-2` resolves to its text.
+  Tester's open-record test (sent back once, then filled) fails on `11331f8`
+  and passes on HEAD.
 
 ### F-005 — An unknown type name in a kept proposal makes the checks raise `KeyError`
 
-`Severity`: `P2` `Status`: `OPEN` `Owner`: `DEVELOPER` `FailureType`:
+`Severity`: `P2` `Status`: `RESOLVED` `Owner`: `DEVELOPER` `FailureType`:
 `IMPLEMENTATION`
 
-- **Reference:** `src/pydelity/projecting/validators.py:657` (and `:519`),
-  `_TYPE_NAMES[name]`, HEAD `11331f8`. AC-016, AC-017; design criterion
-  "AC-017: no check, merge or validation failure raises".
-- **Failure case:** a proposed schema the proposer never fixed, still failing
-  `keywords` with `"date": {"type": "date"}`, is kept with its issue, as the
-  domain schema step allows for proposals (user and edited schemas must pass
-  `keywords`). An answer gives `"date": "1 May 2026"`.
-- **Impact:** `run_projection_checks` and `validate_value` raise `KeyError:
-  'date'`, an unexpected error rather than a listed failure, so the run fails
-  after spending on the earlier steps and on the window request.
-- **Evidence:** `t7_unknown_type.py`: both calls raise `KeyError 'date'`.
-- **Smallest correction:** treat a type name outside the subset as one no
-  value fits, or skip it, without raising, so the value is listed as a check
-  failure or `domain_invalid`. Tester adds a regression test.
-- **Reassessment:** not yet.
+- **Reference:** first pass at HEAD `11331f8`:
+  `src/pydelity/projecting/validators.py:657` and `:519`. AC-016, AC-017.
+- **Failure case:** a kept proposal with `"date": {"type": "date"}`.
+- **Impact:** `run_projection_checks` and `validate_value` raised `KeyError`,
+  failing the run.
+- **Evidence:** reproducer `t7_unknown_type.py`.
+- **Smallest correction:** treat type names outside the subset without
+  raising.
+- **Reassessment:** resolved. `_types` in `validators.py:1034-1053` drops names
+  outside the subset, and every other keyword read checks its value's shape.
+  `t7_unknown_type.py`: all checks pass and validation reports nothing, with no
+  exception. The merge fuzz and Tester's 32-value crash probe raise nothing.
+  Tester's unknown-type test (a full run with the kept proposal) fails on
+  `11331f8` and passes on HEAD.
 
 ## Questions, Limitations, and Later Dependencies
 
-- Not findings under the scope's review rule (each costs at most retries or
-  is listed, or follows the approved design):
-  - A nullable field that an earlier window answers `null` and a later window
-    fills is kept as `null`, with a `values_differ` listing the real value.
-    This follows the design's "earliest window's value is kept" and AC-010.
-    Architect may want to treat `null` as "nothing here" while revising
-    F-003 and F-004.
+- First-pass observations, rechecked:
+  - A nullable field that one window gives as `null` and a later window fills:
+    resolved by the revised design (`null` gives way). It hides no
+    disagreement, since the projector is told to give `null` only where the
+    window does not give the value.
   - The comparison form drops a list marker only at a line start, so a quote
-    that joins two cited places with a space, where the second starts with a
-    marker character, fails `verbatim` and costs retries. It follows the
-    design's comparison form.
-  - The verifier prompt's example pointer `/grades/0/name` hints at a
-    document type; it is an example only.
-- Test coverage: Tester's AC-015 evidence covers `anyOf` beside `type` with
-  typed object choices and recursion only. Tests for F-001 to F-005 belong to
-  the rerun through `TESTING`.
-- Permitted later dependencies: AC-031 and AC-032 (Documenter: generated
-  reference pages committed with CI's changed-file check passing; the guide,
-  sidebar, README and docs updates with `just docs-build` passing). AC-037
-  (the user's real runs on Anthropic models at sign-off, with estimate and
-  spend reported).
+    joining two places with a space, where the second starts with a marker
+    character, fails `verbatim` and costs retries. Unchanged; it follows the
+    design and is not a finding under the scope's review rule.
+  - The verifier prompt's example pointer `/grades/0/name` is an example only.
+- Not findings under the scope's review rule (each follows the revised design
+  and is listed in its **Risks and Follow-up**):
+  - Walking cost: about 2 s per walk for 4,095 records in a recursive union of
+    six kinds (probe n1 case 1), growing with records × depth × choices. A
+    window's answer is bounded by `WINDOW_CHARS`, so the checks stay small;
+    the merge and validation of a very large document can take several seconds
+    of CPU once per merge. No input found makes it grow faster.
+  - Records of two different kinds that windows give at one location merge
+    property by property; the result is listed as `domain_invalid`, not as a
+    `values_differ`.
+  - A schema whose `anyOf` choice leads back to itself at the same value is
+    treated as fitting there (Developer's loop guard). Only self-referring
+    unions do this; no schema the release targets was found to.
+- Permitted later dependencies:
+  - AC-031 (Documenter): projection's reference pages generated by
+    `scripts/generate_reference_docs.py`, including the nullable
+    `DomainObject.schema_path`, every regenerated page committed, and CI's
+    changed-file check after `just lint` passing.
+  - AC-032 (Documenter): the projection guide in the sidebar, README and docs
+    updates, and `just docs-build` passing.
+  - AC-037 (the user): real runs on Anthropic models reviewed at sign-off, with
+    estimate and spend reported.
 - No blocking user question.
 
 ## Progress and Conclusion
 
-- Inspection of the active contract and branch is complete for this pass.
-  Five findings are open: F-001, F-002 and F-005 (Developer), F-003 and F-004
-  (Architect).
-- Gate: not passed. Routed as an `ARCHITECTURE` failure to `ARCHITECTING`,
-  since F-003 and F-004 come from design rules (object nodes by `type`,
-  first-fitting `anyOf` choice) and the same rules shape the fixes for F-001
-  and F-002. The rerun through `DEVELOPING` covers all open Developer
-  findings, then `TESTING`, then a return here.
-- Next action on resume: recheck each finding against its failure case and
-  its affected boundaries (merge, coverage, checks, answer form), reconcile
-  changed inputs, rerun the suite and the reproducers, and reassess AC-002 to
-  AC-005, AC-010, AC-011, AC-013, AC-015 to AC-017.
-- Plain-language summary: the work cannot move forward yet. Projection works
-  well on the schemas the tests use, and the step's wiring (settings, pause,
-  cost estimate, spend limit, reuse, CLI, Python, report) checked out. But
-  schemas that use `anyOf` (for example "a record or nothing", or "one of
-  several record kinds"), or that leave out `"type": "object"` on inner
-  records, can produce a `domain.json` with unfinished placeholders instead of
-  the document's text, drop content from later sections, or waste retries on
-  answers that can never pass. One rare bad proposal can crash the run. The
-  design needs to say how these schema shapes are handled, then the code and
-  tests follow.
+- Second pass complete. Inputs changed since the first pass were reconciled:
+  the scope and context are unchanged; the design, plan, verification report,
+  five source files and the projection test file changed, as listed above. The
+  first pass's conclusions for ACs whose code did not change are kept, since
+  their supporting code, tests and contract are unchanged and the full suite
+  passes on HEAD.
+- Each finding was rechecked against its original failure case and its
+  affected boundaries (answer form, the four checks, merge, coverage,
+  validation, report). All five are resolved; no new material finding.
+- Gate: passed. Every current AC and relevant technical criterion is supported
+  or is a permitted later dependency (AC-031, AC-032 with Documenter; AC-037
+  with the user). Recovery is inactive. Normal forward handoff to
+  `DOCUMENTING`.
+- Plain-language summary: the work can move forward to documentation. The
+  problems found last time are fixed: schemas that use "a record or nothing",
+  "one of several record kinds", open records, or inner records without
+  `"type": "object"` now give `domain.json` the document's real text, keep
+  every window's items, check every citation, and list a wrong value where it
+  is wrong. A proposal with an unknown type name no longer crashes the run.
+  New tests prove each fix, and a large nested test document ran correctly in
+  a few seconds. Still to come: the reference pages and guide (Documenter),
+  and the real runs with Anthropic models at sign-off. Passing this review does
+  not finish the cycle.
