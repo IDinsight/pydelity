@@ -117,6 +117,12 @@ TYPICAL_TRANSLATION_OUTPUT_TOKENS = 8_000
 # estimate.
 TYPICAL_VERDICT_OUTPUT_TOKENS = 3_000
 
+# The output tokens of a typical window answer beyond its text, thinking included,
+# for the estimate. It is not measured yet. An answer repeats the window's printed
+# text, counted at `TEXT_CHARS_PER_OUTPUT_TOKEN`, inside the schema's structure, with
+# the places each value cites.
+TYPICAL_WINDOW_OUTPUT_TOKENS = 4_000
+
 # Returns whether a run may exceed max_cost, given the warning's details.
 type OverMaxCostDecision = Callable[[MaxCostWarning], bool]
 
@@ -526,6 +532,28 @@ class SpendGuard:
             self._reserved -= held
 
 
+@dataclass(frozen=True)
+class WindowRequestSize:
+    """How large one projection window's requests are, for projection's estimate.
+
+    Attributes
+    ----------
+    answered
+        Whether the window's answer is saved, so only the verifier's request is
+        needed.
+    chars
+        The projector's instructions, with the answer form, the window's text and
+        the answer format, in characters.
+    printed_chars
+        The printed characters of the window's units, which an answer's text roughly
+        matches.
+    """
+
+    answered: bool
+    chars: int
+    printed_chars: int
+
+
 def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
     *,
     chains: Sequence[AssemblyRequestSize],
@@ -815,6 +843,80 @@ def estimate_page_breaks(
         requests_max=requests_max,
         reused=not breaks,
         verifier=verify and bool(breaks),
+    )
+
+
+def estimate_projection(
+    *, config: Config, windows: Sequence[WindowRequestSize]
+) -> StepEstimate:
+    """Estimate what projection will cost, before anything is spent.
+
+    Each request's input tokens are its size divided by `PROMPT_CHARS_PER_TOKEN`.
+    The expected cost is one projector request per window whose answer is not saved.
+    Its output is the window's printed characters divided by
+    `TEXT_CHARS_PER_OUTPUT_TOKEN`, plus `TYPICAL_WINDOW_OUTPUT_TOKENS`, up to
+    ``max_output_tokens``. While projection's verifier is on, each window also has
+    one verifier request, which sends the same request with the answer added and
+    gives a verdict as long as the answer. The expected cost prices the input at the
+    plain input price, where a provider can charge part of it as a cache read or
+    write, so it can come out lower or higher than what the step pays. The request
+    count is the first request and every check retry of each.
+
+    Parameters
+    ----------
+    config
+        The run's settings, with projection's model and settings.
+    windows
+        The size of each window to ask for its answer, or whose saved answer the
+        verifier is to review.
+
+    Returns
+    -------
+    StepEstimate
+        The step's expected cost and request count; reused when nothing is to be
+        sent.
+    """
+
+    model = config.projection_model.setting
+    settings = config.advanced.projection
+    verify = config.verify_projection
+    expected: list[Decimal | None] = []
+    for window in windows:
+        tokens = math.ceil(window.chars / PROMPT_CHARS_PER_TOKEN)
+        answer = min(
+            settings.max_output_tokens,
+            math.ceil(window.printed_chars / TEXT_CHARS_PER_OUTPUT_TOKEN)
+            + TYPICAL_WINDOW_OUTPUT_TOKENS,
+        )
+        if not window.answered:
+            expected.append(
+                _price(
+                    config=config,
+                    input_tokens=tokens,
+                    model=model,
+                    output_tokens=answer,
+                )
+            )
+        if verify:
+            expected.append(
+                _price(
+                    config=config,
+                    input_tokens=tokens + answer,
+                    model=model,
+                    output_tokens=answer,
+                )
+            )
+    asked = sum(not window.answered for window in windows)
+    reviewed = len(windows) if verify else 0
+    return StepEstimate(
+        breaks=None,
+        expected_usd=_sum_or_none(expected),
+        model=model,
+        name="projection",
+        pages=None,
+        requests_max=(asked + reviewed) * (settings.check_retries + 1),
+        reused=not windows,
+        verifier=verify and bool(windows),
     )
 
 

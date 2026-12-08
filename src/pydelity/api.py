@@ -22,6 +22,9 @@ works anywhere.
 - `propose_schema` proposes the domain schema, a JSON Schema for the PDF's content,
   running or reusing the earlier steps first, and saves it as
   ``schema_proposed.json`` with ``schema_notes.json``.
+- `project` fills the domain schema with the document's content, running or reusing
+  the earlier steps first, and saves it as ``domain.json`` with
+  ``domain_coverage.json``.
 - `run` runs the whole pipeline and records it in ``run.json`` and ``report.html``.
 - `load` reads an output folder back.
 
@@ -58,11 +61,13 @@ from pydelity.pipeline.runner import (
     run_measure,
     run_page_breaks_step,
     run_pipeline,
+    run_projection_step,
     run_schema_step,
     run_survey_step,
     run_translation_step,
 )
 from pydelity.pipeline.schemas import RunResult
+from pydelity.projecting.schemas import DomainFile
 from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.surveying.schemas import PdfFacts, PdfSurvey
 from pydelity.utils.coroutines import run_sync
@@ -226,7 +231,9 @@ async def aestimate(
     ``translate_to`` is set, it covers translation whenever the run would reach it,
     from the saved ``document.json`` when assembly would reuse it, and otherwise from
     every page's stored text. Unless ``document_only`` is on, it covers the domain
-    schema whenever the run would reach it, the same way. No API key is needed.
+    schema whenever the run would reach it, the same way, and unless
+    ``schema_only`` is also off, projection, from the saved notes when the domain
+    schema would reuse them. No API key is needed.
 
     Parameters
     ----------
@@ -361,6 +368,94 @@ async def ameasure(
     return await run_measure(config=resolved)
 
 
+async def aproject(
+    pdf: str | os.PathLike[str] | None = None,
+    *,
+    allow_over_max_cost: bool = False,
+    config: ConfigSource | None = None,
+    **settings: object,
+) -> DomainFile | None:
+    """Fill the domain schema with a PDF's content, running earlier steps first.
+
+    The steps up to the domain schema run or are reused as `apropose_schema` runs
+    them. Then projection fills the domain schema from ``document.json``. Each
+    section of the outline, and each unit or box the notes place on its own, is
+    filled in its own request, a window, cut into chunks when it is long. The model
+    copies or quotes the printed text and cites the places each value comes from.
+    Each window's answer is saved in ``projection/``, the answers merged in
+    ``domain.json``, and the content nothing cites in ``domain_coverage.json``. A
+    window's answer is reused when its printed text, the schema, the notes and
+    projection's settings are unchanged, so a run after an interruption asks only
+    for the windows with no saved answer. ``document_only`` and ``schema_only`` are
+    ignored. With ``pages`` set, nothing is filled unless the document is
+    assembled, as in `aassemble`. It never pauses, writes no ``run.json`` and no
+    report, and does not prompt for input.
+
+    Parameters
+    ----------
+    pdf
+        The PDF. Overrides a ``pdf`` in ``config``.
+    allow_over_max_cost
+        Whether to continue, with a warning, when the run could exceed ``max_cost``.
+        If false, such a run raises `BudgetExceededError` instead.
+    config
+        A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
+        of settings.
+    **settings
+        Settings by name, such as ``schema="my_schema.json"`` or
+        ``advanced={"projection": {"verify": True}}``. They override ``config``.
+
+    Returns
+    -------
+    DomainFile | None
+        The filled domain, or ``None`` when a page has no current page file.
+
+    Raises
+    ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
+    BudgetExceededError
+        If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
+    ConfigError
+        Listing every invalid setting, or naming a config file that cannot be read,
+        or ``pages`` naming a page past the PDF's last page. Also before any request,
+        naming the file and each problem, when the ``schema`` file or an edited
+        ``schema_proposed.json`` is not valid JSON or fails a check.
+    ExtractionError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a page.
+    MissingApiKeyError
+        If the API key of a step's provider is not set.
+    PageBreakError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a break.
+    PdfError
+        If the PDF is empty, password-protected or cannot be opened.
+    ProjectionError
+        If projection's model refuses, runs out of output tokens, or never gives a
+        usable answer for a window.
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large, or
+        a request fails after the provider retries.
+    SchemaError
+        If the domain schema's model refuses, runs out of output tokens, or never
+        gives a usable answer.
+    SurveyError
+        If the survey's model refuses, runs out of output tokens, or never gives an
+        answer that matches the survey's answer format.
+    TranslationError
+        If ``translate_to`` is set and the model refuses, runs out of output tokens,
+        or never gives a usable answer for a batch of texts or translations.
+    """
+
+    resolved = _resolve(config=config, pdf=pdf, settings=settings)
+    return await run_projection_step(
+        config=resolved, decide_over_max_cost=_fixed_decision(allow_over_max_cost)
+    )
+
+
 async def apropose_schema(
     pdf: str | os.PathLike[str] | None = None,
     *,
@@ -472,17 +567,20 @@ async def arun(
     ``document.json``, the whole PDF as one document in reading order. A PDF of one
     page has no breaks and is assembled. While ``translate_to`` is set, translation
     then adds each text's translation to ``document.json``, or reuses the saved
-    translations. Last, unless ``document_only`` is on, the domain schema proposes a
+    translations. Then, unless ``document_only`` is on, the domain schema proposes a
     JSON Schema for the document's content, or maps the document to your ``schema``
     or an edited ``schema_proposed.json``, as `apropose_schema` does; a schema of yours
-    is checked before any request. With ``pause`` on, the default, a run that made a
-    new survey or wrote new page files or verdict files ends there with status
-    ``paused``, so that output can be checked before the next step is paid for, and
-    the next run goes on. A run also pauses before translation and the domain schema
-    when assembly asked the model for a decision, a chain or the outline, and before
-    the domain schema when translation asked for new translations. The run is
-    recorded in ``run.json`` and ``report.html``, also when it fails, stops or
-    pauses, and does not prompt for input.
+    is checked before any request. Last, unless ``document_only`` or ``schema_only``
+    is on, projection fills the domain schema and writes ``domain.json`` and
+    ``domain_coverage.json``, as `aproject` does. With ``pause`` on, the default, a
+    run that made a new survey or wrote new page files or verdict files ends there
+    with status ``paused``, so that output can be checked before the next step is
+    paid for, and the next run goes on. A run also pauses before translation and the
+    later steps when assembly asked the model for a decision, a chain or the
+    outline, before the domain schema when translation asked for new translations,
+    and before projection when the domain schema asked for a proposal or a mapping.
+    The run is recorded in ``run.json`` and ``report.html``, also when it fails,
+    stops or pauses, and does not prompt for input.
 
     Parameters
     ----------
@@ -503,7 +601,8 @@ async def arun(
     -------
     RunResult
         The run's record, facts, survey, selected pages' page files, verdict files,
-        document, domain schema notes and the output folder's ledger.
+        document, domain schema notes, filled domain, coverage report and the
+        output folder's ledger.
 
     Raises
     ------
@@ -528,6 +627,9 @@ async def arun(
         answer for a break.
     PdfError
         If the PDF is empty, password-protected or cannot be opened.
+    ProjectionError
+        If projection's model refuses, runs out of output tokens, or never gives a
+        usable answer for a window.
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large, or
         a request fails after the provider retries.
@@ -584,7 +686,8 @@ async def arun_with_questions(
     -------
     RunResult
         The run's record, facts, survey, selected pages' page files, verdict files,
-        document, domain schema notes and the output folder's ledger.
+        document, domain schema notes, filled domain, coverage report and the
+        output folder's ledger.
 
     Raises
     ------
@@ -609,6 +712,9 @@ async def arun_with_questions(
         answer for a break.
     PdfError
         If the PDF is empty, password-protected or cannot be opened.
+    ProjectionError
+        If projection's model refuses, runs out of output tokens, or never gives a
+        usable answer for a window.
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large, or
         a request fails after the provider retries.
@@ -1084,6 +1190,85 @@ def measure(
     return run_sync(ameasure, config=config, pdf=pdf, **settings)
 
 
+def project(
+    pdf: str | os.PathLike[str] | None = None,
+    *,
+    allow_over_max_cost: bool = False,
+    config: ConfigSource | None = None,
+    **settings: object,
+) -> DomainFile | None:
+    """Fill a PDF's domain schema (the sync version of `aproject`).
+
+    Parameters
+    ----------
+    pdf
+        The PDF. Overrides a ``pdf`` in ``config``.
+    allow_over_max_cost
+        Whether to continue, with a warning, when the run could exceed ``max_cost``.
+        If false, such a run raises `BudgetExceededError` instead.
+    config
+        A JSON or YAML config file, a `pydelity.config.schemas.Config`, or a mapping
+        of settings.
+    **settings
+        Settings by name. They override ``config``.
+
+    Returns
+    -------
+    DomainFile | None
+        The filled domain, or ``None`` when a page has no current page file.
+
+    Raises
+    ------
+    AssemblyError
+        If a verdict file is missing, damaged or out of date, the model refuses,
+        runs out of output tokens, or never gives a usable answer for a chain, or
+        the assembled document does not hold every piece of page content once.
+    BudgetExceededError
+        If the run could go over ``max_cost`` and ``allow_over_max_cost`` is not set.
+    ConfigError
+        Listing every invalid setting, or naming a config file that cannot be read,
+        or ``pages`` naming a page past the PDF's last page. Also before any request,
+        naming the file and each problem, when the ``schema`` file or an edited
+        ``schema_proposed.json`` is not valid JSON or fails a check.
+    ExtractionError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a page.
+    MissingApiKeyError
+        If the API key of a step's provider is not set.
+    PageBreakError
+        If a model refuses, runs out of output tokens, or never gives a usable
+        answer for a break.
+    PdfError
+        If the PDF is empty, password-protected or cannot be opened.
+    ProjectionError
+        If projection's model refuses, runs out of output tokens, or never gives a
+        usable answer for a window.
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large, or
+        a request fails after the provider retries.
+    RuntimeError
+        If called while an event loop is running, as in Jupyter or async code. Use
+        ``await pydelity.aproject(...)`` there instead.
+    SchemaError
+        If the domain schema's model refuses, runs out of output tokens, or never
+        gives a usable answer.
+    SurveyError
+        If the survey's model refuses, runs out of output tokens, or never gives an
+        answer that matches the survey's answer format.
+    TranslationError
+        If ``translate_to`` is set and the model refuses, runs out of output tokens,
+        or never gives a usable answer for a batch of texts or translations.
+    """
+
+    return run_sync(
+        aproject,
+        allow_over_max_cost=allow_over_max_cost,
+        config=config,
+        pdf=pdf,
+        **settings,
+    )
+
+
 def propose_schema(
     pdf: str | os.PathLike[str] | None = None,
     *,
@@ -1189,7 +1374,8 @@ def run(
     -------
     RunResult
         The run's record, facts, survey, selected pages' page files, verdict files,
-        document, domain schema notes and the output folder's ledger.
+        document, domain schema notes, filled domain, coverage report and the
+        output folder's ledger.
 
     Raises
     ------
@@ -1214,6 +1400,9 @@ def run(
         answer for a break.
     PdfError
         If the PDF is empty, password-protected or cannot be opened.
+    ProjectionError
+        If projection's model refuses, runs out of output tokens, or never gives a
+        usable answer for a window.
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large, or
         a request fails after the provider retries.

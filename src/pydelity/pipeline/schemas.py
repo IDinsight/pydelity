@@ -17,6 +17,7 @@ from pydelity.assembling.schemas import DocumentFile
 from pydelity.costs.schemas import LedgerEntry, Money
 from pydelity.errors import WarningCode
 from pydelity.extracting.schemas import PageFile
+from pydelity.projecting.schemas import DomainCoverageFile, DomainFile
 from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.providers.profiles import PdfTransport
 from pydelity.review import ReviewIssue
@@ -215,6 +216,17 @@ class RunResult(BaseModel):
     reused, and ``None`` when assembly was skipped. `pydelity.load` returns it only
     when it was made from the PDF in ``pdf_facts.json`` and from every page file and
     verdict file it returns."""
+
+    domain: DomainFile | None
+    """The contents of ``domain.json``. A run returns the domain projection wrote
+    or reused, and ``None`` when the step was skipped or not part of the run.
+    `pydelity.load` returns it only when it was made from the ``document.json`` it
+    returns, as written, and from the notes it returns, and the coverage report
+    describes it."""
+
+    domain_coverage: DomainCoverageFile | None
+    """The contents of ``domain_coverage.json``, returned with ``domain`` and only
+    when it describes it."""
 
     facts: PdfFacts | None
     """The contents of ``pdf_facts.json``."""

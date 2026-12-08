@@ -59,8 +59,8 @@ class ExitCode(IntEnum):
 
     FAILED = 1
     """The run failed: a provider error, a survey, page extraction, page-break
-    verification, assembly, translation or domain schema error, or an unexpected
-    error."""
+    verification, assembly, translation, domain schema or projection error, or an
+    unexpected error."""
 
     INTERRUPTED = 130
     """The run was interrupted with Ctrl+C."""

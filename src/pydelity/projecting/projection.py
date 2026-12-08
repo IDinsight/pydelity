@@ -34,8 +34,10 @@ emptied when the step runs, before its requests.
 # Standard Library
 import asyncio
 import hashlib
+import json
+import math
 
-from collections.abc import Coroutine, Sequence
+from collections.abc import Coroutine, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from importlib.metadata import version
@@ -43,6 +45,7 @@ from pathlib import Path
 
 # Third Party Library
 from loguru import logger
+from pydantic import JsonValue
 
 # Package Library
 from pydelity.assembling.assembly import DOCUMENT_FILE_NAME
@@ -54,6 +57,7 @@ from pydelity.assembling.schemas import (
     VerifierOutcome,
 )
 from pydelity.config.schemas import Config
+from pydelity.costs.budget import WindowRequestSize
 from pydelity.projecting.llm import (
     WindowRequest,
     ask_projector,
@@ -70,6 +74,7 @@ from pydelity.projecting.places import (
     document_places,
     make_windows,
     place_units,
+    printed_texts,
 )
 from pydelity.projecting.prompts import (
     PROMPT_VERSION,
@@ -84,6 +89,7 @@ from pydelity.projecting.schemas import (
     DomainFile,
     DomainInputs,
     ProjectionSettings,
+    WindowAnswer,
     WindowAnswerFile,
     WindowInputs,
     WindowVerifierVerdict,
@@ -96,6 +102,7 @@ from pydelity.schema_versions import (
     DOMAIN_SCHEMA_VERSION,
     PROJECTION_ANSWER_SCHEMA_VERSION,
 )
+from pydelity.surveying.schemas import Facts
 from pydelity.utils.answers import (
     answer_file_name,
     clear_answers,
@@ -106,9 +113,24 @@ from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
 from pydelity.utils.fingerprints import fingerprint
 from pydelity.utils.prompts import PromptPair
+from pydelity.verifying.prompts import json_line
+
+# The characters of the answer form of a schema the domain schema has yet to
+# propose, for the estimate. It is not measured yet.
+_TYPICAL_FORM_CHARS = 8_000
+
+# The printed characters of a typical window, for counting windows before the notes
+# exist. It is not measured yet. A window holds the units of one section, or of one
+# part placed on its own.
+_TYPICAL_WINDOW_CHARS = 4_000
 
 # A window answer's kind, the start of its answer file's name.
 _WINDOW_KIND = "window"
+
+# Characters of a window's text per printed character, for the estimate before the
+# notes exist. Each unit's line gives its ID, kind, pages and places around its
+# text. The scanned 1965 IRS form in the tests gives about 3.8.
+_WINDOW_TEXT_CHARS_PER_PRINTED_CHAR = 4
 
 # The coverage report's file name in the output folder.
 DOMAIN_COVERAGE_FILE_NAME = "domain_coverage.json"
@@ -968,3 +990,98 @@ def plan_projection(
     if not quiet:
         _log_plan(plan)
     return plan
+
+
+def window_request_sizes(plan: ProjectionPlan) -> list[WindowRequestSize]:
+    """Size the requests projection's plan makes, for the estimate.
+
+    Parameters
+    ----------
+    plan
+        Projection's plan.
+
+    Returns
+    -------
+    list[WindowRequestSize]
+        One size per window a request is planned for, in window order, answered when
+        only the verifier's review is to be sent.
+    """
+
+    answer_format = len(json.dumps(WindowAnswer.model_json_schema()))
+    return [
+        WindowRequestSize(
+            answered=planned.saved is not None,
+            chars=len(planned.request.prompts.system_message)
+            + len(planned.request.prompts.user_message)
+            + answer_format,
+            printed_chars=planned.request.window.chars,
+        )
+        for planned in plan.pending
+    ]
+
+
+def window_request_sizes_before_notes(
+    *,
+    config: Config,
+    document: DocumentFile | None,
+    facts: Facts,
+    schema: Mapping[str, JsonValue] | None,
+) -> list[WindowRequestSize]:
+    """Size projection's requests before ``schema_notes.json`` exists.
+
+    The reading flow's printed characters, or the text layer's before
+    ``document.json`` exists, are split into windows of about `_TYPICAL_WINDOW_CHARS`
+    each. A window's text is counted as `_WINDOW_TEXT_CHARS_PER_PRINTED_CHAR`
+    characters for each printed one. The answer form is the given schema's, or
+    `_TYPICAL_FORM_CHARS` long when the domain schema is to propose one.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+    document
+        The document, when ``document.json`` exists, else ``None``.
+    facts
+        The measured facts, for each page's text-layer characters.
+    schema
+        The user's schema or the edited proposal, or ``None`` when the domain schema
+        is to propose one.
+
+    Returns
+    -------
+    list[WindowRequestSize]
+        One size per expected window, at least one before ``document.json`` exists,
+        and none for a document with no unit in its reading flow.
+    """
+
+    if document is None:
+        printed = sum(page.text.chars for page in facts.pages)
+    elif not document.units:
+        return []
+    else:
+        printed = sum(
+            len(text.text) for unit in document.units for text in printed_texts(unit)
+        )
+    if schema is None:
+        citation, form = citation_property({}), _TYPICAL_FORM_CHARS
+    else:
+        citation, form = citation_property(schema), len(json_line(answer_form(schema)))
+    fixed = (
+        len(
+            projector_instructions(
+                config.advanced.projection.instructions, citation=citation, form={}
+            )
+        )
+        + form
+        + len(json.dumps(WindowAnswer.model_json_schema()))
+    )
+    count = max(1, math.ceil(printed / _TYPICAL_WINDOW_CHARS))
+    share = printed // count
+    return [
+        WindowRequestSize(
+            answered=False,
+            chars=fixed + share * _WINDOW_TEXT_CHARS_PER_PRINTED_CHAR,
+            printed_chars=share,
+        )
+        for _ in range(count)
+    ]

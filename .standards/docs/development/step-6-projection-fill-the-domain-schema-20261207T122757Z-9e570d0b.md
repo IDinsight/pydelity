@@ -463,7 +463,7 @@ installed tree):
 
 ### DEV-006 — Pipeline, Python API and CLI
 
-`Status`: `PENDING` `Depends On`: `DEV-005` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-005` `Acceptance`:
 `AC-018, AC-022, AC-023, AC-024, AC-025, AC-026, AC-027, AC-028, AC-029`
 
 **Goal**
@@ -488,6 +488,12 @@ review list, `RunResult` fields, `load`, Python pair and CLI.
   `ProjectionError`, `DomainFile` and `DomainCoverageFile`.
 - `MODIFY` `src/pydelity/cli.py`: `--schema-only`/`-so`, the summary line and
   `ProjectionError` handling.
+- `MODIFY` `src/pydelity/projecting/projection.py`: `window_request_sizes` and
+  `window_request_sizes_before_notes`, which size the estimate's requests, with
+  their constants, as the other steps' modules size theirs.
+- `MODIFY` `src/pydelity/providers/factory.py`: `build_model` takes
+  `ProjectionConfig`.
+- `MODIFY` `src/pydelity/errors.py`: `ExitCode.FAILED` names projection errors.
 
 **Expected Outcome**
 
@@ -506,9 +512,85 @@ no projection route yet, are Tester's to update; a stand-in run with
 `--schema-only`; and, only with the user's go-ahead, one real run on Anthropic
 of `irs_form_1040a_1965_scan.pdf` with its estimate and spend recorded.
 
+Evidence (2026-12-07, working tree on `134dff3` with DEV-006 uncommitted; tools
+from `.venv/bin`):
+
+- `ruff check src`, `ruff format --check src`, `ty check`: all passed.
+  `interrogate src`: 100.0%. `pytest --doctest-modules src`: 69 passed, 1
+  skipped.
+- `pytest -q -n 8 -p no:randomly`: 325 passed, 170 failed, all for the Tester as
+  this step expected. 152 fail with `ProjectionError` because the stand-in
+  answers a projection request with its survey answer (it has no projection
+  route). 18 assert the step list, the estimate lines or the mock provider's
+  message as they were before projection: `projection` now follows `schema` in
+  `run.json` and the estimate (in `test_budget`, `test_cli`, `test_extraction`,
+  `test_assembly`, `test_translation`, `test_verification`, `test_reruns`).
+- Stand-in run, no spend: `python -m tests.fixtures.mock_providers` with the
+  form's canned answers, then
+  `pydelity tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf -d <folder> --schema-only --no-pause --yes`:
+  completed after `schema`, with no projection step in `run.json` and no
+  projection line in the estimate.
+- A scratch copy of the stand-in with a projection route (each window's answer
+  copies its first two units into `other_text`; the verifier passes), no spend:
+  - On a copy of that folder, a default run (pause on) reused the notes, made
+    projection's own estimate
+    (`Projection cost estimate: about $0.20, up to 6 requests`), sent 4
+    projector requests (one window sent back twice for a `verbatim` copy of a
+    unit with six texts, then kept with the issue) and completed with
+    `projection completed (2 windows, 2 asked, 0 reused; 5 objects; 27 uncited places; 1 issue)`.
+    `run.json` lists `projection/`, `domain.json` and `domain_coverage.json`,
+    and the review list has the projection issue after the domain schema's.
+    `cost.jsonl` records agent `projector`, target the window ID and no page for
+    each request.
+  - A rerun made no projection request; the step is `reused`.
+  - With the notes and `schema/` removed and pause on, the estimate had only the
+    domain schema, and the run paused after it:
+    `Paused after the domain schema wrote a new proposal. Check schema_proposed.json, schema_notes.json and report.html, then run pydelity again to fill the domain schema`,
+    with projection `skipped`. The next run went on to projection.
+  - A fresh folder with `--no-pause` had a projection line in the first estimate
+    and completed through projection. `--pages 1 --no-pause` on a fresh folder
+    warned that page-break verification, assembly, the domain schema and
+    projection need every page, and skipped all four.
+  - `-t fr --no-pause` after `--schema-only`: translation's estimate covered
+    projection (planned from the saved notes) and the run completed. `-t fr`
+    with pause on paused after translation with the domain schema and projection
+    skipped; the next run reused translation and the notes and merged
+    `domain.json` again with no request, since window fingerprints leave
+    translations out.
+  - Python: `project(..., schema_only=True)` filled the schema anyway, returned
+    a `DomainFile` and left `run.json` alone. `load` returned the domain and
+    coverage report, and neither once the report named another domain or
+    `document.json`'s bytes changed. `estimate` had a projection line when it
+    would run, none with `schema_only`, `document_only`, or pause on with notes
+    still to make, and priced the verifier only with it on (12 requests).
+- Not yet run: the real Anthropic run, which waits for the user's go-ahead.
+
 **Implementation Notes**
 
-The design keeps these modules in one step so the package stays buildable.
+- The design keeps these modules in one step so the package stays buildable.
+- Pause before projection: with `pause` on, the run stops after the domain
+  schema when it asked for a proposal or a mapping (`_Run.schema_asked`); a
+  verifier review alone does not stop it.
+- Projection in earlier steps' estimates follows the domain schema's rule. With
+  `pause` off it is always counted. With `pause` on, an estimate made before
+  `document.json` exists (assembly's) leaves projection out, since the domain
+  schema's estimate there counts a new proposal or mapping, which would stop the
+  run before projection. Translation's and the domain schema's own estimates
+  know from the domain schema's plan. So with `pause` on, a run whose assembly
+  asks only for plain versions or reviews and whose domain schema then reuses
+  its notes reaches projection without a projection line in the estimate; its
+  requests are still held to `max_cost`.
+- Projection's estimate comes from its plan when the domain schema would reuse
+  its notes. Before the notes exist, the reading flow's printed characters (the
+  text layer's before `document.json`) are split into windows of about 4,000
+  characters, each window's text counted at 4 characters a printed one (the
+  scanned form gives 3.8), and the answer form is the user's schema's or 8,000
+  characters. Output is the window's printed characters at 2 a token plus 4,000
+  tokens. None of these is measured on a real run yet.
+- `load` returns `domain` and `domain_coverage` together or not at all.
+- `ProjectionError` exits with `ExitCode.FAILED`, as `SchemaError` does.
+- The scratch stand-in with a projection route lives outside the repository; the
+  Tester owns the fixture's projection route (`AC-033`).
 
 ### DEV-007 — Projection section in report.html
 

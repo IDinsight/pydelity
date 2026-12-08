@@ -37,6 +37,7 @@ from pydelity.providers.profiles import (
     DEFAULT_ASSEMBLY_MODEL,
     DEFAULT_EXTRACTION_MODEL,
     DEFAULT_PAGE_BREAKS_MODEL,
+    DEFAULT_PROJECTION_MODEL,
     DEFAULT_SCHEMA_MODEL,
     DEFAULT_SURVEY_MODEL,
     DEFAULT_TRANSLATION_MODEL,
@@ -233,10 +234,11 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
             f"{DEFAULT_SURVEY_MODEL}, page extraction uses "
             f"{DEFAULT_EXTRACTION_MODEL}, page-break verification uses "
             f"{DEFAULT_PAGE_BREAKS_MODEL}, assembly uses {DEFAULT_ASSEMBLY_MODEL}, "
-            f"translation uses {DEFAULT_TRANSLATION_MODEL} and the domain schema uses "
-            f"{DEFAULT_SCHEMA_MODEL}. advanced.extraction.model, "
-            "advanced.page_breaks.model, advanced.assembly.model, "
-            "advanced.translation.model and advanced.schema.model in the config file "
+            f"translation uses {DEFAULT_TRANSLATION_MODEL}, the domain schema uses "
+            f"{DEFAULT_SCHEMA_MODEL} and projection uses {DEFAULT_PROJECTION_MODEL}. "
+            "advanced.extraction.model, advanced.page_breaks.model, "
+            "advanced.assembly.model, advanced.translation.model, "
+            "advanced.schema.model and advanced.projection.model in the config file "
             "override it for their step.",
             metavar="MODEL",
             show_default=False,
@@ -324,6 +326,16 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
             show_default=False,
         ),
     ] = None,
+    schema_only: Annotated[
+        bool | None,
+        typer.Option(
+            "--schema-only",
+            "-so",
+            help="End the run once the domain schema is made, with no projection "
+            "into domain.json.",
+            show_default=False,
+        ),
+    ] = None,
     yes: Annotated[
         bool,
         typer.Option(
@@ -386,6 +398,8 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
         A JSON file holding the user's own domain schema.
     document_only
         Whether to end the run once ``document.json`` is written.
+    schema_only
+        Whether to end the run once the domain schema is made.
     yes
         Whether to go ahead without asking.
     verbose
@@ -417,6 +431,7 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
         "pause": False if no_pause else None,
         "plain_text": False if no_plain_text else None,
         "schema": schema,
+        "schema_only": schema_only,
         "translate_to": translate_to,
         "verify": verify,
     }
