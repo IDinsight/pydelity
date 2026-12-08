@@ -30,7 +30,11 @@ from pydelity.projecting.schemas import (
     DomainObject,
     DomainString,
 )
-from tests.fixtures.mock_providers import REFUSAL, MockProviders
+from pydelity.proposing.validators import OTHER_TEXT_SCHEMA
+from tests.fixtures.mock_providers import REFUSAL, MockProviders, RecordedRequest
+
+# A schema node for a string copied word for word from the document.
+_COPIED: dict[str, Any] = {"type": "string", "x-verbatim": True}
 
 # The grades document's window for its first section, the table.
 _FIRST = "section:u-p0000-001"
@@ -143,6 +147,28 @@ _TOPICS_SCHEMA: dict[str, Any] = {
 }
 
 
+def _answer_form(request: RecordedRequest) -> dict[str, Any]:
+    """Read the answer form a projector request gives the model.
+
+    Parameters
+    ----------
+    request
+        A projector request the stand-in received.
+
+    Returns
+    -------
+    dict[str, Any]
+        The answer form, from the line of JSON after the line that introduces it.
+    """
+
+    for text in request.texts:
+        lines = text.splitlines()
+        for index, line in enumerate(lines):
+            if line.startswith("The answer form, as one line of JSON."):
+                return json.loads(lines[index + 1])
+    raise AssertionError("The request holds no answer form.")
+
+
 def _citations(
     record: ConflictValue | DomainObject | DomainString,
 ) -> list[tuple[str, list[int]]]:
@@ -176,6 +202,37 @@ def _loaded() -> tuple[DomainFile, DomainCoverageFile]:
     assert result.domain is not None
     assert result.domain_coverage is not None
     return result.domain, result.domain_coverage
+
+
+def _mapping(first: str, second: str | None) -> dict[str, object]:
+    """Write a mapping of the grades document's two sections to schema nodes.
+
+    Parameters
+    ----------
+    first
+        The JSON Pointer the table's section fills.
+    second
+        The JSON Pointer the notes' section fills, or ``None`` to leave the notes out
+        with a reason.
+
+    Returns
+    -------
+    dict[str, object]
+        The mapper's answer.
+    """
+
+    return {
+        "before_first_heading": None,
+        "parts": [],
+        "sections": [
+            {"path": first, "reason": None, "unit": "u-p0000-001"},
+            {
+                "path": second,
+                "reason": None if second else "Not needed.",
+                "unit": "u-p0001-001",
+            },
+        ],
+    }
 
 
 def _projection_requests(mock: MockProviders, *, start: int = 0) -> list[str]:
@@ -855,6 +912,512 @@ def test_a_schema_with_recursion_and_any_of_is_filled_and_left_unchanged(
     assert {item.schema_path for item in domain.objects[1:]} == {"/$defs/topic"}
     assert Path("schema.json").read_bytes() == written
     assert not Path("out/schema_proposed.json").exists()
+
+
+def test_a_nullable_record_with_a_wrong_value_is_resolved_and_listed_where_it_fails(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """A record that may be null keeps its text and IDs when one of its values fails.
+
+    The grade is a record or null, and its level must be one of two words. The kept
+    answer gives another word. The review list names the level, in the answer and in
+    ``domain.json``, and nowhere else. ``domain.json`` still holds the grade's copied
+    text and its objects with their citations, and the coverage report does not list
+    the places the grade cites.
+    """
+
+    schema = {
+        "$defs": {
+            "grade": {
+                "additionalProperties": False,
+                "properties": {
+                    "level": {"enum": ["primary", "secondary"], "type": "string"},
+                    "name": _COPIED,
+                    "subjects": {
+                        "items": {
+                            "additionalProperties": False,
+                            "properties": {"subject": _COPIED},
+                            "required": ["subject"],
+                            "type": "object",
+                        },
+                        "type": "array",
+                        "x-key": "position",
+                    },
+                },
+                "required": ["level", "name", "subjects"],
+                "type": "object",
+            }
+        },
+        "additionalProperties": False,
+        "properties": {
+            "grade": {"anyOf": [{"$ref": "#/$defs/grade"}, {"type": "null"}]}
+        },
+        "required": ["grade"],
+        "type": "object",
+    }
+    grades_pdf(
+        mapping_answers=[_mapping("/properties/grade", "/properties/grade")],
+        projection_answers={
+            _FIRST: {
+                "value": {
+                    "grade": {
+                        "$cites": ["u-p0000-002/r1"],
+                        "level": "Third",
+                        "name": {"copy": "u-p0000-002/r1/c0"},
+                        "subjects": [
+                            {
+                                "$cites": ["u-p0000-002/r1/c1"],
+                                "subject": {"copy": "u-p0000-002/r1/c1"},
+                            }
+                        ],
+                    }
+                }
+            }
+        },
+        run={"advanced": {"projection": {"check_retries": 0}}},
+        schema=schema,
+    )
+
+    domain, coverage = _loaded()
+    assert domain.value == {
+        "grade": {
+            "level": "Third",
+            "name": "Grade 3",
+            "subjects": [{"subject": "Reading"}],
+        }
+    }
+    assert [
+        (item.pointer, item.schema_path, _citations(item))
+        for item in domain.objects[1:]
+    ] == [
+        (
+            "/grade",
+            "/$defs/grade",
+            [("u-p0000-002/r1", [0]), ("u-p0000-002/r1/c0", [0])],
+        ),
+        (
+            "/grade/subjects/0",
+            "/$defs/grade/properties/subjects/items",
+            [("u-p0000-002/r1/c1", [0])],
+        ),
+    ]
+    assert [(issue.check, issue.details["pointer"]) for issue in domain.issues] == [
+        ("shape", "/grade/level"),
+        ("domain_invalid", "/grade/level"),
+    ]
+    uncited = {place.place for section in coverage.sections for place in section.places}
+    assert not uncited & {
+        "u-p0000-002/r1",
+        "u-p0000-002/r1/c0",
+        "u-p0000-002/r1/c1",
+    }
+
+
+def test_items_of_two_record_kinds_from_both_windows_are_merged_in_reading_order(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """An array whose items are one of two record kinds keeps every window's items.
+
+    The notes are a subsection of the grades, so both windows may cite the "Grades"
+    heading. Each window gives a note for that heading, which becomes one item, and
+    items of its own. Every item is kept, in the reading order of its places, with
+    its own record kind's schema path and no conflict.
+    """
+
+    schema = {
+        "$defs": {
+            "note": {
+                "additionalProperties": False,
+                "properties": {"note": _COPIED},
+                "required": ["note"],
+                "type": "object",
+            },
+            "row": {
+                "additionalProperties": False,
+                "properties": {"grade": _COPIED, "subject": _COPIED},
+                "required": ["grade"],
+                "type": "object",
+            },
+        },
+        "additionalProperties": False,
+        "properties": {
+            "entries": {
+                "items": {"anyOf": [{"$ref": "#/$defs/row"}, {"$ref": "#/$defs/note"}]},
+                "type": "array",
+            }
+        },
+        "required": ["entries"],
+        "type": "object",
+    }
+    heading = {"$cites": ["u-p0000-001"], "note": {"copy": "u-p0000-001"}}
+    grades_pdf(
+        mapping_answers=[_mapping("/properties/entries", "/properties/entries")],
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [
+                    {"parent": None, "unit": "u-p0000-001"},
+                    {"parent": "u-p0000-001", "unit": "u-p0001-001"},
+                ],
+                "unmatched": [],
+            }
+        ],
+        projection_answers={
+            _FIRST: {
+                "value": {
+                    "entries": [
+                        {
+                            "$cites": ["u-p0000-002/r1"],
+                            "grade": {"copy": "u-p0000-002/r1/c0"},
+                            "subject": {"copy": "u-p0000-002/r1/c1"},
+                        },
+                        heading,
+                    ]
+                }
+            },
+            _SECOND: {
+                "value": {
+                    "entries": [
+                        {"$cites": ["u-p0001-002"], "note": {"copy": "u-p0001-002"}},
+                        heading,
+                    ]
+                }
+            },
+        },
+        schema=schema,
+    )
+
+    domain, coverage = _loaded()
+    assert domain.value == {
+        "entries": [
+            {"note": "Grades"},
+            {"grade": "Grade 3", "subject": "Reading"},
+            {"note": "Grade 4 starts in May."},
+        ]
+    }
+    assert [(item.id, item.schema_path) for item in domain.objects[1:]] == [
+        ('["entries",{"$place":"u-p0000-001"}]', "/$defs/note"),
+        ('["entries",{"$place":"u-p0000-002/r1"}]', "/$defs/row"),
+        ('["entries",{"$place":"u-p0001-002"}]', "/$defs/note"),
+    ]
+    assert domain.issues == []
+    assert coverage.conflicts == []
+
+
+def test_records_without_an_object_type_get_citations_and_their_copies_resolve(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """A record node given only by its properties is filled like a typed one.
+
+    The heading's node and the two kinds of note leave ``type`` out. The answer
+    form asks each of them for citations, each window's first answer passes every
+    check, and ``domain.json`` holds the copied text, each record with its own
+    node's schema path, and no issue.
+    """
+
+    def closed(name: str) -> dict[str, Any]:
+        """Write a record node with one copied field and no ``type``."""
+
+        return {
+            "additionalProperties": False,
+            "properties": {name: _COPIED},
+            "required": [name],
+        }
+
+    schema = {
+        "additionalProperties": False,
+        "properties": {
+            "heading": closed("title"),
+            "notes": {
+                "items": {"anyOf": [closed("grade"), closed("note")], "type": "object"},
+                "type": "array",
+                "x-key": "position",
+            },
+        },
+        "required": ["heading", "notes"],
+        "type": "object",
+    }
+    mock = grades_pdf(
+        mapping_answers=[_mapping("/properties/heading", "/properties/notes")],
+        projection_answers={
+            _FIRST: {
+                "value": {
+                    "heading": {
+                        "$cites": ["u-p0000-001"],
+                        "title": {"copy": "u-p0000-001"},
+                    }
+                }
+            },
+            _SECOND: {
+                "value": {
+                    "notes": [
+                        {"$cites": ["u-p0001-002"], "note": {"copy": "u-p0001-002"}},
+                        {
+                            "$cites": ["u-p0001-003"],
+                            "grade": {"from": ["u-p0001-003"], "quote": "Grade 3"},
+                        },
+                    ]
+                }
+            },
+        },
+        schema=schema,
+    )
+
+    request = next(request for request in mock.requests if request.agent == "projector")
+    form = _answer_form(request)["properties"]
+    assert [
+        ("$cites" in node["properties"], node["required"][0])
+        for node in (form["heading"], *form["notes"]["items"]["anyOf"])
+    ] == [(True, "$cites")] * 3
+    domain, _ = _loaded()
+    assert [
+        (answer.target, [(check.attempts, check.passed) for check in answer.checks])
+        for answer in domain.answers
+    ] == [(_FIRST, [(1, True)] * 4), (_SECOND, [(1, True)] * 4)]
+    assert domain.value == {
+        "heading": {"title": "Grades"},
+        "notes": [{"note": "Grade 4 starts in May."}, {"grade": "Grade 3"}],
+    }
+    assert [(item.pointer, item.schema_path) for item in domain.objects[1:]] == [
+        ("/heading", "/properties/heading"),
+        ("/notes/0", "/properties/notes/items/anyOf/1"),
+        ("/notes/1", "/properties/notes/items/anyOf/0"),
+    ]
+    assert domain.issues == []
+
+
+def test_every_property_of_an_open_record_is_checked_and_resolved(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """Each property of a record that fits two open choices is checked and read.
+
+    The contact's first choice names the grade and its second the subject, and
+    both leave other properties open. The first answer copies the subject from a
+    place the document lacks, so it is sent back, and the second copies the right
+    cell. The answer also gives a record under a property neither choice names.
+    ``domain.json`` holds every copied text, and that record with its citations and
+    no schema path.
+    """
+
+    def answer(subject: str) -> dict[str, Any]:
+        """Write the contact's answer with the subject copied from one place."""
+
+        return {
+            "value": {
+                "contact": {
+                    "$cites": ["u-p0000-002/r1"],
+                    "extra": {"$cites": ["u-p0000-002/r2"], "label": "Grade 4"},
+                    "grade": {"copy": "u-p0000-002/r1/c0"},
+                    "subject": {"copy": subject},
+                }
+            }
+        }
+
+    schema = {
+        "additionalProperties": False,
+        "properties": {
+            "contact": {
+                "anyOf": [
+                    {
+                        "properties": {"grade": _COPIED},
+                        "required": ["grade"],
+                        "type": "object",
+                    },
+                    {
+                        "properties": {"subject": _COPIED},
+                        "required": ["subject"],
+                        "type": "object",
+                    },
+                ]
+            }
+        },
+        "required": ["contact"],
+        "type": "object",
+    }
+    mock = grades_pdf(
+        mapping_answers=[_mapping("/properties/contact", None)],
+        projection_answers={
+            _FIRST: [answer("u-p0009-009"), answer("u-p0000-002/r1/c1")]
+        },
+        schema=schema,
+    )
+
+    assert _projection_requests(mock) == [f"projector {_FIRST}", f"projector {_FIRST}"]
+    retry = [request for request in mock.requests if request.target == _FIRST][1]
+    assert any("u-p0009-009" in text for text in retry.texts)
+    domain, _ = _loaded()
+    assert domain.value == {
+        "contact": {
+            "extra": {"label": "Grade 4"},
+            "grade": "Grade 3",
+            "subject": "Reading",
+        }
+    }
+    assert [
+        (item.pointer, item.schema_path, _citations(item))
+        for item in domain.objects[1:]
+    ] == [
+        (
+            "/contact",
+            "/properties/contact/anyOf/0",
+            [
+                ("u-p0000-002/r1", [0]),
+                ("u-p0000-002/r1/c0", [0]),
+                ("u-p0000-002/r1/c1", [0]),
+            ],
+        ),
+        ("/contact/extra", None, [("u-p0000-002/r2", [0])]),
+    ]
+    assert domain.issues == []
+
+
+def test_a_kept_proposal_with_an_unknown_type_name_is_filled_without_an_error(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """A proposed field whose type the accepted subset does not know limits nothing.
+
+    The proposal types a grade's start as ``date``, which fails the domain schema's
+    keyword check. With no retry allowed, the proposal is kept with that issue.
+    Projection then fills the grade and its start, the run completes, and
+    ``domain.json`` lists no issue.
+    """
+
+    proposal = {
+        "before_first_heading": None,
+        "domain_schema": {
+            "additionalProperties": False,
+            "properties": {
+                "grades": {
+                    "items": {
+                        "additionalProperties": False,
+                        "properties": {"grade": _COPIED, "starts": {"type": "date"}},
+                        "required": ["grade"],
+                        "type": "object",
+                    },
+                    "type": "array",
+                    "x-key": ["grade"],
+                },
+                "other_text": OTHER_TEXT_SCHEMA,
+            },
+            "required": ["grades"],
+            "type": "object",
+        },
+        "parts": [],
+        "sections": [
+            {"path": "/properties/grades", "reason": None, "unit": unit}
+            for unit in ("u-p0000-001", "u-p0001-001")
+        ],
+    }
+    grades_pdf(
+        projection_answers={
+            _FIRST: {
+                "value": {
+                    "grades": [
+                        {
+                            "$cites": ["u-p0000-002/r2"],
+                            "grade": {"copy": "u-p0000-002/r2/c0"},
+                            "starts": "May",
+                        }
+                    ]
+                }
+            }
+        },
+        proposal_answers=[proposal],
+        run={"advanced": {"schema": {"check_retries": 0}}, "schema": None},
+    )
+
+    result = pydelity.load("out")
+    assert result.schema_notes is not None
+    assert "keywords" in {issue.check for issue in result.schema_notes.issues}
+    assert result.record is not None
+    assert (result.record.status, result.record.steps[-1].name) == (
+        "completed",
+        "projection",
+    )
+    domain, _ = _loaded()
+    assert domain.schema_source == "proposed"
+    assert domain.value == {"grades": [{"grade": "Grade 4", "starts": "May"}]}
+    assert domain.issues == []
+
+
+def test_a_null_from_one_window_gives_way_to_a_value_from_the_other(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """A field one window leaves null and another fills keeps the filled value.
+
+    Each grade needs a subject and a note, which may be null. The table's window
+    gives each subject and a null note, and the notes' window each note and a null
+    subject. Both fields keep the value given, and nothing is listed as a conflict.
+    """
+
+    nullable = {"type": ["string", "null"], "x-verbatim": True}
+    schema = {
+        "additionalProperties": False,
+        "properties": {
+            "grades": {
+                "items": {
+                    "additionalProperties": False,
+                    "properties": {
+                        "grade": _COPIED,
+                        "note": nullable,
+                        "subject": nullable,
+                    },
+                    "required": ["grade", "note", "subject"],
+                    "type": "object",
+                },
+                "type": "array",
+                "x-key": ["grade"],
+            }
+        },
+        "required": ["grades"],
+        "type": "object",
+    }
+    grades_pdf(
+        projection_answers={
+            _FIRST: {
+                "value": {
+                    "grades": [
+                        {
+                            "$cites": [f"u-p0000-002/r{row}"],
+                            "grade": {"copy": f"u-p0000-002/r{row}/c0"},
+                            "note": None,
+                            "subject": {"copy": f"u-p0000-002/r{row}/c1"},
+                        }
+                        for row in (1, 2)
+                    ]
+                }
+            },
+            _SECOND: {
+                "value": {
+                    "grades": [
+                        {
+                            "$cites": ["u-p0001-003"],
+                            "grade": {"from": ["u-p0001-003"], "quote": "Grade 3"},
+                            "note": {"copy": "u-p0001-003"},
+                            "subject": None,
+                        },
+                        {
+                            "$cites": ["u-p0001-002"],
+                            "grade": {"from": ["u-p0001-002"], "quote": "Grade 4"},
+                            "note": {"from": ["u-p0001-002"], "quote": "starts in May"},
+                            "subject": None,
+                        },
+                    ]
+                }
+            },
+        },
+        schema=schema,
+    )
+
+    domain, coverage = _loaded()
+    assert domain.value == {
+        "grades": [
+            {"grade": "Grade 3", "note": "Grade 3 reads aloud.", "subject": "Reading"},
+            {"grade": "Grade 4", "note": "starts in May", "subject": "Maths"},
+        ]
+    }
+    assert domain.issues == []
+    assert coverage.conflicts == []
 
 
 def test_the_verifier_s_correction_is_kept_only_when_it_passes_every_check(
