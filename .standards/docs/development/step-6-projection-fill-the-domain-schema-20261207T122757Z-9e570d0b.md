@@ -868,7 +868,7 @@ uncommitted; tools from `.venv/bin`, which the strict editable install links to
 
 ### DEV-009 — Windows by record, unit nodes and keyed-record context
 
-`Status`: `PENDING` `Depends On`: `DEV-008` `Acceptance`: `AC-001, AC-016`
+`Status`: `DONE` `Depends On`: `DEV-008` `Acceptance`: `AC-001, AC-016`
 
 **Goal**
 
@@ -914,6 +914,54 @@ on a stand-in output folder of
 `tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` with edited notes (no spend)
 that prints each window's units, unit nodes and context, and one joined window's
 request text.
+
+Evidence (2026-12-08, working tree on `ad963f1`; tools from `.venv/bin`):
+
+- `ruff check src`, `ruff format --check src`, `ty check` and `interrogate src`
+  (100%) pass. `pytest --doctest-modules src`: 77 passed, 1 skipped.
+- `pytest -q -n 8 -p no:randomly tests`: 515 passed, 1 failed. For Tester, the
+  failure only reflects the revised design:
+  `tests/pydelity/projecting/test_projection.py::test_each_unit_goes_to_its_most_specific_entry_and_the_report_says_why_it_is_left`
+  expects a window `part:u-p0001-002` for a part entry at `/properties/grades`,
+  the same path as its section's entry. Under the window entry rule, that part
+  joins `section:u-p0000-002`, so the section's window now holds `u-p0000-002`,
+  `u-p0000-003` and `u-p0001-002`, and there is no `part:u-p0001-002` window.
+- Scratch script (no spend): a stand-in run of
+  `tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` on
+  `anthropic:claude-opus-5-5`, then `plan_projection` with its notes given five
+  part entries (the section `u-p0000-001` places `/properties/lines/items`, the
+  section `u-p0001-005` places `/properties/dependents/items`):
+  - `u-p0000-012` and `u-p0000-018` at
+    `/properties/lines/items/properties/prompt` join `section:u-p0000-001` (23
+    units). Its `nodes` give both that path, and their request lines carry
+    `"node": "/properties/lines/items/properties/prompt"`.
+  - `u-p0000-002` at `/properties/dependents/items/properties/name` sits in no
+    dependents record. Its window `part:u-p0000-002` has context `u-p0000-001`
+    (the heading above it) and `u-p0001-005`, the nearest dependents record
+    after it, and its request gives both heading lines.
+  - `u-p0001-010` and `u-p0001-011`, both at `/properties/other_text/items` in
+    section `u-p0001-005`, share the window `part:u-p0001-010`.
+  - `section:u-p0001-005` keeps its other units (`u-p0001-005` to
+    `u-p0001-009`), with context `u-p0000-001` only, since its units sit in a
+    dependents record.
+  - Without the two prompt part entries, `section:u-p0000-001` has the same
+    units and another fingerprint, so the fingerprint covers unit nodes through
+    the window text.
+- Limitation: answers are not yet checked or merged by the new rules (DEV-010,
+  DEV-011).
+
+**Implementation Notes**
+
+- The candidates for a unit's window entry are the entries that place units of
+  its section, and the section's own entry, or `before_first_heading`, when its
+  path names a schema node. A section entry that leaves its content out never
+  gathers a window.
+- A window's units are in the window entry's group in reading order, across
+  sections when a part entry for a box spans them.
+- The keyed-record context counts a window's unit as inside a record when any
+  section it sits under, its own included, is placed at those items.
+- The context line in the request now reads
+  `The window's context, the headings above its units and those of the records around it, one per line:`.
 
 ### DEV-010 — Answer checks: `required` left to the merge, markers in quotes
 

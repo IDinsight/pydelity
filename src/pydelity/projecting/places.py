@@ -7,12 +7,26 @@ within one. A unit is named by its ID (``u-p0003-007``), a list entry by its ID
 its position in its row's list of cells, from 0.
 
 Each unit of the reading flow goes where the most specific entry of
-``schema_notes.json`` puts it (`place_units`). The units one entry places make up one
-window, which one request fills (`make_windows`). A window too long for one request
-is cut into chunks at unit boundaries. A window's context is the headings above its
-units that it does not hold, which its request gives too, so that an answer can cite
-where the key of a record holding the window's content is printed. Page furniture
-outside the reading flow is never sent.
+``schema_notes.json`` puts it (`place_units`). One request fills each window
+(`make_windows`). A unit's window is that of its window entry: among the entries that
+place units of its section, the one with the shortest path that holds the path of the
+unit's own entry. So a part entry inside a record that its section's entry places
+joins that entry's window, and one window holds the whole record, its key included.
+Each unit whose own entry gives another path than its window's is sent with that
+path, its node. A window too long for one request is cut into chunks at unit
+boundaries.
+
+A window's context is the headings above its units that it does not hold, and, when
+its node sits inside the items of an array and none of its units sits in a section
+placed at those items, the headings of the nearest such sections before and after
+it. Its request gives them too, so that an answer can cite where the key of a record
+holding the window's content is printed. Page furniture outside the reading flow is
+never sent.
+
+A path holds another when it equals it or is a prefix of it that ends where a pointer
+segment ends, as written: ``/properties/a`` holds ``/properties/a/items``, not
+``/properties/ab``. A path inside a ``$defs`` entry is held only by paths inside the
+same entry.
 """
 
 # Standard Library
@@ -35,6 +49,12 @@ from pydelity.proposing.validators import schema_nodes
 
 # The ID of the entry, and of the window, for the text before the first heading.
 _BEFORE_FIRST_HEADING = "before_first_heading"
+
+# The start of the JSON Pointer of every ``$defs`` entry.
+_DEFS = "/$defs/"
+
+# The end of the JSON Pointer of an array's ``items`` node.
+_ITEMS = "/items"
 
 # What happened to a unit of the reading flow: its entry places it at a schema node,
 # its entry leaves it out, no entry places it, or its entry names a path that is no
@@ -162,16 +182,21 @@ class Window:
     chunks
         How many chunks its entry's units are cut into: 1 when they are not cut.
     context
-        The heading units above the window's units that are not in it, in reading
-        order, so that the model can cite the places their keys come from.
+        The heading units the window's request gives besides its units, in reading
+        order, so that the model can cite the places their keys come from: those
+        above the window's units that are not in it, and those of the records
+        around it in an array whose items hold its node.
     entry
-        The ID of the entry that places the window's units.
+        The ID of the window entry, which gathers the window's units.
     heading_path
-        The printed headings of the entry's section, from the top level of the
-        outline down; empty before the first heading.
+        The printed headings of the window entry's section, from the top level of
+        the outline down; empty before the first heading.
     id
-        The window's ID: the entry's ID, followed by ``#<chunk>`` when the units are
-        cut into chunks, such as ``section:u-p0004-001#2``.
+        The window's ID: the window entry's ID, followed by ``#<chunk>`` when the
+        units are cut into chunks, such as ``section:u-p0004-001#2``.
+    nodes
+        The JSON Pointer of the schema node each unit's own entry gives, for each
+        unit of the window whose node differs from ``path``, by unit ID.
     path
         The JSON Pointer of the schema node the window fills, ``""`` for the root.
     units
@@ -185,6 +210,7 @@ class Window:
     entry: str
     heading_path: tuple[str, ...]
     id: str
+    nodes: dict[str, str]
     path: str
     units: tuple[str, ...]
 
@@ -258,35 +284,105 @@ def _chunks(unit_ids: Sequence[str], *, sizes: dict[str, int]) -> list[list[str]
     return chunks
 
 
-def _context(
-    unit_ids: Sequence[str], *, positions: dict[str, int], units: dict[str, Unit]
+def _context(  # noqa: PLR0913 - each fact the context is found from
+    unit_ids: Sequence[str],
+    *,
+    nodes: set[str],
+    path: str,
+    placements: dict[str, Placement],
+    positions: dict[str, int],
+    sections: dict[str, str],
+    units: dict[str, Unit],
 ) -> tuple[str, ...]:
-    """List the heading units above a window's units that are not in it.
+    """List the heading units a window's request gives besides its units.
 
     Parameters
     ----------
     unit_ids
-        The window's units.
+        The window's units, in reading order.
+    nodes
+        The JSON Pointers of the domain schema's nodes.
+    path
+        The JSON Pointer of the schema node the window fills.
+    placements
+        Where each unit of the reading flow goes, by unit ID.
     positions
         Each unit of the reading flow's index in ``document.units``, by ID.
+    sections
+        The path each section's entry gives, by the section's heading unit, for the
+        heading units in the reading flow whose entry gives one.
     units
         The units of the reading flow, by ID.
 
     Returns
     -------
     tuple[str, ...]
-        The heading units named in the units' ``section_path``s that are in the
-        reading flow and not in the window, in reading order.
+        In reading order and with no unit of the window: the heading units named in
+        the units' ``section_path``s that are in the reading flow, and for each array
+        whose items hold ``path`` when no section a unit of the window belongs to is
+        placed at exactly those items, the heading unit of the nearest section placed
+        there before the window's first unit and of the nearest one after its last
+        unit.
     """
 
-    inside = set(unit_ids)
     headings = {
         heading
         for unit_id in unit_ids
         for heading in units[unit_id].section_path
-        if heading in positions and heading not in inside
+        if heading in positions
     }
-    return tuple(sorted(headings, key=positions.__getitem__))
+    held = {
+        sections[heading]
+        for unit_id in unit_ids
+        for heading in (*units[unit_id].section_path, placements[unit_id].section)
+        if heading in sections
+    }
+    for items in _items_paths(path, nodes=nodes):
+        if items not in held:
+            headings.update(
+                _nearest_records(
+                    items,
+                    first=positions[unit_ids[0]],
+                    last=positions[unit_ids[-1]],
+                    positions=positions,
+                    sections=sections,
+                )
+            )
+    inside = set(unit_ids)
+    return tuple(
+        sorted(
+            (heading for heading in headings if heading not in inside),
+            key=positions.__getitem__,
+        )
+    )
+
+
+def _defs_entry(path: str) -> str | None:
+    """Give the ``$defs`` entry a JSON Pointer lies inside.
+
+    Parameters
+    ----------
+    path
+        The JSON Pointer.
+
+    Returns
+    -------
+    str | None
+        The entry's own pointer, such as ``/$defs/Topic``, or ``None`` when the path
+        is not inside a ``$defs`` entry.
+
+    Examples
+    --------
+    >>> _defs_entry("/$defs/Topic/properties/name")
+    '/$defs/Topic'
+    >>> _defs_entry("/properties/topics") is None
+    True
+    """
+
+    if not path.startswith(_DEFS):
+        return None
+    name, _, _ = path.removeprefix(_DEFS).partition("/")
+    return f"{_DEFS}{name}"
 
 
 def _entries(notes: SchemaNotesFile) -> dict[str, _Entry]:
@@ -358,6 +454,129 @@ def _field_texts(field: UnitField) -> list[Text]:
     return [*texts, *field.options]
 
 
+def _holds(outer: str, inner: str) -> bool:
+    """Tell whether one JSON Pointer holds another, as the module docstring says.
+
+    Parameters
+    ----------
+    outer
+        The pointer that may hold the other.
+    inner
+        The pointer that may be held.
+
+    Returns
+    -------
+    bool
+        Whether ``inner`` equals ``outer`` or lies inside it, ending a pointer segment
+        where ``outer`` ends, and lies inside the same ``$defs`` entry when it lies
+        inside one.
+
+    Examples
+    --------
+    >>> _holds("/properties/a", "/properties/a/items/properties/b")
+    True
+    >>> _holds("/properties/a", "/properties/ab")
+    False
+    >>> _holds("", "/$defs/Topic/properties/name")
+    False
+    """
+
+    if outer == inner:
+        return True
+    if not inner.startswith(f"{outer}/"):
+        return False
+    entry = _defs_entry(inner)
+    return entry is None or _defs_entry(outer) == entry
+
+
+def _items_paths(path: str, *, nodes: set[str]) -> list[str]:
+    """List the ``items`` nodes of arrays that hold a schema node, outermost first.
+
+    Parameters
+    ----------
+    path
+        The schema node's JSON Pointer.
+    nodes
+        The JSON Pointers of the domain schema's nodes.
+
+    Returns
+    -------
+    list[str]
+        Each prefix of ``path``, ``path`` included, that ends where a pointer segment
+        ends, ends in ``/items``, and is the ``items`` node of an array node, not a
+        property named ``items``.
+
+    Examples
+    --------
+    >>> nodes = {"", "/properties/a", "/properties/a/items",
+    ...          "/properties/a/items/properties/b"}
+    >>> _items_paths("/properties/a/items/properties/b", nodes=nodes)
+    ['/properties/a/items']
+    """
+
+    ends = [index for index, character in enumerate(path) if character == "/"]
+    prefixes = [path[:index] for index in ends[1:]] + [path]
+    return [
+        prefix
+        for prefix in prefixes
+        if prefix.endswith(_ITEMS)
+        and prefix in nodes
+        and prefix.removesuffix(_ITEMS) in nodes
+    ]
+
+
+def _nearest_records(
+    items: str,
+    *,
+    first: int,
+    last: int,
+    positions: dict[str, int],
+    sections: dict[str, str],
+) -> list[str]:
+    """Find the nearest sections placed at an array's items around a window.
+
+    Parameters
+    ----------
+    items
+        The JSON Pointer of the array's ``items`` node.
+    first
+        The index in ``document.units`` of the window's first unit.
+    last
+        The index in ``document.units`` of the window's last unit.
+    positions
+        Each unit of the reading flow's index in ``document.units``, by ID.
+    sections
+        The path each section's entry gives, by the section's heading unit, for the
+        heading units in the reading flow.
+
+    Returns
+    -------
+    list[str]
+        The heading unit of the nearest section placed at ``items`` that comes
+        before the window, and of the nearest one that comes after it, when there
+        are such sections.
+
+    Examples
+    --------
+    >>> _nearest_records(
+    ...     "/items",
+    ...     first=3,
+    ...     last=4,
+    ...     positions={"h1": 0, "h2": 2, "h3": 6, "h4": 9},
+    ...     sections={"h1": "/items", "h2": "/items", "h3": "/items", "h4": "/items"},
+    ... )
+    ['h2', 'h3']
+    """
+
+    records = sorted(
+        (heading for heading, placed in sections.items() if placed == items),
+        key=positions.__getitem__,
+    )
+    before = [heading for heading in records if positions[heading] < first]
+    after = [heading for heading in records if positions[heading] > last]
+    return before[-1:] + after[:1]
+
+
 def _outcome(entry: _Entry | None, *, nodes: set[str]) -> PlacementOutcome:
     """Say what an entry does with a unit.
 
@@ -382,6 +601,31 @@ def _outcome(entry: _Entry | None, *, nodes: set[str]) -> PlacementOutcome:
     if entry.path in nodes:
         return "placed"
     return "unknown_path"
+
+
+def _own_entry(section: str | None) -> str:
+    """Give the ID of a section's own entry.
+
+    Parameters
+    ----------
+    section
+        The section's heading unit, or ``None`` for the text before the first
+        heading.
+
+    Returns
+    -------
+    str
+        ``section:<heading unit id>``, or ``before_first_heading``.
+
+    Examples
+    --------
+    >>> _own_entry("u-p0004-001")
+    'section:u-p0004-001'
+    >>> _own_entry(None)
+    'before_first_heading'
+    """
+
+    return _BEFORE_FIRST_HEADING if section is None else f"section:{section}"
 
 
 def _pages(sources: Iterable[Source], *, fallback: tuple[int, ...]) -> tuple[int, ...]:
@@ -516,6 +760,67 @@ def _unit_entry(
     return entries.get(_BEFORE_FIRST_HEADING)
 
 
+def _window_entries(
+    placements: Sequence[Placement],
+    *,
+    entries: dict[str, _Entry],
+    nodes: set[str],
+    positions: dict[str, int],
+) -> dict[str, str]:
+    """Find each placed unit's window entry.
+
+    Parameters
+    ----------
+    placements
+        Where each unit of the reading flow goes, in reading order.
+    entries
+        The notes' entries, by ID.
+    nodes
+        The JSON Pointers of the domain schema's nodes.
+    positions
+        Each unit of the reading flow's index in ``document.units``, by ID.
+
+    Returns
+    -------
+    dict[str, str]
+        The window entry's ID, by unit ID, for each placed unit. The candidates are
+        the entries that place units of the unit's section, and the section's own
+        entry, or the entry for the text before the first heading, when its path
+        names a schema node. The window entry is the candidate with the shortest
+        path that holds the path of the unit's own entry. On a tie it is the
+        section's own entry, else the entry whose first unit comes first.
+    """
+
+    first_units: dict[str, int] = {}
+    candidates: dict[str | None, set[str]] = {}
+    for placement in placements:
+        if placement.outcome == "placed" and placement.entry is not None:
+            first_units.setdefault(placement.entry, positions[placement.unit])
+            candidates.setdefault(placement.section, set()).add(placement.entry)
+    for section, found in candidates.items():
+        own = _own_entry(section)
+        if own in entries and entries[own].path in nodes:
+            found.add(own)
+
+    chosen: dict[str, str] = {}
+    for placement in placements:
+        if placement.outcome != "placed" or placement.path is None:
+            continue
+        own = _own_entry(placement.section)
+        ranked = (
+            (
+                len(entries[entry_id].path or ""),
+                entry_id != own,
+                first_units.get(entry_id, -1),
+                entry_id,
+            )
+            for entry_id in candidates[placement.section]
+            if _holds(entries[entry_id].path or "", placement.path)
+        )
+        chosen[placement.unit] = min(ranked)[-1]
+    return chosen
+
+
 def document_places(document: DocumentFile) -> dict[str, Place]:
     """List every place in ``document.json``'s reading flow.
 
@@ -561,7 +866,7 @@ def document_places(document: DocumentFile) -> dict[str, Place]:
 def make_windows(
     document: DocumentFile, *, notes: SchemaNotesFile, placements: Sequence[Placement]
 ) -> list[Window]:
-    """Group the placed units into windows, one per entry, cut into chunks as needed.
+    """Group the placed units into windows by window entry, cut into chunks as needed.
 
     Parameters
     ----------
@@ -579,31 +884,54 @@ def make_windows(
     """
 
     entries = _entries(notes)
+    nodes = {pointer for pointer, _ in schema_nodes(notes.domain_schema)}
     units = {unit.id: unit for unit in document.units}
     positions = {unit.id: index for index, unit in enumerate(document.units)}
     sizes = {
         unit.id: sum(len(text.text) for text in printed_texts(unit))
         for unit in document.units
     }
+    by_unit = {placement.unit: placement for placement in placements}
+    sections = {
+        heading: entry.path
+        for heading in positions
+        if (entry := entries.get(f"section:{heading}")) is not None
+        and entry.path is not None
+    }
     grouped: dict[str, list[str]] = {}
-    for placement in placements:
-        if placement.outcome == "placed" and placement.entry is not None:
-            grouped.setdefault(placement.entry, []).append(placement.unit)
+    for unit_id, entry_id in _window_entries(
+        placements, entries=entries, nodes=nodes, positions=positions
+    ).items():
+        grouped.setdefault(entry_id, []).append(unit_id)
 
     windows: list[Window] = []
     for entry_id, unit_ids in grouped.items():
         entry = entries[entry_id]
+        path = entry.path or ""
         chunks = _chunks(unit_ids, sizes=sizes)
         windows.extend(
             Window(
                 chars=sum(sizes[unit_id] for unit_id in chunk),
                 chunk=number,
                 chunks=len(chunks),
-                context=_context(chunk, positions=positions, units=units),
+                context=_context(
+                    chunk,
+                    nodes=nodes,
+                    path=path,
+                    placements=by_unit,
+                    positions=positions,
+                    sections=sections,
+                    units=units,
+                ),
                 entry=entry_id,
                 heading_path=entry.heading_path,
                 id=entry_id if len(chunks) == 1 else f"{entry_id}#{number}",
-                path=entry.path or "",
+                nodes={
+                    unit_id: node
+                    for unit_id in chunk
+                    if (node := by_unit[unit_id].path or path) != path
+                },
+                path=path,
                 units=tuple(chunk),
             )
             for number, chunk in enumerate(chunks, start=1)

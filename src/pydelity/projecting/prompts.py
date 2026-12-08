@@ -4,12 +4,14 @@ A projector request asks the model to fill one window of the document. Its
 instructions end with the answer form and the name of its citation property, so they
 are the same for every window of a run. Its text starts ``Projection window <window
 id>.`` and gives the schema node the window fills, its section's heading path, which
-part of its entry's units it is when they are cut into parts, the headings above its
-units that it does not hold, and its units in reading order. Each unit is one line of
-JSON, as in the domain schema's evidence pack, with ``place`` on each list entry,
-table row and cell, and printed text only: a figure's description and a formula's
-LaTeX are left out. A verifier request's instructions hold the projector's, answer
-form included, and its text is the window's text, then the answer to review with the
+part of its entry's units it is when they are cut into parts, its context (the
+headings above its units that it does not hold, and those of the records around it),
+and its units in reading order. Each unit is one line of JSON, as in the domain
+schema's evidence pack, with ``place`` on each list entry, table row and cell, and
+printed text only. A figure's description and a formula's LaTeX are left out. A
+window's unit whose content goes at another schema node than the window's gives that
+node as ``node``. A verifier request's instructions hold the projector's, answer form
+included, and its text is the window's text, then the answer to review with the
 checks it still fails.
 
 The answer form is the domain schema in use, rewritten for the model. Code makes it
@@ -61,6 +63,8 @@ the window. Above that node, give only the way down to it: in each object, the \
 property that leads down and the object's citations, and in an item of an array whose \
 items are told apart by their key fields, those fields as well. When the node is \
 inside the items of an array, give the items that the window's content belongs to. \
+The context may hold the headings of the records printed around the window, and you \
+may use their key fields and places for the record the window's content belongs to. \
 Set value to null when nothing in the window fills the node. Other requests fill the \
 document's other windows, and code merges the answers, matching items by their key \
 fields or by the places they cite. So give key fields exactly as the document prints \
@@ -111,29 +115,35 @@ these instructions as one line of JSON, with the name of its citation property. 
 request gives one window. Its first line names it. Then come the JSON Pointer of the \
 schema node it fills, its section's heading path (the printed headings from the top \
 level of the outline down, [] before the first heading), which part of the node's \
-units it is when they are cut into parts, the headings above its units that it does \
-not hold, and its units in reading order. Each heading and unit is one line of JSON, \
-with its ID, kind, role, label and page indexes (from 0), the ID of the box it sits in \
-and of the heading of the section it sits under when it has them, and its printed \
-content: its text, a list's entries, a table's rows of cells, the text printed in a \
-figure, or a form field's prompt, value and options. Other steps read these lines from \
-the PDF, and they are all you have of it."""
+units it is when they are cut into parts, its context, and its units in reading \
+order. The context is the headings above its units that it does not hold, and, when \
+the node is inside the items of an array, the headings of the records of that array \
+printed just before and just after the window. Each heading and unit is one line of \
+JSON, with its ID, kind, role, label and page indexes (from 0), the ID of the box it \
+sits in and of the heading of the section it sits under when it has them, and its \
+printed content: its text, a list's entries, a table's rows of cells, the text \
+printed in a figure, or a form field's prompt, value and options. A unit whose content \
+goes at another schema node than the window's gives that node's JSON Pointer as \
+"node", and its content goes there. Other steps read these lines from the PDF, and \
+they are all you have of it."""
 
 # How the answer fills the form.
 _FILLING = """\
 Filling. Take every value from the window's printed text, and fill every field the \
 window gives a value for. When the window does not give a field's value, leave the \
-field out, or set it to null when it is required and allows null. Never guess or \
-make up a value. Follow each node's description and enum. Give each piece of the \
-window's content once, in the most specific place the schema has for it."""
+field out, even when the answer form marks it required. Code completes each record \
+from the other windows' answers. Always give the key fields of each item of an array \
+whose items are told apart by their key fields. Never guess or make up a value. \
+Follow each node's description and enum. Give each piece of the window's content \
+once, in the most specific place the schema has for it."""
 
 # What a place is, and which places an answer may name.
 _PLACES = """\
 Places. A place is a unit, or a list entry, table row or table cell within one. A \
 unit's place is its ID, and each list entry, row and cell gives its place as \
 "place", such as "u-p0003-007.2" for an entry, "u-p0003-007/r2" for a row and \
-"u-p0003-007/r2/c1" for a cell. Name only places in the window's units or in the \
-headings above them."""
+"u-p0003-007/r2/c1" for a cell. Name only places in the window's units or in its \
+context."""
 
 # The answer form's choice for a string that is part of some places' printed text.
 _QUOTE: dict[str, JsonValue] = {
@@ -180,8 +190,9 @@ the whole printed text of a place that prints one text, such as a list entry, a 
 or a unit with one text. Otherwise give {"quote": "<text>", "from": ["<place>", \
 ...]}, with the text exactly as the places print it. A quote may run across places in \
 reading order. Code compares a quote with its places' text leaving out spaces, line \
-breaks and the list markers that start lines, and nothing else. So never fix \
-spelling, case or punctuation, and never shorten or summarize."""
+breaks and the list markers that start lines, and nothing else. A quote of a list \
+entry may keep the marker that starts it, leave it out, or be the marker alone. Never \
+fix spelling, case or punctuation, and never shorten or summarize."""
 
 # The version of projection's prompts, which answers' fingerprints cover.
 PROMPT_VERSION = 1
@@ -358,20 +369,23 @@ def _key_sentence(key: JsonValue) -> str | None:
     return f"Items are told apart by their {listed} {noun}."
 
 
-def _unit_line(unit: Unit) -> str:
+def _unit_line(unit: Unit, *, node: str | None) -> str:
     """Write a unit's line of a window's request.
 
     Parameters
     ----------
     unit
         The unit.
+    node
+        The JSON Pointer of the schema node the unit's content goes at, when it
+        differs from the window's, else ``None``.
 
     Returns
     -------
     str
         The unit's ID, kind, role, label and pages, then the box it sits in, the
-        section it sits under and the unit it captions when it has them, then its
-        printed content.
+        section it sits under, the unit it captions and its node when it has them,
+        then its printed content.
     """
 
     line: dict[str, object] = {
@@ -387,6 +401,8 @@ def _unit_line(unit: Unit) -> str:
         line["section"] = unit.section_path[-1]
     if unit.caption_of is not None:
         line["caption_of"] = unit.caption_of
+    if node is not None:
+        line["node"] = node
     return json_line(line | _content(unit))
 
 
@@ -618,12 +634,16 @@ def window_request(
     PromptPair
         The instructions, and the window's text: ``Projection window <window id>.``,
         then the schema node the window fills, its heading path, which part it is
-        when its entry's units are cut into parts, the headings above its units and
-        its units, one JSON line each. A list with nothing in it says ``none``.
+        when its entry's units are cut into parts, its context and its units, one
+        JSON line each, a unit's line giving its node when it differs from the
+        window's. A list with nothing in it says ``none``.
     """
 
-    headings = [_unit_line(units[unit_id]) for unit_id in window.context]
-    lines = [_unit_line(units[unit_id]) for unit_id in window.units]
+    headings = [_unit_line(units[unit_id], node=None) for unit_id in window.context]
+    lines = [
+        _unit_line(units[unit_id], node=window.nodes.get(unit_id))
+        for unit_id in window.units
+    ]
     part = ""
     if window.chunks > 1:
         part = (
@@ -638,7 +658,8 @@ def window_request(
             f"The schema node to fill: {json_line(window.path)}\n"
             f"The section's heading path: {json_line(list(window.heading_path))}\n"
             f"{part}"
-            "The headings above the window's units, one per line:\n"
+            "The window's context, the headings above its units and those of the "
+            "records around it, one per line:\n"
             + ("\n".join(headings) or "none")
             + "\nThe window's units in reading order, one per line:\n"
             + ("\n".join(lines) or "none")
