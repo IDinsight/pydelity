@@ -1038,7 +1038,7 @@ Evidence (2026-12-08, working tree on `5a62e5a`; tools from `.venv/bin`):
 
 ### DEV-011 — Merge: identifying places, combined lists, the fill and `window_uncited`
 
-`Status`: `PENDING` `Depends On`: `DEV-010` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-010` `Acceptance`:
 `AC-002, AC-003, AC-009, AC-010, AC-011, AC-012, AC-013, AC-016`
 
 **Goal**
@@ -1086,6 +1086,74 @@ Lint, format, `ty` and `interrogate`; the suite with failures recorded for
 Tester; the review's scratch reproducers and the cases above as Python calls;
 and a stand-in run of `irs_form_1040a_1965_scan.pdf` through projection
 (`pause=False`, no spend).
+
+Evidence (2026-12-08, working tree on `a03e9f2`; tools from `.venv/bin`):
+
+- `ruff check src`, `ruff format --check src`, `ty check` and `interrogate src`
+  (100%) pass. `pytest --doctest-modules src`: 80 passed, 1 skipped.
+- `pytest -q -n 8 -p no:randomly tests`: 507 passed, 9 failed. For Tester, each
+  failure only reflects the revised design:
+  - `tests/pydelity/projecting/test_projection.py::test_each_unit_goes_to_its_most_specific_entry_and_the_report_says_why_it_is_left`:
+    as DEV-009 records.
+  - `tests/pydelity/projecting/test_projection.py::test_a_window_that_fills_nothing_leaves_an_invalid_domain_on_the_review_list`:
+    expects `value` `None`. The root's empty value is now `{"grades": []}`.
+  - `tests/pydelity/projecting/test_projection.py::test_items_keyed_by_position_are_told_apart_by_the_places_they_cite`:
+    `value` now also holds the required `grades` as `[]`.
+  - `tests/pydelity/projecting/test_projection.py::test_a_kept_proposal_with_an_unknown_type_name_is_filled_without_an_error`
+    and
+    `tests/pydelity/projecting/test_projection.py::test_a_nullable_record_with_a_wrong_value_is_resolved_and_listed_where_it_fails`:
+    the second window's stand-in answer is `null`, so a `window_uncited` issue
+    is listed (the second test reads `details["pointer"]`, which this issue does
+    not have).
+  - `tests/pydelity/pipeline/test_runner.py::test_run_json_records_each_step_its_pages_cost_and_review_issues`,
+    `tests/pydelity/report/test_html.py::test_report_shows_projection_s_domain_coverage_and_review_issues`,
+    `tests/pydelity/test_cli.py::test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment`
+    and
+    `tests/pydelity/verifying/test_verification.py::test_a_box_in_two_forms_both_judgments_record_is_listed_once_and_drawn`:
+    each expected one `domain_invalid` for the IRS form's required root
+    `other_text`, which the fill now gives as `[]`. Each run now lists one
+    `window_uncited` for `section:u-p0001-005`, whose stand-in answer is
+    `{"dependents": []}`.
+- Scratch script (no spend): `merge_answers` on eight hand-written window
+  answers, with places built by hand (a label `u1`, table rows `u2/r1` to
+  `u2/r3`, one cell `u3/r0/c0` holding three questions, paragraphs `u4` to `u6`)
+  and a schema that requires `rows` and `questions` (keyed by position),
+  `paragraphs` (strings), `meta` (an object requiring `tags` and `note`) and
+  `other_text`:
+  - Three rows of one answer that each cite `u1` and their own row stay three
+    items. A later answer giving row 2 alone joins it, so `rows` holds 3 items.
+  - Three questions that cite only `u3/r0/c0` stay apart, with IDs
+    `["questions",{"$n":1,"$place":"u3/r0/c0"}]` to `"$n":3`.
+  - `paragraphs` from four windows (`[]`, then paragraph 5, then 4, then 6 and 4
+    again) is `["Paragraph 4", "Paragraph 5", "Paragraph 6"]`.
+  - `meta` is `{"tags": [], "note": null}`, listed in `objects` with no
+    citations, and `other_text` is `[]`.
+  - The merge lists no issue: no `values_differ` and no `domain_invalid`.
+    Merging the same answers twice gives byte-identical value, objects, strings
+    and issues, and every object ID is unique.
+  - `window_uncited` is listed for the `[]` answer and the `null` answer, and
+    for no other.
+- Stand-in run of `tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` on
+  `anthropic:claude-opus-5-5` (`pause=False`, no spend): `domain.json` holds 13
+  `lines`, `dependents` `[]` and `other_text` `[]`, 14 objects with unique IDs,
+  and one issue, `window_uncited` for `section:u-p0001-005`. The run before this
+  step listed a `domain_invalid` for the missing `other_text`.
+
+**Implementation Notes**
+
+- `empty_values` in `projecting/validators.py` finds each missing required
+  property through the same walk as `validate_value`, and gives the merge the
+  schema node of each empty object, so `objects` names it.
+- Within one answer, records with equal key fields merge when the answer is
+  read. Records told apart by places are grouped only as each later answer is
+  combined, in one pass over the kept items and then the given ones.
+- A merged item's identifying places are its items'. So when a later answer
+  gives one row alone, that row's shared label is identifying in that answer,
+  and the merged row's ID can name the label (in the scratch case,
+  `["rows",{"$place":"u1"}]`). IDs stay unique through `"$n"`.
+- An empty value the fill adds has no window and never conflicts.
+- A place inside one of the window's units (an entry, row or cell) counts as
+  citing that unit for `window_uncited`.
 
 ### DEV-012 — Shared `PromptPair` for the outline, plain-version and translation requests
 

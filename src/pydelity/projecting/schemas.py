@@ -256,7 +256,8 @@ class DomainString(_Output):
 class DomainFile(_Output):
     """The contents of ``domain.json``.
 
-    ``value`` is the domain schema filled with the document's content. Each part of it
+    ``value`` is the domain schema filled with the document's content, each required
+    property no answer gave holding the empty value its schema allows. Each part of it
     that does not fit the schema is a ``domain_invalid`` review issue. Beside it,
     ``objects`` and ``strings`` give each object's identity and citations and each
     verbatim string's citations, by JSON Pointer into ``value``.
@@ -277,8 +278,9 @@ class DomainFile(_Output):
 
     issues: list[ReviewIssue]
     """Projection's review issues: each check a kept answer still fails, each problem
-    the verifier found whose correction was not kept, each field that answers gave
-    different values, and each part of ``value`` that fails validation."""
+    the verifier found whose correction was not kept, each kept answer that cites
+    none of its window's units, each field that answers gave different values, and
+    each part of ``value`` that fails validation."""
 
     objects: list[DomainObject]
     """Each object in ``value``, in pre-order."""

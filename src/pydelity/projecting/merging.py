@@ -8,31 +8,46 @@ Code merges the answers in window order and decides no content:
   quote to its ``quote``. A copy of a place that is not in ``document.json``, and an
   object given for a verbatim string that is neither a copy nor a quote, resolve to
   ``null``. Places that are not in ``document.json`` are dropped from citations.
+  Each record remembers the windows whose answers gave it.
 - Objects at the same location merge property by property.
-- Two arrays at one location merge item by item when either holds a record, and so
-  do the items of one array, whatever schema node describes the items. An item that
-  is not a record stays an item of its own.
-- The records of an array keyed by fields merge when their key fields are equal. A
-  string key compares in key form: NFC, each run of whitespace as one space, and no
-  whitespace at the ends. Other values compare as JSON.
+- Two arrays at one location merge item by item when either holds a record,
+  whatever schema node describes the items. An item that is not a record stays an
+  item of its own. Two arrays that hold no record are combined: the kept array's
+  items, then each of the other's items that equals none already kept, as JSON and,
+  for a verbatim string, by the places it cites. ``[]`` adds nothing, and arrays
+  never conflict.
+- The records of an array keyed by fields are one item when their key fields are
+  equal, within and across answers. A string key compares in key form: NFC, each run
+  of whitespace as one space, and no whitespace at the ends. Other values compare
+  as JSON.
 - The records of an array keyed by position or with no usable ``x-key``, and the
-  records of an array keyed by fields that lack a key field, merge when their own
-  citations (their citation property and their own verbatim strings) share a place,
-  within and across answers, and through other records.
+  records of an array keyed by fields that lack a key field, are told apart by
+  places. An item's own places are its citations and its verbatim strings'. Its
+  identifying places are those of its own places that no other item of the array in
+  its answer has among its own. Items of one answer never merge. Going through the
+  items in order, the kept ones first, an item joins the first group whose
+  identifying places overlap its own and that holds no item from a window it came
+  from, else it starts a group. An item with no identifying place merges with
+  nothing.
 - ``null`` and another value at one location are one value. The other value is
   kept, and no conflict is listed.
 - Any other two values at one location are one value when they are equal as JSON.
   Otherwise the earliest window's value is kept, and a ``values_differ`` issue names
   the object, the property and each value with its window and citations.
+- After the merge, each property a record needs and no answer gave gets the empty
+  value its schema allows (`empty_values`), which cites nothing. When no answer
+  fills anything, the value is the root's empty value, or ``null``.
 - Each array whose items carry citations is sorted by each item's earliest citation
   in reading order. Items with none keep their order, after the others.
 
 Each object's ID is its key path as JSON with sorted keys and no spaces: each
 property name from the root, and for an array item, its key fields in key form,
-``{"$place": <its earliest own citation>}`` for an item told apart by the places it
-cites, or ``{"$index": <n>}`` for one that cites none. The merged value is then
-validated against the domain schema, and each problem is a ``domain_invalid`` issue.
-The merge never raises on an answer that fails its checks.
+``{"$place": <its earliest identifying place>}`` for an item told apart by places,
+or ``{"$place": <its earliest own place>}`` when it has no identifying place, or
+``{"$index": <n>}`` for one with no place. Items of one array with the same key
+object each get ``"$n"``, their position among them from 1. The filled value is
+then validated against the domain schema, and each problem is a ``domain_invalid``
+issue. The merge never raises on an answer that fails its checks.
 
 The coverage report lists each place of the reading flow that nothing in
 ``domain.json`` cites, by section. A place counts as cited when a value cites it or
@@ -44,6 +59,7 @@ import json
 import re
 import unicodedata
 
+from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -70,6 +86,7 @@ from pydelity.projecting.validators import (
     ArrayItems,
     Cited,
     comparison_form,
+    empty_values,
     validate_value,
     walk_answer,
 )
@@ -83,6 +100,9 @@ type _Node = Mapping[str, JsonValue]
 
 # A value of an answer, or of the merge.
 type _Value = _Array | _Object | _Plain | _String
+
+# The window of an empty value the fill adds, which no answer gave.
+_NO_WINDOW = ""
 
 # Each run of whitespace, which counts as one space in a key's key form.
 _WHITESPACE = re.compile(r"\s+")
@@ -159,6 +179,25 @@ class _Emit:
 
 
 @dataclass
+class _Group:
+    """The items of an array that are one item, as `_groups` gathers them.
+
+    Attributes
+    ----------
+    indexes
+        The items, by index, in order.
+    places
+        The identifying places of its items told apart by places.
+    windows
+        The windows its items told apart by places came from.
+    """
+
+    indexes: list[int]
+    places: set[str] = field(default_factory=set)
+    windows: set[str] = field(default_factory=set)
+
+
+@dataclass
 class _Object:
     """An object of an answer, or of the merge.
 
@@ -170,6 +209,10 @@ class _Object:
     conflicts
         For each property, the values other answers gave that differ from the kept
         one.
+    identifying
+        For an item of an array, its identifying places: those of its own places
+        that no other item of the array in its answer has among its own, in the
+        order first given. Those of the items merged into it are added.
     properties
         Its properties, the citation property left out.
     schema_path
@@ -177,13 +220,17 @@ class _Object:
         when no object node describes it.
     window
         The window whose answer gave it first.
+    windows
+        The windows whose answers gave it.
     """
 
     citations: dict[str, None]
     conflicts: dict[str, list[_Value]]
+    identifying: dict[str, None]
     properties: dict[str, _Value]
     schema_path: str | None
     window: str
+    windows: set[str]
 
 
 @dataclass(frozen=True)
@@ -287,9 +334,9 @@ def _combine(kept: _Value, given: _Value) -> _Value | None:
     Returns
     -------
     _Value | None
-        The value to keep when the two are one value: two objects, two arrays either
-        of which holds a record, ``null`` and any value, or two values equal as JSON.
-        ``None`` when they conflict.
+        The value to keep when the two are one value: two objects, two arrays,
+        ``null`` and any value, or two values equal as JSON. ``None`` when they
+        conflict.
     """
 
     if _null(given):
@@ -299,14 +346,37 @@ def _combine(kept: _Value, given: _Value) -> _Value | None:
     if isinstance(kept, _Object) and isinstance(given, _Object):
         _merge_objects(kept, given)
         return kept
-    if (
-        isinstance(kept, _Array)
-        and isinstance(given, _Array)
-        and (_holds_records(kept) or _holds_records(given))
-    ):
-        kept.items = _merge_items([*kept.items, *given.items], rule=kept.rule)
+    if isinstance(kept, _Array) and isinstance(given, _Array):
+        if _holds_records(kept) or _holds_records(given):
+            kept.items = _merge_items([*kept.items, *given.items], rule=kept.rule)
+        else:
+            kept.items = _combined(kept.items, given.items)
         return kept
     return kept if _same(_json(kept), _json(given)) else None
+
+
+def _combined(kept: Sequence[_Value], given: Sequence[_Value]) -> list[_Value]:
+    """Combine the items of two arrays that hold no record.
+
+    Parameters
+    ----------
+    kept
+        The kept array's items.
+    given
+        The other array's items.
+
+    Returns
+    -------
+    list[_Value]
+        The kept items, then each given item that equals no item already kept: as
+        JSON, and for a verbatim string, by the places it cites.
+    """
+
+    combined = list(kept)
+    for item in given:
+        if not any(_same_item(item, other) for other in combined):
+            combined.append(item)
+    return combined
 
 
 def _conflict_issue(conflict: MergeConflict) -> ReviewIssue:
@@ -520,17 +590,17 @@ def _emit(
         }
     if isinstance(value, _Array):
         value.items = _sorted(value.items, emit=emit)
+        segments = _numbered(
+            [
+                _segment(item, index=index, rule=value.rule, emit=emit)
+                for index, item in enumerate(value.items)
+            ]
+        )
         return [
-            _emit(
-                emit,
-                item,
-                at=f"{at}/{index}",
-                key_path=[
-                    *key_path,
-                    _segment(item, index=index, rule=value.rule, emit=emit),
-                ],
+            _emit(emit, item, at=f"{at}/{index}", key_path=[*key_path, segment])
+            for index, (item, segment) in enumerate(
+                zip(value.items, segments, strict=True)
             )
-            for index, item in enumerate(value.items)
         ]
     if isinstance(value, _String):
         if value.text is not None:
@@ -539,26 +609,82 @@ def _emit(
     return value.value
 
 
-def _find(parents: list[int], index: int) -> int:
-    """Find the first item of the group an item belongs to.
+def _fill(root: _Value | None, *, schema: _Node) -> _Value | None:
+    """Give each property a record needs and no answer gave its empty value.
 
     Parameters
     ----------
-    parents
-        Each item's parent in its group, changed in place to shorten later finds.
-    index
-        The item.
+    root
+        The merged root, changed in place, or ``None`` when no answer fills
+        anything.
+    schema
+        The domain schema in use.
 
     Returns
     -------
-    int
-        The group's first item.
+    _Value | None
+        The filled root: the root's empty value when no answer fills anything and
+        it has one other than ``null``, else ``root``.
     """
 
-    while parents[index] != index:
-        parents[index] = parents[parents[index]]
-        index = parents[index]
-    return index
+    holders = {} if root is None else _records(root, at="")
+    for empty in empty_values(None if root is None else _json(root), schema=schema):
+        if empty.holder is None or empty.name is None:
+            root = _from_json(empty.value, at="", objects=empty.objects)
+            continue
+        holders[empty.holder].properties[empty.name] = _from_json(
+            empty.value,
+            at=f"{empty.holder}/{escape(empty.name)}",
+            objects=empty.objects,
+        )
+    return root
+
+
+def _from_json(
+    value: JsonValue, *, at: str, objects: Mapping[str, str | None]
+) -> _Value:
+    """Make a value of the merge from an empty value the fill gives.
+
+    Parameters
+    ----------
+    value
+        The empty value.
+    at
+        Its JSON Pointer in the value of ``domain.json``.
+    objects
+        The JSON Pointer of the schema node of each object in it, by the object's
+        JSON Pointer.
+
+    Returns
+    -------
+    _Value
+        An object, an array or a plain value that cites nothing and that no window
+        gave.
+    """
+
+    if isinstance(value, dict):
+        return _Object(
+            citations={},
+            conflicts={},
+            identifying={},
+            properties={
+                name: _from_json(child, at=f"{at}/{escape(name)}", objects=objects)
+                for name, child in value.items()
+            },
+            schema_path=objects.get(at),
+            window=_NO_WINDOW,
+            windows=set(),
+        )
+    if isinstance(value, list):
+        return _Array(
+            items=[
+                _from_json(child, at=f"{at}/{index}", objects=objects)
+                for index, child in enumerate(value)
+            ],
+            rule=ArrayItems(),
+            window=_NO_WINDOW,
+        )
+    return _Plain(citations=(), value=value, window=_NO_WINDOW)
 
 
 def _groups(items: Sequence[_Value], *, rule: ArrayItems) -> list[list[int]]:
@@ -575,25 +701,34 @@ def _groups(items: Sequence[_Value], *, rule: ArrayItems) -> list[list[int]]:
     -------
     list[list[int]]
         Each group's items by index, in order, the groups in the order of their first
-        items. An item that is not a record is a group by itself.
+        items. Records with equal key fields are one group. A record told apart by
+        places joins the first group whose identifying places overlap its own and
+        that holds no item from a window it came from. An item that is not a record
+        is a group by itself.
     """
 
-    parents = list(range(len(items)))
-    first_key: dict[str, int] = {}
-    first_place: dict[str, int] = {}
+    groups: list[_Group] = []
+    keyed: dict[str, _Group] = {}
     for index, item in enumerate(items):
-        if not isinstance(item, _Object):
+        key = (
+            _item_key(item, keys=rule.keys)
+            if isinstance(item, _Object) and rule.keys
+            else None
+        )
+        if key is not None and key in keyed:
+            keyed[key].indexes.append(index)
             continue
-        key = _item_key(item, keys=rule.keys) if rule.keys else None
-        if key is not None:
-            _join(parents, index, first_key.setdefault(key, index))
-            continue
-        for place in _own_places(item):
-            _join(parents, index, first_place.setdefault(place, index))
-    groups: dict[int, list[int]] = {}
-    for index in range(len(items)):
-        groups.setdefault(_find(parents, index), []).append(index)
-    return list(groups.values())
+        group = _place_group(item, groups=groups) if key is None else None
+        if group is None:
+            group = _Group(indexes=[])
+            groups.append(group)
+            if key is not None:
+                keyed[key] = group
+        group.indexes.append(index)
+        if key is None and isinstance(item, _Object):
+            group.places.update(item.identifying)
+            group.windows.update(item.windows)
+    return [group.indexes for group in groups]
 
 
 def _holds_records(value: _Array) -> bool:
@@ -611,6 +746,22 @@ def _holds_records(value: _Array) -> bool:
     """
 
     return any(isinstance(item, _Object) for item in value.items)
+
+
+def _identify(items: Sequence[_Value]) -> None:
+    """Find the identifying places of the records of an array of one answer.
+
+    Parameters
+    ----------
+    items
+        The array's items, each record changed in place.
+    """
+
+    owned = [_item_places(item) for item in items]
+    counts = Counter(place for places in owned for place in places)
+    for item, places in zip(items, owned, strict=True):
+        if isinstance(item, _Object):
+            item.identifying = {place: None for place in places if counts[place] == 1}
 
 
 def _in_order(references: Collection[str], *, places: Mapping[str, Place]) -> list[str]:
@@ -658,21 +809,26 @@ def _item_key(item: _Object, *, keys: Sequence[str]) -> str | None:
     )
 
 
-def _join(parents: list[int], index: int, other: int) -> None:
-    """Put two items in one group.
+def _item_places(item: _Value) -> dict[str, None]:
+    """Give an array item's own places.
 
     Parameters
     ----------
-    parents
-        Each item's parent in its group, changed in place.
-    index
-        One item.
-    other
-        The other item.
+    item
+        The item.
+
+    Returns
+    -------
+    dict[str, None]
+        A record's citations and its verbatim strings', a verbatim string's
+        citations, or nothing for any other item.
     """
 
-    first, second = sorted((_find(parents, index), _find(parents, other)))
-    parents[second] = first
+    if isinstance(item, _Object):
+        return _own_places(item)
+    if isinstance(item, _String):
+        return dict.fromkeys(item.citations)
+    return {}
 
 
 def _json(value: _Value) -> JsonValue:
@@ -771,6 +927,8 @@ def _merge_objects(kept: _Object, given: _Object) -> None:
     """
 
     kept.citations.update(given.citations)
+    kept.identifying.update(given.identifying)
+    kept.windows.update(given.windows)
     for name, value in given.properties.items():
         if name not in kept.properties:
             kept.properties[name] = value
@@ -802,6 +960,37 @@ def _null(value: _Value) -> bool:
     return (isinstance(value, _Plain) and value.value is None) or (
         isinstance(value, _String) and value.text is None
     )
+
+
+def _numbered(segments: Sequence[dict[str, JsonValue]]) -> list[dict[str, JsonValue]]:
+    """Tell apart the items of one array that have the same key object.
+
+    Parameters
+    ----------
+    segments
+        Each item's part of the key path, in the sorted array's order.
+
+    Returns
+    -------
+    list[dict[str, JsonValue]]
+        The parts, each one that another item shares with ``"$n"`` added: its
+        position among the items that share it, from 1.
+
+    Examples
+    --------
+    >>> _numbered([{"$place": "u1"}, {"$index": 1}, {"$place": "u1"}])
+    [{'$place': 'u1', '$n': 1}, {'$index': 1}, {'$place': 'u1', '$n': 2}]
+    """
+
+    counts = Counter(canonical_json(segment) for segment in segments)
+    seen: Counter[str] = Counter()
+    numbered = []
+    for segment in segments:
+        key = canonical_json(segment)
+        if counts[key] > 1:
+            seen[key] += 1
+        numbered.append(segment | {"$n": seen[key]} if counts[key] > 1 else segment)
+    return numbered
 
 
 def _object_citations(value: _Object, *, emit: _Emit) -> list[str]:
@@ -857,6 +1046,37 @@ def _own_places(value: _Object) -> dict[str, None]:
     return found
 
 
+def _place_group(item: _Value, *, groups: Sequence[_Group]) -> _Group | None:
+    """Find the group a record told apart by places joins.
+
+    Parameters
+    ----------
+    item
+        The item.
+    groups
+        The groups so far, in order.
+
+    Returns
+    -------
+    _Group | None
+        The first group whose identifying places overlap the item's and that holds
+        no item from a window the item came from, or ``None`` for an item that is
+        not a record or joins none.
+    """
+
+    if not isinstance(item, _Object) or not item.identifying:
+        return None
+    return next(
+        (
+            group
+            for group in groups
+            if not group.places.isdisjoint(item.identifying)
+            and group.windows.isdisjoint(item.windows)
+        ),
+        None,
+    )
+
+
 def _read(
     value: JsonValue, *, at: str, context: _Context, holder: tuple[str, ...]
 ) -> _Value:
@@ -877,8 +1097,8 @@ def _read(
     -------
     _Value
         An object for a record, a resolved verbatim string for a copy or a quote,
-        ``null`` for an object that is neither, an array, or any other value as
-        given.
+        ``null`` for an object that is neither, an array with its records'
+        identifying places found, or any other value as given.
     """
 
     found = context.walk.cited.get(at)
@@ -895,6 +1115,7 @@ def _read(
         return _Object(
             citations=dict.fromkeys(own),
             conflicts={},
+            identifying={},
             properties={
                 name: _read(
                     child, at=f"{at}/{escape(name)}", context=context, holder=own
@@ -904,17 +1125,48 @@ def _read(
             },
             schema_path=found.schema_path if found is not None else None,
             window=context.window,
+            windows={context.window},
         )
     if isinstance(value, list):
+        items = [
+            _read(child, at=f"{at}/{index}", context=context, holder=holder)
+            for index, child in enumerate(value)
+        ]
+        _identify(items)
         return _Array(
-            items=[
-                _read(child, at=f"{at}/{index}", context=context, holder=holder)
-                for index, child in enumerate(value)
-            ],
+            items=items,
             rule=context.walk.arrays.get(at, ArrayItems()),
             window=context.window,
         )
     return _Plain(citations=holder, value=value, window=context.window)
+
+
+def _records(value: _Value, *, at: str) -> dict[str, _Object]:
+    """Map each object inside a value by its JSON Pointer.
+
+    Parameters
+    ----------
+    value
+        The value.
+    at
+        Its JSON Pointer.
+
+    Returns
+    -------
+    dict[str, _Object]
+        Each object, the value included, by its JSON Pointer in the value's JSON as
+        `_json` gives it, in pre-order.
+    """
+
+    found: dict[str, _Object] = {}
+    if isinstance(value, _Object):
+        found[at] = value
+        for name, child in value.properties.items():
+            found.update(_records(child, at=f"{at}/{escape(name)}"))
+    elif isinstance(value, _Array):
+        for index, item in enumerate(value.items):
+            found.update(_records(item, at=f"{at}/{index}"))
+    return found
 
 
 def _resolve(cited: Cited, *, context: _Context) -> _String:
@@ -983,6 +1235,30 @@ def _same(value: JsonValue, other: JsonValue) -> bool:
     )
 
 
+def _same_item(item: _Value, other: _Value) -> bool:
+    """Tell whether two items of arrays that hold no record are the same item.
+
+    Parameters
+    ----------
+    item
+        An item.
+    other
+        Another item.
+
+    Returns
+    -------
+    bool
+        Whether they are equal as JSON and, when either is a verbatim string, both
+        are verbatim strings that cite the same places.
+    """
+
+    places = [
+        frozenset(found.citations) if isinstance(found, _String) else None
+        for found in (item, other)
+    ]
+    return places[0] == places[1] and _same(_json(item), _json(other))
+
+
 def _segment(
     item: _Value, *, index: int, rule: ArrayItems, emit: _Emit
 ) -> dict[str, JsonValue]:
@@ -1002,26 +1278,30 @@ def _segment(
     Returns
     -------
     dict[str, JsonValue]
-        The item's key fields in key form, ``{"$place": <its earliest own
-        citation>}`` for an item told apart by the places it cites, or
-        ``{"$index": <n>}`` for an item that cites none or is not an object.
+        The item's key fields in key form. For an item told apart by places,
+        ``{"$place": <its earliest identifying place>}``, else ``{"$place": <its
+        earliest own place>}``. ``{"$index": <n>}`` for an item with no place or
+        that is not an object.
     """
 
     if not isinstance(item, _Object):
         return {"$index": index}
     if rule.keys and all(name in item.properties for name in rule.keys):
         return {name: _key_form(_json(item.properties[name])) for name in rule.keys}
-    own = _in_order(_own_places(item), places=emit.places)
-    return {"$place": own[0]} if own else {"$index": index}
+    found = _in_order(item.identifying, places=emit.places) or _in_order(
+        _own_places(item), places=emit.places
+    )
+    return {"$place": found[0]} if found else {"$index": index}
 
 
 def _settle(value: _Value) -> None:
-    """Merge the records that are one item in each array inside a value.
+    """Merge the records that are one item in each array inside one answer's value.
 
     Parameters
     ----------
     value
-        The value, changed in place.
+        The value, changed in place. Records with equal key fields merge, and
+        records told apart by places stay apart, since they come from one window.
     """
 
     if isinstance(value, _Object):
@@ -1168,8 +1448,9 @@ class MergedAnswers:
     strings
         Each verbatim string of ``value``, in pre-order.
     value
-        The domain schema filled with the document's content; ``None`` when no
-        answer fills anything.
+        The domain schema filled with the document's content and the empty values
+        of required properties no answer gave; ``None`` when no answer fills
+        anything and the root has no empty value other than ``null``.
     """
 
     cited: frozenset[str]
@@ -1273,8 +1554,8 @@ def merge_answers(
     Returns
     -------
     MergedAnswers
-        The merged value, its objects, strings and citations, its conflicts and the
-        issues they and validation raise.
+        The merged and filled value, its objects, strings and citations, its
+        conflicts and the issues they and validation raise.
     """
 
     cite = citation_property(schema)
@@ -1291,15 +1572,16 @@ def merge_answers(
             window=window.id,
         )
         given = _read(value, at="", context=context, holder=())
+        _settle(given)
         merged = given if root is None else _combine(root, given)
         if merged is None:
             root_values.append(given)
         else:
             root = merged
+    root = _fill(root, schema=schema)
     emit = _Emit(places=places)
     merged = None
     if root is not None:
-        _settle(root)
         merged = _emit(emit, root, at="", key_path=[])
     conflicts = _conflicts(emit, root=root, root_values=root_values)
     invalid = [

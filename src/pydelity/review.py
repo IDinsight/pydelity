@@ -102,9 +102,10 @@ type ExtractionIssueName = Literal["no_matching_label"]
 type ProjectionCheckName = Literal["shape", "places", "citations", "verbatim"]
 
 # Projection's other review issues, found once every answer is merged and never sent
-# back: two answers that give one field different values, and a part of the filled
-# schema that fails validation against the domain schema.
-type ProjectionIssueName = Literal["values_differ", "domain_invalid"]
+# back: two answers that give one field different values, a part of the filled schema
+# that fails validation against the domain schema, and a kept answer that cites none
+# of its window's units.
+type ProjectionIssueName = Literal["values_differ", "domain_invalid", "window_uncited"]
 
 # The domain schema's checks on each answer, in the order they run: on a proposed
 # schema and its mapping of the document, or on a mapping of the document to a schema

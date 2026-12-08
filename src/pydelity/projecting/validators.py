@@ -51,18 +51,22 @@ failure's message starts with its check's name. Its ``details`` give the ``windo
 ID, the JSON Pointer of the value in the answer as ``pointer``, and the ``places`` it
 is about when there are any.
 
-The merge reads each answer with the same walk (`walk_answer`). `validate_value`
-checks the merged value of ``domain.json`` against the schema itself: every
-``required`` holds, no citation property is accepted, and each verbatim string is a
-string, its ``enum`` checked.
+The merge reads each answer with the same walk (`walk_answer`). `empty_values` finds
+the empty value of each property the merged value's records need and no answer gave:
+the first of ``null``, ``[]`` and an object made by the same rule from its own
+required properties that validates there. The rule stops at a ``$ref`` already
+followed on the way down. `validate_value` checks the filled value of
+``domain.json`` against the schema itself: every ``required`` holds, no citation
+property is accepted, and each verbatim string is a string, its ``enum`` checked.
 """
 
 # Standard Library
 import re
 import unicodedata
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import chain
 from typing import Literal
 
 # Third Party Library
@@ -182,6 +186,10 @@ class _Walk:
         copy nor a quote.
     cited
         Each value that names places, by its JSON Pointer, in the order reached.
+    missing
+        For each property a record of the value of ``domain.json`` needs and does
+        not have, by the record's JSON Pointer and the property's name, the
+        property's schema nodes with their JSON Pointers, in the order found.
     problems
         For each value that does not fit, by its JSON Pointer and what is wrong, the
         JSON Pointer of the schema node that found it, in the order found.
@@ -199,6 +207,9 @@ class _Walk:
     arrays: "dict[str, ArrayItems]" = field(default_factory=dict)
     bad_forms: set[str] = field(default_factory=set)
     cited: "dict[str, Cited]" = field(default_factory=dict)
+    missing: dict[tuple[str, str], list[tuple[str, _Node]]] = field(
+        default_factory=dict
+    )
     problems: dict[tuple[str, str], str] = field(default_factory=dict)
     trials: "dict[tuple[str, str, bool, ArrayItems], tuple[tuple[str, str], ...]]" = (
         field(default_factory=dict)
@@ -330,6 +341,30 @@ class Cited:
     quote: str | None
     schema_path: str | None
     target: bool
+
+
+@dataclass(frozen=True)
+class EmptyValue:
+    """The empty value of a property that a record needs and no answer gave.
+
+    Attributes
+    ----------
+    holder
+        The JSON Pointer of the record, or ``None`` when the value is the root's.
+    name
+        The property's name, or ``None`` for the root.
+    objects
+        The JSON Pointer of the schema node of each object in ``value``, or
+        ``None`` when no object node describes it, by the object's JSON Pointer in
+        the value of ``domain.json``.
+    value
+        The empty value.
+    """
+
+    holder: str | None
+    name: str | None
+    objects: dict[str, str | None]
+    value: JsonValue
 
 
 @dataclass(frozen=True)
@@ -660,6 +695,101 @@ def _drop_marker(line: str, *, markers: Sequence[str]) -> str:
     return line
 
 
+def _empty_objects(
+    nodes: Sequence[tuple[str, _Node]],
+    *,
+    at: str,
+    schema: _Node,
+    seen: frozenset[str],
+) -> Iterator[dict[str, JsonValue]]:
+    """Build the empty objects a value's schema nodes may take, by the fill's rule.
+
+    Parameters
+    ----------
+    nodes
+        The value's schema nodes, with their JSON Pointers.
+    at
+        The value's JSON Pointer in the value of ``domain.json``.
+    schema
+        The domain schema in use.
+    seen
+        The JSON Pointers of the ``$ref`` targets followed on the way down.
+
+    Yields
+    ------
+    dict[str, JsonValue]
+        The object that gives each property the object nodes along the nodes'
+        ``$ref`` chains require its empty value, when each has one. Then the objects
+        each ``anyOf`` choice along the chains builds, in order. Nothing when a
+        chain follows a ``$ref`` in ``seen``.
+    """
+
+    links: list[tuple[str, _Node]] = []
+    followed: set[str] = set()
+    for pointer, node in nodes:
+        found = _chain(pointer, node=node, schema=schema)
+        links.extend(found)
+        followed.update(link for link, _ in found[1:])
+    if not followed.isdisjoint(seen):
+        return
+    seen = seen | followed
+    owners = [(link, node) for link, node in links if object_node(node)]
+    built = (
+        _required_object(owners, at=at, schema=schema, seen=seen) if owners else None
+    )
+    if built is not None:
+        yield built
+    for link, node in links:
+        choices = node.get("anyOf")
+        for index, choice in enumerate(choices if isinstance(choices, list) else []):
+            if isinstance(choice, Mapping):
+                yield from _empty_objects(
+                    [(f"{link}/anyOf/{index}", choice)], at=at, schema=schema, seen=seen
+                )
+
+
+def _empty_value(
+    nodes: Sequence[tuple[str, _Node]],
+    *,
+    at: str,
+    schema: _Node,
+    seen: frozenset[str],
+) -> tuple[JsonValue, dict[str, str | None]] | None:
+    """Find the empty value a property's schema nodes allow.
+
+    Parameters
+    ----------
+    nodes
+        The property's schema nodes, with their JSON Pointers.
+    at
+        The property's JSON Pointer in the value of ``domain.json``.
+    schema
+        The domain schema in use.
+    seen
+        The JSON Pointers of the ``$ref`` targets followed on the way down.
+
+    Returns
+    -------
+    tuple[JsonValue, dict[str, str | None]] | None
+        The first of ``null``, ``[]`` and the objects `_empty_objects` builds that
+        validates at ``at``, with the JSON Pointer of the schema node of each object
+        in it, by the object's JSON Pointer. ``None`` when none validates.
+    """
+
+    empty: list[JsonValue] = [None, []]
+    for candidate in chain(
+        empty, _empty_objects(nodes, at=at, schema=schema, seen=seen)
+    ):
+        walk = _validated(candidate, at=at, nodes=nodes, schema=schema)
+        if walk is not None:
+            return candidate, {
+                pointer: found.schema_path
+                for pointer, found in walk.cited.items()
+                if found.kind == "object"
+            }
+    return None
+
+
 def _equal(value: JsonValue, other: JsonValue) -> bool:
     """Tell whether two JSON values are equal as JSON compares them.
 
@@ -886,6 +1016,56 @@ def _quote_problem(
     )
 
 
+def _required_object(
+    owners: Sequence[tuple[str, _Node]],
+    *,
+    at: str,
+    schema: _Node,
+    seen: frozenset[str],
+) -> dict[str, JsonValue] | None:
+    """Build an object from the empty values of its object nodes' required properties.
+
+    Parameters
+    ----------
+    owners
+        The object nodes, with their JSON Pointers.
+    at
+        The object's JSON Pointer in the value of ``domain.json``.
+    schema
+        The domain schema in use.
+    seen
+        The JSON Pointers of the ``$ref`` targets followed on the way down.
+
+    Returns
+    -------
+    dict[str, JsonValue] | None
+        Each property the nodes' ``required`` names, in order, with its empty value,
+        or ``None`` when one of them has none.
+    """
+
+    names: dict[str, None] = {}
+    for _, node in owners:
+        required = node.get("required")
+        for name in required if isinstance(required, list) else []:
+            if isinstance(name, str):
+                names[name] = None
+    built: dict[str, JsonValue] = {}
+    for name in names:
+        children = [
+            (f"{link}/properties/{escape(name)}", child)
+            for link, node in owners
+            if isinstance(properties := node.get("properties"), Mapping)
+            and isinstance(child := properties.get(name), Mapping)
+        ]
+        found = _empty_value(
+            children, at=f"{at}/{escape(name)}", schema=schema, seen=seen
+        )
+        if found is None:
+            return None
+        built[name] = found[0]
+    return built
+
+
 def _required_problems(  # noqa: PLR0913 - each fact a record is checked with
     walk: _Walk,
     value: Mapping[str, JsonValue],
@@ -893,12 +1073,14 @@ def _required_problems(  # noqa: PLR0913 - each fact a record is checked with
     at: str,
     home: str,
     item: ArrayItems,
+    named: Mapping[str, list[tuple[str, _Node]]],
     nodes: Sequence[tuple[str, _Node]],
 ) -> None:
     """Check that a record has the properties it needs.
 
     In an answer, a record needs only the key fields of its array. In the value of
-    ``domain.json``, it needs every property its nodes' ``required`` names.
+    ``domain.json``, it needs every property its nodes' ``required`` names, and each
+    one it lacks is recorded with its schema nodes for the fill.
 
     Parameters
     ----------
@@ -912,6 +1094,8 @@ def _required_problems(  # noqa: PLR0913 - each fact a record is checked with
         The JSON Pointer of the schema node that asks for the key fields.
     item
         What its array asks of it, when it is an item of an array.
+    named
+        The schema nodes of each property its nodes name, with their JSON Pointers.
     nodes
         Its schema nodes, with their JSON Pointers.
     """
@@ -926,6 +1110,7 @@ def _required_problems(  # noqa: PLR0913 - each fact a record is checked with
         for name in required if isinstance(required, list) else []:
             if isinstance(name, str) and name not in value:
                 walk.fail(at, f"the object has no {json_line(name)}", schema=pointer)
+                walk.missing.setdefault((at, name), named.get(name, []))
 
 
 def _tree(  # noqa: PLR0913 - each fact a value is walked with
@@ -1079,6 +1264,33 @@ def _types_problem(value: JsonValue, *, names: Sequence[str]) -> str | None:
             return None
     expected = [_FORMS if name == "copy" else _TYPE_NAMES[name] for name in names]
     return f"expected {_listed(expected)}, got {_kind(value)}"
+
+
+def _validated(
+    value: JsonValue, *, at: str, nodes: Sequence[tuple[str, _Node]], schema: _Node
+) -> _Walk | None:
+    """Walk a value of ``domain.json`` with its schema nodes, if it fits them.
+
+    Parameters
+    ----------
+    value
+        The value.
+    at
+        Its JSON Pointer in the value of ``domain.json``.
+    nodes
+        Its schema nodes, with their JSON Pointers.
+    schema
+        The domain schema in use.
+
+    Returns
+    -------
+    _Walk | None
+        The walk, when it finds nothing wrong, else ``None``.
+    """
+
+    walk = _Walk(cite=None, path="", schema=schema)
+    _walk(walk, value, at=at, item=ArrayItems(), nodes=nodes, target=True)
+    return None if walk.problems else walk
 
 
 def _verbatim_node(node: _Node) -> bool:
@@ -1323,7 +1535,9 @@ def _walk_record(  # noqa: PLR0913 - each fact a value is walked with
             )
 
     _closed_problems(walk, value, at=at, nodes=nodes)
-    _required_problems(walk, value, at=at, home=home, item=item, nodes=nodes)
+    _required_problems(
+        walk, value, at=at, home=home, item=item, named=named, nodes=nodes
+    )
     listed = value.get(walk.cite) if walk.cite is not None else None
     walk.cited[at] = Cited(
         kind="object",
@@ -1416,6 +1630,58 @@ def comparison_form(text: str, *, markers: Sequence[str]) -> str:
         _WHITESPACE.sub("", _drop_marker(line.lstrip(), markers=markers))
         for line in lines
     )
+
+
+def empty_values(value: JsonValue, *, schema: _Node) -> list[EmptyValue]:
+    """Find the empty value of each required property no answer gave.
+
+    Parameters
+    ----------
+    value
+        The merged value of ``domain.json``, or ``None`` when no answer fills
+        anything.
+    schema
+        The domain schema in use.
+
+    Returns
+    -------
+    list[EmptyValue]
+        For ``None``, the root's empty value, unless it is ``null`` or the root has
+        none. Otherwise, for each property a record needs and does not have, in the
+        order the walk finds them, its empty value when it has one. A property with
+        none stays missing, for validation to report.
+
+    Examples
+    --------
+    >>> schema = {
+    ...     "type": "object",
+    ...     "properties": {"items": {"type": "array"}, "note": {"type": "string"}},
+    ...     "required": ["items", "note"],
+    ... }
+    >>> [(found.holder, found.name, found.value) for found in empty_values(
+    ...     {}, schema=schema)]
+    [('', 'items', [])]
+    >>> [found.value for found in empty_values(None, schema=schema)]
+    []
+    """
+
+    if value is None:
+        found = _empty_value([("", schema)], at="", schema=schema, seen=frozenset())
+        if found is None or found[0] is None:
+            return []
+        return [EmptyValue(holder=None, name=None, objects=found[1], value=found[0])]
+    walk = _Walk(cite=None, path="", schema=schema)
+    _walk(walk, value, at="", item=ArrayItems(), nodes=[("", schema)], target=False)
+    filled = []
+    for (holder, name), nodes in walk.missing.items():
+        found = _empty_value(
+            nodes, at=f"{holder}/{escape(name)}", schema=schema, seen=frozenset()
+        )
+        if found is not None:
+            filled.append(
+                EmptyValue(holder=holder, name=name, objects=found[1], value=found[0])
+            )
+    return filled
 
 
 def entry_markers(document: DocumentFile) -> tuple[str, ...]:

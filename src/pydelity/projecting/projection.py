@@ -71,6 +71,7 @@ from pydelity.projecting.merging import (
 from pydelity.projecting.places import (
     Place,
     Placement,
+    Window,
     document_places,
     make_windows,
     place_units,
@@ -94,7 +95,7 @@ from pydelity.projecting.schemas import (
     WindowInputs,
     WindowVerifierVerdict,
 )
-from pydelity.projecting.validators import check_results, entry_markers
+from pydelity.projecting.validators import check_results, entry_markers, walk_answer
 from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.review import CheckFailure, ProjectionCheckName, ReviewIssue
 from pydelity.schema_versions import (
@@ -573,6 +574,57 @@ def _text_sha256(prompts: PromptPair) -> str:
     return f"sha256:{hashlib.sha256(body.encode('utf-8')).hexdigest()}"
 
 
+def _window_uncited(
+    window: Window,
+    *,
+    places: Mapping[str, Place],
+    schema: Mapping[str, JsonValue],
+    value: JsonValue,
+) -> list[ReviewIssue]:
+    """List a kept answer that cites none of its window's units.
+
+    Parameters
+    ----------
+    window
+        The window.
+    places
+        Every place of ``document.json``, by reference.
+    schema
+        The domain schema in use.
+    value
+        The kept answer's ``value``, ``None`` when it fills nothing.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        A ``window_uncited`` issue naming the window and its units, when no place the
+        answer cites is one of the window's units or inside one, else nothing.
+    """
+
+    units = set(window.units)
+    walk = walk_answer(value, path=window.path, schema=schema)
+    for found in walk.cited.values():
+        for reference in found.places:
+            place = places.get(reference)
+            if place is not None and not units.isdisjoint((place.id, *place.within)):
+                return []
+    count = len(window.units)
+    noun = "unit" if count == 1 else f"{count} units"
+    return [
+        ReviewIssue(
+            check="window_uncited",
+            details={"places": list(window.units), "window": window.id},
+            item_id=None,
+            message=(
+                f"window_uncited: the answer for {window.id} cites no place in the "
+                f"window's {noun}"
+            ),
+            page_index=None,
+            step="projection",
+        )
+    ]
+
+
 def _write_answer(answer_file: WindowAnswerFile, *, folder: Path) -> None:
     """Write an answer file in projection's folder, and log its name.
 
@@ -634,7 +686,16 @@ def _write_outputs(
             verification=_outcome(answer_file.verification),
         )
         records.append(record)
-        issues += _issues(failures) + _verifier_issues(record)
+        issues += [
+            *_issues(failures),
+            *_verifier_issues(record),
+            *_window_uncited(
+                planned.request.window,
+                places=plan.places,
+                schema=schema,
+                value=answer_file.kept.value,
+            ),
+        ]
 
     translation = plan.document.translation
     domain = DomainFile(

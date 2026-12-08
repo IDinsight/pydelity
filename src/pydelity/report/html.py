@@ -2199,6 +2199,7 @@ def _projection_place(issue: ReviewIssue) -> str:
     """Show the window, value and places a projection issue names.
 
     A check's issue names them in ``details`` as ``window``, ``pointer`` and
+    ``places``, a ``window_uncited`` issue its ``window`` and the window's units as
     ``places``, and a ``values_differ`` or ``domain_invalid`` issue names a
     ``pointer`` into ``domain.json``'s value. A verifier issue names its ``window``
     and, in ``ref``, a JSON Pointer into that window's answer, or a place.
