@@ -84,7 +84,7 @@ changed, and the full suite, lint, build and wheel smoke test pass again on
 | AC-034 quality gates | Diagnostics on `e7ac1c3`: `just lint`, `just test` (516 passed; doctests 72 passed, 1 skipped; 95%), `just build`, wheel smoke test (13 of 13), `prek` (18 hooks); `coverage_badge.svg` and tree unchanged | Supported. CI's Python 3.14 job not run here |
 | AC-035 neutrality | Implementation review; docs' only document names are worked examples (the tax form) | Supported |
 | AC-036 no process terms | Search of every added line in `README.md`, `docs`, `scripts`, `src` since `291a2cd` | Supported, no match |
-| AC-037 real runs accepted by the user | Five real runs: `pydelity-output/imnci` (`data/imnci.pdf`, 94 pages, a clinical chart booklet), `pydelity-output/gpf_math` (`data/gpf_math.pdf`, 183 pages) and `pydelity-output/gpf_reading` (`data/gpf_reading.pdf`, 194 pages), two frameworks of tables, `pydelity-output/caps_english_hl_grade_3_fs` (`data/caps_english_hl_grade_3_fs.pdf`, 142 pages), the CAPS kind the scope names, and `pydelity-output/afrikaans_math_grade_1_term_1` (`data/afrikaans_math_grade_1_term_1.pdf`, 257 pages, a bilingual Afrikaans and English workbook). The two-column right-to-left, Chinese or Japanese, tax or fillable form and slide deck kinds are still to come | **Material gap**. The runs show F-001 to F-004, so runs made before they are fixed cannot support acceptance |
+| AC-037 real runs accepted by the user | Six real runs: `pydelity-output/imnci` (`data/imnci.pdf`, 94 pages, a clinical chart booklet), `pydelity-output/gpf_math` (`data/gpf_math.pdf`, 183 pages) and `pydelity-output/gpf_reading` (`data/gpf_reading.pdf`, 194 pages), two frameworks of tables, `pydelity-output/caps_english_hl_grade_3_fs` (`data/caps_english_hl_grade_3_fs.pdf`, 142 pages), the CAPS kind the scope names, `pydelity-output/afrikaans_math_grade_1_term_1` (`data/afrikaans_math_grade_1_term_1.pdf`, 257 pages, a bilingual Afrikaans and English workbook) and `pydelity-output/math_wolof_OA_fixed` (`data/math_wolof_OA_fixed.pdf`, 59 pages, a French and Wolof curriculum of tables). The two-column right-to-left, Chinese or Japanese, tax or fillable form and slide deck kinds are still to come | **Material gap**. The runs show F-001 to F-004, so runs made before they are fixed cannot support acceptance |
 
 Technical acceptance criteria: unchanged since the implementation review, which
 found them all held; the docstring-only changes do not affect them. **Docs**
@@ -271,6 +271,25 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
     reported as AC-010 asks.
   - Coverage: 119 uncited places, of which 63 longer ones are mostly the lost
     paragraphs above; 27 `left_out`.
+- The user's sixth real run, read on 2026-12-08 at HEAD `dba79a7`, which
+  differs from `e7ac1c3` only in this report and `STATE.md`. Folder
+  `pydelity-output/math_wolof_OA_fixed`: `run.json` `e410ce05ab8d`,
+  `domain.json` `1bd1aed13a93`, `domain_coverage.json` `c1a403c1a6ca`,
+  `cost.jsonl` `3626265c7787` (SHA-256 prefixes). pydelity 0.6.0, run
+  `20261208T194327Z-7c143664`, status `completed`, no warnings. Survey to the
+  domain schema reused (schema `proposed`). Projection: 57 windows, 59
+  requests to `anthropic:claude-opus-5-5` (2 second attempts, for left-out
+  required properties), $2.19, 54 s. `verified` false. The estimate is not
+  recorded.
+  - Issues: one `domain_invalid` (root `other_text` missing, F-003) and one
+    `values_differ`: `competence_framework.heading`, where the second window
+    gives its own section heading instead of `null`. The right heading is kept
+    because its window comes first (see the limitation on `criteria`).
+  - Table rows: 234 given, 234 kept. The schema has no marker or number field
+    and no list that several windows share, so F-001, F-002 and F-004 do not
+    show here.
+  - Coverage: no uncited place; 3 places `left_out`, bare part headings, with
+    the notes' reason.
 
 ## Findings
 
@@ -507,7 +526,8 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   about it in the instructions, is the user's call.
 - Not a finding: in `gpf_reading`, a window that holds only a grade's heading
   fills the required `criteria` with that heading instead of `null`, as the
-  instructions ask. Here the right paragraph won because its window comes
+  instructions ask (and the Wolof run's `competence_framework.heading` the
+  same way). Here the right paragraph won because its window comes
   first, and each case is on the review list (AC-010). The Architect may want
   to look at it alongside F-004, since a later window's wrong value would win
   in the other order.
@@ -524,7 +544,7 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   numbers) and F-003. The Afrikaans workbook shows F-001 (335 records),
   F-002 (question and exercise numbers), F-003 and F-004 at its largest (258
   paragraphs), so F-004 is now P1 and its correction covers partial lists
-  too. The rest is supported: the documentation
+  too. The Wolof run shows only F-003. The rest is supported: the documentation
   matches the code it describes, the generated pages are current, and every
   CI-equivalent check except Python 3.14 passes on `e7ac1c3`.
 - Gate: not passed. F-001 to F-004 are open, and AC-037 still has no evidence
@@ -548,7 +568,7 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   numbers are filled. After that, assess AC-037 from the
   user's runs of the five scoped kinds on the fixed code, with each run's
   estimate and spend and the user's acceptance.
-- Plain-language summary: the work cannot move on yet. Five real runs finished,
+- Plain-language summary: the work cannot move on yet. Six real runs finished,
   but their output loses content. When several table rows or list items point
   at the same piece of the page, such as a shared heading, they are merged into
   one and the rest are lost: in the GPF math framework, Table 4 kept 17 of its
