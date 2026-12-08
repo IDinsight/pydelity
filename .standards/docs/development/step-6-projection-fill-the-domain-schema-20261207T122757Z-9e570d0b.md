@@ -341,14 +341,47 @@ installed tree):
 - Limitation: the stand-in has no list entries or boxes, so entries in coverage
   were checked only through the same rule as cells.
 
+Correction for recovery frame 1
+(`Empty domain.json value skips validation, so no domain_invalid issue (F-1, AC-002).`),
+2026-12-07, working tree on `8b1fbe8` with only
+`src/pydelity/projecting/validators.py` and this plan changed; tools from
+`.venv/bin`:
+
+- Change: `validate_value` no longer returns early for a `None` value. It walks
+  `None` like any other value, so a root that needs an object gives one
+  `domain_invalid` problem at pointer `""`. `merge_answers` already passed the
+  `None` value to it, so no other code changed.
+- `ruff check src`, `ruff format --check src`, `ty check`: all passed.
+  `interrogate scripts src tests`: 100.0%.
+- `pytest -q -p no:randomly tests/pydelity/projecting`: 12 passed, including
+  `test_a_window_that_fills_nothing_leaves_an_invalid_domain_on_the_review_list`.
+- `pytest -q -n 8 -p no:randomly tests`: 506 passed, 4 failed. The 4 are in
+  `verifying/test_verification.py`
+  (`test_a_box_in_two_forms_both_judgments_record_is_listed_once_and_drawn`,
+  `test_a_failed_check_is_sent_back_then_the_last_verdict_is_kept_for_review`,
+  `test_the_verifier_judges_the_break_again_unseen_and_lists_each_difference[agrees]`
+  and `[differs]`). Each fails only because the run's review list now has the
+  root issue `domain_invalid: at the root, expected an object, got null` from
+  the stand-in's null window answers, as the verification report expects. These
+  tests are Tester's to update. `pytest --doctest-modules src`: 70 passed, 1
+  skipped.
+- Python call: `validate_value(None, ...)` gives `expected an object, got null`
+  at `""` for `{"type": "object"}`, at schema path `/$defs/r` for a root `$ref`
+  to an object, and nothing for `{"type": ["object", "null"]}`.
+- Not rerun: `just lint`, `just test` and `just build`. The change touches one
+  function body and its docstring and no packaging, and the suite above covers
+  `just test`'s tests. The verification report's next action runs all three.
+
 **Implementation Notes**
 
 - `projecting/validators.py` now gives the walk's findings to the merge
   (`walk_answer`, with `AnswerWalk`, `ArrayItems`, `Cited` and `Problem`) and
   validates the merged value (`validate_value`): every `required` holds, no
   citation property is accepted, verbatim strings are strings and their `enum`
-  is checked. Each problem keeps the schema node that found it, which
-  `domain_invalid` issues give as `schema_path`.
+  is checked. A `None` value is validated too, so an empty `domain.json` with an
+  object root gives a `domain_invalid` issue at the root. Each problem keeps the
+  schema node that found it, which `domain_invalid` issues give as
+  `schema_path`.
 - Items keyed by fields merge only with items of equal key; items missing a key
   field merge only with other such items by shared places, so two records with
   different keys are never joined through a place they share. Items grouped by
@@ -698,5 +731,12 @@ from `.venv/bin` unless named):
   projection route and canned window answers (`AC-033`); the scratch stand-in
   used here answers a window by copying its first two units into `other_text`
   and passes every verifier request.
+- Recovery frame 1
+  (`Empty domain.json value skips validation, so no domain_invalid issue (F-1, AC-002).`,
+  from `TESTING`): corrected within DEV-004's approved intent, so no reapproval.
+  DEV-004 was reopened, fixed and is `DONE` again with its evidence; every step
+  is `DONE` and the plan is `COMPLETE`. No rerun is needed before `TESTING`,
+  since no other completed work depends on the change; the frame is popped and
+  Tester resumes its suspended full assessment.
 - Project references loaded: `NONE` (`.standards/project-references/developer/`
   does not exist).

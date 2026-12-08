@@ -1226,8 +1226,8 @@ def validate_value(value: JsonValue, *, schema: _Node) -> list[Problem]:
     Parameters
     ----------
     value
-        The merged value; ``None`` when no answer fills anything, which is not
-        checked.
+        The merged value; ``None`` when no answer fills anything. ``None`` is
+        checked like any other value, so it fails a root that needs an object.
     schema
         The domain schema in use.
 
@@ -1237,8 +1237,6 @@ def validate_value(value: JsonValue, *, schema: _Node) -> list[Problem]:
         Each value that does not fit, in the order found.
     """
 
-    if value is None:
-        return []
     walk = _Walk(cite=None, path="", schema=schema)
     _walk(walk, value, at="", item=ArrayItems(), node=schema, pointer="", target=False)
     return walk.result().problems
