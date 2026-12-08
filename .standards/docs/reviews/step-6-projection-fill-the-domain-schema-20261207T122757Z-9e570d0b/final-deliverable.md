@@ -71,7 +71,7 @@ changed, and the full suite, lint, build and wheel smoke test pass again on
 | --- | --- | --- |
 | AC-001, AC-003, AC-004, AC-006 to AC-009, AC-012 filling, citations, IDs, order | Verification report; implementation review (its five findings, `implementation.md#F-001` to `implementation.md#F-005`, resolved); suite on `e7ac1c3`; guide text checked against `places.py`, `validators.py`, `merging.py`, `projecting/schemas.py`; the `imnci` and `gpf_math` real runs | Supported. The guide's placement, answer form, four checks, comparison rule, key form, `null` and conflict rules match the code |
 | AC-002 `domain.json` validates against the schema | Same; the `gpf_math` real run | **Not met**: F-003. A required array that no notes entry places anything in is left out, so `domain.json` fails its own schema |
-| AC-010 one value kept, conflicts listed | Same; the `gpf_math` real run | **Not met**: F-004. An empty array from a window with none of that content conflicts with the content from another window, and the earliest one is kept |
+| AC-010 one value kept, conflicts listed | Same; the `gpf_math`, `gpf_reading` and Afrikaans workbook real runs | **Not met**: F-004. Lists of values that several windows give for one field are not combined: the earliest window's list is kept, even when it is empty or only part of the content |
 | AC-005 verbatim strings | Same; the `imnci` real run | **Not met**: F-002. A verbatim string that holds a list marker can never pass the check |
 | AC-011 position-keyed items told apart by their places | Same; the `imnci` real run | **Not met**: F-001. Items that cite different rows or entries are made one item when they also share a place |
 | AC-013, AC-014 coverage report | Same; `CoveragePlace`, `UncitedReason` | Supported. Docs list the four reasons the code gives (`unknown_path` included) |
@@ -84,7 +84,7 @@ changed, and the full suite, lint, build and wheel smoke test pass again on
 | AC-034 quality gates | Diagnostics on `e7ac1c3`: `just lint`, `just test` (516 passed; doctests 72 passed, 1 skipped; 95%), `just build`, wheel smoke test (13 of 13), `prek` (18 hooks); `coverage_badge.svg` and tree unchanged | Supported. CI's Python 3.14 job not run here |
 | AC-035 neutrality | Implementation review; docs' only document names are worked examples (the tax form) | Supported |
 | AC-036 no process terms | Search of every added line in `README.md`, `docs`, `scripts`, `src` since `291a2cd` | Supported, no match |
-| AC-037 real runs accepted by the user | Four real runs: `pydelity-output/imnci` (`data/imnci.pdf`, 94 pages, a clinical chart booklet), `pydelity-output/gpf_math` (`data/gpf_math.pdf`, 183 pages) and `pydelity-output/gpf_reading` (`data/gpf_reading.pdf`, 194 pages), two frameworks of tables, and `pydelity-output/caps_english_hl_grade_3_fs` (`data/caps_english_hl_grade_3_fs.pdf`, 142 pages), the CAPS kind the scope names. The two-column right-to-left, Chinese or Japanese, tax or fillable form and slide deck kinds are still to come | **Material gap**. The runs show F-001 to F-004, so runs made before they are fixed cannot support acceptance |
+| AC-037 real runs accepted by the user | Five real runs: `pydelity-output/imnci` (`data/imnci.pdf`, 94 pages, a clinical chart booklet), `pydelity-output/gpf_math` (`data/gpf_math.pdf`, 183 pages) and `pydelity-output/gpf_reading` (`data/gpf_reading.pdf`, 194 pages), two frameworks of tables, `pydelity-output/caps_english_hl_grade_3_fs` (`data/caps_english_hl_grade_3_fs.pdf`, 142 pages), the CAPS kind the scope names, and `pydelity-output/afrikaans_math_grade_1_term_1` (`data/afrikaans_math_grade_1_term_1.pdf`, 257 pages, a bilingual Afrikaans and English workbook). The two-column right-to-left, Chinese or Japanese, tax or fillable form and slide deck kinds are still to come | **Material gap**. The runs show F-001 to F-004, so runs made before they are fixed cannot support acceptance |
 
 Technical acceptance criteria: unchanged since the implementation review, which
 found them all held; the docstring-only changes do not affect them. **Docs**
@@ -237,6 +237,40 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
     `comparison_form("3.1 GRADE R")` is `GRADER` and the quote `3.1` is not in
     it (F-002).
   - Coverage: 20 uncited places, all table labels and repeated headings.
+- The user's fifth real run, read on 2026-12-08 at HEAD `c8c5bba`, which
+  differs from `e7ac1c3` only in this report and `STATE.md`. Folder
+  `pydelity-output/afrikaans_math_grade_1_term_1`: `run.json` `74cbdb740e49`,
+  `domain.json` `a1c3878cba4c`, `domain_coverage.json` `726c1e6ff8f1`,
+  `cost.jsonl` `c43c2bc49330` (SHA-256 prefixes). pydelity 0.6.0, run
+  `20261208T193327Z-c14e9b40`, status `completed`, no warnings. Survey to the
+  domain schema reused (schema `proposed`). Projection: 246 windows, 273
+  requests to `anthropic:claude-opus-5-5` (27 second attempts), $12.99, 6 min
+  59 s. `verified` false. The estimate is not recorded.
+  - Issues: 483 `values_differ` (366 with every value from one window, 117
+    from several) and one `domain_invalid` (root `other_text` missing, F-003).
+  - Records given versus kept in arrays keyed by position: `exercises` 264 to
+    111, `photo_sequence` 199 to 49, `rows` 33 to 17, `questions` 31 to 21,
+    `plan_rows` 20 to 14. 335 records lost (F-001).
+  - Lists of values from several windows: each week's object in
+    `week_overviews` is filled by its overview window and by the windows of
+    its later sections. The overview window, which comes first, gives `[]` for
+    `concept_development`, `mental_maths_description`, `what_to_look_out_for`
+    and others, and the later windows give the paragraphs. In 63 such lists
+    `domain.json` keeps `[]`, and 258 list items are lost; the coverage report
+    lists those paragraphs as `uncited`, for example `u-p0033-012` and
+    `u-p0034-011`. In 2 more (`publication.licence_terms`,
+    `assessment_plans/0/paragraphs`) the first window's part is kept and the
+    later windows' parts are lost. `week_overviews/9/mental_maths_description`
+    shows both: `[]` first, then three windows with a part each. 38 more lists
+    raise a false `values_differ` issue where the content came first (F-004).
+  - Numbers: 18 of 21 `question_number` and 45 of 111 `exercise_number`
+    values are `null`. The send-backs show quotes such as `"1"` rejected
+    against "1 Omkring." (F-002).
+  - The other 14 multi-window issues are real differences in printed values,
+    such as the ISBN with and without "ISBN" and two version lines, and are
+    reported as AC-010 asks.
+  - Coverage: 119 uncited places, of which 63 longer ones are mostly the lost
+    paragraphs above; 27 `left_out`.
 
 ## Findings
 
@@ -265,7 +299,9 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   records in `imnci`, 261 of Table 4's 278 rows in `gpf_math` and 68 of its
   76 rows in `gpf_reading`, where every sub-table collapses to one row, and 73
   records in CAPS, where the Grade R daily programme keeps 1 of its 15 time
-  blocks. Losses where the folded records' values are equal raise no issue,
+  blocks, and 335 records in the Afrikaans workbook, where `photo_sequence`
+  keeps 49 of 199 photos. Losses where the folded records' values are equal
+  raise no issue,
   so the review list understates them. Classification tables are where this happens most, and
   they are the core content of chart booklets like this one. Each loss raises a
   `values_differ` issue that misdescribes it as two requests disagreeing. A
@@ -323,7 +359,8 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   marker, so numbered steps lose their numbers. It also costs money: 89 windows
   were sent back for it (551 failures), part of the $4.95 spent on second and
   third attempts. In CAPS, all 128 list markers and every section and
-  contents number are `null`. This will happen with any schema that keeps
+  contents number are `null`. In the Afrikaans workbook, 18 of 21 question
+  numbers and 45 of 111 exercise numbers are `null`. This will happen with any schema that keeps
   markers or numbers, which the step-5 schema proposes for lists and
   numbered sections.
 - **Evidence:** the `verbatim_retries` list in `domain_coverage.json`; the
@@ -378,35 +415,52 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   stays a `domain_invalid` issue. The empty value cites nothing. Then
   Developer and Tester (a required root array with no placed units).
 
-### F-004 — An empty array from one window conflicts with, and can replace, another window's content
+### F-004 — Lists of values from several windows are not combined, so an earlier empty or partial list replaces the rest
 
-`Severity`: `P2` `Status`: `OPEN` `Owner`: `Architect` `FailureType`:
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Architect` `FailureType`:
 `ARCHITECTURE`
 
 - **Reference:** design, **Interfaces and Contracts › Merge**, the bullets
   "`null` and another value at one location are one" and "Any other two values
-  at one location … Otherwise the earliest window's value is kept"; the
-  `shape` check, which sends back an answer that leaves out a required
-  property. AC-010.
-- **Failure case:** several windows fill one object, as four do with
-  `gpf_math`'s `publication`. A window that holds none of an array's content
-  has to give `[]`, because the shape check rejects a missing required array.
-  In `gpf_math`, `before_first_heading` gives `publication.disclaimers` its
-  paragraphs and the two back-cover windows give `[]`. That raised a
-  `values_differ` issue, and the paragraphs were kept only because their
-  window comes first. In `gpf_reading` the order is the other way round:
-  `complexity_grades/0/notes_paragraphs` keeps the earlier window's `[]`, and
-  the later window's two paragraphs (`u-p0099-005`, `u-p0099-006`) are lost.
-- **Impact:** wrong output whenever a window earlier in reading order lacks an
-  array's content that a later window has, and a false `values_differ` issue
-  whenever any window lacks it. Arrays of records are merged item by item and
-  are not affected; arrays of strings and other values are.
-- **Evidence:** the two multi-window `values_differ` issues in `gpf_math`; the
-  `complexity_grades` issue and the two `uncited` places in `gpf_reading`.
-- **Smallest correction:** treat `[]` as no value, like `null`. An empty array
-  and another value at one location are one, and the other value is kept with
-  its citations. Then Developer and Tester (content from a later window after
-  an earlier `[]`).
+  at one location (scalars, arrays holding no record, …) are one when equal …
+  Otherwise the earliest window's value is kept"; the `shape` check, which
+  sends back an answer that leaves out a required property. AC-010.
+- **Failure case:** several windows fill one object when the notes place its
+  sections in different entries. Each window gives only the part of a list of
+  paragraphs (or other values) that it holds, and `[]` when it holds none,
+  because the shape check rejects a missing required array. The merge treats
+  each list as one value and keeps the earliest window's.
+  - Empty first: in `gpf_reading`, `complexity_grades/0/notes_paragraphs`
+    keeps the earlier window's `[]`, and the later window's two paragraphs
+    (`u-p0099-005`, `u-p0099-006`) are lost. In the Afrikaans workbook, each
+    week's overview window comes first and gives `[]` for
+    `concept_development`, `what_to_look_out_for` and others: 63 lists and
+    258 paragraphs lost.
+  - Part first: `assessment_plans/0/paragraphs` and
+    `publication.licence_terms` in the Afrikaans workbook keep the first
+    window's part only, and
+    `week_overviews/9/mental_maths_description` loses all three windows'
+    parts to an earlier `[]`.
+  - Content first: in `gpf_math`, `publication.disclaimers` keeps its
+    paragraphs only because their window comes first, and raises a false
+    `values_differ` issue (38 more of these in the Afrikaans workbook).
+- **Impact:** wrong output. Whole paragraphs of teaching content are missing
+  from `domain.json` with no sign in it, and the coverage report calls them
+  `uncited` although the model cited them. It happens in every document whose
+  notes split one record's content across sections, which is common. Arrays of
+  records are merged item by item and are not affected.
+- **Evidence:** the multi-window `values_differ` issues in `gpf_math`,
+  `gpf_reading` and the Afrikaans workbook, with the counts above; the
+  `uncited` paragraphs in both coverage reports.
+- **Smallest correction:** combine lists instead of choosing one. An array
+  holding no record that several answers give at one location becomes the
+  union of their items: `[]` adds nothing, items keep the reading order of
+  their citations (items without citations follow, in window order), and an
+  item given twice with the same value and citations is kept once. This also
+  covers `[]` against content, so no separate empty-array rule is needed.
+  `values_differ` stays for scalars. Then Developer and Tester (content from a
+  later window after an earlier `[]`, parts of one list from three windows,
+  and the same item from two windows).
 
 ## Questions, Limitations, and Later Dependencies
 
@@ -464,10 +518,13 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
 - Assessment complete for AC-001 to AC-036. The real runs showed four open
   findings, all in the design's merge and check rules and all owned by the
   Architect: F-001 (P1, AC-011) and F-002 (P2, AC-005) from `imnci`, and F-003
-  (P2, AC-002) and F-004 (P2, AC-010) from `gpf_math`, which also showed
+  (P2, AC-002) and F-004 (P1, AC-010) from `gpf_math`, which also showed
   F-001 at a much larger scale. `gpf_reading` shows F-001, F-003 and F-004
   again, F-004 with content lost. CAPS shows F-001, F-002 (markers and section
-  numbers) and F-003. The rest is supported: the documentation
+  numbers) and F-003. The Afrikaans workbook shows F-001 (335 records),
+  F-002 (question and exercise numbers), F-003 and F-004 at its largest (258
+  paragraphs), so F-004 is now P1 and its correction covers partial lists
+  too. The rest is supported: the documentation
   matches the code it describes, the generated pages are current, and every
   CI-equivalent check except Python 3.14 passes on `e7ac1c3`.
 - Gate: not passed. F-001 to F-004 are open, and AC-037 still has no evidence
@@ -481,23 +538,26 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   recheck each finding against the saved runs. F-001: re-merged from saved
   answers, `imnci`'s page 6 table has three rows, Table 4 has 278 rows in
   `gpf_math` and 76 in `gpf_reading`, and no `values_differ` issue has all its
-  values from one window. F-003 and F-004: re-merged `gpf_math` and
-  `gpf_reading` have `other_text` and no `domain_invalid` issue, no
-  `values_differ` issue for `[]`, and `gpf_reading`'s
-  `complexity_grades/0/notes_paragraphs` holds its two paragraphs. F-002: a
+  values from one window, and the Afrikaans workbook keeps all 199 photos.
+  F-003 and F-004: re-merged `gpf_math`, `gpf_reading` and the Afrikaans
+  workbook have `other_text` and no `domain_invalid` issue, no `values_differ`
+  issue for a list, `gpf_reading`'s `complexity_grades/0/notes_paragraphs`
+  holds its two paragraphs, and the Afrikaans `week_overviews` hold their
+  paragraphs, with no long paragraph `uncited`. F-002: a
   rerun's list items have their markers, and CAPS's section and contents
   numbers are filled. After that, assess AC-037 from the
   user's runs of the five scoped kinds on the fixed code, with each run's
   estimate and spend and the user's acceptance.
-- Plain-language summary: the work cannot move on yet. Four real runs finished,
+- Plain-language summary: the work cannot move on yet. Five real runs finished,
   but their output loses content. When several table rows or list items point
   at the same piece of the page, such as a shared heading, they are merged into
   one and the rest are lost: in the GPF math framework, Table 4 kept 17 of its
   278 rows. No list keeps its bullets or numbers, because the word-for-word
   check cannot accept a marker. A required list that nothing fills is left out,
-  so `domain.json` fails its own schema. And a part of the document that has
-  none of a list's content can, depending on order, wipe out that list from
-  another part. All four come from rules in the design, so the Architect fixes
+  so `domain.json` fails its own schema. And when a list of paragraphs is
+  spread over several parts of the document, only the first part's share is
+  kept, even when that share is empty: the Afrikaans workbook lost 258
+  paragraphs this way. All four come from rules in the design, so the Architect fixes
   the rules first, then the code, tests and docs follow. Three of the four can
   be fixed in the saved runs without paying again; the markers need a paid
   rerun. Real runs on the five kinds of PDF the scope names, on the fixed
