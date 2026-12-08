@@ -14,7 +14,8 @@
 `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
 `Development`:
 `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`AC-037 needs the user's real runs with projection on Anthropic models (a two-column right-to-left PDF, a Chinese or Japanese PDF, a tax or fillable form, a slide deck or image-heavy PDF, and CAPS), each run's estimate and spend, and the user's acceptance. Will the user run them and give the output folders, or give this session the go-ahead (PDFs and a spending limit) to run them?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
