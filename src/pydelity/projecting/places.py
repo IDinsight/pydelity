@@ -4,7 +4,9 @@ A place is a unit of the reading flow, or a list entry, table row or table cell
 within one. A unit is named by its ID (``u-p0003-007``), a list entry by its ID
 (``u-p0003-007.2``), a table row as ``<unit id>/r<row>`` and a table cell as
 ``<unit id>/r<row>/c<cell>``. Rows count from 0 in the table's rows, and a cell is
-its position in its row's list of cells, from 0.
+its position in its row's list of cells, from 0. A place's printed lines are its
+printed texts with each list entry's starting with its marker and a space, when
+``document.json`` records one. Quotes are checked against them.
 
 Each unit of the reading flow goes where the most specific entry of
 ``schema_notes.json`` puts it (`place_units`). One request fills each window
@@ -41,6 +43,7 @@ from pydelity.assembling.schemas import (
     Source,
     Text,
     Unit,
+    UnitEntry,
     UnitField,
     UnitTable,
 )
@@ -100,6 +103,9 @@ class Place:
     id
         The place's reference, such as ``u-p0003-007``, ``u-p0003-007.2``,
         ``u-p0003-007/r2`` or ``u-p0003-007/r2/c1``.
+    lines
+        Its printed lines: the text of each of ``texts``, in order, a list entry's
+        starting with its marker and a space when ``document.json`` records one.
     pages
         The pages the place is printed on (0-based), in order. A list entry or cell
         gives its sources' pages, and a row its cells', each falling back to its
@@ -118,6 +124,7 @@ class Place:
     """
 
     id: str
+    lines: tuple[str, ...]
     pages: tuple[int, ...]
     position: tuple[int, ...]
     texts: tuple[Text, ...]
@@ -435,6 +442,24 @@ def _entries(notes: SchemaNotesFile) -> dict[str, _Entry]:
     return entries
 
 
+def _entry_line(entry: UnitEntry) -> str:
+    """Write a list entry's printed line.
+
+    Parameters
+    ----------
+    entry
+        The list entry.
+
+    Returns
+    -------
+    str
+        Its text, after its marker and a space when ``document.json`` records one.
+    """
+
+    marker = (entry.marker or "").strip()
+    return f"{marker} {entry.text.text}" if marker else entry.text.text
+
+
 def _field_texts(field: UnitField) -> list[Text]:
     """List a form field's printed texts.
 
@@ -692,21 +717,24 @@ def _table_places(table: UnitTable, *, index: int, unit: Unit) -> list[Place]:
     places: list[Place] = []
     for row_index, row in enumerate(table.rows):
         row_id = f"{unit.id}/r{row_index}"
+        texts = tuple(cell.text for cell in row if cell.text is not None)
         places.append(
             Place(
                 id=row_id,
+                lines=tuple(text.text for text in texts),
                 pages=_pages(
                     (source for cell in row for source in cell.sources),
                     fallback=unit_pages,
                 ),
                 position=(index, row_index),
-                texts=tuple(cell.text for cell in row if cell.text is not None),
+                texts=texts,
                 within=(unit.id,),
             )
         )
         places.extend(
             Place(
                 id=f"{row_id}/c{cell_index}",
+                lines=() if cell.text is None else (cell.text.text,),
                 pages=_pages(cell.sources, fallback=unit_pages),
                 position=(index, row_index, cell_index),
                 texts=() if cell.text is None else (cell.text,),
@@ -758,6 +786,28 @@ def _unit_entry(
     if unit.section_path:
         return entries.get(f"section:{unit.section_path[-1]}")
     return entries.get(_BEFORE_FIRST_HEADING)
+
+
+def _unit_lines(unit: Unit) -> tuple[str, ...]:
+    """Give a unit's printed lines.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+
+    Returns
+    -------
+    tuple[str, ...]
+        The text of each of `printed_texts`, in order, each list entry's starting
+        with its marker and a space when ``document.json`` records one.
+    """
+
+    head = () if unit.text is None else (unit.text.text,)
+    entries = tuple(_entry_line(entry) for entry in unit.entries or ())
+    # `printed_texts` gives the unit's text and its entries' first, then the rest.
+    rest = printed_texts(unit)[len(head) + len(entries) :]
+    return (*head, *entries, *(text.text for text in rest))
 
 
 def _window_entries(
@@ -841,6 +891,7 @@ def document_places(document: DocumentFile) -> dict[str, Place]:
         found = [
             Place(
                 id=unit.id,
+                lines=_unit_lines(unit),
                 pages=tuple(unit.pages),
                 position=(index,),
                 texts=tuple(printed_texts(unit)),
@@ -849,6 +900,7 @@ def document_places(document: DocumentFile) -> dict[str, Place]:
             *(
                 Place(
                     id=entry.id,
+                    lines=(_entry_line(entry),),
                     pages=_pages(entry.sources, fallback=tuple(unit.pages)),
                     position=(index, entry_index),
                     texts=(entry.text,),

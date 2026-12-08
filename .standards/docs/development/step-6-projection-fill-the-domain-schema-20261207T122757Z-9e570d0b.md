@@ -965,8 +965,7 @@ Evidence (2026-12-08, working tree on `ad963f1`; tools from `.venv/bin`):
 
 ### DEV-010 — Answer checks: `required` left to the merge, markers in quotes
 
-`Status`: `PENDING` `Depends On`: `DEV-009` `Acceptance`:
-`AC-002, AC-005, AC-015`
+`Status`: `DONE` `Depends On`: `DEV-009` `Acceptance`: `AC-002, AC-005, AC-015`
 
 **Goal**
 
@@ -1000,6 +999,42 @@ item missing its key field fails it above, at and below the target.
 
 Lint, format, `ty` and `interrogate` as in DEV-009; the suite with failures
 recorded for Tester; a Python call on hand-written answers for each case above.
+
+Evidence (2026-12-08, working tree on `5a62e5a`; tools from `.venv/bin`):
+
+- `ruff check src`, `ruff format --check src`, `ty check` and `interrogate src`
+  (100%) pass. `pytest --doctest-modules src`: 78 passed, 1 skipped.
+- `pytest -q -n 8 -p no:randomly tests`: 515 passed, 1 failed, the same failure
+  DEV-009 records for Tester. No other test changed result.
+- Scratch script (no spend): `run_projection_checks` on hand-written answers,
+  with places built by hand (a list unit `u1` with entries `• Mathematics` and
+  `(a) Reading`, a heading `u2` printing `3.1 GRADE R`) and a schema whose
+  `grades` items are keyed by `name` and hold `subjects` keyed by `title`:
+  - The quotes `•`, `• Mathematics` and `Mathematics` from `u1.0`, `(a) Reading`
+    from `u1`, `Reading` from `u1.1`, and `3.1` from `u2` pass every check.
+  - The quote `Maths` fails `verbatim` with
+    `the quote "Maths" is not word for word in the printed lines of its places, ["• Mathematics"]. ...`,
+    and a quote of two spaces fails with
+    `the quote "  " holds no text once whitespace is left out`.
+  - A root answer leaving out the required array `grades`, and a grade window's
+    grade with its `name` and no `subjects` or `tips`, pass `shape`.
+  - A grade without `name` fails `shape` at the target (window
+    `/properties/grades/items`) and above it (window
+    `/properties/grades/items/properties/subjects`). A subject without `title`
+    fails below the target. Each reads `the object has no "<field>"`.
+  - `validate_value` on `{"grades": [{"name": "3.1 GRADE R"}]}` still lists the
+    missing `subjects`, `tips` and `title`.
+- Limitation: the merge does not yet fill what answers leave out (DEV-011), so a
+  run can now list more `domain_invalid` issues until then.
+
+**Implementation Notes**
+
+- `Place.lines` holds the printed lines. Rows, cells and units with no list
+  entries have lines equal to their texts. A copy still gives the place's text,
+  without the marker.
+- A quote's message shows the cited printed lines as a JSON list.
+- The key-field message is the one `shape` gave before for a missing required
+  property.
 
 ### DEV-011 — Merge: identifying places, combined lists, the fill and `window_uncited`
 

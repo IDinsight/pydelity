@@ -32,16 +32,19 @@ Every answer and every verifier correction gets four checks, in this order:
 
 - ``shape``: every value fits its nodes in the answer form (types, ``enum``,
   ``properties`` with ``additionalProperties: false``, ``items``, ``anyOf``,
-  ``$ref``, and the copy and quote forms). ``required`` holds at or below the target.
-  Above it, a record that is an item of an array keyed by fields needs only its key
-  fields.
+  ``$ref``, and the copy and quote forms). ``required`` does not hold in an answer,
+  since a window gives only what it holds and the merge completes each record. Every
+  record that is an item of an array keyed by fields gives those fields, above, at or
+  below the target.
 - ``places``: every place the answer names, in a citation, a copy or a quote's
   ``from``, is in ``document.json`` and in the window or its context.
 - ``citations``: every record at or below the target, and every record that is an
   item of an array keyed by position, cites at least one place.
 - ``verbatim``: a copy names a place with exactly one printed text. A quote is not
-  empty in the comparison form, and in that form it is part of the text of the places
-  it comes from, joined by line breaks in reading order.
+  empty in the whitespace-free form, and it is part of the printed lines of the
+  places it comes from, joined by line breaks in reading order, in that form or in
+  the comparison form. So a quote may keep a list entry's marker, leave it out or be
+  the marker alone, and may be a leading number such as ``3.1`` of ``3.1 GRADE R``.
 
 Each check returns every failure it finds, so one retry message can name them all. A
 failure's message starts with its check's name. Its ``details`` give the ``window``'s
@@ -100,7 +103,7 @@ _TYPE_NAMES = {
     "string": "a string",
 }
 
-# Each run of whitespace, which the comparison form leaves out.
+# Each run of whitespace, which the whitespace-free and comparison forms leave out.
 _WHITESPACE = re.compile(r"\s+")
 
 
@@ -839,7 +842,7 @@ def _place_failures(
 def _quote_problem(
     cited: Cited, *, markers: Sequence[str], places: Mapping[str, Place]
 ) -> str | None:
-    """Check that a quote is part of the text of the places it comes from.
+    """Check that a quote is part of the printed lines of the places it comes from.
 
     Parameters
     ----------
@@ -854,30 +857,32 @@ def _quote_problem(
     -------
     str | None
         What is wrong, or ``None`` when the quote fits or names a place that is not
-        in the document, which the ``places`` check reports.
+        in the document, which the ``places`` check reports. The quote fits when its
+        whitespace-free form is in that of the places' printed lines, joined by line
+        breaks in reading order, or its comparison form is not empty and is in that
+        of those lines.
     """
 
     quote = cited.quote or ""
-    if not comparison_form(quote, markers=markers):
-        return (
-            f"the quote {json_line(quote)} holds no text once whitespace and list "
-            "markers are left out"
-        )
+    if not whitespace_free_form(quote):
+        return f"the quote {json_line(quote)} holds no text once whitespace is left out"
     if any(reference not in places for reference in cited.places):
         return None
     sources = sorted(
         {reference: places[reference] for reference in cited.places}.values(),
         key=lambda place: place.position,
     )
-    text = "\n".join(place.text for place in sources)
-    if comparison_form(quote, markers=markers) in comparison_form(
-        text, markers=markers
-    ):
+    lines = [line for place in sources for line in place.lines]
+    text = "\n".join(lines)
+    if whitespace_free_form(quote) in whitespace_free_form(text):
+        return None
+    compared = comparison_form(quote, markers=markers)
+    if compared and compared in comparison_form(text, markers=markers):
         return None
     return (
-        f"the quote {json_line(quote)} is not word for word in the text of its places, "
-        f"{json_line(text)}. Quote the text as printed, or cite the places it comes "
-        "from"
+        f"the quote {json_line(quote)} is not word for word in the printed lines of "
+        f"its places, {json_line(lines)}. Quote the text as printed, or cite the "
+        "places it comes from"
     )
 
 
@@ -889,9 +894,11 @@ def _required_problems(  # noqa: PLR0913 - each fact a record is checked with
     home: str,
     item: ArrayItems,
     nodes: Sequence[tuple[str, _Node]],
-    target: bool,
 ) -> None:
     """Check that a record has the properties it needs.
+
+    In an answer, a record needs only the key fields of its array. In the value of
+    ``domain.json``, it needs every property its nodes' ``required`` names.
 
     Parameters
     ----------
@@ -907,13 +914,9 @@ def _required_problems(  # noqa: PLR0913 - each fact a record is checked with
         What its array asks of it, when it is an item of an array.
     nodes
         Its schema nodes, with their JSON Pointers.
-    target
-        Whether the record is at or below the target, where each node's
-        ``required`` holds. Above it, a record needs only the key fields of its
-        array.
     """
 
-    if not target:
+    if walk.cite is not None:
         for name in item.keys:
             if name not in value:
                 walk.fail(at, f"the object has no {json_line(name)}", schema=home)
@@ -1320,9 +1323,7 @@ def _walk_record(  # noqa: PLR0913 - each fact a value is walked with
             )
 
     _closed_problems(walk, value, at=at, nodes=nodes)
-    _required_problems(
-        walk, value, at=at, home=home, item=item, nodes=nodes, target=target
-    )
+    _required_problems(walk, value, at=at, home=home, item=item, nodes=nodes)
     listed = value.get(walk.cite) if walk.cite is not None else None
     walk.cited[at] = Cited(
         kind="object",
@@ -1594,3 +1595,25 @@ def walk_answer(value: JsonValue, *, path: str, schema: _Node) -> AnswerWalk:
     if value is not None:
         _walk(walk, value, at="", item=ArrayItems(), nodes=[("", schema)], target=False)
     return walk.result()
+
+
+def whitespace_free_form(text: str) -> str:
+    r"""Give a text after Unicode NFC normalization, with every whitespace dropped.
+
+    Parameters
+    ----------
+    text
+        The text.
+
+    Returns
+    -------
+    str
+        The text in the whitespace-free form. Case and list markers are kept.
+
+    Examples
+    --------
+    >>> whitespace_free_form("• First line\n  3.1 GRADE R")
+    '•Firstline3.1GRADER'
+    """
+
+    return _WHITESPACE.sub("", unicodedata.normalize("NFC", text))
