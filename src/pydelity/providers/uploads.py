@@ -581,11 +581,12 @@ def with_upload_error(error: ProviderError, upload_error: str) -> ProviderError:
     -------
     ProviderError
         A copy of ``error`` whose message also gives the upload error, with
-        ``upload_error`` set.
+        ``upload_error`` set and whether the request was too long kept.
     """
 
     return ProviderError(
         f"{error} The upload had failed before: {upload_error}",
+        context_window_exceeded=error.context_window_exceeded,
         model=error.model,
         provider=error.provider,
         provider_message=error.provider_message,

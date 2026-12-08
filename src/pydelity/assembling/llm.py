@@ -5,11 +5,13 @@ image, then a text part with both judgments and the survey's hints. A chain requ
 carries, for each of the chain's pages, a text part about it and its upright image,
 then a text part with what the verdicts say about the chain. The outline request
 carries the whole PDF, attached as the survey attaches it, then a text part with the
-heading and contents-page units, the bookmarks and the survey's profile. A
+heading and contents-page units, the bookmarks and the survey's profile. When the
+provider rejects it as longer than the model's context window, its text form goes
+instead, one text part with every unit of the document too and no PDF. A
 plain-version request carries one text part with a batch of texts. Translation sends
 its plain-version requests through `ask_simplifier` and `verify_plain` too, with its
 own model and settings in `StepModel`, so their errors are translation's. The domain
-schema sends its requests through `run_with_pdf` and `run_agent` with its own model and
+schema sends its requests through `run_with_pdf_or_text` with its own model and
 settings, so their errors are the domain schema's, and projection sends its requests
 through `run_agent` with its own model and settings, so their errors are
 projection's. A verifier request carries the
@@ -27,6 +29,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 # Third Party Library
+from loguru import logger
 from pydantic_ai import Agent, AgentRunResult, RunContext
 from pydantic_ai.exceptions import (
     ContentFilterError,
@@ -76,6 +79,7 @@ from pydelity.assembling.schemas import (
     DecisionVerifierVerdict,
     OutlineAnswer,
     OutlineVerifierVerdict,
+    PdfAnswerVerification,
     PlainAnswer,
     PlainVerifierVerdict,
 )
@@ -116,6 +120,16 @@ from pydelity.verifying.llm import BreakAnswer
 from pydelity.verifying.schemas import BreakCheckResult, BreakFile, BreakVerdict
 from pydelity.verifying.validators import check_results as break_check_results
 from pydelity.verifying.validators import run_checks as run_break_checks
+
+# The error each step raises when it gets no usable answer, by `StepModel.step`.
+_ERROR_TYPES: dict[
+    str, type[AssemblyError | ProjectionError | SchemaError | TranslationError]
+] = {
+    "assembly": AssemblyError,
+    "projection": ProjectionError,
+    "schema": SchemaError,
+    "translation": TranslationError,
+}
 
 # The names of assembly's agents that decide a break, join a chain, make the outline,
 # write plain versions and review an answer, in the ledger and in errors.
@@ -336,6 +350,8 @@ class OutlineResult:
     ----------
     answer
         The accepted answer.
+    as_text
+        Whether the request carried the document's text in place of the PDF.
     attempts
         How many answers the model gave: 1 plus the retries used.
     failures
@@ -343,8 +359,27 @@ class OutlineResult:
     """
 
     answer: OutlineAnswer
+    as_text: bool
     attempts: int
     failures: dict[AssemblyCheckName, list[CheckFailure]]
+
+
+@dataclass(frozen=True)
+class PdfOrText[OutputT]:
+    """An agent's run, with the PDF or with the document's text in its place.
+
+    Attributes
+    ----------
+    as_text
+        Whether the request carried the document's text in place of the PDF,
+        because the request with the PDF was too long for the model's context
+        window.
+    result
+        The run's result, whose output is the accepted answer.
+    """
+
+    as_text: bool
+    result: AgentRunResult[OutputT]
 
 
 @dataclass(frozen=True)
@@ -554,6 +589,8 @@ async def ask_outliner(
     The PDF's upload on the step's provider is reused or made, or the PDF goes inside
     the request when the upload fails. If the provider answers that it no longer has
     the uploaded file, the PDF is uploaded again once and the request starts over.
+    When the request with the PDF is too long for the model's context window, its
+    text form goes instead, with every unit of the document and no PDF.
 
     Parameters
     ----------
@@ -573,36 +610,46 @@ async def ask_outliner(
     Returns
     -------
     OutlineResult
-        The accepted answer, the number of answers and the checks it still fails.
+        The accepted answer, whether it came from the text form, the number of
+        answers and the checks it still fails.
 
     Raises
     ------
     AssemblyError
         If the model refuses, runs out of output tokens, or never gives an answer
-        that matches the answer format.
+        that matches the answer format, or the text form is too long for the
+        model's context window too.
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large,
         or a request fails after the provider retries.
     """
 
-    prompts = outline_request(context, instructions=model.settings.instructions)
-    created = create_outline_agent(
-        check_retries=model.settings.check_retries,
-        context=context,
-        instructions=prompts.system_message,
-        model=model.model.for_agent(agent=OUTLINER),
-    )
-    result = await run_with_pdf(
-        created,
+    def request(as_text: bool) -> tuple[Agent[None, OutlineAnswer], list[str]]:
+        """Make the outliner's agent and text parts for one form of the request."""
+
+        prompts = outline_request(
+            context, as_text=as_text, instructions=model.settings.instructions
+        )
+        created = create_outline_agent(
+            check_retries=model.settings.check_retries,
+            context=context,
+            instructions=prompts.system_message,
+            model=model.model.for_agent(agent=OUTLINER),
+        )
+        return created, [prompts.user_message]
+
+    sent = await run_with_pdf_or_text(
+        request,
         config=config,
         model=model,
         on_attached=on_attached,
         pdf=pdf,
-        texts=[prompts.user_message],
         where=f"{OUTLINE_LABEL}, {OUTLINER}",
     )
+    result = sent.result
     return OutlineResult(
         answer=result.output,
+        as_text=sent.as_text,
         attempts=result.usage.requests,
         failures=run_outline_checks(result.output, context),
     )
@@ -709,15 +756,7 @@ async def run_agent[OutputT](
         Instead of `AssemblyError`, for translation's model.
     """
 
-    error_types: dict[
-        str, type[AssemblyError | ProjectionError | SchemaError | TranslationError]
-    ] = {
-        "assembly": AssemblyError,
-        "projection": ProjectionError,
-        "schema": SchemaError,
-        "translation": TranslationError,
-    }
-    error_type = error_types[model.step]
+    error_type = _ERROR_TYPES[model.step]
     handler = None if model.step == "translation" else _ignore_events
     try:
         return await agent.run(
@@ -831,6 +870,97 @@ async def run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the 
         upload_error=attachment.upload_error,
         where=where,
     )
+
+
+async def run_with_pdf_or_text[OutputT](  # noqa: PLR0913 - the request's forms and the PDF
+    request: Callable[[bool], tuple[Agent[None, OutputT], list[str]]],
+    *,
+    config: Config,
+    model: StepModel,
+    on_attached: Callable[[PdfTransport], None],
+    pdf: PdfInfo,
+    where: str,
+) -> PdfOrText[OutputT]:
+    """Run an agent with the PDF, or with the document's text when that is too long.
+
+    The request goes first with the PDF, as `run_with_pdf` sends it. When the
+    provider rejects it as longer than the model's context window, its text form goes
+    instead, with the text parts and a cache point and no PDF.
+
+    Parameters
+    ----------
+    request
+        Makes the agent and the text parts of the request with the PDF when given
+        ``False``, and of its text form when given ``True``.
+    config
+        The run's settings, for the upload and the output folder.
+    model
+        The step's model and settings.
+    on_attached
+        Called with how the request carries the PDF, each time the PDF is attached,
+        before the request is sent.
+    pdf
+        The PDF.
+    where
+        What the request is about and the agent, for the log and error messages.
+
+    Returns
+    -------
+    PdfOrText[OutputT]
+        The run's result, and whether it came from the text form.
+
+    Raises
+    ------
+    AssemblyError
+        If the model refuses, runs out of output tokens, or never gives an answer
+        that matches the answer format, or the text form is too long for the
+        model's context window too, for assembly's model.
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large,
+        or a request fails after the provider retries for another reason than its
+        length.
+    SchemaError
+        Instead of `AssemblyError`, for the domain schema's model.
+    """
+
+    created, texts = request(False)
+    try:
+        result = await run_with_pdf(
+            created,
+            config=config,
+            model=model,
+            on_attached=on_attached,
+            pdf=pdf,
+            texts=texts,
+            where=where,
+        )
+    except ProviderError as error:
+        if not error.context_window_exceeded:
+            raise
+    else:
+        return PdfOrText(as_text=False, result=result)
+    setting = model.choice.setting
+    logger.info(
+        "{where}: the request with the PDF is too long for the {step} model, "
+        "{setting}, so it goes again with the document's text in place of the PDF",
+        setting=setting,
+        step=model.step,
+        where=where,
+    )
+    created, texts = request(True)
+    try:
+        result = await run_agent(
+            created, content=[*texts, CachePoint()], model=model, where=where
+        )
+    except ProviderError as error:
+        if not error.context_window_exceeded:
+            raise
+        raise _ERROR_TYPES[model.step](
+            f"{where}: the document's text is too long for one request to the "
+            f"{model.step} model, {setting}, even with no PDF. Set {model.step}_model "
+            "to a model with a larger context window."
+        ) from error
+    return PdfOrText(as_text=True, result=result)
 
 
 async def verify_chain(
@@ -1008,10 +1138,12 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
     model: StepModel,
     on_attached: Callable[[PdfTransport], None],
     pdf: PdfInfo,
-) -> AnswerVerification[OutlineVerifierVerdict]:
+) -> PdfAnswerVerification[OutlineVerifierVerdict]:
     """Attach the PDF and ask the verifier to review the outline, checks enforced.
 
-    The PDF is attached as for the outline's request.
+    The PDF is attached as for the outline's request, and the review's text form
+    goes instead when the review with the PDF is too long for the model's context
+    window.
 
     Parameters
     ----------
@@ -1032,14 +1164,16 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
 
     Returns
     -------
-    AnswerVerification[OutlineVerifierVerdict]
-        The review, with whether its correction is used.
+    PdfAnswerVerification[OutlineVerifierVerdict]
+        The review, with whether its correction is used and the PDF its request
+        carried.
 
     Raises
     ------
     AssemblyError
         If the verifier refuses, runs out of output tokens, or never gives a verdict
-        that matches the verdict format.
+        that matches the verdict format, or the text form is too long for the
+        model's context window too.
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large,
         or a request fails after the provider retries.
@@ -1054,36 +1188,47 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
         return {} if corrected is None else run_outline_checks(corrected, context)
 
     label = f"{OUTLINE_LABEL}, {VERIFIER}"
-    created = create_verifier_agent(
-        check_retries=model.settings.check_retries,
-        correction_failures=check_correction,
-        instructions=verifier_instructions(
-            outliner_instructions(None),
-            instructions=model.settings.instructions,
-            subject=model.step,
-        ),
-        label=label,
-        model=model.model.for_agent(agent=VERIFIER),
-        verdict_type=OutlineVerifierVerdict,
-    )
-    result = await run_with_pdf(
-        created,
+
+    def request(
+        as_text: bool,
+    ) -> tuple[Agent[None, OutlineVerifierVerdict], list[str]]:
+        """Make the verifier's agent and text parts for one form of the review."""
+
+        created = create_verifier_agent(
+            check_retries=model.settings.check_retries,
+            correction_failures=check_correction,
+            instructions=verifier_instructions(
+                outliner_instructions(None, as_text=as_text),
+                instructions=model.settings.instructions,
+                subject=model.step,
+            ),
+            label=label,
+            model=model.model.for_agent(agent=VERIFIER),
+            verdict_type=OutlineVerifierVerdict,
+        )
+        return created, [
+            outline_request(context, as_text=as_text, instructions=None).user_message,
+            review_text(answer, failures=run_outline_checks(answer, context)),
+        ]
+
+    sent = await run_with_pdf_or_text(
+        request,
         config=config,
         model=model,
         on_attached=on_attached,
         pdf=pdf,
-        texts=[
-            outline_request(context, instructions=None).user_message,
-            review_text(answer, failures=run_outline_checks(answer, context)),
-        ],
         where=label,
     )
+    result = sent.result
     attempts = result.usage.requests
-    return _verification(
+    review = _verification(
         result.output,
         attempts=attempts,
         checks=check_results(check_correction(result.output), attempts=attempts),
         verification_type=AnswerVerification[OutlineVerifierVerdict],
+    )
+    return PdfAnswerVerification[OutlineVerifierVerdict](
+        **dict(review), pdf_sha256=None if sent.as_text else pdf.sha256
     )
 
 

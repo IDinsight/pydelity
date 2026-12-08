@@ -258,6 +258,19 @@ class AnswerVerification[VerdictT: AnswerVerdict](_Output):
     """The verdict as the verifier gave it."""
 
 
+class PdfAnswerVerification[VerdictT: AnswerVerdict](AnswerVerification[VerdictT]):
+    """The verifier's review of an answer whose request carries the PDF.
+
+    The outline's and the domain schema's requests carry the PDF, or the document's
+    text in its place when the request with the PDF is too long for the model's
+    context window.
+    """
+
+    pdf_sha256: str | None
+    """The SHA-256 hex digest of the PDF the review's request carried, or null when
+    it carried the document's text in place of the PDF."""
+
+
 class VerifierOutcome(_Output):
     """What the verifier made of a model answer that an output file was built from.
 
@@ -892,8 +905,9 @@ class OutlineInputs(_Output):
     model: str
     """The assembly model, as ``<provider>:<model-id>``."""
 
-    pdf_sha256: str
-    """The PDF's SHA-256 hex digest."""
+    pdf_sha256: str | None
+    """The SHA-256 hex digest of the PDF the request carried, or null for the text
+    form, which carries the document's text in place of the PDF."""
 
     prompt_version: int
     """The version of assembly's prompts."""
@@ -902,8 +916,9 @@ class OutlineInputs(_Output):
     """The assembly settings used."""
 
     text: str
-    """The text sent with the PDF: the heading units, the contents-page units, the
-    bookmarks and the survey's profile."""
+    """The text sent with the PDF, or alone in the text form: the heading units, the
+    contents-page units, the bookmarks and the survey's profile, then in the text
+    form every unit of the document."""
 
 
 class OutlineVerifierVerdict(AnswerVerdict):
@@ -945,7 +960,7 @@ class OutlineAnswerFile(_Output):
     schema_version: str
     """The version of this file's schema, ``"MAJOR.MINOR"``."""
 
-    verification: AnswerVerification[OutlineVerifierVerdict] | None
+    verification: PdfAnswerVerification[OutlineVerifierVerdict] | None
     """The verifier's review of the answer, or ``None`` when no verifier reviewed
     it."""
 

@@ -22,7 +22,11 @@ request carries no other item, no text layer and no other step's instructions.
 The outline request carries the whole PDF and one text, which lists the document's
 heading units with their pages, boxes and text, its contents-page units with their
 entries, rows and text, the PDF's bookmarks and the survey's profile, under a heading
-that calls them hints. The answer puts the heading units in a tree by their IDs.
+that calls them hints. The answer puts the heading units in a tree by their IDs. Its
+text form, sent with no PDF when the request with the PDF is too long for the model's
+context window, adds every unit of the document after the hints, one per line as the
+domain schema's evidence pack gives units, and its instructions say that the document
+comes only as these lines in place of the sentences about the PDF.
 
 A plain-version request carries only text: a batch of the document's texts, one per
 line as JSON with a local ID, the language and the text. Its instructions state the
@@ -50,7 +54,7 @@ from pydantic import BaseModel
 
 # Package Library
 from pydelity.assembling.chains import ChainContext, OutlineContext
-from pydelity.assembling.schemas import PlainSent, Text, Unit
+from pydelity.assembling.schemas import PlainSent, Text, Unit, UnitCell, UnitField
 from pydelity.extracting.rendering import GRID, points_box_to_grid
 from pydelity.extracting.schemas import PageFile
 from pydelity.review import CheckFailure
@@ -76,8 +80,8 @@ can be wrong, in part or in whole. Decide from the pages what carries on across 
 break and how, and answer with the break's verdict in the format the judgments use. \
 Your verdict can follow either judgment, take parts of both, or differ from both."""
 
-# The rules the outline's answer follows.
-_OUTLINE_RULES = f"""\
+# What the outline's request gets, with the PDF.
+_OUTLINE_EVIDENCE = f"""\
 What you get. The PDF comes first. The text after it lists the document's heading \
 units, its contents-page units and the PDF's bookmarks, one per line as JSON, and the \
 survey's profile of the PDF. A heading unit comes with its ID, page index, page \
@@ -91,8 +95,32 @@ Nodes. List in nodes each heading unit that heads a section of the document, in 
 reading order, with the ID of the heading it sits under as its parent, or null for a \
 heading at the top level. A parent is a heading in nodes that comes before its \
 children in reading order. Decide the levels from the PDF: how the headings look, how \
-they are numbered, and what the contents pages and the bookmarks show.
+they are numbered, and what the contents pages and the bookmarks show."""
 
+# What the outline's request gets in its text form, with no PDF.
+_OUTLINE_TEXT_EVIDENCE = f"""\
+What you get. There is no PDF. The text lists the document's heading units, its \
+contents-page units and the PDF's bookmarks, one per line as JSON, the survey's \
+profile of the PDF, and then every unit of the document in reading order, one per \
+line as JSON. A heading unit comes with its ID, page index, page number, box and \
+text. A contents-page unit comes with its ID, kind, page index, page number and its \
+text, list entries or table rows. A unit of the document comes with its ID, kind, \
+role, label and page indexes, the ID of the box it sits in when it has one, and its \
+content as printed: its text, a list's entries, a table's rows of cells, a figure's \
+description and printed text, or a form field's prompt, value and options. Boxes are \
+[x0, y0, x1, y1] on a grid of {GRID} units across and {GRID} down the upright page, \
+from its top-left corner. Page indexes start at 0. All of the text is hints: it comes \
+from other steps and can be wrong, and the document comes only as these lines.
+
+Nodes. List in nodes each heading unit that heads a section of the document, in \
+reading order, with the ID of the heading it sits under as its parent, or null for a \
+heading at the top level. A parent is a heading in nodes that comes before its \
+children in reading order. Decide the levels from the lines: how the headings are \
+numbered and worded, the units around them, and what the contents pages and the \
+bookmarks show."""
+
+# The rules the outline's answer follows, after what the request gets.
+_OUTLINE_RULES = """\
 Left out. List in left_out, with a reason, each heading unit that heads no section of \
 the document, such as the title of a box, a table or a figure. Every heading unit \
 goes in nodes or in left_out, once.
@@ -331,6 +359,102 @@ def _break_text(context: ChainContext, *, earlier_page_index: int) -> str:
         + "\nContinuation markers, one per line:\n"
         + ("\n".join(markers) or "none")
     )
+
+
+def _cell(cell: UnitCell) -> dict[str, object]:
+    """Give a table cell's content for its unit's line.
+
+    Parameters
+    ----------
+    cell
+        The cell.
+
+    Returns
+    -------
+    dict[str, object]
+        The cell's printed text, or ``None`` when it is empty, its spans and the
+        IDs of the figures shown in it.
+    """
+
+    return {
+        "text": None if cell.text is None else cell.text.text,
+        "col_span": cell.col_span,
+        "row_span": cell.row_span,
+        "figures": cell.figures,
+    }
+
+
+def _content(unit: Unit) -> dict[str, object]:
+    """Give a unit's content for its line, leaving out what it does not hold.
+
+    Only the field of the unit's kind is set, so each key comes from the one field
+    that holds it.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+
+    Returns
+    -------
+    dict[str, object]
+        The text of a text, code or formula unit, a formula's LaTeX, a list's
+        entries, a table's rows, a figure's description and printed text, or a
+        field's prompt, value, options and check mark.
+    """
+
+    content: dict[str, object] = {}
+    if unit.latex is not None:
+        content["latex"] = unit.latex
+    if unit.text is not None:
+        content["text"] = unit.text.text
+    if unit.entries is not None:
+        content["entries"] = [
+            {
+                "id": entry.id,
+                "level": entry.level,
+                "marker": entry.marker,
+                "text": entry.text.text,
+            }
+            for entry in unit.entries
+        ]
+    if unit.table is not None:
+        content["header_rows"] = unit.table.header_rows
+        content["rows"] = [[_cell(cell) for cell in row] for row in unit.table.rows]
+    if unit.figure is not None:
+        content["description"] = unit.figure.description.text
+        if unit.figure.text is not None:
+            content["text"] = unit.figure.text.text
+    if unit.field is not None:
+        content |= _field_content(unit.field)
+    return content
+
+
+def _field_content(field: UnitField) -> dict[str, object]:
+    """Give a form field's content for its unit's line, leaving out what is empty.
+
+    Parameters
+    ----------
+    field
+        The field.
+
+    Returns
+    -------
+    dict[str, object]
+        The printed prompt, the value, the options of a choice field, and whether a
+        checkbox or radio button is marked, each only when the field has it.
+    """
+
+    content: dict[str, object] = {}
+    if field.prompt is not None:
+        content["prompt"] = field.prompt.text
+    if field.value is not None:
+        content["value"] = field.value.text
+    if field.options:
+        content["options"] = [option.text for option in field.options]
+    if field.checked is not None:
+        content["checked"] = field.checked
+    return content
 
 
 def _heading_line(unit: Unit, *, page: PageFile) -> str:
@@ -675,21 +799,26 @@ def joiner_instructions(instructions: str | None) -> str:
     return with_user_instructions(system_message, instructions, subject="assembly")
 
 
-def outline_request(context: OutlineContext, *, instructions: str | None) -> PromptPair:
+def outline_request(
+    context: OutlineContext, *, as_text: bool = False, instructions: str | None
+) -> PromptPair:
     """Write the messages of the outline's request.
 
     Parameters
     ----------
     context
         The outline's context.
+    as_text
+        Whether to write the text form, sent with no PDF, which adds every unit of
+        the document after the hints.
     instructions
         The user's assembly instructions, or ``None``.
 
     Returns
     -------
     PromptPair
-        The instructions and the text sent after the PDF. The text's first line names
-        the request.
+        The instructions and the text sent after the PDF, or alone in the text form.
+        The text's first line names the request.
     """
 
     pages = context.pages
@@ -713,9 +842,14 @@ def outline_request(context: OutlineContext, *, instructions: str | None) -> Pro
             )
             for number, bookmark in enumerate(context.bookmarks)
         )
+    source = (
+        "The document comes only as these lines, with no PDF."
+        if as_text
+        else "The PDF overrides them."
+    )
     text = (
         "Outline of the document's headings.\n\n"
-        "Hints from other steps, which can be wrong. The PDF overrides them.\n"
+        f"Hints from other steps, which can be wrong. {source}\n"
         "Heading units in reading order, one per line:\n"
         + ("\n".join(headings) or "none")
         + "\nContents-page units in reading order, one per line:\n"
@@ -725,23 +859,31 @@ def outline_request(context: OutlineContext, *, instructions: str | None) -> Pro
         + "\nThe survey's profile of the PDF, as one line of JSON:\n"
         + json_line(context.profile.model_dump(mode="json"))
     )
+    if as_text:
+        text += "\nThe document's units in reading order, one per line:\n" + (
+            "\n".join(unit_line(unit) for unit in context.units) or "none"
+        )
     return PromptPair(
-        system_message=outliner_instructions(instructions), user_message=text
+        system_message=outliner_instructions(instructions, as_text=as_text),
+        user_message=text,
     )
 
 
-def outliner_instructions(instructions: str | None) -> str:
+def outliner_instructions(instructions: str | None, *, as_text: bool = False) -> str:
     """Write the outline request's instructions.
 
     Parameters
     ----------
     instructions
         The user's assembly instructions, or ``None``.
+    as_text
+        Whether the request is the text form, sent with no PDF.
 
     Returns
     -------
     str
-        The task, the rules, and the user's instructions when set.
+        The task, what the request gets, the rules, and the user's instructions when
+        set.
     """
 
     system_message = (
@@ -751,6 +893,7 @@ def outliner_instructions(instructions: str | None) -> str:
         "which heading each sits under. A program builds the outline from your "
         "answer by the units' IDs. It knows no language, so your answer must say "
         "everything it needs.\n\n"
+        f"{_OUTLINE_TEXT_EVIDENCE if as_text else _OUTLINE_EVIDENCE}\n\n"
         f"{_OUTLINE_RULES}\n\n"
         "Your answer is checked by code for consistency, and you will be told what "
         "to fix if a check fails."
@@ -898,6 +1041,38 @@ def simplifier_instructions(instructions: str | None, *, subject: str) -> str:
         "to fix if a check fails."
     )
     return with_user_instructions(system_message, instructions, subject=subject)
+
+
+def unit_line(unit: Unit) -> str:
+    """Write a unit's line, as the evidence pack and the outline's text form give it.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+
+    Returns
+    -------
+    str
+        The unit's ID, kind, role, label and pages, then the box it sits in, the
+        section it sits under and the unit it captions when it has them, then its
+        content.
+    """
+
+    line: dict[str, object] = {
+        "unit": unit.id,
+        "kind": unit.kind.value,
+        "role": unit.role.value,
+        "label": unit.label,
+        "pages": unit.pages,
+    }
+    if unit.container is not None:
+        line["container"] = unit.container
+    if unit.section_path:
+        line["section"] = unit.section_path[-1]
+    if unit.caption_of is not None:
+        line["caption_of"] = unit.caption_of
+    return json_line(line | _content(unit))
 
 
 def verifier_instructions(rules: str, *, instructions: str | None, subject: str) -> str:

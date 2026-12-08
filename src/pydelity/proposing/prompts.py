@@ -34,6 +34,11 @@ schema.
 A verifier request carries the PDF and the text of the answer's request, then the
 answer and the checks it still fails. Its instructions are the proposer's or the
 mapper's, without the user's, then how to review, then the user's instructions.
+
+Each request has a text form, sent with no PDF when the request with the PDF is too
+long for the model's context window. Its text is the same, and its instructions say
+that the document comes only as the evidence pack's lines in place of the sentences
+about the PDF.
 """
 
 # Standard Library
@@ -47,14 +52,8 @@ from pydantic import JsonValue
 
 # Package Library
 from pydelity.assembling.chains import unit_texts
-from pydelity.assembling.schemas import (
-    DocumentContainer,
-    DocumentFile,
-    Outline,
-    Unit,
-    UnitCell,
-    UnitField,
-)
+from pydelity.assembling.prompts import unit_line
+from pydelity.assembling.schemas import DocumentContainer, DocumentFile, Outline, Unit
 from pydelity.proposing.validators import ACCEPTED_KEYWORDS, OTHER_TEXT_SCHEMA
 from pydelity.utils.prompts import PromptPair
 from pydelity.verifying.prompts import json_line, with_user_instructions
@@ -76,6 +75,12 @@ The PDF comes first. The text after it lists, one per line as JSON, the document
 outline, then its boxes, then its units in reading order, then the page furniture \
 outside the reading flow, such as running headers and page numbers."""
 
+# What the evidence pack lists in a request's text form, with no PDF.
+_PACK_TEXT_LINES = """\
+There is no PDF. The text lists, one per line as JSON, the document's outline, then \
+its boxes, then its units in reading order, then the page furniture outside the \
+reading flow, such as running headers and page numbers."""
+
 # How the answer's checks are described to the model.
 _CHECKED = (
     "Your answer is checked by code for consistency, and you will be told what to fix "
@@ -89,11 +94,24 @@ _MAPPING_EVIDENCE = (
     "can be wrong. The PDF overrides them."
 )
 
+# What the mapping request gets in its text form.
+_MAPPING_TEXT_EVIDENCE = (
+    f"What you get. {_PACK_TEXT_LINES} The domain schema follows them, as one line of "
+    f"JSON. {_PACK_FIELDS} Other steps made the lines about the document, and they "
+    "can be wrong. The document comes only as these lines."
+)
+
 # What the proposal request gets.
 _PROPOSAL_EVIDENCE = (
     f"What you get. {_PACK_LINES} {_PACK_FIELDS} Other steps made this text, and it "
     "can be wrong. The PDF overrides it, except that enum values and text to copy word "
     "for word are copied from the printed text these lines give."
+)
+
+# What the proposal request gets in its text form.
+_PROPOSAL_TEXT_EVIDENCE = (
+    f"What you get. {_PACK_TEXT_LINES} {_PACK_FIELDS} Other steps made this text, and "
+    "it can be wrong. The document comes only as these lines."
 )
 
 # How an answer says where the document's content goes in the schema.
@@ -196,102 +214,6 @@ def _box_line(box: DocumentContainer) -> str:
     return json_line(line | {"label": box.label, "pages": box.pages})
 
 
-def _cell(cell: UnitCell) -> dict[str, object]:
-    """Give a table cell's content for its unit's line.
-
-    Parameters
-    ----------
-    cell
-        The cell.
-
-    Returns
-    -------
-    dict[str, object]
-        The cell's printed text, or ``None`` when it is empty, its spans and the
-        IDs of the figures shown in it.
-    """
-
-    return {
-        "text": None if cell.text is None else cell.text.text,
-        "col_span": cell.col_span,
-        "row_span": cell.row_span,
-        "figures": cell.figures,
-    }
-
-
-def _content(unit: Unit) -> dict[str, object]:
-    """Give a unit's content for its line, leaving out what it does not hold.
-
-    Only the field of the unit's kind is set, so each key comes from the one field
-    that holds it.
-
-    Parameters
-    ----------
-    unit
-        The unit.
-
-    Returns
-    -------
-    dict[str, object]
-        The text of a text, code or formula unit, a formula's LaTeX, a list's
-        entries, a table's rows, a figure's description and printed text, or a
-        field's prompt, value, options and check mark.
-    """
-
-    content: dict[str, object] = {}
-    if unit.latex is not None:
-        content["latex"] = unit.latex
-    if unit.text is not None:
-        content["text"] = unit.text.text
-    if unit.entries is not None:
-        content["entries"] = [
-            {
-                "id": entry.id,
-                "level": entry.level,
-                "marker": entry.marker,
-                "text": entry.text.text,
-            }
-            for entry in unit.entries
-        ]
-    if unit.table is not None:
-        content["header_rows"] = unit.table.header_rows
-        content["rows"] = [[_cell(cell) for cell in row] for row in unit.table.rows]
-    if unit.figure is not None:
-        content["description"] = unit.figure.description.text
-        if unit.figure.text is not None:
-            content["text"] = unit.figure.text.text
-    if unit.field is not None:
-        content |= _field_content(unit.field)
-    return content
-
-
-def _field_content(field: UnitField) -> dict[str, object]:
-    """Give a form field's content for its unit's line, leaving out what is empty.
-
-    Parameters
-    ----------
-    field
-        The field.
-
-    Returns
-    -------
-    dict[str, object]
-        The printed prompt, the value, the options of a choice field, and whether a
-        checkbox or radio button is marked, each only when the field has it.
-    """
-
-    content: dict[str, object] = {}
-    if field.prompt is not None:
-        content["prompt"] = field.prompt.text
-    if field.value is not None:
-        content["value"] = field.value.text
-    if field.options:
-        content["options"] = [option.text for option in field.options]
-    if field.checked is not None:
-        content["checked"] = field.checked
-    return content
-
-
 def _heading(unit: Unit | None) -> str:
     """Give a heading's printed text, as a unit's ``section_path_text`` gives it.
 
@@ -365,38 +287,6 @@ def _printed(unit: Unit) -> list[str]:
     return [text.text for text in unit_texts(unit) if text is not description]
 
 
-def _unit_line(unit: Unit) -> str:
-    """Write a unit's line of the evidence pack.
-
-    Parameters
-    ----------
-    unit
-        The unit.
-
-    Returns
-    -------
-    str
-        The unit's ID, kind, role, label and pages, then the box it sits in, the
-        section it sits under and the unit it captions when it has them, then its
-        content.
-    """
-
-    line: dict[str, object] = {
-        "unit": unit.id,
-        "kind": unit.kind.value,
-        "role": unit.role.value,
-        "label": unit.label,
-        "pages": unit.pages,
-    }
-    if unit.container is not None:
-        line["container"] = unit.container
-    if unit.section_path:
-        line["section"] = unit.section_path[-1]
-    if unit.caption_of is not None:
-        line["caption_of"] = unit.caption_of
-    return json_line(line | _content(unit))
-
-
 def evidence_pack(document: DocumentFile) -> EvidencePack:
     """Make the evidence pack of a document.
 
@@ -415,8 +305,8 @@ def evidence_pack(document: DocumentFile) -> EvidencePack:
     units = {unit.id: unit for unit in [*document.units, *document.furniture]}
     outline = _outline_lines(document.outline, units=units)
     boxes = [_box_line(box) for box in document.containers]
-    flow = [_unit_line(unit) for unit in document.units]
-    furniture = [_unit_line(unit) for unit in document.furniture]
+    flow = [unit_line(unit) for unit in document.units]
+    furniture = [unit_line(unit) for unit in document.furniture]
     text = (
         "The document's outline, one section per line:\n"
         + ("\n".join(outline) or "none")
@@ -472,13 +362,15 @@ def heading_paths(document: DocumentFile) -> dict[str, list[str]]:
     return paths
 
 
-def mapper_instructions(instructions: str | None) -> str:
+def mapper_instructions(instructions: str | None, *, as_text: bool = False) -> str:
     """Write the mapping request's instructions.
 
     Parameters
     ----------
     instructions
         The user's domain schema instructions, or ``None``.
+    as_text
+        Whether the request is the text form, sent with no PDF.
 
     Returns
     -------
@@ -491,7 +383,7 @@ def mapper_instructions(instructions: str | None) -> str:
         "You map the content of a document, a PDF, to a JSON Schema for its content. "
         "A later step fills the schema with the document's content and puts it where "
         "you say. The schema is given, and you never change it.\n\n"
-        f"{_MAPPING_EVIDENCE}\n\n"
+        f"{_MAPPING_TEXT_EVIDENCE if as_text else _MAPPING_EVIDENCE}\n\n"
         f"{_ENTRIES}\n\n"
         f"{_CHECKED}"
     )
@@ -499,7 +391,11 @@ def mapper_instructions(instructions: str | None) -> str:
 
 
 def mapping_request(
-    pack: EvidencePack, *, instructions: str | None, schema: Mapping[str, JsonValue]
+    pack: EvidencePack,
+    *,
+    as_text: bool = False,
+    instructions: str | None,
+    schema: Mapping[str, JsonValue],
 ) -> PromptPair:
     """Write the messages of the mapping request.
 
@@ -507,6 +403,8 @@ def mapping_request(
     ----------
     pack
         The document's evidence pack.
+    as_text
+        Whether to write the text form, sent with no PDF.
     instructions
         The user's domain schema instructions, or ``None``.
     schema
@@ -515,13 +413,13 @@ def mapping_request(
     Returns
     -------
     PromptPair
-        The instructions, and the text sent after the PDF: ``Domain schema
-        mapping.``, a blank line, the evidence pack and the schema as one line of
-        JSON.
+        The instructions, and the text sent after the PDF, or alone in the text
+        form: ``Domain schema mapping.``, a blank line, the evidence pack and the
+        schema as one line of JSON.
     """
 
     return PromptPair(
-        system_message=mapper_instructions(instructions),
+        system_message=mapper_instructions(instructions, as_text=as_text),
         user_message=(
             f"Domain schema mapping.\n\n{pack.text}\nThe domain schema, as one line "
             f"of JSON:\n{json_line(schema)}"
@@ -529,36 +427,42 @@ def mapping_request(
     )
 
 
-def proposal_request(pack: EvidencePack, *, instructions: str | None) -> PromptPair:
+def proposal_request(
+    pack: EvidencePack, *, as_text: bool = False, instructions: str | None
+) -> PromptPair:
     """Write the messages of the proposal request.
 
     Parameters
     ----------
     pack
         The document's evidence pack.
+    as_text
+        Whether to write the text form, sent with no PDF.
     instructions
         The user's domain schema instructions, or ``None``.
 
     Returns
     -------
     PromptPair
-        The instructions, and the text sent after the PDF: ``Domain schema
-        proposal.``, a blank line and the evidence pack.
+        The instructions, and the text sent after the PDF, or alone in the text
+        form: ``Domain schema proposal.``, a blank line and the evidence pack.
     """
 
     return PromptPair(
-        system_message=proposer_instructions(instructions),
+        system_message=proposer_instructions(instructions, as_text=as_text),
         user_message=f"Domain schema proposal.\n\n{pack.text}",
     )
 
 
-def proposer_instructions(instructions: str | None) -> str:
+def proposer_instructions(instructions: str | None, *, as_text: bool = False) -> str:
     """Write the proposal request's instructions.
 
     Parameters
     ----------
     instructions
         The user's domain schema instructions, or ``None``.
+    as_text
+        Whether the request is the text form, sent with no PDF.
 
     Returns
     -------
@@ -575,7 +479,7 @@ def proposer_instructions(instructions: str | None) -> str:
         "needs a place in it. You decide from the document what kinds of record it "
         "holds and their fields. Also say where the document's content goes in the "
         "schema.\n\n"
-        f"{_PROPOSAL_EVIDENCE}\n\n"
+        f"{_PROPOSAL_TEXT_EVIDENCE if as_text else _PROPOSAL_EVIDENCE}\n\n"
         "The schema. Give it in domain_schema as a JSON object, not as a string. Its "
         'root is an object schema, with "type": "object". Write property names and '
         "descriptions in English. Use only the keywords "
@@ -625,8 +529,8 @@ def verifier_instructions(rules: str, *, instructions: str | None) -> str:
     Parameters
     ----------
     rules
-        The instructions the answer to review was given, without the user's
-        instructions: ``proposer_instructions(None)`` or
+        The instructions the answer to review was given, in the review's form,
+        without the user's instructions: ``proposer_instructions(None)`` or
         ``mapper_instructions(None)``.
     instructions
         The user's domain schema instructions, or ``None``.

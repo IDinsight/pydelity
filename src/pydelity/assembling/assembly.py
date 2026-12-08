@@ -103,6 +103,8 @@ from pydelity.assembling.chains import (
     unit_texts,
 )
 from pydelity.assembling.llm import (
+    OUTLINER,
+    VERIFIER,
     StepModel,
     ask_arbiter,
     ask_joiner,
@@ -172,7 +174,7 @@ from pydelity.extracting.extraction import page_file_path
 from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker
 from pydelity.extracting.schemas import PageFile
 from pydelity.providers.profiles import PdfTransport
-from pydelity.review import ReviewIssue
+from pydelity.review import ReviewIssue, pages_as_text_issue
 from pydelity.schema_versions import (
     ASSEMBLY_ANSWER_SCHEMA_VERSION,
     DOCUMENT_SCHEMA_VERSION,
@@ -521,9 +523,10 @@ async def _ask_outline(
 ) -> "PlannedOutline":
     """Ask the model for the outline and have it reviewed, saving its answer file.
 
-    The outline is asked for when it has no saved answer. While assembly's verifier
-    is on, the verifier reviews it when it has no review, and the answer file is
-    written again.
+    The outline is asked for when it has no saved answer. An answer from the text
+    form of the request is saved with the text form's inputs. While assembly's
+    verifier is on, the verifier reviews it when it has no review, and the answer
+    file is written again.
 
     Parameters
     ----------
@@ -555,13 +558,14 @@ async def _ask_outline(
             pdf=pdf,
         )
         attempts = result.attempts
+        inputs = planned.text_inputs if result.as_text else planned.inputs
         answer_file = OutlineAnswerFile(
             answer=result.answer,
             answered_at=datetime.now(UTC),
             attempts=attempts,
             checks=check_results(result.failures, attempts=attempts),
-            fingerprint=planned.fingerprint,
-            inputs=planned.inputs,
+            fingerprint=_answer_fingerprint(inputs),
+            inputs=inputs,
             kind=_OUTLINE_KIND,
             pydelity_version=version("pydelity"),
             schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
@@ -816,7 +820,7 @@ def _build(
     if outline is not None and outline.saved is not None:
         answer_file = outline.saved
         kept = answer_file.kept
-        file = _answer_file(fingerprint=outline.fingerprint, kind=_OUTLINE_KIND)
+        file = _answer_file(fingerprint=answer_file.fingerprint, kind=_OUTLINE_KIND)
         checks = check_results(
             run_outline_checks(kept, outline.context),
             attempts=answer_file.attempts,
@@ -840,6 +844,7 @@ def _build(
                 for unit in outline.context.headings
             },
         )
+        issues += _pages_as_text_issues(answer_file, page_count=len(pages))
         found = Outline.model_validate(kept.model_dump())
 
     units, plain_records, plain_issues = _apply_plain(
@@ -1770,6 +1775,37 @@ def _outline_issues(
     return issues
 
 
+def _pages_as_text_issues(
+    answer_file: OutlineAnswerFile, *, page_count: int
+) -> list[ReviewIssue]:
+    """List the outline's answer and review that saw the document as text.
+
+    Parameters
+    ----------
+    answer_file
+        The outline's answer file.
+    page_count
+        The PDF's number of pages.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        A ``pages_as_text`` issue for the answer when it came from the text form of
+        the request, then one for the review when it did.
+    """
+
+    agents = []
+    if answer_file.inputs.pdf_sha256 is None:
+        agents.append(OUTLINER)
+    review = answer_file.verification
+    if review is not None and review.pdf_sha256 is None:
+        agents.append(VERIFIER)
+    return [
+        pages_as_text_issue(agent=agent, page_count=page_count, step="assembly")
+        for agent in agents
+    ]
+
+
 def _plain_base(config: Config, *, pdf_sha256: str) -> PlainInputs:
     """Collect what every batch of plain versions depends on, besides its texts.
 
@@ -2110,7 +2146,8 @@ def _plan_outline(
     Returns
     -------
     PlannedOutline | None
-        The outline, or ``None`` when no unit is a heading unit.
+        The outline, with the saved answer of the request with the PDF, else of its
+        text form, or ``None`` when no unit is a heading unit.
     """
 
     context = outline_context(
@@ -2119,7 +2156,7 @@ def _plan_outline(
     if not context.headings:
         return None
     instructions = config.advanced.assembly.instructions
-    outline_inputs = OutlineInputs(
+    pdf_inputs = OutlineInputs(
         instructions=instructions,
         model=config.assembly_model.setting,
         pdf_sha256=inputs.pdf_sha256,
@@ -2127,12 +2164,20 @@ def _plan_outline(
         settings=_settings(config),
         text=outline_request(context, instructions=instructions).user_message,
     )
-    expected = _answer_fingerprint(outline_inputs)
+    text_inputs = pdf_inputs.model_copy(
+        update={
+            "pdf_sha256": None,
+            "text": outline_request(
+                context, as_text=True, instructions=instructions
+            ).user_message,
+        }
+    )
+    names = [_answer_fingerprint(pdf_inputs), _answer_fingerprint(text_inputs)]
     return PlannedOutline(
         context=context,
-        fingerprint=expected,
-        inputs=outline_inputs,
-        saved=answers.get(expected),
+        inputs=pdf_inputs,
+        saved=next((answers[name] for name in names if name in answers), None),
+        text_inputs=text_inputs,
     )
 
 
@@ -2797,19 +2842,20 @@ class PlannedOutline:
     context
         What the outline's request shows and its answer is checked against, with at
         least one heading unit.
-    fingerprint
-        The ``sha256:`` fingerprint of ``inputs``.
     inputs
-        What the outline depends on.
+        What the outline's answer depends on when its request carries the PDF.
     saved
-        The saved answer file whose fingerprint matches, or ``None`` when the model
-        is to be asked.
+        The saved answer file whose fingerprint matches either form's inputs, or
+        ``None`` when the model is to be asked.
+    text_inputs
+        What the outline's answer depends on when its request carries the
+        document's text in place of the PDF.
     """
 
     context: OutlineContext
-    fingerprint: str
     inputs: OutlineInputs
     saved: OutlineAnswerFile | None
+    text_inputs: OutlineInputs
 
 
 async def assemble_document(

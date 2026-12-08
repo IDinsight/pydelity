@@ -2655,6 +2655,8 @@ class OutlineContext:
         Every page's page file, in page order, for the units' boxes.
     profile
         The survey's profile of the PDF.
+    units
+        Every unit of the document, in reading order, for the request's text form.
     """
 
     bookmarks: list[Bookmark] | None
@@ -2662,6 +2664,7 @@ class OutlineContext:
     navigation: list[Unit]
     pages: list[PageFile]
     profile: Profile
+    units: list[Unit]
 
     @cached_property
     def ref_pages(self) -> dict[str, int | None]:
@@ -3191,7 +3194,7 @@ def outline_context(
     Parameters
     ----------
     units
-        The units of the reading flow, in reading order.
+        The document's units, in reading order.
     bookmarks
         The PDF's bookmarks, or ``None`` when they could not be read.
     pages
@@ -3202,8 +3205,8 @@ def outline_context(
     Returns
     -------
     OutlineContext
-        The context, with the units whose role is ``heading`` and those whose role
-        is ``navigation``.
+        The context, with the units whose role is ``heading``, those whose role is
+        ``navigation``, and every unit.
     """
 
     flow = list(units)
@@ -3213,6 +3216,7 @@ def outline_context(
         navigation=[unit for unit in flow if unit.role == ItemRole.NAVIGATION],
         pages=list(pages),
         profile=profile,
+        units=flow,
     )
 
 

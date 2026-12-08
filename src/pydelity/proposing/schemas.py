@@ -32,7 +32,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 from pydelity.assembling.schemas import (
     AnswerRecord,
     AnswerVerdict,
-    AnswerVerification,
+    PdfAnswerVerification,
     SchemaCheckResult,
 )
 from pydelity.providers.profiles import Effort
@@ -158,8 +158,9 @@ class ProposalInputs(_Output):
     """What a proposed domain schema depends on, which its fingerprint covers."""
 
     evidence_sha256: str
-    """``sha256:`` and the hex digest of the text sent with the PDF, made from the
-    part of ``document.json`` the request reads."""
+    """``sha256:`` and the hex digest of the evidence pack, the text sent with the
+    PDF or alone in the text form, made from the part of ``document.json`` the
+    request reads."""
 
     instructions: str | None
     """``advanced.schema.instructions``."""
@@ -167,8 +168,9 @@ class ProposalInputs(_Output):
     model: str
     """The domain schema model, as ``<provider>:<model-id>``."""
 
-    pdf_sha256: str
-    """The PDF's SHA-256 hex digest."""
+    pdf_sha256: str | None
+    """The SHA-256 hex digest of the PDF the request carried, or null for the text
+    form, which carries the document's text in place of the PDF."""
 
     prompt_version: int
     """The version of the domain schema's prompts."""
@@ -219,7 +221,7 @@ class MappingAnswerFile(_Output):
     schema_version: str
     """The version of this file's schema, ``"MAJOR.MINOR"``."""
 
-    verification: AnswerVerification[MappingVerifierVerdict] | None
+    verification: PdfAnswerVerification[MappingVerifierVerdict] | None
     """The verifier's review of the answer, or ``None`` when no verifier reviewed
     it."""
 
@@ -264,7 +266,7 @@ class ProposalAnswerFile(_Output):
     schema_version: str
     """The version of this file's schema, ``"MAJOR.MINOR"``."""
 
-    verification: AnswerVerification[ProposalVerifierVerdict] | None
+    verification: PdfAnswerVerification[ProposalVerifierVerdict] | None
     """The verifier's review of the answer, or ``None`` when no verifier reviewed
     it."""
 

@@ -6,10 +6,11 @@ answer, and hint differences that no verifier accepted, become review issues. So
 the problems the verifiers of the survey, page extraction, assembly, translation, the
 domain schema and projection find when their corrections are not kept, the ways
 page-break verification's two judgments of a break differ, what assembly could not do
-or the outline's model reported, and where projection's answers disagree or its filled
-schema fails validation. Each step saves its own issues with its output, and
-``run.json`` lists them all. The check and hint names are part of the ``run.json``
-contract.
+or the outline's model reported, where projection's answers disagree or its filled
+schema fails validation, and which answers and reviews of the outline or the domain
+schema saw the document as text in place of the PDF. Each step saves its own issues
+with its output, and ``run.json`` lists them all. The check and hint names are part
+of the ``run.json`` contract.
 """
 
 # Standard Library
@@ -140,6 +141,7 @@ type IssueName = (
     | SchemaCheckName
     | SurveyCheckName
     | SurveyHintName
+    | TextFormIssueName
     | TranslationCheckName
     | VerifierIssueName
 )
@@ -175,6 +177,11 @@ type SurveyHintName = Literal["rotation_differs", "page_number_differs"]
 # translations and on each batch of their plain versions. A failure may send the
 # answer back.
 type TranslationCheckName = Literal["translations", "plain_versions"]
+
+# An answer or review of assembly's outline or of the domain schema whose request
+# carried the document's text in place of the PDF, because the request with the PDF
+# was too long for the model's context window.
+type TextFormIssueName = Literal["pages_as_text"]
 
 # A problem the verifier of the survey, page extraction, assembly, translation, the
 # domain schema or projection found whose correction was not kept.
@@ -250,7 +257,9 @@ class ReviewIssue(_Output):
     ``field``, the ``kept`` and ``verifier`` values, and the ``item``, ``entry`` and
     ``cell`` where they apply. A ``box_forms_differ`` issue gives the box's ID on the
     page before the break and on the page after it (``earlier``, ``later``), and the
-    ``verdict`` that records it, ``kept`` or ``verifier``."""
+    ``verdict`` that records it, ``kept`` or ``verifier``. A ``pages_as_text`` issue
+    gives the ``agent`` whose request carried the document's text in place of the PDF
+    and the first and last page indexes it covers (``pages``)."""
 
     item_id: str | None
     """The item the problem is about, or ``None`` when no single item applies."""
@@ -264,3 +273,36 @@ class ReviewIssue(_Output):
 
     step: StepName
     """The step whose check found the problem."""
+
+
+def pages_as_text_issue(*, agent: str, page_count: int, step: StepName) -> ReviewIssue:
+    """Record that a model saw the document as text, with no PDF.
+
+    Parameters
+    ----------
+    agent
+        The agent whose answer or review came from the text form of its request,
+        such as ``outliner`` or ``verifier``.
+    page_count
+        The PDF's number of pages.
+    step
+        The step the request belongs to, ``assembly`` or ``schema``.
+
+    Returns
+    -------
+    ReviewIssue
+        A ``pages_as_text`` issue that gives the agent and the first and last page
+        indexes, with no page and no item.
+    """
+
+    last = page_count - 1
+    pages = "page 1" if last == 0 else f"pages 1 to {last + 1}"
+    return ReviewIssue(
+        check="pages_as_text",
+        details={"agent": agent, "pages": [0, last]},
+        item_id=None,
+        message=f"pages_as_text: the {agent} saw {pages} as text, not as PDF pages, "
+        "because the request with the PDF was longer than the model's context window",
+        page_index=None,
+        step=step,
+    )

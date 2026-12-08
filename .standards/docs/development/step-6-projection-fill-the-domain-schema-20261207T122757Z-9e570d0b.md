@@ -1279,7 +1279,7 @@ uncommitted; tools from `.venv/bin`):
 
 ### DEV-014 — Text in place of PDF pages for the outline and the domain schema
 
-`Status`: `PENDING` `Depends On`: `DEV-012, DEV-013` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-012, DEV-013` `Acceptance`:
 `AC-041, AC-042, AC-043, AC-048`
 
 **Goal**
@@ -1326,6 +1326,68 @@ before.
 
 Lint, format, `ty` and `interrogate`; the suite; scratch stand-in runs (no
 spend) for each case above.
+
+Evidence (2026-12-08, working tree on `6f72019`; tools from `.venv/bin`):
+
+- `ruff check src`, `ruff format --check src`, `ty check` and `interrogate src`
+  (100%) pass. `pytest --doctest-modules src`: 80 passed, 1 skipped.
+- `pytest -q -n 8 -p no:randomly tests`: 507 passed, 9 failed, the same nine
+  DEV-011 records. No new failure.
+- Stand-in runs of `tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` on
+  `anthropic:claude-opus-5-5` (`pause=False`, no spend). A scratch patch of the
+  stand-in answers chosen requests with Anthropic's HTTP 400
+  `prompt is too long: ...`:
+  - Every outline and domain schema request with the PDF rejected: the outliner
+    and proposer each get 400 with the PDF, then 200 with no PDF. The run
+    completes. `assembly/outline-*.json` and `schema/proposal-*.json` hold
+    `inputs.pdf_sha256` `null`, as do the notes' `inputs`. `document.json` lists
+    `pages_as_text` with step `assembly`, details
+    `{"agent": "outliner", "pages": [0, 1]}` and the message
+    `pages_as_text: the outliner saw pages 1 to 2 as text, not as PDF pages, because the request with the PDF was longer than the model's context window`;
+    `schema_notes.json` lists one for the `proposer`. `run.json` has both and
+    `report.html` shows them in the assembly and domain schema tables.
+  - Rerun of that folder: 0 model requests. With `document.json` and
+    `schema_notes.json` deleted: the outline and the proposal are found by the
+    text form's fingerprint (`outline of 3 heading units; answer reused`,
+    `the saved proposal reused`), 0 model requests.
+  - Then with assembly's and the domain schema's verifiers on: each verifier
+    gets 400 with the PDF, then 200 with no PDF; the log says
+    `Outline, verifier: the request with the PDF is too long for the assembly model, anthropic:claude-opus-5-5, so it goes again with the document's text in place of the PDF`
+    and the same for `Domain schema, verifier`. Each review holds `pdf_sha256`
+    `null`, and each step lists a second `pages_as_text`, for the `verifier`.
+  - The outline's text form also rejected: the run stops with
+    `AssemblyError: Outline, outliner: the document's text is too long for one request to the assembly model, anthropic:claude-opus-5-5, even with no PDF. Set assembly_model to a model with a larger context window.`
+  - The proposal's text form also rejected: the outline goes as text, and the
+    run stops with the same `SchemaError` for `Domain schema, proposer` and
+    `schema_model`. `run.json` records the run as failed with that error.
+  - No rejection, verifiers on: the 12 model requests' texts (system and user)
+    are byte for byte those of `6f72019`, and the outline and proposal answer
+    files keep their names. Each review now holds the PDF's `pdf_sha256`.
+- `with_upload_error` keeps `context_window_exceeded`, so a request that carried
+  the PDF inside it after a failed upload still falls back (Python call).
+
+**Implementation Notes**
+
+- `run_with_pdf_or_text` in `assembling/llm.py` takes a function that makes the
+  agent and text parts of either form, so the text form's instructions and text
+  are built only when needed. The outline, both proposal and mapping requests
+  and the three verifiers use it.
+- The unit-line renderer moved from `proposing/prompts.py` to
+  `assembling/prompts.py` as `unit_line`. `OutlineContext.units` holds every
+  unit passed to `outline_context`, page furniture included.
+- `PdfAnswerVerification` extends `AnswerVerification` with `pdf_sha256`. Only
+  the outline's and the domain schema's answer files use it, since the other
+  verifiers never carry the PDF.
+- The outline's text-form inputs carry the text-form text, so a change in any
+  unit gives the text form a new fingerprint. The domain schema's inputs hold
+  the evidence pack's hash, so its two forms differ only in `pdf_sha256`.
+- `PlannedOutline.fingerprint` and `SchemaPlan.fingerprint` are gone. Each
+  answer file is named by the fingerprint of the inputs it was saved with.
+- For Tester: the new paths need tests (text form on a context-window rejection,
+  the stop when the text form is too long, reuse by the text form's fingerprint,
+  the `pages_as_text` issues and the reviews' `pdf_sha256`). The stand-in has no
+  switch for a too-long rejection by request kind; the scratch runs patched
+  `MockProviders._model_reply`.
 
 ### DEV-015 — Survey in page ranges
 
