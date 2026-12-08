@@ -36,7 +36,8 @@ from tests.fixtures.mock_providers import (
 
 # The canned answers for committed test PDFs, in files named after the PDF: the
 # survey's answer, page extraction's answers by page and agent, page-break
-# verification's answers by break and agent, and assembly's answers.
+# verification's answers by break and agent, assembly's answers, the domain schema's
+# proposal and projection's answers by window.
 _FIXTURES_DIR = Path(__file__).absolute().parent / "fixtures"
 
 # The committed test PDFs (see SOURCES.md there).
@@ -150,8 +151,8 @@ def canned_answers() -> Callable[[str], dict[str, object]]:
     The survey's answer gives the profile whose labels the page answers use, every
     page answer passes page extraction's checks against it, every break answer names
     items of those page answers, the outline answer names the heading units
-    assembly makes from them, and the domain schema's proposal maps each section of
-    that outline.
+    assembly makes from them, the domain schema's proposal maps each section of that
+    outline, and projection's answers fill the windows those sections make.
 
     Returns
     -------
@@ -160,8 +161,10 @@ def canned_answers() -> Callable[[str], dict[str, object]]:
         `MockProviders`' ``answers`` (the survey's answer), ``page_answers`` (the
         extraction and verifier answers for each page), ``break_answers`` (the
         answer for each break, which the judge and the verifier both get),
-        ``chain_answers``, ``decision_answers`` and ``outline_answers``, and
-        ``proposal_answers`` (the domain schema's proposal), as keyword arguments.
+        ``chain_answers``, ``decision_answers`` and ``outline_answers``,
+        ``proposal_answers`` (the domain schema's proposal) and
+        ``projection_answers`` (projection's answer for each window), as keyword
+        arguments.
     """
 
     def answers(name: str) -> dict[str, object]:
@@ -177,10 +180,16 @@ def canned_answers() -> Callable[[str], dict[str, object]]:
         proposal = json.loads(
             (_FIXTURES_DIR / "schema_answers" / file_name).read_text(encoding="utf-8")
         )
+        projection = json.loads(
+            (_FIXTURES_DIR / "projection_answers" / file_name).read_text(
+                encoding="utf-8"
+            )
+        )
         return {
             "answers": [survey],
             "break_answers": breaks,
             "page_answers": pages,
+            "projection_answers": projection,
             "proposal_answers": [proposal],
             **assembly,
         }

@@ -123,6 +123,9 @@ def _edit_proposed() -> bytes:
 def _model_agents(mock: MockProviders, *, since: int = 0) -> list[str | None]:
     """List the agents of the model requests the stand-in received.
 
+    Projection's requests and their reviews are left out, since these tests are about
+    the steps before it.
+
     Parameters
     ----------
     mock
@@ -137,7 +140,10 @@ def _model_agents(mock: MockProviders, *, since: int = 0) -> list[str | None]:
     """
 
     return [
-        request.agent for request in mock.requests[since:] if request.route == "model"
+        request.agent
+        for request in mock.requests[since:]
+        if request.route == "model"
+        and "projector" not in {request.agent, request.reviews}
     ]
 
 
@@ -434,7 +440,7 @@ def test_a_failed_schema_request_stops_with_the_provider_s_error_and_keeps_the_r
     """A proposal request the provider rejects stops the run with `ProviderError`.
 
     The step writes no file, ``document.json`` is left as it was, and the next run
-    reuses every earlier step and asks only for the proposal.
+    reuses every earlier step and, before projection, asks only for the proposal.
     """
 
     mock = mock_providers(**canned_answers(_SCAN))
@@ -891,10 +897,10 @@ def test_a_user_schema_set_or_removed_reruns_only_the_domain_schema(
     The user's schema has an enum value the document does not print, no place for
     text that fits no record type, an annotation pydelity does not use, a key the
     document need not print, a key by position, and record types no entry reaches.
-    It is used as it is, with no issue, and its file is never written. Only one
-    mapping request goes to OpenAI, with the PDF and the schema, and every earlier
-    step is reused. Without the setting, the saved proposal is used again with no
-    request.
+    It is used as it is, with no issue, and its file is never written. Apart from
+    projection's, only one mapping request goes to OpenAI, with the PDF and the
+    schema, and every earlier step is reused. Without the setting, the saved proposal
+    is used again with no request.
     """
 
     mock = mock_providers(**canned_answers(_SCAN), mapping_answers=[_MAPPING])
@@ -910,7 +916,11 @@ def test_a_user_schema_set_or_removed_reruns_only_the_domain_schema(
         pdf, advanced=advanced, output_dir="out", schema=user_file, pause=False
     )
 
-    (request,) = [request for request in mock.requests[sent:] if request.route]
+    (request,) = [
+        request
+        for request in mock.requests[sent:]
+        if request.route and request.agent != "projector"
+    ]
     assert (request.agent, request.target, request.provider) == (
         "mapper",
         "mapping",
@@ -925,6 +935,7 @@ def test_a_user_schema_set_or_removed_reruns_only_the_domain_schema(
         ("page_breaks", "reused"),
         ("assembly", "reused"),
         ("schema", "completed"),
+        ("projection", "completed"),
     ]
     notes = mapped.schema_notes
     assert notes is not None
@@ -1155,10 +1166,10 @@ def test_an_overwrite_with_the_pause_on_keeps_a_proposed_schema_that_is_not_json
 
     assert paused.record is not None
     assert paused.record.status == "paused"
-    assert (paused.record.steps[-1].name, paused.record.steps[-1].status) == (
-        "schema",
-        "skipped",
-    )
+    assert [(step.name, step.status) for step in paused.record.steps][-2:] == [
+        ("schema", "skipped"),
+        ("projection", "skipped"),
+    ]
     assert paused.schema_notes is None
     assert _model_agents(mock, since=sent) == ["surveyor"]
     assert (path.read_bytes(), path.stat().st_mtime_ns) == broken
@@ -1273,6 +1284,7 @@ def test_changing_the_step_s_effort_asks_for_a_new_proposal(
         ("page_breaks", "reused"),
         ("assembly", "reused"),
         ("schema", "completed"),
+        ("projection", "completed"),
     ]
 
 

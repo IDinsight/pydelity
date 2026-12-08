@@ -331,7 +331,8 @@ def test_a_changed_target_language_replaces_the_translations_without_assembling(
 
     Every text gets its German translation in place of its French one, the French
     text is sent this time, and the only requests are translation's. The domain
-    schema reads no translation, so it is reused.
+    schema reads no translation, so it is reused, and projection writes
+    ``domain.json`` again from its saved answers.
     """
 
     mock = _start(mock_providers, survey_answer)
@@ -349,10 +350,11 @@ def test_a_changed_target_language_replaces_the_translations_without_assembling(
     (request,) = _with_agent(mock, "translator", start=before)
     assert _FRENCH in _texts_sent(request)
     assert result.record is not None
-    assert [(step.name, step.status) for step in result.record.steps][-3:] == [
+    assert [(step.name, step.status) for step in result.record.steps][-4:] == [
         ("assembly", "reused"),
         ("translation", "completed"),
         ("schema", "reused"),
+        ("projection", "completed"),
     ]
     assert result.document is not None
     assert result.document.translation is not None
@@ -451,7 +453,8 @@ def test_a_new_document_s_estimate_counts_the_schema_when_translations_are_saved
     request, ``estimate`` counts the domain schema after translation, and the run's
     one question shows the same figures for assembly, translation and the domain
     schema. Translation reuses every saved translation, so the run goes on and sends
-    a proposal.
+    a proposal. The new proposal pauses the run before projection, so neither the
+    estimate nor the question counts projection.
     """
 
     mock = _start(mock_providers, survey_answer)
@@ -476,11 +479,11 @@ def test_a_new_document_s_estimate_counts_the_schema_when_translations_are_saved
     (question,) = asked
     assert question.steps[-3:] == estimated.steps[-3:]
     assert result.record is not None
-    assert result.record.status == "completed"
-    assert [(step.name, step.status) for step in result.record.steps][-1] == (
-        "schema",
-        "completed",
-    )
+    assert result.record.status == "paused"
+    assert [(step.name, step.status) for step in result.record.steps][-2:] == [
+        ("schema", "completed"),
+        ("projection", "skipped"),
+    ]
     assert len(_with_agent(mock, "proposer", start=before)) == 1
     assert not _with_agent(mock, "translator", start=before)
 
@@ -523,10 +526,11 @@ def test_a_new_document_s_estimate_leaves_out_the_schema_without_saved_translati
     assert [step.name for step in question.steps][-1] == "translation"
     assert result.record is not None
     assert result.record.status == "paused"
-    assert [(step.name, step.status) for step in result.record.steps][-3:] == [
+    assert [(step.name, step.status) for step in result.record.steps][-4:] == [
         ("assembly", "completed"),
         ("translation", "completed"),
         ("schema", "skipped"),
+        ("projection", "skipped"),
     ]
     assert _with_agent(mock, "translator", start=before)
     assert not _with_agent(mock, "proposer", start=before)
@@ -566,10 +570,11 @@ def test_a_reused_document_s_estimate_leaves_out_the_schema_before_new_translati
     assert question.steps[-1] == estimated.steps[-1]
     assert result.record is not None
     assert result.record.status == "paused"
-    assert [(step.name, step.status) for step in result.record.steps][-3:] == [
+    assert [(step.name, step.status) for step in result.record.steps][-4:] == [
         ("assembly", "reused"),
         ("translation", "completed"),
         ("schema", "skipped"),
+        ("projection", "skipped"),
     ]
     assert _with_agent(mock, "translator", start=before)
     assert not _with_agent(mock, "proposer", start=before)
@@ -816,7 +821,7 @@ def test_a_run_pauses_after_assembly_before_translation(
     says how to go on and sends nothing to translation. The next run reuses
     ``document.json`` and goes straight on to translation, then pauses before the
     domain schema, since translation asked for new translations. The run after it
-    reuses both and makes the domain schema.
+    reuses both, makes the domain schema and pauses before projection.
     """
 
     mock = _start(mock_providers, survey_answer)
@@ -827,10 +832,11 @@ def test_a_run_pauses_after_assembly_before_translation(
 
     assert paused.record is not None
     assert paused.record.status == "paused"
-    assert [(step.name, step.status) for step in paused.record.steps][-3:] == [
+    assert [(step.name, step.status) for step in paused.record.steps][-4:] == [
         ("assembly", "completed"),
         ("translation", "skipped"),
         ("schema", "skipped"),
+        ("projection", "skipped"),
     ]
     assert [request.target for request in _with_agent(mock, "joiner")] == [
         "u-p0000-002"
@@ -847,10 +853,11 @@ def test_a_run_pauses_after_assembly_before_translation(
 
     assert resumed.record is not None
     assert resumed.record.status == "paused"
-    assert [(step.name, step.status) for step in resumed.record.steps][-3:] == [
+    assert [(step.name, step.status) for step in resumed.record.steps][-4:] == [
         ("assembly", "reused"),
         ("translation", "completed"),
         ("schema", "skipped"),
+        ("projection", "skipped"),
     ]
     assert len(_with_agent(mock, "joiner")) == 1
     assert len(_with_agent(mock, "translator")) == 1
@@ -859,11 +866,12 @@ def test_a_run_pauses_after_assembly_before_translation(
     finished = pydelity.run(pdf, output_dir="out", plain_text=False, translate_to="fr")
 
     assert finished.record is not None
-    assert finished.record.status == "completed"
-    assert [(step.name, step.status) for step in finished.record.steps][-3:] == [
+    assert finished.record.status == "paused"
+    assert [(step.name, step.status) for step in finished.record.steps][-4:] == [
         ("assembly", "reused"),
         ("translation", "reused"),
         ("schema", "completed"),
+        ("projection", "skipped"),
     ]
     assert len(_with_agent(mock, "translator")) == 1
     assert len(_with_agent(mock, "proposer")) == 1
@@ -969,9 +977,9 @@ def test_translation_off_keeps_the_translations_and_on_again_reuses_them(
 
     With translation off, new assembly instructions make assembly write the
     document again. Each unchanged text keeps its translation, and nothing is sent
-    for translation. The domain schema reads the same text, so it is reused. Turned
-    on again into the same language, translation reuses the saved answers and
-    sends nothing.
+    for translation. The domain schema reads the same text, so it is reused, and
+    projection writes ``domain.json`` again from its saved answers. Turned on again
+    into the same language, translation reuses the saved answers and sends nothing.
     """
 
     mock = _start(mock_providers, survey_answer)
@@ -995,9 +1003,10 @@ def test_translation_off_keeps_the_translations_and_on_again_reuses_them(
     assert off.document.translation is not None
     assert off.document.translation.language == "fr"
     assert off.record is not None
-    assert [(step.name, step.status) for step in off.record.steps][-2:] == [
+    assert [(step.name, step.status) for step in off.record.steps][-3:] == [
         ("assembly", "completed"),
         ("schema", "reused"),
+        ("projection", "completed"),
     ]
     before = len(mock.requests)
 
@@ -1014,9 +1023,10 @@ def test_translation_off_keeps_the_translations_and_on_again_reuses_them(
     assert on.document is not None
     assert [text.translation for text in _texts(on.document)] == translations
     assert on.record is not None
-    assert [(step.name, step.status) for step in on.record.steps][-2:] == [
+    assert [(step.name, step.status) for step in on.record.steps][-3:] == [
         ("translation", "completed"),
         ("schema", "reused"),
+        ("projection", "completed"),
     ]
 
 
@@ -1077,9 +1087,10 @@ def test_translation_on_translates_every_text_once_with_plain_versions(
         if line.step == "translation"
     ) == [("simplifier", "batch 1"), ("translator", "batch 1")]
     assert result.record is not None
-    assert [(step.name, step.status) for step in result.record.steps][-2:] == [
+    assert [(step.name, step.status) for step in result.record.steps][-3:] == [
         ("translation", "completed"),
         ("schema", "completed"),
+        ("projection", "completed"),
     ]
 
 

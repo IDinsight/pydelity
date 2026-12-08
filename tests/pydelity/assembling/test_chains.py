@@ -3310,9 +3310,10 @@ def test_a_verdict_naming_a_missing_item_is_skipped_and_listed_and_the_run_compl
     assert not [request for request in mock.requests if request.agent == "joiner"]
     record = pydelity.load("out").record
     assert record is not None
-    assert [(step.name, step.status) for step in record.steps[-2:]] == [
+    assert [(step.name, step.status) for step in record.steps[-3:]] == [
         ("assembly", "completed"),
         ("schema", "completed"),
+        ("projection", "completed"),
     ]
 
 
