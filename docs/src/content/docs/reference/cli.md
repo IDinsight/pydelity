@@ -28,11 +28,11 @@ pydelity [OPTIONS] [pdf]
   the survey uses anthropic:claude-opus-5-5, page extraction uses
   anthropic:claude-opus-5-5, page-break verification uses
   anthropic:claude-opus-5-5, assembly uses anthropic:claude-opus-5-5,
-  translation uses anthropic:claude-opus-5-5 and the domain schema uses
-  anthropic:claude-opus-5-5. advanced.extraction.model,
-  advanced.page_breaks.model, advanced.assembly.model,
-  advanced.translation.model and advanced.schema.model in the config file
-  override it for their step.
+  translation uses anthropic:claude-opus-5-5, the domain schema uses
+  anthropic:claude-opus-5-5 and projection uses anthropic:claude-opus-5-5.
+  advanced.extraction.model, advanced.page_breaks.model,
+  advanced.assembly.model, advanced.translation.model, advanced.schema.model and
+  advanced.projection.model in the config file override it for their step.
 - `--max-cost`, `-mc` `USD`: The most the output folder's model requests may
   cost, in US dollars.
 - `--overwrite`, `-o`: Redo steps whose outputs could be reused.
@@ -48,6 +48,8 @@ pydelity [OPTIONS] [pdf]
   checks it and maps the document's outline to it instead of proposing a schema.
 - `--document-only`, `-do`: End the run once document.json is written, and
   translated with --translate-to, with no domain schema.
+- `--schema-only`, `-so`: End the run once the domain schema is made, with no
+  projection into domain.json.
 - `--yes`, `-y`: Go ahead without asking, even over max_cost (after its
   warning).
 - `--verbose`, `-v`: Also show progress and details, such as the settings in
@@ -59,8 +61,8 @@ pydelity [OPTIONS] [pdf]
 
 - `0`: The run completed, with or without review issues.
 - `1`: The run failed: a provider error, a survey, page extraction, page-break
-  verification, assembly, translation or domain schema error, or an unexpected
-  error.
+  verification, assembly, translation, domain schema or projection error, or an
+  unexpected error.
 - `2`: A setting, the API key, the PDF or a domain schema the user gave is
   invalid.
 - `3`: The run stopped at the user's answer, or because input is not a terminal

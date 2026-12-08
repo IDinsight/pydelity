@@ -1124,8 +1124,8 @@ def load(output_dir: str | os.PathLike[str]) -> RunResult:
     Parameters
     ----------
     output_dir
-        The output folder of an earlier `run`, `propose_schema`, `assemble`,
-        `verify_breaks`, `extract`, `survey` or `measure`.
+        The output folder of an earlier `run`, `project`, `propose_schema`,
+        `assemble`, `verify_breaks`, `extract`, `survey` or `measure`.
 
     Returns
     -------
@@ -1135,19 +1135,22 @@ def load(output_dir: str | os.PathLike[str]) -> RunResult:
         ``pdf_facts.json``, in page order, the verdict files in ``page_breaks/``
         made from that PDF and from two of those page files as written, in break
         order, ``document.json`` when it was made from that PDF and from every
-        page file and verdict file returned, as written, and ``schema_notes.json``
-        when it was made from that document's evidence pack. A part is ``None``, or
-        empty, when its files are absent; the pages, verdicts, document and notes
-        are empty or ``None`` without ``pdf_facts.json``.
+        page file and verdict file returned, as written, ``schema_notes.json``
+        when it was made from that document's evidence pack, and ``domain.json``
+        and ``domain_coverage.json`` when the domain was made from that
+        ``document.json`` as written and from those notes, and the coverage report
+        describes that domain. A part is ``None``, or empty, when its files are
+        absent; the pages, verdicts, document, notes, domain and coverage report are
+        empty or ``None`` without ``pdf_facts.json``.
 
     Raises
     ------
     OutputError
         If the folder does not exist, holds none of those files, or holds one that
         is not valid JSON, does not match its schema or has another major schema
-        version, verdict files, ``document.json`` and ``schema_notes.json``
-        included, or a page file of the folder's PDF names a figure image that is
-        missing.
+        version, verdict files, ``document.json``, ``schema_notes.json``,
+        ``domain.json`` and ``domain_coverage.json`` included, or a page file of the
+        folder's PDF names a figure image that is missing.
     """
 
     return load_run(Path(output_dir))

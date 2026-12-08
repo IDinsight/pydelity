@@ -1,0 +1,151 @@
+---
+title: domain_coverage.json
+description: Every field of domain_coverage.json, the coverage report.
+sidebar:
+  order: 11
+---
+
+<!-- Generated from pydelity's code by scripts/generate_reference_docs.py. Run `just docs-reference` instead of editing this file. -->
+
+The contents of `domain_coverage.json`.
+
+It lists, by section, the content of `document.json`'s reading flow that nothing
+in `domain.json` cites, the answers sent back for a verbatim string, and the
+fields that answers gave different values. A place counts as cited when a value
+cites it or a place that holds it.
+
+## `domain_coverage.json`
+
+The contents of `domain_coverage.json`.
+
+- `conflicts` (list of objects ([`conflicts[]`](#conflicts)); required): Each
+  field that answers gave different values, as the `values_differ` review issues
+  name them.
+- `domain_fingerprint` (string; required): The `fingerprint` of the
+  `domain.json` this report describes.
+- `pydelity_version` (string; required): The pydelity version that wrote the
+  file.
+- `schema_version` (string; required): The version of this file's schema,
+  `"MAJOR.MINOR"`.
+- `sections` (list of objects ([`sections[]`](#sections)); required): Each
+  section with uncited places, in reading order, then the text before the first
+  heading.
+- `verbatim_retries` (list of objects
+  ([`verbatim_retries[]`](#verbatim_retries)); required): Each answer sent back
+  because a verbatim string differed from its cited text, in window order.
+
+## `conflicts[]`
+
+A field that two or more answers gave different values.
+
+- `object` (string; required): The ID of the object holding the field, as
+  `domain.json`'s `objects` give it.
+- `pointer` (string; required): The JSON Pointer of the field in `domain.json`'s
+  `value`.
+- `property` (string or null; required): The field's property name; `None` when
+  the conflict is about the root.
+- `values` (list of objects ([`conflicts[].values[]`](#conflictsvalues));
+  required): Each value given, the kept one first.
+
+## `sections[]`
+
+The uncited places of one section, or of the text before the first heading.
+
+- `heading_path` (list of strings; required): The printed headings from the top
+  level of the outline down to the section; empty for the text before the first
+  heading.
+- `places` (list of objects ([`sections[].places[]`](#sectionsplaces));
+  required): The section's uncited places, in reading order.
+- `unit` (string or null; required): The ID of the section's heading unit;
+  `None` for the text before the first heading.
+
+## `verbatim_retries[]`
+
+An answer sent back because a verbatim string differed from its cited text.
+
+- `agent` (one of `projector`, `verifier`; required): Whose answer was sent
+  back: the projector's, or the verifier's correction.
+- `attempt` (integer; required): Which of the agent's answers for the window it
+  was, from 1.
+- `failures` (list of objects
+  ([`verbatim_retries[].failures[]`](#verbatim_retriesfailures)); required): The
+  `verbatim` check's problems with the answer.
+- `window` (string; required): The window the answer was for.
+
+## `conflicts[].values[]`
+
+One of the values that answers gave for a field.
+
+- `citations` (list of objects
+  ([`conflicts[].values[].citations[]`](#conflictsvaluescitations)); required):
+  The places the value came from, in reading order.
+- `value` (any JSON value; required): The value, with each verbatim string as
+  its text.
+- `window` (string; required): The window whose answer gave the value.
+
+## `sections[].places[]`
+
+A place in the reading flow whose content nothing in `domain.json` cites.
+
+- `entry_reason` (string or null; required): For a place left out, the reason
+  its entry in the notes gives; else `None`.
+- `pages` (list of integers; required): The pages the place is printed on
+  (0-based), in order.
+- `path` (string or null; required): For a place whose entry names no node of
+  the domain schema, or a place sent to be filled that nothing cites, the JSON
+  Pointer its entry names; else `None`.
+- `place` (string; required): The place, named as a citation names it, such as
+  `u-p0003-007/r2`.
+- `reason` (one of `left_out`, `not_placed`, `unknown_path`, `uncited`;
+  required): Why the place is listed: `left_out` when its entry leaves it out,
+  `not_placed` when no entry places it, `unknown_path` when its entry names no
+  node of the domain schema, and `uncited` when it was sent to be filled and
+  nothing cites it.
+- `text` (string; required): The place's printed text.
+- `window` (string or null; required): For a place sent to be filled that
+  nothing cites, its window; else `None`.
+
+## `verbatim_retries[].failures[]`
+
+A problem a check found in a model's answer, or a difference from a hint.
+
+- `details` (map of string to any value; required): The values the problem is
+  about. A survey check gives the proposed value and, where it applies, what it
+  was checked against, such as `{"proposed": 9, "page_count": 6}`, and a survey
+  hint gives the measured value and the profile's, such as
+  `{"measured": 90, "profile": 0}`. A page extraction check or hint gives the
+  ref that the model's answer gave the item or container, or `None` when no
+  single one applies, such as `{"item_ref": "t3"}`. That ref comes from the
+  answer, and the page file's items have IDs instead. A page-break verification
+  check or hint gives the IDs of the item, list entry or container it is about,
+  and the row and cell of a table cell, such as `{"item": "p0004-002"}` or
+  `{"cell": 1, "item": "p0004-002", "row": 0}`. A difference between two
+  verdicts for the same break gives the `field` that differs, each verdict's
+  value as `kept` and `verifier`, the `item` and `entry` where the piece ends on
+  the earlier page, and the `cell` of a cell join, such as
+  `{"entry": "p0004-002.3", "field": "join", "item": "p0004-002", "kept": "continue_entry", "verifier": "new_entry"}`.
+  A domain schema check gives, where they apply, the JSON Pointer of the schema
+  node it is about as `path`, the heading unit's ID of the outline section it is
+  about as `section`, the ID of the unit or box it is about as `part`, and
+  `before_first_heading` as `true` for the entry for the text before the first
+  heading, such as `{"path": "/properties/grades"}` or
+  `{"path": "/properties/grades/items", "section": "u-p0002-001"}`. A projection
+  check gives the ID of the window it is about as `window`, the JSON Pointer of
+  the value in the answer as `pointer` and, where it applies, the places it is
+  about as `places`, such as
+  `{"places": ["u-p0003-007.2"], "pointer": "/grades/0", "window": "section:u-p0002-001"}`.
+- `message` (string; required): What is wrong or differs, starting with the name
+  of the check, hint or comparison.
+- `page_index` (integer or null; required): The page the problem is on, or
+  `None` when no single page applies.
+
+## `conflicts[].values[].citations[]`
+
+A place in `document.json` that a value came from, with its pages.
+
+- `pages` (list of integers; required): The pages the place is printed on
+  (0-based), in order.
+- `place` (string; required): The place: a unit's ID, such as `u-p0003-007`, a
+  list entry's ID, such as `u-p0003-007.2`, a table row, such as
+  `u-p0003-007/r2`, or a table cell, such as `u-p0003-007/r2/c1`. Rows and cells
+  count from 0.

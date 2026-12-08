@@ -128,8 +128,9 @@ class AnswerProblem(_Output):
     """What is wrong and where, so that a person can find it."""
 
     ref: str | None
-    """The item, list entry, row, cell, unit or text ID the problem is about, as the
-    request names it; null when it is about none in particular."""
+    """What the problem is about, as the request names it: an item, list entry, row,
+    cell, unit, box or text ID, ``before_first_heading``, a JSON Pointer into the
+    answer, or a place; null when it is about none in particular."""
 
 
 class AnswerVerdict(_Output):

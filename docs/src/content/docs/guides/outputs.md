@@ -24,6 +24,9 @@ set `output_dir`.
 | `schema_proposed.json` | The domain schema the model proposed, which you can edit              | [Make the domain schema](../domain-schema/)                    |
 | `schema_notes.json`    | The domain schema in use and where the document's content goes in it  | [schema_notes.json](../../reference/schema-notes-json/)        |
 | `schema/`              | The domain schema's model answers, one file each                      | [schema_notes.json](../../reference/schema-notes-json/#answer) |
+| `domain.json`          | The domain schema filled with the document's content                  | [domain.json](../../reference/domain-json/)                    |
+| `domain_coverage.json` | The document's content that nothing in `domain.json` cites            | [domain_coverage.json](../../reference/domain-coverage-json/)  |
+| `projection/`          | Projection's model answers, one file per window                       | [domain.json](../../reference/domain-json/#answers)            |
 | `cost.jsonl`           | One line per model request, from every run                            | [cost.jsonl](../../reference/cost-jsonl/)                      |
 | `uploads.json`         | The PDF's uploads to providers                                        | [uploads.json](../../reference/uploads-json/)                  |
 
@@ -52,6 +55,8 @@ Open `report.html` in any browser. It shows:
   translation found
 - the domain schema: where it came from, what its verifier found, the schema,
   where the document's content goes in it and the model's answer
+- projection: the filled domain, its windows and objects, what its verifier
+  found and the content that nothing cites
 
 On a page that hasn't been extracted, the image shows the survey's regions and
 any form fields. On an extracted page, it shows every item as a box numbered in
@@ -103,6 +108,17 @@ schema path or the reason it is left out. A path to the root shows as
 review. Each review issue of the domain schema links to the unit card it names
 and gives the box, the schema path, or the text before the first heading.
 
+Below the domain schema, the "Projection" section counts the windows, the
+objects, the verbatim strings, the places nothing cites by reason, and the
+review issues, and says what the verifier found, or that no verifier ran. Then
+come the filled domain as indented JSON, a table of the windows' answers with
+their checks, their verifier's review and their files, a table of the objects
+with the places they cite, and the places nothing cites, section by section.
+When there are any, tables of the answers sent back for a verbatim string and of
+the fields that answers gave different values follow. Each review issue of
+projection gives its window and JSON Pointer, and links each place it names to
+its unit's card.
+
 The report is a single page with no scripts, and it loads nothing from the
 internet. It shows images from the `report/` and `figures/` folders next to it,
 so keep them together if you move or share the report.
@@ -114,20 +130,22 @@ so keep them together if you move or share the report.
 - `status`: `completed`, `paused` (stopped to be checked after a new survey,
   after page extraction wrote new page files, after page-break verification
   wrote new verdict files, after assembly asked for a decision, chain or outline
-  before translation or the domain schema, or after translation made new
-  translations before the domain schema), `failed`, `stopped`, `interrupted`, or
+  before translation or the domain schema, after translation made new
+  translations before the domain schema, or after the domain schema wrote a new
+  proposal or mapping before projection), `failed`, `stopped`, `interrupted`, or
   `running` while the run is going
 - `error`: why the run failed or stopped, if it did
 - `steps`: what each step did, such as `completed`, `reused` or `skipped` (a
-  step after a pause, or page-break verification, assembly, translation and the
-  domain schema when a page has no current page file), and how many requests it
-  made. Page extraction says how many pages were selected, extracted and reused,
-  and page-break verification (`page_breaks`) how many breaks the PDF has and
-  how many were judged and reused. A run lists every step up to the last one it
-  is to run, so a run that pauses lists the steps after the pause as `skipped`.
-  `translation` is listed only while `translate_to` is set, and `schema` only
-  while `document_only` is off. A run that fails or stops lists no step after
-  the one it ended in.
+  step after a pause, or page-break verification, assembly, translation, the
+  domain schema and projection when a page has no current page file), and how
+  many requests it made. Page extraction says how many pages were selected,
+  extracted and reused, and page-break verification (`page_breaks`) how many
+  breaks the PDF has and how many were judged and reused. A run lists every step
+  up to the last one it is to run, so a run that pauses lists the steps after
+  the pause as `skipped`. `translation` is listed only while `translate_to` is
+  set, `schema` only while `document_only` is off, and `projection` only while
+  `document_only` and `schema_only` are off. A run that fails or stops lists no
+  step after the one it ended in.
 - `settings`: the settings the run used (never your API key)
 - `cost`: what the run and the whole folder have spent. See
   [Control costs](../costs/#what-a-run-spent).
@@ -139,27 +157,27 @@ so keep them together if you move or share the report.
 
 Each warning has a `code`:
 
-| Code                  | Meaning                                                                                                 |
-| --------------------- | ------------------------------------------------------------------------------------------------------- |
-| `damaged_output`      | A saved file couldn't be read, so its step, page or answer was made again                               |
-| `max_cost_exceeded`   | The run could go over `max_cost`                                                                        |
-| `missing_page_files`  | Some pages have no current page file, so nothing was judged or assembled, and no domain schema was made |
-| `other_pdf_in_folder` | The folder held results for another PDF, which this run replaced                                        |
-| `probe_unavailable`   | pydelity couldn't read the PDF's bookmarks, form fields or structure tags                               |
-| `unpriced_model`      | pydelity has no price for the model, so its costs aren't recorded                                       |
-| `upload_fallback`     | Uploading the PDF failed, so it was sent inside each request instead                                    |
+| Code                  | Meaning                                                                                                           |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `damaged_output`      | A saved file couldn't be read, so its step, page or answer was made again                                         |
+| `max_cost_exceeded`   | The run could go over `max_cost`                                                                                  |
+| `missing_page_files`  | Some pages have no current page file, so nothing was judged or assembled, and no domain schema was made or filled |
+| `other_pdf_in_folder` | The folder held results for another PDF, which this run replaced                                                  |
+| `probe_unavailable`   | pydelity couldn't read the PDF's bookmarks, form fields or structure tags                                         |
+| `unpriced_model`      | pydelity has no price for the model, so its costs aren't recorded                                                 |
+| `upload_fallback`     | Uploading the PDF failed, so it was sent inside each request instead                                              |
 
 ## The review list
 
 The review list in `run.json` holds everything a person should check: the
 survey's issues first, then each selected page's issues in page order, then each
 page break's issues in break order, then the document's, assembly's before
-translation's, then the domain schema's. Each issue names the `step` (`survey`,
-`extraction`, `page_breaks`, `assembly`, `translation` or `schema`) and the
-`check` that found it, the `page_index` it is on (or `null`), the `item_id` it
-is about (or `null`), a `message` and the values involved in `details`. For a
-page break, `page_index` is the page before the break, and the message names
-both pages, such as `pages 4 and 5: ...`.
+translation's, then the domain schema's, then projection's. Each issue names the
+`step` (`survey`, `extraction`, `page_breaks`, `assembly`, `translation`,
+`schema` or `projection`) and the `check` that found it, the `page_index` it is
+on (or `null`), the `item_id` it is about (or `null`), a `message` and the
+values involved in `details`. For a page break, `page_index` is the page before
+the break, and the message names both pages, such as `pages 4 and 5: ...`.
 
 **Checks the survey's answer still fails.** pydelity checks every survey answer,
 for example that page ranges don't overlap and that every repeated line is
@@ -320,6 +338,16 @@ the schema node an issue is about, and `details.section` the heading unit of the
 outline section. See the [domain schema checks](../../reference/schema-checks/)
 reference.
 
+**What projection found.** Projection's issues have `projection` as their
+`step`, no page and no item. They are the checks a window's answer still fails
+(`shape`, `places`, `citations` and `verbatim`), the fields that two windows'
+answers gave different values (`values_differ`), each part of `domain.json`'s
+value that doesn't fit the domain schema (`domain_invalid`), and the problems
+projection's verifier found when its correction wasn't used (`verifier`).
+`details.window` gives the window, `details.pointer` the JSON Pointer of the
+value, and `details.places` the places a check is about. See the
+[projection checks](../../reference/projection-checks/) reference.
+
 Where a page number, a rotation or an item matters for your work, check the page
 in the report.
 
@@ -444,6 +472,35 @@ content goes in it. It is written when the domain schema runs.
 `schema_proposed.json` holds the proposed schema alone, the same as
 `domain_schema` in the notes of a proposal. Edit it, or copy it to use
 elsewhere. See [Make the domain schema](../domain-schema/).
+
+## domain.json
+
+`domain.json` holds the domain schema filled with the document's content. It is
+written when projection runs.
+
+- `value`: the filled domain. Each string the schema marks `"x-verbatim": true`
+  holds the printed text it copies or quotes.
+- `objects`: each object in `value`, with its ID, its JSON Pointer (`pointer`),
+  its schema node (`schema_path`) and the places and pages it cites
+  (`citations`)
+- `strings`: each verbatim string in `value`, with its JSON Pointer, the places
+  it copies, whether it copies a whole text (`whole`), and that text's plain
+  version and translation when it does
+- `domain_schema`, `schema_source` and `translation_language`: the schema that
+  was filled, where it came from, and the language of the translations in
+  `strings`
+- `issues`: projection's review issues, the same ones `run.json` lists
+- `answers` and `verified`: each window's answer, with its file in
+  `projection/`, its checks and its verifier's review, and whether the verifier
+  reviewed every answer
+- `inputs` and `fingerprint`: what the domain was made from
+
+`domain_coverage.json` lists, section by section, each place in the reading flow
+whose content nothing in `domain.json` cites, with its text, its pages and the
+reason: left out by the notes, placed by no entry, placed at a path the schema
+doesn't have, or sent to be filled and not cited. It also lists the fields that
+answers gave different values and the answers sent back for a verbatim string.
+See [Fill the domain schema](../projection/#the-coverage-report).
 
 ## pdf_facts.json
 

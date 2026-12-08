@@ -25,11 +25,11 @@ result = await pydelity.arun("document.pdf", model="openai:gpt-6.2-astra")
 ```
 
 `model` sets the model for every step. To use a different model for page
-extraction, page-break verification, assembly, translation or the domain schema
-only, set `advanced.extraction.model`, `advanced.page_breaks.model`,
-`advanced.assembly.model`, `advanced.translation.model` or
-`advanced.schema.model` in a config file or from Python. That step then uses it
-in place of `model`, and the other steps still use `model`:
+extraction, page-break verification, assembly, translation, the domain schema or
+projection only, set `advanced.extraction.model`, `advanced.page_breaks.model`,
+`advanced.assembly.model`, `advanced.translation.model`, `advanced.schema.model`
+or `advanced.projection.model` in a config file or from Python. That step then
+uses it in place of `model`, and the other steps still use `model`:
 
 ```yaml
 model: anthropic:claude-opus-5-5
@@ -42,11 +42,12 @@ pydelity sends the model ID to the provider exactly as you give it. It keeps no
 list of models, so you can use any model ID your provider accepts. The survey's
 model must read PDFs, page extraction's and page-break verification's must read
 images, assembly's must read both, and the domain schema's must read PDFs.
-Translation sends only text. Every step's model must support the `effort`
-setting (`advanced.survey.effort`, `advanced.extraction.effort`,
+Translation and projection send only text. Every step's model must support the
+`effort` setting (`advanced.survey.effort`, `advanced.extraction.effort`,
 `advanced.page_breaks.effort`, `advanced.assembly.effort`,
-`advanced.translation.effort` and `advanced.schema.effort`). An older model that
-doesn't fails with the provider's error.
+`advanced.translation.effort`, `advanced.schema.effort` and
+`advanced.projection.effort`). An older model that doesn't fails with the
+provider's error.
 
 Each provider needs its own API key: `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. A
 run that uses both providers needs both keys. See
@@ -134,6 +135,15 @@ the schema. With the domain schema's verifier on, a second request sends the
 same PDF and text again, with the answer and the checks it still fails. See
 [What is sent](../domain-schema/#what-is-sent).
 
+For projection, each request carries pydelity's instructions, your
+`advanced.projection.instructions`, if you set them, the answer form that
+pydelity makes from the domain schema, and the text of one window of
+`document.json`: a section, the text before the first heading, or a unit or box
+the notes place on their own, with the text as printed. Projection sends no
+image and no PDF. With projection's verifier on, a second request sends the same
+text again, with the answer and the checks it still fails. See
+[What is sent](../projection/#what-is-sent).
+
 No request asks a model to change its answer to match a hint. Run with
 `--verbose` to see the text sent with the survey.
 
@@ -147,8 +157,8 @@ to assembly's provider, so it reuses the survey's upload when both use the same
 provider, and uploads the PDF to the other provider when they don't. The domain
 schema's requests do the same with the domain schema's provider. Page
 extraction, page-break verification and assembly's other requests send their
-page images inside each request and upload nothing, and translation sends only
-text.
+page images inside each request and upload nothing, and translation and
+projection send only text.
 
 By default the provider keeps the PDF for as long as it allows:
 
@@ -194,7 +204,9 @@ as the survey does. The domain schema's request carries the whole PDF and the
 evidence pack, which grows with the document's text, so both together must fit
 in the model's context window. A chain request carries one image for each page
 the chain spans, so a table or list that runs over many pages makes a large
-request, which the provider can reject.
+request, which the provider can reject. Projection sends text only, and cuts a
+window of more than 60,000 printed characters into chunks at unit boundaries,
+one request each.
 
 ## Failed requests and retries
 
@@ -203,10 +215,11 @@ timeout, a rate limit or a server error, the provider's SDK tries it again.
 `advanced.provider_retries` sets how many times, from 0 to 10. The default is 2.
 After the last retry, the run fails with a `ProviderError`.
 
-Assembly's and the domain schema's requests stream, so the provider sends each
-answer in parts as the model writes it. A streamed request that fails after its
-answer has started is not tried again. The run stops with a `ProviderError` that
-says the answer stopped part way, and the next run asks for that answer again.
+Assembly's, the domain schema's and projection's requests stream, so the
+provider sends each answer in parts as the model writes it. A streamed request
+that fails after its answer has started is not tried again. The run stops with a
+`ProviderError` that says the answer stopped part way, and the next run asks for
+that answer again.
 
 How long pydelity waits for one request is set per step:
 `advanced.survey.request_timeout_seconds` (900 seconds by default, which leaves
@@ -214,22 +227,27 @@ room for a long PDF), `advanced.extraction.request_timeout_seconds` (600 seconds
 by default, for one page), `advanced.page_breaks.request_timeout_seconds` (600
 seconds by default, for one break), `advanced.assembly.request_timeout_seconds`
 (3,600 seconds by default), `advanced.translation.request_timeout_seconds` (600
-seconds by default, for one batch of texts) and
-`advanced.schema.request_timeout_seconds` (3,600 seconds by default).
+seconds by default, for one batch of texts),
+`advanced.schema.request_timeout_seconds` (3,600 seconds by default) and
+`advanced.projection.request_timeout_seconds` (3,600 seconds by default).
 
-For assembly's and the domain schema's streamed requests, the timeout limits
-each wait for the provider to connect, take the request or send the next part of
-the answer, not the time the whole answer takes. The model sends nothing while
-it thinks, so one wait can last as long as its thinking. The default is the time
-Anthropic's SDK expects an answer of 128,000 tokens to take. If a slower model
-times out while it thinks, raise `advanced.assembly.request_timeout_seconds` or
-`advanced.schema.request_timeout_seconds`.
+For assembly's, the domain schema's and projection's streamed requests, the
+timeout limits each wait for the provider to connect, take the request or send
+the next part of the answer, not the time the whole answer takes. The model
+sends nothing while it thinks, so one wait can last as long as its thinking. The
+default is the time Anthropic's SDK expects an answer of 128,000 tokens to take.
+If a slower model times out while it thinks, raise
+`advanced.assembly.request_timeout_seconds`,
+`advanced.schema.request_timeout_seconds` or
+`advanced.projection.request_timeout_seconds`.
 
 Page extraction sends up to 8 pages' requests at the same time
 (`advanced.extraction.concurrent_pages`), page-break verification up to 8
-breaks' requests (`advanced.page_breaks.concurrent_breaks`), and assembly and
-translation up to 8 requests each (`advanced.assembly.concurrent_requests` and
-`advanced.translation.concurrent_requests`). The domain schema sends one request
+breaks' requests (`advanced.page_breaks.concurrent_breaks`), and assembly,
+translation and projection up to 8 requests each
+(`advanced.assembly.concurrent_requests`,
+`advanced.translation.concurrent_requests` and
+`advanced.projection.concurrent_requests`). The domain schema sends one request
 at a time. If your provider account has low rate limits, runs can fail with
 rate-limit errors after the retries. Lower these settings to send fewer requests
 at once.
@@ -238,10 +256,10 @@ A request that times out on pydelity's side may still finish at the provider,
 and the provider may still bill it. pydelity never sees what such a request
 used, so it is missing from `cost.jsonl`. With retries, each timed-out attempt
 can add cost of this kind. The same goes for requests still in flight when a run
-stops. An assembly or domain schema request that stops after its answer has
-started is recorded in `cost.jsonl` with the tokens the provider reported until
-then, and the provider may bill more. If you see timeouts, check your provider's
-usage page.
+stops. An assembly, domain schema or projection request that stops after its
+answer has started is recorded in `cost.jsonl` with the tokens the provider
+reported until then, and the provider may bill more. If you see timeouts, check
+your provider's usage page.
 
 ## When the survey fails
 
@@ -367,3 +385,24 @@ with what is still wrong on the review list. A schema of yours, or an edited
 `schema_proposed.json`, that fails its checks stops the run before any request,
 with a `ConfigError` and exit code 2. See
 [Make the domain schema](../domain-schema/).
+
+## When projection fails
+
+A projection request fails in the same ways, and the run stops with a
+`ProviderError` or a `ProjectionError`. A `ProjectionError` names the window and
+the request's role, `projector` or `verifier`:
+
+```text
+Projection window section:u-p0000-001, projector: the model used all 128,000 output tokens before finishing its answer. Raise advanced.projection.max_output_tokens, or lower advanced.projection.effort.
+```
+
+With the default model, `advanced.projection.max_output_tokens` is already the
+most it gives, so lower `advanced.projection.effort` so that the model thinks
+less. The command shows the error and exits with code 1. The windows' answers
+already saved in `projection/` stay for the next run, and `domain.json` and
+`domain_coverage.json` stay as they were.
+
+An answer that fails the [projection checks](../../reference/projection-checks/)
+is not a failure. pydelity sends it back up to
+`advanced.projection.check_retries` times, then uses it with what is still wrong
+on the review list. See [Fill the domain schema](../projection/).

@@ -4,8 +4,8 @@
 [![Docstring coverage](https://raw.githubusercontent.com/IDinsight/pydelity/main/interrogate_badge.svg)](https://interrogate.readthedocs.io/)
 
 pydelity reads a PDF with Anthropic or OpenAI models and turns it into one
-structured JSON document in reading order, with a JSON Schema for its content.
-It works in steps:
+structured JSON document in reading order, a JSON Schema for its content, and
+that schema filled with the content. It works in steps:
 
 - **The survey** records how the PDF's pages are laid out: page numbers,
   rotation, writing direction, languages and the lines that repeat on many
@@ -28,14 +28,19 @@ It works in steps:
   of record it holds and their fields, and says where the document's content
   goes in it. You can edit the proposal, or give your own schema, and pydelity
   checks it and maps the document to it.
+- **Projection** fills the domain schema with the document's content in
+  `domain.json`, which a program can read on its own. Each object in it cites
+  the places in `document.json`, and the pages, that its content came from. The
+  model names the text to copy, and code copies it. A coverage report lists the
+  content that nothing in `domain.json` cites.
 
 Each step has an optional verifier, a second request to the same model. For the
 survey and page extraction, it reviews the step's answer against the PDF and may
 correct it. For page-break verification, it judges each break a second time
 without seeing the first verdict, and each way the two verdicts differ goes on
-the review list. For assembly, translation and the domain schema, it reviews
-each answer and may correct it. Verifiers are off unless you turn them on,
-because each one adds cost.
+the review list. For assembly, translation, the domain schema and projection, it
+reviews each answer and may correct it. Verifiers are off unless you turn them
+on, because each one adds cost.
 
 pydelity saves the results as JSON, with a list of things a person should check,
 and an HTML report you can open in a browser.
@@ -123,9 +128,17 @@ pydelity document.pdf
 
 Run it a fifth time to make the domain schema. It writes `schema_proposed.json`,
 a JSON Schema for the PDF's content, and `schema_notes.json`, which says where
-the document's content goes in it. If you edit `schema_proposed.json`, later
-runs keep your edit and use it, until you delete the file or rerun with
-`--overwrite --no-pause`:
+the document's content goes in it, and stops so you can check them. If you edit
+`schema_proposed.json`, later runs keep your edit and use it, until you delete
+the file or rerun with `--overwrite --no-pause`:
+
+```sh
+pydelity document.pdf
+```
+
+Run it a sixth time to fill the domain schema. It writes `domain.json`, the
+schema filled with the document's content, and `domain_coverage.json`, which
+lists the content that nothing in `domain.json` cites:
 
 ```sh
 pydelity document.pdf
@@ -139,13 +152,14 @@ pydelity document.pdf --translate-to fr
 ```
 
 To use your own domain schema, add `--schema my_schema.json`. To stop once
-`document.json` is written, add `--document-only`. To extract only some pages,
-add `--pages 1-5,8`. Page-break verification, assembly and the domain schema
-need every page extracted, so they wait until each page has a page file. To run
-every step without stopping, add `--no-pause`. To have a verifier check each
-step's answer, at extra cost, add `--verify`. To stop making plain versions, add
-`--no-plain-text`. The plain versions `document.json` already holds are kept.
-Run `pydelity --help` for the options.
+`document.json` is written, add `--document-only`. To stop once the domain
+schema is made, add `--schema-only`. To extract only some pages, add
+`--pages 1-5,8`. Page-break verification, assembly, the domain schema and
+projection need every page extracted, so they wait until each page has a page
+file. To run every step without stopping, add `--no-pause`. To have a verifier
+check each step's answer, at extra cost, add `--verify`. To stop making plain
+versions, add `--no-plain-text`. The plain versions `document.json` already
+holds are kept. Run `pydelity --help` for the options.
 
 From Python:
 
@@ -186,6 +200,19 @@ async def main() -> None:
         for part in result.schema_notes.parts:
             print(part.id, part.path)
 
+    # The domain schema filled with the document's content, and the places each
+    # object came from.
+    if result.domain is not None:
+        print(result.domain.value)
+        for entry in result.domain.objects:
+            print(entry.id, [citation.place for citation in entry.citations])
+
+    # The content that nothing in domain.json cites, by section, and why.
+    if result.domain_coverage is not None:
+        for section in result.domain_coverage.sections:
+            for place in section.places:
+                print(section.heading_path, place.place, place.reason)
+
     # Each issue is something a person should check.
     for issue in result.record.review:
         print(issue.step, issue.page_index, issue.message)
@@ -212,11 +239,11 @@ change what you need.
 
 - [Your first run](https://idinsight.github.io/pydelity/start/first-survey/)
   walks through the survey, page extraction, page-break verification, assembly,
-  the domain schema and the output files.
+  the domain schema, projection and the output files.
 - The [guides](https://idinsight.github.io/pydelity/guides/configuration/) cover
   settings, the command line, Python, page extraction, page-break verification,
-  assembly, translation, the domain schema, verifiers, models, costs, reruns and
-  outputs.
+  assembly, translation, the domain schema, projection, verifiers, models,
+  costs, reruns and outputs.
 - The [reference](https://idinsight.github.io/pydelity/reference/configuration/)
   lists every setting, option, function and output field.
 - [Contributing](https://idinsight.github.io/pydelity/contributing/development/)

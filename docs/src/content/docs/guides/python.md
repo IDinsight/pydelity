@@ -24,12 +24,13 @@ and error.
 | `aassemble`       | Runs the earlier steps if needed, then assembles `document.json`, with no `run.json` or report                                | Yes              | Yes           |
 | `atranslate`      | Runs assembly and the steps before it if needed, then translates `document.json`, with no `run.json` or report                | Yes              | Yes           |
 | `apropose_schema` | Runs the earlier steps if needed, then proposes the domain schema or maps the document to yours, with no `run.json` or report | Yes              | Yes           |
+| `aproject`        | Runs the earlier steps if needed, then fills the domain schema in `domain.json`, with no `run.json` or report                 | Yes              | Yes           |
 | `arun`            | Runs everything the command does and returns all of it                                                                        | Yes              | Yes           |
 | `load`            | Reads an existing output folder back as Python objects                                                                        | No               | No            |
 
 `ameasure`, `aestimate`, `asurvey`, `aextract`, `averify_breaks`, `aassemble`,
-`atranslate`, `apropose_schema` and `arun` reuse saved results the same way the
-command does. See [Rerun and resume](../reruns/).
+`atranslate`, `apropose_schema`, `aproject` and `arun` reuse saved results the
+same way the command does. See [Rerun and resume](../reruns/).
 
 ## Async and sync
 
@@ -53,11 +54,11 @@ asyncio.run(main())
 
 Each async function also has a sync version, named without the `a`: `measure`,
 `estimate`, `survey`, `extract`, `verify_breaks`, `assemble`, `translate`,
-`propose_schema` and `run`. They take the same arguments and return the same
-results, for code that doesn't use `async`. They start their own event loop, so
-they raise `RuntimeError` where one is already running, as in Jupyter or inside
-an `async def` function. `load` has only a sync version, because it reads files
-only.
+`propose_schema`, `project` and `run`. They take the same arguments and return
+the same results, for code that doesn't use `async`. They start their own event
+loop, so they raise `RuntimeError` where one is already running, as in Jupyter
+or inside an `async def` function. `load` has only a sync version, because it
+reads files only.
 
 ## Run pydelity
 
@@ -86,9 +87,10 @@ in the same way, and a run in which page-break verification writes new verdict
 files stops before assembly. A run in which assembly asked the model for a
 decision, a chain or the outline stops before translation, or before the domain
 schema when `translate_to` is not set, and a run in which translation made new
-translations stops before the domain schema. A paused run returns normally, and
-nothing is raised. Call `arun` again to go on to the next step, or pass
-`pause=False` to run every step in one call:
+translations stops before the domain schema. A run in which the domain schema
+wrote a new proposal or mapping stops before projection. A paused run returns
+normally, and nothing is raised. Call `arun` again to go on to the next step, or
+pass `pause=False` to run every step in one call:
 
 ```python
 import pydelity
@@ -96,7 +98,7 @@ import pydelity
 result = await pydelity.arun("document.pdf", pause=False, pages="1-5,8")
 ```
 
-`arun` returns a `RunResult` with nine parts:
+`arun` returns a `RunResult` with eleven parts:
 
 - `record`: the contents of `run.json`
 - `facts`: the contents of `pdf_facts.json`
@@ -108,6 +110,10 @@ result = await pydelity.arun("document.pdf", pause=False, pages="1-5,8")
   reach assembly or skipped it
 - `schema_notes`: the contents of `schema_notes.json`, or `None` when the run
   didn't reach the domain schema, skipped it or had `document_only` on
+- `domain`: the contents of `domain.json`, or `None` when the run didn't reach
+  projection, skipped it or had `document_only` or `schema_only` on
+- `domain_coverage`: the contents of `domain_coverage.json`, returned with
+  `domain`
 - `ledger`: the lines of `cost.jsonl`, one per model request
 - `output_dir`: the output folder
 
@@ -280,6 +286,37 @@ run with the pause on stops after its new survey. `apropose_schema` returns
 To end `arun` once `document.json` is written, with no domain schema, pass
 `document_only=True`.
 
+## Fill the domain schema
+
+`aproject` fills the domain schema with the document's content. It reuses or
+makes the domain schema first, as `apropose_schema` does, and never pauses. It
+returns the filled domain, the contents of `domain.json`:
+
+```python
+import pydelity
+
+domain = await pydelity.aproject("document.pdf")
+if domain is not None:
+    print(domain.value)  # the domain schema filled with the document's content
+    for entry in domain.objects:
+        # Each object in the value: its JSON Pointer and the places it cites.
+        # Each citation also lists its pages, counted from 0.
+        print(entry.pointer, [citation.place for citation in entry.citations])
+    for string in domain.strings:
+        # Each string that copies or quotes printed text, and the places it copies.
+        print(string.pointer, string.whole, [c.place for c in string.citations])
+```
+
+Each window's answer is saved in `projection/`, and a later call asks only for
+the windows with no saved answer. `aproject` returns `None` when a page has no
+current page file, as `aassemble` does. `arun` and `load` also return the
+coverage report, the contents of `domain_coverage.json`, as
+`result.domain_coverage`. See [Fill the domain schema](../projection/) and the
+[domain.json reference](../../reference/domain-json/).
+
+To end `arun` once the domain schema is made, with no projection, pass
+`schema_only=True`.
+
 ## Pass settings
 
 Settings can come from keyword arguments, a config file or both. Keyword
@@ -334,14 +371,16 @@ for step in estimate.steps:
     print(step.name, step.verifier, step.pages, step.breaks, step.expected_usd)
 ```
 
-The estimate covers the steps the run would do, from the survey to the domain
-schema. A step the run wouldn't reach is left out. Before a survey exists, a run
-with the pause on would stop after the survey, so its estimate covers only the
-survey. Pass `pause=False`, as above, to include the later steps. Page-break
+The estimate covers the steps the run would do, from the survey to projection. A
+step the run wouldn't reach is left out. Before a survey exists, a run with the
+pause on would stop after the survey, so its estimate covers only the survey.
+Pass `pause=False`, as above, to include the later steps. Page-break
 verification and assembly are left out when a page would have no current page
 file, as can happen with `pages` set. Translation is in the estimate only while
-`translate_to` is set, and the domain schema only while `document_only` is off.
-`expected_usd` is `None` when pydelity has no price for the model.
+`translate_to` is set, the domain schema only while `document_only` is off, and
+projection only while `schema_only` is off too. With the pause on, a run that
+would make a new domain schema stops before projection, so projection is left
+out. `expected_usd` is `None` when pydelity has no price for the model.
 
 ## Read an earlier run
 
@@ -363,6 +402,10 @@ if result.document is not None:
     print(len(result.document.units), "units")
 if result.schema_notes is not None:
     print(result.schema_notes.schema_file, len(result.schema_notes.sections))
+if result.domain is not None and result.domain_coverage is not None:
+    sections = result.domain_coverage.sections
+    uncited = [place for section in sections for place in section.places]
+    print(len(result.domain.objects), "objects,", len(uncited), "uncited places")
 ```
 
 A part is `None`, or an empty list for `pages` and `breaks`, when its files are
@@ -375,7 +418,10 @@ ran in the folder, and it is empty when the folder has no `pdf_facts.json`.
 left out. `document` holds `document.json` only when it was made from every page
 file and verdict file that `pages` and `breaks` hold, and is `None` otherwise.
 `schema_notes` holds `schema_notes.json` only when it was made from that
-document, and is `None` otherwise.
+document, and is `None` otherwise. `domain` and `domain_coverage` hold
+`domain.json` and `domain_coverage.json` only when the domain was made from that
+document as written and from those notes, and the coverage report describes that
+domain. They are `None` otherwise.
 
 ## Run several PDFs at once
 
@@ -398,11 +444,12 @@ for result in results:
 
 Each run extracts up to `advanced.extraction.concurrent_pages` pages, judges up
 to `advanced.page_breaks.concurrent_breaks` page breaks, and sends up to
-`advanced.assembly.concurrent_requests` and
-`advanced.translation.concurrent_requests` of assembly's and translation's
-requests at once, so two runs together send up to twice as many requests. The
-domain schema sends one request at a time. Lower these settings if your provider
-account has low rate limits.
+`advanced.assembly.concurrent_requests`,
+`advanced.translation.concurrent_requests` and
+`advanced.projection.concurrent_requests` of assembly's, translation's and
+projection's requests at once, so two runs together send up to twice as many
+requests. The domain schema sends one request at a time. Lower these settings if
+your provider account has low rate limits.
 
 Don't start two runs on the same output folder at once. pydelity does not detect
 it, and the two runs can overwrite each other's files.
@@ -425,6 +472,7 @@ Every error pydelity raises on purpose is a `pydelity.PydelityError`, so one
 | `AssemblyError`       | Assembly's model or its verifier refused, ran out of output tokens or never gave a usable answer, or the document wouldn't hold every piece of page content once    |
 | `TranslationError`    | Translation's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                                 |
 | `SchemaError`         | The domain schema's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                           |
+| `ProjectionError`     | Projection's model or its verifier refused, ran out of output tokens or never gave a usable answer for a window                                                     |
 | `OutputError`         | `load` can't read the output folder, or a run finds a damaged line in `cost.jsonl` before its last                                                                  |
 
 ```python
@@ -444,9 +492,10 @@ HTTP status in `status_code`. An error from page extraction names the page. A
 verification names the page before the break. An `AssemblyError` or
 `TranslationError` names the request's role and what it was about, such as a
 chain, the outline or a batch of texts. A `SchemaError` names the request's
-role, `proposer`, `mapper` or `verifier`. Page files, verdict files and model
-answers written before the error stay saved, and the next run makes only the
-ones still missing.
+role, `proposer`, `mapper` or `verifier`. A `ProjectionError` names the window
+and the request's role, `projector` or `verifier`. Page files, verdict files and
+model answers written before the error stay saved, and the next run makes only
+the ones still missing.
 
 ## Warnings
 

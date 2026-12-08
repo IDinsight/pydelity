@@ -9,8 +9,10 @@ its position in its row's list of cells, from 0.
 Each unit of the reading flow goes where the most specific entry of
 ``schema_notes.json`` puts it (`place_units`). The units one entry places make up one
 window, which one request fills (`make_windows`). A window too long for one request
-is cut into chunks at unit boundaries. Page furniture outside the reading flow is
-never sent.
+is cut into chunks at unit boundaries. A window's context is the headings above its
+units that it does not hold, which its request gives too, so that an answer can cite
+where the key of a record holding the window's content is printed. Page furniture
+outside the reading flow is never sent.
 """
 
 # Standard Library

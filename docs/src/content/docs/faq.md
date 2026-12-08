@@ -215,6 +215,33 @@ Yes. Add `--document-only` (`document_only: true` in a config file,
 written. See
 [Stop at document.json](../guides/domain-schema/#stop-at-documentjson).
 
+## About projection
+
+### What does projection give me?
+
+The domain schema filled with the document's content, in `domain.json`. The
+model copies or quotes the printed text for each string the schema marks
+`x-verbatim`, and each object cites the places in `document.json`, and the
+pages, that its content came from. Code checks each answer, for example that a
+quote is word for word in the text of its places. `domain_coverage.json` lists
+the content that nothing in `domain.json` cites, section by section, and why.
+See [Fill the domain schema](../guides/projection/).
+
+### Why did my run stop after the domain schema?
+
+By default, a run in which the domain schema wrote a new proposal or mapping
+stops before projection, so you can check the schema first. Projection fills the
+schema you have, so a change to it later asks the model again. Run the same
+command again to go on, or add `--no-pause` to run every step at once. See
+[Check the domain schema first](../guides/projection/#check-the-domain-schema-first).
+
+### Can I skip projection?
+
+Yes. Add `--schema-only` (`schema_only: true` in a config file,
+`schema_only=True` in Python). The run then ends once the domain schema is made.
+See
+[Stop at the domain schema](../guides/projection/#stop-at-the-domain-schema).
+
 ## Verifiers
 
 ### Can pydelity double-check the model's answers?
@@ -226,13 +253,14 @@ against the PDF and may correct it. They look for mistakes code can't find, such
 as a label that doesn't fit, a missed item or a wrong reading order. Page-break
 verification's verifier judges each page break a second time without seeing the
 first verdict, and each way the two verdicts differ goes on the review list.
-Assembly's, translation's and the domain schema's verifiers review each of their
-answers and may correct them. Verifiers are off by default because each one adds
-cost. The survey's and the domain schema's verifiers send the whole PDF again,
-page extraction's adds a request for every page, page-break verification's a
-request for every page break, and assembly's and translation's a request for
-every answer. Without them, every difference from what pydelity measured goes on
-the review list. See [Review answers with a verifier](../guides/verifiers/).
+Assembly's, translation's, the domain schema's and projection's verifiers review
+each of their answers and may correct them. Verifiers are off by default because
+each one adds cost. The survey's and the domain schema's verifiers send the
+whole PDF again, page extraction's adds a request for every page, page-break
+verification's a request for every page break, and assembly's, translation's and
+projection's a request for every answer. Without them, every difference from
+what pydelity measured goes on the review list. See
+[Review answers with a verifier](../guides/verifiers/).
 
 ## Models and your data
 
@@ -269,7 +297,9 @@ the document's texts for their plain versions, and your
 document's texts and your `advanced.translation.instructions` if you set them.
 For the domain schema: the whole PDF, the document's outline, units and page
 furniture with their text as printed, your schema when you give one, and your
-`advanced.schema.instructions` if you set them. Only send a PDF that you're
+`advanced.schema.instructions` if you set them. For projection: the domain
+schema, one section of the document's text as printed at a time, and your
+`advanced.projection.instructions` if you set them. Only send a PDF that you're
 allowed to share with your provider. See
 [What is sent to the provider](../guides/models-and-providers/#what-is-sent-to-the-provider).
 
@@ -280,7 +310,7 @@ and for assembly's outline and the domain schema when they use another provider.
 By default Anthropic keeps it for 90 days and OpenAI for 30 days. Set
 `advanced.uploads.expiry_hours` to keep it for less time. Page extraction,
 page-break verification and assembly's other requests send page images inside
-each request, and translation sends only text. See
+each request, and translation and projection send only text. See
 [How long the provider keeps your PDF](../guides/models-and-providers/#how-long-the-provider-keeps-your-pdf).
 
 ### Can I use pydelity without an API key?
@@ -308,10 +338,12 @@ one for the outline and one per batch of texts for plain versions. Translation
 makes one request per batch of texts and, while `plain_text` is on, one per
 batch of translations for their plain versions. The domain schema makes one
 request with the whole PDF. For a 2-page form, its estimate was about $0.36.
-Turning on the verifiers adds a request for the survey, each page, each page
-break and each of assembly's, translation's and the domain schema's answers,
-which about doubles the cost. On the command line pydelity then asks whether to
-go ahead. In Python, `pydelity.aestimate` shows the estimate without an API key.
+Projection makes one request per section of the document, with its text only,
+and its estimate for the same form was about $0.21. Turning on the verifiers
+adds a request for the survey, each page, each page break and each of
+assembly's, translation's, the domain schema's and projection's answers, which
+about doubles the cost. On the command line pydelity then asks whether to go
+ahead. In Python, `pydelity.aestimate` shows the estimate without an API key.
 See [The estimate](../guides/costs/#the-estimate).
 
 ### Does running it again cost money again?
@@ -326,10 +358,10 @@ changes, and a page break is judged again only when one of its two page files or
 something else it depends on changes. Turning the survey's or page extraction's
 verifier on redoes the saved outputs that no verifier reviewed. Turning
 page-break verification's verifier on keeps each saved verdict and asks only for
-its second judgment. Assembly, translation and the domain schema save each model
-answer, and a run asks again only about what changed. New translations or plain
-versions don't make the domain schema ask again. See
-[What gets reused](../guides/reruns/#what-gets-reused).
+its second judgment. Assembly, translation, the domain schema and projection
+save each model answer, and a run asks again only about what changed. New
+translations or plain versions don't make the domain schema or projection ask
+again. See [What gets reused](../guides/reruns/#what-gets-reused).
 
 ### How do I cap what a PDF can cost?
 
@@ -365,8 +397,9 @@ directly in a notebook cell. The sync versions, such as `pydelity.run`, raise
 
 No. `run.json` records how the run ended and why, and anything already finished
 stays saved, including every page file, verdict file and model answer of
-assembly, translation and the domain schema written before the run stopped. Run
-the same command again to continue. pydelity redoes only what is missing. See
+assembly, translation, the domain schema and projection written before the run
+stopped. Run the same command again to continue. pydelity redoes only what is
+missing. See
 [After a run that stopped or failed](../guides/reruns/#after-a-run-that-stopped-or-failed).
 
 ### Can I run pydelity on several PDFs at once?

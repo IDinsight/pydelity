@@ -93,7 +93,7 @@ class CoveragePlace(_Output):
     be filled that nothing cites, the JSON Pointer its entry names; else ``None``."""
 
     place: str
-    """The place, as `Citation.place` names it."""
+    """The place, named as a citation names it, such as ``u-p0003-007/r2``."""
 
     reason: UncitedReason
     """Why the place is listed: ``left_out`` when its entry leaves it out,
@@ -127,7 +127,8 @@ class MergeConflict(_Output):
     """A field that two or more answers gave different values."""
 
     object: str
-    """The ID of the object holding the field, as `DomainObject.id` gives it."""
+    """The ID of the object holding the field, as ``domain.json``'s ``objects``
+    give it."""
 
     pointer: str
     """The JSON Pointer of the field in ``domain.json``'s ``value``."""
@@ -255,9 +256,10 @@ class DomainString(_Output):
 class DomainFile(_Output):
     """The contents of ``domain.json``.
 
-    ``value`` is the domain schema filled with the document's content, and validates
-    against it. Beside it, ``objects`` and ``strings`` give each object's identity and
-    citations and each verbatim string's citations, by JSON Pointer into ``value``.
+    ``value`` is the domain schema filled with the document's content. Each part of it
+    that does not fit the schema is a ``domain_invalid`` review issue. Beside it,
+    ``objects`` and ``strings`` give each object's identity and citations and each
+    verbatim string's citations, by JSON Pointer into ``value``.
     """
 
     answers: list[AnswerRecord]

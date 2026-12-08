@@ -2,13 +2,14 @@
 title: Your first run
 description:
   Run pydelity on a PDF from the command line, check the survey, extract the
-  pages, verify the page breaks, assemble the document, make the domain schema
-  and find the results.
+  pages, verify the page breaks, assemble the document, make the domain schema,
+  fill it and find the results.
 ---
 
 This page follows one PDF from the command line through the survey, page
-extraction, page-break verification, assembly and the domain schema. You need
-pydelity installed and your API key set, as in [Install pydelity](../install/).
+extraction, page-break verification, assembly, the domain schema and projection.
+You need pydelity installed and your API key set, as in
+[Install pydelity](../install/).
 
 ## Run the survey
 
@@ -219,6 +220,37 @@ You can edit `schema_proposed.json`, and later runs keep your edit, or give your
 own schema with `--schema`. To stop once `document.json` is written, add
 `--document-only`. See [Make the domain schema](../../guides/domain-schema/).
 
+When the domain schema is done, the run stops again, before projection:
+
+```text
+Paused after the domain schema wrote a new proposal. Check schema_proposed.json, schema_notes.json and report.html, then run pydelity again to fill the domain schema, or pass --no-pause (pause=False in Python) to run every step at once.
+```
+
+Reload `report.html`. Its Domain schema section shows the schema and where the
+document's content goes in it. Projection fills this schema, so check it, and
+edit `schema_proposed.json` if you want, before you go on.
+
+## Fill the domain schema
+
+Run the same command again:
+
+```sh
+pydelity document.pdf
+```
+
+pydelity reuses the schema, estimates projection and asks again:
+
+```text
+16:04:53 | INFO     | Projection cost estimate: about $0.21 (up to 6 requests to anthropic:claude-opus-5-5)
+```
+
+Projection sends the document's text, one section at a time, and the model fills
+the schema with it. It copies or quotes the printed text and cites the places
+each value comes from. pydelity writes the result to `domain.json`, with the
+places and pages each object came from, and lists the content that nothing cites
+in `domain_coverage.json`. To stop once the domain schema is made, add
+`--schema-only`. See [Fill the domain schema](../../guides/projection/).
+
 ## Find the results
 
 The output folder now holds:
@@ -234,6 +266,9 @@ The output folder now holds:
 | `schema_proposed.json` | The domain schema the model proposed, which you can edit              |
 | `schema_notes.json`    | Where the document's content goes in the domain schema                |
 | `schema/`              | The domain schema's model answers, which later runs reuse             |
+| `domain.json`          | The domain schema filled with the document's content                  |
+| `domain_coverage.json` | The document's content that nothing in `domain.json` cites            |
+| `projection/`          | Projection's model answers, which later runs reuse                    |
 | `figures/`             | An image of each figure the pages hold                                |
 | `pdf_facts.json`       | What pydelity measured in the PDF before calling a model              |
 | `pdf_survey.json`      | The survey's checked answer: page numbers, rotation, regions          |
@@ -243,16 +278,17 @@ The output folder now holds:
 | `report/pages/`        | The page images the report shows                                      |
 
 Reload `report.html`. Its Document section shows the outline and each unit in
-reading order, with its plain version and translation, and its Domain schema
-section shows the schema and where the document's content goes in it. Start with
-the review issues. Each one links to its page, item, page break or unit.
+reading order, with its plain version and translation, its Domain schema section
+shows the schema and where the document's content goes in it, and its Projection
+section shows the filled domain and the content left uncited. Start with the
+review issues. Each one links to its page, item, page break or unit.
 [Read the outputs](../../guides/outputs/) explains each file and what to check.
 
 ## Run it again
 
 Running the same command again reuses the survey, every page file, every
-verdict, `document.json` and the domain schema and costs nothing, as long as the
-PDF and the settings that affect them are unchanged.
+verdict, `document.json`, the domain schema and `domain.json` and costs nothing,
+as long as the PDF and the settings that affect them are unchanged.
 [Rerun and resume](../../guides/reruns/) explains when pydelity redoes a step, a
 page, a page break or an answer.
 
@@ -263,5 +299,6 @@ page, a page break or an answer.
 - [Assemble the document](../../guides/assembly/)
 - [Translate the document](../../guides/translation/)
 - [Make the domain schema](../../guides/domain-schema/)
+- [Fill the domain schema](../../guides/projection/)
 - [Use pydelity from Python](../../guides/python/)
 - [Keep settings in a file](../../guides/configuration/)

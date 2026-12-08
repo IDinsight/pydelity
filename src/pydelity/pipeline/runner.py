@@ -2,39 +2,43 @@
 
 `run_pipeline` is the whole run: the survey, page extraction, page-break
 verification, assembly, translation when ``translate_to`` is set, then the domain
-schema unless ``document_only`` is on. Which schema the domain schema uses is settled
-at the start of a run that includes it, before any request. With ``pause`` on, a run
-stops after a step that wrote new output, a new survey, new page files or new verdict
-files, so that output can be checked before the next step is paid for. It also stops
-before translation and the domain schema when assembly asked the model for a
-decision, a chain or the outline, and before the domain schema when translation asked
-for new translations. Page-break verification, assembly and the domain schema run
+schema unless ``document_only`` is on, then projection unless ``document_only`` or
+``schema_only`` is on. Which schema the domain schema uses is settled at the start of
+a run that includes it, before any request. With ``pause`` on, a run stops after a
+step that wrote new output, a new survey, new page files or new verdict files, so
+that output can be checked before the next step is paid for. It also stops before
+translation and the domain schema when assembly asked the model for a decision, a
+chain or the outline, before the domain schema when translation asked for new
+translations, and before projection when the domain schema asked for a new proposal
+or mapping. Page-break verification, assembly, the domain schema and projection run
 only when every page of the PDF has a current page file, and a PDF of one page has no
 breaks to verify but is assembled. `run_measure`, `run_estimate`, `run_survey_step`,
 `run_extraction_step`, `run_page_breaks_step`, `run_assembly_step`,
-`run_translation_step` and `run_schema_step` do parts of it for the Python API's
-``measure``, ``estimate``, ``survey``, ``extract``, ``verify_breaks``, ``assemble``,
-``translate`` and ``propose_schema``, which write no ``run.json`` and no report and
-never pause. `load_run` reads a folder back.
+`run_translation_step`, `run_schema_step` and `run_projection_step` do parts of it
+for the Python API's ``measure``, ``estimate``, ``survey``, ``extract``,
+``verify_breaks``, ``assemble``, ``translate``, ``propose_schema`` and ``project``,
+which write no ``run.json`` and no report and never pause. `load_run` reads a folder
+back.
 
 The cost estimate, the question before spending, the ``max_cost`` check on it and the
 API-key checks cover every step the run will reach, once, before its first model
 request: in the survey step when the survey runs, otherwise in page extraction when it
-has pages to extract, otherwise in page-break verification when it has breaks to
-judge, otherwise in assembly when it has a request to make, otherwise in translation,
-otherwise in the domain schema. Before the verdicts exist, assembly is estimated as
-one chain across each break's two pages, and, when page-break verification's verifier
-is on, a decision at each break counts in the request count. Before ``document.json``
-exists, translation and the domain schema are estimated from every page's text layer,
-and translation is counted as sending every text. With ``pause`` on, such an estimate
-counts the domain schema after translation only when ``translation/`` holds a
-translation made with the run's translation inputs, apart from its texts, and
-``overwrite`` is off. The new document then most likely has the texts those answers
-translated, so translation reuses them and the run goes on to the domain schema.
+has pages to extract, otherwise in page-break verification when it has breaks to judge,
+otherwise in assembly when it has a request to make, otherwise in translation, otherwise
+in the domain schema, otherwise in projection. Before the verdicts exist, assembly is
+estimated as one chain across each break's two pages, and, when page-break
+verification's verifier is on, a decision at each break counts in the request count.
+Before ``document.json`` exists, translation, the domain schema and projection are
+estimated from every page's text layer, and translation is counted as sending every
+text. With ``pause`` on, such an estimate counts the domain schema after translation
+only when ``translation/`` holds a translation made with the run's translation inputs,
+apart from its texts, and ``overwrite`` is off. The new document then most likely has
+the texts those answers translated, so translation reuses them and the run goes on to
+the domain schema.
 
 ``run.json`` is written when the run starts, with status ``running``, and again when
 it ends: ``completed``, ``paused`` (after a new survey, new page files or new verdict
-files, or before translation or the domain schema), ``failed``,
+files, or before translation, the domain schema or projection), ``failed``,
 ``stopped`` (a ``max_cost`` no or a declined confirmation) or ``interrupted`` (Ctrl+C,
 or a canceled ``arun``). The run writes it, and then ``report.html``, before the error
 goes on to the caller, so every file in the folder stays valid. The run then logs a

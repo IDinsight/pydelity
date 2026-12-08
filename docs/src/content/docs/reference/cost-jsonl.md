@@ -4,7 +4,7 @@ description:
   The fields of cost.jsonl and of the cost estimate, and the figures the
   estimate uses.
 sidebar:
-  order: 11
+  order: 13
 ---
 
 <!-- Generated from pydelity's code by scripts/generate_reference_docs.py. Run `just docs-reference` instead of editing this file. -->
@@ -153,6 +153,11 @@ The figures the cost estimate and the `max_cost` checks use.
   it is set to the same value as a survey answer.
 - `TYPICAL_VERDICT_OUTPUT_TOKENS` = `3000`: The output tokens of a typical
   verdict on a page, thinking included, for the estimate.
+- `TYPICAL_WINDOW_OUTPUT_TOKENS` = `4000`: The output tokens of a typical window
+  answer beyond its text, thinking included, for the estimate. It is not
+  measured yet. An answer repeats the window's printed text, counted at
+  `TEXT_CHARS_PER_OUTPUT_TOKEN`, inside the schema's structure, with the places
+  each value cites.
 
 - `anthropic`: 4,784 image and 3,000 text input tokens per PDF page; uploads
   kept 1 to 2,160 hours.

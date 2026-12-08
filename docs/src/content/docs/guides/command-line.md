@@ -45,6 +45,9 @@ pydelity document.pdf --schema my_schema.json
 # Stop once document.json is written, with no domain schema.
 pydelity document.pdf --document-only
 
+# Stop once the domain schema is made, with no domain.json.
+pydelity document.pdf --schema-only
+
 # Write the results to a folder of your choice.
 pydelity document.pdf --output-dir results/document
 
@@ -57,7 +60,7 @@ from pydelity's defaults. Some settings, such as each step's instructions, have
 no option and come only from the config file. See
 [Settings and config files](../configuration/).
 
-## Five runs or one
+## Six runs or one
 
 By default, the first run on a PDF stops after the survey, so you can check it
 before paying for page extraction. The second run reuses the survey, extracts
@@ -66,15 +69,19 @@ verification. The third run judges the page breaks and stops again, so you can
 check the verdicts before paying for assembly. The fourth run assembles the
 document and stops again when assembly asked the model to decide a break, join a
 chain or make the outline, so you can check the document before paying for the
-domain schema. The fifth run makes the domain schema. With `--translate-to`, the
+domain schema. The fifth run makes the domain schema and stops again when it
+wrote a new proposal or mapping, so you can check the schema before paying for
+projection. The sixth run fills the domain schema. With `--translate-to`, the
 fifth run translates the document and stops again when it made new translations,
-and a sixth run makes the domain schema. A run that has nothing new to check
-goes on to the next step. Add `--no-pause` (or `-np`) to do everything in one
-run. [Check the survey first](../page-extraction/#check-the-survey-first),
+and the domain schema and projection follow in the sixth and seventh runs. A run
+that has nothing new to check goes on to the next step. Add `--no-pause` (or
+`-np`) to do everything in one run.
+[Check the survey first](../page-extraction/#check-the-survey-first),
 [Check the page files first](../page-breaks/#check-the-page-files-first),
-[Check the verdicts first](../assembly/#check-the-verdicts-first) and
-[Check the document first](../domain-schema/#check-the-document-first) explain
-why.
+[Check the verdicts first](../assembly/#check-the-verdicts-first),
+[Check the document first](../domain-schema/#check-the-document-first) and
+[Check the domain schema first](../projection/#check-the-domain-schema-first)
+explain why.
 
 ## What it prints
 
@@ -83,10 +90,10 @@ summary at the end. Add `--verbose` (or `-v`) to also see each step as it
 happens: the settings in use, what was measured in the PDF, the text sent with
 the survey, the survey's verifier outcome, each page's number of items and
 review issues, verifier outcome and cost, and each page break's verdict, review
-issues, verifier outcome and cost, each of assembly's, translation's and the
-domain schema's requests and answers, and what assembly made. The outcome is
-`no verifier` when the verifier is off. With page-break verification's verifier
-on, a page break's outcome is `verifier agrees`, or
+issues, verifier outcome and cost, each of assembly's, translation's, the domain
+schema's and projection's requests and answers, and what assembly made. The
+outcome is `no verifier` when the verifier is off. With page-break
+verification's verifier on, a page break's outcome is `verifier agrees`, or
 `verifier differs in 2 places` with the number of differences. A page break's
 line looks like this:
 
@@ -111,6 +118,19 @@ Domain schema: wrote schema_proposed.json
 Domain schema: wrote schema_notes.json
 ```
 
+Projection's lines say how many windows it sends, whether each answer passed the
+checks and what it writes:
+
+```text
+Projection: 2 windows, 0 with saved answers, 2 to ask for
+Projection window section:u-p0001-005, projector: answer 1 passed the checks
+Projection: wrote projection/window-7c5cad6571ea90e1.json
+Projection window section:u-p0000-001, projector: answer 1 passed the checks
+Projection: wrote projection/window-2e2c40e68649b039.json
+Projection: wrote domain.json
+Projection: wrote domain_coverage.json
+```
+
 [Review answers with a verifier](../verifiers/#read-what-the-verifier-found)
 lists the verifier outcomes.
 
@@ -127,7 +147,13 @@ Run completed: survey reused, extraction reused (2 pages selected: 0 extracted, 
 The domain schema's part names its schema, `proposed schema`, `edited schema` or
 `user schema`, how many sections of the outline it maps and leaves out, how many
 units and boxes it places on their own (its entries in `parts`), and its review
-issues.
+issues. Projection's part names how many windows it has, asks for and reuses,
+how many objects `domain.json` holds, how many places nothing in it cites, and
+its review issues:
+
+```text
+projection completed (2 windows, 2 asked, 0 reused; 14 objects; 18 uncited places; 1 issue)
+```
 
 An issue of assembly reads like this:
 
@@ -139,6 +165,12 @@ And an issue of the domain schema like this:
 
 ```text
   schema: enums: at /properties/dependents/items/properties/relationship, the enum value "Daughter" is not printed in the document. Copy each enum value word for word from text printed in the document
+```
+
+And an issue of projection like this:
+
+```text
+  projection: domain_invalid: at the root, the object has no "other_text"
 ```
 
 Everything goes to standard error, the cost question included. To save it to a
@@ -194,23 +226,23 @@ different names or set `--output-dir` for each.
 
 ## Exit codes
 
-| Code  | Meaning                                                                                                                                                                                                                   | What to do                                                                               |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `0`   | The run completed, or paused after a step to be checked. It may still have review issues.                                                                                                                                 | Read the review issues in the report; after a pause, run again to go on to the next step |
-| `1`   | The run failed: the provider returned an error, the survey, a page, a page break, assembly, translation or the domain schema had no usable answer, or the assembled document didn't hold every piece of page content once | Read the error; the [models guide](../models-and-providers/) covers provider errors      |
-| `2`   | A setting is invalid, the API key is not set, the PDF can't be opened, or your domain schema or an edited `schema_proposed.json` fails its checks                                                                         | Fix what the error names and run again                                                   |
-| `3`   | The run stopped: you answered no, or input is not a terminal and `--yes` was not given                                                                                                                                    | Run again, with `--yes` in a script                                                      |
-| `130` | You pressed Ctrl+C                                                                                                                                                                                                        | Run again to continue                                                                    |
+| Code  | Meaning                                                                                                                                                                                                                               | What to do                                                                               |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `0`   | The run completed, or paused after a step to be checked. It may still have review issues.                                                                                                                                             | Read the review issues in the report; after a pause, run again to go on to the next step |
+| `1`   | The run failed: the provider returned an error, the survey, a page, a page break, assembly, translation, the domain schema or projection had no usable answer, or the assembled document didn't hold every piece of page content once | Read the error; the [models guide](../models-and-providers/) covers provider errors      |
+| `2`   | A setting is invalid, the API key is not set, the PDF can't be opened, or your domain schema or an edited `schema_proposed.json` fails its checks                                                                                     | Fix what the error names and run again                                                   |
+| `3`   | The run stopped: you answered no, or input is not a terminal and `--yes` was not given                                                                                                                                                | Run again, with `--yes` in a script                                                      |
+| `130` | You pressed Ctrl+C                                                                                                                                                                                                                    | Run again to continue                                                                    |
 
 Once the PDF is open and the output folder is ready, a run that stops or fails
 still writes `run.json` and `report.html`, and keeps whatever it finished,
 including every page file, verdict file and model answer of assembly,
-translation and the domain schema already written. Running the same command
-again picks up from there. See [Rerun and resume](../reruns/). Three failures
-write no `run.json` or `report.html`. A `--pages` value past the PDF's last page
-ends with a settings error (exit code `2`) before the output folder is created
-or changed. An output folder that can't be created, such as one whose path runs
-through a file, ends with Python's error for it (exit code `1`). A domain schema
-of yours, or an edited `schema_proposed.json`, that fails its checks ends with a
-settings error (exit code `2`) once the output folder is ready, before the
-survey.
+translation, the domain schema and projection already written. Running the same
+command again picks up from there. See [Rerun and resume](../reruns/). Three
+failures write no `run.json` or `report.html`. A `--pages` value past the PDF's
+last page ends with a settings error (exit code `2`) before the output folder is
+created or changed. An output folder that can't be created, such as one whose
+path runs through a file, ends with Python's error for it (exit code `1`). A
+domain schema of yours, or an edited `schema_proposed.json`, that fails its
+checks ends with a settings error (exit code `2`) once the output folder is
+ready, before the survey.

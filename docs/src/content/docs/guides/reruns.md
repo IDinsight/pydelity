@@ -2,8 +2,8 @@
 title: Rerun and resume
 description:
   What pydelity reuses when you run it again, what makes it redo the survey, a
-  page, a page break, the document or the domain schema, and how to pick up
-  after a run that stopped or failed.
+  page, a page break, the document, the domain schema or projection, and how to
+  pick up after a run that stopped or failed.
 ---
 
 pydelity saves each result in the output folder as soon as it has it. When you
@@ -132,6 +132,27 @@ used before, reuses its saved answer. pydelity never replaces an edited
 which needs the pause off. See
 [Edit the proposed schema](../domain-schema/#edit-the-proposed-schema).
 
+**Projection** saves each window's answer in `projection/`. The next run reuses
+it as long as everything the window's request was made from is unchanged:
+
+- the window's printed text and the headings above its units
+- the schema node it fills and its section's heading path
+- the answer form, which pydelity makes from the domain schema
+- projection's model: `advanced.projection.model`, else `model`, else the
+  default
+- `advanced.projection.instructions`
+- `advanced.projection.effort`, `check_retries` and `max_output_tokens`
+- the projection instructions built into pydelity, which a newer release may
+  change
+
+A new schema, an edited one or new notes change the answer form or the windows,
+and only the windows they change ask the model again. A window's text holds no
+plain versions or translations, so new ones ask for nothing again, and the next
+run copies them into `domain.json`'s `strings`. `domain.json` and
+`domain_coverage.json` are reused as they are when nothing they were made from
+changed, and otherwise merged again from the saved answers. See
+[Fill the domain schema](../projection/#answers-are-saved).
+
 By default the output folder is named after the PDF, so a renamed PDF also gets
 a new, empty output folder unless you set `output_dir`.
 
@@ -139,12 +160,12 @@ The verifier settings are not among these inputs. With the survey's or page
 extraction's verifier on, a saved survey or page file that no verifier reviewed
 is made again with the verifier. With page-break verification's verifier on, a
 saved verdict file without a second judgment keeps its verdict, and only the
-second judgment is made. With assembly's, translation's or the domain schema's
-verifier on, a saved answer that no verifier reviewed keeps its answer and gets
-only the verifier's review. With a verifier off, saved outputs are reused
-whether or not a verifier ran on them. Changing one step's verifier setting
-redoes another step's output only when the first step's new output changes what
-the other was made from. See
+second judgment is made. With assembly's, translation's, the domain schema's or
+projection's verifier on, a saved answer that no verifier reviewed keeps its
+answer and gets only the verifier's review. With a verifier off, saved outputs
+are reused whether or not a verifier ran on them. Changing one step's verifier
+setting redoes another step's output only when the first step's new output
+changes what the other was made from. See
 [Turn a verifier on or off later](../verifiers/#turn-a-verifier-on-or-off-later).
 
 **The upload** of the PDF to the provider (`uploads.json`) is reused while at
@@ -155,11 +176,11 @@ When a run reuses a step, that step makes no model request and costs nothing.
 The command's summary shows the step as `reused`, for page extraction how many
 pages were extracted and reused, for page-break verification how many breaks
 were judged and reused, for assembly and translation what the document holds,
-and for the domain schema where the schema came from and where the sections,
-units and boxes go:
+for the domain schema where the schema came from and where the sections, units
+and boxes go, and for projection how many windows were asked for and reused:
 
 ```text
-Run completed: survey reused, extraction reused (2 pages selected: 0 extracted, 2 reused), page_breaks reused (1 break: 0 judged, 1 reused), assembly reused (31 units in the reading flow, 0 outside it; outline of 2 headings, reused; 0 plain versions made), schema reused (proposed schema; 2 sections mapped, 0 left out; 0 units and boxes placed on their own; 0 issues); cost $0.00 this run, ...
+Run completed: survey reused, extraction reused (2 pages selected: 0 extracted, 2 reused), page_breaks reused (1 break: 0 judged, 1 reused), assembly reused (31 units in the reading flow, 0 outside it; outline of 2 headings, reused; 0 plain versions made), schema reused (proposed schema; 2 sections mapped, 0 left out; 0 units and boxes placed on their own; 0 issues), projection reused (2 windows, 0 asked, 2 reused; 14 objects; 18 uncited places; 1 issue); cost $0.00 this run, ...
 ```
 
 ## Change the pages you select
@@ -170,14 +191,15 @@ them again later reuses them. `run.json` and the report cover the pages selected
 in the latest run. `pydelity.load` returns every page file in the folder that
 was made from the folder's PDF.
 
-Page-break verification, assembly and the domain schema need a current page file
-for every page of the PDF, whichever pages you select. See
+Page-break verification, assembly, the domain schema and projection need a
+current page file for every page of the PDF, whichever pages you select. See
 [Every page needs a page file](../page-breaks/#every-page-needs-a-page-file).
 
 ## Redo everything
 
-To measure, survey, extract, judge the page breaks, assemble, translate and make
-the domain schema again even though nothing changed, use `overwrite`:
+To measure, survey, extract, judge the page breaks, assemble, translate, make
+the domain schema and fill it again even though nothing changed, use
+`overwrite`:
 
 ```sh
 pydelity document.pdf --overwrite
@@ -190,12 +212,12 @@ result = await pydelity.arun("document.pdf", overwrite=True)
 ```
 
 A new survey, new page files, new verdicts and new answers cost as much as the
-first ones. `overwrite` empties `assembly/`, `translation/` and `schema/` before
-their steps' first requests, so it also drops the plain versions and
-translations that `document.json` held. Before it empties `schema/`, it removes
-the `schema_proposed.json` that pydelity wrote. Without `schema` set, the new
-proposal also replaces an edited `schema_proposed.json`. The upload is still
-reused.
+first ones. `overwrite` empties `assembly/`, `translation/`, `schema/` and
+`projection/` before their steps' first requests, so it also drops the plain
+versions and translations that `document.json` held. Before it empties
+`schema/`, it removes the `schema_proposed.json` that pydelity wrote. Without
+`schema` set, the new proposal also replaces an edited `schema_proposed.json`.
+The upload is still reused.
 
 With the pause on, an `overwrite` run redoes the survey and then pauses. It
 doesn't reach the domain schema, so an edited `schema_proposed.json` stays.
@@ -217,20 +239,21 @@ pydelity document.pdf --overwrite --no-pause --pages 4
 This redoes the survey too, because `overwrite` redoes every step. It judges no
 page break and assembles nothing, because with `overwrite` only the pages
 extracted in this run have a current page file. Run again without `--overwrite`
-and `--pages` to judge the breaks, assemble the document and make the domain
-schema.
+and `--pages` to judge the breaks, assemble the document, make the domain schema
+and fill it.
 
 ## After a run that stopped or failed
 
 A run can end early because you answered no, it hit `max_cost`, the provider
-failed, the survey, a page, a page break, assembly, translation or the domain
-schema had no usable answer, or you pressed Ctrl+C. In each case `run.json`
-records how it ended and why, and anything already finished stays saved,
-including each page file, verdict file and model answer written before the run
-ended. `document.json` is written only when assembly or translation finishes, so
-a run that ends in either step leaves the earlier `document.json` as it was. In
-the same way, `schema_proposed.json` and `schema_notes.json` are written only
-when the domain schema has its answer.
+failed, the survey, a page, a page break, assembly, translation, the domain
+schema or projection had no usable answer, or you pressed Ctrl+C. In each case
+`run.json` records how it ended and why, and anything already finished stays
+saved, including each page file, verdict file and model answer written before
+the run ended. `document.json` is written only when assembly or translation
+finishes, so a run that ends in either step leaves the earlier `document.json`
+as it was. In the same way, `schema_proposed.json` and `schema_notes.json` are
+written only when the domain schema has its answer, and `domain.json` and
+`domain_coverage.json` only when projection has every window's answer.
 
 To continue, run the same command again. pydelity reuses the saved facts,
 upload, survey, page files, verdict files and answers, and redoes only what is

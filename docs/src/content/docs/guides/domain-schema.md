@@ -16,6 +16,8 @@ gets a place of its own.
 With no schema of yours, the model proposes one. With your own schema, pydelity
 checks it and the model maps the document to it. If you turn on the domain
 schema's verifier, a second request reviews each answer and can correct it.
+Projection, the step after it, fills the schema with the document's content. See
+[Fill the domain schema](../projection/).
 
 ## Run it
 
@@ -131,6 +133,10 @@ from, what the verifier did, the schema, a table of every entry with its place
 in the schema or the reason it is left out, and the model's answer. See the
 [schema_notes.json reference](../../reference/schema-notes-json/).
 
+With the pause on, a run in which the domain schema wrote a new proposal or
+mapping then stops before projection, so you can check the schema first. See
+[Check the domain schema first](../projection/#check-the-domain-schema-first).
+
 ## Check the document first
 
 With the pause on, a run in which assembly asked the model for a decision, a
@@ -148,16 +154,18 @@ stopping, use `--no-pause` (`-np`), `pause: false` in a config file or
 
 ## Stop at document.json
 
-To skip the domain schema, use `--document-only` (`-do`), `document_only: true`
-in a config file or `document_only=True` in Python:
+To skip the domain schema and projection, use `--document-only` (`-do`),
+`document_only: true` in a config file or `document_only=True` in Python:
 
 ```sh
 pydelity document.pdf --document-only
 ```
 
 The run then ends once `document.json` is written, and translated when
-`translate_to` is set. Its cost estimate leaves the domain schema out. A later
-run without the setting goes on to the domain schema and reuses the rest.
+`translate_to` is set. Its cost estimate leaves the domain schema and projection
+out. A later run without the setting goes on to the domain schema and reuses the
+rest. To stop once the domain schema is made instead, use `--schema-only`. See
+[Stop at the domain schema](../projection/#stop-at-the-domain-schema).
 
 ## Edit the proposed schema
 
