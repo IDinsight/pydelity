@@ -3160,6 +3160,8 @@ def _report_files(record: RunRecord, *, run: _Run) -> Path:
             break_pages=run.break_pages,
             breaks=[run.breaks[index] for index in sorted(run.breaks)],
             document=run.document,
+            domain=run.domain,
+            domain_coverage=run.domain_coverage,
             facts=run.facts,
             manifest=manifest,
             output_folder=run.config.output_folder,

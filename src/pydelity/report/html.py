@@ -1,18 +1,21 @@
 """``report.html``, the page that shows a run's results.
 
 It shows the run, its cost and review issues, the profile, the facts, the pages, the
-page breaks, the document and the domain schema. Each extracted page shows its items
-and containers drawn over the page image, beside a list of its items. Other pages
-show the survey's regions and the form fields. Each page break shows its two pages
-with the items and containers its verdict names drawn over them, and the verdict
-below. The document shows its units in reading order, each joined unit with the
-pages it spans, its page furniture, containers, continuation markers and the content
-left out as repeats, with each assembly issue, such as a chain that stays split, on
-its unit. The domain schema shows where it came from, the schema itself and each
-section of the outline with the schema node it goes to or the reason it is left out.
-It is static HTML with its stylesheet inlined, so it runs no JavaScript and loads
-nothing from elsewhere. Every string taken from the PDF, the settings, the user's
-schema or the model is HTML-escaped.
+page breaks, the document, the domain schema and projection. Each extracted page shows
+its items and containers drawn over the page image, beside a list of its items. Other
+pages show the survey's regions and the form fields. Each page break shows its two
+pages with the items and containers its verdict names drawn over them, and the
+verdict below. The document shows its units in reading order, each joined unit with
+the pages it spans, its page furniture, containers, continuation markers and the
+content left out as repeats, with each assembly issue, such as a chain that stays
+split, on its unit. The domain schema shows where it came from, the schema itself and
+each section of the outline with the schema node it goes to or the reason it is left
+out. Projection shows the filled domain, each window's answer, each object with the
+places it cites, and the coverage report: the places nothing cites, by section and
+with why, the answers sent back for a verbatim string, and the fields that answers
+gave different values. It is static HTML with its stylesheet inlined, so it runs no
+JavaScript and loads nothing from elsewhere. Every string taken from the PDF, the
+settings, the user's schema or the model is HTML-escaped.
 """
 
 # Standard Library
@@ -58,6 +61,16 @@ from pydelity.extracting.schemas import (
     TableCell,
 )
 from pydelity.pipeline.schemas import RunRecord
+from pydelity.projecting.schemas import (
+    CoveragePlace,
+    CoverageSection,
+    DomainCoverageFile,
+    DomainFile,
+    DomainObject,
+    MergeConflict,
+    UncitedReason,
+    VerbatimRetry,
+)
 from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.report.schemas import PageImage, ReportManifest
 from pydelity.review import ReviewIssue
@@ -89,6 +102,9 @@ _BOX_PREFIX = "c-"
 # Page-break verification's name in the review issues.
 _BREAKS_STEP = "page_breaks"
 
+# Projection's name in the review issues.
+_PROJECTION_STEP = "projection"
+
 # The domain schema's name in the review issues.
 _SCHEMA_STEP = "schema"
 
@@ -108,6 +124,7 @@ _STEP_TITLES = {
     _ASSEMBLY_STEP: "Assembly",
     _BREAKS_STEP: "Page-break verification",
     "extraction": "Page extraction",
+    _PROJECTION_STEP: "Projection",
     _SCHEMA_STEP: "Domain schema",
     "survey": "Survey",
     _TRANSLATION_STEP: "Translation",
@@ -119,6 +136,14 @@ _TEXT_COMPARISON = {
     "garbled_text_layer": "no, the stored text is garbled",
     "no_text_layer": "no, the page has no stored text",
     "text_layer_mismatch": "no, the stored text shares too little with the items' text",
+}
+
+# Why nothing in ``domain.json`` cites a place, for projection's counts.
+_UNCITED_REASONS: dict[UncitedReason, str] = {
+    "left_out": "left out by the notes",
+    "not_placed": "placed by no entry",
+    "uncited": "sent in a window and not cited",
+    "unknown_path": "placed at a path the schema lacks",
 }
 
 # The steps whose review issues are about the document's units, by their names in
@@ -615,6 +640,40 @@ def _breaks_section(
     return _section("page-breaks", "Page breaks", "".join(cards))
 
 
+def _conflicts_table(conflicts: list[MergeConflict]) -> str:
+    """List the fields that answers gave different values, each value on its row.
+
+    Parameters
+    ----------
+    conflicts
+        The coverage report's conflicts.
+
+    Returns
+    -------
+    str
+        A ``table`` element, the kept value first for each field.
+    """
+
+    rows: list[list[str]] = []
+    for conflict in conflicts:
+        for number, given in enumerate(conflict.values):
+            value = json.dumps(given.value, ensure_ascii=False)
+            rows.append(
+                [
+                    _Html(_schema_path(conflict.pointer)),
+                    "kept" if number == 0 else "not kept",
+                    given.window,
+                    _Html(f'<code dir="auto">{_escape(value)}</code>'),
+                    _Html(_place_links([cited.place for cited in given.citations])),
+                ]
+            )
+    return _table(
+        caption=None,
+        headers=["Field", "Value", "Window", "Given", "Cites"],
+        rows=rows,
+    )
+
+
 def _container_box(container: Container, *, flagged: bool, page_file: PageFile) -> str:
     """Draw a container over its page image, named by its number on the page.
 
@@ -780,6 +839,67 @@ def _cost_section(record: RunRecord) -> str:
         )
         + _definitions(lines),
     )
+
+
+def _coverage_reason(place: CoveragePlace) -> str:
+    """Say why nothing in ``domain.json`` cites a place.
+
+    Parameters
+    ----------
+    place
+        The uncited place.
+
+    Returns
+    -------
+    str
+        Plain text: the reason its entry gives for leaving it out, that no entry
+        places it, the path its entry names that is no node of the domain schema, or
+        the window it was sent in and the path it was to fill.
+    """
+
+    path = place.path or "the root"
+    if place.reason == "left_out":
+        return f"left out: {place.entry_reason or ''}"
+    if place.reason == "not_placed":
+        return "no entry of the notes places it"
+    if place.reason == "unknown_path":
+        return f"its entry names {path}, which is no node of the domain schema"
+    return f"sent in window {place.window} to fill {path}, and nothing cites it"
+
+
+def _coverage_tables(sections: list[CoverageSection]) -> str:
+    """List the places nothing in ``domain.json`` cites, a table for each section.
+
+    Parameters
+    ----------
+    sections
+        The coverage report's sections, in reading order.
+
+    Returns
+    -------
+    str
+        A ``table`` element for each section with an uncited place, captioned with
+        its heading path, or a paragraph saying everything is cited.
+    """
+
+    tables = [
+        _table(
+            caption=" / ".join(section.heading_path) or "Before the first heading",
+            headers=["Place", "Pages", "Text", "Why"],
+            rows=[
+                [
+                    _Html(_place_links([place.place])),
+                    _page_numbers(place.pages),
+                    _Html(f'<span dir="auto">{_escape(place.text)}</span>'),
+                    _coverage_reason(place),
+                ]
+                for place in section.places
+            ],
+        )
+        for section in sections
+        if section.places
+    ]
+    return "".join(tables) or "<p>Everything in the reading flow is cited.</p>"
 
 
 def _decisions_table(decisions: list[BreakDecision], *, boxed: set[int]) -> str:
@@ -1589,6 +1709,38 @@ def _markers_table(markers: list[MarkerRecord], *, boxed: set[int]) -> str:
     )
 
 
+def _objects_table(objects: list[DomainObject]) -> str:
+    """List the objects of the filled domain, with the places each cites.
+
+    Parameters
+    ----------
+    objects
+        The objects, in pre-order.
+
+    Returns
+    -------
+    str
+        A ``table`` element.
+    """
+
+    rows = [
+        [
+            _Html(_schema_path(found.pointer)),
+            _Html(_schema_path(found.schema_path)),
+            _Html(_place_links([cited.place for cited in found.citations])),
+            _page_numbers(
+                sorted({page for cited in found.citations for page in cited.pages})
+            ),
+        ]
+        for found in objects
+    ]
+    return _table(
+        caption=None,
+        headers=["Object", "Schema node", "Cites", "Pages"],
+        rows=rows,
+    )
+
+
 def _outline_part(outline: Outline, *, units: dict[str, Unit]) -> str:
     """Show the outline as a nested list, with what it leaves out or cannot match.
 
@@ -1802,6 +1954,28 @@ def _page_item_link(item_id: str, *, boxed: set[int], page_index: int) -> str:
     return _item_link(item_id) if page_index in boxed else _escape(item_id)
 
 
+def _page_numbers(page_indexes: Sequence[int]) -> str:
+    """Write page indexes as page numbers.
+
+    Parameters
+    ----------
+    page_indexes
+        The pages (0-based), in order.
+
+    Returns
+    -------
+    str
+        The page numbers, separated by commas, or ``-`` when there are none.
+
+    Examples
+    --------
+    >>> _page_numbers([0, 2]), _page_numbers([])
+    ('1, 3', '-')
+    """
+
+    return ", ".join(str(index + 1) for index in page_indexes) or "-"
+
+
 def _page_text(index: int | None) -> str:
     """Write a page index, or a dash when there is none.
 
@@ -1929,6 +2103,33 @@ def _piece_entry(piece: ContinuingPiece, *, number: int) -> str:
     return f"<li><h5>Piece {number}</h5>{_definitions(lines)}</li>"
 
 
+def _place_links(places: Sequence[str]) -> str:
+    """Link each place to the card of the unit that holds it.
+
+    A place is a unit's ID, or a unit's ID followed by a list entry (``.2``), a table
+    row (``/r2``) or a table cell (``/r2/c1``).
+
+    Parameters
+    ----------
+    places
+        The places.
+
+    Returns
+    -------
+    str
+        An ``a`` element for each place, showing the place, separated by commas, or
+        ``-`` when there are none.
+    """
+
+    links = []
+    for place in places:
+        unit_id = re.split(r"[./]", place, maxsplit=1)[0]
+        links.append(
+            f'<a class="ref" href="#unit-{_escape(unit_id)}">{_escape(place)}</a>'
+        )
+    return ", ".join(links) or "-"
+
+
 def _profile_section(survey: PdfSurvey) -> str:
     """Show the profile later steps rely on.
 
@@ -1991,6 +2192,111 @@ def _profile_section(survey: PdfSurvey) -> str:
     return _section("profile", "Profile", labels + details + notes + markers + other)
 
 
+def _projection_place(issue: ReviewIssue) -> str:
+    """Show the window, value and places a projection issue names.
+
+    A check's issue names them in ``details`` as ``window``, ``pointer`` and
+    ``places``, and a ``values_differ`` or ``domain_invalid`` issue names a
+    ``pointer`` into ``domain.json``'s value. A verifier issue names its ``window``
+    and, in ``ref``, a JSON Pointer into that window's answer, or a place.
+
+    Parameters
+    ----------
+    issue
+        The issue, from projection.
+
+    Returns
+    -------
+    str
+        The window's ID as code, the pointer as code, and a link for each place, or
+        ``-`` when the issue names none of them.
+    """
+
+    details = issue.details
+    window, pointer, places = (
+        details.get("window"),
+        details.get("pointer"),
+        details.get("places"),
+    )
+    parts = []
+    if isinstance(window, str):
+        parts.append(f"<code>{_escape(window)}</code>")
+    if isinstance(pointer, str):
+        parts.append(_schema_path(pointer))
+    ref = details.get("ref")
+    if isinstance(ref, str) and (ref == "" or ref.startswith("/")):
+        parts.append(f"{_schema_path(ref)} in its answer")
+    elif isinstance(ref, str):
+        places = [ref]
+    if isinstance(places, list):
+        named = [place for place in places if isinstance(place, str)]
+        if named:
+            parts.append(_place_links(named))
+    return " ".join(parts) or "-"
+
+
+def _projection_section(domain: DomainFile, *, coverage: DomainCoverageFile) -> str:
+    """Show the filled domain, its windows and objects, and the coverage report.
+
+    Parameters
+    ----------
+    domain
+        The filled domain.
+    coverage
+        Its coverage report.
+
+    Returns
+    -------
+    str
+        The section's HTML, with the counts and what the verifier did, the filled
+        value as indented JSON, a table of the windows' answers, a table of the
+        objects, the places nothing cites, and the answers sent back for a verbatim
+        string and the fields that answers gave different values when there are
+        any. The step's review issues are in the review section.
+    """
+
+    uncited = Counter(
+        place.reason for section in coverage.sections for place in section.places
+    )
+    reasons = ", ".join(
+        f"{count} {_UNCITED_REASONS[reason]}" for reason, count in uncited.items()
+    )
+    issues = len(domain.issues)
+    counts = [
+        ("Windows", str(len(domain.answers))),
+        ("Objects", str(len(domain.objects))),
+        ("Verbatim strings", str(len(domain.strings))),
+        ("Uncited places", reasons or "none"),
+        ("Review issues", f"{issues} issue{'' if issues == 1 else 's'}"),
+        ("Verifier", _answers_verifier(domain.answers)),
+    ]
+    value = json.dumps(domain.value, ensure_ascii=False, indent=2)
+    parts = [
+        _definitions(counts),
+        "<h3>Filled domain</h3>",
+        f'<pre class="schema-json" dir="ltr"><code>{_escape(value)}</code></pre>',
+        "<h3>Windows</h3>",
+        _answers_table(domain.answers)
+        if domain.answers
+        else "<p>No unit was placed, so no window was filled.</p>",
+        "<h3>Objects</h3>",
+        _objects_table(domain.objects) if domain.objects else "<p>None.</p>",
+        "<h3>Uncited places</h3>",
+        _coverage_tables(coverage.sections),
+    ]
+    if coverage.verbatim_retries:
+        parts += [
+            "<h3>Answers sent back for a verbatim string</h3>",
+            _retries_table(coverage.verbatim_retries),
+        ]
+    if coverage.conflicts:
+        parts += [
+            "<h3>Fields given different values</h3>",
+            _conflicts_table(coverage.conflicts),
+        ]
+    return _section("projection", "Projection", "".join(parts))
+
+
 def _repeated_lines_table(facts: Facts, *, survey: PdfSurvey | None) -> str:
     """List the repeated lines and what the survey made of each.
 
@@ -2030,13 +2336,43 @@ def _repeated_lines_table(facts: Facts, *, survey: PdfSurvey | None) -> str:
     )
 
 
+def _retries_table(retries: list[VerbatimRetry]) -> str:
+    """List the answers sent back because a verbatim string differed from its text.
+
+    Parameters
+    ----------
+    retries
+        The coverage report's verbatim retries, in window order.
+
+    Returns
+    -------
+    str
+        A ``table`` element.
+    """
+
+    return _table(
+        caption=None,
+        headers=["Window", "Agent", "Answer", "Problems"],
+        rows=[
+            [
+                retry.window,
+                retry.agent,
+                str(retry.attempt),
+                _Html(_list([failure.message for failure in retry.failures])),
+            ]
+            for retry in retries
+        ],
+    )
+
+
 def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
     """Write a review issue's row in the review section, linked to where it is.
 
     A break's issue links to the break's card, and an assembly or translation issue
     to its page and to its unit's card when a unit applies. A domain schema issue,
-    which has no page, shows the section, unit, box, text or schema path it names.
-    Any other issue links to its page and to the box it names.
+    which has no page, shows the section, unit, box, text or schema path it names,
+    and a projection issue the window, value and places it names. Any other issue
+    links to its page and to the box it names.
 
     Parameters
     ----------
@@ -2049,11 +2385,13 @@ def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
     -------
     list[str]
         The issue's check, page or pages, item or unit, and message, or for a domain
-        schema issue, its check, what it names and its message.
+        schema or projection issue, its check, what it names and its message.
     """
 
     if issue.step == _SCHEMA_STEP:
         return [issue.check, _Html(_schema_place(issue)), issue.message]
+    if issue.step == _PROJECTION_STEP:
+        return [issue.check, _Html(_projection_place(issue)), issue.message]
     index, item_id = issue.page_index, issue.item_id
     if issue.step == _BREAKS_STEP and index is not None:
         place = _Html(
@@ -2103,6 +2441,8 @@ def _review_section(review: list[ReviewIssue], *, item_units: dict[str, str]) ->
         )
         if step == _SCHEMA_STEP:
             headers = ["Check", "Section, unit, box or schema path", "Issue"]
+        elif step == _PROJECTION_STEP:
+            headers = ["Check", "Window, value or place", "Issue"]
         else:
             place = "Pages" if step == _BREAKS_STEP else "Page"
             part = "Unit" if step in _UNIT_STEPS else "Item"
@@ -2188,12 +2528,12 @@ def _schema_entry(path: str | None, *, reason: str | None) -> str:
 
 
 def _schema_path(path: str) -> str:
-    """Show a schema path as code.
+    """Show a JSON Pointer, of a schema node or of a value, as code.
 
     Parameters
     ----------
     path
-        The JSON Pointer of a schema node.
+        The JSON Pointer.
 
     Returns
     -------
@@ -2868,6 +3208,12 @@ class ReportInputs:
     document: DocumentFile | None
     """The document, if the run assembled or reused one."""
 
+    domain: DomainFile | None
+    """The filled domain, if the run's projection wrote or reused one."""
+
+    domain_coverage: DomainCoverageFile | None
+    """The coverage report, with ``domain``."""
+
     facts: PdfFacts | None
     """The facts, if the run measured or reused them."""
 
@@ -2959,6 +3305,9 @@ def write_report(inputs: ReportInputs) -> Path:
         )
     if inputs.schema_notes is not None:
         parts.append(_schema_section(inputs.schema_notes))
+    domain, coverage = inputs.domain, inputs.domain_coverage
+    if domain is not None and coverage is not None:
+        parts.append(_projection_section(domain, coverage=coverage))
     parts.append("</main>")
 
     stylesheet = files("pydelity.report").joinpath("report.css").read_text("utf-8")

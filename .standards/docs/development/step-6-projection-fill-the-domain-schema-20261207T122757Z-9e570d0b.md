@@ -7,8 +7,8 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 `Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -594,7 +594,7 @@ from `.venv/bin`):
 
 ### DEV-007 — Projection section in report.html
 
-`Status`: `PENDING` `Depends On`: `DEV-006` `Acceptance`: `AC-030`
+`Status`: `DONE` `Depends On`: `DEV-006` `Acceptance`: `AC-030`
 
 **Goal**
 
@@ -606,6 +606,8 @@ conflicts), and projection's review issues under it.
 
 - `MODIFY` `src/pydelity/report/html.py`: a projection section and issue
   placement for `step="projection"`.
+- `MODIFY` `src/pydelity/pipeline/runner.py`: the report gets the run's domain
+  and coverage report.
 
 **Expected Outcome**
 
@@ -617,6 +619,48 @@ run that ended before projection has none.
 Lint, format, `ty` and `interrogate`; the existing report tests
 (`uv run pytest tests/pydelity/report -q`); and opening `report.html` of
 DEV-006's run.
+
+Evidence (2026-12-07, working tree on `928ebac` with DEV-007 uncommitted; tools
+from `.venv/bin` unless named):
+
+- `ruff check src`, `ruff format --check src`, `ty check`: all passed.
+  `interrogate src`: 100.0%. McCabe (`C901`) on `report/html.py` and
+  `pipeline/runner.py`: passed.
+- `pytest tests/pydelity/report -q -p no:randomly`: 7 passed, 6 failed, each
+  with `ProjectionError` because the stand-in has no projection route (the same
+  cause as DEV-006's 152). `pytest --doctest-modules src/pydelity/report`: 8
+  passed.
+- Stand-in output folder from DEV-006 (projection completed, 2 windows, 5
+  objects, 27 uncited places, 2 verbatim retries, 1 `verbatim` issue), rerun
+  with the scratch projection stand-in and `--yes`: every step reused and
+  `report.html` rewritten. Opened in the browser pane:
+  - "Projection" follows "Domain schema" with the counts (`Uncited places` reads
+    `27 sent in a window and not cited`; `Verifier` reads `no verifier ran`),
+    the filled domain as JSON, the windows table (`section:u-p0000-001` passed,
+    `section:u-p0001-005` `failed: verbatim`, each with its answer file), the
+    objects table (pointer, schema node, cited places linked to unit cards,
+    pages), one uncited-places table per section captioned with its heading
+    path, and "Answers sent back for a verbatim string" with both retries. No
+    conflicts table, since the run had none.
+  - Review issues has a "Projection" table, headed
+    `Check | Window, value or place | Issue`, whose `verbatim` row shows the
+    window, `/other_text/1/text` and a link to `u-p0001-006`.
+- Rendered directly: the conflicts table with a made-up conflict (kept value
+  first, then `not kept`, values as escaped JSON, cited places linked), and the
+  issue placement for a verifier issue whose `ref` is a pointer
+  (`... in its answer`), a place (linked), or `""` (the root), a `values_differ`
+  issue (pointer only), and an issue with no details (`-`).
+- Not run end to end: a report for a run that ends before projection. By the
+  code, only the projection step sets the run's domain, so with `--schema-only`
+  or a document-only run `ReportInputs.domain` stays `None` and the section is
+  left out.
+
+**Implementation Notes**
+
+- Uncited places are grouped by section, one table each, since a heading path
+  repeated on every row was hard to read.
+- A verifier issue's `ref` is shown as a pointer into the window's answer when
+  it is `""` or starts with `/`, and otherwise as a place.
 
 ---
 
@@ -641,5 +685,18 @@ DEV-006's run.
   Tester.
 - Real runs use the user's API keys only with their go-ahead and record estimate
   and spend.
+- Completion (2026-12-07, working tree on `928ebac` with DEV-007 uncommitted):
+  every step is `DONE`. `KEEP_GOING=1 just test`: 325 passed, 170 failed, the
+  same failures DEV-006 records (152 `ProjectionError` from the stand-in's
+  missing projection route, 18 asserting the step list, estimate lines or the
+  stand-in's message from before projection); doctests 70 passed, 1 skipped.
+  `just build`: passed (`twine check --strict`). `just test` and `just build`
+  ran outside the sandbox, which blocks uv's cache. Not run: the real Anthropic
+  run of `irs_form_1040a_1965_scan.pdf` (estimated about $1.24 for a fresh
+  `--no-pause` run), which waits for the user's go-ahead, so the sizing
+  constants in DEV-006's notes are unmeasured. For Tester: the stand-in needs a
+  projection route and canned window answers (`AC-033`); the scratch stand-in
+  used here answers a window by copying its first two units into `other_text`
+  and passes every verifier request.
 - Project references loaded: `NONE` (`.standards/project-references/developer/`
   does not exist).
