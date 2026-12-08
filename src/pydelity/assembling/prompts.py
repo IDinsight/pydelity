@@ -55,6 +55,7 @@ from pydelity.extracting.rendering import GRID, points_box_to_grid
 from pydelity.extracting.schemas import PageFile
 from pydelity.review import CheckFailure
 from pydelity.surveying.schemas import ItemKind
+from pydelity.utils.prompts import PromptPair
 from pydelity.verifying.prompts import (
     VERDICT_RULES,
     break_page_text,
@@ -509,22 +510,6 @@ class DecisionPrompts:
 
 
 @dataclass(frozen=True)
-class OutlinePrompts:
-    """The instructions and text part of the outline's request.
-
-    Attributes
-    ----------
-    system_message
-        The instructions.
-    text
-        The text sent after the PDF. Its first line names the request.
-    """
-
-    system_message: str
-    text: str
-
-
-@dataclass(frozen=True)
 class PlainBatch:
     """The texts one plain-version or translation request carries.
 
@@ -541,22 +526,6 @@ class PlainBatch:
     number: int
     texts: list[PlainSent]
     total: int
-
-
-@dataclass(frozen=True)
-class PlainPrompts:
-    """The instructions and text of a plain-version request.
-
-    Attributes
-    ----------
-    system_message
-        The instructions.
-    text
-        The request's only content. Its first line names the request.
-    """
-
-    system_message: str
-    text: str
 
 
 def arbiter_instructions(instructions: str | None) -> str:
@@ -706,9 +675,7 @@ def joiner_instructions(instructions: str | None) -> str:
     return with_user_instructions(system_message, instructions, subject="assembly")
 
 
-def outline_request(
-    context: OutlineContext, *, instructions: str | None
-) -> OutlinePrompts:
+def outline_request(context: OutlineContext, *, instructions: str | None) -> PromptPair:
     """Write the messages of the outline's request.
 
     Parameters
@@ -720,8 +687,9 @@ def outline_request(
 
     Returns
     -------
-    OutlinePrompts
-        The instructions and the text sent after the PDF.
+    PromptPair
+        The instructions and the text sent after the PDF. The text's first line names
+        the request.
     """
 
     pages = context.pages
@@ -757,7 +725,9 @@ def outline_request(
         + "\nThe survey's profile of the PDF, as one line of JSON:\n"
         + json_line(context.profile.model_dump(mode="json"))
     )
-    return OutlinePrompts(system_message=outliner_instructions(instructions), text=text)
+    return PromptPair(
+        system_message=outliner_instructions(instructions), user_message=text
+    )
 
 
 def outliner_instructions(instructions: str | None) -> str:
@@ -837,7 +807,7 @@ def plain_batches(texts: Sequence[tuple[str, Text]]) -> list[PlainBatch]:
 
 def plain_request(
     batch: PlainBatch, *, instructions: str | None, subject: str
-) -> PlainPrompts:
+) -> PromptPair:
     """Write the messages of a plain-version request.
 
     Parameters
@@ -852,18 +822,18 @@ def plain_request(
 
     Returns
     -------
-    PlainPrompts
-        The instructions and the text, which lists each text as one line of JSON
-        that starts with its ID.
+    PromptPair
+        The instructions and the request's only content, whose first line names the
+        request and which lists each text as one line of JSON that starts with its ID.
     """
 
     lines = "\n".join(
         json_line({"id": sent.id, "language": sent.language, "text": sent.text})
         for sent in batch.texts
     )
-    return PlainPrompts(
+    return PromptPair(
         system_message=simplifier_instructions(instructions, subject=subject),
-        text=f"Plain versions, batch {batch.number} of {batch.total}.\n\n"
+        user_message=f"Plain versions, batch {batch.number} of {batch.total}.\n\n"
         f"The texts, one per line:\n{lines}",
     )
 

@@ -7,8 +7,8 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 `Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`PROPOSED` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
-`NONE`
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -1006,7 +1006,7 @@ and a stand-in run of `irs_form_1040a_1965_scan.pdf` through projection
 
 ### DEV-012 — Shared `PromptPair` for the outline, plain-version and translation requests
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-050`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-050`
 
 **Goal**
 
@@ -1036,9 +1036,30 @@ Lint, format, `ty` and `interrogate`; the suite; a Python call that renders each
 of the three requests for a stand-in output folder before the change (stashed)
 and after, and compares them.
 
+Evidence (2026-12-08, working tree on `3550fcb` with DEV-012 and DEV-013
+uncommitted; tools from `.venv/bin`):
+
+- `ruff check src`, `ruff format --check src`, `ty check`: all passed.
+  `interrogate src`: 100.0%.
+- `pytest -q -n 8 -p no:randomly tests`: 516 passed.
+  `pytest --doctest-modules src`: 72 passed, 1 skipped.
+- A scratch script ran `irs_form_1040a_1965_scan.pdf` through every step on the
+  stand-in (`MockProviders` with every fixture answer, no spend), on
+  `anthropic:claude-opus-5-5` and then `openai:gpt-6.2-astra`, with `pause` off,
+  `translate_to` `fr` and the verifiers of assembly, translation, the domain
+  schema and projection on, and saved every model request's texts (upload IDs
+  masked). Run before the change and after: 36 requests each time (outline 2,
+  plain versions 4, translation 2, their verifiers 8, the other steps' 20), and
+  the two sets are identical.
+- `OutlinePrompts`, `PlainPrompts` and `TranslationPrompts` no longer exist; no
+  `prompts.py` module defines a class with a system message and one user text
+  other than `PromptPair`.
+- Generated reference pages: `scripts/generate_reference_docs.py` gives the same
+  pages with and without the changes to `src` (DEV-012 and DEV-013 together).
+
 ### DEV-013 — Detect a context-window rejection and cut a page range
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`:
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`:
 `AC-043, AC-047, AC-048, AC-049`
 
 **Goal**
@@ -1068,8 +1089,42 @@ Nothing catches the error yet, so no run changes until DEV-014.
 **Self-Check**
 
 Lint, format, `ty` and `interrogate`; the suite; a Python call through
-`LedgerModel` with a PydanticAI `FunctionModel` that raises the error, and one
-that cuts a range of `tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf`.
+`LedgerModel` with a local server that rejects requests with each provider's
+context-window error, and one that cuts a range of
+`tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf`.
+
+Evidence (2026-12-08, working tree on `3550fcb` with DEV-012 and DEV-013
+uncommitted; tools from `.venv/bin`):
+
+- Lint, format, `ty`, `interrogate`, the suite and the doctests: as in DEV-012.
+- Scratch script with a local HTTP server that answers every request with HTTP
+  400 (no spend), through `build_model` and real PydanticAI provider models on
+  `anthropic:claude-opus-5-5` and `openai:gpt-6.2-astra`:
+  - Anthropic's `invalid_request_error` with `prompt is too long: ...` and
+    OpenAI's error with code `context_length_exceeded` raise `ProviderError`
+    with `context_window_exceeded` true and status 400, for the whole PDF and
+    for a range. Another 400 on each provider gives false. No `cost.jsonl` is
+    written for any of them.
+  - A request through `for_range` for page index 1 reads:
+    `... The request was for survey, surveyor, page 2 (index 1). The request carried those pages of irs_form_1040a_1965_scan.pdf as a PDF of their own (1 page, 38,542 bytes).`
+  - `cut_pages` on the `PdfWorker`: indexes 0 to 1 give a 2-page PDF, index 1
+    alone a 1-page PDF labeled `page 2 (index 1)`, and indexes 1 to 2 raise
+    `ValueError` naming the PDF and its 2 pages.
+  - The hold for one request with a PDF part and no output tokens: $0.062276
+    with the whole 2-page PDF, $0.03114 through `for_range` with the 1-page
+    range. Its `cost.jsonl` target is `page 2 (index 1)`.
+- Limitation: nothing catches the error yet, so no run changes until DEV-014.
+
+**Implementation Notes**
+
+- `ProviderError(context_window_exceeded=...)` defaults to false, since upload
+  errors also build a `ProviderError` and are never about the context window.
+- A range request's `LedgerContext` keeps the step's PDF in `pdf` and the range
+  in `pdf_range`, so messages name the source PDF and holds count the range's
+  pages. `for_range` sets the target to the range's label, such as
+  `pages 3 to 5 (indexes 2 to 4)`.
+- `cut_pages` takes the open PyMuPDF document, so it runs through
+  `PdfWorker.call` without a second open of the source.
 
 ### DEV-014 — Text in place of PDF pages for the outline and the domain schema
 
@@ -1289,5 +1344,9 @@ before the handoff to Tester.
 - No step of this revision sends a real model request. Self-checks use local
   stand-ins. Real runs for `AC-038` and `AC-046` are the user's, with their API
   keys and go-ahead.
+- Approval (2026-12-08): the user approved this revision and its new names, and
+  asked for DEV-012 and DEV-013 first, together in one stepwise pause, then
+  DEV-009 onward. Every `PROMPT_VERSION` and output `schema_version` stays at 1
+  for every step of this revision.
 - Project references loaded: `NONE` (`.standards/project-references/developer/`
   does not exist).

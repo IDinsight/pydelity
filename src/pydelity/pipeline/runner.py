@@ -3565,6 +3565,7 @@ async def _step_model(
         ledger_path=run.config.output_folder / LEDGER_FILE_NAME,
         page_index=None,
         pdf=pdf,
+        pdf_range=None,
         run_id=run.run_id,
         step=step,
         target=None,

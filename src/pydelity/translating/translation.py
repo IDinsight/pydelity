@@ -1833,7 +1833,7 @@ def translation_plain_request_sizes(
         )
         sizes.append(
             _text_size(
-                len(prompts.system_message) + len(prompts.text) + answer_format,
+                len(prompts.system_message) + len(prompts.user_message) + answer_format,
                 answered=answered,
             )
         )
@@ -1898,7 +1898,7 @@ def translation_request_sizes(plan: TranslationPlan) -> list[AssemblyRequestSize
         )
         sizes.append(
             _text_size(
-                len(prompts.system_message) + len(prompts.text) + answer_format,
+                len(prompts.system_message) + len(prompts.user_message) + answer_format,
                 answered=planned.saved is not None,
             )
         )

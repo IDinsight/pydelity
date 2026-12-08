@@ -119,6 +119,9 @@ class ProviderError(PydelityError):
     ----------
     message
         The error's text: the provider and model, then the provider's message.
+    context_window_exceeded
+        Whether the provider rejected the request as longer than the model's context
+        window.
     model
         The model ID the request was for.
     provider
@@ -140,6 +143,7 @@ class ProviderError(PydelityError):
         self,
         message: str,
         *,
+        context_window_exceeded: bool = False,
         model: str,
         provider: str,
         provider_message: str,
@@ -150,6 +154,7 @@ class ProviderError(PydelityError):
         """Set the error's message and fields."""
 
         super().__init__(message)
+        self.context_window_exceeded = context_window_exceeded
         self.model = model
         self.provider = provider
         self.provider_message = provider_message

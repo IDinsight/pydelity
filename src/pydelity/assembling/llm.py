@@ -598,7 +598,7 @@ async def ask_outliner(
         model=model,
         on_attached=on_attached,
         pdf=pdf,
-        texts=[prompts.text],
+        texts=[prompts.user_message],
         where=f"{OUTLINE_LABEL}, {OUTLINER}",
     )
     return OutlineResult(
@@ -648,7 +648,7 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
     )
     result = await run_agent(
         created,
-        content=[prompts.text, CachePoint()],
+        content=[prompts.user_message, CachePoint()],
         model=model,
         where=f"{plain_label(batch)}, {SIMPLIFIER}",
     )
@@ -1073,7 +1073,7 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
         on_attached=on_attached,
         pdf=pdf,
         texts=[
-            outline_request(context, instructions=None).text,
+            outline_request(context, instructions=None).user_message,
             review_text(answer, failures=run_outline_checks(answer, context)),
         ],
         where=label,
@@ -1144,7 +1144,7 @@ async def verify_plain(
     result = await run_agent(
         created,
         content=[
-            plain_request(batch, instructions=None, subject=model.step).text,
+            plain_request(batch, instructions=None, subject=model.step).user_message,
             review_text(answer, failures=run_plain_checks(answer, batch.texts)),
             CachePoint(),
         ],

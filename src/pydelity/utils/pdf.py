@@ -1,7 +1,9 @@
-"""Opening a PDF and reading its text.
+"""Opening a PDF, reading its text and cutting out some of its pages.
 
 `open_pdf` checks that a PDF can be read and measures its identity. `TEXT_FLAGS` is how
 every part of pydelity reads a page's stored text, so they all read the same text.
+`cut_pages` saves consecutive pages of a PDF as a PDF of their own, for a request that
+carries only those pages.
 """
 
 # Standard Library
@@ -108,6 +110,107 @@ class PdfInfo:
         """The PDF's file name, without its folder."""
 
         return self.path.name
+
+
+@dataclass(frozen=True)
+class PdfRange:
+    """Consecutive pages of a PDF, saved as a PDF of their own.
+
+    Attributes
+    ----------
+    first
+        The first page's index in the source PDF (0-based).
+    last
+        The last page's index in the source PDF.
+    pdf
+        The PDF that holds only these pages, with its own path, size, page count and
+        SHA-256.
+    source
+        The PDF the pages were cut from.
+    """
+
+    first: int
+    last: int
+    pdf: PdfInfo
+    source: PdfInfo
+
+    @property
+    def label(self) -> str:
+        """Name the pages by their 1-based numbers and their 0-based indexes.
+
+        Returns
+        -------
+        str
+            Such as ``pages 3 to 5 (indexes 2 to 4)``, or ``page 3 (index 2)`` for a
+            single page.
+        """
+
+        if self.first == self.last:
+            return f"page {self.first + 1} (index {self.first})"
+        return (
+            f"pages {self.first + 1} to {self.last + 1} "
+            f"(indexes {self.first} to {self.last})"
+        )
+
+
+def cut_pages(
+    document: pymupdf.Document,
+    *,
+    first: int,
+    folder: Path,
+    last: int,
+    source: PdfInfo,
+) -> PdfRange:
+    """Save consecutive pages of an open PDF as a PDF of their own.
+
+    The new PDF is written to ``folder``, named after the source and the pages. Run
+    this on the thread that holds the open PDF, such as through
+    `pydelity.extracting.rendering.PdfWorker.call`.
+
+    Parameters
+    ----------
+    document
+        The open source PDF.
+    first
+        The first page to keep (0-based).
+    folder
+        The folder to write the new PDF to, such as a temporary folder.
+    last
+        The last page to keep (0-based), at least ``first``.
+    source
+        The source PDF's identity, which ``document`` was opened from.
+
+    Returns
+    -------
+    PdfRange
+        The pages, with the new PDF's identity.
+
+    Raises
+    ------
+    ValueError
+        If the pages are not in the source PDF or ``last`` comes before ``first``.
+
+    Examples
+    --------
+    ::
+
+        async with PdfWorker(pdf.path) as worker:
+            pages = await worker.call(
+                partial(cut_pages, first=2, folder=folder, last=4, source=pdf)
+            )
+        pages.pdf.page_count  # 3
+    """
+
+    if not 0 <= first <= last < document.page_count:
+        raise ValueError(
+            f"{source.name}: cannot cut page indexes {first} to {last} from a PDF of "
+            f"{document.page_count} pages"
+        )
+    path = folder / f"{source.path.stem}-pages-{first:04d}-{last:04d}.pdf"
+    with pymupdf.open() as part:
+        part.insert_pdf(document, from_page=first, to_page=last)
+        part.save(path, deflate=True, garbage=3)
+    return PdfRange(first=first, last=last, pdf=open_pdf(path), source=source)
 
 
 def open_pdf(path: Path) -> PdfInfo:

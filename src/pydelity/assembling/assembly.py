@@ -2125,7 +2125,7 @@ def _plan_outline(
         pdf_sha256=inputs.pdf_sha256,
         prompt_version=PROMPT_VERSION,
         settings=_settings(config),
-        text=outline_request(context, instructions=instructions).text,
+        text=outline_request(context, instructions=instructions).user_message,
     )
     expected = _answer_fingerprint(outline_inputs)
     return PlannedOutline(
@@ -3082,7 +3082,7 @@ def outline_request_size(plan: AssemblyPlan) -> AssemblyRequestSize | None:
     return AssemblyRequestSize(
         answered=answered,
         chars=len(prompts.system_message)
-        + len(prompts.text)
+        + len(prompts.user_message)
         + len(json.dumps(OutlineAnswer.model_json_schema())),
         images=0,
         pdf_pages=len(plan.pages),
@@ -3150,7 +3150,9 @@ def plain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
         sizes.append(
             AssemblyRequestSize(
                 answered=planned.saved is not None,
-                chars=len(prompts.system_message) + len(prompts.text) + answer_format,
+                chars=len(prompts.system_message)
+                + len(prompts.user_message)
+                + answer_format,
                 images=0,
                 pdf_pages=0,
             )
