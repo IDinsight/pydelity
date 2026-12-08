@@ -1,21 +1,44 @@
 """Projection's checks on a window's answer, and the form quotes are compared in.
 
-Code walks an answer with the domain schema in use, following ``$ref``. At an
-``anyOf`` it takes the first choice the value fits. An answer holds the domain's root
-object. Its target is each value that sits at the schema node the window's path
-names, and a value is at or below the target when it, or a value that holds it, is
-such a value.
+The checks, the merge and the validation of ``domain.json`` walk a value with the
+domain schema in use in one way:
+
+- A value's nodes are the node it sits at, each node its ``$ref`` leads to, and the
+  chosen choices of each ``anyOf`` among them, each with its own ``$ref`` chain and
+  ``anyOf`` in turn. The value is checked against the keywords of each of its nodes.
+  A property of an object is walked with every node that the object's nodes name it
+  with in ``properties``, and an item of an array with its nodes' ``items``. A value
+  that no node describes fits any value.
+- An ``anyOf`` choice fits when walking the value with that choice alone finds
+  nothing wrong, and every choice that fits is chosen. When none fits, the closest
+  choice is chosen. Among the choices whose ``type`` along their ``$ref`` chain
+  admits the value's JSON type, it is the one whose walk finds the fewest problems,
+  the earliest when tied. When no choice admits it, one problem says that the value
+  fits none of the choices.
+- Where one of a value's nodes is a string copied word for word, a JSON object is a
+  copy or a quote. Every other JSON object is a record. A record's citation property
+  holds its own citations and is never checked against ``properties``, ``required``
+  or ``additionalProperties``. Its schema node is the innermost object node of the
+  earliest chosen choice that has one, else the last object node along its
+  ``$ref`` chain, else none.
+- An array's keys come from the first ``x-key`` among its nodes.
+- An answer holds the domain's root object. Its target is the outermost value one of
+  whose nodes is the schema node the window's path names, and a value is at or below
+  the target when it, or a value that holds it, is that value.
+- Keyword values outside the accepted subset, such as an unknown type name, are
+  ignored, so walking never raises.
 
 Every answer and every verifier correction gets four checks, in this order:
 
-- ``shape``: every value fits the answer form (types, ``enum``, ``properties`` with
-  ``additionalProperties: false``, ``items``, ``anyOf``, ``$ref``, and the copy and
-  quote forms). ``required`` holds at or below the target. Above it, only the key
-  fields of each item of an array keyed by fields are required.
+- ``shape``: every value fits its nodes in the answer form (types, ``enum``,
+  ``properties`` with ``additionalProperties: false``, ``items``, ``anyOf``,
+  ``$ref``, and the copy and quote forms). ``required`` holds at or below the target.
+  Above it, a record that is an item of an array keyed by fields needs only its key
+  fields.
 - ``places``: every place the answer names, in a citation, a copy or a quote's
   ``from``, is in ``document.json`` and in the window or its context.
-- ``citations``: every object at or below the target, and every item of an array
-  keyed by position, cites at least one place.
+- ``citations``: every record at or below the target, and every record that is an
+  item of an array keyed by position, cites at least one place.
 - ``verbatim``: a copy names a place with exactly one printed text. A quote is not
   empty in the comparison form, and in that form it is part of the text of the places
   it comes from, joined by line breaks in reading order.
@@ -36,7 +59,7 @@ import re
 import unicodedata
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Literal
 
 # Third Party Library
@@ -45,7 +68,7 @@ from pydantic import JsonValue
 # Package Library
 from pydelity.assembling.schemas import DocumentFile, ProjectionCheckResult
 from pydelity.projecting.places import Place, Window
-from pydelity.projecting.prompts import citation_property
+from pydelity.projecting.prompts import citation_property, object_node
 from pydelity.proposing.validators import (
     POSITION_KEY,
     escape,
@@ -81,6 +104,55 @@ _TYPE_NAMES = {
 _WHITESPACE = re.compile(r"\s+")
 
 
+@dataclass(frozen=True)
+class _Nodes:
+    """The schema nodes a value takes from one node it sits at.
+
+    Attributes
+    ----------
+    choices
+        What it takes from each chosen ``anyOf`` choice along ``links``, in order.
+    links
+        The node and each node its ``$ref`` leads to, with their JSON Pointers.
+    """
+
+    choices: tuple["_Nodes", ...]
+    links: tuple[tuple[str, _Node], ...]
+
+    def every(self) -> list[tuple[str, _Node]]:
+        """List every node, ``links`` first, then each chosen choice's in turn.
+
+        Returns
+        -------
+        list[tuple[str, _Node]]
+            Each node with its JSON Pointer.
+        """
+
+        return [
+            *self.links,
+            *(found for choice in self.choices for found in choice.every()),
+        ]
+
+    def object_path(self) -> str | None:
+        """Give the JSON Pointer of the innermost object node.
+
+        Returns
+        -------
+        str | None
+            The innermost object node of the earliest chosen choice that has one,
+            else the last object node along ``links``, else ``None``.
+        """
+
+        for choice in self.choices:
+            found = choice.object_path()
+            if found is not None:
+                return found
+        return next(
+            (pointer for pointer, node in reversed(self.links) if object_node(node)),
+            None,
+        )
+
+
 @dataclass
 class _Walk:
     """What walking a value with the schema has found so far.
@@ -96,55 +168,38 @@ class _Walk:
         ``domain.json``.
     schema
         The domain schema in use.
+    active
+        Each ``anyOf`` choice being applied, by the value's JSON Pointer and the
+        choice's. A choice that leads back to itself at one value adds nothing.
+        Shared with the walks of single choices.
     arrays
         What each array asks of its items, by the array's JSON Pointer.
+    bad_forms
+        The JSON Pointer of each object given for a verbatim string that is neither a
+        copy nor a quote.
     cited
         Each value that names places, by its JSON Pointer, in the order reached.
     problems
         For each value that does not fit, by its JSON Pointer and what is wrong, the
         JSON Pointer of the schema node that found it, in the order found.
+    trials
+        What walking a value with one ``anyOf`` choice alone found wrong, by the
+        value's JSON Pointer, the choice's, whether the value is at or below the
+        target, and what its array asks of it. Shared with the walks of single
+        choices, so each is walked once.
     """
 
     cite: str | None
     path: str
     schema: _Node
+    active: set[tuple[str, str]] = field(default_factory=set)
     arrays: "dict[str, ArrayItems]" = field(default_factory=dict)
+    bad_forms: set[str] = field(default_factory=set)
     cited: "dict[str, Cited]" = field(default_factory=dict)
     problems: dict[tuple[str, str], str] = field(default_factory=dict)
-
-    def absorb(self, other: "_Walk") -> None:
-        """Take what a walk of one ``anyOf`` choice found, once it fits.
-
-        Parameters
-        ----------
-        other
-            The walk of the choice.
-        """
-
-        self.arrays.update(other.arrays)
-        for cited in other.cited.values():
-            self.add(cited)
-
-    def add(self, cited: "Cited") -> None:
-        """Record a value that names places, once for each JSON Pointer.
-
-        Parameters
-        ----------
-        cited
-            The value. Reached again by another schema node, it is at or below the
-            target, or an item of an array keyed by position, when either visit
-            says so, and its schema node is the last one reached.
-        """
-
-        found = self.cited.get(cited.pointer)
-        if found is not None:
-            cited = replace(
-                found,
-                positional=found.positional or cited.positional,
-                schema_path=cited.schema_path or found.schema_path,
-                target=found.target or cited.target,
-            )
-        self.cited[cited.pointer] = cited
+    trials: "dict[tuple[str, str, bool, ArrayItems], tuple[tuple[str, str], ...]]" = (
+        field(default_factory=dict)
+    )
 
     def fail(self, pointer: str, text: str, *, schema: str) -> None:
         """Record a value that does not fit, once for each location and problem.
@@ -167,11 +222,13 @@ class _Walk:
         Returns
         -------
         AnswerWalk
-            The arrays, cited values and problems found.
+            The arrays, malformed copies and quotes, cited values and problems
+            found.
         """
 
         return AnswerWalk(
             arrays=dict(self.arrays),
+            bad_forms=frozenset(self.bad_forms),
             cited=dict(self.cited),
             problems=[
                 Problem(pointer=pointer, schema_path=schema, text=text)
@@ -185,10 +242,17 @@ class _Walk:
         Returns
         -------
         _Walk
-            A walk with the same citation property, path and schema.
+            A walk with the same citation property, path and schema, which shares
+            the choices being applied and the walks of single choices.
         """
 
-        return _Walk(cite=self.cite, path=self.path, schema=self.schema)
+        return _Walk(
+            active=self.active,
+            cite=self.cite,
+            path=self.path,
+            schema=self.schema,
+            trials=self.trials,
+        )
 
 
 @dataclass(frozen=True)
@@ -199,14 +263,18 @@ class AnswerWalk:
     ----------
     arrays
         What each array asks of its items, by the array's JSON Pointer in the value.
+    bad_forms
+        The JSON Pointer of each object given for a verbatim string that is neither a
+        copy nor a quote.
     cited
-        Each object, copy and quote, by its JSON Pointer in the value, in the order
+        Each record, copy and quote, by its JSON Pointer in the value, in the order
         reached.
     problems
         Each value that does not fit, in the order found.
     """
 
     arrays: "dict[str, ArrayItems]"
+    bad_forms: frozenset[str]
     cited: "dict[str, Cited]"
     problems: "list[Problem]"
 
@@ -220,27 +288,24 @@ class ArrayItems:
     keys
         The fields that tell the items apart, for an array keyed by fields; empty
         for any other array.
-    objects
-        Whether the schema's items are objects.
     positional
         Whether the array is keyed by position.
     """
 
     keys: tuple[str, ...] = ()
-    objects: bool = False
     positional: bool = False
 
 
 @dataclass(frozen=True)
 class Cited:
-    """A value that names places: an object, a copy or a quote.
+    """A value that names places: a record, a copy or a quote.
 
     Attributes
     ----------
     kind
-        What the value is.
+        What the value is. A record is an ``object``.
     places
-        The places it names: an object's citations, a copy's place or a quote's
+        The places it names: a record's citations, a copy's place or a quote's
         ``from``.
     pointer
         Its JSON Pointer.
@@ -249,8 +314,8 @@ class Cited:
     quote
         A quote's text, else ``None``.
     schema_path
-        For an object, the JSON Pointer of the schema node it matches, after
-        following ``$ref``; else ``None``.
+        For a record, the JSON Pointer of its schema node, after following ``$ref``.
+        ``None`` for a copy, a quote, or a record that no object node describes.
     target
         Whether it is at or below the target.
     """
@@ -281,6 +346,38 @@ class Problem:
     pointer: str
     schema_path: str
     text: str
+
+
+def _admits(walk: _Walk, value: JsonValue, *, node: _Node, pointer: str) -> bool:
+    """Tell whether an ``anyOf`` choice's types admit a value's JSON type.
+
+    Parameters
+    ----------
+    walk
+        The walk.
+    value
+        The value.
+    node
+        The choice.
+    pointer
+        The choice's JSON Pointer in the schema.
+
+    Returns
+    -------
+    bool
+        Whether every node along the choice's ``$ref`` chain that has a ``type``
+        names one the value is of. In an answer, a string copied word for word
+        admits an object, as a copy or a quote.
+    """
+
+    for _, linked in _chain(pointer, node=node, schema=walk.schema):
+        types = _types(linked)
+        copies = walk.cite is not None and _verbatim_node(linked)
+        if not types or (copies and isinstance(value, dict)):
+            continue
+        if not any(_fits(value, name=name) for name in types):
+            return False
+    return True
 
 
 def _chain(pointer: str, *, node: _Node, schema: _Node) -> list[tuple[str, _Node]]:
@@ -314,6 +411,160 @@ def _chain(pointer: str, *, node: _Node, schema: _Node) -> list[tuple[str, _Node
     return chain
 
 
+def _check_node(  # noqa: PLR0913 - each fact a value is checked with
+    walk: _Walk, value: JsonValue, *, at: str, node: _Node, pointer: str, copies: bool
+) -> None:
+    """Check a value against one schema node's ``type`` and ``enum``.
+
+    Parameters
+    ----------
+    walk
+        The walk.
+    value
+        The value.
+    at
+        Its JSON Pointer.
+    node
+        The schema node.
+    pointer
+        The node's JSON Pointer in the schema.
+    copies
+        Whether the value is a string copied word for word in an answer, given as a
+        copy or a quote. Its ``string`` type then takes either form, and ``enum``,
+        which applies to the text the copy or quote gives, is left to the
+        validation of ``domain.json``.
+    """
+
+    types = _types(node)
+    names = (
+        ["copy" if name == "string" else name for name in types] if copies else types
+    )
+    problem = _types_problem(value, names=names) if names else None
+    if problem is not None:
+        walk.fail(at, problem, schema=pointer)
+    enum = node.get("enum")
+    if copies or not isinstance(enum, list):
+        return
+    if not any(_equal(value, other) for other in enum):
+        values = ", ".join(json_line(other) for other in enum)
+        walk.fail(at, f"{json_line(value)} is not one of {values}", schema=pointer)
+
+
+def _choose(  # noqa: PLR0913 - each fact a value is walked with
+    walk: _Walk,
+    value: JsonValue,
+    *,
+    at: str,
+    item: ArrayItems,
+    node: _Node,
+    pointer: str,
+    target: bool,
+) -> list[tuple[str, _Node]]:
+    """Choose the choices of a node's ``anyOf`` that a value takes.
+
+    Parameters
+    ----------
+    walk
+        The walk.
+    value
+        The value.
+    at
+        Its JSON Pointer.
+    item
+        What its array asks of it, when it is an item of an array.
+    node
+        The schema node, which may hold an ``anyOf``.
+    pointer
+        The node's JSON Pointer in the schema.
+    target
+        Whether the value is at or below the target.
+
+    Returns
+    -------
+    list[tuple[str, _Node]]
+        Each choice the value fits, with its JSON Pointer. When it fits none, the
+        closest choice that admits its JSON type. When none admits it, nothing, and
+        a problem names each choice's first problem. Nothing for a node with no
+        ``anyOf`` of schema nodes.
+    """
+
+    choices = node.get("anyOf")
+    if not isinstance(choices, list):
+        return []
+    options: list[tuple[str, _Node]] = [
+        (f"{pointer}/anyOf/{index}", choice)
+        for index, choice in enumerate(choices)
+        if isinstance(choice, Mapping)
+    ]
+    tried = [
+        (
+            link,
+            choice,
+            _trial(
+                walk, value, at=at, item=item, node=choice, pointer=link, target=target
+            ),
+        )
+        for link, choice in options
+    ]
+    fitting = [(link, choice) for link, choice, problems in tried if not problems]
+    if fitting or not tried:
+        return fitting
+    admitted = [
+        (len(problems), order, link, choice)
+        for order, (link, choice, problems) in enumerate(tried)
+        if _admits(walk, value, node=choice, pointer=link)
+    ]
+    if admitted:
+        _, _, link, choice = min(admitted, key=lambda found: found[:2])
+        return [(link, choice)]
+    notes = [
+        f"Choice {order + 1}, at {_where(problems[0][0])}: {problems[0][1]}."
+        for order, (_, _, problems) in enumerate(tried)
+    ]
+    walk.fail(
+        at,
+        " ".join(['the value fits none of the "anyOf" choices.', *notes]),
+        schema=pointer,
+    )
+    return []
+
+
+def _closed_problems(
+    walk: _Walk,
+    value: Mapping[str, JsonValue],
+    *,
+    at: str,
+    nodes: Sequence[tuple[str, _Node]],
+) -> None:
+    """Check a record's properties against each node's ``additionalProperties``.
+
+    Parameters
+    ----------
+    walk
+        The walk.
+    value
+        The record.
+    at
+        Its JSON Pointer.
+    nodes
+        Its schema nodes, with their JSON Pointers.
+    """
+
+    names = [name for name in value if walk.cite is None or name != walk.cite]
+    for pointer, node in nodes:
+        if node.get("additionalProperties") is not False:
+            continue
+        properties = node.get("properties")
+        named = properties if isinstance(properties, Mapping) else {}
+        for name in names:
+            if name not in named:
+                walk.fail(
+                    at,
+                    f"{json_line(name)} is not a property of this object",
+                    schema=pointer,
+                )
+
+
 def _copy_or_quote(
     walk: _Walk, value: Mapping[str, JsonValue], *, at: str, pointer: str, target: bool
 ) -> None:
@@ -337,16 +588,14 @@ def _copy_or_quote(
     quote = value.get("quote")
     sources = value.get("from")
     if set(value) == {"copy"} and isinstance(place, str):
-        walk.add(
-            Cited(
-                kind="copy",
-                places=(place,),
-                pointer=at,
-                positional=False,
-                quote=None,
-                schema_path=None,
-                target=target,
-            )
+        walk.cited[at] = Cited(
+            kind="copy",
+            places=(place,),
+            pointer=at,
+            positional=False,
+            quote=None,
+            schema_path=None,
+            target=target,
         )
     elif (
         set(value) == {"from", "quote"}
@@ -355,18 +604,17 @@ def _copy_or_quote(
         and sources
         and all(isinstance(source, str) for source in sources)
     ):
-        walk.add(
-            Cited(
-                kind="quote",
-                places=tuple(source for source in sources if isinstance(source, str)),
-                pointer=at,
-                positional=False,
-                quote=quote,
-                schema_path=None,
-                target=target,
-            )
+        walk.cited[at] = Cited(
+            kind="quote",
+            places=tuple(source for source in sources if isinstance(source, str)),
+            pointer=at,
+            positional=False,
+            quote=quote,
+            schema_path=None,
+            target=target,
         )
     else:
+        walk.bad_forms.add(at)
         walk.fail(
             at,
             f"expected {_FORMS} with nothing else and at least one place in "
@@ -633,6 +881,178 @@ def _quote_problem(
     )
 
 
+def _required_problems(  # noqa: PLR0913 - each fact a record is checked with
+    walk: _Walk,
+    value: Mapping[str, JsonValue],
+    *,
+    at: str,
+    home: str,
+    item: ArrayItems,
+    nodes: Sequence[tuple[str, _Node]],
+    target: bool,
+) -> None:
+    """Check that a record has the properties it needs.
+
+    Parameters
+    ----------
+    walk
+        The walk.
+    value
+        The record.
+    at
+        Its JSON Pointer.
+    home
+        The JSON Pointer of the schema node that asks for the key fields.
+    item
+        What its array asks of it, when it is an item of an array.
+    nodes
+        Its schema nodes, with their JSON Pointers.
+    target
+        Whether the record is at or below the target, where each node's
+        ``required`` holds. Above it, a record needs only the key fields of its
+        array.
+    """
+
+    if not target:
+        for name in item.keys:
+            if name not in value:
+                walk.fail(at, f"the object has no {json_line(name)}", schema=home)
+        return
+    for pointer, node in nodes:
+        required = node.get("required")
+        for name in required if isinstance(required, list) else []:
+            if isinstance(name, str) and name not in value:
+                walk.fail(at, f"the object has no {json_line(name)}", schema=pointer)
+
+
+def _tree(  # noqa: PLR0913 - each fact a value is walked with
+    walk: _Walk,
+    value: JsonValue,
+    *,
+    at: str,
+    chain: Sequence[tuple[str, _Node]],
+    item: ArrayItems,
+    target: bool,
+) -> _Nodes:
+    """Find the schema nodes a value takes from one node it sits at.
+
+    Parameters
+    ----------
+    walk
+        The walk.
+    value
+        The value.
+    at
+        Its JSON Pointer.
+    chain
+        The node and each node its ``$ref`` leads to, from `_chain`.
+    item
+        What its array asks of it, when it is an item of an array.
+    target
+        Whether the value is at or below the target.
+
+    Returns
+    -------
+    _Nodes
+        The chain and the nodes of each choice chosen at each ``anyOf`` along it.
+    """
+
+    choices = []
+    for link, linked in chain:
+        for pointer, choice in _choose(
+            walk, value, at=at, item=item, node=linked, pointer=link, target=target
+        ):
+            if (at, pointer) in walk.active:
+                continue
+            walk.active.add((at, pointer))
+            choices.append(
+                _tree(
+                    walk,
+                    value,
+                    at=at,
+                    chain=_chain(pointer, node=choice, schema=walk.schema),
+                    item=item,
+                    target=target,
+                )
+            )
+            walk.active.discard((at, pointer))
+    return _Nodes(choices=tuple(choices), links=tuple(chain))
+
+
+def _trial(  # noqa: PLR0913 - each fact a value is walked with
+    walk: _Walk,
+    value: JsonValue,
+    *,
+    at: str,
+    item: ArrayItems,
+    node: _Node,
+    pointer: str,
+    target: bool,
+) -> tuple[tuple[str, str], ...]:
+    """Walk a value with one ``anyOf`` choice alone, and give what is wrong.
+
+    Parameters
+    ----------
+    walk
+        The walk.
+    value
+        The value.
+    at
+        Its JSON Pointer.
+    item
+        What its array asks of it, when it is an item of an array.
+    node
+        The choice.
+    pointer
+        The choice's JSON Pointer in the schema.
+    target
+        Whether the value is at or below the target.
+
+    Returns
+    -------
+    tuple[tuple[str, str], ...]
+        Each problem's JSON Pointer and text, in the order found. Empty when the
+        value fits, or when the choice is already being applied to the value, since
+        a choice that leads back to itself adds nothing.
+    """
+
+    key = (at, pointer, target, item)
+    found = walk.trials.get(key)
+    if found is not None:
+        return found
+    if (at, pointer) in walk.active:
+        return ()
+    trial = walk.trial()
+    walk.active.add((at, pointer))
+    _walk(trial, value, at=at, item=item, nodes=[(pointer, node)], target=target)
+    walk.active.discard((at, pointer))
+    found = tuple(trial.problems)
+    walk.trials[key] = found
+    return found
+
+
+def _types(node: _Node) -> list[str]:
+    """List the JSON types a node's ``type`` names, leaving out unknown names.
+
+    Parameters
+    ----------
+    node
+        The node.
+
+    Returns
+    -------
+    list[str]
+        The JSON types it names, or an empty list when it names none.
+
+    Examples
+    --------
+    >>> _types({"type": ["date", "string"]})
+    ['string']
+    """
+
+    return [name for name in node_types(node) if name in _TYPE_NAMES]
+
+
 def _types_problem(value: JsonValue, *, names: Sequence[str]) -> str | None:
     """Check a value's JSON type against a node's ``type``.
 
@@ -656,6 +1076,23 @@ def _types_problem(value: JsonValue, *, names: Sequence[str]) -> str | None:
             return None
     expected = [_FORMS if name == "copy" else _TYPE_NAMES[name] for name in names]
     return f"expected {_listed(expected)}, got {_kind(value)}"
+
+
+def _verbatim_node(node: _Node) -> bool:
+    """Tell whether a node is a string copied word for word.
+
+    Parameters
+    ----------
+    node
+        The node.
+
+    Returns
+    -------
+    bool
+        Whether it has ``"x-verbatim": true`` and its ``type`` includes ``string``.
+    """
+
+    return node.get("x-verbatim") is True and "string" in _types(node)
 
 
 def _verbatim_problem(
@@ -697,11 +1134,10 @@ def _walk(  # noqa: PLR0913 - each fact a value is walked with
     *,
     at: str,
     item: ArrayItems,
-    node: _Node,
-    pointer: str,
+    nodes: Sequence[tuple[str, _Node]],
     target: bool,
 ) -> None:
-    """Walk a value with a schema node and each node its ``$ref`` leads to.
+    """Walk a value with every schema node that applies to it.
 
     Parameters
     ----------
@@ -713,32 +1149,58 @@ def _walk(  # noqa: PLR0913 - each fact a value is walked with
         Its JSON Pointer in the answer.
     item
         What its array asks of it, when it is an item of an array.
-    node
-        The schema node it sits at.
-    pointer
-        The node's JSON Pointer in the schema.
+    nodes
+        The schema nodes it sits at, with their JSON Pointers. The list is empty for
+        a value that no node describes.
     target
         Whether the value that holds it is at or below the target.
     """
 
-    chain = _chain(pointer, node=node, schema=walk.schema)
-    target = target or any(link == walk.path for link, _ in chain)
-    for link, linked in chain:
-        _walk_node(
-            walk, value, at=at, item=item, node=linked, pointer=link, target=target
+    chains = [_chain(pointer, node=node, schema=walk.schema) for pointer, node in nodes]
+    target = target or any(link == walk.path for chain in chains for link, _ in chain)
+    trees = [
+        _tree(walk, value, at=at, chain=chain, item=item, target=target)
+        for chain in chains
+    ]
+    # Each node once, in the order first reached.
+    every = list(
+        {pointer: node for tree in trees for pointer, node in tree.every()}.items()
+    )
+    target = target or any(pointer == walk.path for pointer, _ in every)
+    verbatim = [pointer for pointer, node in every if _verbatim_node(node)]
+    copies = walk.cite is not None and bool(verbatim)
+    for pointer, node in every:
+        _check_node(walk, value, at=at, copies=copies, node=node, pointer=pointer)
+
+    if isinstance(value, dict) and copies:
+        _copy_or_quote(walk, value, at=at, pointer=verbatim[0], target=target)
+    elif isinstance(value, dict):
+        schema_path = next(
+            (found for tree in trees if (found := tree.object_path()) is not None),
+            None,
         )
+        _walk_record(
+            walk,
+            value,
+            at=at,
+            item=item,
+            nodes=every,
+            schema_path=schema_path,
+            target=target,
+        )
+    elif isinstance(value, list):
+        _walk_array(walk, value, at=at, nodes=every, target=target)
 
 
-def _walk_array(  # noqa: PLR0913 - each fact a value is walked with
+def _walk_array(
     walk: _Walk,
     value: list[JsonValue],
     *,
     at: str,
-    node: _Node,
-    pointer: str,
+    nodes: Sequence[tuple[str, _Node]],
     target: bool,
 ) -> None:
-    """Walk each item of an array with the node's ``items``, and record what it asks.
+    """Walk each item of an array with its nodes' ``items``, and record what it asks.
 
     Parameters
     ----------
@@ -748,93 +1210,28 @@ def _walk_array(  # noqa: PLR0913 - each fact a value is walked with
         The array.
     at
         Its JSON Pointer in the answer.
-    node
-        Its schema node.
-    pointer
-        The node's JSON Pointer in the schema.
+    nodes
+        Its schema nodes, with their JSON Pointers. Its keys come from the first
+        ``x-key`` among them.
     target
         Whether the array is at or below the target.
     """
 
-    items = node.get("items")
-    if not isinstance(items, Mapping):
-        return
-    key = node.get("x-key")
-    chain = _chain(f"{pointer}/items", node=items, schema=walk.schema)
+    key = next((node["x-key"] for _, node in nodes if "x-key" in node), None)
     item = ArrayItems(
         keys=tuple(name for name in key if isinstance(name, str))
         if isinstance(key, list)
         else (),
-        objects=any("object" in node_types(linked) for _, linked in chain),
         positional=key == POSITION_KEY,
     )
     walk.arrays[at] = item
+    items = [
+        (f"{pointer}/items", found)
+        for pointer, node in nodes
+        if isinstance(found := node.get("items"), Mapping)
+    ]
     for index, child in enumerate(value):
-        _walk(
-            walk,
-            child,
-            at=f"{at}/{index}",
-            item=item,
-            node=items,
-            pointer=f"{pointer}/items",
-            target=target,
-        )
-
-
-def _walk_choices(  # noqa: PLR0913 - each fact a value is walked with
-    walk: _Walk,
-    value: JsonValue,
-    *,
-    at: str,
-    choices: list[JsonValue],
-    item: ArrayItems,
-    pointer: str,
-    target: bool,
-) -> None:
-    """Walk a value with the first choice of an ``anyOf`` it fits.
-
-    Parameters
-    ----------
-    walk
-        The walk.
-    value
-        The value.
-    at
-        Its JSON Pointer in the answer.
-    choices
-        The ``anyOf``.
-    item
-        What its array asks of it, when it is an item of an array.
-    pointer
-        The JSON Pointer in the schema of the node that holds the ``anyOf``.
-    target
-        Whether the value is at or below the target.
-    """
-
-    tried = []
-    for index, choice in enumerate(choices):
-        if not isinstance(choice, Mapping):
-            continue
-        trial = walk.trial()
-        _walk(
-            trial,
-            value,
-            at=at,
-            item=item,
-            node=choice,
-            pointer=f"{pointer}/anyOf/{index}",
-            target=target,
-        )
-        if not trial.problems:
-            walk.absorb(trial)
-            return
-        where, text = next(iter(trial.problems))
-        tried.append(f"Choice {index + 1}, at {_where(where)}: {text}.")
-    walk.fail(
-        at,
-        " ".join(['the value fits none of the "anyOf" choices.', *tried]),
-        schema=pointer,
-    )
+        _walk(walk, child, at=f"{at}/{index}", item=item, nodes=items, target=target)
 
 
 def _walk_citations(walk: _Walk, value: JsonValue, *, at: str, pointer: str) -> None:
@@ -866,149 +1263,80 @@ def _walk_citations(walk: _Walk, value: JsonValue, *, at: str, pointer: str) -> 
             )
 
 
-def _walk_node(  # noqa: PLR0913 - each fact a value is walked with
-    walk: _Walk,
-    value: JsonValue,
-    *,
-    at: str,
-    item: ArrayItems,
-    node: _Node,
-    pointer: str,
-    target: bool,
-) -> None:
-    """Walk a value with one schema node's keywords, ``$ref`` aside.
-
-    Parameters
-    ----------
-    walk
-        The walk.
-    value
-        The value.
-    at
-        Its JSON Pointer in the answer.
-    item
-        What its array asks of it, when it is an item of an array.
-    node
-        The schema node.
-    pointer
-        The node's JSON Pointer in the schema.
-    target
-        Whether the value is at or below the target.
-    """
-
-    types = node_types(node)
-    verbatim = (
-        walk.cite is not None and node.get("x-verbatim") is True and "string" in types
-    )
-    names = (
-        ["copy" if name == "string" else name for name in types] if verbatim else types
-    )
-    problem = _types_problem(value, names=names) if names else None
-    if problem is not None:
-        walk.fail(at, problem, schema=pointer)
-        return
-    if verbatim:
-        if isinstance(value, dict):
-            _copy_or_quote(walk, value, at=at, pointer=pointer, target=target)
-        return
-    enum = node.get("enum")
-    if isinstance(enum, list) and not any(_equal(value, other) for other in enum):
-        values = ", ".join(json_line(other) for other in enum)
-        walk.fail(at, f"{json_line(value)} is not one of {values}", schema=pointer)
-    if isinstance(value, dict):
-        _walk_object(
-            walk, value, at=at, item=item, node=node, pointer=pointer, target=target
-        )
-    elif isinstance(value, list):
-        _walk_array(walk, value, at=at, node=node, pointer=pointer, target=target)
-    choices = node.get("anyOf")
-    if isinstance(choices, list):
-        _walk_choices(
-            walk,
-            value,
-            at=at,
-            choices=choices,
-            item=item,
-            pointer=pointer,
-            target=target,
-        )
-
-
-def _walk_object(  # noqa: PLR0913 - each fact a value is walked with
+def _walk_record(  # noqa: PLR0913 - each fact a value is walked with
     walk: _Walk,
     value: dict[str, JsonValue],
     *,
     at: str,
     item: ArrayItems,
-    node: _Node,
-    pointer: str,
+    nodes: Sequence[tuple[str, _Node]],
+    schema_path: str | None,
     target: bool,
 ) -> None:
-    """Walk each property of an object, check the ones it needs and record it.
+    """Walk each property of a record, check the ones it needs and record it.
 
     Parameters
     ----------
     walk
         The walk.
     value
-        The object.
+        The record.
     at
         Its JSON Pointer in the answer.
     item
         What its array asks of it, when it is an item of an array.
-    node
-        Its schema node.
-    pointer
-        The node's JSON Pointer in the schema.
+    nodes
+        Its schema nodes, with their JSON Pointers.
+    schema_path
+        The JSON Pointer of its schema node, or ``None`` when no object node
+        describes it.
     target
-        Whether the object is at or below the target.
+        Whether the record is at or below the target.
     """
 
-    properties = node.get("properties")
-    properties = properties if isinstance(properties, Mapping) else {}
-    is_object = "object" in node_types(node)
+    named: dict[str, list[tuple[str, _Node]]] = {}
+    for pointer, node in nodes:
+        properties = node.get("properties")
+        for name, child in (
+            properties.items() if isinstance(properties, Mapping) else ()
+        ):
+            if isinstance(child, Mapping):
+                named.setdefault(name, []).append(
+                    (f"{pointer}/properties/{escape(name)}", child)
+                )
+    home = schema_path if schema_path is not None else (nodes[0][0] if nodes else "")
     for name, child in value.items():
         child_at = f"{at}/{escape(name)}"
-        schema = properties.get(name)
-        if is_object and walk.cite is not None and name == walk.cite:
-            _walk_citations(walk, child, at=child_at, pointer=pointer)
-        elif isinstance(schema, Mapping):
+        if walk.cite is not None and name == walk.cite:
+            _walk_citations(walk, child, at=child_at, pointer=home)
+        else:
             _walk(
                 walk,
                 child,
                 at=child_at,
                 item=ArrayItems(),
-                node=schema,
-                pointer=f"{pointer}/properties/{escape(name)}",
+                nodes=named.get(name, []),
                 target=target,
             )
-        elif node.get("additionalProperties") is False:
-            walk.fail(
-                at,
-                f"{json_line(name)} is not a property of this object",
-                schema=pointer,
-            )
-    required = node.get("required") if target else (item.keys if is_object else ())
-    for name in required if isinstance(required, list | tuple) else ():
-        if isinstance(name, str) and name not in value:
-            walk.fail(at, f"the object has no {json_line(name)}", schema=pointer)
-    if is_object:
-        listed = value.get(walk.cite) if walk.cite is not None else None
-        walk.add(
-            Cited(
-                kind="object",
-                places=tuple(
-                    reference
-                    for reference in (listed if isinstance(listed, list) else [])
-                    if isinstance(reference, str)
-                ),
-                pointer=at,
-                positional=item.positional,
-                quote=None,
-                schema_path=pointer,
-                target=target,
-            )
-        )
+
+    _closed_problems(walk, value, at=at, nodes=nodes)
+    _required_problems(
+        walk, value, at=at, home=home, item=item, nodes=nodes, target=target
+    )
+    listed = value.get(walk.cite) if walk.cite is not None else None
+    walk.cited[at] = Cited(
+        kind="object",
+        places=tuple(
+            reference
+            for reference in (listed if isinstance(listed, list) else [])
+            if isinstance(reference, str)
+        ),
+        pointer=at,
+        positional=item.positional,
+        quote=None,
+        schema_path=schema_path,
+        target=target,
+    )
 
 
 def _where(pointer: str) -> str:
@@ -1238,7 +1566,7 @@ def validate_value(value: JsonValue, *, schema: _Node) -> list[Problem]:
     """
 
     walk = _Walk(cite=None, path="", schema=schema)
-    _walk(walk, value, at="", item=ArrayItems(), node=schema, pointer="", target=False)
+    _walk(walk, value, at="", item=ArrayItems(), nodes=[("", schema)], target=False)
     return walk.result().problems
 
 
@@ -1264,7 +1592,5 @@ def walk_answer(value: JsonValue, *, path: str, schema: _Node) -> AnswerWalk:
 
     walk = _Walk(cite=citation_property(schema), path=path, schema=schema)
     if value is not None:
-        _walk(
-            walk, value, at="", item=ArrayItems(), node=schema, pointer="", target=False
-        )
+        _walk(walk, value, at="", item=ArrayItems(), nodes=[("", schema)], target=False)
     return walk.result()

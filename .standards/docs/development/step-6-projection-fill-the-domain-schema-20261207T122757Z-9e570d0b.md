@@ -272,6 +272,8 @@ installed tree):
   validation too.
 - `check_results`, `entry_markers` and `retry_message` are in
   `projecting/validators.py` for DEV-005's requests.
+- DEV-008 replaces this step's object node rule (by `type` only) and `anyOf`
+  rule (first fitting choice) with the revised design's **Walking an answer**.
 
 ### DEV-004 — Merge, domain.json content and coverage report
 
@@ -395,6 +397,10 @@ Correction for recovery frame 1
 - `merge_answers`, `coverage_sections` and `verbatim_retries` give the parts of
   `domain.json` and `domain_coverage.json`; DEV-005 writes the files around
   them.
+- DEV-008 replaces how this step reads an answer (objects only at nodes typed
+  `object`, arrays merged item by item only when their items are typed objects,
+  `null` conflicting with a value) with the revised design's record, array and
+  `null` rules.
 
 ### DEV-005 — Projector and verifier requests, answer files and reuse
 
@@ -695,6 +701,161 @@ from `.venv/bin` unless named):
 - A verifier issue's `ref` is shown as a pointer into the window's answer when
   it is `""` or starts with `/`, and otherwise as a place.
 
+### DEV-008 — Walk every schema node and `anyOf` choice
+
+`Status`: `DONE` `Depends On`: `DEV-007` `Acceptance`:
+`AC-002, AC-003, AC-004, AC-005, AC-010, AC-011, AC-013, AC-015, AC-016, AC-017`
+
+**Goal**
+
+Apply the revised design's object node rule, **Walking an answer**, and the
+merge's record, array and `null` rules, so that untyped object nodes, nullable
+records, records of several kinds, open `anyOf` choices and unknown keyword
+values work in the answer form, the checks, the merge and the validation of
+`domain.json`. Findings, in the implementation review:
+
+- `../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/implementation.md#F-001`
+- `../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/implementation.md#F-002`
+- `../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/implementation.md#F-003`
+- `../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/implementation.md#F-004`
+- `../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/implementation.md#F-005`
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/projecting/prompts.py`: `object_node`, a node whose
+  `type` includes `object` or that has no `type` and has `properties`,
+  `required` or `additionalProperties`; the answer form gives every such node
+  the citation property. Module docstring.
+- `MODIFY` `src/pydelity/projecting/validators.py`: one walk of a value with all
+  its nodes: the node it sits at, each `$ref` chain, and the chosen choices of
+  each `anyOf`. Every choice that fits alone is chosen. When none fits, the
+  closest choice that admits the value's JSON type is chosen and its problems
+  are reported where found, or one "fits none" problem is reported when no
+  choice admits it. A property is walked with every node that names it, and an
+  item with every node's `items`. Every JSON object is a record unless a chosen
+  node is a verbatim string node, where it is a copy or quote; a malformed one
+  is recorded so the merge gives `null`. A record's schema node is its innermost
+  object node, or none. An array's keys come from the first `x-key`. The target
+  counts chosen choices. Unknown type names and other keyword values outside the
+  subset are ignored, so nothing raises. A choice's trial walk is reused for the
+  same location, choice, target and array, and a choice that leads back to
+  itself at one location adds nothing. `ArrayItems.objects` goes, since the
+  merge now asks whether items are records. `run_projection_checks` and
+  `validate_value` read this walk. Module docstring.
+- `MODIFY` `src/pydelity/projecting/merging.py`: read every record as an object,
+  wherever it sits; a malformed copy or quote and a copy of a missing place give
+  `null`; arrays at one location, and the items of one array, merge item by item
+  when either holds a record; `null` gives way to another value with no
+  conflict. Module docstring.
+- `MODIFY` `src/pydelity/projecting/schemas.py`: `DomainObject.schema_path` is
+  `str | None`.
+- `MODIFY` `src/pydelity/report/html.py`: the objects table shows `-` for an
+  object with no schema node.
+
+**Expected Outcome**
+
+On the review's failure cases, rebuilt as scratch scripts: a nullable record
+with an `enum` miss gives resolved text, its objects and strings, and one
+problem at `/school/level`; a later window's item of an array of `anyOf` records
+is kept; an untyped object node and untyped choices take citations and resolve
+their copies, and a passing answer exists for each; a property of a second open
+choice is checked by `places` and resolved; an unknown type name gives no
+`KeyError`. `value` holds no citation property and no copy or quote form for any
+schema the subset allows; a `null` filled by a later window keeps the filled
+value with no conflict. Existing schemas give the same output as before, apart
+from `null` giving way.
+
+**Self-Check**
+
+From the repository root, tools from `.venv/bin`: `ruff check src`,
+`ruff format --check src`, `ty check`, `interrogate src`;
+`pytest -q -n 8 -p no:randomly tests` and `pytest --doctest-modules src`, with
+any failure that only reflects the revised design recorded for Tester; the
+review's reproducers, rebuilt in the scratchpad from the findings' failure
+cases, run before and after the change; and a stand-in run of
+`tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` (`--no-pause --yes`, no
+spend) to see that projection still completes.
+
+Evidence (2026-12-08, working tree on `4b422ec` with DEV-008 and this plan
+uncommitted; tools from `.venv/bin`, which the strict editable install links to
+`src`):
+
+- `ruff check src`, `ruff format --check src`, `ty check`: all passed.
+  `interrogate src`: 100.0%. McCabe (`C901`) passed with the rest of `ruff`.
+- `pytest -q -n 8 -p no:randomly tests`: 510 passed, none failing.
+  `pytest --doctest-modules src`: 72 passed, 1 skipped.
+- The review's 14 reproducer scripts, copied to the session scratchpad and run
+  before and after the change (`python <script>`, no request sent):
+  - Nullable record (`school` is `anyOf` of a `$ref` and `null`) with
+    `"level": "Primary"`: before, `value` held `$cites` and `{"copy": ...}`
+    under `/school` with one misleading issue at `/school`; after, resolved
+    text, objects `/school` and both classes, three strings, and one
+    `domain_invalid` at `/school/level` (`"Primary" is not one of ...`). With
+    `level` left out, the issue is `the object has no "level"` at `/school`.
+    With two windows, window B's new class is kept and the only conflict is at
+    `/school/level`.
+  - Array of `anyOf` records (paragraph or note): window B's `Second paragraph.`
+    is now a third item citing `u3`, with no conflict.
+  - Untyped choices under a position-keyed array: the answer form gives each
+    choice `$cites` in `properties` and `required`, and the answer with
+    citations passes all four checks (before: `shape` failed whatever the
+    answer).
+  - Untyped `school` with `properties`: the answer form gives it `$cites`, the
+    copy resolves to `Hill Primary School` with a string record and no issue,
+    and an answer without `school`'s own citations now fails `citations`.
+  - Open choices `phone` and `email`: a copy of the missing place `u-9` under
+    the second choice fails `places` and gives `null`; a copy of `u-2` resolves
+    to `office@example.org`.
+  - Unknown type name `"date"`: every check passes and `validate_value` gives no
+    problem, with no `KeyError`.
+  - A `null` that a later window fills keeps the filled value with no conflict
+    (`grades` and `teacher`).
+  - The other seven scripts (baseline, nested keys, coverage, `anyOf` variants,
+    `$cites` collision, comparison form, target rule) give the same output as
+    before.
+- Extra scratch cases: a window path at an `anyOf` choice enforces that choice's
+  `required`; `additionalProperties: {}`, `required: "x"`, `items: []`,
+  `x-key: 5`, `anyOf: {...}` and `enum: "x"` are ignored with no error; a
+  malformed copy gives `null` and a `shape` failure; a record no node describes
+  gets `schema_path` `null` and needs citations at the target; a choice that
+  leads back to its own holder does not loop.
+- Timing on recursive `anyOf` trees of two record kinds: a binary tree of depth
+  10 (4,094 records and copies) walks in 0.67 s, a chain of depth 120 in 0.32 s,
+  growing with size times depth.
+- Stand-in run, no spend: a scratch script ran `irs_form_1040a_1965_scan.pdf`
+  through every step with `pause=False` against `MockProviders` with every
+  fixture answer, the projection answers included. Projection completed with 14
+  objects, 26 strings, no `$cites` or copy form in `value`, one `domain_invalid`
+  at the root and 18 uncited places. The same run with this step's source
+  changes stashed gives the same `value`, `objects`, `strings`, `issues` and
+  coverage sections; only `document_sha256`, `fingerprint` and `projected_at`
+  differ, since `document.json` is rewritten.
+- Not run: `just lint` (regenerates the reference pages, which are
+  Documenter's), `just build` (no packaging change) and a real provider run. The
+  suite above covers `just test`'s tests.
+- Limitation: generated reference pages built from `DomainObject`, whose
+  `schema_path` may now be `null`, are stale until Documenter regenerates them.
+
+**Implementation Notes**
+
+- Each value is walked once with all its nodes together, so a property named by
+  two chosen choices is read one way. Choosing a choice needs a walk of the
+  value with that choice alone. These trial walks are cached by location,
+  choice, target and array, which keeps nested `anyOf` from multiplying work.
+- A choice already being applied at one location fits and adds nothing when it
+  comes up again there, so a schema such as `a: anyOf [$ref a, string]` accepts
+  any value instead of looping.
+- A type mismatch no longer stops the walk. Every JSON object is still read as a
+  record, so its copies resolve and its citation property is removed, and the
+  mismatch is a `shape` problem or a `domain_invalid` issue.
+- Where one of a value's nodes is a verbatim string node, every node's `string`
+  type means the copy or quote form and every `enum` is left to the validation
+  of `domain.json`.
+- A missing key field above the target, and a malformed citation property, name
+  the record's schema node, else its first node, else the root.
+- `_combine` in `merging.py` returns the value to keep, so `null` can give way
+  to a later value at a property, an array item or the root.
+
 ---
 
 ## Plan Notes
@@ -738,5 +899,12 @@ from `.venv/bin` unless named):
   is `DONE` and the plan is `COMPLETE`. No rerun is needed before `TESTING`,
   since no other completed work depends on the change; the frame is popped and
   Tester resumes its suspended full assessment.
+- Recovery frame 1 (design rules for object nodes and `anyOf`, from
+  `REVIEWING_IMPLEMENTATION`, owner `ARCHITECTING`, rerun through `TESTING`):
+  Developer reruns against the revised design. The design changes behavior
+  (every fitting `anyOf` choice, the closest choice, records wherever they sit,
+  `null` giving way, a nullable `schema_path`), so DEV-008 is added and the plan
+  is `PROPOSED` again. DEV-001 to DEV-007 keep their status and evidence. Their
+  notes on the replaced rules point to DEV-008.
 - Project references loaded: `NONE` (`.standards/project-references/developer/`
   does not exist).

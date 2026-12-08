@@ -1720,13 +1720,16 @@ def _objects_table(objects: list[DomainObject]) -> str:
     Returns
     -------
     str
-        A ``table`` element.
+        A ``table`` element. An object that no object node of the schema describes
+        shows ``-`` for its schema node.
     """
 
     rows = [
         [
             _Html(_schema_path(found.pointer)),
-            _Html(_schema_path(found.schema_path)),
+            "-"
+            if found.schema_path is None
+            else _Html(_schema_path(found.schema_path)),
             _Html(_place_links([cited.place for cited in found.citations])),
             _page_numbers(
                 sorted({page for cited in found.citations for page in cited.pages})

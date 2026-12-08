@@ -2,18 +2,25 @@
 
 Code merges the answers in window order and decides no content:
 
-- Each copy resolves to its place's printed text, each quote to its ``quote``, and a
-  copy of a place that is not in ``document.json`` to ``null``. Each object's
-  citation property is removed and kept as the object's own citations. Places that
-  are not in ``document.json`` are dropped from citations.
+- Each value is read as the walk of the answer with the schema finds it
+  (`walk_answer`). Each record becomes an object, its citation property removed and
+  kept as its own citations. Each copy resolves to its place's printed text and each
+  quote to its ``quote``. A copy of a place that is not in ``document.json``, and an
+  object given for a verbatim string that is neither a copy nor a quote, resolve to
+  ``null``. Places that are not in ``document.json`` are dropped from citations.
 - Objects at the same location merge property by property.
-- The items of an array keyed by fields merge when their key fields are equal. A
+- Two arrays at one location merge item by item when either holds a record, and so
+  do the items of one array, whatever schema node describes the items. An item that
+  is not a record stays an item of its own.
+- The records of an array keyed by fields merge when their key fields are equal. A
   string key compares in key form: NFC, each run of whitespace as one space, and no
   whitespace at the ends. Other values compare as JSON.
-- The items of an array keyed by position or with no usable ``x-key``, and the items
-  of an array keyed by fields that lack a key field, merge when their own citations
-  (their citation property and their own verbatim strings) share a place, within
-  and across answers, and through other items.
+- The records of an array keyed by position or with no usable ``x-key``, and the
+  records of an array keyed by fields that lack a key field, merge when their own
+  citations (their citation property and their own verbatim strings) share a place,
+  within and across answers, and through other records.
+- ``null`` and another value at one location are one value. The other value is
+  kept, and no conflict is listed.
 - Any other two values at one location are one value when they are equal as JSON.
   Otherwise the earliest window's value is kept, and a ``values_differ`` issue names
   the object, the property and each value with its window and citations.
@@ -166,7 +173,8 @@ class _Object:
     properties
         Its properties, the citation property left out.
     schema_path
-        The JSON Pointer of the schema node it matches, after following ``$ref``.
+        The JSON Pointer of its schema node, after following ``$ref``, or ``None``
+        when no object node describes it.
     window
         The window whose answer gave it first.
     """
@@ -174,7 +182,7 @@ class _Object:
     citations: dict[str, None]
     conflicts: dict[str, list[_Value]]
     properties: dict[str, _Value]
-    schema_path: str
+    schema_path: str | None
     window: str
 
 
@@ -207,7 +215,7 @@ class _String:
         The places it copies or quotes that are in ``document.json``.
     text
         The text, or ``None`` for a copy of a place that is not in
-        ``document.json``.
+        ``document.json`` or an object that is neither a copy nor a quote.
     whole
         The one printed text of the place it copies whole, else ``None``.
     window
@@ -266,35 +274,39 @@ def _citations(
     ]
 
 
-def _combine(kept: _Value, given: _Value) -> bool:
+def _combine(kept: _Value, given: _Value) -> _Value | None:
     """Merge a value into the one kept at the same location, when they can be one.
 
     Parameters
     ----------
     kept
-        The value kept, changed in place when the two merge.
+        The value kept, changed in place when two objects or two arrays merge.
     given
         The value another answer, or another item, gives.
 
     Returns
     -------
-    bool
-        Whether the two are one value: two objects, two arrays of objects, or two
-        values equal as JSON. ``False`` means they conflict.
+    _Value | None
+        The value to keep when the two are one value: two objects, two arrays either
+        of which holds a record, ``null`` and any value, or two values equal as JSON.
+        ``None`` when they conflict.
     """
 
+    if _null(given):
+        return kept
+    if _null(kept):
+        return given
     if isinstance(kept, _Object) and isinstance(given, _Object):
         _merge_objects(kept, given)
-        return True
+        return kept
     if (
         isinstance(kept, _Array)
         and isinstance(given, _Array)
-        and kept.rule.objects
-        and given.rule.objects
+        and (_holds_records(kept) or _holds_records(given))
     ):
         kept.items = _merge_items([*kept.items, *given.items], rule=kept.rule)
-        return True
-    return _same(_json(kept), _json(given))
+        return kept
+    return kept if _same(_json(kept), _json(given)) else None
 
 
 def _conflict_issue(conflict: MergeConflict) -> ReviewIssue:
@@ -550,7 +562,7 @@ def _find(parents: list[int], index: int) -> int:
 
 
 def _groups(items: Sequence[_Value], *, rule: ArrayItems) -> list[list[int]]:
-    """Group the items of an array of objects that are one item.
+    """Group the records of an array that are one item.
 
     Parameters
     ----------
@@ -563,7 +575,7 @@ def _groups(items: Sequence[_Value], *, rule: ArrayItems) -> list[list[int]]:
     -------
     list[list[int]]
         Each group's items by index, in order, the groups in the order of their first
-        items. An item that is not an object is a group by itself.
+        items. An item that is not a record is a group by itself.
     """
 
     parents = list(range(len(items)))
@@ -582,6 +594,23 @@ def _groups(items: Sequence[_Value], *, rule: ArrayItems) -> list[list[int]]:
     for index in range(len(items)):
         groups.setdefault(_find(parents, index), []).append(index)
     return list(groups.values())
+
+
+def _holds_records(value: _Array) -> bool:
+    """Tell whether an array holds a record.
+
+    Parameters
+    ----------
+    value
+        The array.
+
+    Returns
+    -------
+    bool
+        Whether one of its items is an object.
+    """
+
+    return any(isinstance(item, _Object) for item in value.items)
 
 
 def _in_order(references: Collection[str], *, places: Mapping[str, Place]) -> list[str]:
@@ -695,7 +724,7 @@ def _key_form(value: JsonValue) -> JsonValue:
 
 
 def _merge_items(items: list[_Value], *, rule: ArrayItems) -> list[_Value]:
-    """Merge the items of an array of objects that are one item.
+    """Merge the records of an array that are one item.
 
     Parameters
     ----------
@@ -743,13 +772,36 @@ def _merge_objects(kept: _Object, given: _Object) -> None:
 
     kept.citations.update(given.citations)
     for name, value in given.properties.items():
-        current = kept.properties.get(name)
-        if current is None:
+        if name not in kept.properties:
             kept.properties[name] = value
-        elif not _combine(current, value):
+            continue
+        merged = _combine(kept.properties[name], value)
+        if merged is None:
             kept.conflicts.setdefault(name, []).append(value)
+        else:
+            kept.properties[name] = merged
     for name, values in given.conflicts.items():
         kept.conflicts.setdefault(name, []).extend(values)
+
+
+def _null(value: _Value) -> bool:
+    """Tell whether a value is ``null``.
+
+    Parameters
+    ----------
+    value
+        The value.
+
+    Returns
+    -------
+    bool
+        Whether it is ``null`` as given, or a verbatim string that resolved to
+        ``null``.
+    """
+
+    return (isinstance(value, _Plain) and value.value is None) or (
+        isinstance(value, _String) and value.text is None
+    )
 
 
 def _object_citations(value: _Object, *, emit: _Emit) -> list[str]:
@@ -824,16 +876,20 @@ def _read(
     Returns
     -------
     _Value
-        An object, an array, a resolved verbatim string, or any other value as given.
+        An object for a record, a resolved verbatim string for a copy or a quote,
+        ``null`` for an object that is neither, an array, or any other value as
+        given.
     """
 
     found = context.walk.cited.get(at)
     if found is not None and found.kind != "object":
         return _resolve(found, context=context)
-    if isinstance(value, dict) and found is not None:
+    if at in context.walk.bad_forms:
+        return _String(citations=(), text=None, whole=None, window=context.window)
+    if isinstance(value, dict):
         own = tuple(
             reference
-            for reference in dict.fromkeys(found.places)
+            for reference in dict.fromkeys(found.places if found is not None else ())
             if reference in context.places
         )
         return _Object(
@@ -846,17 +902,16 @@ def _read(
                 for name, child in value.items()
                 if name != context.cite
             },
-            schema_path=found.schema_path or "",
+            schema_path=found.schema_path if found is not None else None,
             window=context.window,
         )
-    rule = context.walk.arrays.get(at)
-    if isinstance(value, list) and rule is not None:
+    if isinstance(value, list):
         return _Array(
             items=[
                 _read(child, at=f"{at}/{index}", context=context, holder=holder)
                 for index, child in enumerate(value)
             ],
-            rule=rule,
+            rule=context.walk.arrays.get(at, ArrayItems()),
             window=context.window,
         )
     return _Plain(citations=holder, value=value, window=context.window)
@@ -961,7 +1016,7 @@ def _segment(
 
 
 def _settle(value: _Value) -> None:
-    """Merge the items that are one item in each array of objects inside a value.
+    """Merge the records that are one item in each array inside a value.
 
     Parameters
     ----------
@@ -975,7 +1030,7 @@ def _settle(value: _Value) -> None:
     elif isinstance(value, _Array):
         for item in value.items:
             _settle(item)
-        if value.rule.objects:
+        if _holds_records(value):
             value.items = _merge_items(value.items, rule=value.rule)
 
 
@@ -1236,10 +1291,11 @@ def merge_answers(
             window=window.id,
         )
         given = _read(value, at="", context=context, holder=())
-        if root is None:
-            root = given
-        elif not _combine(root, given):
+        merged = given if root is None else _combine(root, given)
+        if merged is None:
             root_values.append(given)
+        else:
+            root = merged
     emit = _Emit(places=places)
     merged = None
     if root is not None:

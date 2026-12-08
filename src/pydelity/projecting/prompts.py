@@ -16,9 +16,11 @@ The answer form is the domain schema in use, rewritten for the model. Code makes
 from a deep copy of the schema, so the schema itself never changes:
 
 - Each object node gains the citation property, a list of the places its values come
-  from, in ``properties`` and in ``required``. Its name is ``$cites``, or when the
-  schema names a property ``$cites``, the first of ``$cites2``, ``$cites3`` and so on
-  that it does not name.
+  from, in ``properties`` and in ``required``. An object node is one whose ``type``
+  includes ``object``, or one with no ``type`` that has ``properties``, ``required``
+  or ``additionalProperties``, ``anyOf`` choices and ``$defs`` entries included. The
+  property's name is ``$cites``, or when the schema names a property ``$cites``, the
+  first of ``$cites2``, ``$cites3`` and so on that it does not name.
 - Each string copied word for word (a node with ``"x-verbatim": true``) becomes a
   choice of ``{"copy": "<place>"}``, whose value is that place's printed text, or
   ``{"quote": "<text>", "from": ["<place>", ...]}`` for part of the places' text. The
@@ -448,7 +450,7 @@ def answer_form(schema: _Node) -> dict[str, JsonValue]:
         types = node_types(node)
         if node.get("x-verbatim") is True and "string" in types:
             _verbatim(node)
-        elif "object" in types:
+        elif object_node(node):
             _cite(node, name=name)
         sentence = _key_sentence(node["x-key"]) if "x-key" in node else None
         if sentence is not None:
@@ -488,6 +490,38 @@ def citation_property(schema: _Node) -> str:
         number += 1
         name = f"{_CITATION_PROPERTY}{number}"
     return name
+
+
+def object_node(node: _Node) -> bool:
+    """Tell whether a schema node describes an object.
+
+    Parameters
+    ----------
+    node
+        The node.
+
+    Returns
+    -------
+    bool
+        Whether its ``type`` includes ``object``, or it has no ``type`` and has
+        ``properties``, ``required`` or ``additionalProperties``.
+
+    Examples
+    --------
+    >>> object_node({"type": ["object", "null"]})
+    True
+    >>> object_node({"properties": {"name": {"type": "string"}}})
+    True
+    >>> object_node({"type": "string"})
+    False
+    """
+
+    if "type" in node:
+        return "object" in node_types(node)
+    return any(
+        keyword in node
+        for keyword in ("additionalProperties", "properties", "required")
+    )
 
 
 def projector_instructions(

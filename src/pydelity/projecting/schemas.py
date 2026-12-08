@@ -221,9 +221,10 @@ class DomainObject(_Output):
     pointer: str
     """The JSON Pointer of the object in ``value``, ``""`` for the root."""
 
-    schema_path: str
-    """The JSON Pointer of the domain schema node the object matches, after following
-    ``$ref``, ``""`` for the root."""
+    schema_path: str | None
+    """The JSON Pointer of the object's domain schema node, after following ``$ref``,
+    such as ``""`` for the root, or ``None`` when no object node of the schema
+    describes it."""
 
 
 class DomainString(_Output):
