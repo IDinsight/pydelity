@@ -7,7 +7,7 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 `Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`PROPOSED` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
 `NONE`
 
 ## Implementation Contract
@@ -177,6 +177,11 @@ because the strict editable install predates them):
 - Limitation: the form has no boxes, so the box rule was checked only on an
   edited copy.
 
+**Implementation Notes**
+
+- DEV-009 replaces this step's window grouping (one window per entry) with the
+  revised design's windows by record, unit nodes and keyed-record context.
+
 ### DEV-003 — Answer form and per-answer checks
 
 `Status`: `DONE` `Depends On`: `DEV-002` `Acceptance`:
@@ -274,6 +279,8 @@ installed tree):
   `projecting/validators.py` for DEV-005's requests.
 - DEV-008 replaces this step's object node rule (by `type` only) and `anyOf`
   rule (first fitting choice) with the revised design's **Walking an answer**.
+- DEV-010 replaces `required` on answers and the `verbatim` rule with the
+  revised design's **Checks**.
 
 ### DEV-004 — Merge, domain.json content and coverage report
 
@@ -401,6 +408,9 @@ Correction for recovery frame 1
   `object`, arrays merged item by item only when their items are typed objects,
   `null` conflicting with a value) with the revised design's record, array and
   `null` rules.
+- DEV-011 replaces the grouping of items by shared places, the conflict on lists
+  of other values and the `$index`-only fallback key with the revised design's
+  identifying places, combined lists, fill and `$n`.
 
 ### DEV-005 — Projector and verifier requests, answer files and reuse
 
@@ -856,6 +866,362 @@ uncommitted; tools from `.venv/bin`, which the strict editable install links to
 - `_combine` in `merging.py` returns the value to keep, so `null` can give way
   to a later value at a property, an array item or the root.
 
+### DEV-009 — Windows by record, unit nodes and keyed-record context
+
+`Status`: `PENDING` `Depends On`: `DEV-008` `Acceptance`: `AC-001, AC-016`
+
+**Goal**
+
+Send one record's content in one window, tell the model where each unit's
+content goes, and give it the keys of the records around content that sits
+outside them (design **Placement and windows** and **Requests**). Finding:
+`../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-005`.
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/projecting/places.py`: each placed unit's window entry
+  (among the entries that place units of its section, the one with the shortest
+  path that holds the unit's own entry's path; ties go to the section's own
+  entry, then to the entry whose first unit comes first); per-unit nodes on
+  `Window`; the keyed-record context (for each `/items` prefix of the window's
+  node with no window unit in a section placed there, the nearest such section's
+  heading unit before the window and after it). Module docstring.
+- `MODIFY` `src/pydelity/projecting/prompts.py`: `node` on each unit line whose
+  node differs from the window's; the instruction sentences the design adds (a
+  line's `node`, the records around the window in context, leaving out fields
+  the window does not give except an item's key fields, quotes and list
+  markers). `PROMPT_VERSION` stays 1.
+- `MODIFY` `src/pydelity/projecting/projection.py`: the window fingerprint
+  covers unit nodes through the window text it hashes.
+
+**Expected Outcome**
+
+`plan_projection` on a stand-in output folder whose notes split a record over
+part entries gives one window for the record's units, with `node` on each part
+unit's line. Part entries of one section at one path share a window. A window
+inside an array's items whose units sit in no record of that array has the
+nearest records' headings as context. Windows with nothing joined keep their
+units. Answers are not yet checked or merged by the new rules (DEV-010,
+DEV-011), so a run shows the change only in the requests and window IDs.
+
+**Self-Check**
+
+From the repository root, tools from `.venv/bin`: `ruff check src`,
+`ruff format --check src`, `ty check`, `interrogate src`;
+`pytest -q -n 8 -p no:randomly tests` and `pytest --doctest-modules src`, with
+failures that only reflect the revised design recorded for Tester; a Python call
+on a stand-in output folder of
+`tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` with edited notes (no spend)
+that prints each window's units, unit nodes and context, and one joined window's
+request text.
+
+### DEV-010 — Answer checks: `required` left to the merge, markers in quotes
+
+`Status`: `PENDING` `Depends On`: `DEV-009` `Acceptance`:
+`AC-002, AC-005, AC-015`
+
+**Goal**
+
+Let a window leave out what it does not hold, and let a quote keep, leave out or
+be a list marker or leading number (design **Checks**). Findings:
+`../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-002`,
+`../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-005`.
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/projecting/places.py`: a place's printed lines, each
+  list entry's line starting with its recorded `marker` and a space.
+- `MODIFY` `src/pydelity/projecting/validators.py`: `shape` no longer enforces
+  `required` on answers, but every item of an array told apart by key fields
+  gives those fields above, at or below the target; `verbatim` passes a quote
+  whose whitespace-free form is in the whitespace-free form of its cited printed
+  lines, or whose non-empty comparison form is in their comparison form, with
+  "holds no text" tested on the whitespace-free form; its message shows the
+  cited lines. `validate_value` keeps `required` for `domain.json`. Module
+  docstring.
+
+**Expected Outcome**
+
+On hand-written answers: a quote `•` from an entry whose marker is `•`, a quote
+`3.1` from a heading `3.1 GRADE R`, and a quote with and without its entry's
+marker all pass `verbatim`, and a misquote fails with the cited lines in its
+message. An answer that leaves out a required array passes `shape`, and a keyed
+item missing its key field fails it above, at and below the target.
+
+**Self-Check**
+
+Lint, format, `ty` and `interrogate` as in DEV-009; the suite with failures
+recorded for Tester; a Python call on hand-written answers for each case above.
+
+### DEV-011 — Merge: identifying places, combined lists, the fill and `window_uncited`
+
+`Status`: `PENDING` `Depends On`: `DEV-010` `Acceptance`:
+`AC-002, AC-003, AC-009, AC-010, AC-011, AC-012, AC-013, AC-016`
+
+**Goal**
+
+Keep apart the items the model gave apart, combine lists from several windows,
+give required properties nothing filled their empty value, and list answers that
+cite none of their window's units (design **Merge** and **Checks**). Findings:
+`../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-001`,
+`../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-003`,
+`../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-004`,
+`../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-005`.
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/projecting/merging.py`: each value remembers its
+  windows; two arrays at one location merge item by item when either holds a
+  record, else are combined (kept items, then each new item that equals none,
+  `[]` adding nothing, no conflict); items told apart by places by their
+  identifying places, items of one answer never merged, the group rule; the fill
+  of required properties after the merge (`null`, `[]`, or an empty object by
+  the same rule, the first that validates; empty objects in `objects` with no
+  citations); key paths with the earliest identifying place, else the earliest
+  own place, and `$n` on equal key objects. Module docstring.
+- `MODIFY` `src/pydelity/projecting/projection.py`: a `window_uncited` issue for
+  each kept answer that cites none of its window's units, `null` answers
+  included.
+- `MODIFY` `src/pydelity/review.py`: `window_uncited` in `ProjectionIssueName`.
+- `MODIFY` `src/pydelity/projecting/schemas.py` and
+  `src/pydelity/report/html.py` only as the new issue and keys need them.
+
+**Expected Outcome**
+
+Scratch cases from the final review: three rows of one answer that share a label
+place stay three items, each identified by its own row; several list items
+citing one cell stay apart with `$n` IDs; the same item from two answers is one;
+a required root array no unit is placed in is `[]` and a required object nothing
+fills is an empty object, with no `domain_invalid` issue; a later window's list
+after an earlier `[]`, and parts of one list from three windows, are combined in
+reading order with no `values_differ` issue; a `null` answer gives a
+`window_uncited` issue. The same answers give byte-identical output twice.
+
+**Self-Check**
+
+Lint, format, `ty` and `interrogate`; the suite with failures recorded for
+Tester; the review's scratch reproducers and the cases above as Python calls;
+and a stand-in run of `irs_form_1040a_1965_scan.pdf` through projection
+(`pause=False`, no spend).
+
+### DEV-012 — Shared `PromptPair` for the outline, plain-version and translation requests
+
+`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-050`
+
+**Goal**
+
+Hand the messages of every request that has one system message and one user text
+over as `PromptPair` (design **Prompt classes**).
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/assembling/prompts.py`: `outline_request` and
+  `plain_request` return `PromptPair`; `OutlinePrompts` and `PlainPrompts` go.
+- `MODIFY` `src/pydelity/translating/prompts.py`: `translation_request` returns
+  `PromptPair`; `TranslationPrompts` goes.
+- `MODIFY` callers in `src/pydelity/assembling/llm.py`,
+  `src/pydelity/assembling/assembly.py`, `src/pydelity/translating/llm.py` and
+  `src/pydelity/translating/translation.py`: `user_message` where they read
+  `text`.
+
+**Expected Outcome**
+
+No `prompts.py` module defines a class of `PromptPair`'s shape. Each outline,
+plain-version and translation request sends the same text, byte for byte, as
+before.
+
+**Self-Check**
+
+Lint, format, `ty` and `interrogate`; the suite; a Python call that renders each
+of the three requests for a stand-in output folder before the change (stashed)
+and after, and compares them.
+
+### DEV-013 — Detect a context-window rejection and cut a page range
+
+`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`:
+`AC-043, AC-047, AC-048, AC-049`
+
+**Goal**
+
+Know when a provider rejects a request as too long, and cut a PDF of some of its
+pages, which DEV-014 to DEV-016 build on (design **Too long for the context
+window** and **Survey in page ranges**).
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/errors.py`: `ProviderError.context_window_exceeded`.
+- `MODIFY` `src/pydelity/providers/ledger_model.py`: `_provider_error` sets it
+  for PydanticAI's `ModelContextWindowExceededError`; a ledger context for a
+  request that attaches a page range, so its hold and error messages count the
+  range's own pages and name the source PDF and the range.
+- `MODIFY` `src/pydelity/utils/pdf.py`: cut a page range to a temporary PDF on
+  the `PdfWorker` (PyMuPDF).
+
+**Expected Outcome**
+
+A request that a local stand-in model rejects with a context-window error raises
+`ProviderError` with `context_window_exceeded` true and records nothing in
+`cost.jsonl`; any other rejection has it false. Pages 2 to 4 of a fixture PDF
+cut to a 3-page PDF, and a hold for a request attaching it counts 3 pages.
+Nothing catches the error yet, so no run changes until DEV-014.
+
+**Self-Check**
+
+Lint, format, `ty` and `interrogate`; the suite; a Python call through
+`LedgerModel` with a PydanticAI `FunctionModel` that raises the error, and one
+that cuts a range of `tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf`.
+
+### DEV-014 — Text in place of PDF pages for the outline and the domain schema
+
+`Status`: `PENDING` `Depends On`: `DEV-012, DEV-013` `Acceptance`:
+`AC-041, AC-042, AC-043, AC-048`
+
+**Goal**
+
+When the outline's, the proposal's, the mapping's or either verifier's request
+with the PDF is too long, send it again with the document's text and no PDF,
+list the pages the model saw as text, and stop with a clear error when the text
+alone is too long (design **Text in place of PDF pages**).
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/assembling/prompts.py`: the outline's text form (every
+  unit of the joined document after its hints, one JSON line each, printed text
+  only) and its instruction sentences; one unit-line renderer shared with
+  `proposing/prompts.py`.
+- `MODIFY` `src/pydelity/assembling/llm.py`,
+  `src/pydelity/assembling/assembly.py`: the outline and its verifier resend in
+  text form; saved answers looked up by the PDF form's fingerprint, then the
+  text form's; `pages_as_text` issues in `document.json`'s `issues`, rebuilt
+  from the answer files when reused.
+- `MODIFY` `src/pydelity/assembling/schemas.py`,
+  `src/pydelity/proposing/schemas.py`: `OutlineInputs.pdf_sha256` and
+  `ProposalInputs.pdf_sha256` (so `MappingInputs`) and the verifiers' records
+  take `null` for the text form.
+- `MODIFY` `src/pydelity/proposing/prompts.py`, `src/pydelity/proposing/llm.py`,
+  `src/pydelity/proposing/domain_schema.py`: the same for the proposal, mapping
+  and verifier; notes current when they match either form's fingerprint;
+  `pages_as_text` in the notes' `issues`.
+- `MODIFY` `src/pydelity/review.py`: `pages_as_text`.
+- The text form too long raises `AssemblyError` or `SchemaError` naming the step
+  and the model.
+
+**Expected Outcome**
+
+With a scratch stand-in that rejects every request carrying a PDF as too long, a
+run of `irs_form_1040a_1965_scan.pdf` completes; the outline and domain schema
+answer files hold `pdf_sha256` `null`; the review list has one `pages_as_text`
+issue per text-form answer or review with its step, agent and pages `[0, 1]`; a
+rerun sends no request. A stand-in that rejects the text form too stops with the
+error naming the step and the model. With no rejection, every request is as
+before.
+
+**Self-Check**
+
+Lint, format, `ty` and `interrogate`; the suite; scratch stand-in runs (no
+spend) for each case above.
+
+### DEV-015 — Survey in page ranges
+
+`Status`: `PENDING` `Depends On`: `DEV-013` `Acceptance`: `AC-043, AC-047`
+
+**Goal**
+
+When the survey's request with the whole PDF is too long, survey the PDF in page
+ranges in reading order, carrying the survey so far forward, and combine them
+into one `pdf_survey.json` (design **Survey in page ranges**).
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/surveying/survey.py`, `src/pydelity/surveying/llm.py`:
+  halving rejected ranges, range requests with their own PDF, the survey so far,
+  checks and send-backs per range, the verifier per range and on a whole-PDF
+  answer cut into ranges.
+- `MODIFY` `src/pydelity/surveying/prompts.py`: a range request's text (its
+  pages, their facts, the repeated lines of pages 0 to its last, and the
+  document-wide fields so far).
+- `MODIFY` `src/pydelity/surveying/validators.py`,
+  `src/pydelity/surveying/facts.py`: checks and facts bounded to a range.
+- `MODIFY` `src/pydelity/surveying/schemas.py`: `PdfSurvey.ranges`.
+
+**Expected Outcome**
+
+With a scratch stand-in that rejects survey requests over a set number of PDF
+pages, the survey of a multi-page fixture PDF runs its ranges in order, writes
+one `pdf_survey.json` with `ranges` and the combined checks, and the run goes
+on; with the verifier on, each range is reviewed; a one-page range that is too
+long raises `ProviderError`; `cost.jsonl` targets name each range's pages; a
+rerun sends no survey request.
+
+**Self-Check**
+
+Lint, format, `ty` and `interrogate`; the suite; scratch stand-in runs (no
+spend).
+
+### DEV-016 — Chains in windows of pages
+
+`Status`: `PENDING` `Depends On`: `DEV-013` `Acceptance`: `AC-043, AC-049`
+
+**Goal**
+
+When a chain's request with all its page images is too long, join the chain in
+windows of pages that share one page, in reading order, carrying the continued
+units forward (design **Chains in windows of pages**).
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/assembling/assembly.py`,
+  `src/pydelity/assembling/chains.py`, `src/pydelity/assembling/llm.py`: halving
+  rejected windows, window requests, the chain so far, checks and send-backs per
+  window, the verifier per window.
+- `MODIFY` `src/pydelity/assembling/prompts.py`: a window's request with its
+  continued units.
+- `MODIFY` `src/pydelity/assembling/validators.py`: chain checks limited to the
+  pages up to a window's last page.
+- `MODIFY` `src/pydelity/assembling/schemas.py`: chain answer files' `windows`.
+
+**Expected Outcome**
+
+With a scratch stand-in that rejects chain requests over a set number of images,
+a multi-page chain is joined in overlapping windows, a unit that crosses the
+shared page is given whole once, the combined chain passes the full chain checks
+or stays split, and the answer file lists its `windows`; a two-page window that
+is too long raises `ProviderError`; a rerun sends no chain request.
+
+**Self-Check**
+
+Lint, format, `ty` and `interrogate`; the suite; scratch stand-in runs (no
+spend).
+
+### DEV-017 — Runner and report for the new issues, ranges and windows
+
+`Status`: `PENDING` `Depends On`: `DEV-011, DEV-014, DEV-015, DEV-016`
+`Acceptance`: `AC-029, AC-030, AC-041`
+
+**Goal**
+
+Carry `pages_as_text` and `window_uncited` to `run.json` and `report.html`, and
+keep the runner and report working with survey ranges and chain windows (design
+build plan, item 7).
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/pipeline/runner.py` and `src/pydelity/report/html.py`
+  only where the new issues, `ranges` and `windows` need them.
+
+**Expected Outcome**
+
+The `run.json` and `report.html` of the scratch runs from DEV-011 and DEV-014 to
+DEV-016 list `pages_as_text` under assembly and the domain schema and
+`window_uncited` under projection, and the report renders for runs with survey
+ranges and chain windows.
+
+**Self-Check**
+
+Lint, format, `ty` and `interrogate`; the suite; `report.html` of those runs
+opened in the browser pane; then `KEEP_GOING=1 just test` and `just build`
+before the handoff to Tester.
+
 ---
 
 ## Plan Notes
@@ -906,5 +1272,22 @@ uncommitted; tools from `.venv/bin`, which the strict editable install links to
   `null` giving way, a nullable `schema_path`), so DEV-008 is added and the plan
   is `PROPOSED` again. DEV-001 to DEV-007 keep their status and evidence. Their
   notes on the replaced rules point to DEV-008.
+- Recovery frame 1 (final review
+  `../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-001`
+  to `#F-005`, from `REVIEWING_FINAL`, owner `ARCHITECTING`, rerun through
+  `DOCUMENTING`): Developer reruns against the revised design, which changes
+  projection's windows, checks and merge and adds work items 10 and 11 (`AC-041`
+  to `AC-050`). DEV-009 to DEV-017 are added and the plan is `PROPOSED` again.
+  DEV-001 to DEV-008 keep their status and evidence; their notes on the replaced
+  rules point to the new steps. DEV-012 and DEV-013 depend on no new step, so
+  they may run before DEV-009 to DEV-011 if the user prefers.
+- Names to approve with this revision (design **Decision**): the issue names
+  `window_uncited` (DEV-011) and `pages_as_text` (DEV-014), the output fields
+  `ranges` in `pdf_survey.json` (DEV-015) and `windows` in chain answer files
+  (DEV-016), and `ProviderError.context_window_exceeded` (DEV-013). No setting,
+  CLI option, file or folder is added.
+- No step of this revision sends a real model request. Self-checks use local
+  stand-ins. Real runs for `AC-038` and `AC-046` are the user's, with their API
+  keys and go-ahead.
 - Project references loaded: `NONE` (`.standards/project-references/developer/`
   does not exist).

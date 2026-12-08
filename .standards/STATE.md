@@ -14,7 +14,8 @@
 `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
 `Development`:
 `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Approve the revised development plan (DEV-009 to DEV-017) and its new names.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
