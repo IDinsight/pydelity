@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -14,8 +14,7 @@
 `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
 `Development`:
 `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`AC-037 needs the user's real runs with projection on Anthropic models (a two-column right-to-left PDF, a Chinese or Japanese PDF, a tax or fillable form, a slide deck or image-heavy PDF, and CAPS), each run's estimate and spend, and the user's acceptance. Will the user run them and give the output folders, or give this session the go-ahead (PDFs and a spending limit) to run them?`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
@@ -28,12 +27,20 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
-`Documentation complete; ReviewKind FINAL_DELIVERABLE requested. AC-031 and AC-032 documented with lint, stale-page, docs-build and test evidence (uncommitted working tree); AC-037 pending the user's real runs.`
+`Kind`: `FAILURE` `From`: `REVIEWING_FINAL` `FailureType`: `ARCHITECTURE`
+`Reason`:
+`Final review on the imnci real run: the merge rule folds position-keyed items that share any cited place (final-deliverable.md#F-001, AC-011), and no verbatim quote of a list marker can pass (final-deliverable.md#F-002, AC-005).`
 
 ## Recovery
 
-`Active`: `false`
+`Active`: `true`
+
+### Frame 1
+
+`From`: `REVIEWING_FINAL` `Owner`: `ARCHITECTING` `FailureType`: `ARCHITECTURE`
+`Reason`:
+`Final review on the imnci real run: the merge rule folds position-keyed items that share any cited place (final-deliverable.md#F-001, AC-011), and no verbatim quote of a list marker can pass (final-deliverable.md#F-002, AC-005).`
+`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 

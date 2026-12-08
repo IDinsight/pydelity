@@ -69,7 +69,9 @@ changed, and the full suite, lint, build and wheel smoke test pass again on
 
 | Obligation / criterion | Assessed evidence | Current disposition |
 | --- | --- | --- |
-| AC-001 to AC-012 filling, citations, verbatim, merge | Verification report; implementation review (its five findings, `implementation.md#F-001` to `implementation.md#F-005`, resolved); suite on `e7ac1c3`; guide text checked against `places.py`, `validators.py`, `merging.py`, `projecting/schemas.py` | Supported. The guide's placement, answer form, four checks, comparison rule, key form, `null` and conflict rules match the code |
+| AC-001 to AC-004, AC-006 to AC-010, AC-012 filling, citations, merge | Verification report; implementation review (its five findings, `implementation.md#F-001` to `implementation.md#F-005`, resolved); suite on `e7ac1c3`; guide text checked against `places.py`, `validators.py`, `merging.py`, `projecting/schemas.py`; the `imnci` real run | Supported. The guide's placement, answer form, four checks, comparison rule, key form, `null` and conflict rules match the code |
+| AC-005 verbatim strings | Same; the `imnci` real run | **Not met**: F-002. A verbatim string that holds a list marker can never pass the check |
+| AC-011 position-keyed items told apart by their places | Same; the `imnci` real run | **Not met**: F-001. Items that cite different rows or entries are made one item when they also share a place |
 | AC-013, AC-014 coverage report | Same; `CoveragePlace`, `UncitedReason` | Supported. Docs list the four reasons the code gives (`unknown_path` included) |
 | AC-015 to AC-018 any schema, imperfect inputs, stops, fresh notes | Same | Supported |
 | AC-019 to AC-026 settings, verifier, pause, `schema_only`, estimate, `max_cost`, reuse | Same; `ProjectionConfig` defaults, `_document_steps`, `schema_asked`, `_log_pause`, `estimate_projection`, `window_request_sizes_before_notes`, `WindowInputs` | Supported. The documented defaults (2 retries, 8 requests, `high`, 128,000 tokens, 3,600 s), the pause message, the pause rule (a verifier-only review does not pause) and the reuse inputs match the code |
@@ -80,7 +82,7 @@ changed, and the full suite, lint, build and wheel smoke test pass again on
 | AC-034 quality gates | Diagnostics on `e7ac1c3`: `just lint`, `just test` (516 passed; doctests 72 passed, 1 skipped; 95%), `just build`, wheel smoke test (13 of 13), `prek` (18 hooks); `coverage_badge.svg` and tree unchanged | Supported. CI's Python 3.14 job not run here |
 | AC-035 neutrality | Implementation review; docs' only document names are worked examples (the tax form) | Supported |
 | AC-036 no process terms | Search of every added line in `README.md`, `docs`, `scripts`, `src` since `291a2cd` | Supported, no match |
-| AC-037 real runs accepted by the user | None. No real run includes projection | **Material gap**, needs the user (see below) |
+| AC-037 real runs accepted by the user | One real run: `pydelity-output/imnci` (`data/imnci.pdf`, 94 pages, a clinical chart booklet), not one of the five kinds the scope names. The other runs are still to come | **Material gap**. The `imnci` run shows F-001 and F-002, so runs made before they are fixed cannot support acceptance |
 
 Technical acceptance criteria: unchanged since the implementation review, which
 found them all held; the docstring-only changes do not affect them. **Docs**
@@ -121,10 +123,134 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
 - Not run: CI's Python 3.14 job (no Python 3.14 here); real providers.
 - Reused: the implementation review's reproducers and probes on `291a2cd`,
   still valid because no code path changed.
+- The user's real run, read on 2026-12-08 at HEAD `1ccda49`, which differs from
+  `e7ac1c3` only in this report. Folder `pydelity-output/imnci`: `run.json`
+  `24b6dd4a9a67`, `domain.json` `a4ae22d6f32b`, `domain_coverage.json`
+  `a53c28ed5f8f`, `cost.jsonl` `1e790783e11d` (SHA-256 prefixes). pydelity
+  0.6.0, run `20261208T174131Z-0458a218`, status `completed`, no warnings.
+  Survey to the domain schema were reused (schema `proposed`). Projection: 208
+  windows, 367 requests to `anthropic:claude-opus-5-5`, $12.78, 7 min 39 s.
+  `verified` false. The run folder does not record the estimate, which the CLI
+  only logs.
+  - Requests by attempt: 208 first ($7.83), 150 second ($4.54), 9 third
+    ($0.41). Send-backs by cause: 1,127 missing required properties (the model
+    left out empty arrays), 551 verbatim failures on `marker`, 15 `citations`,
+    a few other verbatim failures. 141 windows were kept on the second attempt
+    and 9 on the third.
+  - `domain.json`: 1,990 objects, 3,945 strings, 25 `values_differ` issues and
+    no other issue. Coverage: 24 uncited places in 20 sections, all table
+    header rows except one heading (`u-p0040-009`).
+  - A scratch script (`collapse.py`, in the session's scratch folder) applied
+    the design's grouping rule to each saved answer on its own. 8 arrays in
+    single answers lose items: 1,579 records become 1,550, so 29 records the
+    model gave apart are folded into others (F-001).
+  - In `domain.json`, 1,063 of 1,064 list items have `marker` `null`;
+    `document.json` records markers for most entries (716 `•`, 96 `-`, 77 `➢`,
+    32 `►`, numbers such as `1.` and `2.`) (F-002).
+  - `comparison_form` (`validators.py` `8e3eae74f65b`) on the quotes `"•"`,
+    `"• "`, `"1."` and `"1. "`: the forms are `•`, empty, `1.` and empty. The
+    non-empty ones are not in the entry's text, and the empty ones fail "holds
+    no text", so no quote of a marker passes.
 
 ## Findings
 
-No material findings.
+### F-001 — Items that share one cited place are merged even when they cite different rows
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Architect` `FailureType`:
+`ARCHITECTURE`
+
+- **Reference:** design, **Interfaces and Contracts › Merge**, the bullet
+  "Records of an array keyed by `"position"` or with no usable `x-key` …
+  records whose own citations … share a place are one item, transitively,
+  within and across answers"; `merging.py` (`8f212599ffba`) `_groups`, line
+  591, which does that. AC-011.
+- **Failure case:** `imnci` page 6, "ASSESS THE NEWBORN FOR BIRTH WEIGHT AND
+  GESTATIONAL AGE". The model's answer
+  (`projection/window-9d63ecc365f99bab.json`) gives three classification rows
+  that cite `u-p0006-008/r1`, `/r2` and `/r3`. Each also cites
+  `u-p0006-007` ("Classify ALL Newborn Babies"), the label all three rows
+  share. Because they share that place, the merge makes them one item.
+  `domain.json` keeps only the "VERY LOW BIRTH WEIGHT" row. The other two rows
+  appear only as `values_differ` values. List items from one table cell are
+  folded in the same way, for example the eight questions in the cell
+  `u-p0009-003/r1/c1`, which become one list item.
+- **Impact:** wrong output. Rows and list items are lost from `domain.json`
+  wherever records share a spanned cell, a common label or one cell's text: 29
+  records in this run. Classification tables are where this happens most, and
+  they are the core content of chart booklets like this one. Each loss raises a
+  `values_differ` issue that misdescribes it as two requests disagreeing. A
+  loss where the values are equal, or fill in each other's missing
+  properties, raises nothing.
+- **Evidence:** the window answer and `domain.json` `/parts/4/classification_rows`
+  (one row); all 25 `values_differ` issues come from this, and every one of
+  them has all of its values from a single window; the scratch script's count
+  above.
+- **Smallest correction:** the rule treats a place that a record cites as
+  context (a shared label, a spanned cell, the cell that holds several list
+  items) as the record's identity. The general fix is to identify an item by
+  the places that set it apart from its siblings:
+  - Items of one array in one answer never merge with each other. The model
+    gave them apart on purpose. Arrays with `x-key` fields keep merging by key,
+    since their keys say what an item is.
+  - An item's identifying places are its own places minus every place another
+    item of the same array in the same answer also cites.
+  - Across answers, two items are one when their identifying places overlap.
+    An item with no identifying place, such as each of several list items that
+    cite only one cell, merges with nothing.
+  - Key path: `{"$place": <earliest identifying place>}`. An item with no
+    identifying place needs another unique key, for example its earliest own
+    place plus its order among the siblings that share that place. Otherwise
+    AC-009 IDs collide once the items stay apart.
+  - `domain.json`'s fingerprint does not cover the merge rules (design,
+    **Risks and Follow-up**), so `pydelity-output/imnci` would keep its wrong
+    `domain.json` after the fix. The Architect decides whether the merge rules
+    get a version in that fingerprint. If not, deleting `domain.json`
+    re-merges it from the saved answers with no requests.
+  Then a Developer change, and Tester cases for records in one answer that
+  share a place, items with no identifying place, and the same item from two
+  answers. AC-011's wording ("items that cite different places stay apart")
+  already calls for this, so no scope change is needed.
+
+### F-002 — A verbatim `marker` can never pass, so every list marker is lost
+
+`Severity`: `P2` `Status`: `OPEN` `Owner`: `Architect` `FailureType`:
+`ARCHITECTURE`
+
+- **Reference:** design, **Interfaces and Contracts › Checks**, the
+  `verbatim` and "Comparison form" bullets; `validators.py` (`8e3eae74f65b`)
+  `_quote_problem` (around line 860) and `comparison_form`. AC-005.
+- **Failure case:** the domain schema (`schema_proposed.json`) has `marker`,
+  `"x-verbatim": true`, "Printed bullet or number", on list items. The model
+  quotes `"•"` from entry `u-p0001-007.1`, whose `document.json` marker is
+  `•`. A place's text leaves out the entry's marker, and the comparison drops a
+  leading marker from the quote, so the quote is either not in the text or
+  empty. The check sends the answer back, and the model then gives `null`.
+- **Impact:** wrong output. 1,063 of 1,064 list items in `domain.json` have no
+  marker, so numbered steps lose their numbers. It also costs money: 89 windows
+  were sent back for it (551 failures), part of the $4.95 spent on second and
+  third attempts. This will happen with any schema that keeps markers, which
+  the step-5 schema proposes for lists.
+- **Evidence:** the `verbatim_retries` list in `domain_coverage.json`; the
+  marker counts and the `comparison_form` results above.
+- **Smallest correction:** a verbatim string is checked only against each
+  place's `text`, but `document.json` keeps part of the printed line, the
+  entry's marker, outside `text`. The general fix is to check against what is
+  printed:
+  - The text a quote is checked against puts each cited entry's marker, when
+    `document.json` records one, at the start of that entry's line.
+  - A quote passes when it is in that text with only whitespace dropped, or in
+    the marker-free comparison form used now. So a quote of a marker (`•`,
+    `1.`), a quote that keeps the marker, and one that leaves it out all pass.
+  - "Holds no text" tests the quote with only whitespace dropped, so a quote
+    that is just a marker is not treated as empty.
+  - The window fingerprint does not cover the checks, so saved answers with
+    `null` markers would be reused. If the instructions change to say how to
+    quote a marker, `PROMPT_VERSION` goes up and the windows are asked again.
+    Otherwise the user reruns with `overwrite`. Either way it is a paid rerun
+    (about $8 to $13 for `imnci`).
+  Then Developer and Tester (a marker-only quote, a numbered marker, a quote
+  with and without its marker). AC-005 already allows list markers to differ,
+  so no scope change is needed.
 
 ## Questions, Limitations, and Later Dependencies
 
@@ -162,25 +288,40 @@ No material findings.
     currency signs. The reference page states the categories.
   - Example estimates and messages come from Documenter's stand-in runs; they
     were not rerun here.
+- Not a finding: 115 windows were sent back at least once because the model
+  left out properties the schema requires, nearly all of them empty arrays.
+  The design sends these back on purpose, and the second attempt fixed them,
+  but they make up most of the $4.95 spent on second and third attempts in
+  the `imnci` run. Whether to accept a missing empty array, or to say more
+  about it in the instructions, is the user's call.
 - Permitted later dependencies: `NONE`. AC-031 and AC-032 are resolved.
 
 ## Progress and Conclusion
 
-- Assessment complete for AC-001 to AC-036: supported, with no material
-  finding. The documentation matches the code it describes, the generated pages
-  are current, and every CI-equivalent check except Python 3.14 passes on
+- Assessment complete for AC-001 to AC-036. The first real run (`imnci`)
+  showed two open findings, F-001 (P1, AC-011) and F-002 (P2, AC-005), both
+  in the design and both owned by the Architect. The rest is supported: the
+  documentation matches the code it describes, the generated pages are
+  current, and every CI-equivalent check except Python 3.14 passes on
   `e7ac1c3`.
-- Gate: not passed. AC-037 has no evidence. Status `BLOCKED` on the user's
-  real runs and acceptance, persisted in `Active Work.BlockedOn`.
-- Next action on resume: compare inputs with the identities above, then assess
-  the real-run evidence the user gives for AC-037, record it here, clear
-  `BlockedOn`, and if nothing else changed, mark this report `COMPLETE` and
-  hand off to `SYNCHRONIZING`.
-- Plain-language summary: the work is in good shape but cannot move on yet.
-  The code is unchanged since the last review apart from wording in
-  docstrings, every test and check CI runs passes, and the new guide and
-  reference pages describe what the code does. The one thing missing is the
-  acceptance the scope asks for: real runs with projection on your own PDFs and
-  API key, with their estimates and spend, and your judgment that the output is
-  right. Only you can give that. Passing this review would still not finish the
-  cycle; synchronization and sign-off follow.
+- Gate: not passed. F-001 and F-002 are open, and AC-037 still has no evidence
+  that it accepts.
+- Routed: failure handoff to `ARCHITECTING` (`FailureType` `ARCHITECTURE`),
+  recovery frame 1 with `ResumeAt` `REVIEWING_FINAL`. The Architect owns the
+  rerun plan (Developer, Tester, implementation review and Documenter as the
+  corrections require).
+- Next action on resume: compare inputs with the identities above, then
+  recheck F-001 against `imnci`'s saved answers (the page 6 table must have
+  three rows, and no `values_differ` may come from one window) and F-002
+  against a rerun's markers. After that, assess AC-037 from the user's runs of
+  the five scoped kinds on the fixed code, with each run's estimate and spend
+  and the user's acceptance.
+- Plain-language summary: the work cannot move on yet. The first real run
+  finished, but its output loses content in two ways. When several table rows
+  or list items point at the same piece of the page, such as a shared label,
+  they are merged into one and the rest are lost. And no list keeps its bullets
+  or numbers, because the check that the model copied the page word for word
+  cannot accept a marker. Both come from rules in the design, so the Architect
+  fixes the rules first, then the code, tests and docs follow. The tests and
+  checks pass and the docs match the code. Real runs on the five kinds of PDF
+  the scope names, on the fixed code, are still needed for your acceptance.
