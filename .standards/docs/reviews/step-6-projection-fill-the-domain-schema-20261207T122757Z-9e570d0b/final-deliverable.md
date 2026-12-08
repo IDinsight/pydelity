@@ -69,7 +69,9 @@ changed, and the full suite, lint, build and wheel smoke test pass again on
 
 | Obligation / criterion | Assessed evidence | Current disposition |
 | --- | --- | --- |
-| AC-001 to AC-004, AC-006 to AC-010, AC-012 filling, citations, merge | Verification report; implementation review (its five findings, `implementation.md#F-001` to `implementation.md#F-005`, resolved); suite on `e7ac1c3`; guide text checked against `places.py`, `validators.py`, `merging.py`, `projecting/schemas.py`; the `imnci` real run | Supported. The guide's placement, answer form, four checks, comparison rule, key form, `null` and conflict rules match the code |
+| AC-001, AC-003, AC-004, AC-006 to AC-009, AC-012 filling, citations, IDs, order | Verification report; implementation review (its five findings, `implementation.md#F-001` to `implementation.md#F-005`, resolved); suite on `e7ac1c3`; guide text checked against `places.py`, `validators.py`, `merging.py`, `projecting/schemas.py`; the `imnci` and `gpf_math` real runs | Supported. The guide's placement, answer form, four checks, comparison rule, key form, `null` and conflict rules match the code |
+| AC-002 `domain.json` validates against the schema | Same; the `gpf_math` real run | **Not met**: F-003. A required array that no notes entry places anything in is left out, so `domain.json` fails its own schema |
+| AC-010 one value kept, conflicts listed | Same; the `gpf_math` real run | **Not met**: F-004. An empty array from a window with none of that content conflicts with the content from another window, and the earliest one is kept |
 | AC-005 verbatim strings | Same; the `imnci` real run | **Not met**: F-002. A verbatim string that holds a list marker can never pass the check |
 | AC-011 position-keyed items told apart by their places | Same; the `imnci` real run | **Not met**: F-001. Items that cite different rows or entries are made one item when they also share a place |
 | AC-013, AC-014 coverage report | Same; `CoveragePlace`, `UncitedReason` | Supported. Docs list the four reasons the code gives (`unknown_path` included) |
@@ -82,7 +84,7 @@ changed, and the full suite, lint, build and wheel smoke test pass again on
 | AC-034 quality gates | Diagnostics on `e7ac1c3`: `just lint`, `just test` (516 passed; doctests 72 passed, 1 skipped; 95%), `just build`, wheel smoke test (13 of 13), `prek` (18 hooks); `coverage_badge.svg` and tree unchanged | Supported. CI's Python 3.14 job not run here |
 | AC-035 neutrality | Implementation review; docs' only document names are worked examples (the tax form) | Supported |
 | AC-036 no process terms | Search of every added line in `README.md`, `docs`, `scripts`, `src` since `291a2cd` | Supported, no match |
-| AC-037 real runs accepted by the user | One real run: `pydelity-output/imnci` (`data/imnci.pdf`, 94 pages, a clinical chart booklet), not one of the five kinds the scope names. The other runs are still to come | **Material gap**. The `imnci` run shows F-001 and F-002, so runs made before they are fixed cannot support acceptance |
+| AC-037 real runs accepted by the user | Two real runs: `pydelity-output/imnci` (`data/imnci.pdf`, 94 pages, a clinical chart booklet) and `pydelity-output/gpf_math` (`data/gpf_math.pdf`, 183 pages, a framework of tables). Neither is one of the five kinds the scope names. The other runs are still to come | **Material gap**. The runs show F-001 to F-004, so runs made before they are fixed cannot support acceptance |
 
 Technical acceptance criteria: unchanged since the implementation review, which
 found them all held; the docstring-only changes do not affect them. **Docs**
@@ -151,6 +153,36 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
     `"• "`, `"1."` and `"1. "`: the forms are `•`, empty, `1.` and empty. The
     non-empty ones are not in the entry's text, and the empty ones fail "holds
     no text", so no quote of a marker passes.
+- The user's second real run, read on 2026-12-08 at HEAD `1ccda49`. Folder
+  `pydelity-output/gpf_math`: `run.json` `008e75c569b7`, `domain.json`
+  `3145b12279c0`, `domain_coverage.json` `c1d582bcfc15`, `cost.jsonl`
+  `40d224fbf5c5` (SHA-256 prefixes). pydelity 0.6.0, run
+  `20261208T192202Z-1e863fe3`, status `completed`, no warnings. Survey to the
+  domain schema reused (schema `proposed`). Projection: 52 windows, 52
+  requests to `anthropic:claude-opus-5-5`, $9.51, 4 min 56 s, every answer kept
+  on its first attempt, no verbatim retries. `verified` false. The run folder
+  does not record the estimate.
+  - `domain.json`: 1,413 objects, 4,637 strings. Issues: 57 `values_differ`
+    and one `domain_invalid` ("at the root, the object has no
+    \"other_text\"").
+  - Table 4 (`meets_descriptors`, keyed by position): the answers give 278
+    rows, and `domain.json` keeps 17, one per window. All 55 `values_differ`
+    issues whose values come from one window are these rows (`descriptor`,
+    `grade`, `subconstruct_code`, `subconstruct_name`, `illustration`). Each
+    row cites its sub-table's heading and the spanned code and name cells, so
+    every row of a sub-table shares places (F-001). Arrays keyed by fields keep
+    every item: `key_knowledge_skills` 123 of 123, `grade_descriptor_tables`
+    rows 881 of 881, `glossary` 108 of 108.
+  - The other 2 `values_differ` issues: `publication.disclaimers` and
+    `publication.partner_logos`. The `before_first_heading` window gives the
+    list, and windows `part:u-p0182-002` and `part:u-p0182-003` give `[]`. The
+    list is kept only because its window comes first (F-004).
+  - `schema_notes.json` places no unit at `/properties/other_text`, which the
+    schema requires at the root (F-003).
+  - The schema has no `marker` field, so F-002 does not apply to this run.
+  - Coverage: 61 uncited places, nearly all table header rows, grade-number
+    rows, table titles and text inside figures. 2 places `left_out` (the table
+    of contents, with the notes' reason).
 
 ## Findings
 
@@ -176,7 +208,8 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   `u-p0009-003/r1/c1`, which become one list item.
 - **Impact:** wrong output. Rows and list items are lost from `domain.json`
   wherever records share a spanned cell, a common label or one cell's text: 29
-  records in this run. Classification tables are where this happens most, and
+  records in `imnci`, and 261 of Table 4's 278 rows in `gpf_math`, where every
+  sub-table collapses to one row. Classification tables are where this happens most, and
   they are the core content of chart booklets like this one. Each loss raises a
   `values_differ` issue that misdescribes it as two requests disagreeing. A
   loss where the values are equal, or fill in each other's missing
@@ -252,6 +285,63 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   with and without its marker). AC-005 already allows list markers to differ,
   so no scope change is needed.
 
+### F-003 — A required array that nothing is placed in is left out, so `domain.json` fails its schema
+
+`Severity`: `P2` `Status`: `OPEN` `Owner`: `Architect` `FailureType`:
+`ARCHITECTURE`
+
+- **Reference:** design, **Interfaces and Contracts › Merge** (the merged
+  `value` is validated and each failure is a `domain_invalid` issue) and
+  **Placement and windows**. No rule gives a value to a required property that
+  no window fills. AC-002.
+- **Failure case:** `gpf_math`'s schema requires `other_text` at the root.
+  `schema_notes.json` places no unit there, so no window targets it, the merge
+  never creates it, and `domain.json` fails validation with "at the root, the
+  object has no \"other_text\"". The same happens to any required property
+  above or beside the windows' targets that no notes entry reaches. AC-016
+  expects this case: a schema "with record types no entry reaches".
+- **Impact:** wrong output. `domain.json` does not validate against the schema
+  it was filled from, even though nothing went wrong, so a consumer that
+  validates it rejects it. The review list reports an error the user cannot
+  fix by rerunning. The domain schema step adds `other_text` catch-alls widely,
+  so this will be common.
+- **Evidence:** the `domain_invalid` issue in `gpf_math/run.json`; the notes'
+  paths listed above.
+- **Smallest correction:** after merging, give each required property that no
+  answer gave the empty value its schema allows: `[]` for an array, `null`
+  when the type allows `null`. Only a required property that allows neither
+  stays a `domain_invalid` issue. The empty value cites nothing. Then
+  Developer and Tester (a required root array with no placed units).
+
+### F-004 — An empty array from one window conflicts with, and can replace, another window's content
+
+`Severity`: `P2` `Status`: `OPEN` `Owner`: `Architect` `FailureType`:
+`ARCHITECTURE`
+
+- **Reference:** design, **Interfaces and Contracts › Merge**, the bullets
+  "`null` and another value at one location are one" and "Any other two values
+  at one location … Otherwise the earliest window's value is kept"; the
+  `shape` check, which sends back an answer that leaves out a required
+  property. AC-010.
+- **Failure case:** several windows fill one object, as four do with
+  `gpf_math`'s `publication`. A window that holds none of an array's content
+  has to give `[]`, because the shape check rejects a missing required array.
+  In `gpf_math`, `before_first_heading` gives `publication.disclaimers` its
+  paragraphs and the two back-cover windows give `[]`. That raised a
+  `values_differ` issue, and the paragraphs were kept only because their
+  window comes first. If the content came from a later window, the earliest
+  window's `[]` would be kept and the content lost.
+- **Impact:** wrong output whenever a window earlier in reading order lacks an
+  array's content that a later window has, and a false `values_differ` issue
+  whenever any window lacks it. Arrays of records are merged item by item and
+  are not affected; arrays of strings and other values are.
+- **Evidence:** the two multi-window `values_differ` issues in `gpf_math`; the
+  merge rule as written.
+- **Smallest correction:** treat `[]` as no value, like `null`. An empty array
+  and another value at one location are one, and the other value is kept with
+  its citations. Then Developer and Tester (content from a later window after
+  an earlier `[]`).
+
 ## Questions, Limitations, and Later Dependencies
 
 - **AC-037, material gap (blocks this gate).** The scope rests acceptance on
@@ -298,30 +388,39 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
 
 ## Progress and Conclusion
 
-- Assessment complete for AC-001 to AC-036. The first real run (`imnci`)
-  showed two open findings, F-001 (P1, AC-011) and F-002 (P2, AC-005), both
-  in the design and both owned by the Architect. The rest is supported: the
-  documentation matches the code it describes, the generated pages are
-  current, and every CI-equivalent check except Python 3.14 passes on
-  `e7ac1c3`.
-- Gate: not passed. F-001 and F-002 are open, and AC-037 still has no evidence
+- Assessment complete for AC-001 to AC-036. The real runs showed four open
+  findings, all in the design's merge and check rules and all owned by the
+  Architect: F-001 (P1, AC-011) and F-002 (P2, AC-005) from `imnci`, and F-003
+  (P2, AC-002) and F-004 (P2, AC-010) from `gpf_math`, which also showed
+  F-001 at a much larger scale. The rest is supported: the documentation
+  matches the code it describes, the generated pages are current, and every
+  CI-equivalent check except Python 3.14 passes on `e7ac1c3`.
+- Gate: not passed. F-001 to F-004 are open, and AC-037 still has no evidence
   that it accepts.
 - Routed: failure handoff to `ARCHITECTING` (`FailureType` `ARCHITECTURE`),
-  recovery frame 1 with `ResumeAt` `REVIEWING_FINAL`. The Architect owns the
-  rerun plan (Developer, Tester, implementation review and Documenter as the
-  corrections require).
+  recovery frame 1 with `ResumeAt` `REVIEWING_FINAL`. F-003 and F-004 were
+  added to the same handoff after the `gpf_math` run, before any Architect
+  work. The Architect owns the rerun plan (Developer, Tester, implementation
+  review and Documenter as the corrections require).
 - Next action on resume: compare inputs with the identities above, then
-  recheck F-001 against `imnci`'s saved answers (the page 6 table must have
-  three rows, and no `values_differ` may come from one window) and F-002
-  against a rerun's markers. After that, assess AC-037 from the user's runs of
-  the five scoped kinds on the fixed code, with each run's estimate and spend
-  and the user's acceptance.
-- Plain-language summary: the work cannot move on yet. The first real run
-  finished, but its output loses content in two ways. When several table rows
-  or list items point at the same piece of the page, such as a shared label,
-  they are merged into one and the rest are lost. And no list keeps its bullets
-  or numbers, because the check that the model copied the page word for word
-  cannot accept a marker. Both come from rules in the design, so the Architect
-  fixes the rules first, then the code, tests and docs follow. The tests and
-  checks pass and the docs match the code. Real runs on the five kinds of PDF
-  the scope names, on the fixed code, are still needed for your acceptance.
+  recheck each finding against the saved runs. F-001: re-merged from saved
+  answers, `imnci`'s page 6 table has three rows, `gpf_math`'s Table 4 has 278
+  rows, and no `values_differ` issue has all its values from one window.
+  F-003 and F-004: re-merged `gpf_math` has `other_text` and no
+  `domain_invalid` issue, and no `values_differ` issue for `[]`. F-002: a
+  rerun's list items have their markers. After that, assess AC-037 from the
+  user's runs of the five scoped kinds on the fixed code, with each run's
+  estimate and spend and the user's acceptance.
+- Plain-language summary: the work cannot move on yet. Two real runs finished,
+  but their output loses content. When several table rows or list items point
+  at the same piece of the page, such as a shared heading, they are merged into
+  one and the rest are lost: in the GPF math framework, Table 4 kept 17 of its
+  278 rows. No list keeps its bullets or numbers, because the word-for-word
+  check cannot accept a marker. A required list that nothing fills is left out,
+  so `domain.json` fails its own schema. And a part of the document that has
+  none of a list's content can, depending on order, wipe out that list from
+  another part. All four come from rules in the design, so the Architect fixes
+  the rules first, then the code, tests and docs follow. Three of the four can
+  be fixed in the saved runs without paying again; the markers need a paid
+  rerun. Real runs on the five kinds of PDF the scope names, on the fixed
+  code, are still needed for your acceptance.
