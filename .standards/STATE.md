@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,9 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FAILURE` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`:
-`ARCHITECTURE` `Reason`:
-`Design rules for object nodes and anyOf leave subset schemas unfilled (review F-003, F-004; F-001, F-002, F-005 for Developer).`
+`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
+`Design revised: object nodes, walking every node and anyOf choice, record and null merge rules; rerun Developer (F-001 to F-005) and Tester.`
 
 ## Recovery
 
@@ -40,7 +39,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `REVIEWING_IMPLEMENTATION` `Owner`: `ARCHITECTING` `FailureType`:
 `ARCHITECTURE` `Reason`:
 `Design rules for object nodes and anyOf leave subset schemas unfilled (review F-003, F-004; F-001, F-002, F-005 for Developer).`
-`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `NONE`
+`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `TESTING`
 
 ## Outstanding Obligations
 
