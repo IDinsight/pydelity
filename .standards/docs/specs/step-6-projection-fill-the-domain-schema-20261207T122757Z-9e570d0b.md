@@ -3,16 +3,24 @@ Artifact: ARCHITECTURE
 Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 -->
 
-# Technical Design: projection
+# Technical Design: projection, and requests too long for one context window
 
 ## Context
 
 - Scope:
   `.standards/docs/scope/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-  (`AC-001` to `AC-037`). Design mode: feature. Projection is a new step after
-  the domain schema. It reads `document.json` (`DocumentFile`) and
+  (`AC-001` to `AC-036`, `AC-038`, `AC-041` to `AC-050`; `AC-037`, `AC-039` and
+  `AC-040` retired). Design mode: feature. Projection is a new step after the
+  domain schema. It reads `document.json` (`DocumentFile`) and
   `schema_notes.json` (`SchemaNotesFile`) from the output folder, fills the
   schema in use, and writes `domain.json` and a coverage report.
+- This revision corrects the rules the final review's real runs showed wrong
+  (`.standards/docs/reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md`,
+  `F-001` to `F-005`): position-keyed items, verbatim markers, required
+  properties nothing fills, lists from several windows, and records split over
+  several windows. It also adds work items 10 and 11: a run finishes on a PDF
+  whose request passes the model's context window, and every `prompts.py` module
+  uses `PromptPair` where a request fits it.
 - Nearest analogues (`.standards/CONTEXT.md`, **Nearest Analogues**): the domain
   schema step (`proposing/`) for streamed requests, output validators with
   `ModelRetry`, answer files by fingerprint, the opt-in verifier and review
@@ -30,122 +38,134 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
   choices may be open. `check_keys` asks `x-key` only of arrays whose items are
   typed objects, so an array of `anyOf` records may have none. A kept proposal
   may still hold keyword values the subset does not allow, such as an unknown
-  type name.
+  type name. Notes paths are JSON Pointers to schema nodes, `$defs` entries
+  included (`/$defs/Topic/properties/subtopics/items`).
+- Requests that carry the whole PDF today: the survey and its verifier
+  (`surveying/llm.py`, through `attach_pdf`), assembly's outline and its
+  verifier, and the domain schema's proposal, mapping and verifier (through
+  `assembling/llm.py::run_with_pdf`). A chain request carries one image per page
+  it spans. Nothing in pydelity knows a model's context window. PydanticAI 2.69
+  raises a provider's context-window rejection as
+  `ModelContextWindowExceededError` (an HTTP 400 that is also a
+  `ModelHTTPError`) for Anthropic (`prompt is too long`) and OpenAI
+  (`context_length_exceeded`); `LedgerModel._provider_error` turns it into
+  `ProviderError` today, and a rejected request is neither recorded in
+  `cost.jsonl` nor retried.
+- The evidence pack (`proposing/prompts.py::evidence_pack`) already holds every
+  printed text of every unit and furniture piece, so the PDF adds only what the
+  page looks like to the domain schema's requests. The outline's text holds only
+  headings, contents-page units, bookmarks and the survey's profile.
+- `LedgerModel._upper_bound` holds `max_cost` for each document part of a
+  request at the context PDF's page count, each image at the profile's image
+  tokens, and text at characters over `PROMPT_CHARS_PER_TOKEN`.
 - Project references: none (`.standards/project-references/` does not exist).
 - User style for this design: `tony` (no backwards compatibility). What stops
   working is listed under **Risks and Follow-up**.
 
 ## Decision
 
-1. **One window per placing entry.** Code places every unit of the reading flow
-   by the notes' rule and groups the units each entry places into one window,
-   split at unit boundaries above `WINDOW_CHARS` (60,000) printed characters.
-   One projector request fills each window. Windows are independent, so they run
-   concurrently and resume one by one.
-2. **Text only.** A request carries document.json's printed text, with a place
-   reference on every unit, list entry, table row and cell. It carries no PDF,
-   page image, plain version or translation. Values copy document.json's text,
-   so its text is the evidence, and leaving the PDF out keeps windows cheap.
+1. **Windows by record.** Code places every unit of the reading flow by the
+   notes' rule. Within a section, a unit whose entry's path lies inside another
+   entry's path joins that entry's window, so one window holds a whole record.
+   Windows are split at unit boundaries above `WINDOW_CHARS` (60,000) printed
+   characters. One projector request fills each window. Windows are independent,
+   so they run concurrently and resume one by one.
+2. **Text only.** A projector request carries document.json's printed text, with
+   a place reference on every unit, list entry, table row and cell. It carries
+   no PDF, page image, plain version or translation.
 3. **A fixed answer envelope, with the domain's answer form in the prompt.** The
    provider's output type is one fixed Pydantic model whose `value` is free
-   JSON, as the proposal's `domain_schema` already is: prompted on Anthropic,
-   native with `strict` off on OpenAI (PydanticAI sends `strict: false` for free
-   JSON). The domain-specific shape travels as text in the request: the "answer
-   form", which code derives from the schema in use. Code checks the answer
-   against it. This works for every schema the accepted subset allows
-   (recursion, `anyOf` beside `type`, `x-` annotations) on both providers, with
-   no strict-mode rewrite and no dependence on provider grammar limits.
-4. **Model points, code copies.** In the answer form, each `x-verbatim` string
-   becomes a choice of `{"copy": "<place>"}`, where code copies that place's
-   printed text, or `{"quote": "...", "from": ["<place>", ...]}` for part of a
-   text. Every other JSON object of an answer is a record and carries a citation
-   property listing the places it comes from. Copies cut output tokens and
-   remove most verbatim retries (the brief's E18).
-5. **Each answer holds the root, with keys on the way down.** An answer is the
-   domain's root object holding the window's content at its target node, with
-   each enclosing record giving only its key fields, its citations and the
-   property that leads down. Code merges every answer by key path, so no request
-   waits for another and no request resolves parents.
-6. **Code checks, merges and reports; it decides no content.** Per answer: the
-   `shape`, `places`, `citations` and `verbatim` checks, with retries within
-   `check_retries`. After the merge: validation of the whole tree against the
-   schema in use, merge conflicts and the coverage report, all listed and never
-   sent back. A JSON Schema validator for the accepted subset is written in
-   `projecting/validators.py`; no runtime dependency is added. The checks, the
-   merge and the validation walk each value with every schema node that applies
-   to it, every `anyOf` choice it fits included, so no part of an answer escapes
-   them.
+   JSON: prompted on Anthropic, native with `strict` off on OpenAI. The
+   domain-specific shape travels as text in the request (the "answer form",
+   derived from the schema in use), and code checks the answer against it.
+4. **Model points, code copies.** Each `x-verbatim` string is a copy of a place
+   or a quote with the places it comes from. Every other JSON object of an
+   answer is a record that cites its places.
+5. **Each answer holds the root, with keys on the way down.** Code merges every
+   answer by key path, so no request waits for another.
+6. **Code checks, merges and reports; it decides no content.** An answer may
+   leave out any property its window does not give, `required` or not, except
+   the key fields of a keyed item. After the merge, a required property nothing
+   gave gets the empty value its schema allows. Items told apart by places are
+   identified by the places that set them apart from their siblings, lists from
+   several windows are combined, and a quote may hold or leave out a list
+   marker.
 7. **Provenance beside the value.** `domain.json` holds the filled instance in
-   `value`, which validates against the schema, and side tables keyed by JSON
-   Pointer into `value` for each object's ID, key path, schema node and
-   citations, and for each copied string's citations, plain version and
-   translation. Citations carry pages. The coverage report is a separate file.
-8. **The usual step contract.** Per-step settings, verifier, pause before
-   projection, a setting to end the run after the domain schema, estimate,
-   `max_cost`, reuse by fingerprint, review list, `run.json`, `report.html`, CLI
-   and a sync/async Python pair, wired as the domain schema step is.
+   `value` and side tables of IDs, key paths, schema nodes and citations, with
+   pages. The coverage report is a separate file.
+8. **The usual step contract** for projection: settings, verifier, pause,
+   `schema_only`, estimate, `max_cost`, reuse, review list, `run.json`,
+   `report.html`, CLI and a sync/async Python pair.
+9. **Too long is the provider's rejection, never a guess.** A request is too
+   long only when the provider rejects it with a context-window error, which
+   `ProviderError.context_window_exceeded` records. pydelity keeps no limit and
+   counts no tokens ahead. A rejected request costs nothing and is not recorded.
+10. **Steps that read how pages look keep them as pages, and steps that read
+    content send text.** The survey reads a rejected PDF in page ranges, halving
+    each rejected range. Assembly joins a rejected chain in windows of pages
+    that overlap by one page, halving each rejected window. Both go in reading
+    order, each request carrying forward what the earlier ones decided, so the
+    model keeps the answer consistent and code only concatenates. The outline,
+    the domain schema and their verifiers resend a rejected request with no PDF
+    and the document's text, and list the pages they did not see.
+11. **Shared `PromptPair`.** `OutlinePrompts`, `PlainPrompts` and
+    `TranslationPrompts` are replaced by `PromptPair`; no request text changes.
 
-Names this design proposes need the user's approval before the build step that
-creates them (scope **Constraints**): the step noun `projection`; the settings
-`advanced.projection.*` and `schema_only` (`--schema-only`/`-so`); the files
-`domain.json` (named by the scope) and `domain_coverage.json`; the folder
-`projection/` with answer files `window-<16 hex digits>.json`; `project` and
-`aproject`; `Config.projection_model` and `Config.verify_projection`; the agent
-`projector`; `ProjectionError`; and the check and issue names below.
+Names for the user's approval before the build step that creates them: the issue
+names `window_uncited` and `pages_as_text`, the output fields `pdf_survey.json`
+`ranges` and chain answer files' `windows`, and
+`ProviderError.context_window_exceeded`. This revision adds no setting, CLI
+option, file or folder. Names approved earlier stand: the step noun
+`projection`; `advanced.projection.*` and `schema_only` (`--schema-only`/`-so`);
+`domain.json` and `domain_coverage.json`; `projection/` with answer files
+`window-<16 hex digits>.json`; `project` and `aproject`;
+`Config.projection_model` and `Config.verify_projection`; the agent `projector`;
+`ProjectionError`; and the check and issue names below.
 
 ## Acceptance Coverage
 
-- `AC-001`: **Placement and windows** under Interfaces and Contracts; the code
-  rule matches `SchemaNotesFile`'s docstring, and only placed units of
-  `document.units` are sent.
-- `AC-002`: the `shape` check per answer with retries; whole-tree validation
-  with `domain_invalid` issues, a value under `anyOf` that fits no choice being
-  reported where its closest choice fails (**Walking an answer**); `domain.json`
-  is written in either case.
+- `AC-001`: **Placement and windows**: the code rule matches `SchemaNotesFile`'s
+  docstring, only placed units of `document.units` are sent, and each unit's
+  line names the node its own entry gives when it differs from its window's.
+- `AC-002`: the `shape` check per answer; the fill of required properties under
+  **Merge**; whole-tree validation with `domain_invalid` issues, a value under
+  `anyOf` that fits no choice being reported where its closest choice fails;
+  `domain.json` is written in either case.
 - `AC-003`: every JSON object of an answer other than a copy or a quote is a
-  record with the citation property, which the answer form gives every object
-  node (**Answer form**, **Walking an answer**); copy/quote citations on every
-  verbatim string; the `objects` and `strings` tables of `domain.json`; the
-  `citations` check.
-- `AC-004`: place references and the `places` check (exists, and is in the
-  window or its context) on every citation, copy and quote the walk finds,
-  whichever node or `anyOf` choice describes it, with retries and kept failures
-  listed.
-- `AC-005`: copy and quote forms, read wherever a verbatim string node applies
-  to a value; the `verbatim` check and its comparison form.
+  record with the citation property (**Answer form**, **Walking an answer**);
+  copy/quote citations; the `objects` and `strings` tables; the `citations`
+  check. An empty value the fill gives cites nothing.
+- `AC-004`: place references and the `places` check on every citation, copy and
+  quote the walk finds, with retries and kept failures listed.
+- `AC-005`: copy and quote forms; the `verbatim` check against the cited places'
+  printed lines, markers included, under **Checks**.
 - `AC-006`: `strings[].whole` with `plain`, `translation` and
   `translation_plain` copied from the place's `Text`, `null` otherwise.
 - `AC-007`: `Citation.pages` from the place's sources.
 - `AC-008`: window fingerprints cover printed text only; `domain.json` is merged
   again from saved answers when `document.json` changes, with no request.
-- `AC-009`: key paths and IDs under **Merge**.
-- `AC-010`: keyed array merge, arrays holding records merged item by item
-  whatever node describes their items, `null` giving way to a value, and
-  `values_differ` issues under **Merge**.
-- `AC-011`: position keys by shared cited places for the records of an array
-  keyed by position or with no usable `x-key`, under **Merge**.
+- `AC-009`: key paths and IDs under **Merge**, unique within each array.
+- `AC-010`: keyed array merge, records merged item by item, lists of other
+  values combined, `null` giving way to a value, `values_differ` issues for the
+  rest, under **Merge**.
+- `AC-011`: identifying places for items told apart by places, under **Merge**.
 - `AC-012`: array order by earliest citation under **Merge**.
 - `AC-013`, `AC-014`: `domain_coverage.json` under **Coverage report**, with
   `sent_back` records in answer files for verbatim retries.
-- `AC-015`: the fixed envelope (Decision 3); the answer form transform, which
-  works on a deep copy and gives the citation property to every object node; and
+- `AC-015`: the fixed envelope (Decision 3); the answer form transform; and
   **Walking an answer**, which applies every node and every fitting `anyOf`
-  choice, so untyped object nodes, nullable records, records of several kinds
-  and open choices work. Projection never writes a schema file.
-- `AC-016`: tolerant placement (first entry wins, unknown paths are reported),
-  no special property names, keyword values the subset does not allow ignored,
-  merge that never raises on a kept failing answer, and `null` copies for
-  missing plain versions and translations.
+  choice. Projection never writes a schema file.
+- `AC-016`: tolerant placement, no special property names, keyword values the
+  subset does not allow ignored, a merge that never raises, `null` copies for
+  missing plain versions and translations, and the fill and keyed-record context
+  for schemas whose records no entry reaches.
 - `AC-017`: `run_agent` maps refusals, used-up output tokens and unusable
-  answers to `ProjectionError`; walking, checks and the merge never stop a run,
-  whatever keyword values the schema holds.
-- `AC-018`: freshness rule under **Pipeline**: projection reads only notes whose
-  `inputs.evidence_sha256` matches `evidence_pack(document).sha256`, and every
-  path into projection runs the domain schema step first.
+  answers to `ProjectionError`; walking, checks, the merge and the fill never
+  stop a run.
+- `AC-018`: freshness rule under **Pipeline**.
 - `AC-019`, `AC-021`: `ProjectionConfig` and `Config.projection_model` under
   **Settings**; instructions reach the projector and its verifier only.
-- `AC-020`: per-window verifier under **Requests**, `Config.verify_projection`,
-  `--verify`/`-vf`.
+- `AC-020`: per-window verifier under **Requests**.
 - `AC-022`, `AC-023`: pause and `schema_only` rules under **Pipeline**.
 - `AC-024`, `AC-025`: estimate rules under **Pipeline** and
   `estimate_projection`; requests built on the run's `SpendGuard`.
@@ -161,38 +181,55 @@ creates them (scope **Constraints**): the step noun `projection`; the settings
   writing direction; list markers come from `document.json` and Unicode
   categories, not word lists.
 - `AC-036`: no architectural impact; a convention for Developer and Documenter.
-- `AC-037`: no architectural impact; the user's acceptance of real runs in a
-  later phase.
+- `AC-038`: no architectural impact; the user's review and acceptance of real
+  runs, with spend from `cost.jsonl`, in a later phase.
+- `AC-041`: `pages_as_text` issues under **Text in place of PDF pages**.
+- `AC-042`: the stop under **Text in place of PDF pages**.
+- `AC-043`: holds and reuse under **Spend and reuse of split requests**.
+- `AC-044`: no architectural decision beyond this design's contracts, which the
+  docs describe; Documenter's work under **Docs**.
+- `AC-045`: test seams under **Test seams**; the tests are Tester-owned.
+- `AC-046`: no architectural impact; the user's review and acceptance of a real
+  long-PDF run in a later phase.
+- `AC-047`: **Survey in page ranges**.
+- `AC-048`: **Text in place of PDF pages**.
+- `AC-049`: **Chains in windows of pages**.
+- `AC-050`: **Prompt classes**.
 
 ## Components
 
-- `src/pydelity/projecting/` (new package, the step's folder):
-  - `places.py`: place references, each place's printed texts, `Text`s, pages
-    and reading-order position; the placement rule; windows and their context.
+- `src/pydelity/projecting/` (the step's package):
+  - `places.py`: place references, each place's printed texts and printed lines,
+    `Text`s, pages and reading-order position; the placement rule; windows,
+    their per-unit nodes and their context.
   - `prompts.py`: `PROMPT_VERSION = 1`, the answer form transform, window lines,
     projector and verifier instructions, request text.
   - `schemas.py`: the answer envelope, verifier verdict, answer file,
     `DomainFile`, `DomainCoverageFile` and their parts.
-  - `validators.py`: the subset instance validator, the comparison form, and the
-    `shape`, `places`, `citations` and `verbatim` checks.
-  - `merging.py`: resolving copies and quotes, stripping citations, the merge,
-    key paths and IDs, ordering, whole-tree validation and the coverage report.
-  - `agents.py`, `llm.py`: the projector and verifier agents and requests, as in
-    `proposing/`.
-  - `projection.py`: `plan_projection`, `make_projection`, `ProjectionPlan`,
-    `ProjectionResult`; reuse, concurrency, answer files and writing outputs.
-- Existing modules changed: `config/schemas.py`, `providers/profiles.py`,
-  `review.py`, `errors.py`, `schema_versions.py`, `assembling/schemas.py`
-  (`AnswerKind`, `ProjectionCheckResult`, `AnswerRecord.checks`),
-  `assembling/llm.py` (`StepModel`, `run_agent`'s error type),
-  `pipeline/runner.py`, `pipeline/schemas.py`, `costs/budget.py`, `api.py`,
-  `__init__.py`, `cli.py`, `report/html.py`,
-  `scripts/generate_reference_docs.py`, docs and `README.md`.
-- Reused without behavior change: `proposing/prompts.py` (`evidence_pack`,
-  `heading_paths`, line helpers), `proposing/validators.py` (schema walking,
-  `$ref` following, JSON Pointer escaping, `_types`, `POSITION_KEY`; private
-  helpers projection needs become public), `assembling/chains.py::unit_texts`,
-  `utils/answers.py`, `utils/files.py`, `utils/fingerprints.py`.
+  - `validators.py`: the one walk, the subset instance validator, the comparison
+    forms, and the `shape`, `places`, `citations` and `verbatim` checks.
+  - `merging.py`: resolving copies and quotes, the merge, item identity, the
+    fill, key paths and IDs, ordering, whole-tree validation and the coverage
+    report.
+  - `agents.py`, `llm.py`, `projection.py`: requests, reuse, concurrency, answer
+    files and writing outputs.
+- Requests too long for one context window:
+  - `errors.py` and `providers/ledger_model.py`: the context-window flag on
+    `ProviderError`, and a ledger context that carries the PDF part a request
+    attaches (a page range's own page count).
+  - `utils/pdf.py`: cutting a page range out of the PDF, on the `PdfWorker`.
+  - `surveying/` (`survey.py`, `llm.py`, `prompts.py`, `schemas.py`,
+    `validators.py`): page ranges, carrying forward, checks bounded to a range,
+    `PdfSurvey.ranges`.
+  - `assembling/` (`assembly.py`, `chains.py`, `llm.py`, `prompts.py`,
+    `schemas.py`, `validators.py`): chain windows with continued units, chain
+    checks bounded to the pages so far, the outline's text form.
+  - `proposing/` (`domain_schema.py`, `llm.py`, `prompts.py`, `schemas.py`): the
+    text form of the proposal, mapping and verifier requests.
+  - `review.py`: `pages_as_text` and `window_uncited`.
+- Prompt classes: `assembling/prompts.py`, `translating/prompts.py` and their
+  callers (`assembling/llm.py`, `assembling/assembly.py`, `translating/llm.py`,
+  `translating/translation.py`).
 
 ## Interfaces and Contracts
 
@@ -202,15 +239,18 @@ creates them (scope **Constraints**): the step noun `projection`; the settings
   within one. References: a unit by its ID (`u-p0003-007`); a list entry by its
   `UnitEntry.id` (`u-p0003-007.2`); a table row as `<unit id>/r<row>`; a cell as
   `<unit id>/r<row>/c<cell>`. Rows count from 0 in `table.rows`, and a cell is
-  its position in its row's list of cells, from 0, as assembly numbers them.
+  its position in its row's list of cells, from 0.
 - A place's printed texts, in order: a text, code or formula unit's `text`; a
   list's entry texts; a table's cell texts row by row; a row's cell texts; a
   cell's or entry's text; a figure's `figure.text` (never its description); a
   field's `prompt`, `value` and `options`. `null` texts are skipped. A place's
-  text is its printed texts joined by line breaks.
+  text is its printed texts joined by line breaks, and a copy gives it.
+- A place's printed lines are its text with each list entry's line starting with
+  the entry's `marker` and a space, when `document.json` records a marker. Only
+  the `verbatim` check reads them.
 - A place's pages: a unit's `pages`; an entry's or cell's sources' page indexes;
   a row's cells' sources' page indexes; each falls back to the enclosing place's
-  pages when it has no sources. Pages are 0-based, as in every pydelity output.
+  pages when it has no sources. Pages are 0-based.
 - Reading-order position: the unit's index in `document.units`, then the entry's
   or row's index, then the cell's index; a whole unit sorts before its parts.
 
@@ -227,19 +267,40 @@ creates them (scope **Constraints**): the step noun `projection`; the settings
   4. else the entry of its section, the last ID of `section_path`;
   5. else, with an empty `section_path`, `before_first_heading`.
 - Outcome per unit: placed at a path; `left_out` (the entry gives no path, with
-  its reason or `null`); `not_placed` (no entry applies, including a section
-  with no entry and `before_first_heading` of `null`); or `unknown_path` (the
+  its reason or `null`); `not_placed` (no entry applies); or `unknown_path` (the
   entry's path names no node of the schema in use). Only placed units are sent.
   Page furniture outside the reading flow is never sent and is not in coverage.
-- A window is the units one entry places, in reading order. Its ID is
-  `section:<heading unit id>`, `part:<id>` or `before_first_heading`. When its
-  printed characters pass `WINDOW_CHARS`, it is cut at unit boundaries into
-  consecutive chunks of at most `WINDOW_CHARS` (a larger unit is a chunk by
-  itself, and no unit is split); chunk IDs append `#<n>` from 1. Windows are
+- A unit's section is the heading unit of rules 1, 4 and 5 (`null` before the
+  first heading). A path holds another when it equals it or is a prefix of it
+  that ends where a pointer segment ends (`/properties/a` holds
+  `/properties/a/items/properties/b`, not `/properties/ab`). Holding is read on
+  the pointers as written; a path inside a `$defs` entry is held only by paths
+  inside the same entry.
+- Window grouping: each placed unit goes to the window of its window entry. Its
+  window entry is, among the entries that place units of the same section (the
+  section's own entry, or `before_first_heading`, included), the one with the
+  shortest path that holds the unit's own entry's path; on a tie, the section's
+  own entry, else the entry whose first unit comes first in reading order. So a
+  part entry inside a record that its section's entry places joins that window,
+  and part entries of one section with the same path share one window.
+- A window is the units one window entry gathers, in reading order. Its ID is
+  the window entry's ID: `section:<heading unit id>`, `part:<id>` or
+  `before_first_heading`. Its node is the window entry's path. Each unit whose
+  own entry's path differs from the window's node is sent with that path (the
+  unit's node). When a window's printed characters pass `WINDOW_CHARS`, it is
+  cut at unit boundaries into consecutive chunks of at most `WINDOW_CHARS` (a
+  larger unit is a chunk by itself); chunk IDs append `#<n>` from 1. Windows are
   ordered by their first unit's reading-order position.
-- A window's context is the heading units named in its units' `section_path`s
-  that are in the reading flow and not in the window, in reading order. Context
-  lets the model cite the places that ancestor keys come from.
+- A window's context, in reading order, with no unit that is in the window:
+  - the heading units named in its units' `section_path`s that are in the
+    reading flow;
+  - for each array whose items hold the window's node (each prefix of the node
+    that ends in `/items`), when none of the window's units has a section placed
+    at exactly those items: the heading unit of the nearest section placed there
+    before the window's first unit and of the nearest one after its last unit.
+    This gives the model the keys and places of the records around content that
+    sits outside them, such as a promulgation printed before its order's
+    heading.
 
 ### Requests
 
@@ -248,24 +309,31 @@ creates them (scope **Constraints**): the step noun `projection`; the settings
   through `with_user_instructions`, and the answer form, identical for every
   window of a run, followed by a cache point where the provider uses one. The
   window's text follows: a first line `Projection window <window id>.`, the
-  target node's JSON Pointer, the window's heading path (from the notes'
-  `heading_path`, `[]` before the first heading), which chunk it is when split,
-  the context lines and the window lines. Lines are JSON as in `evidence_pack`,
-  with `place` on each entry, row and cell, and printed text only.
+  window's node as a JSON Pointer, the window's heading path (the window
+  entry's, from the notes' `heading_path`, `[]` before the first heading), which
+  chunk it is when split, the context lines and the window lines. Lines are JSON
+  as in `evidence_pack`, with `place` on each entry, row and cell, printed text
+  only, and `node` on each unit line whose node differs from the window's.
 - Answer envelope (`WindowAnswer`): `value: JsonValue`, the domain's root in the
-  answer form with the window's content at the target node, or `null` when
-  nothing in the window fills it.
+  answer form with the window's content at the window's node or inside it, or
+  `null` when nothing in the window fills it.
 - Verifier (agent `verifier`, one request per window answer while
   `Config.verify_projection` is on). It sends the same request with the answer
-  and the checks it still fails, and returns `WindowVerifierVerdict`
-  (`AnswerVerdict` with `corrected: WindowAnswer | None`). A correction is kept
-  only when it passes every check. As in every other step, the verifier's
-  problems go on the review list as `verifier` issues when its correction is not
-  kept. Problem `ref`s name a JSON Pointer into the answer or a place.
+  and the checks it still fails, and returns `WindowVerifierVerdict`. A
+  correction is kept only when it passes every check; the verifier's problems go
+  on the review list as `verifier` issues when its correction is not kept.
+  Problem `ref`s name a JSON Pointer into the answer or a place.
 - Requests run under an `asyncio.Semaphore` of
   `advanced.projection.concurrent_requests` through `StepModel` and `run_agent`,
   with `retries={"output": check_retries}`. `run_agent` raises `ProjectionError`
   for projection's model.
+- Instructions say, besides what they say now: a unit line's `node` is where
+  that unit's content goes; context may hold the headings of the records around
+  the window, whose keys and places the answer may use; leave out a field the
+  window does not give a value for, even one the form marks required, but give
+  the key fields of every item of an array told apart by key fields; a quote may
+  hold the marker that starts a list entry, leave it out, or be the marker
+  alone. `PROMPT_VERSION` stays 1.
 
 ### Answer form
 
@@ -274,16 +342,15 @@ or writes:
 
 - An object node is a node whose `type` is or includes `object`, or a node with
   no `type` that has `properties`, `required` or `additionalProperties`. `anyOf`
-  choices and `$defs` entries are nodes like any other, so an untyped choice
-  with `properties` under a typed object node is an object node too. Each object
-  node gains the citation property, an array of place references, in
-  `properties` and `required`. Its name is `$cites`, or when the schema names a
-  property `$cites`, the first of `$cites2`, `$cites3`, … it does not name.
+  choices and `$defs` entries are nodes like any other. Each object node gains
+  the citation property, an array of place references, in `properties` and
+  `required`. Its name is `$cites`, or when the schema names a property
+  `$cites`, the first of `$cites2`, `$cites3`, … it does not name.
 - Each node with `"x-verbatim": true` whose `type` is or includes `string`
   takes, in place of `string`, `anyOf` of `{"copy": <place>}` and
   `{"quote": <string>, "from": [<place>, ...]}` (both closed objects with every
-  property required); its other types, such as `null`, stay. An `enum` on such a
-  node applies to the resolved string and is stated in its `description`.
+  property required); its other types stay. An `enum` on such a node applies to
+  the resolved string and is stated in its `description`.
 - Each array with `x-key` gets a sentence in `description` naming its key
   fields, or saying that its items are told apart by the places they cite.
 - Every `x-` annotation is removed. Every other keyword, `$ref` and `$defs`
@@ -292,8 +359,8 @@ or writes:
 
 ### Walking an answer
 
-The checks, the merge and the validation of `domain.json` all walk a value with
-the schema in use by these rules, through one walk in
+The checks, the merge, the fill and the validation of `domain.json` all walk a
+value with the schema in use by these rules, through one walk in
 `projecting/validators.py`.
 
 - A value's nodes are the node it sits at, each node its `$ref` leads to, and
@@ -301,37 +368,31 @@ the schema in use by these rules, through one walk in
   and `anyOf` in turn. The value is checked against the keywords of each of its
   nodes. A property of an object is walked with every node that the object's
   nodes name it with in `properties`, and an item of an array with its nodes'
-  `items`. A value that no node describes, such as a property that no node of
-  its open object names, or an item of an array whose nodes have no `items`,
-  fits any value and is read by the record rule below like any other.
+  `items`. A value that no node describes fits any value and is read by the
+  record rule below like any other.
 - An `anyOf` choice fits when walking the value with that choice alone finds
-  nothing wrong. Every choice that fits is chosen, so a value can take
-  properties from several open choices.
+  nothing wrong. Every choice that fits is chosen.
 - When no choice fits, the closest choice is chosen: of the choices whose `type`
   along their `$ref` chain admits the value's JSON type (a node with no `type`
   admits any; a verbatim string node admits an object as a copy or quote), the
   one whose walk finds the fewest problems, the earliest when tied. Its problems
-  are reported where they are found, such as an `enum` miss at `/school/level`,
-  and its records are kept. When no choice admits the value's JSON type, one
-  problem at the value says that it fits none of the choices, naming each
-  choice's first problem, and the value's contents are read as values no node
-  describes.
+  are reported where they are found, and its records are kept. When no choice
+  admits the value's JSON type, one problem at the value says that it fits none
+  of the choices, naming each choice's first problem, and the value's contents
+  are read as values no node describes.
 - At a location where a chosen node is an `x-verbatim` string node, a JSON
   object is a copy or a quote, never a record. Every other JSON object of an
-  answer is a record, wherever it sits. Its citation property holds its own
-  citations and is never checked against `properties`, `required` or
-  `additionalProperties`; its other properties are its content.
+  answer is a record. Its citation property holds its own citations and is never
+  checked against `properties`, `required` or `additionalProperties`.
 - A record's schema node is its innermost object node: the earliest chosen
   `anyOf` choice that is or leads through `$ref` to an object node, else the
   last object node along its `$ref` chain, else none.
-- An array's keys come from the first `x-key` among its nodes.
+- An array's keys come from the first `x-key` among its nodes. Its items are
+  told apart by key fields when that `x-key` names fields, else by places.
 - The target is the outermost location where one of the value's nodes is the
-  window's path; "at or below the target" covers it and everything inside it. A
-  value no node describes is at or below the target when the value holding it
-  is.
-- A keyword value the subset does not allow, such as an unknown type name, an
-  `additionalProperties` other than `false`, or a `required` that is not a list
-  of names, is ignored as keywords outside the subset are. Walking never raises.
+  window's node; "at or below the target" covers it and everything inside it.
+- A keyword value the subset does not allow is ignored as keywords outside the
+  subset are. Walking never raises.
 
 ### Checks
 
@@ -341,25 +402,36 @@ what **Walking an answer** finds.
 
 - `shape`: every value fits its nodes in the answer form (types, `enum`,
   `properties` with `additionalProperties: false`, `items`, `anyOf` by the
-  choice rules, `$ref`, copy and quote forms). `required` is enforced at or
-  below the target; above it, a record that is an item of a keyed array needs
-  only its key fields.
+  choice rules, `$ref`, copy and quote forms). `required` is not enforced on an
+  answer: a window gives only what it holds, and the merge and the fill complete
+  the record. Every record that is an item of an array told apart by key fields
+  gives those fields, above, at or below the target.
 - `places`: every place the answer names (citations, `copy`, `from`) exists in
   `document.json` and is in the window or its context.
 - `citations`: every record at or below the target, and every record that is an
-  item of an array keyed by position, cites at least one place.
-- `verbatim`: a copy names a place with exactly one printed text. A quote's
-  comparison form is not empty and is a substring of the comparison form of its
-  cited places' texts joined by line breaks in reading order. Its message shows
-  the quote and the cited text, so the model can see the difference.
-- Comparison form: Unicode NFC; at the start of the text and after each line
+  item of an array told apart by places, cites at least one place.
+- `verbatim`: a copy names a place with exactly one printed text. A quote passes
+  when its whitespace-free form is not empty and either it is a substring of the
+  whitespace-free form of its cited places' printed lines joined by line breaks
+  in reading order, or its comparison form is not empty and is a substring of
+  the comparison form of those lines. So a quote of a marker alone, a quote that
+  keeps an entry's marker, one that leaves it out, and a leading number such as
+  `3.1` of `3.1 GRADE R` all pass. Its message shows the quote and the cited
+  lines.
+- Whitespace-free form: Unicode NFC, then every whitespace character dropped.
+  Comparison form: Unicode NFC; at the start of the text and after each line
   break, leading whitespace and then one list marker followed by whitespace are
   dropped, a marker being a `UnitEntry.marker` that `document.json` records or
   one character of Unicode category `Pd`, `Po`, `Sm` or `So`; then all
-  whitespace is dropped. No case folding.
+  whitespace is dropped. No case folding. `whole` (under **`domain.json`**)
+  compares comparison forms as before.
 - A kept answer still failing a check is used, and each failure is a review
   issue with `step="projection"` and details naming the window, the JSON Pointer
   in the answer and the places.
+- `window_uncited` (a projection issue, never sent back): a kept answer that
+  cites none of its window's units (a `null` answer included) is listed, naming
+  the window and its units, so content placed but not filled is on the review
+  list as well as in the coverage report.
 
 ### Merge
 
@@ -369,97 +441,115 @@ what **Walking an answer** finds.
   copy or quote resolved to its string with its citations; an array item by
   item; any other value as given. A copy of a place that is not in
   `document.json`, and a JSON object at a verbatim string node that is neither a
-  copy nor a quote, resolve to `null`.
+  copy nor a quote, resolve to `null`. Every value remembers the windows whose
+  answers gave it.
 - Objects at the same location merge property by property.
-- Two arrays at one location merge item by item when either holds a record, and
-  so do the items of one array, whatever node describes the items (typed,
-  untyped, `$ref` or `anyOf`). An item that is not a record stays an item of its
-  own.
-- Records of an array whose `x-key` names fields merge when their key values are
-  equal. String keys compare by key form (NFC, whitespace runs as one space,
-  trimmed); other values by canonical JSON.
-- Records of an array keyed by `"position"` or with no usable `x-key`, and any
-  record missing a key field: records whose own citations (citation property
-  plus own verbatim strings) share a place are one item, transitively, within
-  and across answers.
+- Two arrays at one location: when either holds a record, they merge item by
+  item by the rules below, whatever node describes the items. Otherwise they are
+  combined: the kept array's items, then each of the other's items that equals
+  no item already kept (equal as JSON, and for a verbatim string also citing the
+  same places). `[]` adds nothing. Arrays never conflict.
+- Items told apart by key fields: records whose key values are equal are one
+  item, within and across answers. String keys compare by key form (NFC,
+  whitespace runs as one space, trimmed); other values by canonical JSON. A
+  record missing a key field is told apart by places.
+- Items told apart by places (an array keyed by `"position"`, with no usable
+  `x-key`, or a record missing a key field):
+  - An item's own places are its citations plus its own verbatim strings'. Its
+    identifying places, computed within its answer, are its own places that no
+    other item of the same array in the same answer also has among its own.
+  - Items from the same answer never merge with each other: the model gave them
+    apart.
+  - Going through the items in order (the kept items first, then the given
+    answer's), an item joins the first group whose identifying places overlap
+    its own and which holds no item from a window the item came from; else it
+    starts a group. A group's identifying places and windows are its items'.
+  - An item with no identifying place, such as each of several list items that
+    cite only one shared cell, merges with nothing.
 - `null` and another value at one location are one: the other value is kept,
-  with its citations, and no conflict is raised. The instructions ask for `null`
-  only where a window does not give a required field's value.
-- Any other two values at one location (scalars, arrays holding no record,
-  differing types) are one when equal (canonical JSON). Otherwise the earliest
-  window's value is kept, with its citations, and a `values_differ` issue names
-  the object ID, the property, and each value with its window and citations.
+  with its citations, and no conflict is raised.
+- Any other two values at one location (scalars, differing types) are one when
+  equal (canonical JSON). Otherwise the earliest window's value is kept, with
+  its citations, and a `values_differ` issue names the object ID, the property,
+  and each value with its window and citations.
+- Fill: after the merge, every record of `value` gets, for each property one of
+  its object nodes requires and no answer gave, the empty value its schema
+  allows: the first of `null`, `[]`, and an object made by this same rule from
+  its own required properties, that validates at that location. A property whose
+  nodes allow none of these stays missing and is reported by validation. When no
+  answer fills anything, `value` is the root's empty value by the same rule, or
+  `null` when it has none. An empty value cites nothing; an empty object is
+  listed in `objects` with no citations. The rule stops at a `$ref` already
+  followed on the way down.
 - An object's citations in `domain.json` are its merged own citations plus its
   verbatim strings', in reading order; when that is empty, those of the objects
   inside it.
 - Every array whose items carry citations is sorted by each item's earliest
-  citation in reading order (stable; items without citations go last).
+  citation in reading order (stable; items without citations go last, in the
+  order merged).
 - Key path: from the root, each property name, then for an array item a key
-  object, `{field: value}` with key-form values for `x-key` fields, or
-  `{"$place": <earliest own citation>}` for position keys, or `{"$index": <n>}`
-  for an item with no citation. ID: canonical JSON of the key path
-  (`utils/fingerprints.canonical_json`: sorted keys, no spaces, non-ASCII kept),
-  such as `["grades",{"grade":"Grade 3"},"terms",{"$place":"u-p0042-003/r2"}]`;
-  the root is `[]`.
-- The merged `value` is validated against the schema in use by the subset
-  validator through the same walk, `x-` annotations ignored. Keywords outside
-  the subset, and keyword values it does not allow, are ignored, since the
-  domain schema step already listed them. Each failure is a `domain_invalid`
-  issue with the instance and schema pointers.
-- The merge never raises on a kept answer that fails its checks; what cannot be
-  placed is a `values_differ` or `domain_invalid` issue. `value` never holds a
-  citation property or a copy or quote form.
+  object: `{field: value}` with key-form values for key fields;
+  `{"$place": <earliest identifying place>}` for an item told apart by places,
+  or `{"$place": <earliest own place>}` when it has no identifying place;
+  `{"$index": <n>}` for an item with no place. When two items of one array get
+  the same key object, each of them gets `"$n"`: its 1-based position among them
+  in the sorted array. ID: canonical JSON of the key path
+  (`utils/fingerprints.canonical_json`), such as
+  `["grades",{"grade":"Grade 3"},"terms",{"$place":"u-p0042-003/r2"}]`; the root
+  is `[]`.
+- The merged and filled `value` is validated against the schema in use by the
+  subset validator through the same walk, `x-` annotations ignored. Each failure
+  is a `domain_invalid` issue with the instance and schema pointers.
+- The merge never raises on a kept answer that fails its checks. `value` never
+  holds a citation property or a copy or quote form.
 
 ### `domain.json` (`DomainFile`, `schema_version` `"1.0"`)
 
 - `value`: the filled instance.
 - `objects`: one per object in `value`, in pre-order: `id`, `key_path`,
-  `pointer` (JSON Pointer into `value`), `schema_path` (the record's schema node
-  under **Walking an answer**, after `$ref`; `null` when no object node
-  describes it), `citations`.
+  `pointer`, `schema_path` (`null` when no object node describes it),
+  `citations`.
 - `strings`: one per `x-verbatim` string: `pointer`, `citations`, `whole`, and
   `plain`, `translation`, `translation_plain`. `whole` is true for a copy, or a
   quote citing one place with one printed text whose comparison form it equals;
   only then are the three copied from that place's `Text`, else `null`.
 - `Citation`: `place`, `pages`.
-- Also `translation_language` (`document.translation.language` or `null`),
-  `domain_schema` and `schema_source` from the notes, `answers`
-  (`AnswerRecord`s, kind `window`, `target` the window ID), `issues`,
-  `verified`, `inputs` (`document_sha256` of `document.json`'s bytes,
-  `notes_fingerprint`, each window answer's fingerprint in window order,
-  `prompt_version`), `fingerprint`, `pydelity_version`, `projected_at`.
+- Also `translation_language`, `domain_schema` and `schema_source` from the
+  notes, `answers` (`AnswerRecord`s, kind `window`, `target` the window ID),
+  `issues`, `verified`, `inputs` (`document_sha256`, `notes_fingerprint`, each
+  window answer's fingerprint in window order, `prompt_version`), `fingerprint`,
+  `pydelity_version`, `projected_at`.
 
 ### Coverage report (`domain_coverage.json`, `DomainCoverageFile`)
 
 - `domain_fingerprint`: the fingerprint of the `domain.json` it describes.
 - `sections`: one per section with listed places, in reading order, then the
   text before the first heading: the heading unit ID (`null` before the first
-  heading), `heading_path` and `places`. A unit belongs to its section by
-  placement rules 1, 4 and 5.
+  heading), `heading_path` and `places`.
 - A listed place: `place`, `pages`, `text`, `reason` (`left_out`, `not_placed`,
-  `unknown_path` or `uncited`), the entry's `reason` for `left_out`, the entry
-  `path` for `unknown_path` and `uncited`, and the `window` for `uncited`.
+  `unknown_path` or `uncited`), the entry's `reason` for `left_out`, the unit's
+  own entry `path` for `unknown_path` and `uncited`, and the `window` for
+  `uncited`.
 - A place counts as cited when a value cites it or a place holding it. For each
   uncited unit, the report lists the unit when nothing in it is cited, else its
   uncited entries, or for a table its uncited rows and, in a row with a cited
   cell, its uncited cells. Places with no printed text are skipped.
-- `verbatim_retries`: each answer sent back (projector or verifier correction)
-  whose failures include `verbatim`: window, agent, attempt and the `verbatim`
-  failures.
+- `verbatim_retries`: each answer sent back whose failures include `verbatim`:
+  window, agent, attempt and the `verbatim` failures.
 - `conflicts`: each `values_differ` issue's object ID, pointer, property and
   values.
 
 ### Answer files and reuse
 
 - `projection/window-<16 hex>.json` (`WindowAnswerFile`, kind `window`) through
-  `utils/answers.py`: `answer`, `answered_at`, `attempts`, `checks`
-  (`ProjectionCheckResult`), `sent_back` (each answer sent back: agent, attempt
-  and failures by check), `fingerprint`, `inputs`, `verification` and `kept`.
-- Window fingerprint (`WindowInputs`): target path, heading path, the window and
-  context text as sent (printed text only, without the window ID line), the
-  answer form's SHA-256, model, `check_retries`, `effort`, `max_output_tokens`,
-  instructions, `PROMPT_VERSION`. Plain versions, translations, concurrency,
-  timeouts and `verify` are not in it.
+  `utils/answers.py`: `answer`, `answered_at`, `attempts`, `checks`, `sent_back`
+  (each answer sent back: agent, attempt and failures by check), `fingerprint`,
+  `inputs`, `verification` and `kept`.
+- Window fingerprint (`WindowInputs`): node, heading path, the window and
+  context text as sent (printed text and unit nodes, without the window ID
+  line), the answer form's SHA-256, model, `check_retries`, `effort`,
+  `max_output_tokens`, instructions, `PROMPT_VERSION`. Plain versions,
+  translations, concurrency, timeouts and `verify` are not in it.
 - A window with a matching saved answer makes no request; with the verifier on
   and no saved review, only the review is asked. `domain.json` and the coverage
   report are reused when `domain.json`'s fingerprint matches, `overwrite` is
@@ -472,247 +562,436 @@ what **Walking an answer** finds.
 - `ProjectionConfig` at `advanced.projection`, extra keys forbidden:
   `check_retries` 2 (0–5), `concurrent_requests` 8 (1–32), `effort` `high`,
   `instructions` (blank unset), `max_output_tokens` 128,000, `model`,
-  `request_timeout_seconds` 3,600 (each wait of a streamed request), `verify`
-  `null`.
-- `DEFAULT_PROJECTION_MODEL = "anthropic:claude-opus-5-5"` in
-  `providers/profiles.py`; `Config.projection_model`
-  (`advanced.projection.model`, else `model`, else the default);
-  `Config.verify_projection` (`advanced.projection.verify`, else `verify`).
+  `request_timeout_seconds` 3,600, `verify` `null`.
+- `DEFAULT_PROJECTION_MODEL = "anthropic:claude-opus-5-5"`;
+  `Config.projection_model` and `Config.verify_projection` as the other steps'.
 - `Config.schema_only: bool = False`: end the run once the domain schema is
   made. With `document_only` also set, the run ends after `document.json`.
   `project`/`aproject` ignore both.
 
 ### Pipeline
 
-- Step order ends `…, schema, projection`; `_TITLES` gains `Projection`;
-  `StepName` gains `projection`; `IssueName` gains `ProjectionCheckName` and
-  `ProjectionIssueName = Literal["values_differ", "domain_invalid"]`. The last
-  step is `projection` by default, `schema` with `schema_only`, and as today
-  with `document_only`.
+- Step order ends `…, schema, projection`; `StepName` gains `projection`;
+  `IssueName` gains `ProjectionCheckName` and
+  `ProjectionIssueName = Literal["values_differ", "domain_invalid", "window_uncited"]`.
 - Pause: with `pause` on, the run stops before projection when the domain schema
-  asked its proposer or mapper in this run; its verifier alone does not pause. A
-  pause before the domain schema also skips projection.
+  asked its proposer or mapper in this run; its verifier alone does not pause.
 - Freshness: projection is `skipped` when the run has no current
   `document.json`, or no notes whose `inputs.evidence_sha256` equals
   `evidence_pack(document).sha256`. Every entry point runs the domain schema
-  step (reuse or remake) before projection, so in a completed step the notes
-  always match.
-- Estimate: projection is included when it follows with no pause before it, as
-  the domain schema is today: in earlier steps' "ahead" estimates when `pause`
-  is off, in projection's own estimate when it makes the run's first request,
-  and in `run_estimate`, which leaves it out when the run would pause before
-  projection or end before it. `estimate_projection` in `costs/budget.py`: input
-  is each request's characters over `PROMPT_CHARS_PER_TOKEN`; expected output is
-  each window's printed characters over `TEXT_CHARS_PER_OUTPUT_TOKEN` plus a
-  typical overhead, capped at `max_output_tokens`; the verifier is priced only
-  when it runs, as a request with the answer added and an answer-sized output.
-  The request count is each window's first request and every check retry,
-  doubled with the verifier. Before the notes exist, windows are counted as the
-  reading flow's printed characters (or the text layer's before `document.json`)
-  over a typical window size, and the answer form is the user's schema's size or
-  a typical schema size. Constants are Developer's, unmeasured.
+  step before projection.
+- Estimate: projection is included when it follows with no pause before it, and
+  left out when the run would pause before projection or end before it.
+  `estimate_projection` prices each window request's characters, an output
+  estimate per window capped at `max_output_tokens`, the verifier only when it
+  runs, and every check retry in the request count. Constants are Developer's,
+  unmeasured.
 - Spend: projection's model comes from `_step_model` on the run's guard with no
   PDF, so `max_cost` holds each request's input plus `max_output_tokens`.
-- `run.json`: step `projection`, outputs `projection/` (when any answer exists),
-  `domain.json`, `domain_coverage.json`; status `reused` when `domain.json` is
-  reused. `cost.jsonl`: agents `projector` and `verifier`, `target` the window
-  ID. `_review` adds `domain.json`'s issues after the domain schema's.
-- `RunResult` gains `domain: DomainFile | None` and
-  `domain_coverage: DomainCoverageFile | None`. `load_run` returns them only
-  when `inputs.document_sha256` matches the current `document.json`,
-  `inputs.notes_fingerprint` matches the current notes, and the coverage
-  report's `domain_fingerprint` matches.
+- `run.json`: step `projection`, outputs `projection/`, `domain.json`,
+  `domain_coverage.json`; status `reused` when `domain.json` is reused.
+  `cost.jsonl`: agents `projector` and `verifier`, `target` the window ID.
+- `RunResult` gains `domain` and `domain_coverage`; `load_run` returns them only
+  when they match the current `document.json`, notes and each other.
 - The `missing_page_files` warning names projection among the skipped steps.
 
 ### Python API and CLI
 
 - `project`/`aproject(pdf=None, *, allow_over_max_cost=False, config=None, **settings) -> DomainFile | None`
-  through `run_projection_step`, which runs or reuses every earlier step and
-  projection with `pause` off and never asks. `run`/`arun` include projection.
-  `ProjectionError`, `DomainFile` and `DomainCoverageFile` are exported.
+  run or reuse every earlier step and projection with `pause` off and never ask.
+  `run`/`arun` include projection. `ProjectionError`, `DomainFile` and
+  `DomainCoverageFile` are exported.
 - CLI: a default run includes projection; `--schema-only`/`-so`; the summary
-  names projection's outputs and a line such as
-  `(12 windows, 3 asked, 9 reused; 140 objects; 6 uncited places; 2 issues)`;
-  `ProjectionError` is shown like the other step errors, with an exit code
-  beside `SchemaError`'s.
+  names projection's outputs and counts; `ProjectionError` is shown like the
+  other step errors.
 
 ### Report
 
-- `report.html` gains a projection section after the domain schema's: windows,
-  objects, and the coverage report (uncited places by section with reasons,
-  verbatim retries, conflicts). Projection's review issues are placed under it.
+- `report.html` has a projection section after the domain schema's: windows,
+  objects, and the coverage report. Projection's review issues are placed under
+  it.
+
+### Too long for the context window
+
+- `ProviderError` gains `context_window_exceeded: bool`, set by
+  `LedgerModel._provider_error` when the PydanticAI error is a
+  `ModelContextWindowExceededError`. Nothing else makes a request too long: a
+  413, a file-size or page-count rejection, or any other 400 stops the run as
+  today.
+- Only the requests below catch it. Every other request, and a split request
+  that cannot be split further, raises the `ProviderError` as today.
+- Each fallback logs one line naming the step, the agent and what it does
+  instead.
+
+### Survey in page ranges
+
+- The survey asks with the whole PDF first. When that request is too long, the
+  pages are cut into two ranges (the first takes the extra page) and surveyed in
+  order; a range whose request is too long is cut the same way; a one-page range
+  that is too long raises the `ProviderError`.
+- A range request attaches a PDF of only its pages, cut on the `PdfWorker`
+  (PyMuPDF), written to a temporary file and attached through `attach_pdf` like
+  the whole PDF. The ledger context of the request carries the range's own page
+  count, so holds and error messages count its pages; an error names the source
+  PDF and the range.
+- A range request's text: the survey message with the range's pages
+  (`The PDF holds pages <a> to <b> of a document of <N> pages, with the document's indexes <a> to <b>.`),
+  the measured facts of those pages, and the repeated lines found on pages 0 to
+  `b`. A range after the first also gets the document-wide fields of the survey
+  so far as one line of JSON (`artifacts`, `non_artifact_lines`, `labels`,
+  `languages`, `start_markers`, `continuation_notes`, `notes`,
+  `writing_direction.default`), and is asked to keep them consistent and give
+  them for pages 0 to `b`.
+- A range answer is a `SurveyAnswer`. Its page-tied fields (`regions`,
+  `rotation`, `page_numbering`, `writing_direction.ranges`) cover only its
+  pages, in document indexes. The survey so far is the earlier ranges' page-tied
+  fields, then this range's, with this range's document-wide fields. Each page
+  keeps the writing direction the range that covered it gave: code adds a
+  direction range for any earlier page whose direction differs from the latest
+  default.
+- Checks run on the survey so far with page bounds `a` to `b` for the range's
+  page-tied fields and the repeated lines of pages 0 to `b` for `artifacts`
+  (C5); a failure sends the range answer back within `check_retries`. Hints
+  compare the range's pages. After the last range the survey so far is the
+  survey's answer, and the whole-PDF checks and hints run on it as on any kept
+  answer.
+- Verifier: when it is on, each range answer is reviewed right after it is
+  accepted, with the range's PDF, request text, answer, failures and hint
+  differences; a correction is kept when the survey so far passes every check
+  with it, and the next range carries the kept answer forward. When the survey's
+  whole-PDF answer was accepted but the verifier's whole-PDF request is too
+  long, code cuts the answer into ranges the same way (page-tied fields clipped
+  to each range, document-wide fields carried) and the verifier reviews them in
+  order.
+- `PdfSurvey.ranges`: one entry per range request, in order: first and last page
+  index, attempts, the range answer's checks and its verification. Empty when
+  the whole PDF fit. `checks`, `hints`, `issues`, `profile` and `proposal`
+  describe the combined answer. `cost.jsonl` `target` names each range's pages.
+- Downstream steps read `pdf_survey.json` as today; nothing they read changes
+  shape.
+
+### Text in place of PDF pages
+
+- Requests: the outline (agent `outliner`) and its verifier, the domain schema's
+  proposal (`proposer`) or mapping (`mapper`) and its verifier. Each is sent
+  with the whole PDF first. When that request is too long, it is sent again with
+  no PDF part and the document's text, and its answer is used as any other.
+- The document's text: the domain schema's requests already carry every unit's
+  printed text in the evidence pack, so their text form is the same text with no
+  PDF. The outline's text form adds, after its hints, every unit of the joined
+  document in reading order, one JSON line each, rendered as the evidence pack
+  renders units (printed text only). Developer places the shared renderer.
+- Instructions in text form: the sentences that say the PDF comes first or
+  overrides the hints say instead that the document comes only as these lines.
+  `PROMPT_VERSION` stays 1.
+- Inputs: `OutlineInputs.pdf_sha256` and `ProposalInputs.pdf_sha256` (and so
+  `MappingInputs`) are the PDF the request carried, `null` for the text form, so
+  text-form answers have their own fingerprints. A saved answer is looked up
+  with the PDF form's fingerprint, then the text form's, and a request is sent
+  only when neither is saved. Notes are current when they match either form's
+  fingerprint. The verifier's record in the answer file gains `pdf_sha256` the
+  same way.
+- AC-041: each answer or review made in text form puts one `pages_as_text` issue
+  on the review list: step `assembly` or `schema`, `details` with `agent` and
+  `pages` (`[first, last]`, every page of the PDF), and a message saying the
+  model saw those pages as text because the request with the PDF passed the
+  model's context window. Outline issues go into `document.json`'s `issues`;
+  domain schema issues into the notes' `issues`; both rebuilt from the answer
+  files when reused, so they reach `run.json` and `report.html`.
+- AC-042: a text-form request that is too long raises the step's error,
+  `AssemblyError` for the outline and `SchemaError` for the domain schema, with
+  a message naming the step and the model and saying that the document's text is
+  too long for one request to it.
+
+### Chains in windows of pages
+
+- A chain is asked with all its pages first. When that request is too long, its
+  pages are cut into two windows that share one page: pages `p0..pm` and
+  `pm..pn`, `m` the middle position. A window whose request is too long is cut
+  the same way; a window of two pages that is too long raises the
+  `ProviderError`. Every break lies inside exactly one window, so each break is
+  judged with both its pages' images.
+- Windows are asked in reading order, one request each. A window's request is
+  the chain request for its pages: their texts and images and the links of the
+  breaks between them. A window after the first also gets, after its pages and
+  before its links, the continued units: each unit of the chain so far that
+  holds an item on the window's first page, as JSON with its references (no text
+  of earlier pages is repeated). It is asked to give each continued unit again
+  whole, its earlier references kept, continued on its pages, then the other
+  units of its pages.
+- The chain so far is the earlier windows' units minus the continued units, then
+  this window's units. It is checked with the chain's checks against the chain
+  limited to the pages up to the window's last page: references name those
+  pages' items or offered figures; every atom of those pages is used exactly
+  once; the verdict joins of the breaks between them hold. A failure sends the
+  window's answer back within `check_retries`. After the last window the chain
+  so far is the chain's answer, and the full chain checks decide, as for any
+  chain, whether it is joined or stays split (`chain_split`).
+- Verifier: when it is on, each window answer is reviewed right after it is
+  accepted, with the window's request, answer and failures; a correction is kept
+  when the chain so far passes every check with it.
+- The chain's answer file keeps its kind, path and fingerprint (`ChainInputs`
+  unchanged); `answer` and `kept` hold the combined answer, and `windows` lists
+  each window request: its pages, attempts, checks and verification. Empty when
+  the chain fit. `cost.jsonl` `target` names the chain and the window's pages.
+- Windows of one chain run one after another, holding the assembly semaphore as
+  a whole chain does today.
+
+### Spend and reuse of split requests
+
+- Every range, window and text-form request goes through `LedgerModel`, so
+  `max_cost` holds each one's input plus `max_output_tokens` before it is sent:
+  a range's PDF at its own page count, a window's images at the profile's image
+  tokens, text at characters over `PROMPT_CHARS_PER_TOKEN`. The CLI's single
+  question and `allow_over_max_cost` work as for any request.
+- Reuse: a completed survey is reused from `pdf_survey.json` and a chain from
+  its answer file by their unchanged fingerprints, and a text-form answer by its
+  own, so a rerun with unchanged inputs sends no request for them, a rejected
+  one included. Ranges and windows are not saved one by one: a run interrupted
+  during them asks them again, as an interrupted survey or chain does today.
+- The cost estimate is unchanged: it prices each step's request with the PDF or
+  all its images, which the scope allows.
+
+### Prompt classes
+
+- `outline_request`, `plain_request` and `translation_request` return
+  `PromptPair` (`system_message`, `user_message`); `OutlinePrompts`,
+  `PlainPrompts` and `TranslationPrompts` are removed, and callers read
+  `user_message` where they read `text`. Every request's text stays byte for
+  byte the same.
+- `ChainPrompts`, `DecisionPrompts` and `BreakPrompts` keep their own classes:
+  their user text comes in several parts around page images.
 
 ### Docs
 
-- Generated reference pages: `domain-json`, `domain-coverage-json` and
-  `projection-checks`, plus the regenerated CLI, configuration and Python API
-  pages, by `scripts/generate_reference_docs.py`.
-- Guide `docs/src/content/docs/guides/projection.md` in the sidebar
-  (`docs/astro.config.mjs`), and projection added wherever README and the docs
-  list the pipeline's steps.
+- Documenter's. The projection guide and reference pages describe the corrected
+  rules: windows by record, unit nodes and keyed-record context, `required` not
+  enforced on answers, the fill, identifying places, combined lists, markers in
+  quotes, and `window_uncited`. The guides and generated reference pages
+  describe AC-044: page ranges, chain windows, text in place of PDF pages,
+  `pages_as_text`, and the stop when the text alone is too long. Generated pages
+  come from `scripts/generate_reference_docs.py`.
 
 ### Test seams
 
-- The projector's user message starts `Projection window <window id>.`, so the
-  stand-in routes by window. The verifier uses the existing
-  `The answer to review:` text. Canned answers for `irs_form_1040a_1965_scan` go
-  under `tests/fixtures/projection_answers/`. With no canned answer, the
-  stand-in can answer `{"value": null}`.
+- The projector's user message starts `Projection window <window id>.`; the
+  verifier uses `The answer to review:`. Canned answers for
+  `irs_form_1040a_1965_scan` are under `tests/fixtures/projection_answers/`.
+- The stand-in provider needs a way to reject a request as too long by its size
+  (such as more than a set number of PDF pages, images or characters), with each
+  provider's error body that PydanticAI classifies as
+  `ModelContextWindowExceededError`: Anthropic's 400 `invalid_request_error`
+  whose message contains `prompt is too long`, OpenAI's 400 with code
+  `context_length_exceeded`.
+- Routing: a survey range's user message starts `The PDF holds pages`; a chain
+  window's first page text names the window's page indexes, and a later window
+  holds the continued units; a text-form request has no PDF part. The stand-in
+  can count a request's PDF pages from the attached file.
 
 ## Data and Control Flow
 
-1. The runner reaches projection after the domain schema unless paused or ended
-   (`schema_only`, `document_only`); it skips when the notes do not match the
-   document.
-2. `plan_projection(document, notes, config)`: place units, build windows and
-   context, render requests, compute fingerprints, load saved answers, and
-   decide reuse.
-3. If any request is needed: the estimate when none was made, then the spend
-   question, then concurrent projector requests (each answer saved when
-   accepted), then verifier requests when on.
-4. Merge in window order, validate, build `domain.json` and the coverage report,
-   write both atomically.
-5. The runner records the step, adds issues to the review list, logs the summary
-   and writes `run.json` and `report.html`.
-
-An interrupted run keeps every saved answer; the next run asks only for the
-rest.
+1. Survey: whole PDF, or page ranges in order with the survey so far carried
+   forward, each range reviewed when the verifier is on; `pdf_survey.json` is
+   written once.
+2. Assembly: chains concurrently, each whole or in windows in order; then the
+   outline with the PDF or as text; `document.json` with any `pages_as_text`
+   issue.
+3. Domain schema: proposal or mapping with the PDF or as text, then its verifier
+   the same way; notes with any `pages_as_text` issue.
+4. Projection: `plan_projection` places units, builds windows by record with
+   their nodes and context, renders requests, computes fingerprints, loads saved
+   answers and decides reuse; asks the missing windows concurrently and the
+   verifier when on; merges in window order, fills required properties,
+   validates, lists `window_uncited` answers, and writes `domain.json` and the
+   coverage report atomically.
+5. The runner records each step, adds issues to the review list, and writes
+   `run.json` and `report.html`.
 
 ## Technical Acceptance Criteria
 
 - `AC-001`: each unit gets exactly one outcome by the placement rule; each
-  placed unit appears in exactly one window's request; no `left_out`,
-  `not_placed` or `unknown_path` unit appears in a request except as context.
-- `AC-002`: `domain.json` is written whenever projection completes, whatever
-  checks fail; each whole-tree validation failure is a `domain_invalid` issue. A
-  value under `anyOf` that fits no choice is reported at the locations its
-  closest choice finds wrong.
-- `AC-003`, `AC-007`: every entry of `objects` and `strings` has at least one
-  citation when its answer passed `citations`, and every citation has `pages`.
-- `AC-003`, `AC-015`: for every schema the subset allows, untyped object nodes
-  and records under `anyOf` included, every JSON object of a kept answer is
-  either resolved as a copy or quote or recorded in `objects`; `value` holds no
-  citation property and no copy or quote form.
+  placed unit appears in exactly one window's request, with its own entry's path
+  as its node; no `left_out`, `not_placed` or `unknown_path` unit appears in a
+  request except as context.
+- `AC-002`: `domain.json` is written whenever projection completes; a required
+  property that no answer gave and whose schema allows `null`, `[]` or an empty
+  object of the same kind is present; each remaining validation failure is a
+  `domain_invalid` issue.
+- `AC-003`, `AC-007`: every entry of `objects` and `strings` that holds content
+  from an answer that passed `citations` has at least one citation, and every
+  citation has `pages`.
+- `AC-003`, `AC-015`: for every schema the subset allows, every JSON object of a
+  kept answer is resolved as a copy or quote or recorded in `objects`; `value`
+  holds no citation property and no copy or quote form.
 - `AC-004`: no citation in `domain.json` names a place missing from the
-  `document.json` read; out-of-window places fail `places`. Every citation, copy
-  and quote of an answer is checked, whichever node or `anyOf` choice describes
-  it.
-- `AC-005`: every quote kept without a `verbatim` failure meets the comparison
-  rule against its cited places only; every copy equals its place's text.
-- `AC-010`, `AC-011`: records in arrays merge by key or by shared places
-  whatever node describes the items; a `null` never displaces another value.
+  `document.json` read; places outside the window and its context fail `places`.
+- `AC-005`: every quote kept without a `verbatim` failure is in its cited
+  places' printed lines by the whitespace-free or the comparison rule; every
+  copy equals its place's text; a quote of an entry's marker alone passes.
 - `AC-006`: `plain`, `translation` and `translation_plain` are non-`null` only
   when `whole` is true and the `Text` holds them.
 - `AC-008`, `AC-026`: window fingerprints exclude plain versions, translations,
-  concurrency, timeouts and `verify`; a rerun with only those changed makes no
-  projection request.
+  concurrency, timeouts and `verify`.
 - `AC-009`: the same answers and inputs give byte-identical `domain.json`
-  content apart from `projected_at`.
+  content apart from `projected_at`; no two objects share an ID.
+- `AC-010`: arrays holding no record from several answers keep every distinct
+  item; a `null` or `[]` never displaces content; no `values_differ` issue is
+  raised for an array.
+- `AC-011`: two items of one array from one answer are never one item; items
+  from different answers are one only when their identifying places overlap.
 - `AC-015`: the provider output type is `WindowAnswer` for every schema; the
   schema dict in the notes is unchanged after projection.
-- `AC-017`: no walk, check, merge or validation failure raises, whatever keyword
+- `AC-016`, `AC-001`: a part entry inside a record its section's entry places is
+  in that entry's window; a window inside the items of an array gets the nearest
+  records' headings as context when its units sit in none of them.
+- `AC-017`: no walk, check, merge, fill or validation raises, whatever keyword
   values the schema holds.
 - `AC-018`: projection never reads notes whose evidence hash differs from the
   document's.
 - `AC-024`: the estimate has a projection line exactly when projection will run
   in this run without a pause before it.
+- `AC-047`, `AC-049`: only a `ModelContextWindowExceededError` starts page
+  ranges or chain windows; every page is a PDF page in at least one survey
+  request and an image in at least one chain request; every break of a chain
+  lies inside one window; the combined survey or chain passes or lists the same
+  checks a whole answer would.
+- `AC-048`, `AC-041`: only a `ModelContextWindowExceededError` sends a request
+  as text; a text-form request carries every unit's printed text; one
+  `pages_as_text` issue exists per text-form answer or review, naming its step,
+  agent and pages.
+- `AC-042`: a text-form request that is too long raises `AssemblyError` or
+  `SchemaError` naming the step and the model.
+- `AC-043`: range and window requests are held at their own size; a rerun with
+  unchanged inputs sends no survey, chain, outline or schema request, rejected
+  ones included.
+- `AC-050`: no `prompts.py` module defines a class with exactly a system message
+  and one user text; every request's text is unchanged.
 
 ## Build Plan
 
-Developer works `STEPWISE` and gets the user's approval of the names above
-before the step that creates them. Critical path: 1 → 2 → 3 → 4 → 5.
+Developer works `STEPWISE` and gets the user's approval of the new names above
+before the step that creates them. Steps 1 and 2 are independent of the rest;
+step 3 is on the critical path for 4, 5 and 6.
 
-1. Contracts: `MODIFY` `config/schemas.py` (`ProjectionConfig`,
-   `advanced.projection`, `schema_only`, `projection_model`,
-   `verify_projection`), `providers/profiles.py`, `review.py`, `errors.py`,
-   `schema_versions.py`, `assembling/schemas.py`, `assembling/llm.py`; `CREATE`
-   `projecting/__init__.py`, `projecting/schemas.py`.
-2. Code-only core: `CREATE` `projecting/places.py`, `projecting/validators.py`,
-   `projecting/merging.py`, and the answer form in `projecting/prompts.py`;
-   `MODIFY` `proposing/validators.py` only to make shared helpers public.
-3. Requests and step: `CREATE` `projecting/agents.py`, `projecting/llm.py`,
-   `projecting/projection.py`; finish `projecting/prompts.py`.
-4. Pipeline and interfaces: `MODIFY` `pipeline/runner.py`,
-   `pipeline/schemas.py`, `costs/budget.py`, `api.py`, `__init__.py`, `cli.py`,
-   `report/html.py`. Keep these in one step so the package stays buildable.
-5. Docs: `MODIFY` `scripts/generate_reference_docs.py`, `docs/astro.config.mjs`,
-   `README.md` and the docs pages that list steps; `CREATE`
-   `docs/src/content/docs/guides/projection.md`; regenerate reference pages.
+1. Projection corrections: `MODIFY` `projecting/places.py` (printed lines,
+   window grouping, unit nodes, keyed-record context),
+   `projecting/validators.py` (`shape` without `required`, `verbatim`),
+   `projecting/merging.py` (windows per value, identifying places, combined
+   lists, the fill, `$n`), `projecting/prompts.py` (unit nodes, instructions),
+   `projecting/projection.py` (`window_uncited`), `projecting/schemas.py` as
+   needed, `review.py`.
+2. Prompt classes: `MODIFY` `assembling/prompts.py`, `assembling/llm.py`,
+   `assembling/assembly.py`, `translating/prompts.py`, `translating/llm.py`,
+   `translating/translation.py`.
+3. Detection: `MODIFY` `errors.py`, `providers/ledger_model.py` (the flag, and a
+   ledger context for a page range's PDF), `utils/pdf.py` (cutting a range).
+4. Text in place of PDF pages: `MODIFY` `assembling/prompts.py`,
+   `assembling/llm.py`, `assembling/assembly.py`, `assembling/schemas.py`,
+   `proposing/prompts.py`, `proposing/llm.py`, `proposing/domain_schema.py`,
+   `proposing/schemas.py`, `review.py` (`pages_as_text`).
+5. Survey in page ranges: `MODIFY` `surveying/survey.py`, `surveying/llm.py`,
+   `surveying/prompts.py`, `surveying/schemas.py`, `surveying/validators.py`,
+   `surveying/facts.py` (facts of a range) as needed.
+6. Chains in windows: `MODIFY` `assembling/assembly.py`, `assembling/chains.py`,
+   `assembling/llm.py`, `assembling/prompts.py`, `assembling/schemas.py`,
+   `assembling/validators.py`.
+7. Wiring: `MODIFY` `pipeline/runner.py` and `report/html.py` only where the new
+   issues, `ranges` and `windows` need them.
 
-Tests, the stand-in's routes and canned answers are Tester's (`CANDIDATE`
-`tests/pydelity/projecting/`, `tests/fixtures/projection_answers/`).
-
-The object node rule, **Walking an answer**, and the merge's record, array and
-`null` rules change step 2's code together: `MODIFY` `projecting/validators.py`
-(the one walk the checks, the merge and validation share),
-`projecting/prompts.py` (object nodes in the answer form),
-`projecting/merging.py` and `projecting/schemas.py` (`DomainObject.schema_path`
-may be `null`). Prompt texts and `PROMPT_VERSION` stay as they are.
+Tests, the stand-in's too-long rejection and canned answers are Tester's
+(`CANDIDATE` `tests/fixtures/mock_providers.py`, `tests/pydelity/surveying/`,
+`tests/pydelity/assembling/`, `tests/pydelity/proposing/`,
+`tests/pydelity/projecting/`). Docs are Documenter's.
 
 ## Risks and Follow-up
 
-- What stops working (no backwards compatibility): a default run now continues
-  past the domain schema into projection and spends more; with `pause` on, a run
-  that writes new notes now ends `paused` instead of `completed`; existing
-  output folders run projection on their next run; `StepName`, `AnswerKind`,
-  `RunResult` and `run.json` gain values, so code that matches them exhaustively
-  needs updating. Output folders made by earlier builds of this branch keep
-  their `domain.json` on the next run when no window is asked again, since its
-  fingerprint does not cover the merge rules; `overwrite` remakes it.
-- Walking every choice walks a value once per choice that admits its type at
-  each `anyOf`. A recursive schema whose several choices all describe one deep
-  property multiplies that work by its depth; Developer may reuse a choice's
-  walk of a value.
-- An open object lets the model add properties the schema does not name. They
-  are kept; records inside them get IDs and citations, with `schema_path`
-  `null`.
-- `null` gives way to a value, so a field one window sets to `null` on purpose
-  and another fills keeps the filled value, with no conflict listed.
-- Ancestor keys must be printed in the window or its context headings. A key
-  printed elsewhere fails `places` or is typed by the model, and a user schema
-  keyed by unprinted fields can give two windows different keys for one record,
-  which then stays two records.
-- Position merging by shared places can join items that cite a common place,
-  such as a shared heading; the instructions ask for the smallest places. A
-  window split into chunks can give one position-keyed record twice.
-- Conflicts keep the earliest window's value; the other values are only listed.
-- The whole answer form is sent with every window. Caching helps once the first
-  response has started; concurrent first requests each pay the write.
-- OpenAI gets a free JSON envelope with `strict: false`, so no grammar holds the
-  domain shape there and retries may rise. Only mocked tests send projection to
-  OpenAI.
-- Each request holds 128,000 output tokens against `max_cost` ($2.56 at Claude
-  Opus 5.5's price), up to 8 at once.
-- `WINDOW_CHARS` is a constant, not a setting; one unit above it still goes in
-  one request. Estimate constants are unmeasured, with no accuracy target.
-- The subset validator ignores keywords outside the accepted subset and keyword
-  values it does not allow, so a kept proposal's unknown type name constrains
-  nothing.
-- No PDF in requests, so the model cannot see styling (the brief's E20); the
-  placement from the domain schema step, which saw the PDF, carries that.
-- Coverage lists each uncited place's full text, so the file can be large when
-  little is cited.
+- What stops working (no backwards compatibility):
+  - Output folders made by earlier builds keep their saved projection answers
+    for every window whose text is unchanged, so their `null` markers and
+    contents stay, and keep `domain.json` until a window is asked again.
+    Deleting `domain.json` merges it again from saved answers with no request;
+    `overwrite` asks every window again (paid). Acceptance runs use fresh output
+    folders or `overwrite`.
+  - Windows with joined part entries or new context get new fingerprints and are
+    asked again.
+  - `pdf_survey.json`, chain answer files, outline and schema answer files, and
+    `review.py`'s issue names gain values or fields (`ranges`, `windows`,
+    nullable `pdf_sha256`, `window_uncited`, `pages_as_text`); code that matches
+    them exhaustively needs updating.
+- Projection:
+  - With `required` no longer enforced on answers, a field the model leaves out
+    by mistake is filled empty or reported only as `domain_invalid`, not sent
+    back. It also removes the second attempts the final review counted for
+    missing empty arrays.
+  - Holding is read on pointers as written, so a part entry inside a `$defs`
+    record placed through `$ref` does not join its record's window; it stays its
+    own window, which now may leave out what it does not hold.
+  - The keyed-record context gives the nearest records before and after; the
+    model picks the right one. Content between two records of one array that
+    belongs to neither may be given to one of them.
+  - A later answer whose item cites places that earlier items held apart joins
+    the first of them only.
+  - Combined lists keep every distinct item, so two windows that print the same
+    value twice for one list keep it once, and a list item two windows quote
+    from different places is kept twice.
+  - `null` gives way to a value, so a field one window sets to `null` on purpose
+    and another fills keeps the filled value.
+  - Ancestor keys must be printed in the window or its context.
+  - Conflicts keep the earliest window's value; the others are only listed.
+  - The whole answer form is sent with every window; concurrent first requests
+    each pay the cache write.
+  - OpenAI gets a free JSON envelope with `strict: false`; only mocked tests
+    send projection to OpenAI.
+  - Each request holds 128,000 output tokens against `max_cost`, up to 8 at
+    once. `WINDOW_CHARS` is a constant, and a joined window over it is cut into
+    chunks, which may split a record again.
+  - No PDF in projection's requests, so the model cannot see styling.
+  - Coverage lists each uncited place's full text.
+- Requests too long for the context window:
+  - A rejected request is sent and refused before any split, once per split
+    level; it costs no tokens but takes a round trip.
+  - Ranges and windows are not saved one by one, so a run interrupted during
+    them pays for them again.
+  - The survey's document-wide fields come from its last range, which the model
+    keeps consistent with the earlier ones; the model may still rename or drop
+    an earlier label, which the checks catch only when a region uses it.
+  - Text in place of PDF pages loses what the pages look like (layout, type,
+    figures' images) for the whole document, not only for the pages that did not
+    fit, and the model sees figures only by their extracted text and
+    description.
+  - A long continued unit (a table over many pages) is repeated whole in each
+    later window's answer, so output grows with it.
+  - The estimate does not know a split will happen and may price PDF pages a
+    step then sends as text.
 - Pushed item kept for later: plain versions and translations of part of a text.
 
 ## Alternatives
 
 - Sending the domain schema as the provider's output schema, rewritten for
   OpenAI's strict mode: Anthropic's native output rejects recursion and `anyOf`
-  beside `type`, the strict rewrite needs every property required and every
-  annotation removed, and provider grammar limits change; the fixed envelope
-  covers every schema on both providers.
-- Re-typing every verbatim string: output tokens dominate (E18) and every typo
-  costs a retry.
-- A flat record list with parent links resolved by code or extra requests
-  (KGForEdGlobal's E21): moves structure into code and adds requests.
-- Filling parents before children: serializes requests and still needs to match
-  children to parents.
+  beside `type`; the fixed envelope covers every schema on both providers.
+- Re-typing every verbatim string: output tokens dominate and every typo costs a
+  retry.
+- A flat record list with parent links, or filling parents before children:
+  moves structure into code, adds requests, or serializes them.
 - The `jsonschema` package: a new runtime dependency for a small subset.
-- Walking only the first `anyOf` choice a value fits, or the one naming most of
-  its properties: misses the properties that other open choices name.
-- Treating only nodes whose `type` includes `object` as objects: misses the
-  untyped object nodes the subset allows.
-- Citations inside `value`: breaks validation under
-  `additionalProperties: false`.
-- The coverage report inside `domain.json`: keeps review material out of the
-  file programs read.
+- Joining part entries only within a section's own path (the final review's
+  first suggestion) without the keyed-record context: the Japanese gazette's
+  promulgation sits before its order's section, so its key stays out of reach.
+- Keeping `required` on answers and asking windows for `null`: forces the model
+  to invent or misplace values it cannot see, as in the IRS runs.
+- Making a version of the merge rules part of `domain.json`'s fingerprint:
+  output versions stay at their first value in this project; deleting
+  `domain.json` re-merges for free.
+- Counting tokens ahead or keeping each model's context window: the scope keeps
+  no per-model limits, and only the provider knows its tokenizer.
+- Keeping as many PDF pages as fit and sending the rest as text: needs a guess
+  or a search of rejected requests, for a visual gain the scope does not ask.
+- Combining survey ranges or chain windows in code only: labels named apart by
+  each range, artifact decisions for lines that span ranges, and rows or
+  spanning cells across the shared page need the model's judgment; carrying
+  forward lets the model keep them consistent while code concatenates.
+- A separate request that combines range or window answers: one more request the
+  verifier would also have to review, with no page in front of it.
+- Saving each range and window answer: new files and folders for a rare, already
+  slow path.
