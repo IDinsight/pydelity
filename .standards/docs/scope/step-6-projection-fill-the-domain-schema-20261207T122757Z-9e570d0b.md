@@ -21,6 +21,12 @@ from the CLI, the config file and Python, resumes, keeps to the spend controls,
 puts its problems on the review list and in `report.html`, and has a guide and
 reference pages.
 
+A run must also finish on a PDF too long for one request. The survey, assembly's
+outline, the domain schema and their verifiers each send the whole PDF, and a
+chain request sends an image of each page it spans. On a long PDF such a request
+passes the model's context window and stops the run, as the domain schema did on
+a 204-page teacher's guide.
+
 ## Constraints
 
 - Projection reads `document.json` and `schema_notes.json` from the run's output
@@ -63,6 +69,15 @@ reference pages.
   `.standards/`. A new runtime dependency's minimum version is its latest stable
   release on the day it is added.
 - Target maturity: Level 3 (internally testable).
+- When a request passes the model's context window, the survey reads the PDF in
+  page ranges and assembly joins a chain in overlapping windows of pages, so
+  both finish on a PDF of any length and keep every page as a PDF page or image.
+  The outline and the domain schema may leave out PDF pages but not their
+  content, which goes as text instead, and have to finish only when the text
+  they send fits in one request. This takes up the pushed items on an evidence
+  pack longer than one request and on very long chains within these bounds, and
+  overrides `next_cycle_inputs.md`'s non-goal on splitting or a chunked survey
+  for PDFs a provider rejects as too large (the user's choices, 2026-12-08).
 - Acceptance rests on the user's review of real runs on Anthropic models, with
   mocked tests showing that every projection request also works on OpenAI (the
   user's choice, 2026-12-07).
@@ -75,7 +90,8 @@ reference pages.
 
 - Changes to the domain schema step: its proposals, checks, accepted keyword
   subset, the notes' format, or the rule that places each unit. Projection reads
-  them as they are.
+  them as they are. Work item 10 changes only how the domain schema's requests
+  carry a PDF too long for one request.
 - Plain versions or translations of a value that copies only part of a text,
   such as a key taken from a longer heading (moved to **Pushed to later steps**
   in `artifacts/next_cycle_inputs.md`).
@@ -88,9 +104,13 @@ reference pages.
   before projection.
 - Items under **Pushed to later steps** that name another step or no step yet,
   such as content that continues between pages that do not follow each other, an
-  evidence pack longer than one request, very long chains, an outline longer
-  than one answer, filled-down table views, and a stage that fixes review
-  issues.
+  outline longer than one answer, filled-down table views, and a stage that
+  fixes review issues.
+- Page ranges for assembly's outline and the domain schema. They send text in
+  place of PDF pages instead (the user's choice, 2026-12-08).
+- A document whose text for a step is too long for one request on its own, and a
+  PDF a provider rejects for its file size or page count rather than its tokens.
+  Such a run still stops.
 - A hosted service, a web UI beyond the HTML report, telemetry and other Level 4
   features.
 
@@ -293,8 +313,14 @@ outputs hold.
   hold, how to end a run before projection, and projection's settings. The
   README and docs describe projection wherever they describe the pipeline's
   steps, and `just docs-build` passes.
+- `AC-044`: The guides and generated reference pages say what a run does when a
+  request passes the model's context window: that the survey then reads the PDF
+  in page ranges and assembly joins a long chain in overlapping windows, which
+  requests send text in place of PDF pages, what the review list shows, and that
+  a document whose text alone is too long for one request stops the run. No page
+  still says such a request stops the run when the text fits.
 
-**Depends on:** 1 to 6.
+**Depends on:** 1 to 6, 10.
 
 ### 8. Meet the project's quality gates and conventions
 
@@ -306,6 +332,10 @@ outputs hold.
   providers, every kind of projection request including the verifier, with
   canned answers for at least `irs_form_1040a_1965_scan`, and make no network
   call to a provider.
+- `AC-045`: Automated tests on mocked Anthropic and OpenAI providers that reject
+  a request as too long cover each kind of request under `AC-047`, `AC-048` and
+  `AC-049`, the review list entries of `AC-041`, the reuse and `max_cost` hold
+  of `AC-043`, and the stop of `AC-042`, and make no network call to a provider.
 - `AC-034`: `just lint`, `just test` and `just build` pass as CI runs them, and
   `coverage_badge.svg` matches the one `just test` writes.
 - `AC-035`: No projection prompt, code path, output field or default names or
@@ -313,7 +343,7 @@ outputs hold.
 - `AC-036`: Shipped code, config, docstrings and docs that this work adds or
   changes do not mention the development process.
 
-**Depends on:** 1 to 7.
+**Depends on:** 1 to 7, 10.
 
 ### 9. Accept projection on real runs
 
@@ -322,13 +352,71 @@ earlier step.
 
 **Done when:**
 
-- `AC-037`: The user reviews real runs that include projection, on Anthropic
+- `AC-038`: The user reviews real runs that include projection, on Anthropic
   models and PDFs of their choice covering a two-column right-to-left PDF, a
   Chinese or Japanese PDF, a tax or fillable form, a slide deck or image-heavy
-  PDF, and CAPS, and accepts them. Each run's estimate and spend are reported.
-  Real runs use the user's API keys only with their go-ahead.
+  PDF, and CAPS, and accepts them. Each run's spend, from its `cost.jsonl`, is
+  reported. Real runs use the user's API keys only with their go-ahead.
+- `AC-046`: The user reviews a real run on Anthropic models, on the Pulaar
+  teacher's guide or another PDF of their choice whose whole-PDF request passes
+  the model's context window, that runs through projection, and accepts it. The
+  run's spend, from its `cost.jsonl`, is reported.
 
-**Depends on:** 1 to 6.
+**Depends on:** 1 to 6, 10.
+
+### 10. Finish a run on a PDF too large for one request
+
+**Intent:** A run on a long PDF stopped at the domain schema: the Pulaar
+teacher's guide (204 pages) sent 1,128,854 tokens, the PDF and the evidence
+pack, to a model that takes 1,000,000. Its survey (511,144 tokens) and outline
+(621,192) fit, but would not on a PDF about twice as long, and a chain over many
+pages can pass the limit too. A run has to finish on such a PDF, with each
+step's model still given the whole document's content. The survey, which runs
+before any text is extracted, reads the PDF in page ranges, and assembly joins a
+long chain in overlapping windows of pages. The outline and the domain schema
+send text in place of PDF pages, so long as the text fits in one request.
+
+**Done when:**
+
+- `AC-047`: When the survey's request passes the model's context window, the
+  survey reads the PDF in page ranges, one request each, and combines their
+  answers into one `pdf_survey.json` for the whole PDF, and the run goes on.
+  Every page reaches the survey's model as a PDF page, whether or not the PDF
+  stores its text. The survey's verifier does the same when its request passes
+  the context window.
+- `AC-048`: When a request that carries the whole PDF passes the model's context
+  window (assembly's outline, the domain schema's proposal or mapping, or the
+  verifier of either), the step still gets its answer and the run goes on. The
+  step's model still gets every page's content, as PDF pages or as the
+  document's text.
+- `AC-049`: When a chain request's page images pass the model's context window,
+  assembly joins the chain in overlapping windows of pages, one request each,
+  and combines their answers into the chain's units, and the run goes on. Every
+  page of the chain reaches the model as an image, with the text of its items.
+- `AC-041`: The review list, in `run.json` and `report.html`, names each request
+  under `AC-048` that left out PDF pages, with its step and the pages its model
+  did not see as PDF pages.
+- `AC-042`: When the text a step has to send passes the model's context window
+  on its own, the run stops with an error that names the step and says the
+  document's text is too long for one request to that model.
+- `AC-043`: The requests a step makes under `AC-047`, `AC-048` or `AC-049` are
+  held to `max_cost` as every other request is, and a rerun with unchanged
+  inputs reuses their saved answers and asks the model nothing again for them.
+
+**Depends on:** None.
+
+## Retired Acceptance Identifiers
+
+- `AC-037`: Replaced by `AC-038`, which drops each real run's estimate. The user
+  has none for the eleven runs made so far. Spend stays reported (the user's
+  choice, 2026-12-08).
+- `AC-039`: Replaced by `AC-047` for the survey and its verifier, which read a
+  PDF too long for one request in page ranges, and `AC-048` for the outline, the
+  domain schema and their verifiers, which keep sending text in place of PDF
+  pages (the user's choice, 2026-12-08).
+- `AC-040`: Replaced by `AC-049`. A chain too long for one request is joined in
+  overlapping windows of pages that keep every page image, in place of leaving
+  some images out (the user's choice, 2026-12-08).
 
 ## Assumptions
 
@@ -342,3 +430,14 @@ earlier step.
 - The brief's "Step 6 (projection) design points" (windows, ancestor keys,
   pointer mode, merging) and the pushed item on sending the domain schema to a
   provider as an output schema are input for Architect, not scope.
+- How a step finds that a request passes the model's context window, which pages
+  it then sends as text, how the survey picks its page ranges, how assembly cuts
+  a chain into windows, and how either combines its answers are Architect's
+  choices, within the constraint that pydelity keeps and checks no per-model
+  limits.
+- At the Pulaar guide's rate of about 2,500 tokens a page, the survey passes a
+  1,000,000-token window at about 400 pages, and its longest chain request took
+  17,568 tokens, so the real run in `AC-046` may need neither page ranges nor
+  chain windows. `AC-045`'s mocked tests cover them.
+- The cost estimate may still price pages a step ends up sending as text. It has
+  no accuracy target.

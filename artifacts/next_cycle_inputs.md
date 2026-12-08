@@ -1185,21 +1185,24 @@ whenever work is moved out of the current step.
   only between consecutive pages. A unit around a blank page, or one with only
   page furniture, is the same case: the verdicts on both sides are `no_content`,
   and assembly leaves the unit split (the user's choice, 2026-11-30).
-- **An evidence pack longer than one request (domain schema, not yet
-  scheduled).** The pack holds the whole document beside the whole PDF, with no
-  token budget, sampling or splitting (the user's choice, 2026-12-03). A PDF
-  whose request passes the model's context window stops the run with
-  `ProviderError`. Sampling, splitting or sending the PDF in parts would avoid
-  that.
+- **A document whose text is longer than one request (assembly's outline and the
+  domain schema, not yet scheduled).** Step 6 lets a run finish when a whole-PDF
+  request passes the model's context window: the survey reads the PDF in page
+  ranges and combines the answers, and the outline and the domain schema send
+  text in place of PDF pages (the user's choices, 2026-12-08). A document whose
+  text alone passes the window still stops the run. Page ranges for the outline
+  and the domain schema, with their answers combined into one heading tree or
+  one schema, would avoid that and keep every page as a PDF page.
 - **The `--schema` help text (domain schema, not yet scheduled).** The help for
   `--schema` in `cli.py` says pydelity maps the document's outline to the user's
   schema. The mapping now also places the text before the first heading and the
   units and boxes that go somewhere else, so the help could say "maps the
   document to it", as the `schema` setting's docstring does.
-- **Joining very long chains in windows (assembly, not yet scheduled).** A chain
-  request sends one image per page, so a chain across many pages can be too
-  large for the provider and stop the run. Joining it in overlapping windows
-  would avoid that.
+- **Joining very long chains in windows (assembly, step 6).** A chain request
+  sends one image per page, so a chain across many pages can be too large for
+  the provider and stop the run. Step 6 joins such a chain in overlapping
+  windows of pages and combines their answers, keeping every page image (the
+  user's choice, 2026-12-08).
 - **An outline longer than one answer (assembly, not yet scheduled).** The
   outline's answer grows with the number of heading units, and one answer of the
   default model holds at most 128,000 output tokens. A PDF whose outline needs
