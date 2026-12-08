@@ -27,6 +27,9 @@ chain request sends an image of each page it spans. On a long PDF such a request
 passes the model's context window and stops the run, as the domain schema did on
 a 204-page teacher's guide.
 
+Last, every step's `prompts.py` module hands over its requests' messages as the
+shared `PromptPair` where a request fits that shape.
+
 ## Constraints
 
 - Projection reads `document.json` and `schema_notes.json` from the run's output
@@ -106,6 +109,8 @@ a 204-page teacher's guide.
   such as content that continues between pages that do not follow each other, an
   outline longer than one answer, filled-down table views, and a stage that
   fixes review issues.
+- Changing `PromptPair` so it holds several text parts, so that requests whose
+  user text comes in several parts could use it too.
 - Page ranges for assembly's outline and the domain schema. They send text in
   place of PDF pages instead (the user's choice, 2026-12-08).
 - A document whose text for a step is too long for one request on its own, and a
@@ -343,7 +348,7 @@ outputs hold.
 - `AC-036`: Shipped code, config, docstrings and docs that this work adds or
   changes do not mention the development process.
 
-**Depends on:** 1 to 7, 10.
+**Depends on:** 1 to 7, 10, 11.
 
 ### 9. Accept projection on real runs
 
@@ -405,6 +410,22 @@ send text in place of PDF pages, so long as the text fits in one request.
 
 **Depends on:** None.
 
+### 11. Build request messages with the shared class
+
+**Intent:** Every step's `prompts.py` module should hand its requests' messages
+over in the same shape, `PromptPair` from `utils/prompts.py`, where the request
+fits it, so the steps read alike (the user's choice, 2026-12-08).
+
+**Done when:**
+
+- `AC-050`: Every `prompts.py` module builds the messages of each request that
+  has one system message and one user text as a `PromptPair` from
+  `utils/prompts.py`, with no class of its own of that shape. A request whose
+  user text comes in several parts may keep its own class. No text a request
+  sends changes.
+
+**Depends on:** None.
+
 ## Retired Acceptance Identifiers
 
 - `AC-037`: Replaced by `AC-038`, which drops each real run's estimate. The user
@@ -441,3 +462,8 @@ send text in place of PDF pages, so long as the text fits in one request.
   chain windows. `AC-045`'s mocked tests cover them.
 - The cost estimate may still price pages a step ends up sending as text. It has
   no accuracy target.
+- For `AC-050`, assembly's outline and plain-version requests and translation's
+  request each have a class of `PromptPair`'s shape today (`OutlinePrompts`,
+  `PlainPrompts`, `TranslationPrompts`). Assembly's chain and decision requests,
+  page-break verification's requests and the verifiers' requests send their user
+  text in several parts, around page images or as separate texts.
