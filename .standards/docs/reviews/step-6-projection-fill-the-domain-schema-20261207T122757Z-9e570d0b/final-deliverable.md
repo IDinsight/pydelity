@@ -69,7 +69,8 @@ changed, and the full suite, lint, build and wheel smoke test pass again on
 
 | Obligation / criterion | Assessed evidence | Current disposition |
 | --- | --- | --- |
-| AC-001, AC-003, AC-004, AC-006 to AC-009, AC-012 filling, citations, IDs, order | Verification report; implementation review (its five findings, `implementation.md#F-001` to `implementation.md#F-005`, resolved); suite on `e7ac1c3`; guide text checked against `places.py`, `validators.py`, `merging.py`, `projecting/schemas.py`; the `imnci` and `gpf_math` real runs | Supported. The guide's placement, answer form, four checks, comparison rule, key form, `null` and conflict rules match the code |
+| AC-003, AC-004, AC-006 to AC-009, AC-012 citations, IDs, order | Verification report; implementation review (its five findings, `implementation.md#F-001` to `implementation.md#F-005`, resolved); suite on `e7ac1c3`; guide text checked against `places.py`, `validators.py`, `merging.py`, `projecting/schemas.py`; the `imnci` and `gpf_math` real runs | Supported. The guide's placement, answer form, four checks, comparison rule, key form, `null` and conflict rules match the code |
+| AC-001 each placed unit fills its schema node | Same; the IRS Arabic and Chinese, Japanese gazette, `gpf_reading` and Wolof real runs | **Not met**: F-005. A unit whose record is split over several windows cannot be filled: the model drops it or copies another field's text |
 | AC-002 `domain.json` validates against the schema | Same; the `gpf_math` real run | **Not met**: F-003. A required array that no notes entry places anything in is left out, so `domain.json` fails its own schema |
 | AC-010 one value kept, conflicts listed | Same; the `gpf_math`, `gpf_reading` and Afrikaans workbook real runs | **Not met**: F-004. Lists of values that several windows give for one field are not combined: the earliest window's list is kept, even when it is empty or only part of the content |
 | AC-005 verbatim strings | Same; the `imnci` real run | **Not met**: F-002. A verbatim string that holds a list marker can never pass the check |
@@ -84,7 +85,7 @@ changed, and the full suite, lint, build and wheel smoke test pass again on
 | AC-034 quality gates | Diagnostics on `e7ac1c3`: `just lint`, `just test` (516 passed; doctests 72 passed, 1 skipped; 95%), `just build`, wheel smoke test (13 of 13), `prek` (18 hooks); `coverage_badge.svg` and tree unchanged | Supported. CI's Python 3.14 job not run here |
 | AC-035 neutrality | Implementation review; docs' only document names are worked examples (the tax form) | Supported |
 | AC-036 no process terms | Search of every added line in `README.md`, `docs`, `scripts`, `src` since `291a2cd` | Supported, no match |
-| AC-037 real runs accepted by the user | Six real runs: `pydelity-output/imnci` (`data/imnci.pdf`, 94 pages, a clinical chart booklet), `pydelity-output/gpf_math` (`data/gpf_math.pdf`, 183 pages) and `pydelity-output/gpf_reading` (`data/gpf_reading.pdf`, 194 pages), two frameworks of tables, `pydelity-output/caps_english_hl_grade_3_fs` (`data/caps_english_hl_grade_3_fs.pdf`, 142 pages), the CAPS kind the scope names, `pydelity-output/afrikaans_math_grade_1_term_1` (`data/afrikaans_math_grade_1_term_1.pdf`, 257 pages, a bilingual Afrikaans and English workbook) and `pydelity-output/math_wolof_OA_fixed` (`data/math_wolof_OA_fixed.pdf`, 59 pages, a French and Wolof curriculum of tables). The two-column right-to-left, Chinese or Japanese, tax or fillable form and slide deck kinds are still to come | **Material gap**. The runs show F-001 to F-004, so runs made before they are fixed cannot support acceptance |
+| AC-037 real runs accepted by the user | Six real runs: `pydelity-output/imnci` (`data/imnci.pdf`, 94 pages, a clinical chart booklet), `pydelity-output/gpf_math` (`data/gpf_math.pdf`, 183 pages) and `pydelity-output/gpf_reading` (`data/gpf_reading.pdf`, 194 pages), two frameworks of tables, `pydelity-output/caps_english_hl_grade_3_fs` (`data/caps_english_hl_grade_3_fs.pdf`, 142 pages), the CAPS kind the scope names, `pydelity-output/afrikaans_math_grade_1_term_1` (`data/afrikaans_math_grade_1_term_1.pdf`, 257 pages, a bilingual Afrikaans and English workbook) and `pydelity-output/math_wolof_OA_fixed` (`data/math_wolof_OA_fixed.pdf`, 59 pages, a French and Wolof curriculum of tables). Five test runs under `pydelity-output/real-0.6.0b/default/` cover the other four kinds: `irs_pub1_arabic` (two-column right-to-left), `irs_pub1_chinese_simplified` and `japan_official_gazette_2019_extra_9` (Chinese, Japanese), `irs_form_w9` (tax and fillable form) and `bls_navigating_slides` (slide deck). Every scoped kind now has a run, all on the code under review | **Material gap**. The runs show F-001 to F-005, so they cannot support acceptance. The estimates are not recorded in the run folders, and the user has not accepted any run. All five kinds need runs on the fixed code |
 
 Technical acceptance criteria: unchanged since the implementation review, which
 found them all held; the docstring-only changes do not affect them. **Docs**
@@ -290,6 +291,46 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
     show here.
   - Coverage: no uncited place; 3 places `left_out`, bare part headings, with
     the notes' reason.
+- The user's five test runs, read on 2026-12-08 at HEAD `922ad57`, which
+  differs from `e7ac1c3` only in this report and `STATE.md` (no change under
+  `src`, `tests`, `pyproject.toml` or `uv.lock`). Each reran an earlier
+  output folder under `pydelity-output/real-0.6.0b/default/`, reused survey to
+  the domain schema (schema `proposed`), and completed with no warnings, on
+  `anthropic:claude-opus-5-5`. `verified` false in each, and no folder
+  records its estimate. SHA-256 prefixes are for `run.json`, `domain.json`,
+  `domain_coverage.json` and `cost.jsonl`.
+  - `irs_pub1_arabic` (2 pages; `abd106db8101`, `5a373a52bfb4`,
+    `0af0e10f82a0`, `bb480053c35b`; run `20261208T195157Z-be92d0ec`): 26
+    windows, 28 requests, $0.54. The Arabic text reads correctly in
+    `domain.json`. `domain_invalid` for root `other_text` (F-003). `irs_mission`
+    has its text copied into `heading`, and the heading place `u-p0000-026` is
+    uncited (F-005).
+  - `irs_pub1_chinese_simplified` (2 pages; `b3c18cb17dd9`, `a1c9161dc6ae`,
+    `0ce0f75aaee5`, `2e7eb3d822ee`; run `20261208T195203Z-e741ca8f`): 26
+    windows, 28 requests, $0.49. `domain_invalid` for `other_text` (F-003).
+    `mission_statement` has the label "IRS 的使命" in both `label` and `text`,
+    and the mission text `u-p0000-027` is uncited (F-005).
+  - `japan_official_gazette_2019_extra_9` (1 page; `1ead7bbc6964`,
+    `b797a430f4e5`, `05b394b6bdd9`, `0195364f0b8f`; run
+    `20261208T195248Z-94811d95`): 10 windows, 14 requests, $0.48. Two
+    `domain_invalid`: root `issue` (the masthead, whose text is page
+    furniture and never sent) and `other_text` (F-003). The cabinet order's
+    promulgation (`u-p0000-005` to `-008`: the promulgation sentence, 御名御璽,
+    the date and the prime minister's signature) is `null` and uncited (F-005).
+  - `irs_form_w9` (6 pages; `d6b05df97243`, `3d60467130c7`, `4f88b62027b6`,
+    `c2915e71c07c`; run `20261208T195254Z-9797d647`): 29 windows, 37 requests
+    (51 marker send-backs), $1.66. 109 of 115 list markers `null`; only
+    superscript footnote markers survive (F-002). `domain_invalid` for
+    `other_text` (F-003). Uncited: 4 table header rows. Records keyed by
+    position all kept (107 blocks).
+  - `bls_navigating_slides` (16 pages; `e8dabe7bc1cf`, `0764669f4500`,
+    `939063e2d939`, `23ab95603eff`; run `20261208T195319Z-8351d5e7`): 34
+    windows, 35 requests, $0.86. Every detail slide's `example_questions` is
+    `[]`: the slide's section window comes first with `[]`, and its text-box
+    window gives the questions, so 14 questions in 6 lists are lost (F-004).
+    `domain_invalid` for `subject_area_overviews/3`'s required
+    `listed_programs` and `other_text`, which no window gave (F-003).
+  - Total projection spend for the five: $4.03.
 
 ## Findings
 
@@ -379,7 +420,8 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   were sent back for it (551 failures), part of the $4.95 spent on second and
   third attempts. In CAPS, all 128 list markers and every section and
   contents number are `null`. In the Afrikaans workbook, 18 of 21 question
-  numbers and 45 of 111 exercise numbers are `null`. This will happen with any schema that keeps
+  numbers and 45 of 111 exercise numbers are `null`. In the W-9, 109 of 115
+  list markers are `null`. This will happen with any schema that keeps
   markers or numbers, which the step-5 schema proposes for lists and
   numbered sections.
 - **Evidence:** the `verbatim_retries` list in `domain_coverage.json`; the
@@ -426,12 +468,15 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   validates it rejects it. The review list reports an error the user cannot
   fix by rerunning. The domain schema step adds `other_text` catch-alls widely,
   so this will be common.
-- **Evidence:** the `domain_invalid` issue in the `run.json` of `gpf_math`,
-  `gpf_reading` and CAPS; the notes' paths listed above.
+- **Evidence:** the `domain_invalid` issues in every one of the eleven runs:
+  root `other_text` in ten, root `issue` in the Japanese gazette, and fields
+  of one record in the slide deck; the notes' paths listed above.
 - **Smallest correction:** after merging, give each required property that no
   answer gave the empty value its schema allows: `[]` for an array, `null`
-  when the type allows `null`. Only a required property that allows neither
-  stays a `domain_invalid` issue. The empty value cites nothing. Then
+  when the type allows `null`, and for an object, the object made from its
+  own required properties by the same rule (the Japanese gazette's `issue`,
+  the slide deck's `listed_programs` inside a record). Only a required
+  property that allows none of these stays a `domain_invalid` issue. The empty value cites nothing. Then
   Developer and Tester (a required root array with no placed units).
 
 ### F-004 — Lists of values from several windows are not combined, so an earlier empty or partial list replaces the rest
@@ -460,6 +505,9 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
     window's part only, and
     `week_overviews/9/mental_maths_description` loses all three windows'
     parts to an earlier `[]`.
+  - Slide deck: each detail slide's section window gives `[]` for
+    `example_questions` and its text-box window gives the questions: 14
+    questions in 6 lists lost.
   - Content first: in `gpf_math`, `publication.disclaimers` keeps its
     paragraphs only because their window comes first, and raises a false
     `values_differ` issue (38 more of these in the Afrikaans workbook).
@@ -480,6 +528,59 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   `values_differ` stays for scalars. Then Developer and Tester (content from a
   later window after an earlier `[]`, parts of one list from three windows,
   and the same item from two windows).
+
+### F-005 — A record split over several windows cannot be filled, so its content is dropped or copied into the wrong field
+
+`Severity`: `P1` `Status`: `OPEN` `Owner`: `Architect` `FailureType`:
+`ARCHITECTURE`
+
+- **Reference:** design, **Interfaces and Contracts › Placement and
+  windows** (a window is the units one entry places) and **Checks** (the
+  `shape` check holds every answer to the schema's required properties; above
+  the target, a record that is an item of a keyed array needs its key fields).
+  AC-001.
+- **Failure case:** the notes give one record's units in several entries, so
+  each window holds only part of the record, but the shape check still asks
+  for all of it. The model has no valid way to say "not in this window" for a
+  required non-null field or a key it cannot see.
+  - Japanese gazette: the promulgation lines `u-p0000-005` to `-008` are four
+    part entries at `cabinet_orders/items/properties/promulgation`, so four
+    one-unit windows. The order's key, `order_number`, is printed after them
+    and is not in their windows. The first answer leaves the key out and is
+    sent back (the object has no `order_number`); the second answer is
+    `null`. The promulgation is gone and the review list does not mention it.
+  - IRS Chinese and Arabic: the mission statement's label and text are two
+    part entries at one object, so two windows. Each answer gives only its own
+    field and is sent back for the other. On retry, one window copies its text
+    into both fields and the other answers `null`. Chinese keeps the label as
+    the text and loses the mission text; Arabic keeps the text as the heading
+    and loses the heading.
+  - `gpf_reading` `listening_examples` `criteria` and the Wolof
+    `competence_framework.heading`: a later window fills the required field
+    with its own heading. The right value survived only because its window
+    came first.
+- **Impact:** wrong output with no issue on the review list: content is
+  dropped, or a field holds text from the wrong place while passing the
+  verbatim check. Only the coverage report shows the dropped units, as
+  `uncited`. It happens whenever the notes split one record's content over
+  part entries, which they do for short structured documents.
+- **Evidence:** the window answers and send-backs in the Japanese, Chinese and
+  Arabic `projection/` folders; their coverage reports; the `gpf_reading` and
+  Wolof `values_differ` issues.
+- **Smallest correction:** the general fix is to send a record's content
+  together and to let a window leave out what it does not hold:
+  - Placement: a part entry whose path lies inside a record that another
+    entry of the same section places joins that entry's window, so one window
+    holds the whole record, its key included. Parts of one record with no such
+    entry are sent together in one window.
+  - Shape check: below the target, a window may leave out a required property
+    whose content it does not hold. F-003's fill gives the empty value after
+    the merge, and the merge takes the value from the window that has it.
+  - A kept answer that cites none of its window's units is a review issue, so
+    nothing is dropped without a trace.
+  Then Developer and Tester (a record split over two part entries, a part
+  below a keyed array item whose key is in another entry, and a window whose
+  answer is `null`).
 
 ## Questions, Limitations, and Later Dependencies
 
@@ -524,13 +625,14 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   but they make up most of the $4.95 spent on second and third attempts in
   the `imnci` run. Whether to accept a missing empty array, or to say more
   about it in the instructions, is the user's call.
-- Not a finding: in `gpf_reading`, a window that holds only a grade's heading
-  fills the required `criteria` with that heading instead of `null`, as the
-  instructions ask (and the Wolof run's `competence_framework.heading` the
-  same way). Here the right paragraph won because its window comes
-  first, and each case is on the review list (AC-010). The Architect may want
-  to look at it alongside F-004, since a later window's wrong value would win
-  in the other order.
+- Earlier noted here as not a finding: the `gpf_reading` `criteria` and Wolof
+  heading cases. The test runs show their cause, and they are now part of
+  F-005.
+- The Japanese gazette's masthead (`issue`) is page furniture, which
+  projection never sends (AC-001), so that object can only come out empty.
+  F-003's fill makes `domain.json` valid; whether the masthead should be read
+  at all is a placement question for the domain schema step, not a defect
+  here.
 - Permitted later dependencies: `NONE`. AC-031 and AC-032 are resolved.
 
 ## Progress and Conclusion
@@ -544,10 +646,14 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   numbers) and F-003. The Afrikaans workbook shows F-001 (335 records),
   F-002 (question and exercise numbers), F-003 and F-004 at its largest (258
   paragraphs), so F-004 is now P1 and its correction covers partial lists
-  too. The Wolof run shows only F-003. The rest is supported: the documentation
+  too. The Wolof run shows only F-003. The five test runs cover the
+  remaining scoped kinds and add F-005 (P1, AC-001): when a record's content
+  is split over several windows, it is dropped or copied into the wrong field
+  (the Japanese promulgation, the IRS mission statements). They also show
+  F-002 (W-9 markers), F-003 (every run) and F-004 (slide questions). The rest is supported: the documentation
   matches the code it describes, the generated pages are current, and every
   CI-equivalent check except Python 3.14 passes on `e7ac1c3`.
-- Gate: not passed. F-001 to F-004 are open, and AC-037 still has no evidence
+- Gate: not passed. F-001 to F-005 are open, and AC-037 still has no evidence
   that it accepts.
 - Routed: failure handoff to `ARCHITECTING` (`FailureType` `ARCHITECTURE`),
   recovery frame 1 with `ResumeAt` `REVIEWING_FINAL`. F-003 and F-004 were
@@ -565,10 +671,12 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   holds its two paragraphs, and the Afrikaans `week_overviews` hold their
   paragraphs, with no long paragraph `uncited`. F-002: a
   rerun's list items have their markers, and CAPS's section and contents
-  numbers are filled. After that, assess AC-037 from the
+  numbers are filled. F-005: a rerun of the Japanese gazette has the
+  promulgation, and the IRS runs have the mission label and text in their own
+  fields, with no long unit `uncited`. After that, assess AC-037 from the
   user's runs of the five scoped kinds on the fixed code, with each run's
   estimate and spend and the user's acceptance.
-- Plain-language summary: the work cannot move on yet. Six real runs finished,
+- Plain-language summary: the work cannot move on yet. Eleven real runs finished,
   but their output loses content. When several table rows or list items point
   at the same piece of the page, such as a shared heading, they are merged into
   one and the rest are lost: in the GPF math framework, Table 4 kept 17 of its
@@ -577,7 +685,10 @@ tree, macOS, Python 3.13.9 from `.venv`, on 2026-12-08. The `just` recipes and
   so `domain.json` fails its own schema. And when a list of paragraphs is
   spread over several parts of the document, only the first part's share is
   kept, even when that share is empty: the Afrikaans workbook lost 258
-  paragraphs this way. All four come from rules in the design, so the Architect fixes
+  paragraphs this way. Finally, when the notes split one record over several
+  small pieces, each piece is asked for the whole record, so the model drops
+  the piece or copies text into the wrong field: the Japanese gazette lost its
+  promulgation this way. All four come from rules in the design, so the Architect fixes
   the rules first, then the code, tests and docs follow. Three of the four can
   be fixed in the saved runs without paying again; the markers need a paid
   rerun. Real runs on the five kinds of PDF the scope names, on the fixed
