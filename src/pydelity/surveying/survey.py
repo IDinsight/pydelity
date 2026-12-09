@@ -7,13 +7,22 @@ the verifier reviews its accepted answer. Python builds the profile from the kep
 answer: the verifier's correction when it passes every check, else the model's
 answer. It adds the ``other`` label, merges the languages, and converts region boxes
 to points.
+
+When the request with the whole PDF is longer than the model's context window, the
+PDF is surveyed in page ranges in reading order, each request carrying a PDF of only
+its pages and the survey of the earlier ranges. A range whose request is still too
+long is cut in two. When the verifier is on, it reviews each range's answer before
+the next range is asked. When only the verifier's request with the whole PDF is too
+long, the survey's answer is cut into page ranges that the verifier reviews in order.
 """
 
 # Standard Library
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 # Third Party Library
 from loguru import logger
@@ -22,46 +31,59 @@ from loguru import logger
 from pydelity.config.schemas import Config, is_language_tag, standard_language_tag
 from pydelity.costs.budget import format_usd
 from pydelity.costs.ledger import LEDGER_FILE_NAME, read_ledger
+from pydelity.errors import ProviderError
+from pydelity.extracting.rendering import PdfWorker
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import PdfTransport
-from pydelity.review import ReviewIssue
+from pydelity.review import CheckFailure, ReviewIssue, SurveyCheckName, SurveyHintName
 from pydelity.schema_versions import SURVEY_SCHEMA_VERSION
+from pydelity.surveying.facts import range_facts, summarize
 from pydelity.surveying.llm import (
     ModelSurvey,
     ModelVerdict,
+    SurveyRequest,
     SurveyStep,
     ask_model,
     ask_verifier,
+    attach,
 )
-from pydelity.surveying.prompts import PROMPT_VERSION
+from pydelity.surveying.prompts import PROMPT_VERSION, survey_pdf, survey_range
 from pydelity.surveying.schemas import (
+    Direction,
+    DirectionRange,
     Facts,
     ItemKind,
     ItemRole,
     Label,
+    PageNumberingRange,
     PdfFacts,
     PdfSurvey,
     Profile,
     Proposal,
     Region,
+    RotationRange,
     SurveyAnswer,
     SurveyInputs,
     SurveyProblem,
+    SurveyRange,
     SurveySettings,
     SurveyVerification,
+    WritingDirection,
 )
 from pydelity.surveying.validators import (
+    PageSpan,
     check_results,
     compare_with_hints,
     hint_issues,
     hint_results,
     review_issues,
     run_checks,
+    run_range_checks,
 )
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
 from pydelity.utils.fingerprints import fingerprint
-from pydelity.utils.pdf import PdfInfo
+from pydelity.utils.pdf import PdfInfo, PdfRange, cut_pages
 
 # The label for content that no other label fits, which every profile has.
 _OTHER_LABEL = Label(
@@ -73,6 +95,186 @@ _OTHER_LABEL = Label(
 
 # The survey's file name in the output folder.
 SURVEY_FILE_NAME = "pdf_survey.json"
+
+
+class _InRanges:
+    """A survey, or the verifier's review of one, made in page ranges in order.
+
+    Each accepted range adds an entry to ``ranges`` and joins its kept answer to the
+    survey so far, which the next range carries forward.
+
+    Parameters
+    ----------
+    step
+        The survey's settings, facts, model and PDF.
+    """
+
+    def __init__(self, step: SurveyStep) -> None:
+        """Start with no range asked."""
+
+        self.ranges: list[SurveyRange] = []
+        self.so_far: SurveyAnswer | None = None
+        self.step = step
+        self.surveyor_attempts = 0
+        self.transport: PdfTransport | None = None
+
+    def _keep(
+        self,
+        kept: "_KeptAnswer",
+        *,
+        pages: PdfRange,
+        request: SurveyRequest,
+        transport: PdfTransport,
+    ) -> None:
+        """Record a range's kept answer and join it to the survey so far.
+
+        Parameters
+        ----------
+        kept
+            The range's kept answer and the verifier's review of it.
+        pages
+            The range's pages.
+        request
+            The range's request, for its checks.
+        transport
+            How the range's last request carried its PDF.
+        """
+
+        self.ranges.append(
+            SurveyRange(
+                attempts=kept.attempts,
+                checks=check_results(
+                    request.checks(kept.answer), attempts=kept.attempts
+                ),
+                first_page_index=pages.first,
+                last_page_index=pages.last,
+                verification=kept.verification,
+            )
+        )
+        self.so_far = _joined(self.so_far, kept.answer, first=pages.first)
+        self.transport = transport
+
+    def outcome(self, *, attempts: int) -> "_Outcome":
+        """Return the survey so far as the survey's kept answer.
+
+        Parameters
+        ----------
+        attempts
+            How many answers the surveyor gave.
+
+        Returns
+        -------
+        _Outcome
+            Every range's kept answer joined, with each range's entry.
+
+        Raises
+        ------
+        RuntimeError
+            If no range was asked.
+        """
+
+        if self.so_far is None or self.transport is None:
+            raise RuntimeError("the survey asked about no page range")
+        return _Outcome(
+            answer=self.so_far,
+            attempts=attempts,
+            ranges=self.ranges,
+            transport=self.transport,
+            verification=None,
+        )
+
+    async def review(self, pages: PdfRange, *, surveyed: ModelSurvey) -> None:
+        """Have the verifier review the range's part of the whole PDF's answer.
+
+        The range's answer is the whole answer's regions, rotation, page numbering
+        and writing-direction ranges on its pages, with the other fields of the
+        survey so far, or of the whole answer for the first range.
+
+        Parameters
+        ----------
+        pages
+            The range's pages, cut from the PDF.
+        surveyed
+            The survey's accepted answer about the whole PDF.
+
+        Raises
+        ------
+        ProviderError
+            If a request fails, such as for being longer than the model's context
+            window.
+        SurveyError
+            If the verifier gives no usable verdict.
+        """
+
+        step = self.step
+        logger.info(
+            "{name}: the verifier reviews the survey of {pages}",
+            name=step.pdf.name,
+            pages=pages.label,
+        )
+        answer = _range_answer(
+            surveyed.answer,
+            carried=surveyed.answer if self.so_far is None else self.so_far,
+            first=pages.first,
+            last=pages.last,
+        )
+        request = _range_request(
+            step, earlier=self.so_far, from_whole=True, pages=pages
+        )
+        attachment = await attach(step, pdf=pages.pdf)
+        verified = await ask_verifier(
+            step, answer=answer, attachment=attachment, request=request
+        )
+        self._keep(
+            _kept_answer(answer=answer, attempts=surveyed.attempts, verified=verified),
+            pages=pages,
+            request=request,
+            transport=verified.attachment.transport,
+        )
+
+    async def survey(self, pages: PdfRange) -> None:
+        """Survey the range, and have the verifier review it when it is on.
+
+        Parameters
+        ----------
+        pages
+            The range's pages, cut from the PDF.
+
+        Raises
+        ------
+        ProviderError
+            If a request fails, such as for being longer than the model's context
+            window.
+        SurveyError
+            If the model or the verifier gives no usable answer.
+        """
+
+        step = self.step
+        logger.info("{name}: surveying {pages}", name=step.pdf.name, pages=pages.label)
+        request = _range_request(
+            step, earlier=self.so_far, from_whole=False, pages=pages
+        )
+        surveyed = await ask_model(step, request=request)
+        verified = (
+            await ask_verifier(
+                step,
+                answer=surveyed.answer,
+                attachment=surveyed.attachment,
+                request=request,
+            )
+            if step.config.verify_survey
+            else None
+        )
+        self.surveyor_attempts += surveyed.attempts
+        last = surveyed if verified is None else verified
+        self._keep(
+            _kept_answer(
+                answer=surveyed.answer, attempts=surveyed.attempts, verified=verified
+            ),
+            pages=pages,
+            request=request,
+            transport=last.attachment.transport,
+        )
 
 
 @dataclass(frozen=True)
@@ -92,6 +294,112 @@ class _KeptAnswer:
     answer: SurveyAnswer
     attempts: int
     verification: SurveyVerification | None
+
+
+@dataclass(frozen=True)
+class _Outcome:
+    """The answer a survey keeps, and how it was reached.
+
+    Attributes
+    ----------
+    answer
+        The kept answer: of the whole PDF, or every range's joined.
+    attempts
+        How many answers the model that gave it gave, or for a survey in ranges, how
+        many answers the surveyor gave.
+    ranges
+        Each range of pages asked about or reviewed on its own; empty when every
+        request carried the whole PDF.
+    transport
+        How the last request carried the PDF.
+    verification
+        The verifier's review of the whole PDF's answer, or ``None``.
+    """
+
+    answer: SurveyAnswer
+    attempts: int
+    ranges: list[SurveyRange]
+    transport: PdfTransport
+    verification: SurveyVerification | None
+
+
+def _accepted(verification: SurveyVerification | None) -> bool:
+    """Tell whether the verifier passed an answer or its correction was kept.
+
+    Parameters
+    ----------
+    verification
+        The verifier's review, or ``None``.
+
+    Returns
+    -------
+    bool
+        Whether the hint differences on the answer stay out of the review list.
+    """
+
+    return verification is not None and (
+        verification.verdict.passed or verification.correction_applied
+    )
+
+
+def _cannot_cut(error: ProviderError) -> ProviderError:
+    """Say that a request about one page is too long, so it cannot be cut further.
+
+    Parameters
+    ----------
+    error
+        The provider's rejection of the request.
+
+    Returns
+    -------
+    ProviderError
+        A copy of ``error`` whose message ends with what to do.
+    """
+
+    return ProviderError(
+        f"{error} One page is the smallest range the survey can send. Set "
+        "survey_model to a model with a larger context window.",
+        context_window_exceeded=True,
+        model=error.model,
+        provider=error.provider,
+        provider_message=error.provider_message,
+        status_code=error.status_code,
+        temporary=error.temporary,
+        upload_error=error.upload_error,
+    )
+
+
+def _clipped[RangeT: (DirectionRange, PageNumberingRange, RotationRange)](
+    ranges: Sequence[RangeT], *, first: int, last: int
+) -> list[RangeT]:
+    """Cut page ranges to the pages from ``first`` to ``last``.
+
+    Parameters
+    ----------
+    ranges
+        The answer's rotation, page numbering or writing-direction ranges.
+    first
+        The first page to keep.
+    last
+        The last page to keep, inclusive.
+
+    Returns
+    -------
+    list[RangeT]
+        Each range that covers one of the pages, cut to them, the rest of its fields
+        kept.
+    """
+
+    return [
+        page_range.model_copy(
+            update={
+                "first_page_index": max(page_range.first_page_index, first),
+                "last_page_index": min(page_range.last_page_index, last),
+            }
+        )
+        for page_range in ranges
+        if page_range.first_page_index <= last and page_range.last_page_index >= first
+    ]
 
 
 def _describe(survey: PdfSurvey) -> str:
@@ -127,15 +435,185 @@ def _describe(survey: PdfSurvey) -> str:
     )
 
 
+def _directions(
+    ranges: Sequence[DirectionRange],
+    *,
+    default: Direction,
+    first: int,
+    last: int,
+    new_default: Direction,
+) -> list[DirectionRange]:
+    """Keep the writing direction of pages whose default direction changes.
+
+    Parameters
+    ----------
+    ranges
+        The direction ranges the pages were given.
+    default
+        The default direction the pages were given.
+    first
+        The first page.
+    last
+        The last page, inclusive.
+    new_default
+        The default direction the pages now take.
+
+    Returns
+    -------
+    list[DirectionRange]
+        A range in ``default`` for each run of the pages that no range covers, or no
+        range when the default stays the same.
+    """
+
+    if default == new_default:
+        return []
+    return [
+        DirectionRange(direction=default, first_page_index=start, last_page_index=end)
+        for start, end in _uncovered(ranges, first=first, last=last)
+    ]
+
+
+async def _each_range(
+    step: SurveyStep, ask: Callable[[PdfRange], Awaitable[None]]
+) -> None:
+    """Ask about the PDF's pages in two ranges in order, cutting in two each too long.
+
+    Each range is cut from the PDF into a temporary PDF of its own. A range whose
+    request is longer than the model's context window is cut in two, the first half
+    taking the extra page, and its halves are asked in its place.
+
+    Parameters
+    ----------
+    step
+        The survey's settings, facts, model and PDF.
+    ask
+        Asks about one range, raising the provider's error when a request fails.
+
+    Raises
+    ------
+    ProviderError
+        If a request fails for another reason, or a request about one page is too
+        long.
+    """
+
+    pdf = step.pdf
+    pending = _halves(0, pdf.page_count - 1)
+    with TemporaryDirectory(prefix="pydelity-survey-") as folder:
+        async with PdfWorker(pdf.path) as worker:
+            while pending:
+                first, last = pending.pop(0)
+                pages = await worker.call(
+                    partial(
+                        cut_pages,
+                        first=first,
+                        folder=Path(folder),
+                        last=last,
+                        source=pdf,
+                    )
+                )
+                try:
+                    await ask(pages)
+                except ProviderError as error:
+                    _raise_unless_cut(error, first=first, last=last)
+                    logger.info(
+                        "{name}: the request about {pages} is too long for the survey "
+                        "model, {setting}, so those pages are cut in two",
+                        name=pdf.name,
+                        pages=pages.label,
+                        setting=step.config.survey_model.setting,
+                    )
+                    pending[:0] = _halves(first, last)
+
+
+def _halves(first: int, last: int) -> list[tuple[int, int]]:
+    """Cut pages in two, the first half taking the extra page.
+
+    Parameters
+    ----------
+    first
+        The first page.
+    last
+        The last page, inclusive, after ``first``.
+
+    Returns
+    -------
+    list[tuple[int, int]]
+        The halves' first and last pages, in order.
+
+    Examples
+    --------
+    >>> _halves(0, 4)
+    [(0, 2), (3, 4)]
+    >>> _halves(6, 7)
+    [(6, 6), (7, 7)]
+    """
+
+    middle = first + (last - first) // 2
+    return [(first, middle), (middle + 1, last)]
+
+
+def _joined(
+    earlier: SurveyAnswer | None, answer: SurveyAnswer, *, first: int
+) -> SurveyAnswer:
+    """Join a range's answer to the survey of the earlier ranges.
+
+    Parameters
+    ----------
+    earlier
+        The survey of the pages before the range, or ``None`` for the first range.
+    answer
+        The range's answer.
+    first
+        The range's first page.
+
+    Returns
+    -------
+    SurveyAnswer
+        The earlier regions, rotation, page numbering and writing-direction ranges,
+        then the range's, with the range's other fields. An earlier page whose
+        direction came from the earlier default, when the range's default differs,
+        gets a direction range that keeps it.
+    """
+
+    if earlier is None:
+        return answer
+    before = earlier.writing_direction
+    direction = answer.writing_direction
+    ranges = [
+        *before.ranges,
+        *_directions(
+            before.ranges,
+            default=before.default,
+            first=0,
+            last=first - 1,
+            new_default=direction.default,
+        ),
+        *direction.ranges,
+    ]
+    return answer.model_copy(
+        update={
+            "page_numbering": [*earlier.page_numbering, *answer.page_numbering],
+            "regions": [*earlier.regions, *answer.regions],
+            "rotation": [*earlier.rotation, *answer.rotation],
+            "writing_direction": WritingDirection(
+                default=direction.default,
+                ranges=sorted(ranges, key=lambda found: found.first_page_index),
+            ),
+        }
+    )
+
+
 def _kept_answer(
-    *, surveyed: ModelSurvey, verified: ModelVerdict | None
+    *, answer: SurveyAnswer, attempts: int, verified: ModelVerdict | None
 ) -> _KeptAnswer:
     """Apply the verifier's verdict, keeping its correction when it passes every check.
 
     Parameters
     ----------
-    surveyed
-        The survey's accepted answer.
+    answer
+        The answer the verifier reviewed.
+    attempts
+        How many answers the surveyor gave.
     verified
         The verifier's verdict on it, or ``None`` when no verifier ran.
 
@@ -143,13 +621,11 @@ def _kept_answer(
     -------
     _KeptAnswer
         The correction, when the verdict has one that passes every check, and
-        otherwise the survey's answer, with the verifier's review when one ran.
+        otherwise the reviewed answer, with the verifier's review when one ran.
     """
 
     if verified is None:
-        return _KeptAnswer(
-            answer=surveyed.answer, attempts=surveyed.attempts, verification=None
-        )
+        return _KeptAnswer(answer=answer, attempts=attempts, verification=None)
 
     corrected = verified.verdict.corrected
     correction_failures = verified.correction_failures
@@ -174,8 +650,8 @@ def _kept_answer(
         results = check_results(correction_failures, attempts=verified.attempts)
         rejected = [result for result in results if not result.passed]
     return _KeptAnswer(
-        answer=surveyed.answer,
-        attempts=surveyed.attempts,
+        answer=answer,
+        attempts=attempts,
         verification=SurveyVerification(
             attempts=verified.attempts,
             correction_applied=False,
@@ -242,6 +718,150 @@ def _languages(answer: SurveyAnswer, user_languages: list[str]) -> list[str]:
     return languages
 
 
+def _raise_unless_cut(error: ProviderError, *, first: int, last: int) -> None:
+    """Raise a request's error unless the request was too long and can be cut in two.
+
+    Parameters
+    ----------
+    error
+        The error of a request about pages ``first`` to ``last``.
+    first
+        The request's first page.
+    last
+        The request's last page, inclusive.
+
+    Raises
+    ------
+    ProviderError
+        ``error``, unless the request was longer than the model's context window,
+        and then for a request about one page, `_cannot_cut`'s.
+    """
+
+    if not error.context_window_exceeded:
+        raise error
+    if first == last:
+        raise _cannot_cut(error) from error
+
+
+def _range_answer(
+    whole: SurveyAnswer, *, carried: SurveyAnswer, first: int, last: int
+) -> SurveyAnswer:
+    """Cut a range's answer out of an answer about the whole PDF.
+
+    Parameters
+    ----------
+    whole
+        The answer about the whole PDF.
+    carried
+        The answer whose fields that describe the whole document the range takes:
+        the survey so far, or ``whole`` for the first range.
+    first
+        The range's first page.
+    last
+        The range's last page, inclusive.
+
+    Returns
+    -------
+    SurveyAnswer
+        ``carried`` with the regions, rotation, page numbering and writing-direction
+        ranges of ``whole`` on the range's pages. A page whose direction came from
+        the default of ``whole``, when it differs from that of ``carried``, gets a
+        direction range that keeps it.
+    """
+
+    direction = whole.writing_direction
+    default = carried.writing_direction.default
+    ranges = _clipped(direction.ranges, first=first, last=last)
+    ranges += _directions(
+        ranges,
+        default=direction.default,
+        first=first,
+        last=last,
+        new_default=default,
+    )
+    return carried.model_copy(
+        update={
+            "page_numbering": _clipped(whole.page_numbering, first=first, last=last),
+            "regions": [
+                region for region in whole.regions if first <= region.page_index <= last
+            ],
+            "rotation": _clipped(whole.rotation, first=first, last=last),
+            "writing_direction": WritingDirection(
+                default=default,
+                ranges=sorted(ranges, key=lambda found: found.first_page_index),
+            ),
+        }
+    )
+
+
+def _range_request(
+    step: SurveyStep, *, earlier: SurveyAnswer | None, from_whole: bool, pages: PdfRange
+) -> SurveyRequest:
+    """Build a request about a range of pages, with its text, checks and hints.
+
+    Parameters
+    ----------
+    step
+        The survey's settings, facts, model and PDF.
+    earlier
+        The survey of the pages before the range, or ``None`` for the first range.
+    from_whole
+        Whether the request's answer is cut from an answer about the whole PDF, whose
+        fields that describe the whole document account for every repeated line.
+        The request then lists every repeated line, and its text leaves out the
+        survey so far, which the answer holds.
+    pages
+        The range's pages, cut from the PDF.
+
+    Returns
+    -------
+    SurveyRequest
+        The request. Its checks bound the answer's page-tied fields to the range and
+        check its other fields on the survey so far with it, and its hints compare
+        the range's pages.
+    """
+
+    config, facts = step.config, step.facts.facts
+    first, last = pages.first, pages.last
+    page_count = len(facts.pages)
+    measured = range_facts(facts, first=first, last=last)
+    if from_whole:
+        measured = measured.model_copy(update={"repeated_lines": facts.repeated_lines})
+    span = PageSpan(first=first, last=last, page_count=page_count)
+
+    def checks(answer: SurveyAnswer) -> dict[SurveyCheckName, list[CheckFailure]]:
+        """Run the range's checks on an answer or a correction."""
+
+        return run_range_checks(
+            answer,
+            facts=measured,
+            so_far=_joined(earlier, answer, first=first),
+            span=span,
+        )
+
+    def hints(answer: SurveyAnswer) -> dict[SurveyHintName, list[CheckFailure]]:
+        """Compare an answer with the hints on the range's pages."""
+
+        return compare_with_hints(answer, measured, page_count=page_count)
+
+    return SurveyRequest(
+        checks=checks,
+        hints=hints,
+        pages=pages,
+        prompts=survey_range(
+            facts_summary=summarize(measured),
+            first=first,
+            instructions=config.advanced.survey.instructions,
+            languages=config.languages,
+            last=last,
+            lines_through=page_count - 1 if from_whole else last,
+            page_count=page_count,
+            repeated_lines=measured.repeated_lines,
+            so_far=None if from_whole else earlier,
+        ),
+    )
+
+
 def _regions(
     *, answer: SurveyAnswer, facts: Facts, labels: list[Label]
 ) -> list[Region]:
@@ -289,6 +909,72 @@ def _regions(
     return regions
 
 
+async def _review_in_ranges(step: SurveyStep, *, surveyed: ModelSurvey) -> _Outcome:
+    """Have the verifier review the whole PDF's answer in page ranges in order.
+
+    Parameters
+    ----------
+    step
+        The survey's settings, facts, model and PDF.
+    surveyed
+        The survey's accepted answer about the whole PDF.
+
+    Returns
+    -------
+    _Outcome
+        Every range's kept answer joined, with each range's entry.
+    """
+
+    in_ranges = _InRanges(step)
+    await _each_range(step, partial(in_ranges.review, surveyed=surveyed))
+    return in_ranges.outcome(attempts=surveyed.attempts)
+
+
+def _review_list(
+    *,
+    hints: dict[SurveyHintName, list[CheckFailure]],
+    ranges: Sequence[SurveyRange],
+    verification: SurveyVerification | None,
+) -> list[ReviewIssue]:
+    """List the hint differences and the verifier's problems the review list shows.
+
+    Parameters
+    ----------
+    hints
+        Each hint's differences on the kept answer.
+    ranges
+        Each range asked about or reviewed on its own.
+    verification
+        The verifier's review of the whole PDF's answer, or ``None``.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        Each hint difference, unless the verifier passed the answer or its
+        correction was kept, for a survey in ranges the range that holds the
+        difference's page; then each problem of a review whose correction was not
+        kept.
+    """
+
+    differences = hint_issues(hint_results(hints))
+    if ranges:
+        accepted = {
+            page
+            for entry in ranges
+            if _accepted(entry.verification)
+            for page in range(entry.first_page_index, entry.last_page_index + 1)
+        }
+        issues = [issue for issue in differences if issue.page_index not in accepted]
+        reviews = [entry.verification for entry in ranges]
+    else:
+        issues = [] if _accepted(verification) else differences
+        reviews = [verification]
+    for review in reviews:
+        if review is not None and not review.correction_applied:
+            issues += [_verifier_issue(problem) for problem in review.verdict.problems]
+    return issues
+
+
 def _spent_since(*, entries_before: int, ledger_path: Path) -> str:
     """Describe what the requests recorded after a point in ``cost.jsonl`` cost.
 
@@ -313,6 +999,152 @@ def _spent_since(*, entries_before: int, ledger_path: Path) -> str:
         return f"unknown for {count}"
     total = sum((cost for cost in costs if cost is not None), start=Decimal(0))
     return f"{format_usd(total)} for {count}"
+
+
+async def _survey_in_ranges(step: SurveyStep) -> _Outcome:
+    """Survey the PDF in page ranges in order, carrying the survey so far forward.
+
+    Parameters
+    ----------
+    step
+        The survey's settings, facts, model and PDF.
+
+    Returns
+    -------
+    _Outcome
+        Every range's kept answer joined, with each range's entry.
+    """
+
+    in_ranges = _InRanges(step)
+    await _each_range(step, in_ranges.survey)
+    return in_ranges.outcome(attempts=in_ranges.surveyor_attempts)
+
+
+def _survey_outcome(survey: PdfSurvey) -> str:
+    """Describe the verifier's reviews of a survey for its log line.
+
+    Parameters
+    ----------
+    survey
+        The survey.
+
+    Returns
+    -------
+    str
+        `_verifier_outcome`'s description, or for a survey in ranges, such as ``in 2
+        page ranges: verifier passed; verifier found 1 problem``, or ``in 2 page
+        ranges; no verifier``.
+    """
+
+    if not survey.ranges:
+        return _verifier_outcome(survey.verification)
+    count = len(survey.ranges)
+    if all(entry.verification is None for entry in survey.ranges):
+        return f"in {count} page ranges; no verifier"
+    outcomes = "; ".join(
+        _verifier_outcome(entry.verification) for entry in survey.ranges
+    )
+    return f"in {count} page ranges: {outcomes}"
+
+
+def _uncovered(
+    ranges: Sequence[DirectionRange], *, first: int, last: int
+) -> list[tuple[int, int]]:
+    """List the runs of pages from ``first`` to ``last`` that no range covers.
+
+    Parameters
+    ----------
+    ranges
+        The direction ranges.
+    first
+        The first page.
+    last
+        The last page, inclusive.
+
+    Returns
+    -------
+    list[tuple[int, int]]
+        Each run's first and last page, in order.
+
+    Examples
+    --------
+    >>> found = [DirectionRange(direction="rtl", first_page_index=2, last_page_index=3)]
+    >>> _uncovered(found, first=0, last=5)
+    [(0, 1), (4, 5)]
+    """
+
+    covered = {
+        page
+        for found in ranges
+        for page in range(found.first_page_index, found.last_page_index + 1)
+    }
+    runs: list[tuple[int, int]] = []
+    start = None
+    for page in range(first, last + 2):
+        if page <= last and page not in covered:
+            start = page if start is None else start
+        elif start is not None:
+            runs.append((start, page - 1))
+            start = None
+    return runs
+
+
+async def _verified(
+    step: SurveyStep, *, request: SurveyRequest, surveyed: ModelSurvey
+) -> _Outcome:
+    """Have the verifier review the whole PDF's answer, when it is on.
+
+    Parameters
+    ----------
+    step
+        The survey's settings, facts, model and PDF.
+    request
+        The survey's request about the whole PDF.
+    surveyed
+        The survey's accepted answer.
+
+    Returns
+    -------
+    _Outcome
+        The kept answer and the verifier's review. When the verifier's request with
+        the whole PDF is too long, the review is made in page ranges.
+    """
+
+    if not step.config.verify_survey:
+        return _Outcome(
+            answer=surveyed.answer,
+            attempts=surveyed.attempts,
+            ranges=[],
+            transport=surveyed.attachment.transport,
+            verification=None,
+        )
+    try:
+        verified = await ask_verifier(
+            step,
+            answer=surveyed.answer,
+            attachment=surveyed.attachment,
+            request=request,
+        )
+    except ProviderError as error:
+        _raise_unless_cut(error, first=0, last=step.pdf.page_count - 1)
+        logger.info(
+            "{name}: the verifier's request with the whole PDF is too long for the "
+            "survey model, {setting}, so the verifier reviews the survey in page "
+            "ranges",
+            name=step.pdf.name,
+            setting=step.config.survey_model.setting,
+        )
+        return await _review_in_ranges(step, surveyed=surveyed)
+    kept = _kept_answer(
+        answer=surveyed.answer, attempts=surveyed.attempts, verified=verified
+    )
+    return _Outcome(
+        answer=kept.answer,
+        attempts=kept.attempts,
+        ranges=[],
+        transport=verified.attachment.transport,
+        verification=kept.verification,
+    )
 
 
 def _verifier_issue(problem: SurveyProblem) -> ReviewIssue:
@@ -364,12 +1196,42 @@ def _verifier_outcome(verification: SurveyVerification | None) -> str:
     return f"verifier found {count} problem{'' if count == 1 else 's'}"
 
 
-def build_survey(
+def _whole_request(step: SurveyStep) -> SurveyRequest:
+    """Build the survey's request about the whole PDF.
+
+    Parameters
+    ----------
+    step
+        The survey's settings, facts, model and PDF.
+
+    Returns
+    -------
+    SurveyRequest
+        The request, with the whole PDF's checks and hints.
+    """
+
+    config, facts = step.config, step.facts
+    return SurveyRequest(
+        checks=lambda answer: run_checks(answer, facts.facts),
+        hints=lambda answer: compare_with_hints(answer, facts.facts),
+        pages=None,
+        prompts=survey_pdf(
+            facts_summary=facts.summary,
+            instructions=config.advanced.survey.instructions,
+            languages=config.languages,
+            page_count=step.pdf.page_count,
+            repeated_lines=facts.facts.repeated_lines,
+        ),
+    )
+
+
+def build_survey(  # noqa: PLR0913 - the kept answer, its reviews and the settings
     *,
     answer: SurveyAnswer,
     attempts: int,
     config: Config,
     facts: PdfFacts,
+    ranges: list[SurveyRange],
     verification: SurveyVerification | None,
 ) -> PdfSurvey:
     """Build ``pdf_survey.json`` from the kept answer and the verifier's review.
@@ -377,15 +1239,21 @@ def build_survey(
     Parameters
     ----------
     answer
-        The kept answer: the survey's, or the verifier's correction.
+        The kept answer: the survey's, or the verifier's correction, or every range's
+        joined.
     attempts
-        How many answers the model that gave it gave.
+        How many answers the model that gave it gave, or for a survey in ranges, how
+        many answers the surveyor gave.
     config
         The run's settings.
     facts
         The measured facts the answer was checked against.
+    ranges
+        Each range asked about or reviewed on its own; empty when every request
+        carried the whole PDF.
     verification
-        The verifier's review, or ``None`` when no verifier ran.
+        The verifier's review of the whole PDF's answer, or ``None`` when no
+        verifier reviewed it.
 
     Returns
     -------
@@ -393,22 +1261,16 @@ def build_survey(
         The survey, with the checks' results and the hints' differences on the
         answer, and the review list: a review issue for each failure; one for each
         hint difference, unless the verifier passed the answer or its correction was
-        kept; and one for each problem the verifier found, when its correction was
-        not kept.
+        kept, for a survey in ranges the range that holds the difference's page; and
+        one for each problem the verifier found, when its correction was not kept.
     """
 
     checks = check_results(run_checks(answer, facts.facts), attempts=attempts)
-    hints = hint_results(compare_with_hints(answer, facts.facts))
-    issues = review_issues(checks)
-    accepted = verification is not None and (
-        verification.verdict.passed or verification.correction_applied
+    differences = compare_with_hints(answer, facts.facts)
+    hints = hint_results(differences)
+    issues = review_issues(checks) + _review_list(
+        hints=differences, ranges=ranges, verification=verification
     )
-    if not accepted:
-        issues += hint_issues(hints)
-    if verification is not None and not verification.correction_applied:
-        issues += [
-            _verifier_issue(problem) for problem in verification.verdict.problems
-        ]
     labels = _labels(answer)
     inputs = survey_inputs(config=config, facts=facts)
     return PdfSurvey(
@@ -433,6 +1295,7 @@ def build_survey(
             notes=answer.notes,
             regions=_regions(answer=answer, facts=facts.facts, labels=labels),
         ),
+        ranges=ranges,
         schema_version=SURVEY_SCHEMA_VERSION,
         verification=verification,
     )
@@ -449,8 +1312,10 @@ async def run_survey(
     """Ask the model to survey the PDF and write ``pdf_survey.json`` atomically.
 
     When the survey's verifier is on, it reviews the model's accepted answer before
-    the survey is built. A failed request leaves an existing ``pdf_survey.json`` as it
-    was.
+    the survey is built. When the request with the whole PDF is longer than the
+    model's context window, the PDF is surveyed in page ranges, and when only the
+    verifier's is, the verifier reviews the answer in page ranges. A failed request
+    leaves an existing ``pdf_survey.json`` as it was.
 
     Parameters
     ----------
@@ -477,8 +1342,9 @@ async def run_survey(
     BudgetExceededError
         If a request could go over ``max_cost`` and the decision is no.
     ProviderError
-        If the provider rejects the upload for an invalid API key or as too large, or
-        a request fails after the provider retries.
+        If the provider rejects the upload for an invalid API key or as too large, a
+        request fails after the provider retries, or a request about one page is
+        longer than the model's context window.
     SurveyError
         If the model or the verifier refuses, runs out of output tokens, or never
         gives an answer that matches its answer format.
@@ -489,16 +1355,26 @@ async def run_survey(
     step = SurveyStep(
         config=config, facts=facts, model=model, on_attached=on_attached, pdf=pdf
     )
-    surveyed = await ask_model(step)
-    verified = (
-        await ask_verifier(step, surveyed=surveyed) if config.verify_survey else None
-    )
-    kept = _kept_answer(surveyed=surveyed, verified=verified)
+    request = _whole_request(step)
+    try:
+        surveyed = await ask_model(step, request=request)
+    except ProviderError as error:
+        _raise_unless_cut(error, first=0, last=pdf.page_count - 1)
+        logger.info(
+            "{name}: the survey's request with the whole PDF is too long for the "
+            "survey model, {setting}, so the PDF is surveyed in page ranges",
+            name=pdf.name,
+            setting=config.survey_model.setting,
+        )
+        kept = await _survey_in_ranges(step)
+    else:
+        kept = await _verified(step, request=request, surveyed=surveyed)
     survey = build_survey(
         answer=kept.answer,
         attempts=kept.attempts,
         config=config,
         facts=facts,
+        ranges=kept.ranges,
         verification=kept.verification,
     )
     path = config.output_folder / SURVEY_FILE_NAME
@@ -507,11 +1383,10 @@ async def run_survey(
         "Survey finished: {description}; {outcome}; cost {cost}. Saved to {path}",
         cost=_spent_since(entries_before=entries_before, ledger_path=ledger_path),
         description=_describe(survey),
-        outcome=_verifier_outcome(survey.verification),
+        outcome=_survey_outcome(survey),
         path=path,
     )
-    last = surveyed if verified is None else verified
-    return survey, last.attachment.transport
+    return survey, kept.transport
 
 
 def saved_survey(
@@ -520,8 +1395,9 @@ def saved_survey(
     """Return the saved survey if it can be reused.
 
     It can be reused when ``pdf_survey.json`` is valid, its fingerprint matches the
-    survey's inputs, ``overwrite`` is not set, and it holds a verifier's review or the
-    survey's verifier is off. A damaged file gives a warning.
+    survey's inputs, ``overwrite`` is not set, and it holds a verifier's review, of
+    the whole PDF or of its ranges, or the survey's verifier is off. A damaged file
+    gives a warning.
 
     Parameters
     ----------
@@ -552,7 +1428,10 @@ def saved_survey(
     expected = survey_fingerprint(survey_inputs(config=config, facts=facts))
     if survey is None or survey.fingerprint != expected or config.overwrite:
         return None
-    if survey.verification is None and config.verify_survey:
+    reviewed = survey.verification is not None or any(
+        entry.verification is not None for entry in survey.ranges
+    )
+    if not reviewed and config.verify_survey:
         if not quiet:
             logger.info(
                 "No verifier reviewed the survey in {path}, so the survey runs again "

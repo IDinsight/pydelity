@@ -1391,7 +1391,7 @@ Evidence (2026-12-08, working tree on `6f72019`; tools from `.venv/bin`):
 
 ### DEV-015 — Survey in page ranges
 
-`Status`: `PENDING` `Depends On`: `DEV-013` `Acceptance`: `AC-043, AC-047`
+`Status`: `DONE` `Depends On`: `DEV-013` `Acceptance`: `AC-043, AC-047`
 
 **Goal**
 
@@ -1425,6 +1425,92 @@ rerun sends no survey request.
 
 Lint, format, `ty` and `interrogate`; the suite; scratch stand-in runs (no
 spend).
+
+**Evidence**
+
+Evidence (2026-12-08, working tree on `a6b78be`; tools from `.venv/bin`):
+
+- `ruff check src`, `ruff format --check src` and `interrogate src` (100%) pass.
+  `ty check` reports one diagnostic, in Tester's
+  `tests/pydelity/surveying/test_survey.py:736`, which calls `build_survey`
+  without the new `ranges`. `pytest --doctest-modules src`: 83 passed, 1
+  skipped.
+- `pytest -q -n 8 -p no:randomly tests`: 506 passed, 10 failed: the nine DEV-011
+  records and
+  `tests/pydelity/surveying/test_survey.py::test_profile_owns_other_dedupes_kinds_and_converts_region_boxes`
+  (`build_survey() missing 1 required keyword-only argument: 'ranges'`).
+- Stand-in survey runs on `anthropic:claude-opus-5-5` (no spend). A scratch
+  patch of the stand-in rejects survey requests over a set page count with
+  Anthropic's HTTP 400 `prompt is too long: ...` and answers each range with an
+  answer for its pages:
+  - `caps_english_hl_pages_28_35.pdf` (8 pages), surveyor limit 3 pages,
+    verifier off: requests 0-7 (400), 0-3 (400), 0-1, 2-3, 4-7 (400), 4-5, 6-7.
+    `pdf_survey.json` has four `ranges` (0-1, 2-3, 4-5, 6-7), each passing every
+    check with `attempts` 1; the combined checks pass with `attempts` 4. The
+    page numbering and regions of every range are joined; the first two ranges
+    answered `ltr` and the last two `rtl`, so the profile has default `rtl` and
+    a direction range `ltr` on pages 0-3. `cost.jsonl` targets are
+    `pages 1 to 2 (indexes 0 to 1)` and so on. The range 4-5 request says
+    `The PDF holds pages 5 to 6 of a document of 8 pages, with the document's indexes 4 to 5.`,
+    gives the facts of pages 4-5, the repeated lines of pages 0 to 5 and the
+    survey so far as one line of JSON.
+  - The same with the verifier on, correcting every range after the first: each
+    range is reviewed right after it is accepted (11 requests). Range 0-1
+    passed; 2-3, 4-5 and 6-7 have `correction_applied` true, and the kept notes
+    carry the last correction. 0 review issues.
+  - Surveyor limit 8, verifier limit 5: the survey's whole-PDF answer is kept,
+    the verifier's whole-PDF request gets 400, and the verifier reviews 0-3 and
+    4-7 with the answer cut to each. `ranges` has the two reviews, top-level
+    `verification` is `null`, the page numbering is clipped to 0-3 and 4-7, and
+    every check passes.
+  - Reruns of the last two folders with the same settings: `Survey reused`, 0
+    model requests.
+  - `irs_form_1040_1950.pdf` (4 pages), limit 0: requests 0-3, 0-1 and 0-0 get
+    400, and the survey stops with
+    `ProviderError: ... The request was for survey, surveyor, page 1 (index 0). The request carried those pages of irs_form_1040_1950.pdf as a PDF of their own (1 page, 41,219 bytes). One page is the smallest range the survey can send. Set survey_model to a model with a larger context window.`
+    No `pdf_survey.json` is written. The one-page
+    `japan_official_gazette_2019_extra_9.pdf` stops the same way after its
+    whole-PDF request.
+  - A full run of `irs_form_1040a_1965_scan.pdf` with the whole-PDF survey
+    request rejected: the survey goes in two one-page ranges, each answered with
+    the fixture's answer clipped to it, and every step completes.
+- With no rejection the survey's and verifier's texts are those of `a6b78be`:
+  `survey_pdf`, `verify_survey` and the facts summary, against HEAD's modules,
+  give the same system and user messages for the six PDFs above with and without
+  instructions and languages (24 pairs).
+
+**Implementation Notes**
+
+- `SurveyRequest` in `surveying/llm.py` holds what one request is about: its
+  checks, hints, pages (`None` for the whole PDF) and messages. `ask_model` and
+  `ask_verifier` take one; `ask_verifier` also takes the answer and how its PDF
+  is attached, so it can review an answer cut from the whole PDF's. The agents
+  take a checks function in place of the facts. `ModelSurvey.prompts` is gone.
+- Range requests are cut on the `PdfWorker` into a temporary folder and attached
+  with `attach_pdf`; uploads of range PDFs are recorded in `uploads.json` by
+  their own SHA-256 like any PDF. Their ledger wrapper is
+  `LedgerModel.for_range`, so holds count the range's pages.
+- When the verifier's request about a range is too long, the range is cut in two
+  and both halves are surveyed again, so every range entry has its own survey
+  and review. The design names this case only for the whole PDF.
+- A range cut from the whole PDF's answer for the verifier lists every repeated
+  line, since the answer accounts for all of them, and its text leaves out the
+  survey so far, which the answer holds.
+- `validators.run_range_checks` and `PageSpan` bound C2, C3, C4 and C6 to the
+  range and run C1, C5, C7 and C8 on the survey so far. `compare_with_hints`
+  takes the PDF's page count when given a range's facts. `facts.range_facts`
+  keeps a range's facts, with the repeated lines of pages 0 to its last.
+- `PdfSurvey.ranges` (`SurveyRange`) is new. A saved survey counts as reviewed
+  when its `verification` or any range's is set.
+- For Tester: `test_survey.py:736` needs `ranges=[]`; the new paths need tests
+  (ranges in order with halving, the survey so far and joined directions, range
+  checks and hints, the verifier per range and on a cut answer, the one-page
+  stop, reuse). The stand-in has no switch for a too-long rejection by page
+  count; the scratch runs patched `MockProviders._model_reply`, `_survey_answer`
+  and `_survey_verdict`.
+- For DEV-017: `report.html` shows the survey's verifier from
+  `survey.verification` only, so a survey reviewed in ranges reads as having no
+  verifier there.
 
 ### DEV-016 — Chains in windows of pages
 

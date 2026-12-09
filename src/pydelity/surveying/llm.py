@@ -1,8 +1,9 @@
 """Asking the models to survey a PDF and to review the survey, and their errors.
 
-Each request carries the PDF, the text sent with it and a cache point after them. The
-verifier's requests carry the PDF as the survey's last request did, so they make no
-upload of their own unless the provider no longer has the file.
+Each request carries the PDF, or a PDF of a range of its pages, the text sent with it
+and a cache point after them. The verifier's requests carry the PDF as the survey's
+last request did, so they make no upload of their own unless the provider no longer
+has the file.
 """
 
 # Standard Library
@@ -30,12 +31,15 @@ from pydelity.providers.uploads import (
     replace_missing_upload,
     with_upload_error,
 )
-from pydelity.review import CheckFailure, SurveyCheckName
-from pydelity.surveying.agents import create_survey_agent, create_verifier_agent
-from pydelity.surveying.prompts import survey_pdf, verify_survey
+from pydelity.review import CheckFailure, SurveyCheckName, SurveyHintName
+from pydelity.surveying.agents import (
+    SurveyChecks,
+    create_survey_agent,
+    create_verifier_agent,
+)
+from pydelity.surveying.prompts import verify_survey
 from pydelity.surveying.schemas import PdfFacts, SurveyAnswer, SurveyVerdict
-from pydelity.surveying.validators import compare_with_hints, run_checks
-from pydelity.utils.pdf import PdfInfo
+from pydelity.utils.pdf import PdfInfo, PdfRange
 from pydelity.utils.prompts import PromptPair
 
 # The name of each of the survey's agents, in the ledger and in errors.
@@ -112,11 +116,12 @@ async def _run_agent[OutputT](
         raise SurveyError(f"{who} gave no usable {answer}: {error.message}") from error
 
 
-async def _run_with_upload[OutputT](
+async def _run_with_upload[OutputT](  # noqa: PLR0913 - the run's parts and its PDF
     *,
     agent: Agent[None, OutputT],
     agent_name: str,
     attachment: PdfAttachment,
+    pdf: PdfInfo,
     prompts: PromptPair,
     step: "SurveyStep",
 ) -> tuple[AgentRunResult[OutputT], PdfAttachment]:
@@ -130,10 +135,12 @@ async def _run_with_upload[OutputT](
         `SURVEYOR` or `VERIFIER`, for the error message.
     attachment
         How the requests carry the PDF.
+    pdf
+        The PDF the requests carry: the whole PDF or a range's.
     prompts
         The agent's messages.
     step
-        The survey's settings, model and PDF.
+        The survey's settings and model.
 
     Returns
     -------
@@ -167,7 +174,7 @@ async def _run_with_upload[OutputT](
             config=step.config,
             model=step.model,
             output_folder=step.config.output_folder,
-            pdf=step.pdf,
+            pdf=pdf,
         )
         step.on_attached(attachment.transport)
         result = await _run_agent(
@@ -192,14 +199,11 @@ class ModelSurvey:
         How the last request carried the PDF.
     attempts
         How many answers the model gave: 1 plus the retries used.
-    prompts
-        The survey's messages, whose user message the verifier's request repeats.
     """
 
     answer: SurveyAnswer
     attachment: PdfAttachment
     attempts: int
-    prompts: PromptPair
 
 
 @dataclass(frozen=True)
@@ -226,6 +230,66 @@ class ModelVerdict:
 
 
 @dataclass(frozen=True)
+class SurveyRequest:
+    """What one survey request is about: the whole PDF or a range of its pages.
+
+    Attributes
+    ----------
+    checks
+        Runs checks C1 to C8 on an answer or a correction, bounded to the range for a
+        range request.
+    hints
+        Compares an answer with the hints on the request's pages.
+    pages
+        The range's pages, cut from the PDF, or ``None`` for the whole PDF.
+    prompts
+        The survey's messages for the request.
+    """
+
+    checks: SurveyChecks
+    hints: Callable[[SurveyAnswer], dict[SurveyHintName, list[CheckFailure]]]
+    pages: PdfRange | None
+    prompts: PromptPair
+
+    def ledger(self, model: LedgerModel, *, agent: str) -> LedgerModel:
+        """Wrap the step's model for one agent's requests about these pages.
+
+        Parameters
+        ----------
+        model
+            The step's model.
+        agent
+            `SURVEYOR` or `VERIFIER`.
+
+        Returns
+        -------
+        LedgerModel
+            The wrapper, whose requests carry the range's PDF and name its pages as
+            their target for a range request.
+        """
+
+        if self.pages is None:
+            return model.for_agent(agent=agent)
+        return model.for_range(agent=agent, pages=self.pages)
+
+    def pdf(self, step: "SurveyStep") -> PdfInfo:
+        """Return the PDF the request carries.
+
+        Parameters
+        ----------
+        step
+            The survey's step, for the whole PDF.
+
+        Returns
+        -------
+        PdfInfo
+            The range's own PDF, or the whole PDF.
+        """
+
+        return step.pdf if self.pages is None else self.pages.pdf
+
+
+@dataclass(frozen=True)
 class SurveyStep:
     """What every request of one survey needs: the settings, facts, model and PDF.
 
@@ -234,7 +298,8 @@ class SurveyStep:
     config
         The run's settings.
     facts
-        The measured facts, sent as a summary and used by the checks.
+        The measured facts, whose summary and repeated lines the requests are sent and
+        which the checks use.
     model
         The step's model; each agent's requests go through its own ledger wrapper of
         it.
@@ -253,8 +318,8 @@ class SurveyStep:
     pdf: PdfInfo
 
 
-async def ask_model(step: SurveyStep) -> ModelSurvey:
-    """Attach the PDF and ask the model to survey it.
+async def ask_model(step: SurveyStep, *, request: SurveyRequest) -> ModelSurvey:
+    """Attach the request's PDF and ask the model to survey it.
 
     The PDF's upload is reused or made, or the PDF goes inside each request when the
     upload fails. If the provider answers that it no longer has the uploaded file, the
@@ -265,64 +330,59 @@ async def ask_model(step: SurveyStep) -> ModelSurvey:
     step
         The survey's settings, facts, model and PDF; requests are recorded for the
         surveyor.
+    request
+        The whole PDF or a range of its pages, with the survey's messages and checks.
 
     Returns
     -------
     ModelSurvey
-        The accepted answer, the attachment, the number of answers and the survey's
-        messages.
+        The accepted answer, the attachment and the number of answers.
 
     Raises
     ------
     ProviderError
         If the provider rejects the upload for an invalid API key or as too large, or
-        a request fails after the provider retries.
+        a request fails after the provider retries. ``context_window_exceeded`` is
+        true when the request is longer than the model's context window.
     SurveyError
         If the model refuses, runs out of output tokens, or never gives an answer that
         matches the survey's answer format.
     """
 
-    config, facts, pdf = step.config, step.facts, step.pdf
-    prompts = survey_pdf(
-        facts_summary=facts.summary,
-        instructions=config.advanced.survey.instructions,
-        languages=config.languages,
-        page_count=pdf.page_count,
-        repeated_lines=facts.facts.repeated_lines,
-    )
+    config = step.config
     agent = create_survey_agent(
         check_retries=config.advanced.survey.check_retries,
-        facts=facts.facts,
-        instructions=prompts.system_message,
-        model=step.model.for_agent(agent=SURVEYOR),
+        checks=request.checks,
+        instructions=request.prompts.system_message,
+        model=request.ledger(step.model, agent=SURVEYOR),
     )
-    attachment = await attach_pdf(
-        choice=config.survey_model,
-        config=config,
-        model=step.model,
-        output_folder=config.output_folder,
-        pdf=pdf,
-    )
-    step.on_attached(attachment.transport)
+    pdf = request.pdf(step)
+    attachment = await attach(step, pdf=pdf)
     result, attachment = await _run_with_upload(
         agent=agent,
         agent_name=SURVEYOR,
         attachment=attachment,
-        prompts=prompts,
+        pdf=pdf,
+        prompts=request.prompts,
         step=step,
     )
     return ModelSurvey(
         answer=result.output,
         attachment=attachment,
         attempts=result.usage.requests,
-        prompts=prompts,
     )
 
 
-async def ask_verifier(step: SurveyStep, *, surveyed: ModelSurvey) -> ModelVerdict:
-    """Ask the verifier to review the survey's answer, with the checks enforced.
+async def ask_verifier(
+    step: SurveyStep,
+    *,
+    answer: SurveyAnswer,
+    attachment: PdfAttachment,
+    request: SurveyRequest,
+) -> ModelVerdict:
+    """Ask the verifier to review a survey answer, with the checks enforced.
 
-    The requests carry the PDF as the survey's last request did, so no new upload is
+    The requests carry the request's PDF as ``attachment`` does, so no new upload is
     made. If the provider answers that it no longer has the uploaded file, the PDF is
     uploaded again once and the review starts over.
 
@@ -331,8 +391,14 @@ async def ask_verifier(step: SurveyStep, *, surveyed: ModelSurvey) -> ModelVerdi
     step
         The survey's settings, facts, model and PDF; requests are recorded for the
         verifier.
-    surveyed
-        The survey's accepted answer, its attachment and its messages.
+    answer
+        The survey answer to review.
+    attachment
+        How the requests carry the request's PDF, such as the survey's last request
+        did.
+    request
+        The whole PDF or a range of its pages, with the survey's messages, whose user
+        message the verifier's repeats, and the checks and hints.
 
     Returns
     -------
@@ -344,36 +410,37 @@ async def ask_verifier(step: SurveyStep, *, surveyed: ModelSurvey) -> ModelVerdi
     ------
     ProviderError
         If the provider rejects a new upload for an invalid API key or as too large,
-        or a request fails after the provider retries.
+        or a request fails after the provider retries. ``context_window_exceeded`` is
+        true when the request is longer than the model's context window.
     SurveyError
         If the verifier refuses, runs out of output tokens, or never gives a verdict
         that matches the verdict format.
     """
 
-    answer, facts = surveyed.answer, step.facts.facts
     prompts = verify_survey(
         answer=answer,
-        differences=compare_with_hints(answer, facts),
-        failures=run_checks(answer, facts),
+        differences=request.hints(answer),
+        failures=request.checks(answer),
         instructions=step.config.advanced.survey.instructions,
-        survey_message=surveyed.prompts.user_message,
+        survey_message=request.prompts.user_message,
     )
     agent = create_verifier_agent(
         check_retries=step.config.advanced.survey.check_retries,
-        facts=facts,
+        checks=request.checks,
         instructions=prompts.system_message,
-        model=step.model.for_agent(agent=VERIFIER),
+        model=request.ledger(step.model, agent=VERIFIER),
     )
     result, attachment = await _run_with_upload(
         agent=agent,
         agent_name=VERIFIER,
-        attachment=surveyed.attachment,
+        attachment=attachment,
+        pdf=request.pdf(step),
         prompts=prompts,
         step=step,
     )
     verdict = result.output
     correction_failures = (
-        None if verdict.corrected is None else run_checks(verdict.corrected, facts)
+        None if verdict.corrected is None else request.checks(verdict.corrected)
     )
     return ModelVerdict(
         attachment=attachment,
@@ -381,3 +448,37 @@ async def ask_verifier(step: SurveyStep, *, surveyed: ModelSurvey) -> ModelVerdi
         correction_failures=correction_failures,
         verdict=verdict,
     )
+
+
+async def attach(step: SurveyStep, *, pdf: PdfInfo) -> PdfAttachment:
+    """Reuse the PDF's upload, upload it, or fall back to sending it in each request.
+
+    Parameters
+    ----------
+    step
+        The survey's settings and model; ``on_attached`` is told how the requests
+        will carry the PDF.
+    pdf
+        The whole PDF or a range's own PDF.
+
+    Returns
+    -------
+    PdfAttachment
+        What to put in the requests.
+
+    Raises
+    ------
+    ProviderError
+        If the provider rejects the upload for an invalid API key or as too large.
+    """
+
+    config = step.config
+    attachment = await attach_pdf(
+        choice=config.survey_model,
+        config=config,
+        model=step.model,
+        output_folder=config.output_folder,
+        pdf=pdf,
+    )
+    step.on_attached(attachment.transport)
+    return attachment
