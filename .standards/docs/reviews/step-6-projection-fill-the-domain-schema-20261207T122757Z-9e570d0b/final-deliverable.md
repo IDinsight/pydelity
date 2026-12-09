@@ -369,13 +369,13 @@ reassessed in the implementation review's fourth pass.
     too long, a request that is never split, and a PDF the provider rejects for
     its size or page count also stop the run, and the survey has no model of
     its own. `guides/models-and-providers.md:280-295`, which the answer links,
-    says all of this correctly. No output, spend or run depends on it. Owner
-    Documenter if the user wants it fixed.
+    says all of this correctly. No output, spend or run depends on it. The user
+    asked for it to be fixed (2026-12-09); routed to Documenter as user rework.
   - **Chain-window example** (`guides/costs.md:276-277`): `u-p0003-007, page
     indexes 0 to 2` cannot occur, since the target holds PDF page indexes
     (`assembling/llm.py:784-785`) and that unit starts on index 3.
-    `reference/cost-jsonl.md` gives a consistent example. Owner Documenter if
-    the user wants it fixed.
+    `reference/cost-jsonl.md` gives a consistent example. The user asked for
+    it to be fixed (2026-12-09); routed to Documenter as user rework.
 - Earlier dependencies resolved: AC-031, AC-032 and AC-044 (Documenter) have
   current evidence. Permitted later dependencies: `NONE`.
 
@@ -386,10 +386,18 @@ reassessed in the implementation review's fourth pass.
   and the package description checked; quality gates run on HEAD; the docs
   checked against the code; estimates for the reruns.
 - Gate: not passed. No open finding, but AC-038 and AC-046 have no evidence on
-  the current code, and only the user can give it. `Active Work.BlockedOn`
-  holds the question.
-- Next action on resume: check that `src`, `tests`, `pyproject.toml` and the
-  docs are unchanged since `b9d5751` (else reconcile them). Then, for each new
+  the current code, and only the user can give it.
+- The user's answer (2026-12-09): they will make the real runs as part of this
+  final review, after the docs update. They also asked Documenter to update the
+  docs, including the FAQ "only" and the chain-window example above. Routed as
+  `USER_REWORK` (`DOCUMENTATION`) to `DOCUMENTING`, recovery frame 1 with
+  `ResumeAt` `REVIEWING_FINAL`. The blocking question is cleared; AC-038 and
+  AC-046 stay a material gap until the runs and the acceptance arrive.
+- Next action on resume: reconcile the Documenter's changes (the FAQ answer,
+  the `costs.md` example and anything else it changed) against the code and
+  rerun `just lint` and `just docs-build`. Check that `src`, `tests` and
+  `pyproject.toml` are unchanged since `b9d5751` (else reconcile them). Then,
+  for each new
   run folder: the PDF's kind, pydelity's commit or version, `status`
   `completed` with projection in `steps`, the spend from `cost.jsonl`, F-002
   (list markers and section or exercise numbers filled where the schema has
