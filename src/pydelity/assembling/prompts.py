@@ -19,6 +19,13 @@ text gives each break's verdict as it concerns the chain: its pieces, its boxes 
 two forms, the content it leaves out as repeats and its continuation markers. The
 request carries no other item, no text layer and no other step's instructions.
 
+A chain whose request is too long for the model's context window is joined in windows
+of pages, one request each. A window's request is the chain request for the window's
+pages and the breaks between them, with the chain's line naming the window's pages
+and what to give. A window after the first also gets, after its pages, the units of
+the earlier windows that hold an item on its first page, one per line as JSON, to
+give again whole.
+
 The outline request carries the whole PDF and one text, which lists the document's
 heading units with their pages, boxes and text, its contents-page units with their
 entries, rows and text, the PDF's bookmarks and the survey's profile, under a heading
@@ -53,7 +60,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel
 
 # Package Library
-from pydelity.assembling.chains import ChainContext, OutlineContext
+from pydelity.assembling.chains import ChainContext, OutlineContext, WindowContext
 from pydelity.assembling.schemas import PlainSent, Text, Unit, UnitCell, UnitField
 from pydelity.extracting.rendering import GRID, points_box_to_grid
 from pydelity.extracting.schemas import PageFile
@@ -491,6 +498,30 @@ def _heading_line(unit: Unit, *, page: PageFile) -> str:
     )
 
 
+def _links_text(context: ChainContext, *, first: int, last: int) -> str:
+    """Write what the verdicts of the breaks between two of a chain's pages say.
+
+    Parameters
+    ----------
+    context
+        The chain's context.
+    first
+        The first page (0-based).
+    last
+        The last page, inclusive.
+
+    Returns
+    -------
+    str
+        A heading, then `_break_text` for each break from page ``first`` to page
+        ``last``.
+    """
+
+    return "What the page-break verdicts say about the chain.\n\n" + "\n\n".join(
+        _break_text(context, earlier_page_index=index) for index in range(first, last)
+    )
+
+
 def _navigation_line(unit: Unit, *, page: PageFile) -> str:
     """Write one contents-page unit as a line of JSON for the outline request.
 
@@ -594,6 +625,10 @@ class ChainPrompts:
 
     Attributes
     ----------
+    continued_text
+        The text sent after the last page's image and before ``links_text`` in a
+        window's request after the first: the units of the earlier windows that hold
+        an item on the window's first page. ``None`` for every other request.
     links_text
         The text sent after the last page's image: what each break's verdict says
         about the chain.
@@ -604,6 +639,7 @@ class ChainPrompts:
         The instructions, the same for every chain of a run.
     """
 
+    continued_text: str | None
     links_text: str
     page_texts: list[str]
     system_message: str
@@ -760,11 +796,72 @@ def join_chain(context: ChainContext, *, instructions: str | None) -> ChainPromp
     page_texts = [_page_text(context, page=page) for page in context.pages]
     page_texts[0] = first + page_texts[0]
     return ChainPrompts(
-        links_text="What the page-break verdicts say about the chain.\n\n"
-        + "\n\n".join(
-            _break_text(context, earlier_page_index=index)
-            for index in range(chain.pages[0], chain.pages[-1])
-        ),
+        continued_text=None,
+        links_text=_links_text(context, first=chain.pages[0], last=chain.pages[-1]),
+        page_texts=page_texts,
+        system_message=joiner_instructions(instructions),
+    )
+
+
+def join_window(window: WindowContext, *, instructions: str | None) -> ChainPrompts:
+    """Write the messages of the request about one window of a chain's pages.
+
+    Parameters
+    ----------
+    window
+        The window.
+    instructions
+        The user's assembly instructions, or ``None``.
+
+    Returns
+    -------
+    ChainPrompts
+        The chain's instructions, the text sent before each of the window's page
+        images, the earlier units it continues for a window after the first, and the
+        text about the breaks between its pages.
+    """
+
+    chain = window.context.chain
+    first = window.first_page_index
+    last = window.last_page_index
+    about = [
+        "The chain is too long for one request, so it is joined in windows of pages, "
+        "each starting on the page where the window before it ends. This request is "
+        f"the window of page indexes {first} to {last}."
+    ]
+    if first == chain.pages[0]:
+        about.append("Give the units that hold the chain's items on these pages.")
+        continued_text = None
+    else:
+        about.append(
+            "After the pages come the units that earlier windows gave and that hold "
+            f"items on page index {first}. Give each of them again whole, its earlier "
+            "references kept, continued on these pages, then the other units of "
+            "these pages."
+        )
+        continued_text = (
+            f"Units that earlier windows gave and that hold items on page index "
+            f"{first}, one per line, to give again whole:\n"
+            + (
+                "\n".join(
+                    json_line(unit.model_dump(mode="json")) for unit in window.continued
+                )
+                or "none"
+            )
+        )
+    if last != chain.pages[-1]:
+        about.append(
+            f"Give a unit that carries on past page index {last} as far as page index "
+            f"{last}, and the next window continues it."
+        )
+    page_texts = [_page_text(window.context, page=page) for page in window.pages]
+    page_texts[0] = (
+        f"Chain {chain.unit_id} across page indexes {chain.pages[0]} to "
+        f"{chain.pages[-1]}.\n" + " ".join(about) + "\n\n" + page_texts[0]
+    )
+    return ChainPrompts(
+        continued_text=continued_text,
+        links_text=_links_text(window.context, first=first, last=last),
         page_texts=page_texts,
         system_message=joiner_instructions(instructions),
     )

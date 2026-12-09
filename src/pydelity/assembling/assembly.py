@@ -14,7 +14,9 @@ check. Decisions are made before any chain is formed, since they decide the link
 
 Assembly keeps the values of the effective verdicts it can apply, merges the page
 containers they link into document containers and groups the items they link into
-chains. One request per chain asks the model how the chain's items join. Each
+chains. One request per chain asks the model how the chain's items join. When that
+request is too long for the model's context window, the chain is joined in windows of
+pages that share a page, one request each, and its answer combines theirs. Each
 decision and chain answer is saved in ``assembly/`` as soon as it is accepted. A
 saved answer whose fingerprint matches is reused, so a page file or verdict made
 again only asks again about the decisions and chains that depend on it. With
@@ -56,7 +58,8 @@ written again with the review. A decision is reviewed before the chains are foun
 from it. The verifier's correction is used in place of the answer when it passes
 every check. Otherwise the answer is used, and the problems the verifier found are
 listed. A saved answer that no verifier reviewed keeps its answer and is only
-reviewed.
+reviewed. A chain joined in windows has each window's answer reviewed as soon as it
+is accepted, so a saved one that no verifier reviewed is joined again.
 
 Before the file is written, code checks that every piece of page content is in one
 place in the document.
@@ -110,6 +113,7 @@ from pydelity.assembling.llm import (
     ask_joiner,
     ask_outliner,
     ask_simplifier,
+    join_in_windows,
     verify_chain,
     verify_decision,
     verify_outline,
@@ -141,6 +145,7 @@ from pydelity.assembling.schemas import (
     ChainInputs,
     ChainPage,
     ChainVerifierVerdict,
+    ChainWindow,
     DecisionAnswerFile,
     DecisionInputs,
     DecisionVerifierVerdict,
@@ -169,9 +174,9 @@ from pydelity.assembling.validators import (
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import AssemblyRequestSize
-from pydelity.errors import AssemblyError
+from pydelity.errors import AssemblyError, ProviderError
 from pydelity.extracting.extraction import page_file_path
-from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker
+from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker, UprightImage
 from pydelity.extracting.schemas import PageFile
 from pydelity.providers.profiles import PdfTransport
 from pydelity.review import ReviewIssue, pages_as_text_issue
@@ -1372,7 +1377,9 @@ def _join_units(
     answer's units, and the content its verdicts leave out is listed apart. Any
     other chain stays split, with a ``chain_split`` issue. A chain with no answer
     yet, which happens only while planning, stays split with no issue. Every item
-    not in a joined chain becomes a unit of its own.
+    not in a joined chain becomes a unit of its own. The problems the verifier found
+    in an answer, or in a window's answer of a chain joined in windows, are listed
+    when its correction is not used.
 
     Parameters
     ----------
@@ -1422,7 +1429,16 @@ def _join_units(
             left_out += planned.context.left_out
         else:
             issues.append(_split_issue(chain, answer=kept, checks=checks, file=file))
-        issues += _verifier_issues(record, places=_item_places(planned.context.pages))
+        places = _item_places(planned.context.pages)
+        issues += _verifier_issues(record, places=places)
+        for window in answer_file.windows:
+            reviewed = record.model_copy(
+                update={
+                    "page_index": window.first_page_index,
+                    "verification": _outcome(window.verification),
+                }
+            )
+            issues += _verifier_issues(reviewed, places=places)
 
     units += [
         unit
@@ -1435,6 +1451,74 @@ def _join_units(
         records=records,
         units=link_captions(in_reading_order(units, pages=pages), pages=pages),
     )
+
+
+async def _join_chain(
+    planned: "PlannedChain",
+    *,
+    folder: Path,
+    images: list[UprightImage],
+    model: StepModel,
+    verify: bool,
+) -> ChainAnswerFile:
+    """Ask the model how a chain's items join, and write its answer file.
+
+    When the request with every page is too long for the model, the chain is joined
+    in windows of pages, each reviewed as it is joined when ``verify`` is set.
+
+    Parameters
+    ----------
+    planned
+        The chain.
+    folder
+        Assembly's folder in the output folder.
+    images
+        The upright image of each of the chain's pages, in page order.
+    model
+        The step's model and settings.
+    verify
+        Whether assembly's verifier is on.
+
+    Returns
+    -------
+    ChainAnswerFile
+        The answer file, as written, with no review of the whole answer.
+
+    Raises
+    ------
+    AssemblyError
+        If the joiner or the verifier gives no usable answer.
+    ProviderError
+        If a request fails for another reason than its length, or a window of two
+        pages or a verifier's request about a window is too long.
+    """
+
+    windows: list[ChainWindow] = []
+    try:
+        result = await ask_joiner(planned.context, images=images, model=model)
+    except ProviderError as error:
+        joined = await join_in_windows(
+            planned.context, error=error, images=images, model=model, verify=verify
+        )
+        answer, attempts, windows = joined.answer, joined.attempts, joined.windows
+        failures = run_checks(answer, planned.context)
+    else:
+        answer, attempts, failures = result.answer, result.attempts, result.failures
+    answer_file = ChainAnswerFile(
+        answer=answer,
+        answered_at=datetime.now(UTC),
+        attempts=attempts,
+        checks=check_results(failures, attempts=attempts),
+        fingerprint=planned.fingerprint,
+        inputs=planned.inputs,
+        kind=_CHAIN_KIND,
+        pydelity_version=version("pydelity"),
+        schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
+        verification=None,
+        windows=windows,
+    )
+    _write_answer(answer_file, folder=folder)
+    return answer_file
 
 
 async def _join_concurrently(  # noqa: PLR0913 - the step's shared parts
@@ -1450,7 +1534,8 @@ async def _join_concurrently(  # noqa: PLR0913 - the step's shared parts
 
     Each answer file is written as soon as its answer is accepted, so a run that
     stops keeps the answers it has. With ``verify``, each answer is reviewed in the
-    same turn, and its file is written again with the review.
+    same turn, and its file is written again with the review. A chain joined in
+    windows has each window reviewed as it is joined.
 
     Parameters
     ----------
@@ -1487,22 +1572,10 @@ async def _join_concurrently(  # noqa: PLR0913 - the step's shared parts
             ]
             answer_file = planned.saved
             if answer_file is None:
-                result = await ask_joiner(planned.context, images=images, model=model)
-                attempts = result.attempts
-                answer_file = ChainAnswerFile(
-                    answer=result.answer,
-                    answered_at=datetime.now(UTC),
-                    attempts=attempts,
-                    checks=check_results(result.failures, attempts=attempts),
-                    fingerprint=planned.fingerprint,
-                    inputs=planned.inputs,
-                    kind=_CHAIN_KIND,
-                    pydelity_version=version("pydelity"),
-                    schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
-                    verification=None,
+                answer_file = await _join_chain(
+                    planned, folder=folder, images=images, model=model, verify=verify
                 )
-                _write_answer(answer_file, folder=folder)
-            if verify and answer_file.verification is None:
+            if verify and not _reviewed(answer_file):
                 verification = await verify_chain(
                     planned.context,
                     answer=answer_file.answer,
@@ -2032,7 +2105,8 @@ def _plan_chains(  # noqa: PLR0913 - the verdicts, the pages and the saved answe
     -------
     tuple[list[BreakLinks], list[DocumentContainer], list[PlannedChain]]
         Each break's values that apply, the document containers, and the chains in
-        reading order of their first item.
+        reading order of their first item. A chain joined in windows that no
+        verifier reviewed has no saved answer while assembly's verifier is on.
     """
 
     links = []
@@ -2058,12 +2132,19 @@ def _plan_chains(  # noqa: PLR0913 - the verdicts, the pages and the saved answe
         crosses_undecided = any(
             index in undecided for index in range(chain.pages[0], chain.pages[-1])
         )
+        saved = None if crosses_undecided else answers.get(expected)
+        if (
+            saved is not None
+            and saved.windows
+            and config.verify_assembly
+            and not _reviewed(saved)
+        ):
+            # Windows are reviewed one by one as they are joined, so a chain joined in
+            # windows without the verifier is joined again.
+            saved = None
         planned.append(
             PlannedChain(
-                context=context,
-                fingerprint=expected,
-                inputs=inputs,
-                saved=None if crosses_undecided else answers.get(expected),
+                context=context, fingerprint=expected, inputs=inputs, saved=saved
             )
         )
     return links, containers, planned
@@ -2315,6 +2396,26 @@ def _read_breaks(
     return breaks
 
 
+def _reviewed(answer_file: _AnswerFile) -> bool:
+    """Tell whether the verifier reviewed an answer.
+
+    Parameters
+    ----------
+    answer_file
+        The answer file.
+
+    Returns
+    -------
+    bool
+        Whether the file holds the verifier's review: of each window, for a chain
+        joined in windows, else of the answer.
+    """
+
+    if isinstance(answer_file, ChainAnswerFile) and answer_file.windows:
+        return all(window.verification is not None for window in answer_file.windows)
+    return answer_file.verification is not None
+
+
 async def _run_all(jobs: Sequence[Coroutine[object, object, None]]) -> None:
     """Run jobs together, stopping the others at the first error and raising it.
 
@@ -2499,7 +2600,7 @@ def _to_send(answer_file: _AnswerFile | None, *, verify: bool) -> bool:
         reviewed it.
     """
 
-    return answer_file is None or (verify and answer_file.verification is None)
+    return answer_file is None or (verify and not _reviewed(answer_file))
 
 
 def _verifier_issues(

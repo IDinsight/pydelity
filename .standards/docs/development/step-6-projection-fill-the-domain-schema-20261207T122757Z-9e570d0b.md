@@ -1530,7 +1530,7 @@ Evidence (2026-12-08, working tree on `a6b78be`; tools from `.venv/bin`):
 
 ### DEV-016 — Chains in windows of pages
 
-`Status`: `PENDING` `Depends On`: `DEV-013` `Acceptance`: `AC-043, AC-049`
+`Status`: `DONE` `Depends On`: `DEV-013` `Acceptance`: `AC-043, AC-049`
 
 **Goal**
 
@@ -1562,6 +1562,110 @@ is too long raises `ProviderError`; a rerun sends no chain request.
 
 Lint, format, `ty` and `interrogate`; the suite; scratch stand-in runs (no
 spend).
+
+**Evidence**
+
+Evidence (2026-12-08, working tree on `2abfc9c`; tools from `.venv/bin`):
+
+- `ruff check src`, `ruff format --check src` and `interrogate src` (100%) pass.
+  `ty check` reports only the DEV-015 diagnostic in Tester's
+  `tests/pydelity/surveying/test_survey.py:736`. `pytest --doctest-modules src`:
+  83 passed, 1 skipped.
+- `pytest -q -n 8 -p no:randomly tests`: 506 passed, 10 failed, the same ten as
+  at DEV-015.
+- Stand-in runs of the whole pipeline on `anthropic:claude-opus-5-5` (no
+  spend), on a blank five-page PDF whose pages hold one sentence, each page's
+  text item joined to the next by a `continue_text` verdict. A scratch patch of
+  the stand-in rejects chain requests (joiner and verifier) with more than a set
+  number of images with Anthropic's HTTP 400 `prompt is too long: ...`, and
+  answers each window from its request: the continued units' references, then
+  the window's items.
+  - Limit 3 images: requests 0-4 (400), 0-2, 2-4. The answer file has two
+    `windows`, each passing every check with `attempts` 1; the combined answer
+    is one text unit of the five items, passes the full checks with `attempts`
+    2, and `verification` is null. The document has the joined unit. The
+    `cost.jsonl` targets are `u-p0000-001, page indexes 0 to 2` (page 0) and
+    `u-p0000-001, page indexes 2 to 4` (page 2). The window 2-4 request names
+    the chain's and the window's page indexes on its first text, and carries
+    the continued unit (`p0000-001` to `p0002-001`) after the pages and before
+    the links.
+  - Limit 2, the first answer of a later window leaving out the continued
+    unit's earlier references: requests 0-4 (400), 0-2 (400), 0-1, 1-2, 1-2
+    again, 2-4 (400), 2-3, 3-4. The retry names the `coverage` and
+    `verdict_joins` failures (`p0000-001 is in no unit`, the break after page
+    index 0). Four `windows`, window 1-2 with `attempts` 2, combined `attempts`
+    5; the chain is joined.
+  - Limit 3, verifier on, correcting each window with its own answer and one
+    problem: joiner 0-2, verifier 0-2, joiner 2-4, verifier 2-4, each window's
+    review with `correction_applied` true; 0 review issues.
+  - Limit 3, verifier on, listing a problem on `p0001-001` with no correction:
+    one `verifier` issue per window, on page 2 (index 1).
+  - Limit 2, the window starting on page index 2 saying it cannot join:
+    windows 0-1, 1-2 and 2-3 are asked and 3-4 is not; the combined answer
+    cannot join, with that window's reason, and the chain stays split with a
+    `chain_split` issue.
+  - Limit 1: requests 0-4, 0-2 and 0-1 get 400, and the run stops with
+    `ProviderError: ... The request was for assembly, page 1 (index 0), joiner, u-p0000-001, page indexes 0 to 1. Two pages are the smallest window of a chain's pages. Set assembly_model to a model with a larger context window.`
+  - Reruns: the limit-2 folder with `document.json` moved aside logs
+    `1 chain, 1 reused, 0 to ask about` and sends 0 chain requests; with
+    `document.json` in place assembly is reused. A chain joined in windows with
+    the verifier off and run again with it on is planned as `1 to ask about`,
+    and its windows are asked again, each reviewed; a further rerun reuses it
+    with 0 chain requests.
+- Scratch calls on that run's page and break files: with a chain so far of a
+  unit on pages 0-1 and one on page 2, window 2-4 continues only the second; a
+  window answer that names `p0001-001` again fails `coverage` (`named more than
+  once`); a first window 0-2 that names `p0003-001` fails `references`; the
+  right first-window answer passes the window checks and fails the full chain
+  checks (`coverage`, `verdict_joins`).
+- With no rejection, the joiner's and the verifier's request texts for the
+  five-page chain are those of `2abfc9c`, byte for byte (HEAD's `src` on
+  `PYTHONPATH`, the same stand-in run).
+
+**Implementation Notes**
+
+- `chains.WindowContext` and `window_context` hold a window: its pages, the
+  units of the chain so far it continues (those with a reference on its first
+  page) and the earlier ones it keeps. `WindowContext.through` cuts the chain's
+  context to its pages up to the window's last page: items, offered figures,
+  breaks, content left out and markers.
+- `validators.run_window_checks` runs the chain checks on the window's units
+  followed by the earlier units, against `through`, so a failure numbers the
+  window answer's own units. The chain so far keeps the design's order, the
+  earlier units then the window's.
+- `prompts.join_window` writes a window's request, and `ChainPrompts` gains
+  `continued_text` (`None` for a whole chain and a first window). The window's
+  paragraph follows the chain's line on its first page text. `join_chain`'s
+  text is unchanged.
+- `llm._ChainRequest` holds one request (label, checks, images, ledger page and
+  target, prompts). `ask_joiner`, `verify_chain` and the windows share
+  `_ask_chain` and `_review_chain`; `create_chain_agent` takes a checks function
+  and a label in place of the context. `join_in_windows` and `_InWindows` cut
+  and ask the windows, the first half taking the extra page.
+- The combined answer's reason joins the windows' reasons; `attempts` counts the
+  joiner's answers over the windows; `checks` are the full chain checks;
+  `verification` is null and each window's review is in `windows`.
+  `_join_units` lists each window's verifier problems that no correction
+  fixed.
+- Three cases the design leaves open:
+  - Once a window's kept answer cannot join the chain or still fails a check
+    after its retries, no more windows are asked. The chain stays split either
+    way: the combined answer cannot join, with that window's reason, or fails
+    the full checks.
+  - A window's verifier request that is too long raises the `ProviderError`,
+    as the whole chain's verifier request does when the joiner's fits.
+  - A chain joined in windows with the verifier off is joined again when the
+    verifier is turned on, since windows are reviewed one by one as they are
+    joined and the file keeps no window answers. `_plan_chains` drops such a
+    saved answer, so the plan logs and counts the chain as asked.
+- For Tester: the new paths need tests (window halving, continued units, window
+  checks and send-backs, the verifier per window, the stop when a window cannot
+  join, the two-page stop, reuse, joining again with the verifier). The
+  stand-in has no switch to reject a chain request by image count; the scratch
+  runs patched `MockProviders._model_reply` and `_step_answer`.
+- For DEV-017: a chain joined in windows has a `run.json` answer record with
+  `verification` null, so the report's verifier row should read its windows'
+  reviews, as for survey ranges.
 
 ### DEV-017 — Runner and report for the new issues, ranges and windows
 

@@ -622,6 +622,33 @@ class ChainVerifierVerdict(AnswerVerdict):
     passed or cannot be corrected."""
 
 
+class ChainWindow(_Output):
+    """One window of pages that a chain was joined in.
+
+    A chain is joined in windows of pages when its request with every page is longer
+    than the model's context window. Each window starts on the page where the one
+    before it ends.
+    """
+
+    attempts: int
+    """How many answers the joiner gave for the window: 1 plus the retries used."""
+
+    checks: list[AssemblyCheckResult]
+    """The result of each check on the window's kept answer, in the order the checks
+    run. The answer is checked with the units of the earlier windows that it does not
+    give again, against the chain's content up to the window's last page."""
+
+    first_page_index: int
+    """The window's first page (0-based)."""
+
+    last_page_index: int
+    """The window's last page, inclusive."""
+
+    verification: AnswerVerification[ChainVerifierVerdict] | None
+    """The verifier's review of the window's answer, or ``None`` when no verifier
+    reviewed it."""
+
+
 class ChainAnswerFile(_Output):
     """The contents of ``assembly/chain-<16 hex digits>.json``: one chain's answer."""
 
@@ -655,7 +682,13 @@ class ChainAnswerFile(_Output):
 
     verification: AnswerVerification[ChainVerifierVerdict] | None
     """The verifier's review of the answer, or ``None`` when no verifier reviewed
-    it."""
+    it, as for a chain joined in windows, whose windows are reviewed one by one."""
+
+    windows: list[ChainWindow]
+    """Each window of pages the chain was joined in, in reading order. Empty when one
+    request carried every page. ``answer`` and ``checks`` describe the combined
+    answer, the units of the windows' kept answers, and ``attempts`` counts the
+    joiner's answers for every window."""
 
     @property
     def kept(self) -> ChainAnswer:
