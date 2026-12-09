@@ -144,6 +144,13 @@ Where an estimate counts a page's stored text, a scanned page with little stored
 text gets only a small allowance, so the estimate can be low. Each estimate is a
 rough guide, and real costs can differ.
 
+The estimate doesn't know whether a request will be too long for the model's
+context window. It prices the survey's, the outline's and the domain schema's
+requests with the whole PDF and each chain's request with all its page images,
+even when the run then reads the PDF in page ranges, joins a chain in windows of
+pages or sends the document's text in place of the PDF. See
+[Large PDFs](../models-and-providers/#large-pdfs).
+
 The estimate covers only the steps the run will reach. A run that pauses after
 the survey shows only the survey's estimate, and a run that pauses after page
 extraction leaves page-break verification and the steps after it out. A run in
@@ -215,7 +222,10 @@ model request:
   The most a request could cost counts an answer of its step's
   `max_output_tokens`, 128,000 tokens for each of assembly's, the domain
   schema's and projection's requests by default, so during those steps a run can
-  count as possibly over `max_cost` while its spend is still far below it.
+  count as possibly over `max_cost` while its spend is still far below it. A
+  page range of the survey, a window of a chain's pages and a request sent with
+  the document's text in place of the PDF are each checked on their own, with
+  what they carry.
 
 When the run could go over the limit, pydelity warns you and then:
 
@@ -263,16 +273,19 @@ extraction's lines also name the page, and page-break verification's lines name
 the page before the break in `page_index`. Assembly's, translation's and
 projection's lines name what the request was about in `target`: a chain's unit
 ID, such as `u-p0003-007`, a batch, such as `batch 2`, or a window, such as
-`section:u-p0000-001`. A decision's line names the page before its break in
-`page_index`. Lines from every run in the folder stay in the file, so it is the
-folder's full spending record.
+`section:u-p0000-001`. A chain joined in windows of pages adds the window's page
+indexes, such as `u-p0003-007, page indexes 0 to 2`, and a survey read in page
+ranges names each range's pages, such as `pages 1 to 2 (indexes 0 to 1)`. A
+decision's line names the page before its break in `page_index`. Lines from
+every run in the folder stay in the file, so it is the folder's full spending
+record.
 
 `run.json` sums it up under `cost`:
 
 - `run_usd`: what this run spent
 - `by_step`: this run's spend by step, `survey`, `extraction`, `page_breaks`,
-  `assembly`, `translation` and `schema`, each with its verifier's requests
-  included
+  `assembly`, `translation`, `schema` and `projection`, each with its verifier's
+  requests included
 - `output_folder_usd`: what every run in the folder has spent
 - `unpriced_requests`: this run's requests with no known price
 

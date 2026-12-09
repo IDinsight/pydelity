@@ -86,6 +86,7 @@ _CHECK_REFERENCES = {
     "passes `check_labels`": "passes the ``labels`` check",
     " (`make_windows`)": "",
     " (`place_units`)": "",
+    " (`empty_values`)": "",
     " (`walk_answer`)": "",
     "one of ``markers``": "a list entry's marker that ``document.json`` records",
 }
@@ -1469,9 +1470,9 @@ def projection_checks_page() -> _Page:
         The page.
     """
 
-    _, place_names, window_rule = _docstring_parts(projection_places.__doc__)[0].split(
-        "\n\n"
-    )
+    place_names, window_rule, context, holding = _docstring_parts(
+        projection_places.__doc__
+    )[0].split("\n\n")[1:5]
     form_intro, form_rules = _docstring_parts(projection_prompts.__doc__)[0].split(
         "\n\n"
     )[2:4]
@@ -1521,6 +1522,8 @@ def projection_checks_page() -> _Page:
             "## Places and windows",
             _prose(place_names),
             _prose(_check_text(window_rule)),
+            _prose(context),
+            _prose(holding),
             "\n".join(_constants(projection_places)),
             "## The answer form",
             _prose(form_intro),
@@ -1556,6 +1559,14 @@ def projection_checks_page() -> _Page:
                 "schema in use. " + validation + " Its ``details`` hold the "
                 "``pointer`` of the value in ``value`` and the ``schema_path`` of the "
                 "schema node it fails. ``domain.json`` is written anyway."
+            ),
+            "### `window_uncited`",
+            _prose(
+                "The answer used for a window cites none of the window's units, or "
+                "any place inside them. A ``null`` answer is listed too. The answer "
+                "is not sent back for this. Its ``details`` hold the ``window``'s ID "
+                "and the window's units as ``places``. The coverage report also lists "
+                "each of these units that no other answer cites, as ``uncited``."
             ),
             "### `verifier`",
             _prose(

@@ -36,15 +36,30 @@ A place is a unit of the reading flow, or a list entry, table row or table cell
 within one. A unit is named by its ID (`u-p0003-007`), a list entry by its ID
 (`u-p0003-007.2`), a table row as `<unit id>/r<row>` and a table cell as
 `<unit id>/r<row>/c<cell>`. Rows count from 0 in the table's rows, and a cell is
-its position in its row's list of cells, from 0.
+its position in its row's list of cells, from 0. A place's printed lines are its
+printed texts with each list entry's starting with its marker and a space, when
+`document.json` records one. Quotes are checked against them.
 
 Each unit of the reading flow goes where the most specific entry of
-`schema_notes.json` puts it. The units one entry places make up one window,
-which one request fills. A window too long for one request is cut into chunks at
-unit boundaries. A window's context is the headings above its units that it does
-not hold, which its request gives too, so that an answer can cite where the key
-of a record holding the window's content is printed. Page furniture outside the
-reading flow is never sent.
+`schema_notes.json` puts it. One request fills each window. A unit's window is
+that of its window entry: among the entries that place units of its section, the
+one with the shortest path that holds the path of the unit's own entry. So a
+part entry inside a record that its section's entry places joins that entry's
+window, and one window holds the whole record, its key included. Each unit whose
+own entry gives another path than its window's is sent with that path, its node.
+A window too long for one request is cut into chunks at unit boundaries.
+
+A window's context is the headings above its units that it does not hold, and,
+when its node sits inside the items of an array and none of its units sits in a
+section placed at those items, the headings of the nearest such sections before
+and after it. Its request gives them too, so that an answer can cite where the
+key of a record holding the window's content is printed. Page furniture outside
+the reading flow is never sent.
+
+A path holds another when it equals it or is a prefix of it that ends where a
+pointer segment ends, as written: `/properties/a` holds `/properties/a/items`,
+not `/properties/ab`. A path inside a `$defs` entry is held only by paths inside
+the same entry.
 
 - `WINDOW_CHARS` = `60000`: The most printed characters a window holds before it
   is cut into chunks. A unit longer than this is a chunk by itself.
@@ -95,7 +110,12 @@ domain schema in use in one way:
   `required` or `additionalProperties`. Its schema node is the innermost object
   node of the earliest chosen choice that has one, else the last object node
   along its `$ref` chain, else none.
-- An array's keys come from the first `x-key` among its nodes.
+- An array node is a node whose `type` includes `array`, or a node with no
+  `type` that has `items`. An array's items are told apart by key fields when
+  all of its array nodes give the same `x-key` and it lists field names.
+  Otherwise they are told apart by places. So when a record fits several `anyOf`
+  choices that key one of its arrays differently, or only one of which keys it,
+  the array's items are told apart by places.
 - An answer holds the domain's root object. Its target is the outermost value
   one of whose nodes is the schema node the window's path names, and a value is
   at or below the target when it, or a value that holds it, is that value.
@@ -110,8 +130,10 @@ Every answer and every verifier correction gets four checks, in this order:
 
 Every value fits its nodes in the answer form (types, `enum`, `properties` with
 `additionalProperties: false`, `items`, `anyOf`, `$ref`, and the copy and quote
-forms). `required` holds at or below the target. Above it, a record that is an
-item of an array keyed by fields needs only its key fields.
+forms). `required` does not hold in an answer, since a window gives only what it
+holds and the merge completes each record. Every record that is an item of an
+array told apart by key fields gives those fields, above, at or below the
+target.
 
 ### `places`
 
@@ -121,13 +143,15 @@ Every place the answer names, in a citation, a copy or a quote's `from`, is in
 ### `citations`
 
 Every record at or below the target, and every record that is an item of an
-array keyed by position, cites at least one place.
+array told apart by places, cites at least one place.
 
 ### `verbatim`
 
 A copy names a place with exactly one printed text. A quote is not empty in the
-comparison form, and in that form it is part of the text of the places it comes
-from, joined by line breaks in reading order.
+whitespace-free form, and it is part of the printed lines of the places it comes
+from, joined by line breaks in reading order, in that form or in the comparison
+form. So a quote may keep a list entry's marker, leave it out or be the marker
+alone, and may be a leading number such as `3.1` of `3.1 GRADE R`.
 
 Each check returns every failure it finds, so one retry message can name them
 all. A failure's message starts with its check's name. Its `details` give the
@@ -153,32 +177,51 @@ Code merges the answers in window order and decides no content:
   its `quote`. A copy of a place that is not in `document.json`, and an object
   given for a verbatim string that is neither a copy nor a quote, resolve to
   `null`. Places that are not in `document.json` are dropped from citations.
+  Each record remembers the windows whose answers gave it.
 - Objects at the same location merge property by property.
-- Two arrays at one location merge item by item when either holds a record, and
-  so do the items of one array, whatever schema node describes the items. An
-  item that is not a record stays an item of its own.
-- The records of an array keyed by fields merge when their key fields are equal.
-  A string key compares in key form: NFC, each run of whitespace as one space,
-  and no whitespace at the ends. Other values compare as JSON.
-- The records of an array keyed by position or with no usable `x-key`, and the
-  records of an array keyed by fields that lack a key field, merge when their
-  own citations (their citation property and their own verbatim strings) share a
-  place, within and across answers, and through other records.
+- Two arrays at one location merge item by item when either holds a record,
+  whatever schema node describes the items. An item that is not a record stays
+  an item of its own. Two arrays that hold no record are combined: the kept
+  array's items, then each of the other's items that equals none already kept,
+  as JSON and, for a verbatim string, by the places it cites. `[]` adds nothing,
+  and arrays never conflict.
+- The arrays merged at one location are told apart by key fields only when each
+  one that holds a record is told apart by the same key fields in its answer's
+  walk. Otherwise all their items, the kept ones included, are told apart by
+  places from then on. An array that holds no record does not change this.
+- The records of an array told apart by key fields are one item when their key
+  fields are equal, within and across answers. A string key compares in key
+  form: NFC, each run of whitespace as one space, and no whitespace at the ends.
+  Other values compare as JSON.
+- The records of any other array, and the records of an array told apart by key
+  fields that lack a key field, are told apart by places. An item's own places
+  are its citations and its verbatim strings'. Its identifying places are those
+  of its own places that no other item of the array in its answer has among its
+  own. Items of one answer never merge. Going through the items in order, the
+  kept ones first, an item joins the first group whose identifying places
+  overlap its own and that holds no item from a window it came from, else it
+  starts a group. An item with no identifying place merges with nothing.
 - `null` and another value at one location are one value. The other value is
   kept, and no conflict is listed.
 - Any other two values at one location are one value when they are equal as
   JSON. Otherwise the earliest window's value is kept, and a `values_differ`
   issue names the object, the property and each value with its window and
   citations.
+- After the merge, each property a record needs and no answer gave gets the
+  empty value its schema allows, which cites nothing. When no answer fills
+  anything, the value is the root's empty value, or `null`.
 - Each array whose items carry citations is sorted by each item's earliest
   citation in reading order. Items with none keep their order, after the others.
 
 Each object's ID is its key path as JSON with sorted keys and no spaces: each
 property name from the root, and for an array item, its key fields in key form,
-`{"$place": <its earliest own citation>}` for an item told apart by the places
-it cites, or `{"$index": <n>}` for one that cites none. The merged value is then
-validated against the domain schema, and each problem is a `domain_invalid`
-issue. The merge never raises on an answer that fails its checks.
+`{"$place": <its earliest identifying place>}` for an item told apart by places,
+or `{"$place": <its earliest own place>}` when it has no identifying place, or
+`{"$index": <n>}` for one with no place. Items of one array with the same key
+object each get `"$n"`, their position among them from 1. The filled value is
+then validated against the domain schema, and each problem is a `domain_invalid`
+issue. Each object's schema node comes from that validation, where `required`
+holds. The merge never raises on an answer that fails its checks.
 
 ## Other review issues
 
@@ -197,6 +240,14 @@ annotations whose names start with `x-` ignored. Each verbatim string is a
 string here, so its `enum` is checked too. Its `details` hold the `pointer` of
 the value in `value` and the `schema_path` of the schema node it fails.
 `domain.json` is written anyway.
+
+### `window_uncited`
+
+The answer used for a window cites none of the window's units, or any place
+inside them. A `null` answer is listed too. The answer is not sent back for
+this. Its `details` hold the `window`'s ID and the window's units as `places`.
+The coverage report also lists each of these units that no other answer cites,
+as `uncited`.
 
 ### `verifier`
 

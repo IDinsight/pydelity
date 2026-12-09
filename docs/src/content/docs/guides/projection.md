@@ -70,9 +70,16 @@ reads:
       "prompt": "Your social security number (Husband's if joint return)"
     }
   ],
-  "dependents": []
+  "dependents": [],
+  "other_text": []
 }
 ```
+
+No window gave any dependent or other text. The schema requires both lists, so
+each gets its empty value, `[]`. After the merge, each property that the schema
+requires and no answer gave gets the first of `null`, `[]` or an object of such
+empty values that the schema allows there. A property that allows none of them
+stays missing.
 
 `value` holds only what the schema describes. Beside it, `objects` gives each
 object's ID, its key path, its place in `value` as a JSON Pointer, its schema
@@ -91,8 +98,12 @@ node and the places it cites:
 The ID is the key path as JSON. It holds each property name from the root and,
 for an item of an array, the values of the fields the array's `x-key` names. The
 same inputs give the same IDs, so a program can match objects across runs. An
-item of an array keyed by `"position"` is named by the first place it cites, as
-`{"$place": "u-p0042-003/r2"}`. Pages count from 0, as in every pydelity file.
+item told apart by the places it cites, as in an array keyed by `"position"`, is
+named by its earliest identifying place, as `{"$place": "u-p0042-003/r2"}`. Its
+identifying places are the places it cites that no other item of its array in
+the same answer cites. When two items of one array get the same ID, each gets
+`"$n"`, its position among them from 1. Pages count from 0, as in every pydelity
+file.
 
 A place is a unit of the reading flow in `document.json`, or a list entry, table
 row or table cell within one. A unit is named by its ID, such as `u-p0003-007`,
@@ -230,12 +241,15 @@ These instructions go to projection only.
 
 ## What is sent
 
-Projection makes one request per window. A window is the units of the reading
-flow that one entry of `schema_notes.json` places: a section, the text before
-the first heading, or a unit or box placed on its own. Each unit goes where the
-notes' most specific entry puts it, as
-[Make the domain schema](../domain-schema/#what-you-get) describes. Units that
-the notes leave out, or that no entry places, are not sent. Neither is page
+Projection makes one request per window. Each unit of the reading flow goes
+where the notes' most specific entry in `schema_notes.json` puts it, as
+[Make the domain schema](../domain-schema/#what-you-get) describes. A window
+holds the units that one entry places, such as a section, the text before the
+first heading, or a unit or box placed on its own. Units of the same section
+whose entries place them inside that entry's node join its window. So when the
+notes place a section at a record and a part of it at one of the record's
+fields, one window holds the whole record, its key included. Units that the
+notes leave out, or that no entry places, are not sent. Neither is page
 furniture. A window with more than 60,000 printed characters is cut into chunks
 at unit boundaries, one request each. Windows don't depend on each other, so
 their requests run at the same time, up to
@@ -244,14 +258,18 @@ their requests run at the same time, up to
 Each request carries pydelity's instructions, your
 `advanced.projection.instructions`, the answer form and the window's text. The
 window's text starts with its ID. Then come the JSON Pointer of the schema node
-it fills, its section's heading path, the headings above its units that it does
-not hold, and its units in reading order:
+it fills, its section's heading path, its context and its units in reading
+order. The context is the headings above its units that it does not hold. When
+the window's node is inside an array's items and none of its units is in a
+section placed at those items, the context also holds the headings of the
+nearest such sections before and after it. So an answer can cite where the key
+of the record that holds the window's content is printed:
 
 ```text
 Projection window section:u-p0000-001.
 The schema node to fill: "/properties/lines/items"
 The section's heading path: ["1040A U.S. Individual Income Tax Return (Less than $10,000 total income)"]
-The headings above the window's units, one per line:
+The window's context, the headings above its units and those of the records around it, one per line:
 none
 The window's units in reading order, one per line:
 {"unit": "u-p0000-001", "kind": "text", "role": "heading", "label": "Heading", "pages": [0], "text": "1040A U.S. Individual Income Tax Return (Less than $10,000 total income)"}
@@ -260,10 +278,11 @@ The window's units in reading order, one per line:
 ```
 
 Each unit is one line of JSON with its ID, kind, role, label, pages and printed
-content. Each list entry, table row and cell carries its place. The text is the
-text as printed. The request holds no PDF, page images, plain versions,
-translations, figure descriptions or LaTeX of formulas. So new plain versions or
-translations don't change what is sent.
+content. A unit that the notes put at another node than its window's gives that
+node's JSON Pointer as `node`. Each list entry, table row and cell carries its
+place. The text is the text as printed. The request holds no PDF, page images,
+plain versions, translations, figure descriptions or LaTeX of formulas. So new
+plain versions or translations don't change what is sent.
 
 The answer form is the domain schema rewritten for the model. Each object gets a
 citation property, `$cites`, that lists the places its values come from. Each
@@ -299,19 +318,24 @@ tree, so no request waits for another.
 Code checks every answer with four checks, in this order:
 
 - `shape`: every value fits the answer form, with its types, `enum`, properties,
-  items, `anyOf` and the copy and quote forms. `required` holds at the window's
-  schema node and inside it.
+  items, `anyOf` and the copy and quote forms. `required` doesn't hold, since a
+  window gives only what it prints and the merge completes each record. Each
+  item of an array keyed by fields still gives those fields.
 - `places`: every place the answer names exists in `document.json` and is in the
-  window or in the headings above it.
+  window or its context.
 - `citations`: every object at the window's schema node or inside it cites at
-  least one place, and so does every item of an array keyed by position.
+  least one place, and so does every item of an array whose items are told apart
+  by the places they cite.
 - `verbatim`: a copy names a place that prints one text, and a quote is word for
-  word in the text of the places it cites.
+  word in the printed lines of the places it cites.
 
-The `verbatim` check compares the texts after Unicode NFC normalization. It
-leaves out all whitespace, and a list marker followed by a space at the start of
-a line. A list marker is one that `document.json` records, or one punctuation
-mark or symbol, such as `-`, `*` or `•`. Case and other punctuation count.
+The `verbatim` check compares the texts after Unicode NFC normalization, with
+all whitespace left out. When that doesn't match, it also leaves out one list
+marker followed by whitespace at the start of each line. A list marker is one
+that `document.json` records, or one dash, punctuation mark or symbol, such as
+`-`, `*` or `•`. Brackets and currency signs are not markers. So a quote may
+keep a list entry's marker or leave it out, and may be a leading number such as
+`3.1` of `3.1 GRADE R`. Case and other punctuation count.
 
 An answer that fails a check goes back to the model with every failure listed,
 up to `advanced.projection.check_retries` times (2 by default). Then the last
@@ -319,7 +343,16 @@ answer is used, and each failure goes on the review list with `projection` as
 its step. The JSON Pointer in the message locates the value in the answer:
 
 ```text
-  projection: verbatim: at /lines/3/prompt, the quote "Check one: (a) Single" is not word for word in the text of its places, "4. Check one: a. Single". Quote the text as printed, or cite the places it comes from
+  projection: verbatim: at /lines/3/prompt, the quote "Check one: (a) Single" is not word for word in the printed lines of its places, ["4. Check one: a. Single"]. Quote the text as printed, or cite the places it comes from
+```
+
+An answer that cites none of its window's units, or any place inside them, is
+not sent back. It goes on the review list as a `window_uncited` issue, and the
+coverage report lists the window's units that no other answer cites. In the tax
+form, the model gave no dependents for the dependents' section:
+
+```text
+  projection: window_uncited: the answer for section:u-p0001-005 cites no place in the window's 7 units
 ```
 
 Projection's verifier is off by default. Turn it on with `verify` (`--verify`)
@@ -335,12 +368,20 @@ it on later reviews the saved answers and asks for no new ones. See
 
 pydelity merges the answers in window order and decides no content:
 
-- Objects with the same key path are one object, and their properties merge.
+- Objects at the same place in the tree are one object, and their properties
+  merge.
 - In an array whose `x-key` names fields, items whose key fields are equal are
   one item. Text keys are compared after Unicode NFC normalization, with each
-  run of whitespace as one space.
-- In an array keyed by `"position"`, items that cite a common place, such as the
-  same table row, are one item.
+  run of whitespace as one space and none at the ends. The array's items are
+  told apart this way only when every schema node that describes the array gives
+  the same `x-key`, such as when the record holding it fits several `anyOf`
+  choices.
+- The items of any other array, such as one keyed by `"position"`, are told
+  apart by their identifying places. Items from different windows whose
+  identifying places overlap, such as the same table row, are one item. Items
+  from one answer stay apart.
+- Two lists of plain values, with no objects in them, are combined: the earlier
+  list, then each value of the later one that it doesn't already hold.
 - `null` and a value for one field are one value, and the value is kept.
 - When two answers give one field different values, the earliest window's value
   is kept. A `values_differ` issue on the review list names the object, the
@@ -348,29 +389,32 @@ pydelity merges the answers in window order and decides no content:
   lists it under `conflicts`.
 - The items of each array follow the reading order of the places they cite.
 
-Then `value` is checked against the domain schema. Each part that doesn't fit is
-a `domain_invalid` issue, and `domain.json` is written anyway. The tax form's
-proposal requires `other_text` at the root, and no window gave any, so the run
-lists:
+Then each required property that no answer gave gets its empty value, and
+`value` is checked against the domain schema. Each part that doesn't fit is a
+`domain_invalid` issue, and `domain.json` is written anyway. The tax form's
+proposal requires each line's `prompt`, a string that can't be empty. If a
+window gave line 1 with only its number, the run would list:
 
 ```text
-  projection: domain_invalid: at the root, the object has no "other_text"
+  projection: domain_invalid: at /lines/0, the object has no "prompt"
 ```
 
-The key fields of a record must be printed in the window or in the headings
-above it. Otherwise each window may give the record a different key, and it
-stays two records. See the
-[projection checks](../../reference/projection-checks/) for each rule in full.
+This check also gives each object its schema node, `schema_path`.
+
+The key fields of a record must be printed in the window or its context.
+Otherwise each window may give the record a different key, and it stays two
+records. See the [projection checks](../../reference/projection-checks/) for
+each rule in full.
 
 ## Answers are saved
 
 Each window's answer is saved in `projection/` as soon as it is accepted. The
-next run reuses it while these are unchanged: the window's printed text and the
-headings above it, the schema node it fills and its heading path, the answer
-form, projection's model, `check_retries`, `effort`, `max_output_tokens` and
-instructions, and the projection instructions built into pydelity, which a newer
-release may change. An edit to the schema or the notes changes the answer form
-or the windows, and the windows it affects ask again. New plain versions or
+next run reuses it while these are unchanged: the window's printed text, its
+units' nodes and its context, the schema node it fills and its heading path, the
+answer form, projection's model, `check_retries`, `effort`, `max_output_tokens`
+and instructions, and the projection instructions built into pydelity, which a
+newer release may change. An edit to the schema or the notes changes the answer
+form or the windows, and the windows it affects ask again. New plain versions or
 translations change nothing that is sent. The next run copies them into
 `domain.json`'s `strings` with no request. `domain.json` and the coverage report
 are reused as they are when nothing they depend on changed. Otherwise they are

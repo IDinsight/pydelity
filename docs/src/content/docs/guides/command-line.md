@@ -170,7 +170,7 @@ And an issue of the domain schema like this:
 And an issue of projection like this:
 
 ```text
-  projection: domain_invalid: at the root, the object has no "other_text"
+  projection: window_uncited: the answer for section:u-p0001-005 cites no place in the window's 7 units
 ```
 
 Everything goes to standard error, the cost question included. To save it to a

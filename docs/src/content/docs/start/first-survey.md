@@ -53,9 +53,11 @@ may cost, see [Control costs](../../guides/costs/).
 ## Wait for the survey
 
 The model reads the whole PDF in one request. That can take a few minutes for a
-long PDF. pydelity checks the answer, and if it fails a check, sends it back
-with the problems listed, up to two more times. Add `--verbose` to see each step
-as it happens.
+long PDF. When the PDF is too long for one request to the model, the survey
+reads it in page ranges instead and joins the answers. pydelity checks the
+answer, and if it fails a check, sends it back with the problems listed, up to
+two more times. Add `--verbose` to see each step as it happens. See
+[Large PDFs](../../guides/models-and-providers/#large-pdfs).
 
 ## Check the survey
 

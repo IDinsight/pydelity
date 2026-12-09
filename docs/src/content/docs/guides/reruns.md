@@ -135,7 +135,9 @@ which needs the pause off. See
 **Projection** saves each window's answer in `projection/`. The next run reuses
 it as long as everything the window's request was made from is unchanged:
 
-- the window's printed text and the headings above its units
+- the window's printed text, with the schema node of each unit whose content
+  goes elsewhere than the window's
+- its context: the headings above its units, and those of the records around it
 - the schema node it fills and its section's heading path
 - the answer form, which pydelity makes from the domain schema
 - projection's model: `advanced.projection.model`, else `model`, else the
@@ -258,6 +260,13 @@ written only when the domain schema has its answer, and `domain.json` and
 To continue, run the same command again. pydelity reuses the saved facts,
 upload, survey, page files, verdict files and answers, and redoes only what is
 missing. Money already spent in the folder still counts toward `max_cost`.
+
+A survey read in page ranges is saved only once every range has its answer, and
+a chain joined in windows of pages only once every window has its answer. A run
+that stops part way through the ranges or windows asks for all of them again.
+The answers of the outline and the domain schema made with the document's text
+in place of the PDF are saved and reused like any other. See
+[Large PDFs](../models-and-providers/#large-pdfs).
 
 Each run replaces `run.json` and `report.html`, so they describe the latest run.
 `cost.jsonl` keeps every run's requests.

@@ -279,6 +279,17 @@ request carries:
 It carries no PDF, none of the text stored in the PDF and no other step's
 instructions.
 
+When the provider rejects a chain's request as longer than the model's context
+window, such as for a table that runs over many pages, the chain is joined in
+windows of pages that share one page, one request each, in reading order. A
+window still too long is cut in two again. Every page reaches the model as an
+image, each break lies inside one window, and a window after the first carries
+the units of the earlier windows that go on into its pages. pydelity checks each
+window's answer with the units before it, then the whole chain as it checks any
+chain. The chain's answer file lists each window in `windows`, and `report.html`
+shows a `chain window` row for each. See
+[Large PDFs](../models-and-providers/#large-pdfs).
+
 The model's answer names page content only by reference, such as `p0003-007` for
 an item, `p0003-007.2` for a list entry, `p0003-007/r2` for a table row and
 `p0003-007/r2/c1` for a cell. It never types out the text. Code copies the text
@@ -405,6 +416,14 @@ upload that the survey made when both use the same provider. See
 [How long the provider keeps your PDF](../models-and-providers/#how-long-the-provider-keeps-your-pdf).
 A document with no heading units gets an empty outline, and no request is made.
 
+When the provider rejects the outline's request as longer than the model's
+context window, it goes again with no PDF. Its hints are then followed by every
+unit of the document in reading order, one line of JSON each, with the text as
+printed, and the model decides the levels from those lines. A `pages_as_text`
+issue on the review list says that the outliner saw the pages as text. When even
+that request is too long, the run stops with an `AssemblyError`. See
+[Large PDFs](../models-and-providers/#large-pdfs).
+
 Each unit then gets its section path. `section_path` lists the IDs of the
 outline headings the unit sits under, outermost first, and `section_path_text`
 lists each one's printed text, in the same order. A heading unit in the outline
@@ -514,7 +533,5 @@ A request fails, and the run stops, only when no usable answer comes back: the
 model refuses, its answer runs out of output tokens, or the provider keeps
 returning errors. The run then raises an `AssemblyError` or a `ProviderError`,
 and the command exits with code 1. The answers already saved stay, and the next
-run asks only for the rest. A long chain, such as a table that runs over many
-pages, sends every page image of the chain in one request, which a provider can
-reject as too large. See
+run asks only for the rest. See
 [When assembly fails](../models-and-providers/#when-assembly-fails).

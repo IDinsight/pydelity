@@ -121,7 +121,11 @@ wrong. It looks for:
   (`start_markers`)
 
 It may correct any part of the survey's answer. The measured facts never change,
-and the languages you set with `languages` stay first in the profile.
+and the languages you set with `languages` stay first in the profile. When the
+survey reads the PDF in page ranges, the verifier reviews each range's answer
+with that range's pages, before the next range is asked. When only the
+verifier's request is too long for the model, it reviews the survey's answer in
+page ranges the same way. See [Large PDFs](../models-and-providers/#large-pdfs).
 
 **Page extraction's verifier** gets the page image with the same neighboring
 page images as page extraction's request, the extraction, the
@@ -147,7 +151,10 @@ answer's own request, with the page images or the PDF it carried, followed by
 the answer and the checks it still fails. It looks for what code can't find,
 such as items joined in the wrong order, a table whose columns don't line up, a
 heading under the wrong parent or a plain version that changes words. A decision
-is reviewed before any chain is found from it. See
+is reviewed before any chain is found from it. A chain joined in windows of
+pages gets one review for each window, right after the window's answer. Like the
+outline's own request, the outline verifier's request goes again as text, with
+no PDF, when the request with the PDF is too long for the model. See
 [Review each answer](../assembly/#review-each-answer).
 
 **Translation's verifier** reviews each batch of translations and each batch of
@@ -159,7 +166,9 @@ been translated. See [Translate the document](../translation/).
 request carries the PDF and the text of the answer's request again, followed by
 the answer and the checks it still fails. It looks for what the checks can't
 find, such as a record type that doesn't fit the document, a field that is
-missing, or a section, unit or box placed in the wrong part of the schema. See
+missing, or a section, unit or box placed in the wrong part of the schema. When
+its request with the PDF is too long for the model, it goes again with the text
+and no PDF, and a `pages_as_text` issue says so. See
 [How an answer is checked](../domain-schema/#how-an-answer-is-checked).
 
 **Projection's verifier** reviews each window's answer. Its request carries the

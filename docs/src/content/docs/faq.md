@@ -298,19 +298,35 @@ document's texts and your `advanced.translation.instructions` if you set them.
 For the domain schema: the whole PDF, the document's outline, units and page
 furniture with their text as printed, your schema when you give one, and your
 `advanced.schema.instructions` if you set them. For projection: the domain
-schema, one section of the document's text as printed at a time, and your
-`advanced.projection.instructions` if you set them. Only send a PDF that you're
-allowed to share with your provider. See
+schema, one window of the document's text as printed at a time, such as a
+section, with the headings around it, and your
+`advanced.projection.instructions` if you set them. When a request with the
+whole PDF is too long for the model, the survey sends the PDF in page ranges,
+and the outline and the domain schema send the document's text in its place.
+Only send a PDF that you're allowed to share with your provider. See
 [What is sent to the provider](../guides/models-and-providers/#what-is-sent-to-the-provider).
+
+### What if my PDF is too long for the model?
+
+The run goes on in most cases. When the provider rejects a request as longer
+than the model's context window, the survey reads the PDF in page ranges, a
+chain of content across many pages is joined in windows of pages, and assembly's
+outline and the domain schema send the document's text in place of the PDF. The
+review list says which requests saw the pages as text. The run stops only when
+the document's text alone is too long for one request, or when one page of the
+survey or two pages of a chain are still too long. Then choose a model with a
+larger context window for that step. See
+[Large PDFs](../guides/models-and-providers/#large-pdfs).
 
 ### How long does the provider keep my PDF?
 
 pydelity uploads the PDF to your provider account's file storage for the survey,
 and for assembly's outline and the domain schema when they use another provider.
-By default Anthropic keeps it for 90 days and OpenAI for 30 days. Set
-`advanced.uploads.expiry_hours` to keep it for less time. Page extraction,
-page-break verification and assembly's other requests send page images inside
-each request, and translation and projection send only text. See
+When the survey reads the PDF in page ranges, it uploads a PDF of each range's
+pages too. By default Anthropic keeps an upload for 90 days and OpenAI for 30
+days. Set `advanced.uploads.expiry_hours` to keep it for less time. Page
+extraction, page-break verification and assembly's other requests send page
+images inside each request, and translation and projection send only text. See
 [How long the provider keeps your PDF](../guides/models-and-providers/#how-long-the-provider-keeps-your-pdf).
 
 ### Can I use pydelity without an API key?
@@ -338,7 +354,7 @@ one for the outline and one per batch of texts for plain versions. Translation
 makes one request per batch of texts and, while `plain_text` is on, one per
 batch of translations for their plain versions. The domain schema makes one
 request with the whole PDF. For a 2-page form, its estimate was about $0.36.
-Projection makes one request per section of the document, with its text only,
+Projection makes one request per window, such as a section, with its text only,
 and its estimate for the same form was about $0.21. Turning on the verifiers
 adds a request for the survey, each page, each page break and each of
 assembly's, translation's, the domain schema's and projection's answers, which

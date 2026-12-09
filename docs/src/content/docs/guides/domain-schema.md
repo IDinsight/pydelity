@@ -384,10 +384,15 @@ proposal and never changes the schema.
 
 The PDF goes as an upload to the domain schema's provider. The step reuses the
 survey's upload, recorded in `uploads.json`, when both use the same provider.
-The request must fit in the model's context window: the PDF and the evidence
-pack together. If the provider rejects it as too large, the run stops with a
-`ProviderError`. See
-[What is sent to the provider](../models-and-providers/#what-is-sent-to-the-provider).
+When the provider rejects a request as longer than the model's context window,
+the request goes again with the evidence pack and no PDF. The pack already holds
+every unit's printed text, so the model still gets the whole document's content,
+but not how its pages look. A `pages_as_text` issue on the review list names the
+request's role, `proposer`, `mapper` or `verifier`, and says that it saw the
+pages as text. When even the request with no PDF is too long, the run stops with
+a `SchemaError`. A PDF the provider rejects for its file size or page count
+stops the run with a `ProviderError`. See
+[Large PDFs](../models-and-providers/#large-pdfs).
 
 ## How an answer is checked
 
@@ -446,7 +451,8 @@ Each answer is saved in `schema/` as soon as it is accepted. The next run reuses
 it while the evidence pack, the PDF, the domain schema's model, `check_retries`,
 `effort`, `max_output_tokens` and instructions are unchanged, and for a mapping,
 the schema. New translations or plain versions don't change the evidence pack,
-so they don't ask again. A document assembled again with other content does.
+so they don't ask again. A document assembled again with other content does. An
+answer made with the evidence pack and no PDF is saved and reused the same way.
 `schema_notes.json` is reused as it is when it matches, and a damaged one is
 written again from the saved answer.
 

@@ -65,7 +65,8 @@ For the survey, pydelity sends the provider:
 
 With the survey's verifier on, a second request sends the same PDF again, with
 the survey's answer, the checks it still fails and its differences from the
-measured facts.
+measured facts. When a request with the whole PDF is too long for the model, the
+survey sends the PDF in page ranges instead. See [Large PDFs](#large-pdfs).
 
 For page extraction, each request extracts one page and carries:
 
@@ -117,7 +118,10 @@ Each carries pydelity's instructions for assembly and your
 `advanced.assembly.instructions`, if you set them. Only the outline's request
 carries the PDF, and none sends the text stored in the PDF. With assembly's
 verifier on, a second request sends the same request again with the answer and
-the checks it still fails.
+the checks it still fails. When a chain's request is too long for the model, the
+chain is joined in windows of pages. When the outline's request is too long, it
+goes again with every unit of the document in place of the PDF. See
+[Large PDFs](#large-pdfs).
 
 For translation, each request carries a batch of the document's texts in reading
 order, each with its language, pydelity's instructions and your
@@ -132,8 +136,10 @@ evidence pack that pydelity makes from `document.json`: the outline's sections,
 the units in reading order and the page furniture, with the text as printed and
 no plain versions or translations. A mapping to a schema of yours also carries
 the schema. With the domain schema's verifier on, a second request sends the
-same PDF and text again, with the answer and the checks it still fails. See
-[What is sent](../domain-schema/#what-is-sent).
+same PDF and text again, with the answer and the checks it still fails. When a
+request with the PDF is too long for the model, it goes again with the same text
+and no PDF. See [What is sent](../domain-schema/#what-is-sent) and
+[Large PDFs](#large-pdfs).
 
 For projection, each request carries pydelity's instructions, your
 `advanced.projection.instructions`, if you set them, the answer form that
@@ -155,7 +161,10 @@ survey, then points each survey request at the upload. It records the upload in
 hour is left before it expires. Assembly's outline request points at an upload
 to assembly's provider, so it reuses the survey's upload when both use the same
 provider, and uploads the PDF to the other provider when they don't. The domain
-schema's requests do the same with the domain schema's provider. Page
+schema's requests do the same with the domain schema's provider. When the survey
+reads the PDF in page ranges, it uploads a PDF of each range's pages too, named
+after the PDF and the range's page indexes, such as
+`document-pages-0000-0049.pdf`, and records each upload in `uploads.json`. Page
 extraction, page-break verification and assembly's other requests send their
 page images inside each request and upload nothing, and translation and
 projection send only text.
@@ -189,24 +198,111 @@ large.
 ## Large PDFs
 
 pydelity doesn't check a PDF's size or page count against the model's limits,
-because those limits change. It sends the PDF and, if the provider rejects it,
-shows the provider's error. The command exits with code 1. In Python, the error
-is a `ProviderError`, with the provider's own message in `provider_message`.
+because those limits change. It sends each request as it is. When the provider
+rejects a request because it is longer than the model's context window, the step
+sends it in smaller parts or as text, and the run goes on:
 
-A rejected request reports no usage, so it adds nothing to `cost.jsonl`. Check
-your provider's documentation for its current limits on PDF size and pages.
+- **The survey** reads the PDF in page ranges. It cuts the pages into two
+  ranges, the first one page longer when the count is odd, and asks about each
+  in turn. Each request carries a PDF of only its range's pages, and each range
+  still too long is cut in two again. Every page reaches the model as a PDF
+  page, whether or not the PDF stores its text. A range after the first also
+  gets the earlier ranges' answer about the whole document, such as its labels,
+  its languages and which repeated lines are page furniture, so that the model
+  keeps them the same. pydelity joins the answers into one `pdf_survey.json`,
+  each range's regions and page ranges on its own pages only.
+- **A chain** is joined in windows of pages that share one page, such as pages 1
+  to 3 and 3 to 4 of a chain across pages 1 to 4, one request each, in reading
+  order. Each window still too long is cut in two again. Every page of the chain
+  reaches the model as an image, and each break between two pages lies inside
+  one window. A window after the first also gets the units of the earlier
+  windows that go on into its first page, and gives each of them again whole,
+  with its pages added. Each window's answer is checked with the units before
+  it. When one still fails a check after its retries, or doesn't join the chain,
+  no later window is asked and the chain stays split. pydelity then checks the
+  joined chain as it checks any chain.
+- **The outline, the domain schema's proposal or mapping, and the verifier of
+  either** go again with the document's text in place of the PDF. The outline's
+  request then lists every unit of `document.json` in reading order, and the
+  domain schema's request carries its evidence pack, which already holds every
+  unit's printed text. The model no longer sees how the pages look, and sees
+  figures only by their printed text and description. Each answer or review made
+  this way puts a `pages_as_text` issue on the review list.
 
-Page extraction sends up to three page images in each request, or up to five
-with `advanced.extraction.neighbor_pages` set to 2, and page-break verification
-sends two. Each image is sized to fit both providers' image limits, so the PDF's
-length doesn't matter there. Assembly's outline request carries the whole PDF,
-as the survey does. The domain schema's request carries the whole PDF and the
-evidence pack, which grows with the document's text, so both together must fit
-in the model's context window. A chain request carries one image for each page
-the chain spans, so a table or list that runs over many pages makes a large
-request, which the provider can reject. Projection sends text only, and cuts a
-window of more than 60,000 printed characters into chunks at unit boundaries,
-one request each.
+With a step's verifier on, it reviews each range's or window's answer before the
+next one is asked. When only the survey verifier's request is too long, it
+reviews the survey's answer in page ranges, cut from that answer the same way.
+The verifier of the outline or the domain schema sends its text form as its
+step's request does.
+
+With `--verbose`, the log has a line for each request that was too long and what
+the step does instead:
+
+```text
+blank.pdf: the survey's request with the whole PDF is too long for the survey model, anthropic:claude-opus-5-5, so the PDF is surveyed in page ranges
+blank.pdf: surveying pages 1 to 2 (indexes 0 to 1)
+blank.pdf: surveying pages 3 to 4 (indexes 2 to 3)
+Chain u-p0000-002 across pages 1 to 4, joiner: the request is too long for the assembly model, anthropic:claude-opus-5-5, so its pages are cut into two windows that share a page
+Outline, outliner: the request with the PDF is too long for the assembly model, anthropic:claude-opus-5-5, so it goes again with the document's text in place of the PDF
+```
+
+The review list names each request that sent the text in place of the PDF, with
+its step, its role and the pages it saw as text, which are all of the PDF's
+pages:
+
+```text
+  assembly: pages_as_text: the outliner saw pages 1 to 4 as text, not as PDF pages, because the request with the PDF was longer than the model's context window
+  schema: pages_as_text: the proposer saw pages 1 to 4 as text, not as PDF pages, because the request with the PDF was longer than the model's context window
+```
+
+A range's answer that gives a region or a page range outside its own pages is
+kept on its own pages only, and each such problem goes on the review list with
+`survey` as its step, such as
+`regions: a region is on page index 0, but this request's page indexes are 2-3`.
+`pdf_survey.json` lists each range in `ranges`, and a chain's answer file in
+`assembly/` lists each window in `windows`. `report.html` shows the survey's
+page ranges and a row for each chain window. See
+[pdf_survey.json](../outputs/#pdf_surveyjson).
+
+Some runs still stop with an error, and the command exits with code 1:
+
+- When the text alone is too long for the outline or the domain schema, the run
+  stops with an `AssemblyError` or a `SchemaError` that starts like this:
+
+  ```text
+  Outline, outliner: the document's text is too long for one request to the assembly model, anthropic:claude-opus-5-5, even with no PDF.
+  ```
+
+  Choose a model with a larger context window for that step, with
+  `advanced.assembly.model` or `advanced.schema.model`.
+
+- When the request for one page of the survey, or for a window of two pages of a
+  chain, is still too long, the run stops with the provider's error, a
+  `ProviderError`. Its message adds that one page is the smallest range the
+  survey can send, or that two pages are the smallest window of a chain. The
+  same goes for a chain verifier's request that is too long.
+- Other requests are not split. Page extraction sends up to three page images in
+  each request, or up to five with `advanced.extraction.neighbor_pages` set to
+  2, and page-break verification sends two. Each image is sized to fit both
+  providers' image limits. Projection sends text only, and cuts a window of more
+  than 60,000 printed characters into chunks at unit boundaries, one request
+  each. If a provider rejects one of these requests, the run stops with a
+  `ProviderError`.
+- pydelity sends a request in parts or as text only when the provider says that
+  it is longer than the model's context window. A PDF the provider rejects for
+  its file size or its page count stops the run with a `ProviderError`, with the
+  provider's own message in `provider_message`. Check your provider's
+  documentation for its current limits on PDF size and pages.
+
+A rejected request reports no usage, so it adds nothing to `cost.jsonl`. Each
+range, window or text request is held to `max_cost` on its own before it is
+sent, and `cost.jsonl` names a range's pages or a window's page indexes in its
+`target`. The cost estimate doesn't know that a request will be cut or sent as
+text, so it still prices the whole PDF and every page image. A rerun with
+unchanged inputs reuses the survey, the chains, the outline and the domain
+schema made this way, and asks the model nothing for them. Ranges and windows
+are not saved one by one, so a run that stops part way through them asks for all
+of them again.
 
 ## Failed requests and retries
 

@@ -459,21 +459,21 @@ it, and the two runs can overwrite each other's files.
 Every error pydelity raises on purpose is a `pydelity.PydelityError`, so one
 `except` clause catches them all. Each kind also has its own class:
 
-| Error                 | When                                                                                                                                                                |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ConfigError`         | A setting is invalid, such as a PDF path that doesn't exist, the config file can't be read, or your domain schema or an edited `schema_proposed.json` fails a check |
-| `PdfError`            | The PDF is empty, password-protected or can't be opened                                                                                                             |
-| `MissingApiKeyError`  | The API key for a step's model provider is not set                                                                                                                  |
-| `BudgetExceededError` | The run could go over `max_cost` and `allow_over_max_cost` is not set                                                                                               |
-| `ProviderError`       | The provider rejected a request or kept failing after its retries                                                                                                   |
-| `SurveyError`         | The survey's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                                  |
-| `ExtractionError`     | A page's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                                      |
-| `PageBreakError`      | A page break's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                                |
-| `AssemblyError`       | Assembly's model or its verifier refused, ran out of output tokens or never gave a usable answer, or the document wouldn't hold every piece of page content once    |
-| `TranslationError`    | Translation's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                                 |
-| `SchemaError`         | The domain schema's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                           |
-| `ProjectionError`     | Projection's model or its verifier refused, ran out of output tokens or never gave a usable answer for a window                                                     |
-| `OutputError`         | `load` can't read the output folder, or a run finds a damaged line in `cost.jsonl` before its last                                                                  |
+| Error                 | When                                                                                                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ConfigError`         | A setting is invalid, such as a PDF path that doesn't exist, the config file can't be read, or your domain schema or an edited `schema_proposed.json` fails a check                                                       |
+| `PdfError`            | The PDF is empty, password-protected or can't be opened                                                                                                                                                                   |
+| `MissingApiKeyError`  | The API key for a step's model provider is not set                                                                                                                                                                        |
+| `BudgetExceededError` | The run could go over `max_cost` and `allow_over_max_cost` is not set                                                                                                                                                     |
+| `ProviderError`       | The provider rejected a request or kept failing after its retries                                                                                                                                                         |
+| `SurveyError`         | The survey's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                                                                                        |
+| `ExtractionError`     | A page's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                                                                                            |
+| `PageBreakError`      | A page break's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                                                                                      |
+| `AssemblyError`       | Assembly's model or its verifier refused, ran out of output tokens or never gave a usable answer, the document wouldn't hold every piece of page content once, or the document's text is too long for one outline request |
+| `TranslationError`    | Translation's model or its verifier refused, ran out of output tokens or never gave a usable answer                                                                                                                       |
+| `SchemaError`         | The domain schema's model or its verifier refused, ran out of output tokens or never gave a usable answer, or the document's text is too long for one request                                                             |
+| `ProjectionError`     | Projection's model or its verifier refused, ran out of output tokens or never gave a usable answer for a window                                                                                                           |
+| `OutputError`         | `load` can't read the output folder, or a run finds a damaged line in `cost.jsonl` before its last                                                                                                                        |
 
 ```python
 import pydelity
@@ -487,9 +487,12 @@ except pydelity.PydelityError as error:
 ```
 
 `ProviderError` keeps the provider's own message in `provider_message`, and the
-HTTP status in `status_code`. An error from page extraction names the page. A
-`PageBreakError` names the break, and a `ProviderError` from page-break
-verification names the page before the break. An `AssemblyError` or
+HTTP status in `status_code`. `context_window_exceeded` is `True` when the
+provider rejected the request as longer than the model's context window and the
+step could not cut it into smaller requests. See
+[Large PDFs](../models-and-providers/#large-pdfs). An error from page extraction
+names the page. A `PageBreakError` names the break, and a `ProviderError` from
+page-break verification names the page before the break. An `AssemblyError` or
 `TranslationError` names the request's role and what it was about, such as a
 chain, the outline or a batch of texts. A `SchemaError` names the request's
 role, `proposer`, `mapper` or `verifier`. A `ProjectionError` names the window

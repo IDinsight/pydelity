@@ -26,18 +26,29 @@ The contents of `pdf_survey.json`: the checked survey of one PDF.
 - `inputs` (object ([`inputs`](#inputs)); required): What the survey was made
   from.
 - `issues` (list of objects ([`issues[]`](#issues)); required): The review list:
-  each failure still on the kept answer; then its hint differences, unless the
-  verifier passed the answer or its correction was kept; then the verifier's
-  problems, when its correction was not kept. The `hints` list keeps every hint
-  difference either way.
+  each failure still on the kept answer; for a survey in ranges, each failure of
+  a range's regions, rotation, page numbering or writing-direction checks not
+  listed yet, such as a region the range's answer put outside its pages, which
+  the kept answer leaves out; then its hint differences, unless the verifier
+  passed the answer or its correction was kept, or for a survey in ranges, the
+  range that holds the difference's page; then the verifier's problems, when its
+  correction was not kept. The `hints` list keeps every hint difference either
+  way.
 - `profile` (object ([`profile`](#profile)); required): How the PDF's pages are
   laid out, for later steps.
 - `proposal` (object ([`proposal`](#proposal)); required): The rest of the
   model's answer.
+- `ranges` (list of objects ([`ranges[]`](#ranges)); required): Each range of
+  pages the survey asked about, or the verifier reviewed, in order. Empty when
+  every request carried the whole PDF. `checks`, `hints`, `profile` and
+  `proposal` describe the combined answer, which joins each range's regions and
+  page ranges on its own pages.
 - `schema_version` (string; required): The version of this file's schema,
   `"MAJOR.MINOR"`.
 - `verification` (object ([`verification`](#verification)) or null; required):
-  The verifier's review; `None` when no verifier reviewed the survey.
+  The verifier's review of the whole PDF's answer; `None` when no verifier
+  reviewed the survey, or when it reviewed the survey in ranges, whose entries
+  in `ranges` hold the reviews.
 
 ## `checks[]`
 
@@ -119,14 +130,14 @@ A problem a person should review.
   `containers`, `captions` or one of `reading_order`, `artifacts`,
   `form_fields`, `text_dropped`, `text_added`, `images_dropped` or
   `no_matching_label` or one of `shape`, `places`, `citations`, `verbatim` or
-  one of `values_differ`, `domain_invalid` or one of `keywords`, `keys`,
-  `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`, `parts`,
-  `paths`, `reach` or one of `labels`, `regions`, `rotation`, `page_numbering`,
-  `artifacts`, `writing_direction`, `languages`, `artifact_label` or one of
-  `rotation_differs`, `page_number_differs` or one of `translations`,
-  `plain_versions` or `verifier`; required): What found the problem: a check, a
-  hint or another source. `step` says whose, since two steps can have checks and
-  hints of the same name.
+  one of `values_differ`, `domain_invalid`, `window_uncited` or one of
+  `keywords`, `keys`, `printed_keys`, `verbatim`, `enums`, `other_text`,
+  `sections`, `parts`, `paths`, `reach` or one of `labels`, `regions`,
+  `rotation`, `page_numbering`, `artifacts`, `writing_direction`, `languages`,
+  `artifact_label` or one of `rotation_differs`, `page_number_differs` or
+  `pages_as_text` or one of `translations`, `plain_versions` or `verifier`;
+  required): What found the problem: a check, a hint or another source. `step`
+  says whose, since two steps can have checks and hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
@@ -140,7 +151,9 @@ A problem a person should review.
   `field`, the `kept` and `verifier` values, and the `item`, `entry` and `cell`
   where they apply. A `box_forms_differ` issue gives the box's ID on the page
   before the break and on the page after it (`earlier`, `later`), and the
-  `verdict` that records it, `kept` or `verifier`.
+  `verdict` that records it, `kept` or `verifier`. A `pages_as_text` issue gives
+  the `agent` whose request carried the document's text in place of the PDF and
+  the first and last page indexes it covers (`pages`).
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
 - `message` (string; required): What is wrong.
@@ -187,6 +200,23 @@ The model's answer that is not part of the profile.
   layout.
 - `regions` (list of objects ([`proposal.regions[]`](#proposalregions));
   required): Areas of single pages the model labeled.
+
+## `ranges[]`
+
+One range of pages that the survey asked about, or reviewed, on its own.
+
+- `attempts` (integer; required): How many answers the model that gave the
+  range's kept answer gave: the surveyor's for the range, or for the larger
+  range or whole PDF the range was cut from for the verifier, and the verifier's
+  when its correction was kept.
+- `checks` (list of objects ([`checks[]`](#checks)); required): The result of
+  each check on the range's kept answer, C1 to C8 in order, with its page-tied
+  fields inside the range and its other fields checked with the survey of the
+  earlier ranges.
+- `first_page_index` (integer; required): The range's first page (0-based).
+- `last_page_index` (integer; required): The range's last page, inclusive.
+- `verification` (object ([`verification`](#verification)) or null; required):
+  The verifier's review of the range's answer; `None` when the verifier is off.
 
 ## `verification`
 
