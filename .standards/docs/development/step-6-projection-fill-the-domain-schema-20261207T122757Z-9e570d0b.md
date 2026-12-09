@@ -2191,7 +2191,7 @@ Evidence (2026-12-09, working tree on `6885da5` with this step uncommitted):
 
 ### DEV-021 — `shape`: the way down above the window's node, and required values on records only the window gives
 
-`Status`: `IN_PROGRESS` `Depends On`: `DEV-020` `Acceptance`: `AC-001, AC-002`
+`Status`: `DONE` `Depends On`: `DEV-020` `Acceptance`: `AC-001, AC-002`
 
 **Goal**
 
@@ -2204,26 +2204,28 @@ record only that window gives leaves out a required property with no empty value
 **Affected Area**
 
 - `MODIFY` `src/pydelity/projecting/validators.py`:
-  - The walk records each target location.
-  - The way-down rule: outside every target, a record gives only its citation
-    property, each property whose value holds a target, and, as an item of an
-    array told apart by key fields, those fields. Any other property whose value
-    is not `null` is a `shape` failure, whose message says that the window's
-    content goes at the window's node or inside it and that above it the answer
-    cites the context heading of the record the content belongs to.
-  - Records only the window gives: in a window not cut into chunks, each item at
-    or below the target of an array told apart by places, and every record
-    inside one, gives each property that one of its object nodes requires and
-    whose nodes allow no empty value by the fill's rule (`_empty_value`). A
-    missing one is a `shape` failure naming the record and the property. Other
-    records stay as they are.
+  - The way-down rule (design `04f71e5`): outside every target, the answer gives
+    no content. A string, number, boolean, copy or quote there, other than in a
+    record's citation property or a key field of an item told apart by key
+    fields, is a `shape` failure at its own JSON Pointer, whose message says
+    that the window's content goes at the window's node or inside it and that
+    above it the answer cites the context heading of the record the content
+    belongs to. `null`, arrays and records pass.
+  - Records only the window gives: in a window not cut into chunks, each
+    outermost item at or below the target of an array told apart by places is
+    walked again, with each property its nodes require that has no empty value
+    by the fill's rule (`_empty_value`) counted as required, so an `anyOf`
+    choice fits only when it has them. Each property missing in that walk is a
+    `shape` failure naming the record and the property. The answer's own walk
+    chooses its kinds as before.
   - The check functions learn whether the window is cut into chunks. The merge's
     and `window_uncited`'s walks find the same records and arrays as before.
 - `MODIFY` `src/pydelity/projecting/prompts.py`: the instructions add, as
   **Requests** lists: above the window's node, cite the context heading of the
   record the window's content belongs to; give every required field with no
   empty value of an item at or below the window's node of an array told apart by
-  places, and of everything inside one. `PROMPT_VERSION` stays 1.
+  places, and of everything inside one, for the kind it is when the form gives
+  several. `PROMPT_VERSION` stays 1.
 - `MODIFY` `src/pydelity/projecting/projection.py` only if the window's chunk
   count must pass through `WindowRequest.checks`.
 
@@ -2239,6 +2241,9 @@ answer file found through `domain.json`'s `answers`), with no model request:
   made its heading the lesson block's `subject` (`u-p0144-025`).
 - IMNCI answers that give `heading` and `parent_heading` at their target pass
   the way-down rule.
+- The IRS 1040A fixture's `{"dependents": []}` and Tester's `anyOf` paragraph
+  (`test_a_record_under_any_of_is_labeled_with_the_kind_whose_required_fields_it_has`)
+  pass `shape`.
 - A count of `shape` failures per run, before and after, shows which windows a
   new run would send back.
 
@@ -2299,6 +2304,60 @@ Suspended Assignment 2).
     the check reads them only for records only the window gives.
   - Neither rule changes `AnswerWalk.problems`, so choosing an `anyOf` choice,
     the merge and `window_uncited` read the answer as before.
+
+Evidence (2026-12-09, working tree on `04f71e5` with this step uncommitted,
+after frame 2's revised **Checks**):
+
+- `uv run ruff check src`, `uv run ruff format --check src`, `uv run ty check`,
+  `uv run interrogate src` (100%): passed.
+- `KEEP_GOING=1 just test`: 534 passed, 1 failed; doctests 90 passed, 1 skipped.
+  The one failure is
+  `test_a_record_above_the_window_in_an_array_with_no_x_key_must_cite_a_place`:
+  its second answer gives the quote at `/grades/0/grade` above the window's node
+  `/properties/grades/items/properties/note`, which the revised way-down rule
+  fails at that pointer, so the answer is sent back again. Tester updates the
+  test. The IRS 1040A fixture's `{"dependents": []}` and the `anyOf` paragraph
+  of
+  `test_a_record_under_any_of_is_labeled_with_the_kind_whose_required_fields_it_has`
+  now pass, so the other ten tests pass again.
+- `dev021_shape.py` on the ten real runs' saved answers, with no model request:
+  the same failures as the first version of the rules, in walk order. Pulaar
+  fails 473 of 1,267 answers with 624 failures: 607 way-down failures (the
+  lesson block's `subject`, 468, and the activity's `title`, 135, given as
+  copies above activity and step windows), 16 illustrations without
+  `description` (among them `projection/window-f9258de072ee82d7.json`), one
+  lesson block without `subject` (`section:u-p0046-005`). The slide deck fails 5
+  of 34 answers (`slide_title` above the node in `program_slides`). The other
+  eight runs, IMNCI among them, fail none. A new run would send those 478
+  answers back once or more.
+- `walk_answer` spot checks (scratch, keyed `orders` with the window at
+  `/properties/orders/items/properties/body`): a key field's copy above the
+  node, a record that gives only citations, an empty array and `null` give no
+  content above the target; `title` above the node fails at `/orders/0/title`; a
+  string in `tags` fails at `/tags/0`.
+
+**Implementation Notes**
+
+- The answer's walk records each string, number, boolean, copy or quote outside
+  every target (`AnswerWalk.outside`), with the key fields of items above the
+  target exempt with whatever they hold, and each outermost record at or below
+  the target that is an item of an array told apart by places
+  (`AnswerWalk.own_items`).
+- `_unfilled_failures` walks each such item again with `complete=True`, where a
+  record also needs each required property with no empty value (`_allows_empty`,
+  cached by node pointers across the items). Its `missing` gives the failures;
+  its other problems are dropped.
+- `run_projection_checks` reads `window.chunks`, so `projection.py` is
+  unchanged.
+- For Tester: no test covers the way-down rule at a value's own pointer (copy,
+  quote, string, number, boolean above the target; `null`, empty arrays,
+  citation-only records and key fields passing), records only the window gives
+  (a required property with no empty value missing; one with an empty value
+  missing; nested records; a window cut into chunks exempt; an `anyOf` record
+  needing one kind's fields), or the two new instructions.
+- For Documenter: the projector instructions now say that objects above the node
+  cite their own record's context heading, and that required fields with no
+  empty value are given on items only the window gives.
 
 ---
 
@@ -2532,6 +2591,11 @@ IMNCI's first section headings.
     though the instructions call it the property that leads down.
   - DEV-021's progress notes give the evidence. DEV-020 stays `DONE`. DEV-021
     stays `IN_PROGRESS` with its code uncommitted, and DEV-022 waits.
+- Frame 2 closed (2026-12-09, design `04f71e5`, `RESUME` to `DEVELOPING`):
+  DEV-021's Affected Area and Expected Outcome now follow the revised
+  **Checks**. The step's files, dependencies and purpose are unchanged, so this
+  is bookkeeping with no reapproval. DEV-021 resumes from Suspended
+  Assignment 2.
 
 ### Suspended Assignment 1
 

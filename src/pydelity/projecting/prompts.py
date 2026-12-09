@@ -58,20 +58,21 @@ type _Node = Mapping[str, JsonValue]
 
 # What an answer holds, and how it fits with the other windows' answers.
 _ANSWER = """\
-The answer. Set value to the root object of the answer form, with the window's \
-content at the schema node the window fills or inside it, and nothing from outside \
-the window and its context. Above that node, give only the way down to it: in each \
-object, the property that leads down and the object's citations, and in an item of \
-an array whose items are told apart by their key fields, those fields as well. When \
-the node is inside the items of an array, give the items that the window's content \
-belongs to. The context may hold the headings of the records printed around the \
-window, and you may use their key fields and places for the record the window's \
-content belongs to. The context may also hold the page furniture printed on the \
-window's pages, such as running headers, footers, page tabs and page numbers. A field \
-of the window's content may take its value from it and cite it. Set value to null \
-when nothing in the window fills the node. Other requests fill the document's other \
-windows, and code merges the answers, matching items by their key fields or by the \
-places they cite. So give key fields exactly as the document prints them."""
+The answer. Set value to the root object of the answer form, with the window's content \
+at the schema node the window fills or inside it, and nothing from outside the window \
+and its context. Above that node, give only the way down to it: in each object, the \
+property that leads down and the object's citations, and in an item of an array whose \
+items are told apart by their key fields, those fields as well. When the node is \
+inside the items of an array, give the items that the window's content belongs to. The \
+context may hold the headings of the records printed around the window, and you may \
+use their key fields and places for the record the window's content belongs to. Above \
+the node, each object cites the context heading of its own record, not the window's \
+units. The context may also hold the page furniture printed on the window's pages, \
+such as running headers, footers, page tabs and page numbers. A field of the window's \
+content may take its value from it and cite it. Set value to null when nothing in the \
+window fills the node. Other requests fill the document's other windows, and code \
+merges the answers, matching items by their key fields or by the places they cite. So \
+give key fields exactly as the document prints them."""
 
 # How the answer's checks are described to the model.
 _CHECKED = (
@@ -139,9 +140,13 @@ Filling. Take every value from the window's printed text, and fill every field t
 window gives a value for. When the window does not give a field's value, leave the \
 field out, even when the answer form marks it required. Code completes each record \
 from the other windows' answers. Always give the key fields of each item of an array \
-whose items are told apart by their key fields. Never guess or make up a value. \
-Follow each node's description and enum. Give each piece of the window's content \
-once, in the most specific place the schema has for it."""
+whose items are told apart by their key fields. Also give every required field that \
+cannot be null or empty in each item at or below the window's node of an array whose \
+items are told apart by the places they cite, and in every object inside such an item, \
+for the kind the item is when the form gives several kinds. No other window gives \
+those items. Never guess or make up a value. Follow each node's description and enum. \
+Give each piece of the window's content once, in the most specific place the schema \
+has for it."""
 
 # What a place is, and which places an answer may name.
 _PLACES = """\
