@@ -7,8 +7,8 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 `Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
-`NONE`
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -1920,6 +1920,95 @@ Evidence (2026-12-08, working tree on `324b19a`; tools from `.venv/bin`):
   DEV-011 records (`window_uncited` now listed); no test covers the window rows,
   the range rows or the `pages_as_text` rows in the report.
 
+### DEV-018 — Too-long stop messages name a setting the user can set
+
+`Status`: `DONE` `Depends On`: `DEV-014, DEV-015, DEV-016` `Acceptance`:
+`AC-042, AC-047, AC-049`
+
+**Goal**
+
+The three errors that stop a run on a request too long for the model's context
+window end with a setting the user can change. They now say `Set survey_model`,
+`Set assembly_model` or `Set schema_model`, which are `Config` properties, not
+settings.
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/assembling/llm.py`: `_cannot_cut` (a chain window of
+  two pages) and `run_with_pdf_or_text`'s text-form stop name
+  `advanced.<step>.model`, which sets the step's model whatever `model` holds.
+- `MODIFY` `src/pydelity/surveying/survey.py`: `_cannot_cut` (a one-page range)
+  names `model`, since the survey has no setting of its own for its model.
+
+**Expected Outcome**
+
+The text-form stop ends with
+`Set advanced.assembly.model to a model with a larger context window.` (or
+`advanced.schema.model` for the domain schema), the chain's two-page stop with
+`Set advanced.assembly.model to ...`, and the survey's one-page stop with
+`Set model to a model with a larger context window.` Everything before that
+sentence is unchanged, so the tests and docs that quote the messages still
+match.
+
+**Self-Check**
+
+Lint, format, `ty` and `interrogate`; `tests/pydelity/test_context_window.py`
+and the suite; the three messages printed from stand-in runs that reject each
+request (no spend).
+
+Evidence (2026-12-09, working tree on `924efbd` with this step uncommitted;
+tools from `.venv/bin`):
+
+- `ruff check src`, `ruff format --check src`, `ty check`: all passed.
+  `interrogate src`: 100%, passed.
+- `pytest -q -p no:randomly tests/pydelity/test_context_window.py`: 9 passed.
+  Its assertions quote the messages only up to the sentence this step changes.
+- `pytest -q -n 8 -p no:randomly tests`: 534 passed.
+  `pytest --doctest-modules src`: 87 passed, 1 skipped.
+- A scratch pytest file outside the repository, loading `tests/conftest.py` and
+  `tests/pydelity/conftest.py` as plugins, ran the stand-in with no spend: the
+  four-page `long_pdf` with every outliner, proposer or joiner request rejected
+  as too long, and a two-page `blank_pdf` with every survey request with a PDF
+  rejected. The messages end:
+  - outliner, `AssemblyError`:
+    `... to the assembly model, anthropic:claude-opus-5-5, even with no PDF. Set advanced.assembly.model to a model with a larger context window.`
+  - proposer, `SchemaError`:
+    `... to the schema model, anthropic:claude-opus-5-5, even with no PDF. Set advanced.schema.model to a model with a larger context window.`
+  - joiner, `ProviderError`:
+    `... joiner, u-p0000-002, page indexes 0 to 1. Two pages are the smallest window of a chain's pages. Set advanced.assembly.model to a model with a larger context window.`
+  - surveyor, `ProviderError`:
+    `... (1 page, 518 bytes). One page is the smallest range the survey can send. Set model to a model with a larger context window.`
+
+**Implementation Notes**
+
+- `advanced.<step>.model` is named for assembly and the domain schema because it
+  sets that step's model whatever `model` holds, and changes no other step.
+- The docs quote these messages only up to the changed sentence and already name
+  `model` and `advanced.<step>.model`, so no page changes.
+
+### DEV-019 — The package description names projection
+
+`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-032`
+
+**Goal**
+
+`pyproject.toml`'s `description`, which PyPI shows, lists projection with the
+other steps, within PyPI's 512-character limit.
+
+**Affected Area**
+
+- `MODIFY` `pyproject.toml`: `[project] description`.
+
+**Expected Outcome**
+
+The description names filling the domain schema from the document after the
+domain schema, and is at most 512 characters.
+
+**Self-Check**
+
+The description's length from `tomllib`; `just build`, whose
+`twine check --strict` reads the metadata.
+
 ---
 
 ## Plan Notes
@@ -2043,6 +2132,18 @@ Evidence (2026-12-08, working tree on `324b19a`; tools from `.venv/bin`):
   array keys, the merge and `citations` (each correction's notes list what is
   untested). So frame 2's `RerunThrough` is `TESTING`, and Developer hands off
   forward to Tester. Frame 1 stays below it with `RerunThrough` `DOCUMENTING`.
+- Recovery frame 1 (user rework before final review, from `REVIEWING_FINAL`,
+  owner `DEVELOPING`, resume at `REVIEWING_FINAL`), 2026-12-09: the user asked
+  for two corrections from the documentation record's observations. DEV-018
+  makes the too-long stop messages name `model` or `advanced.<step>.model` in
+  place of the `Config` properties `survey_model`, `assembly_model` and
+  `schema_model` (`AC-042`). DEV-019 adds projection to `pyproject.toml`'s
+  description (`AC-032`). Both are new steps, since no step's approved outcome
+  covers the setting a message names or the package description, and both carry
+  out the user's own rework request word for word, so they need no separate
+  approval. DEV-001 to DEV-017 keep their status and evidence; the messages
+  quoted in DEV-014's, DEV-015's and DEV-016's evidence are the ones before
+  DEV-018. Stepwise pauses apply: DEV-018, then DEV-019.
 
 ### Suspended Assignment 1
 

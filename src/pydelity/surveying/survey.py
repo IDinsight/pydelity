@@ -516,7 +516,7 @@ def _cannot_cut(error: ProviderError) -> ProviderError:
 
     return ProviderError(
         f"{error} One page is the smallest range the survey can send. Set "
-        "survey_model to a model with a larger context window.",
+        "model to a model with a larger context window.",
         context_window_exceeded=True,
         model=error.model,
         provider=error.provider,

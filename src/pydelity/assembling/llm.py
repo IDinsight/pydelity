@@ -427,7 +427,7 @@ def _cannot_cut(error: ProviderError, *, step: str) -> ProviderError:
 
     return ProviderError(
         f"{error} Two pages are the smallest window of a chain's pages. Set "
-        f"{step}_model to a model with a larger context window.",
+        f"advanced.{step}.model to a model with a larger context window.",
         context_window_exceeded=True,
         model=error.model,
         provider=error.provider,
@@ -1483,8 +1483,8 @@ async def run_with_pdf_or_text[OutputT](  # noqa: PLR0913 - the request's forms 
             raise
         raise _ERROR_TYPES[model.step](
             f"{where}: the document's text is too long for one request to the "
-            f"{model.step} model, {setting}, even with no PDF. Set {model.step}_model "
-            "to a model with a larger context window."
+            f"{model.step} model, {setting}, even with no PDF. Set "
+            f"advanced.{model.step}.model to a model with a larger context window."
         ) from error
     return PdfOrText(as_text=True, result=result)
 
