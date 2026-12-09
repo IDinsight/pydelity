@@ -1,8 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
-`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
-`PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -28,8 +27,9 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
-`Full verification complete for frame 1's rerun on 1a3570b: three tests of replaced rules updated, nine new scenarios (user-approved increase) cover DEV-020 to DEV-022, 542 tests pass, and lint, build and prek pass. AC-031, AC-032 and AC-044 wait for Documenter, AC-038 and AC-046 for the user's real runs. Frame 1 continues through DOCUMENTING.`
+`Kind`: `FORWARD` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`: `NONE`
+`Reason`:
+`Implementation review passed (fifth pass, fc7ad25) with no material findings: the projection corrections for the final review's F-005 to F-008 follow the revised design, and the saved real-run data shows each one. AC-031 (the generated projection-checks page is wrong in places; see the review's later dependencies), AC-032 and AC-044 wait for Documenter; AC-038 and AC-046 for the user's real runs in final review. Frame 1 continues to its RerunThrough, DOCUMENTING.`
 
 ## Recovery
 

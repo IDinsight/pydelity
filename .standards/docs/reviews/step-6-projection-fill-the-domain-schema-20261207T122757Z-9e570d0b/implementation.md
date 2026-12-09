@@ -11,180 +11,182 @@ ReviewKind: IMPLEMENTATION
 
 ## Assessed Inputs and Scope
 
-This is the fourth pass. Recovery frame 2 (this review's F-006 and F-007) is
-closed, and the review resumes inside recovery frame 1 (the final review's F-001
-to F-005), whose rerun goes through `DOCUMENTING`. The third pass ended on
-`47fd2e8` with F-006 and F-007 open. Since then the design, plan, verification
-report and five source and test files changed. The scope did not.
+This is the fifth pass, a rerun inside recovery frame 1: the final review's
+`final-deliverable.md#F-005` to `final-deliverable.md#F-008` (in this folder),
+routed to Architect, with `RerunThrough` `DOCUMENTING` and `ResumeAt`
+`REVIEWING_FINAL`. The fourth pass ended on `1f5f866` with no open
+finding. Since then the user's rework (DEV-018, DEV-019) and Documenter's docs
+landed, the final review ran the real runs, and Architect, Developer and Tester
+corrected projection for those four findings. The scope did not change.
 
 - Cycle mode `STANDARD`, completion policy `FULL_DELIVERABLE`, project mode
   `BROWNFIELD`. Current acceptance set: AC-001 to AC-036, AC-038, AC-041 to
-  AC-050. Retired: AC-037 (replaced by AC-038), AC-039 (by AC-047), AC-040 (by
-  AC-049).
+  AC-050. Retired: AC-037, AC-039, AC-040.
 - Contract (git blob, first 12 characters):
   - Scope
     `.standards/docs/scope/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
     `482815d293b4` (unchanged).
   - Design
     `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-    `f3ab1cedc2d2` (was `a24954c946f8`). `e18ec52` adds the array-key rule to
-    **Walking an answer** and **Merge**, a technical criterion for AC-010,
-    AC-011 and AC-015, and two risks.
+    `5768498b8ec7` (was `f3ab1cedc2d2`). `6885da5` and `04f71e5` change
+    **Places**, **Placement and windows**, **Requests**, **Checks** (`shape`'s
+    way-down rule and records-only-the-window-gives rule) and **Merge** (the
+    places that can identify an item), with new technical criteria under AC-001,
+    AC-002, AC-011, AC-013 and AC-016.
   - Plan
     `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-    `09308c5c9549`: `COMPLETE`, cadence `AFTER_IMPLEMENTATION`, increment
-    `NONE`, DEV-001 to DEV-017 `DONE`.
+    `3e2e9436c82c`: `COMPLETE`, cadence `AFTER_IMPLEMENTATION`, increment
+    `NONE`, DEV-001 to DEV-022 `DONE`.
   - Verification report
     `.standards/docs/verification/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-    `07ef9563bc34`: `COMPLETE`, `REVERIFY`, purpose `FULL`, target `NONE`.
-  - Final review `final-deliverable.md` in this folder `8a8aa1a5cbca`; context
-    `.standards/CONTEXT.md` `f1ed59cd42a7` (both unchanged).
-- Range: `47fd2e8..1f5f866` on `tz6/step6`, five commits after this report's
-  own `637c8df`: `26c25cf` (F-006), `e18ec52` (design, recovery frame 3 under
-  Architect), `36e5787` (array keys), `55354b7` (F-007), `1f5f866` (tests). The
-  workflow moves in `STATE.md` across these commits are legal: frame 3 pushed
-  and popped by Architect, frame 2's rerun through `TESTING`, then `RESUME`
-  here. The whole branch is `main...HEAD`, merge base `477d215`. The tree is
-  clean apart from this report.
-- Changed source blobs at HEAD: `projecting/merging.py` `209694eb7713`,
-  `projecting/validators.py` `acec01d1577a`, `surveying/survey.py`
-  `2b085c205850`, `surveying/schemas.py` `a48920fe80da`. Tests:
-  `tests/pydelity/projecting/test_projection.py` `ebe382e37407`,
-  `tests/pydelity/test_context_window.py` `a543ad22e015`, the blobs the
-  verification report names. `assembling/llm.py` `e6d35d2b3a07` is unchanged.
+    `afed926913d8`: `COMPLETE`, `REVERIFY`, purpose `FULL`, target `NONE`.
+  - Final review `final-deliverable.md` in this folder `e1396726d262` (findings
+    `final-deliverable.md#F-005` to `final-deliverable.md#F-008` read as the defects being corrected); documentation record
+    `.standards/docs/documentation/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
+    `ff31a941ee1d`; context `.standards/CONTEXT.md` `f1ed59cd42a7` (unchanged).
+- Range: `1f5f866..fc7ad25` on `tz6/step6`. Code changes: `bcf4aa9` (DEV-018,
+  stop messages), `f2e9f39` (DEV-019, package description), `98ef642`
+  (DEV-020), `eab2622` (DEV-021), `1a3570b` (DEV-022), `fc7ad25` (tests, and the
+  regenerated `reference/projection-checks.md`). The rest are docs, design and
+  review records. The `STATE.md` moves since `816b368` are legal: frame 1 pushed
+  by the final review, Architect's forward to `DEVELOPING` with `RerunThrough`
+  `DOCUMENTING`, frame 2 pushed and popped by Architect during DEV-021, then
+  `DEVELOPING` to `TESTING` to here. The whole branch is `main...HEAD`. The tree
+  is clean apart from this report.
+- Changed source blobs at HEAD: `projecting/places.py` `9320d5adfb31`,
+  `projecting/merging.py` `7b38358a63f2`, `projecting/validators.py`
+  `131d54ef2cbe`, `projecting/prompts.py` `da1d8042007d`,
+  `projecting/projection.py` `4dea03d26a97`. Tests:
+  `tests/pydelity/projecting/test_projection.py` `5ab1eed14968`,
+  `tests/pydelity/projecting/conftest.py` `c639dd936314`, the blobs the
+  verification report names. DEV-018's `assembling/llm.py`,
+  `surveying/survey.py` and DEV-019's `pyproject.toml` were assessed by the
+  final review on `b9d5751` and are unchanged since.
+- Real-run data: `pydelity-output/real-0.6.0c/default/` (gitignored), the ten
+  runs the final review checked, read only (`document.json`,
+  `schema_notes.json`, `domain.json`, `projection/*.json`).
 - User style `.standards/user-styles/reviewer/tony.md` (`f522cb51e7db`): no
-  backwards compatibility. Breaks with earlier files are not findings. No
-  compatibility code was found in the added lines.
+  backwards compatibility. Saved answers and `domain.json` from earlier builds
+  changing is not a finding. No compatibility code was found in the added
+  lines.
 - Project references loaded: `NONE` (`.standards/project-references/reviewer/`
   does not exist).
 - Session: this chat began with the Reviewer invocation and holds no authoring
-  history. No helper agents were used in this pass. The third pass's scripts
-  were copied to `/private/tmp/claude-501/s/125279355374/scratchpad/` (`proj/`,
-  `survey/`) and rerun there. The authoring sessions' models are not known.
-- Inspected by me: every source and test change in the range, the design
-  change, the proposing step's `x-key` rule (`proposing/validators.py`
-  `check_keys`), the survey's other joins (`_range_request`, `_joined`), and the
-  merge's other array paths (`_settle`, `_groups`, `_segment`). Not
-  re-inspected: code outside the range, whose third-pass conclusions stand
-  because it did not change and the full suite passes.
+  history. No helper agents were used. Scripts are in
+  `/private/tmp/claude-501/s/997862350909/scratchpad/`. The authoring sessions'
+  models are not known.
+- Inspected by me: every source change in `b9d5751..fc7ad25` (`places.py`,
+  `merging.py`, `validators.py`, `prompts.py`, `projection.py`), the callers and
+  readers of `Window`, `Place.position`, `AnswerWalk` and `_identify`
+  (`_window_entries`, `_context`, `_read`, `_resolve`, `_choose`, `_trial`,
+  `_window_uncited`, `_write_outputs`), `UnitFigure.description`, and the new
+  tests. Not re-inspected: code unchanged since the fourth pass or the final
+  review, whose conclusions stand because it did not change and the full suite
+  passes.
 - The scope's review rule: only defects that make delivered output wrong, lose
   money, fail a run, or break a function the acceptance review relies on, on
   input the release targets. Smaller problems are limitations.
 
 ## Contract and Evidence Assessment
 
-"Tests" are Tester's formal evidence in the verification report. "Repro" are
-my diagnostics (see **Checks and Results**).
+"Tests" are Tester's formal evidence in the verification report (N1 to N9 are
+its new scenarios). "Probe" are my diagnostics on the real runs' saved data (see
+**Checks and Results**).
 
 | Obligation / criterion | Assessed evidence | Current disposition |
 | --- | --- | --- |
-| AC-001 windows by record, unit nodes, keyed-record context | Third pass; code unchanged | Supported |
-| AC-002 validation; the fill of required properties | "fill", "nothing filled" tests; repro `p3_fill.py`; fuzz | Supported. Filled objects now take their schema node from validation, and `p3_fill.py` gives the same paths as before |
-| AC-003 citations on objects and strings | "kind by required", "citations without `x-key`" tests; repros `p2b_blocks.py`, `p2_union.py`; `fuzz_kinds.py` | Supported. F-006 resolved |
-| AC-004 places check | Third pass; code unchanged | Supported |
-| AC-005 verbatim, entry markers in quotes | Third pass; code unchanged | Supported |
-| AC-006 plain and translation | Third pass; code unchanged | Supported |
-| AC-007 pages | Third pass; code unchanged | Supported |
-| AC-008 translation change | Third pass; code unchanged | Supported |
-| AC-009 key-path IDs, `$n` | "kinds key differently" and "kept apart" tests (`$place` IDs) | Supported |
-| AC-010 merge, combined lists, `null` gives way | "kept apart" test; `_merged_rule` read; fuzz | Supported, with the new key rule. Re-grouping kept items is a limitation (below) |
-| AC-011 position keys by identifying places | "kinds key differently", "kept apart" tests; repro `p1_bridge.py` | Supported. A bridging record is a limitation (below) |
-| AC-012 order | "kept apart" test (reading order) | Supported |
-| AC-013, AC-014 coverage, retries and conflicts | "citations without `x-key`" test (sent back once); third pass | Supported |
-| AC-015 every schema the subset allows | "kind by required", "kinds key differently", "kept apart" tests; `fuzz_kinds.py` | Supported. F-006 resolved; the design's array-key criterion holds |
-| AC-016 runs to the end; `window_uncited` | Fuzz (3,000 answers, nothing raises); third pass | Supported |
-| AC-017 stops only on unusable answers | Third pass; code unchanged | Supported |
-| AC-018, AC-019, AC-020, AC-021, AC-022, AC-023, AC-024, AC-025, AC-026, AC-027, AC-028 | Second pass (code unchanged since); suite passes | Supported |
-| AC-029 `run.json` and `cost.jsonl` | "range answer off its pages" test (`record.review`); repro `s3_out_of_range_kept.py` | Supported. F-007 resolved |
-| AC-030 `report.html` | "range answer off its pages" test (failure text in the report); objects' paths from F-006's fix | Supported |
-| AC-031 reference pages | Generator run on a scratch clone | Permitted later dependency: Documenter. `scripts/generate_reference_docs.py:1472` still raises `ValueError` on the `places.py` docstring. The pages must be regenerated for the changed `validators.py` and `merging.py` docstrings too, and `just lint` and CI's changed-file check must pass |
-| AC-032 projection guide | None in this phase | Permitted later dependency: Documenter. Guide covers the corrected rules, including the array keys and `citations` on every array told apart by places; `just docs-build` passes |
-| AC-044 docs for requests too long | None in this phase | Permitted later dependency: Documenter. Guides and reference pages describe ranges, windows, the text form, the review list (now with a range's off-range failures) and the stop |
-| AC-033 mocked providers | Suite run below | Supported |
-| AC-045 too-long tests on both providers | Long-PDF tests, plus "range answer off its pages" | Supported. Depth gaps are limitations |
-| AC-034 quality gates | Suite, doctests, ruff, ty, interrogate below; Tester's `prek` and `just lint-*` runs | Supported for this phase. `just lint` waits on AC-031's generator fix |
-| AC-035 neutrality | Search of added `src` lines | Supported, no match |
-| AC-036 no process terms | Search of added lines in `src`, `tests`, `scripts` | Supported, no match |
-| AC-038 real runs | None in this phase | Permitted later dependency: the user, at sign-off, with spend from `cost.jsonl` |
-| AC-046 Pulaar run | None in this phase | Permitted later dependency: the user, at sign-off |
-| AC-041, AC-042, AC-043, AC-048, AC-049, AC-050 | Third pass; code unchanged; suite passes | Supported |
-| AC-047 survey in page ranges | "range answer off its pages" test; repros `s3_out_of_range_kept.py`, `s1`, `s2`, `s2c`, `s6`, `s7` | Supported. F-007 resolved. The verifier-cut case is a limitation |
+| AC-001 windows by record, unit nodes | Placement, "record window" tests; earlier passes | Supported |
+| AC-001 page furniture sent and as context (design criterion) | N1, N2; `place_furniture`, `_context` read; probe `probe_runs.py`, `probe_ctx.py` | Supported. Gazette: `part:u-p0000-001` at `/properties/issue` holds `u-p0000-001` to `-003`; furniture sent per run as DEV-020 claims; no sent furniture lands in a section's window in any of the ten runs |
+| AC-001 way down (design criterion) | N4; 1040A fixture in CLI, runner, report tests; `_answer_value` read | Supported. Probe: 607 way-down failures on Pulaar's old answers, 5 on the slide deck, none elsewhere |
+| AC-002 fill, validation, `domain.json` always written | "fill", "nothing filled" tests; earlier passes | Supported |
+| AC-002 records only the window gives; figure descriptions (design criterion) | N3, N9, "kind by required"; `_unfilled_failures`, `_required_problems`, `_content` read | Supported. Probe: 17 such failures on Pulaar's old answers (16 illustrations without `description`, one lesson block without `subject`), none elsewhere |
+| AC-003 citations, `objects`, `strings` | Earlier tests; suite passes | Supported |
+| AC-004 places check, furniture included | N2 | Supported |
+| AC-005, AC-006, AC-007, AC-008 | Earlier passes; code unchanged; suite passes | Supported. Window text now holds figure descriptions, which are neither plain versions nor translations |
+| AC-009 IDs | "identifying places" (`$n`), earlier tests | Supported |
+| AC-010 merge, array keys | Earlier tests; `_merged_rule` unchanged | Supported |
+| AC-011 identifying places (design criterion) | "identifying places", N5, N6, N9; `_identify`, `_place_unit`, `_unit_ids` read; probe re-merge | Supported. IMNCI's saved answers re-merge to 182 `chart_sections` (was 11), objects 1,876 to 2,065, `values_differ` 22 to 0; the other nine runs keep every object and issue count |
+| AC-012 order, furniture at its page's start | N1, N6; `unit_positions` read | Supported |
+| AC-013 coverage without furniture | N1; `coverage_sections` reads the reading flow's placements only | Supported |
+| AC-014 retries and conflicts in coverage | Earlier tests | Supported |
+| AC-015 any schema | Earlier tests; "kind by required"; the two array-key tests | Supported |
+| AC-016 runs to the end; keyed-record context through `$ref` and for key-field arrays | N7, N8; `_holding_items`, `_defs_items`, `_keyed_items` read; probe (Pulaar `part:u-p0046-004` has `u-p0046-005` in context) | Supported |
+| AC-017 stops | Earlier tests; walk and merge never raise (citations are filtered to existing places before `_place_unit`) | Supported |
+| AC-018, AC-019, AC-020, AC-021, AC-022, AC-023, AC-024, AC-025, AC-026, AC-027, AC-028 | Earlier passes; code unchanged; suite passes | Supported |
+| AC-029, AC-030 | Earlier passes; suite passes | Supported |
+| AC-031 reference pages | Generator and Prettier run on a scratch clone of HEAD: no drift | Permitted later dependency: Documenter (see below) |
+| AC-032 projection guide; package description | `guides/projection.md` unchanged since `b9d5751`; description assessed by the final review | Permitted later dependency: Documenter |
+| AC-033 mocked providers | Suite | Supported |
+| AC-034 quality gates | Suite, doctests, ruff, ty, interrogate below; Tester's `just lint`, `just test`, `just build`, `prek` on the same tree | Supported for this phase |
+| AC-035 neutrality | Search of added `src` lines | Supported. Only doctest example data names lessons; the prompts name generic page furniture |
+| AC-036 no process terms | Search of added `src`, `tests`, `scripts` lines | Supported, no match |
+| AC-038 real runs | None in this phase | Permitted later dependency: the user, in final review, on the fixed code |
+| AC-041, AC-042, AC-043, AC-045, AC-047, AC-048, AC-049, AC-050 | Earlier passes; code unchanged; suite passes | Supported |
+| AC-044 docs for requests too long | Final review checked them on `0a7ac34` | Permitted later dependency: Documenter's rerun and final review |
+| AC-046 Pulaar run | None in this phase | Permitted later dependency: the user, in final review |
 
-Technical criteria in the design: the projection rules (**Windows by record**,
-**Walking an answer**, **Merge**, **Fill**, **`domain.json`**) hold, including
-the new rule that an array is told apart by key fields only when all its array
-nodes, and every array merged at its location, give the same `x-key` naming
-fields. `domain.json`'s `objects` take their schema node from the walk of the
-filled value, which the design's "one per object in `value`" and the walk rules
-support. **Survey in page ranges** holds: a kept range answer joins on its own
-pages only. **Text in place of PDF pages**, **Chains in windows of pages** and
-**Spend and reuse of split requests** hold as in the third pass.
+Technical criteria in the design: **Places** (furniture places and positions),
+**Placement and windows** (furniture rules 2 and 3, one copy per printed text
+per path, furniture context by page, keyed-record context through `$ref` and
+always for key-field arrays), **Requests** (figure descriptions, instructions),
+**Checks** (`shape`'s two new rules, chunked windows exempt), and **Merge**
+(identifying places from the window entry's units, context headings only above
+the target, furniture never) all hold in the code as written. The earlier
+criteria hold as in the fourth pass.
 
 ## Checks and Results
 
-All from `/Users/tzz/Projects/private/idi/pydelity` on HEAD `1f5f866`, clean
+All from `/Users/tzz/Projects/private/idi/pydelity` on HEAD `fc7ad25`, clean
 tree apart from this report, macOS, Python 3.13.9 from `.venv`, 2026-12-09. No
 provider or network call was made.
 
 - `node .standards/bin/check.mjs` before starting: passed.
-- `.venv/bin/pytest --numprocesses auto -q -p no:randomly tests`: exit 0, 534
+- `.venv/bin/pytest --numprocesses auto -q -p no:randomly tests`: exit 0, 542
   passed.
-- `.venv/bin/pytest --doctest-modules src -q -p no:randomly`: 87 passed, 1
-  skipped (includes the new `_array_items`, `_array_node` and `validate_value`
-  examples).
+- `.venv/bin/pytest --doctest-modules src -q -p no:randomly`: 90 passed, 1
+  skipped.
 - `ruff check`, `ruff format --check scripts src tests` (148 files formatted),
-  `ty check`, `interrogate src` (100%): passed. A bare `ruff format --check`
-  also lists Python blocks in `.agents/` skill files and
-  `docs/src/content/docs/guides/verifiers.md`. No hook or recipe formats those,
-  and none changed in this range.
-- `just lint`: not runnable here (the uv cache is outside the sandbox). The
-  generator run directly on a scratch clone of HEAD
-  (`…/scratchpad/clone`, `.venv/bin/python scripts/generate_reference_docs.py`)
-  still raises `ValueError` at `scripts/generate_reference_docs.py:1472`
-  (`projection_checks_page`). Owned by Documenter under AC-031.
-- `prek run --all-files`: not run (its log and the uv cache are outside the
-  sandbox). Tester's run on `55354b7` with the committed tests passed, and only
-  this report changed since.
+  `ty check`, `interrogate src` (100%): passed.
+- Test validity: `src` of `b9d5751` extracted with `git archive` to
+  `…/scratchpad/oldb9/src` and put first on `PYTHONPATH`. Of the seven new and
+  three replaced tests, seven fail there (N1, N2 and N6, N3, N4, N5 and N7, N8,
+  and "identifying places"), and three pass (N9, which guards against a
+  regression, and the two replaced tests whose assertions do not depend on the
+  replaced rules), as the verification report says. All pass on HEAD.
+- Reference pages: a scratch clone of HEAD (`…/scratchpad/clone`), then
+  `scripts/generate_reference_docs.py` and `scripts/format_markdown.mjs` with
+  the pinned Prettier from prek's hook environment: exit 0, and the tree is
+  unchanged, so the committed pages are what the generator gives. What the
+  generator gives is wrong in places (AC-031 below).
+- Real-run probes, no model request:
+  - `probe_runs.py` rebuilds every run's placements and windows with
+    `place_units`, `place_furniture` and `make_windows`, re-merges the saved kept
+    answers by window ID with `merge_answers`, and runs
+    `run_projection_checks` on each. Results above (furniture, way-down and
+    records-only-the-window-gives counts, IMNCI 182 sections, the nine other
+    runs' object and issue counts equal to their saved `domain.json`). Windows
+    with no saved answer are the new furniture windows (gazette 2, Arabic 2,
+    Chinese 2, W-9 1, slide deck 15).
+  - `probe_ctx.py`: the gazette's `section:u-p0000-004` has the order heading
+    `u-p0000-009` in its context, then the page's furniture; Pulaar's
+    `part:u-p0046-004` has the next lesson's heading `u-p0046-005` and the
+    page's tabs and footer; the step window `section:u-p0144-027` has its
+    lesson's and activity's headings.
+  - `probe_dup.py`: a missing key field that is also required, on an item inside
+    a record only the window gives, gives two `shape` failures for the one field
+    (limitation below).
+- `just lint`, `just test`, `just build`, `prek run --all-files`: not run here
+  (uv's cache is outside the sandbox). Tester ran each on the same `src` and test
+  blobs, exit 0; only this report changed since.
 - Python 3.14: not run (`uv sync --offline` lacks the 3.14 wheels). CI runs it.
-- Test validity: `src` of `47fd2e8` extracted with `git archive` to
-  `…/scratchpad/old47/src` and put first on `PYTHONPATH`. The five new tests all
-  fail there for the defect each targets: wrong kind on the paragraphs, the two
-  "Grade" steps merged into one, a missing second request with the
-  `citations` failure, and region pages `[1, 0, 2]` in place of `[1, 2]`. All
-  pass on HEAD.
-- Projection repros (`…/scratchpad/proj/`), on HEAD:
-  - `p2b_blocks.py`: `/blocks/0` `/$defs/heading`, `/blocks/1`
-    `/$defs/paragraph`, no issue. `p2_union.py`: `/$defs/lesson` and
-    `/$defs/activity`, all checks pass.
-  - `p3_fill.py`: same value and paths as the third pass; filled `meta` gets
-    `/properties/grades/items/properties/meta`.
-  - `p1_bridge.py`: unchanged (the bridging limitation).
-  - `fuzz2.py` (900 random answers): no problem.
-  - `fuzz_kinds.py` (new; seeds 1 to 4, 400 iterations each): a schema whose
-    plans are `anyOf` of a lesson keying steps by `name` and an activity keying
-    them by position, and whose blocks are headings or paragraphs differing by
-    `required`. Nothing raises, IDs are unique, output is deterministic, and
-    every object without a `domain_invalid` issue validates against the kind
-    its `schema_path` names (seed 4: 1,359 steps, 585 lessons, 228 activities,
-    439 headings, 368 paragraphs).
-- Survey repros (`…/scratchpad/survey/`, paths updated to this scratchpad), on
-  HEAD:
-  - `s3_out_of_range_kept.py`, with `check_retries` 0 and 2: pages 0-3 keep
-    their own regions and `ltr`, no rotation, and `issues` lists four `regions`
-    failures, one `rotation` and one `writing_direction`, each naming the range
-    4-7.
-  - `s1_ranges_indexes.py`, `s2_verifier_ranges.py`, `s2c_nested.py`,
-    `s6_holds.py`: same results as the third pass (indexes, directions,
-    verifier ranges, nested halves, holds).
-  - `s7_cut_hides_failures.py`: unchanged (the verifier-cut limitation).
-- `node .standards/bin/check.mjs` after writing this report: see **Progress
-  and Conclusion**.
-- Superseded: the third pass's results on `47fd2e8`.
+- `node .standards/bin/check.mjs` after writing this report: see **Progress and
+  Conclusion**.
+- Superseded: the fourth pass's results on `1f5f866`.
 
 ## Findings
 
-No open findings. F-006 and F-007 are resolved in this pass. F-001 to F-005 are
-the first pass's findings, resolved in the second pass and kept for history.
+No material findings in this pass. F-006 and F-007 were resolved in the fourth
+pass, and F-001 to F-005 in the second; all are kept for history.
 
 ### F-006 — Objects of an `anyOf` record kind get the first choice's `schema_path`
 
@@ -369,89 +371,85 @@ the first pass's findings, resolved in the second pass and kept for history.
 ## Questions, Limitations, and Later Dependencies
 
 - Limitations (not findings under the scope's review rule):
-  - **Bridging record** (`p1_bridge.py`): a record citing the identifying
-    places of two kept items merges them at the next answer to that array,
-    because the merge re-groups kept items each time. The design's **Risks**
-    says it "joins the first of them only". Needs an answer that spans two
-    items; the merge lists a `values_differ`.
-  - **Arrays that change to places** (new): when a later answer makes an array
-    told apart by places, the kept items are grouped again by places, as the
-    design's **Merge** says ("the kept ones included"). Two kept items with
-    different key values that came from different windows and cite the same
-    place then merge, with a `values_differ`. Needs record kinds that key one
-    array differently and two distinct records citing one place. The proposing
-    step's schemas put `x-key` only on array nodes, so they meet this rule as
-    designed.
-  - **Verifier on a whole survey answer cut into ranges**
-    (`s7_cut_hides_failures.py`): clipping hides failures on pages past the end
-    of the PDF. Needs a whole answer kept with such a failure and a verifier
-    request too long. The verifier's ranges are cut from the whole answer, so no
-    range check fails and F-007's `_range_issues` lists nothing for this case
-    (`s7` on HEAD). It differs from AC-047's technical
-    criterion ("lists the same checks a whole answer would"); recorded for the
-    final review.
-  - **Chain windows stop after a failing window** (`assembling/llm.py:307`):
-    the chain stays split, listed as `chain_split`, even when the next window
-    would fix a failure in a continued unit. Nothing is lost and the result is
-    flagged.
-  - **Chain windows, other:** turning the verifier on reruns the windows at full
-    cost; the run summary counts a windowed chain as one review; a window's
-    verifier request that is too long, or a two-page window's retry that is too
-    long, stops the run after paid answers.
-  - **Text form:** a check retry whose conversation passes the window falls to
-    the text form and pays the first attempt again; a text-form retry that is
-    too long gives the AC-042 message; `pdf_transport` says `upload` for a
-    text-form answer; two system sentences still say "a PDF" before "There is
-    no PDF".
-  - **Survey:** when a range's verifier is too long, `ranges` lists only the
-    halves; the range prompt's "page indexes start at 0" still invites F-007's
-    mistake, which is now caught and listed. A range failure inside its own
-    pages whose message differs from the joined answer's may be listed twice.
-  - **AC-045 depth:** no test covers indexes or directions joined across survey
-    ranges, the halves review, a window's `max_cost` hold, cutting two levels
-    deep, the two-page stop, a window sent back, or the report's
-    `chain window` rows. The probes show the code right on each.
-  - **Old run folders** (no compatibility asked): a 0.6.0 survey file fails
-    validation and is surveyed again; old answer files with a verifier review
-    no longer load; when `domain.json` is merged again, arrays that their kinds
-    key differently get `$place` IDs.
+  - **Sent furniture joins its section's window** (new): a furniture unit placed
+    by its own entry joins windows by its own `section_path`, as the design's
+    **Placement and windows** says. So if the notes placed a page tab by its own
+    entry at a field inside the items that its page-break section is placed at
+    (say `/properties/lesson_blocks/items/properties/week`), the tab would join
+    the previous record's window and fill that record. None of the ten runs'
+    notes does this: every sent furniture unit lands in its own window or in a
+    furniture window at the same path. Worth checking in the final review's real
+    runs.
+  - **One failure reported twice** (new, `probe_dup.py`): in a record only the
+    window gives, a missing key field that is also required and has no empty
+    value gives two `shape` failures, one from each walk. The answer is sent back
+    once either way, and both name the field.
+  - **Slide-deck footers** (design **Risks**): footers that differ only by page
+    number are each sent, one window per slide (15 new windows, 16 footers in
+    `other_text` when the model fills them).
+  - **A required value in another section's window** (design **Risks**): a record
+    only the window gives is sent back for a required value that a nested window
+    in another section gives through `$ref`, a paid retry that cannot succeed
+    and a kept `shape` failure. The merge still joins the value.
+  - **Ancestor headings above the target**: a record above its target that
+    cites an ancestor's context heading as well as its own record's can join two
+    records that share that ancestor. This is the bridging-record limitation
+    below in another form; the instructions ask for the record's own heading,
+    and the re-merged real runs show no such join.
+  - The fourth pass's limitations stand: bridging records, arrays that change to
+    places, the survey verifier cut, chain windows stopping after a failing
+    window, other chain-window and text-form details, survey range details,
+    AC-045 depth, and old run folders (no compatibility asked).
+  - The commit `eab2622` has a doubled subject line. History only; nothing to
+    fix in the deliverable.
 - Permitted later dependencies:
-  - AC-031 (Documenter): fix `scripts/generate_reference_docs.py:1472` for the
-    new `places.py` docstring, regenerate and commit the reference pages
-    (including the changed `validators.py` and `merging.py` docstrings), and
-    pass `just lint` and CI's changed-file check (also AC-034).
-  - AC-032 (Documenter): projection guide updated for the corrected rules,
-    including the array keys and `citations` rule; `just docs-build` passes.
-  - AC-044 (Documenter): guides and reference pages describe requests too long
-    for the context window, including a range's off-range failures on the
-    review list.
-  - AC-038 and AC-046 (the user): real runs reviewed at sign-off, with spend
-    from `cost.jsonl`.
+  - AC-031 (Documenter): the generated `reference/projection-checks.md`
+    **Places and windows** section is wrong as generated from the new `places.py`
+    docstring. The context list's three items run together as one bullet ("…
+    that it does not hold; - the headings of …"), the function name
+    `place_furniture` is left in the text in parentheses, and the paragraphs on
+    `$defs` entries and on holding paths are left out. The docstrings of `merging.py`,
+    `validators.py` and `prompts.py` changed too. Fix the generator
+    (`scripts/generate_reference_docs.py`, `projection_checks_page` and
+    `_CHECK_REFERENCES`), regenerate, and pass `just lint` and CI's changed-file
+    check (also AC-034).
+  - AC-032 (Documenter): `guides/projection.md` describes the corrected rules:
+    furniture sent and as context, figure descriptions, the way down, records
+    only the window gives, and identifying places; `just docs-build` passes.
+  - AC-044 (Documenter): unchanged by this frame's code; Documenter confirms in
+    its rerun.
+  - AC-038 and AC-046 (the user): real runs on the fixed code, reviewed in final
+    review, with spend from `cost.jsonl`. Nearly every projection window is
+    asked again.
 - No blocking user question.
 
 ## Progress and Conclusion
 
-- Fourth pass complete. Every input changed since the third pass was
-  reconciled. Conclusions for code outside `47fd2e8..1f5f866` are kept because
-  it did not change and the full suite passes on HEAD.
-- The full Developer gate (plan `COMPLETE`, every step `DONE`) and the full
-  Tester gate (report `COMPLETE`, `FULL`, 534 passed) hold for the current
-  implementation, as the protocol's **Full Verification Boundary** requires.
-- F-006 and F-007 are resolved and their tests fail on `47fd2e8`. The frame 3
-  array-key rule matches the design, and the new fuzz finds nothing.
-- Gate: passed. No open finding or material gap. AC-031, AC-032, AC-044 wait on
-  Documenter, and AC-038, AC-046 on the user at sign-off.
+- Fifth pass complete. Every input changed since the fourth pass was
+  reconciled. Conclusions for code outside `b9d5751..fc7ad25`'s projection
+  changes are kept because that code did not change since the fourth pass or
+  the final review and the full suite passes on HEAD.
+- The full Developer gate (plan `COMPLETE`, DEV-001 to DEV-022 `DONE`, increment
+  `NONE`) and the full Tester gate (report `COMPLETE`, `FULL`, 542 passed) hold
+  for the current implementation, as the protocol's **Full Verification
+  Boundary** requires.
+- The code follows the revised design for `final-deliverable.md#F-005` to `final-deliverable.md#F-008`, and the saved real-run
+  data shows each correction: the gazette's issue window and order-heading
+  context, the Pulaar contents table's next-lesson context and page tabs in
+  context, the 17 records only their window gives sent back for a required
+  value, and IMNCI's 182 chart sections. Whether the model now answers as the
+  rules expect shows only in the real runs (AC-038, AC-046).
+- Gate: passed. No open finding or material gap. AC-031, AC-032 and AC-044 wait
+  on Documenter, and AC-038 and AC-046 on the user in final review.
 - `node .standards/bin/check.mjs` after writing this report: passed. Inputs
-  rechecked just before the handoff: HEAD `1f5f866`, only this report changed.
-  Prettier 3.10.1 would change this report's table delimiters, so
-  `scripts/format_markdown.mjs` leaves it unformatted with a warning, as with
-  the earlier passes.
+  rechecked just before the handoff: HEAD `fc7ad25`, only this report changed.
 - Next: recovery frame 1 continues its rerun. Forward to `DOCUMENTING`, which is
   its `RerunThrough`; then the frame returns to `REVIEWING_FINAL`.
-- Plain-language summary: the work can move on to documentation. Both problems
-  from the last pass are fixed and tested: mixed lists like headings and
-  paragraphs now get the right kind in `domain.json`, and a long PDF surveyed
-  in parts no longer lets one part's details land on another part's pages.
-  Those mistakes now show on the review list. Still waiting: the docs and the
-  reference-page generator (Documenter), then the final review, and the real
-  runs (you, at sign-off).
+- Plain-language summary: the work can move on to documentation. The four
+  problems from the real runs are fixed in the code and tested: header and
+  footer text can now reach `domain.json`, each window sees its page's headers
+  and tabs, the model is asked again when it leaves out a required value only
+  its window has, and IMNCI's sections no longer collapse into their chapters
+  (182 again, not 11). One reference page is generated wrong and the projection
+  guide is out of date; Documenter fixes those next. The real runs on the fixed
+  code are still yours to make in the final review.
