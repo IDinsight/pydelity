@@ -58,6 +58,9 @@ required properties that validates there. The rule stops at a ``$ref`` already
 followed on the way down. `validate_value` checks the filled value of
 ``domain.json`` against the schema itself: every ``required`` holds, no citation
 property is accepted, and each verbatim string is a string, its ``enum`` checked.
+Its walk also gives each object of ``domain.json`` its schema node, since only a
+walk where ``required`` holds tells apart ``anyOf`` choices that differ by their
+required properties.
 """
 
 # Standard Library
@@ -353,17 +356,12 @@ class EmptyValue:
         The JSON Pointer of the record, or ``None`` when the value is the root's.
     name
         The property's name, or ``None`` for the root.
-    objects
-        The JSON Pointer of the schema node of each object in ``value``, or
-        ``None`` when no object node describes it, by the object's JSON Pointer in
-        the value of ``domain.json``.
     value
         The empty value.
     """
 
     holder: str | None
     name: str | None
-    objects: dict[str, str | None]
     value: JsonValue
 
 
@@ -754,7 +752,7 @@ def _empty_value(
     at: str,
     schema: _Node,
     seen: frozenset[str],
-) -> tuple[JsonValue, dict[str, str | None]] | None:
+) -> tuple[JsonValue] | None:
     """Find the empty value a property's schema nodes allow.
 
     Parameters
@@ -770,23 +768,18 @@ def _empty_value(
 
     Returns
     -------
-    tuple[JsonValue, dict[str, str | None]] | None
+    tuple[JsonValue] | None
         The first of ``null``, ``[]`` and the objects `_empty_objects` builds that
-        validates at ``at``, with the JSON Pointer of the schema node of each object
-        in it, by the object's JSON Pointer. ``None`` when none validates.
+        validates at ``at``, alone in a tuple, since it may be ``null``. ``None``
+        when none validates.
     """
 
     empty: list[JsonValue] = [None, []]
     for candidate in chain(
         empty, _empty_objects(nodes, at=at, schema=schema, seen=seen)
     ):
-        walk = _validated(candidate, at=at, nodes=nodes, schema=schema)
-        if walk is not None:
-            return candidate, {
-                pointer: found.schema_path
-                for pointer, found in walk.cited.items()
-                if found.kind == "object"
-            }
+        if _validated(candidate, at=at, nodes=nodes, schema=schema):
+            return (candidate,)
     return None
 
 
@@ -1268,8 +1261,8 @@ def _types_problem(value: JsonValue, *, names: Sequence[str]) -> str | None:
 
 def _validated(
     value: JsonValue, *, at: str, nodes: Sequence[tuple[str, _Node]], schema: _Node
-) -> _Walk | None:
-    """Walk a value of ``domain.json`` with its schema nodes, if it fits them.
+) -> bool:
+    """Tell whether a value of ``domain.json`` fits its schema nodes.
 
     Parameters
     ----------
@@ -1284,13 +1277,13 @@ def _validated(
 
     Returns
     -------
-    _Walk | None
-        The walk, when it finds nothing wrong, else ``None``.
+    bool
+        Whether walking it with its nodes finds nothing wrong.
     """
 
     walk = _Walk(cite=None, path="", schema=schema)
     _walk(walk, value, at=at, item=ArrayItems(), nodes=nodes, target=True)
-    return None if walk.problems else walk
+    return not walk.problems
 
 
 def _verbatim_node(node: _Node) -> bool:
@@ -1669,7 +1662,7 @@ def empty_values(value: JsonValue, *, schema: _Node) -> list[EmptyValue]:
         found = _empty_value([("", schema)], at="", schema=schema, seen=frozenset())
         if found is None or found[0] is None:
             return []
-        return [EmptyValue(holder=None, name=None, objects=found[1], value=found[0])]
+        return [EmptyValue(holder=None, name=None, value=found[0])]
     walk = _Walk(cite=None, path="", schema=schema)
     _walk(walk, value, at="", item=ArrayItems(), nodes=[("", schema)], target=False)
     filled = []
@@ -1678,9 +1671,7 @@ def empty_values(value: JsonValue, *, schema: _Node) -> list[EmptyValue]:
             nodes, at=f"{holder}/{escape(name)}", schema=schema, seen=frozenset()
         )
         if found is not None:
-            filled.append(
-                EmptyValue(holder=holder, name=name, objects=found[1], value=found[0])
-            )
+            filled.append(EmptyValue(holder=holder, name=name, value=found[0]))
     return filled
 
 
@@ -1811,30 +1802,50 @@ def run_projection_checks(
     }
 
 
-def validate_value(value: JsonValue, *, schema: _Node) -> list[Problem]:
+def validate_value(value: JsonValue, *, schema: _Node) -> AnswerWalk:
     """Validate the value of ``domain.json`` against the domain schema in use.
 
     Every keyword of the accepted subset is checked, ``required`` everywhere, with
     annotations whose names start with ``x-`` ignored. Each verbatim string is a
     string here, so its ``enum`` is checked too.
 
+    ``required`` counts here, unlike in the walk of an answer. So a record under an
+    ``anyOf`` takes only the choices whose required properties it has, and its
+    schema node is one of them.
+
     Parameters
     ----------
     value
-        The merged value; ``None`` when no answer fills anything. ``None`` is
+        The filled value; ``None`` when no answer fills anything. ``None`` is
         checked like any other value, so it fails a root that needs an object.
     schema
         The domain schema in use.
 
     Returns
     -------
-    list[Problem]
-        Each value that does not fit, in the order found.
+    AnswerWalk
+        Each value that does not fit, in the order found, and each object with the
+        JSON Pointer of its schema node, by its JSON Pointer in the value.
+
+    Examples
+    --------
+    >>> schema = {
+    ...     "type": "array",
+    ...     "items": {
+    ...         "anyOf": [
+    ...             {"type": "object", "required": ["text", "level"]},
+    ...             {"type": "object", "required": ["text"]},
+    ...         ]
+    ...     },
+    ... }
+    >>> walk = validate_value([{"text": "Fractions"}], schema=schema)
+    >>> walk.cited["/0"].schema_path, walk.problems
+    ('/items/anyOf/1', [])
     """
 
     walk = _Walk(cite=None, path="", schema=schema)
     _walk(walk, value, at="", item=ArrayItems(), nodes=[("", schema)], target=False)
-    return walk.result().problems
+    return walk.result()
 
 
 def walk_answer(value: JsonValue, *, path: str, schema: _Node) -> AnswerWalk:

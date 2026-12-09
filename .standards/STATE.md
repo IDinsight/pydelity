@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,9 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FAILURE` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`:
-`IMPLEMENTATION` `Reason`:
-`Implementation review (third pass) found two defects; see implementation.md#F-006 and F-007.`
+`Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `ARCHITECTURE` `Reason`:
+`An array under anyOf record kinds that key it differently takes the earlier kind's x-key, so distinct items merge; see the development plan's DEV-011 correction.`
 
 ## Recovery
 
@@ -48,6 +47,13 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `IMPLEMENTATION` `Reason`:
 `domain.json objects of an anyOf record kind get the first choice's schema_path, since an answer's walk no longer counts required (implementation.md#F-006, AC-015); a survey range answer kept with pages outside its range is joined unclipped and its failures never reach the review list (F-007, AC-047).`
 `ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `NONE`
+
+### Frame 3
+
+`From`: `DEVELOPING` `Owner`: `ARCHITECTING` `FailureType`: `ARCHITECTURE`
+`Reason`:
+`Walking an answer takes an array's keys from the first x-key among its nodes, and a record in an answer takes every anyOf choice whose properties it fits, required aside. Under anyOf record kinds that key one array differently, the earlier kind's x-key applies, so distinct items merge and one is lost (development plan, DEV-011 correction; AC-010, AC-015).`
+`ResumeAt`: `DEVELOPING` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 

@@ -47,7 +47,8 @@ or ``{"$place": <its earliest own place>}`` when it has no identifying place, or
 ``{"$index": <n>}`` for one with no place. Items of one array with the same key
 object each get ``"$n"``, their position among them from 1. The filled value is
 then validated against the domain schema, and each problem is a ``domain_invalid``
-issue. The merge never raises on an answer that fails its checks.
+issue. Each object's schema node comes from that validation, where ``required``
+holds. The merge never raises on an answer that fails its checks.
 
 The coverage report lists each place of the reading flow that nothing in
 ``domain.json`` cites, by section. A place counts as cited when a value cites it or
@@ -166,7 +167,7 @@ class _Emit:
         Each object that holds conflicting values, with its ID and JSON Pointer,
         in pre-order.
     objects
-        Each object of the value, in pre-order.
+        Each object of the value, with its JSON Pointer and key path, in pre-order.
     strings
         Each verbatim string of the value, in pre-order.
     """
@@ -174,7 +175,9 @@ class _Emit:
     places: Mapping[str, Place]
     citations: dict[int, list[str]] = field(default_factory=dict)
     holders: "list[tuple[_Object, str, str]]" = field(default_factory=list)
-    objects: list[DomainObject] = field(default_factory=list)
+    objects: "list[tuple[_Object, str, list[str | dict[str, JsonValue]]]]" = field(
+        default_factory=list
+    )
     strings: list[DomainString] = field(default_factory=list)
 
 
@@ -215,9 +218,6 @@ class _Object:
         order first given. Those of the items merged into it are added.
     properties
         Its properties, the citation property left out.
-    schema_path
-        The JSON Pointer of its schema node, after following ``$ref``, or ``None``
-        when no object node describes it.
     window
         The window whose answer gave it first.
     windows
@@ -228,7 +228,6 @@ class _Object:
     conflicts: dict[str, list[_Value]]
     identifying: dict[str, None]
     properties: dict[str, _Value]
-    schema_path: str | None
     window: str
     windows: set[str]
 
@@ -521,6 +520,41 @@ def _coverage_place(
     )
 
 
+def _domain_objects(emit: _Emit, *, walk: AnswerWalk) -> list[DomainObject]:
+    """Describe each object of the merged value for ``domain.json``.
+
+    Parameters
+    ----------
+    emit
+        What writing the value out has collected.
+    walk
+        The validation of the value, from `validate_value`, which gives each object
+        its schema node.
+
+    Returns
+    -------
+    list[DomainObject]
+        Each object with its ID, key path, JSON Pointer, schema node and citations,
+        in pre-order.
+    """
+
+    found = []
+    for value, pointer, key_path in emit.objects:
+        record = walk.cited.get(pointer)
+        found.append(
+            DomainObject(
+                citations=_citations(
+                    _object_citations(value, emit=emit), places=emit.places
+                ),
+                id=canonical_json(key_path),
+                key_path=key_path,
+                pointer=pointer,
+                schema_path=record.schema_path if record is not None else None,
+            )
+        )
+    return found
+
+
 def _earliest(item: _Value, *, emit: _Emit) -> tuple[int, tuple[int, ...]]:
     """Give the sort key of an array item: its earliest citation in reading order.
 
@@ -568,20 +602,9 @@ def _emit(
     """
 
     if isinstance(value, _Object):
-        object_id = canonical_json(key_path)
-        emit.objects.append(
-            DomainObject(
-                citations=_citations(
-                    _object_citations(value, emit=emit), places=emit.places
-                ),
-                id=object_id,
-                key_path=key_path,
-                pointer=at,
-                schema_path=value.schema_path,
-            )
-        )
+        emit.objects.append((value, at, key_path))
         if value.conflicts:
-            emit.holders.append((value, object_id, at))
+            emit.holders.append((value, canonical_json(key_path), at))
         return {
             name: _emit(
                 emit, child, at=f"{at}/{escape(name)}", key_path=[*key_path, name]
@@ -630,30 +653,19 @@ def _fill(root: _Value | None, *, schema: _Node) -> _Value | None:
     holders = {} if root is None else _records(root, at="")
     for empty in empty_values(None if root is None else _json(root), schema=schema):
         if empty.holder is None or empty.name is None:
-            root = _from_json(empty.value, at="", objects=empty.objects)
+            root = _from_json(empty.value)
             continue
-        holders[empty.holder].properties[empty.name] = _from_json(
-            empty.value,
-            at=f"{empty.holder}/{escape(empty.name)}",
-            objects=empty.objects,
-        )
+        holders[empty.holder].properties[empty.name] = _from_json(empty.value)
     return root
 
 
-def _from_json(
-    value: JsonValue, *, at: str, objects: Mapping[str, str | None]
-) -> _Value:
+def _from_json(value: JsonValue) -> _Value:
     """Make a value of the merge from an empty value the fill gives.
 
     Parameters
     ----------
     value
         The empty value.
-    at
-        Its JSON Pointer in the value of ``domain.json``.
-    objects
-        The JSON Pointer of the schema node of each object in it, by the object's
-        JSON Pointer.
 
     Returns
     -------
@@ -667,20 +679,13 @@ def _from_json(
             citations={},
             conflicts={},
             identifying={},
-            properties={
-                name: _from_json(child, at=f"{at}/{escape(name)}", objects=objects)
-                for name, child in value.items()
-            },
-            schema_path=objects.get(at),
+            properties={name: _from_json(child) for name, child in value.items()},
             window=_NO_WINDOW,
             windows=set(),
         )
     if isinstance(value, list):
         return _Array(
-            items=[
-                _from_json(child, at=f"{at}/{index}", objects=objects)
-                for index, child in enumerate(value)
-            ],
+            items=[_from_json(child) for child in value],
             rule=ArrayItems(),
             window=_NO_WINDOW,
         )
@@ -1123,7 +1128,6 @@ def _read(
                 for name, child in value.items()
                 if name != context.cite
             },
-            schema_path=found.schema_path if found is not None else None,
             window=context.window,
             windows={context.window},
         )
@@ -1584,6 +1588,8 @@ def merge_answers(
     if root is not None:
         merged = _emit(emit, root, at="", key_path=[])
     conflicts = _conflicts(emit, root=root, root_values=root_values)
+    validation = validate_value(merged, schema=schema)
+    objects = _domain_objects(emit, walk=validation)
     invalid = [
         ReviewIssue(
             check="domain_invalid",
@@ -1595,18 +1601,18 @@ def merge_answers(
             page_index=None,
             step="projection",
         )
-        for problem in validate_value(merged, schema=schema)
+        for problem in validation.problems
     ]
     cited = {
         citation.place
-        for record in [*emit.objects, *emit.strings]
+        for record in [*objects, *emit.strings]
         for citation in record.citations
     }
     return MergedAnswers(
         cited=frozenset(cited),
         conflicts=conflicts,
         issues=[*map(_conflict_issue, conflicts), *invalid],
-        objects=emit.objects,
+        objects=objects,
         strings=emit.strings,
         value=merged,
     )

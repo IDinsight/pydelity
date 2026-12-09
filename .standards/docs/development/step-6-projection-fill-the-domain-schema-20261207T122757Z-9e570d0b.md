@@ -7,8 +7,8 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 `Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
-`NONE`
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -1155,6 +1155,52 @@ Evidence (2026-12-08, working tree on `a03e9f2`; tools from `.venv/bin`):
 - A place inside one of the window's units (an entry, row or cell) counts as
   citing that unit for `window_uncited`.
 
+**Correction (recovery frame 2,
+`../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/implementation.md#F-006`)**
+
+- `MODIFY` `src/pydelity/projecting/validators.py`: `validate_value` returns the
+  whole walk (`AnswerWalk`), so its `cited` gives each object's schema node from
+  a walk where `required` counts; a doctest shows an object under an `anyOf`
+  that lacks the first choice's required field taking the second choice. Its
+  second docstring paragraph, which `scripts/generate_reference_docs.py` reads,
+  is unchanged. `EmptyValue.objects` is gone, `_empty_value` returns the value
+  alone in a tuple, and `_validated` returns a `bool`. Module docstring.
+- `MODIFY` `src/pydelity/projecting/merging.py`: `_emit` records each object
+  with its JSON Pointer and key path, and `_domain_objects` builds `objects`
+  after `validate_value` walks the filled, sorted value, taking `schema_path`
+  from that walk. The same walk gives the `domain_invalid` problems.
+  `_Object.schema_path` and `_from_json`'s pointer map are gone. Module
+  docstring.
+
+Evidence (2026-12-09, working tree on `637c8df`; tools from `.venv/bin`):
+
+- `ruff check src`, `ruff format --check src`, `ty check` and `interrogate src`
+  (100%) pass. `pytest --doctest-modules src -q -p no:randomly`: 85 passed, 1
+  skipped.
+- `pytest --numprocesses auto -q -p no:randomly tests`: 529 passed.
+- The review's repros, rerun from
+  `/private/tmp/claude-501/s/800780108514/scratchpad/proj/`: `p2b_blocks.py` now
+  gives `/blocks/0 /$defs/heading` and `/blocks/1 /$defs/paragraph` (HEAD gave
+  `/$defs/heading` for both); `p2_union.py` gives `/$defs/lesson` and
+  `/$defs/activity` (HEAD gave `/$defs/lesson` for both). Values and issues are
+  unchanged. `fuzz2.py`: `done, problems: 0`. `p3_fill.py`: the same fill as
+  before, with `meta` at `/properties/grades/items/properties/meta`.
+- Scratch cases
+  (`/private/tmp/claude-501/s/244150010750/scratchpad/f006_cases.py`, no spend):
+  a heading that leaves out its `level` is labeled `/$defs/paragraph`, since
+  only the paragraph's `required` holds, and no issue is listed.
+- `x-key` check asked for by the finding: the array keys the merge groups by
+  come from the walk of each answer, before any fill, by the design's rule (the
+  first `x-key` among the array's nodes). A schema whose `blocks` are `anyOf`
+  `lesson` (requires `title` and `level`, `steps` keyed by `name`) and
+  `activity` (requires `title`, `steps` keyed by position), and an answer giving
+  one activity with two steps both named `Step A` from `u3` and `u4`: the answer
+  walk chooses both kinds, so `steps` takes the lesson's `name` key and the two
+  steps merge into one item citing `u3` and `u4`. With the activity kind alone
+  they stay two items, `{"$place":"u3"}` and `{"$place":"u4"}`. HEAD gives the
+  same merge. The design leaves no other reading, so this goes to Architect
+  (recovery frame 3).
+
 ### DEV-012 — Shared `PromptPair` for the outline, plain-version and translation requests
 
 `Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-050`
@@ -1391,7 +1437,7 @@ Evidence (2026-12-08, working tree on `6f72019`; tools from `.venv/bin`):
 
 ### DEV-015 — Survey in page ranges
 
-`Status`: `DONE` `Depends On`: `DEV-013` `Acceptance`: `AC-043, AC-047`
+`Status`: `PENDING` `Depends On`: `DEV-013` `Acceptance`: `AC-043, AC-047`
 
 **Goal**
 
@@ -1844,3 +1890,32 @@ Evidence (2026-12-08, working tree on `324b19a`; tools from `.venv/bin`):
   stand-in option. Not run: real model requests (`AC-038`, `AC-046`), which are
   the user's, with their API keys and go-ahead. Recovery frame 1 stays active
   with `RerunThrough` `DOCUMENTING`, so Developer hands off forward to Tester.
+- Recovery frame 2 (implementation review, third pass,
+  `../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/implementation.md#F-006`
+  and `#F-007`, from `REVIEWING_IMPLEMENTATION`, owner `DEVELOPING`, resume at
+  `REVIEWING_IMPLEMENTATION`): both defects fall within approved steps, so no
+  reapproval. DEV-011 is reopened for `#F-006`: `domain.json` `objects` take
+  each object's `schema_path` from the walk of the filled value, where
+  `required` counts, as validation does. DEV-015 is reopened for `#F-007`: a
+  range's kept answer is clipped to its pages before it joins the survey so far,
+  and the failures clipping hides go on the review list. Stepwise pauses apply:
+  DEV-011 first, then DEV-015. Every other step keeps its status and evidence.
+  Tester then adds tests for both (the review notes neither has one) before the
+  frame can resume Reviewer.
+- DEV-011's `#F-006` correction is `DONE` (2026-12-09). The finding also asked
+  to check that an array's `x-key` is read from the right choice. It is not, for
+  `anyOf` record kinds that key one array differently, and the design's
+  **Walking an answer** fixes that rule, so it goes to Architect as recovery
+  frame 3 (DEV-011's correction evidence holds the case). DEV-015 stays
+  `PENDING` and resumes after the frame returns.
+
+### Suspended Assignment 1
+
+`Recovery Frame`: `3` `Recovery Reason`:
+`Walking an answer takes an array's keys from the first x-key among its nodes, and a record in an answer takes every anyOf choice whose properties it fits, required aside. Under anyOf record kinds that key one array differently, the earlier kind's x-key applies, so distinct items merge and one is lost (development plan, DEV-011 correction; AC-010, AC-015).`
+`Purpose`: `CORRECTION` `Target`:
+`Recovery frame 2: ../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/implementation.md#F-007 in DEV-015, after DEV-011's ../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/implementation.md#F-006 correction`
+`Assessed Inputs`:
+`Working tree on 637c8df with DEV-011's ../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/implementation.md#F-006 correction uncommitted: merging.py 97256d4bdbd2, validators.py 03012ab0ffb5; design a24954c946f8; scope 482815d293b4`
+`Next Action`:
+`Reconcile DEV-011 with the revised x-key rule (reopen it if the merge changes), then correct DEV-015 for ../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/implementation.md#F-007 under stepwise pauses, then plan frame 2's rerun through TESTING.`
