@@ -339,9 +339,9 @@ def test_a_document_whose_text_is_too_long_stops_the_run_naming_the_step(
 ) -> None:
     """When the request with the PDF and its text form are both too long, the run stops.
 
-    The error names the step, the agent and the model, and says the document's text
-    is too long for one request to it. ``run.json`` records the run as failed with
-    that error.
+    The error names the step, the agent and the model, says the document's text is
+    too long for one request to it, and names the setting that chooses the step's
+    model. ``run.json`` records the run as failed with that error.
     """
 
     with pytest.raises(error) as raised:
@@ -349,14 +349,47 @@ def test_a_document_whose_text_is_too_long_stops_the_run_naming_the_step(
 
     message = (
         f"{where}: the document's text is too long for one request to the {step} "
-        f"model, anthropic:claude-opus-5-5, even with no PDF."
+        f"model, anthropic:claude-opus-5-5, even with no PDF. Set "
+        f"advanced.{step}.model to a model with a larger context window."
     )
-    assert str(raised.value).startswith(message)
+    assert str(raised.value) == message
     record = pydelity.load("out").record
     assert record is not None
     assert record.status == "failed"
     assert record.error is not None
     assert message in record.error
+
+
+def test_a_chain_whose_two_page_window_is_too_long_stops_with_the_provider_error(
+    long_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+) -> None:
+    """A chain is cut into windows until two pages are left, which then stops the run.
+
+    Every request of the four-page chain is rejected. The error names the chain and
+    the window of its first two pages, and the ``advanced.assembly.model`` setting.
+    ``run.json`` records the run as failed with that error, and no
+    ``document.json`` is written.
+    """
+
+    with pytest.raises(ProviderError) as raised:
+        long_pdf(too_long=lambda size: size.agent == "joiner")
+
+    assert raised.value.context_window_exceeded
+    message = str(raised.value)
+    assert (
+        "The request was for assembly, page 1 (index 0), joiner, u-p0000-002, page "
+        "indexes 0 to 1." in message
+    )
+    assert message.endswith(
+        "Two pages are the smallest window of a chain's pages. Set "
+        "advanced.assembly.model to a model with a larger context window."
+    )
+    record = pydelity.load("out").record
+    assert record is not None
+    assert record.status == "failed"
+    assert record.error is not None
+    assert "advanced.assembly.model" in record.error
+    assert not Path("out/document.json").exists()
 
 
 def test_a_survey_whose_one_page_range_is_too_long_stops_with_the_provider_error(
@@ -367,7 +400,8 @@ def test_a_survey_whose_one_page_range_is_too_long_stops_with_the_provider_error
     """A page range is cut in two until one page is left, which then stops the run.
 
     The two-page PDF and then its first page alone are rejected. The error names the
-    page and the one-page PDF the request carried, and no survey is written.
+    page and the one-page PDF the request carried, and the ``model`` setting, since
+    the survey has no model setting of its own. No survey is written.
     """
 
     mock = mock_providers(
@@ -390,7 +424,10 @@ def test_a_survey_whose_one_page_range_is_too_long_stops_with_the_provider_error
     message = str(raised.value)
     assert "The request was for survey, surveyor, page 1 (index 0)." in message
     assert "as a PDF of their own (1 page," in message
-    assert "One page is the smallest range the survey can send." in message
+    assert message.endswith(
+        "One page is the smallest range the survey can send. Set model to a model "
+        "with a larger context window."
+    )
     assert not Path("out/pdf_survey.json").exists()
 
 

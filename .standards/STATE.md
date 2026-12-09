@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,19 +27,12 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
-`User rework done: the too-long stop messages name model or advanced.<step>.model (DEV-018, AC-042) and pyproject.toml's description names projection (DEV-019, AC-032). Tester reruns for the changed implementation before final review resumes.`
+`Kind`: `RESUME` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
+`Full verification passed for the user's rework (stop messages and package description); frame 1's rerun boundary reached, so the frame is popped and final review resumes.`
 
 ## Recovery
 
-`Active`: `true`
-
-### Frame 1
-
-`From`: `REVIEWING_FINAL` `Owner`: `DEVELOPING` `FailureType`: `IMPLEMENTATION`
-`Reason`:
-`User rework before final review: the stop messages in assembling/llm.py and surveying/survey.py for a request too long for the model's context window should name a setting the user can set (model or advanced.<step>.model), under AC-042; pyproject.toml's description should name projection within PyPI's 512-character limit, under AC-032.`
-`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `TESTING`
+`Active`: `false`
 
 ## Outstanding Obligations
 
