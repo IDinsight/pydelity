@@ -7,8 +7,8 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 `Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -1502,7 +1502,7 @@ Evidence (2026-12-08, working tree on `6f72019`; tools from `.venv/bin`):
 
 ### DEV-015 — Survey in page ranges
 
-`Status`: `PENDING` `Depends On`: `DEV-013` `Acceptance`: `AC-043, AC-047`
+`Status`: `DONE` `Depends On`: `DEV-013` `Acceptance`: `AC-043, AC-047`
 
 **Goal**
 
@@ -1638,6 +1638,58 @@ Evidence (2026-12-08, working tree on `a6b78be`; tools from `.venv/bin`):
 - For DEV-017: `report.html` shows the survey's verifier from
   `survey.verification` only, so a survey reviewed in ranges reads as having no
   verifier there.
+
+**Correction (recovery frame 2,
+`../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/implementation.md#F-007`)**
+
+- `MODIFY` `src/pydelity/surveying/survey.py`: `_InRanges._keep` runs the
+  range's checks on the answer as kept, then joins only its pages:
+  `_range_answer` (its first parameter renamed `answer`, since it now also cuts
+  a range's own answer) drops regions, rotation, page numbering and
+  writing-direction ranges outside the range before `_joined`. `_range_issues`
+  lists each range's `regions`, `rotation`, `page_numbering` and
+  `writing_direction` failures (`_PAGE_TIED_CHECKS`) that are not listed yet,
+  and `build_survey` puts them after the joined answer's check failures. The
+  document-wide checks of a range (`labels`, `artifacts`, `languages`,
+  `artifact_label`) run on the survey so far, which later ranges change, so only
+  the joined answer's results for them are listed. Module docstring.
+- `MODIFY` `src/pydelity/surveying/schemas.py`: the `issues` and `ranges` field
+  docs of `PdfSurvey`.
+
+Evidence (2026-12-09, working tree on `36e5787`: `survey.py` `2b085c205850`,
+`schemas.py` `a48920fe80da`; tools from `.venv/bin`):
+
+- `ruff check src`, `ruff format --check src`, `ty check` and `interrogate src`
+  (100%) pass. `pytest --doctest-modules src -q -p no:randomly`: 87 passed, 1
+  skipped.
+- `pytest --numprocesses auto -q -p no:randomly tests`: 529 passed.
+  `KEEP_GOING=1 just test`: 529 passed; doctests 87 passed, 1 skipped.
+  `just build`: passed (`twine check --strict`). Both ran outside the sandbox,
+  which blocks uv's cache.
+- The review's `s3_out_of_range_kept.py`
+  (`/private/tmp/claude-501/s/800780108514/scratchpad/survey/`), with
+  `check_retries` 0 and 2: `ranges[4-7]` keeps its failed checks (`regions` 4,
+  `rotation` 1, `writing_direction` 1). Directions are `ltr` on all eight pages,
+  rotation is `[]` and the regions are the four of pages 0-3 only (HEAD: pages
+  0-3 `rtl`, rotation `(180, 0, 1)`, and range 4-7's regions on pages 0-3).
+  `issues` lists the six failures, such as
+  `regions: a region is on page index 0, but this request's page indexes are 4-7`
+  (HEAD: none). The whole-PDF checks pass.
+- `s1_ranges_indexes.py`, `s2_verifier_ranges.py`, `s2c_nested.py` and
+  `s7_cut_hides_failures.py` from the same folder give the same output as HEAD's
+  `src` (`git archive e18ec52`, the same survey code as `36e5787`).
+- Stand-in run of `irs_form_1040a_1965_scan.pdf` on `anthropic:claude-opus-5-5`
+  (no spend,
+  `/private/tmp/claude-501/s/746711948470/scratchpad/irs_ranges_run.py`): the
+  whole-PDF survey request is rejected as too long, so the survey asks about
+  page 0, then page 1, whose answer gives its region, rotation and page
+  numbering at index 0 on all three attempts. `pdf_survey.json` has no region
+  and one rotation and numbering range (page 0), and lists the three failures,
+  which `run.json` and `report.html` also show. HEAD's run put page 1's region
+  on page 0, gave page 0 two rotation and numbering ranges, and listed only
+  their overlaps.
+- For Tester: no test covers a range answer kept with page-tied fields outside
+  its range, or the range failures on the review list.
 
 ### DEV-016 — Chains in windows of pages
 
@@ -1983,6 +2035,14 @@ Evidence (2026-12-08, working tree on `324b19a`; tools from `.venv/bin`):
   also reads. The merge keeps key fields for arrays merged at one location only
   while every one that holds a record has the same key fields. DEV-015 stays
   `PENDING` for `#F-007` after DEV-011, under stepwise pauses.
+- DEV-015's `#F-007` correction is `DONE` (2026-12-09). Every step is `DONE` and
+  the plan is `COMPLETE` (full completion: `KEEP_GOING=1 just test` 529 passed,
+  doctests 87 passed and 1 skipped, `just build` passed). Recovery frame 2's
+  corrections are done. Tester must rerun before Reviewer resumes: neither
+  `#F-006` nor `#F-007` has a test, and DEV-011's frame 3 correction changes
+  array keys, the merge and `citations` (each correction's notes list what is
+  untested). So frame 2's `RerunThrough` is `TESTING`, and Developer hands off
+  forward to Tester. Frame 1 stays below it with `RerunThrough` `DOCUMENTING`.
 
 ### Suspended Assignment 1
 

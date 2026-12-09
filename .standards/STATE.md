@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -14,8 +14,7 @@
 `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
 `Development`:
 `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Developer (stepwise): DEV-011's recovery frame 3 correction is DONE. Continue with DEV-015, the correction for implementation.md#F-007?`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
@@ -28,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `RESUME` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Recovery frame 3 closed: an array is told apart by key fields only when all its array nodes, and every array merged at its location, give the same x-key; otherwise by places (design, Walking an answer and Merge). Developer reconciles DEV-011, then frame 2 continues.`
+`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`Recovery frame 2's corrections are done (DEV-011 for implementation.md#F-006 and the frame 3 array-key rule, DEV-015 for #F-007), and the plan is COMPLETE. Tester reruns through TESTING, then frame 2 resumes REVIEWING_IMPLEMENTATION.`
 
 ## Recovery
 
@@ -47,7 +46,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `REVIEWING_IMPLEMENTATION` `Owner`: `DEVELOPING` `FailureType`:
 `IMPLEMENTATION` `Reason`:
 `domain.json objects of an anyOf record kind get the first choice's schema_path, since an answer's walk no longer counts required (implementation.md#F-006, AC-015); a survey range answer kept with pages outside its range is joined unclipped and its failures never reach the review list (F-007, AC-047).`
-`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `NONE`
+`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `TESTING`
 
 ## Outstanding Obligations
 

@@ -860,7 +860,10 @@ class PdfSurvey(_Output):
     """What the survey was made from."""
 
     issues: list[ReviewIssue]
-    """The review list: each failure still on the kept answer; then its hint
+    """The review list: each failure still on the kept answer; for a survey in
+    ranges, each failure of a range's regions, rotation, page numbering or
+    writing-direction checks not listed yet, such as a region the range's answer
+    put outside its pages, which the kept answer leaves out; then its hint
     differences, unless the verifier passed the answer or its correction was kept,
     or for a survey in ranges, the range that holds the difference's page; then the
     verifier's problems, when its correction was not kept. The ``hints`` list keeps
@@ -875,7 +878,8 @@ class PdfSurvey(_Output):
     ranges: list[SurveyRange]
     """Each range of pages the survey asked about, or the verifier reviewed, in
     order. Empty when every request carried the whole PDF. ``checks``, ``hints``,
-    ``issues``, ``profile`` and ``proposal`` describe the combined answer."""
+    ``profile`` and ``proposal`` describe the combined answer, which joins each
+    range's regions and page ranges on its own pages."""
 
     schema_version: str
     """The version of this file's schema, ``"MAJOR.MINOR"``."""

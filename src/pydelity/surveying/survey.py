@@ -11,7 +11,9 @@ to points.
 When the request with the whole PDF is longer than the model's context window, the
 PDF is surveyed in page ranges in reading order, each request carrying a PDF of only
 its pages and the survey of the earlier ranges. A range whose request is still too
-long is cut in two. When the verifier is on, it reviews each range's answer before
+long is cut in two. Each range's answer joins the survey with its regions and page
+ranges on its own pages only, and the failures about any it gives on other pages
+are listed for review. When the verifier is on, it reviews each range's answer before
 the next range is asked. When only the verifier's request is too long, about the
 whole PDF or a range, the accepted answer is cut into page ranges that the verifier
 reviews in order, and the answer is not asked for again.
@@ -95,6 +97,16 @@ _OTHER_LABEL = Label(
     role=ItemRole.BODY,
 )
 
+# The checks that bound a range answer's regions and page ranges to its pages. Their
+# failures on a range's kept answer are listed for review, since only the range's own
+# pages join the survey.
+_PAGE_TIED_CHECKS: tuple[SurveyCheckName, ...] = (
+    "regions",
+    "rotation",
+    "page_numbering",
+    "writing_direction",
+)
+
 # The survey's file name in the output folder.
 SURVEY_FILE_NAME = "pdf_survey.json"
 
@@ -136,7 +148,12 @@ class _InRanges:
         request: SurveyRequest,
         transport: PdfTransport,
     ) -> None:
-        """Record a range's kept answer and join it to the survey so far.
+        """Record a range's kept answer and join its pages to the survey so far.
+
+        The range's checks run on the answer as kept. Its regions, rotation, page
+        numbering and writing-direction ranges on pages outside the range are left
+        out of the survey so far, and the failures that say so stay in the range's
+        checks.
 
         Parameters
         ----------
@@ -160,7 +177,10 @@ class _InRanges:
                 verification=kept.verification,
             )
         )
-        self.so_far = _joined(self.so_far, kept.answer, first=pages.first)
+        own = _range_answer(
+            kept.answer, carried=kept.answer, first=pages.first, last=pages.last
+        )
+        self.so_far = _joined(self.so_far, own, first=pages.first)
         self.transport = transport
 
     async def each(
@@ -869,17 +889,18 @@ def _raise_unless_cut(error: ProviderError, *, first: int, last: int) -> None:
 
 
 def _range_answer(
-    whole: SurveyAnswer, *, carried: SurveyAnswer, first: int, last: int
+    answer: SurveyAnswer, *, carried: SurveyAnswer, first: int, last: int
 ) -> SurveyAnswer:
-    """Cut a range's answer out of an answer about the whole PDF.
+    """Cut a range's answer out of an answer that may cover other pages.
 
     Parameters
     ----------
-    whole
-        The answer about the whole PDF.
+    answer
+        The answer: about the whole PDF, a larger range, or the range itself with
+        page-tied fields that may lie outside it.
     carried
         The answer whose fields that describe the whole document the range takes:
-        the survey so far, or ``whole`` for the first range.
+        the survey so far, or ``answer`` itself.
     first
         The range's first page.
     last
@@ -889,12 +910,12 @@ def _range_answer(
     -------
     SurveyAnswer
         ``carried`` with the regions, rotation, page numbering and writing-direction
-        ranges of ``whole`` on the range's pages. A page whose direction came from
-        the default of ``whole``, when it differs from that of ``carried``, gets a
+        ranges of ``answer`` on the range's pages. A page whose direction came from
+        the default of ``answer``, when it differs from that of ``carried``, gets a
         direction range that keeps it.
     """
 
-    direction = whole.writing_direction
+    direction = answer.writing_direction
     default = carried.writing_direction.default
     ranges = _clipped(direction.ranges, first=first, last=last)
     ranges += _directions(
@@ -906,17 +927,53 @@ def _range_answer(
     )
     return carried.model_copy(
         update={
-            "page_numbering": _clipped(whole.page_numbering, first=first, last=last),
+            "page_numbering": _clipped(answer.page_numbering, first=first, last=last),
             "regions": [
-                region for region in whole.regions if first <= region.page_index <= last
+                region
+                for region in answer.regions
+                if first <= region.page_index <= last
             ],
-            "rotation": _clipped(whole.rotation, first=first, last=last),
+            "rotation": _clipped(answer.rotation, first=first, last=last),
             "writing_direction": WritingDirection(
                 default=default,
                 ranges=sorted(ranges, key=lambda found: found.first_page_index),
             ),
         }
     )
+
+
+def _range_issues(
+    ranges: Sequence[SurveyRange], *, listed: Sequence[ReviewIssue]
+) -> list[ReviewIssue]:
+    """List the failures of the ranges' regions and page ranges for review.
+
+    Parameters
+    ----------
+    ranges
+        Each range asked about or reviewed on its own.
+    listed
+        The issues already on the review list.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        Each failure of a range's regions, rotation, page numbering and
+        writing-direction checks on its kept answer, such as a region on a page
+        outside the range, that is not listed yet. Only the range's own pages join
+        the survey, so the checks on the joined answer do not find these.
+    """
+
+    found: list[ReviewIssue] = []
+    for entry in ranges:
+        results = [
+            result for result in entry.checks if result.name in _PAGE_TIED_CHECKS
+        ]
+        found += [
+            issue
+            for issue in review_issues(results)
+            if issue not in listed and issue not in found
+        ]
+    return found
 
 
 def _range_request(
@@ -1398,18 +1455,20 @@ def build_survey(  # noqa: PLR0913 - the kept answer, its reviews and the settin
     -------
     PdfSurvey
         The survey, with the checks' results and the hints' differences on the
-        answer, and the review list: a review issue for each failure; one for each
-        hint difference, unless the verifier passed the answer or its correction was
-        kept, for a survey in ranges the range that holds the difference's page; and
-        one for each problem the verifier found, when its correction was not kept.
+        answer, and the review list: a review issue for each failure; for a survey
+        in ranges, one for each failure of a range's regions and page ranges not
+        listed yet (`_range_issues`); one for each hint difference, unless the
+        verifier passed the answer or its correction was kept, for a survey in
+        ranges the range that holds the difference's page; and one for each problem
+        the verifier found, when its correction was not kept.
     """
 
     checks = check_results(run_checks(answer, facts.facts), attempts=attempts)
     differences = compare_with_hints(answer, facts.facts)
     hints = hint_results(differences)
-    issues = review_issues(checks) + _review_list(
-        hints=differences, ranges=ranges, verification=verification
-    )
+    issues = review_issues(checks)
+    issues += _range_issues(ranges, listed=issues)
+    issues += _review_list(hints=differences, ranges=ranges, verification=verification)
     labels = _labels(answer)
     inputs = survey_inputs(config=config, facts=facts)
     return PdfSurvey(
