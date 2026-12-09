@@ -14,7 +14,8 @@
 `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
 `Development`:
 `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Developer (stepwise): DEV-011's recovery frame 3 correction is DONE. Continue with DEV-015, the correction for implementation.md#F-007?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

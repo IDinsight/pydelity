@@ -16,13 +16,17 @@ Code merges the answers in window order and decides no content:
   items, then each of the other's items that equals none already kept, as JSON and,
   for a verbatim string, by the places it cites. ``[]`` adds nothing, and arrays
   never conflict.
-- The records of an array keyed by fields are one item when their key fields are
-  equal, within and across answers. A string key compares in key form: NFC, each run
-  of whitespace as one space, and no whitespace at the ends. Other values compare
-  as JSON.
-- The records of an array keyed by position or with no usable ``x-key``, and the
-  records of an array keyed by fields that lack a key field, are told apart by
-  places. An item's own places are its citations and its verbatim strings'. Its
+- The arrays merged at one location are told apart by key fields only when each one
+  that holds a record is told apart by the same key fields in its answer's walk.
+  Otherwise all their items, the kept ones included, are told apart by places from
+  then on. An array that holds no record does not change this.
+- The records of an array told apart by key fields are one item when their key
+  fields are equal, within and across answers. A string key compares in key form:
+  NFC, each run of whitespace as one space, and no whitespace at the ends. Other
+  values compare as JSON.
+- The records of any other array, and the records of an array told apart by key
+  fields that lack a key field, are told apart by places. An item's own places are
+  its citations and its verbatim strings'. Its
   identifying places are those of its own places that no other item of the array in
   its answer has among its own. Items of one answer never merge. Going through the
   items in order, the kept ones first, an item joins the first group whose
@@ -347,6 +351,7 @@ def _combine(kept: _Value, given: _Value) -> _Value | None:
         return kept
     if isinstance(kept, _Array) and isinstance(given, _Array):
         if _holds_records(kept) or _holds_records(given):
+            kept.rule = _merged_rule(kept, given)
             kept.items = _merge_items([*kept.items, *given.items], rule=kept.rule)
         else:
             kept.items = _combined(kept.items, given.items)
@@ -945,6 +950,33 @@ def _merge_objects(kept: _Object, given: _Object) -> None:
             kept.properties[name] = merged
     for name, values in given.conflicts.items():
         kept.conflicts.setdefault(name, []).extend(values)
+
+
+def _merged_rule(kept: _Array, given: _Array) -> ArrayItems:
+    """Tell how the items of two arrays merged at one location are told apart.
+
+    Parameters
+    ----------
+    kept
+        The array kept.
+    given
+        The array another answer gives.
+
+    Returns
+    -------
+    ArrayItems
+        The rule of the one that holds a record when the other holds none. The kept
+        rule when both are told apart by the same key fields. Otherwise the items
+        are told apart by places.
+    """
+
+    if not _holds_records(given):
+        return kept.rule
+    if not _holds_records(kept):
+        return given.rule
+    if kept.rule.keys and kept.rule.keys == given.rule.keys:
+        return kept.rule
+    return ArrayItems(by_places=True)
 
 
 def _null(value: _Value) -> bool:

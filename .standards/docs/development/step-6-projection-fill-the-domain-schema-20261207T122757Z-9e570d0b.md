@@ -1201,6 +1201,71 @@ Evidence (2026-12-09, working tree on `637c8df`; tools from `.venv/bin`):
   same merge. The design leaves no other reading, so this goes to Architect
   (recovery frame 3).
 
+**Correction (recovery frame 3, design `e18ec52`)**
+
+- `MODIFY` `src/pydelity/projecting/validators.py`: `_array_node` (a `type` that
+  includes `array`, or no `type` and `items`) and `_array_items`: an array's
+  items are told apart by key fields only when every array node among its nodes
+  gives the same `x-key` and it is a non-empty list of field names, else by
+  places. `ArrayItems.positional` and `Cited.positional` become `by_places`,
+  which the `citations` check reads, so every record of an array told apart by
+  places must cite (before, only records of arrays with `"x-key": "position"`;
+  the design's **Checks** has named every array told apart by places since
+  `3550fcb`). `POSITION_KEY` is no longer imported. Module docstring.
+- `MODIFY` `src/pydelity/projecting/merging.py`: `_merged_rule`: two arrays
+  merged at one location keep key fields only when both hold records and give
+  the same key fields; when one holds no record, the other's rule applies;
+  otherwise the items, the kept ones included, are told apart by places from
+  then on. `_combine` sets the kept array's rule before merging the items, so
+  key paths use `$place`. Module docstring.
+
+Evidence (2026-12-09, working tree on `e18ec52`: `merging.py` `209694eb7713`,
+`validators.py` `acec01d1577a`; tools from `.venv/bin`):
+
+- `ruff check src`, `ruff format --check src`, `ty check` and `interrogate src`
+  (100%) pass. `pytest --doctest-modules src -q -p no:randomly`: 87 passed, 1
+  skipped (two new doctests, `_array_items` and `_array_node`).
+- `pytest --numprocesses auto -q -p no:randomly tests`: 529 passed.
+- Scratch cases
+  (`/private/tmp/claude-501/s/746711948470/scratchpad/xkey_cases.py`, no spend),
+  compared with HEAD's `src` (`git archive e18ec52`):
+  1. Open `anyOf` kinds `lesson` (`steps` keyed by `name`) and `activity`
+     (`steps` keyed by position); one answer's record fits both and gives two
+     steps named `Step A` citing `u3` and `u4`: two items, `{"$place":"u3"}` and
+     `{"$place":"u4"}` (HEAD: one item `{"name":"Step A"}` citing both).
+  2. Closed kinds (`level` only in `lesson`, `minutes` only in `activity`), a
+     lesson in each of two answers: `steps` stay keyed by `name`, `Step A`
+     merges across answers (same as HEAD).
+  3. A lesson, then an activity: `steps` are told apart by places from then on,
+     so `Step A` (`u3`), `Step A` (`u4`) and `Step B` (`u5`) are three items
+     with `$place` IDs (HEAD: `Step A` merged by `name`).
+  4. A lesson, then an activity giving `steps: []`: keys stay, IDs
+     `{"name":"Step A"}` (same as HEAD).
+  5. `citations` on a grade record above the window (path
+     `/$defs/grade/properties/terms`) that cites nothing: a failure when
+     `grades` has no `x-key` (HEAD: none) or `"x-key": "position"` (same as
+     HEAD), none for `"x-key": ["grade"]`. The script's output is byte-identical
+     on a second run.
+- The review's repros from
+  `/private/tmp/claude-501/s/800780108514/scratchpad/proj/` give the same output
+  as at DEV-011's `#F-006` correction: `p2b_blocks.py` `/$defs/heading` and
+  `/$defs/paragraph`, `p2_union.py` all checks pass with `/$defs/lesson` and
+  `/$defs/activity`, `p3_fill.py` the same fill, `fuzz2.py` `done, problems: 0`.
+- Stand-in run of `tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` on
+  `anthropic:claude-opus-5-5` with Tester's `MockProviders` and fixture answers
+  (`pause=False`, no spend,
+  `/private/tmp/claude-501/s/746711948470/scratchpad/irs_run.py`):
+  `domain.json`'s `value`, `objects`, `strings` and `issues` are identical to
+  HEAD's (13 `lines` keyed by `number`, 14 unique IDs, one `window_uncited`).
+- For Documenter: `scripts/generate_reference_docs.py` reads both module
+  docstrings. Their paragraph layout is unchanged, so only the walk, check and
+  merge wording on the reference page changes. The generator already fails at
+  HEAD on `places.py`'s docstring (implementation review, `AC-031`), so the page
+  was not built.
+- For Tester: no test covers an array that `anyOf` kinds key differently, the
+  switch to places when merged arrays' keys differ, or `citations` on records of
+  an array with no `x-key` above the target.
+
 ### DEV-012 — Shared `PromptPair` for the outline, plain-version and translation requests
 
 `Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-050`
@@ -1908,6 +1973,16 @@ Evidence (2026-12-08, working tree on `324b19a`; tools from `.venv/bin`):
   **Walking an answer** fixes that rule, so it goes to Architect as recovery
   frame 3 (DEV-011's correction evidence holds the case). DEV-015 stays
   `PENDING` and resumes after the frame returns.
+- Recovery frame 3 returned (2026-12-09, `RESUME` from `ARCHITECTING`, design
+  commit `e18ec52`): Suspended Assignment 1 is restored. The revised **Walking
+  an answer** and **Merge** change how DEV-011's merge keys arrays, so DEV-011
+  is reopened for its frame 3 correction within its approved intent (keep apart
+  the items the model gave apart), with no reapproval. The walk keys an array by
+  fields only when all its array nodes give the same `x-key` naming fields, and
+  every other array item is told apart by places, which the `citations` check
+  also reads. The merge keeps key fields for arrays merged at one location only
+  while every one that holds a record has the same key fields. DEV-015 stays
+  `PENDING` for `#F-007` after DEV-011, under stepwise pauses.
 
 ### Suspended Assignment 1
 

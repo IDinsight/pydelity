@@ -21,7 +21,12 @@ domain schema in use in one way:
   or ``additionalProperties``. Its schema node is the innermost object node of the
   earliest chosen choice that has one, else the last object node along its
   ``$ref`` chain, else none.
-- An array's keys come from the first ``x-key`` among its nodes.
+- An array node is a node whose ``type`` includes ``array``, or a node with no
+  ``type`` that has ``items``. An array's items are told apart by key fields when all
+  of its array nodes give the same ``x-key`` and it lists field names. Otherwise they
+  are told apart by places. So when a record fits several ``anyOf`` choices that key
+  one of its arrays differently, or only one of which keys it, the array's items are
+  told apart by places.
 - An answer holds the domain's root object. Its target is the outermost value one of
   whose nodes is the schema node the window's path names, and a value is at or below
   the target when it, or a value that holds it, is that value.
@@ -34,12 +39,12 @@ Every answer and every verifier correction gets four checks, in this order:
   ``properties`` with ``additionalProperties: false``, ``items``, ``anyOf``,
   ``$ref``, and the copy and quote forms). ``required`` does not hold in an answer,
   since a window gives only what it holds and the merge completes each record. Every
-  record that is an item of an array keyed by fields gives those fields, above, at or
-  below the target.
+  record that is an item of an array told apart by key fields gives those fields,
+  above, at or below the target.
 - ``places``: every place the answer names, in a citation, a copy or a quote's
   ``from``, is in ``document.json`` and in the window or its context.
 - ``citations``: every record at or below the target, and every record that is an
-  item of an array keyed by position, cites at least one place.
+  item of an array told apart by places, cites at least one place.
 - ``verbatim``: a copy names a place with exactly one printed text. A quote is not
   empty in the whitespace-free form, and it is part of the printed lines of the
   places it comes from, joined by line breaks in reading order, in that form or in
@@ -80,7 +85,6 @@ from pydelity.assembling.schemas import DocumentFile, ProjectionCheckResult
 from pydelity.projecting.places import Place, Window
 from pydelity.projecting.prompts import citation_property, object_node
 from pydelity.proposing.validators import (
-    POSITION_KEY,
     escape,
     node_types,
     ref_pointer,
@@ -302,15 +306,15 @@ class ArrayItems:
 
     Attributes
     ----------
+    by_places
+        Whether the items are told apart by places.
     keys
-        The fields that tell the items apart, for an array keyed by fields; empty
-        for any other array.
-    positional
-        Whether the array is keyed by position.
+        The fields that tell the items apart, for an array told apart by key fields;
+        empty for any other array.
     """
 
+    by_places: bool = False
     keys: tuple[str, ...] = ()
-    positional: bool = False
 
 
 @dataclass(frozen=True)
@@ -319,6 +323,8 @@ class Cited:
 
     Attributes
     ----------
+    by_places
+        Whether it is an item of an array told apart by places.
     kind
         What the value is. A record is an ``object``.
     places
@@ -326,8 +332,6 @@ class Cited:
         ``from``.
     pointer
         Its JSON Pointer.
-    positional
-        Whether it is an item of an array keyed by position.
     quote
         A quote's text, else ``None``.
     schema_path
@@ -337,10 +341,10 @@ class Cited:
         Whether it is at or below the target.
     """
 
+    by_places: bool
     kind: Literal["copy", "object", "quote"]
     places: tuple[str, ...]
     pointer: str
-    positional: bool
     quote: str | None
     schema_path: str | None
     target: bool
@@ -414,6 +418,76 @@ def _admits(walk: _Walk, value: JsonValue, *, node: _Node, pointer: str) -> bool
         if not any(_fits(value, name=name) for name in types):
             return False
     return True
+
+
+def _array_items(nodes: Sequence[tuple[str, _Node]]) -> ArrayItems:
+    """Tell how an array's items are told apart, from its schema nodes.
+
+    Parameters
+    ----------
+    nodes
+        The array's schema nodes, with their JSON Pointers.
+
+    Returns
+    -------
+    ArrayItems
+        Key fields when every array node among the nodes gives the same ``x-key`` and
+        it is a non-empty list of field names. Otherwise the items are told apart by
+        places: for ``"position"``, array nodes that give different ``x-key`` values
+        or none, an ``x-key`` of another form, and no array node.
+
+    Examples
+    --------
+    >>> _array_items([("/a", {"type": "array", "x-key": ["name"]})])
+    ArrayItems(by_places=False, keys=('name',))
+    >>> _array_items(
+    ...     [
+    ...         ("/a", {"type": "array", "x-key": ["name"]}),
+    ...         ("/b", {"type": "array", "x-key": "position"}),
+    ...     ]
+    ... )
+    ArrayItems(by_places=True, keys=())
+    """
+
+    given = [node.get("x-key") for _, node in nodes if _array_node(node)]
+    key = given[0] if given else None
+    if (
+        isinstance(key, list)
+        and key
+        and all(isinstance(name, str) for name in key)
+        and all(other == key for other in given)
+    ):
+        return ArrayItems(keys=tuple(name for name in key if isinstance(name, str)))
+    return ArrayItems(by_places=True)
+
+
+def _array_node(node: _Node) -> bool:
+    """Tell whether a schema node describes an array.
+
+    Parameters
+    ----------
+    node
+        The node.
+
+    Returns
+    -------
+    bool
+        Whether its ``type`` includes ``array``, or it has no ``type`` and has
+        ``items``.
+
+    Examples
+    --------
+    >>> _array_node({"type": ["array", "null"]})
+    True
+    >>> _array_node({"items": {"type": "string"}})
+    True
+    >>> _array_node({"$ref": "#/$defs/steps"})
+    False
+    """
+
+    if "type" in node:
+        return "array" in node_types(node)
+    return "items" in node
 
 
 def _chain(pointer: str, *, node: _Node, schema: _Node) -> list[tuple[str, _Node]]:
@@ -625,10 +699,10 @@ def _copy_or_quote(
     sources = value.get("from")
     if set(value) == {"copy"} and isinstance(place, str):
         walk.cited[at] = Cited(
+            by_places=False,
             kind="copy",
             places=(place,),
             pointer=at,
-            positional=False,
             quote=None,
             schema_path=None,
             target=target,
@@ -641,10 +715,10 @@ def _copy_or_quote(
         and all(isinstance(source, str) for source in sources)
     ):
         walk.cited[at] = Cited(
+            by_places=False,
             kind="quote",
             places=tuple(source for source in sources if isinstance(source, str)),
             pointer=at,
-            positional=False,
             quote=quote,
             schema_path=None,
             target=target,
@@ -1419,19 +1493,12 @@ def _walk_array(
     at
         Its JSON Pointer in the answer.
     nodes
-        Its schema nodes, with their JSON Pointers. Its keys come from the first
-        ``x-key`` among them.
+        Its schema nodes, with their JSON Pointers.
     target
         Whether the array is at or below the target.
     """
 
-    key = next((node["x-key"] for _, node in nodes if "x-key" in node), None)
-    item = ArrayItems(
-        keys=tuple(name for name in key if isinstance(name, str))
-        if isinstance(key, list)
-        else (),
-        positional=key == POSITION_KEY,
-    )
+    item = _array_items(nodes)
     walk.arrays[at] = item
     items = [
         (f"{pointer}/items", found)
@@ -1533,6 +1600,7 @@ def _walk_record(  # noqa: PLR0913 - each fact a value is walked with
     )
     listed = value.get(walk.cite) if walk.cite is not None else None
     walk.cited[at] = Cited(
+        by_places=item.by_places,
         kind="object",
         places=tuple(
             reference
@@ -1540,7 +1608,6 @@ def _walk_record(  # noqa: PLR0913 - each fact a value is walked with
             if isinstance(reference, str)
         ),
         pointer=at,
-        positional=item.positional,
         quote=None,
         schema_path=schema_path,
         target=target,
@@ -1760,7 +1827,7 @@ def run_projection_checks(
         found
         for found in cited
         if found.kind == "object"
-        and (found.target or found.positional)
+        and (found.target or found.by_places)
         and not found.places
     ]
     verbatim = [
