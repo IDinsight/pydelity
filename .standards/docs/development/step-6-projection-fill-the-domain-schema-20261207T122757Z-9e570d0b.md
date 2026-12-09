@@ -7,8 +7,8 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 `Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -1988,7 +1988,7 @@ tools from `.venv/bin`):
 
 ### DEV-019 — The package description names projection
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-032`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-032`
 
 **Goal**
 
@@ -2001,13 +2001,28 @@ other steps, within PyPI's 512-character limit.
 
 **Expected Outcome**
 
-The description names filling the domain schema from the document after the
-domain schema, and is at most 512 characters.
+The description names filling the domain schema with the document's content,
+after proposing or mapping the schema, and is at most 512 characters.
 
 **Self-Check**
 
 The description's length from `tomllib`; `just build`, whose
 `twine check --strict` reads the metadata.
+
+Evidence (2026-12-09, working tree on `bcf4aa9`, which holds DEV-018, with this
+step uncommitted):
+
+- The description is 269 characters (234 before):
+  `Survey any PDF, extract its pages, verify its page breaks, assemble it into one document, translate it, propose a domain schema for it or check and map yours, and fill that schema with its content, with Anthropic or OpenAI models and an optional verifier for each step.`
+- `just build`: passed. `twine check --strict` passed for the wheel and the
+  sdist, and the recipe's 512-character check passed. The wheel's `METADATA`
+  `Summary` line holds the new description. Run outside the sandbox, which
+  blocks uv's cache.
+
+**Implementation Notes**
+
+- The wording follows the README's list of steps, where projection fills the
+  domain schema with the document's content.
 
 ---
 
@@ -2144,6 +2159,26 @@ The description's length from `tomllib`; `just build`, whose
   approval. DEV-001 to DEV-017 keep their status and evidence; the messages
   quoted in DEV-014's, DEV-015's and DEV-016's evidence are the ones before
   DEV-018. Stepwise pauses apply: DEV-018, then DEV-019.
+- Completion of this rework (2026-12-09, working tree on `bcf4aa9` with DEV-019
+  uncommitted): every step is `DONE` and the plan is `COMPLETE`.
+  `KEEP_GOING=1 just test`: 534 passed; doctests 87 passed, 1 skipped.
+  `just build`: passed. Both ran outside the sandbox, which blocks uv's cache.
+  Reruns before final review resumes, frame 1's `RerunThrough` `TESTING`:
+  - Tester reruns, since the implementation changed (three messages in
+    `assembling/llm.py` and `surveying/survey.py`, and `pyproject.toml`'s
+    description), and Tester's full gate must hold for the current
+    implementation before a return to Reviewer. `test_context_window.py` asserts
+    the messages only up to the changed sentence, and no test reads the
+    description.
+  - The implementation review is not rerun. None of its findings or conclusions
+    concern the changed sentences or the description, and the change alters no
+    control flow, data, interface or file. Final review assesses the current
+    messages under `AC-042` and the description under `AC-032`.
+  - Documentation is not rerun. The guides quote these messages only up to the
+    changed sentence and already name `model`, `advanced.assembly.model` and
+    `advanced.schema.model`, and no page quotes the package description. The
+    documentation record's two Developer observations are what DEV-018 and
+    DEV-019 correct, and its conclusion still applies.
 
 ### Suspended Assignment 1
 

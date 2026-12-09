@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -14,8 +14,7 @@
 `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
 `Development`:
 `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-019 (pyproject.toml description names projection)?`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
@@ -28,9 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `USER_REWORK` `From`: `REVIEWING_FINAL` `FailureType`: `IMPLEMENTATION`
-`Reason`:
-`The user asked, before final review, to fix two observations from the documentation record: the too-long stop messages name Config properties (survey_model, assembly_model, schema_model) in place of user settings (AC-042), and pyproject.toml's description leaves out projection (AC-032; 512-character limit). No new AC: both are corrections under existing ACs.`
+`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`User rework done: the too-long stop messages name model or advanced.<step>.model (DEV-018, AC-042) and pyproject.toml's description names projection (DEV-019, AC-032). Tester reruns for the changed implementation before final review resumes.`
 
 ## Recovery
 
@@ -41,7 +39,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `REVIEWING_FINAL` `Owner`: `DEVELOPING` `FailureType`: `IMPLEMENTATION`
 `Reason`:
 `User rework before final review: the stop messages in assembling/llm.py and surveying/survey.py for a request too long for the model's context window should name a setting the user can set (model or advanced.<step>.model), under AC-042; pyproject.toml's description should name projection within PyPI's 512-character limit, under AC-032.`
-`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `NONE`
+`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `TESTING`
 
 ## Outstanding Obligations
 
