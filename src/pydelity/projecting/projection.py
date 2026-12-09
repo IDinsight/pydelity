@@ -74,6 +74,7 @@ from pydelity.projecting.places import (
     Window,
     document_places,
     make_windows,
+    place_furniture,
     place_units,
     printed_texts,
 )
@@ -982,11 +983,14 @@ def plan_projection(
     verifier_message = verifier_instructions(instructions, citation=citation, form=form)
     markers = entry_markers(document)
     placements = place_units(document, notes=notes)
+    furniture = place_furniture(document, notes=notes)
     places = document_places(document)
     settings = _settings(config)
-    units = {unit.id: unit for unit in document.units}
+    units = {unit.id: unit for unit in [*document.units, *document.furniture]}
     windows: list[PlannedWindow] = []
-    for window in make_windows(document, notes=notes, placements=placements):
+    for window in make_windows(
+        document, furniture=furniture, notes=notes, placements=placements
+    ):
         prompts = window_request(window, system_message=system_message, units=units)
         window_inputs = WindowInputs(
             answer_form_sha256=form_sha256,

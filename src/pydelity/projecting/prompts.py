@@ -5,14 +5,15 @@ instructions end with the answer form and the name of its citation property, so 
 are the same for every window of a run. Its text starts ``Projection window <window
 id>.`` and gives the schema node the window fills, its section's heading path, which
 part of its entry's units it is when they are cut into parts, its context (the
-headings above its units that it does not hold, and those of the records around it),
-and its units in reading order. Each unit is one line of JSON, as in the domain
-schema's evidence pack, with ``place`` on each list entry, table row and cell, and
-printed text only. A figure's description and a formula's LaTeX are left out. A
-window's unit whose content goes at another schema node than the window's gives that
-node as ``node``. A verifier request's instructions hold the projector's, answer form
-included, and its text is the window's text, then the answer to review with the
-checks it still fails.
+headings above its units that it does not hold, those of the records around it, and
+the page furniture printed on its pages), and its units in reading order. Each unit
+is one line of JSON, as in the domain schema's evidence pack, with ``place`` on each
+list entry, table row and cell, its printed text, and a figure's description. A
+formula's LaTeX is left out. A unit of page furniture is a line like any other, with
+the role ``artifact``. A window's unit whose content goes at another schema node than
+the window's gives that node as ``node``. A verifier request's instructions hold the
+projector's, answer form included, and its text is the window's text, then the answer
+to review with the checks it still fails.
 
 The answer form is the domain schema in use, rewritten for the model. Code makes it
 from a deep copy of the schema, so the schema itself never changes:
@@ -59,16 +60,18 @@ type _Node = Mapping[str, JsonValue]
 _ANSWER = """\
 The answer. Set value to the root object of the answer form, with the window's \
 content at the schema node the window fills or inside it, and nothing from outside \
-the window. Above that node, give only the way down to it: in each object, the \
-property that leads down and the object's citations, and in an item of an array whose \
-items are told apart by their key fields, those fields as well. When the node is \
-inside the items of an array, give the items that the window's content belongs to. \
-The context may hold the headings of the records printed around the window, and you \
-may use their key fields and places for the record the window's content belongs to. \
-Set value to null when nothing in the window fills the node. Other requests fill the \
-document's other windows, and code merges the answers, matching items by their key \
-fields or by the places they cite. So give key fields exactly as the document prints \
-them."""
+the window and its context. Above that node, give only the way down to it: in each \
+object, the property that leads down and the object's citations, and in an item of \
+an array whose items are told apart by their key fields, those fields as well. When \
+the node is inside the items of an array, give the items that the window's content \
+belongs to. The context may hold the headings of the records printed around the \
+window, and you may use their key fields and places for the record the window's \
+content belongs to. The context may also hold the page furniture printed on the \
+window's pages, such as running headers, footers, page tabs and page numbers. A field \
+of the window's content may take its value from it and cite it. Set value to null \
+when nothing in the window fills the node. Other requests fill the document's other \
+windows, and code merges the answers, matching items by their key fields or by the \
+places they cite. So give key fields exactly as the document prints them."""
 
 # How the answer's checks are described to the model.
 _CHECKED = (
@@ -116,16 +119,19 @@ request gives one window. Its first line names it. Then come the JSON Pointer of
 schema node it fills, its section's heading path (the printed headings from the top \
 level of the outline down, [] before the first heading), which part of the node's \
 units it is when they are cut into parts, its context, and its units in reading \
-order. The context is the headings above its units that it does not hold, and, when \
-the node is inside the items of an array, the headings of the records of that array \
-printed just before and just after the window. Each heading and unit is one line of \
-JSON, with its ID, kind, role, label and page indexes (from 0), the ID of the box it \
-sits in and of the heading of the section it sits under when it has them, and its \
-printed content: its text, a list's entries, a table's rows of cells, the text \
-printed in a figure, or a form field's prompt, value and options. A unit whose content \
-goes at another schema node than the window's gives that node's JSON Pointer as \
-"node", and its content goes there. Other steps read these lines from the PDF, and \
-they are all you have of it."""
+order. The context is the headings above its units that it does not hold; when the \
+node is inside the items of an array, the headings of the records of that array \
+printed just before and just after the window; and the page furniture printed on the \
+window's pages. Each heading and unit is one line of JSON, with its ID, kind, role, \
+label and page indexes (from 0), the ID of the box it sits in and of the heading of \
+the section it sits under when it has them, and its content: its printed text, a \
+list's entries, a table's rows of cells, a figure's description and the text printed \
+in it, or a form field's prompt, value and options. A line whose role is "artifact" \
+is page furniture, such as a running header, footer, page tab or page number, which \
+may be among the window's units or in its context. A unit whose content goes at \
+another schema node than the window's gives that node's JSON Pointer as "node", and \
+its content goes there. Other steps read these lines from the PDF, and they are all \
+you have of it."""
 
 # How the answer fills the form.
 _FILLING = """\
@@ -192,7 +198,9 @@ or a unit with one text. Otherwise give {"quote": "<text>", "from": ["<place>", 
 reading order. Code compares a quote with its places' text leaving out spaces, line \
 breaks and the list markers that start lines, and nothing else. A quote of a list \
 entry may keep the marker that starts it, leave it out, or be the marker alone. Never \
-fix spelling, case or punctuation, and never shorten or summarize."""
+fix spelling, case or punctuation, and never shorten or summarize. A figure's \
+description says what the figure shows and is not printed text. It may fill a field \
+that describes the figure, but it is never copied or quoted."""
 
 # The version of projection's prompts, which answers' fingerprints cover.
 PROMPT_VERSION = 1
@@ -244,7 +252,7 @@ def _cite(node: dict[str, JsonValue], *, name: str) -> None:
 
 
 def _content(unit: Unit) -> dict[str, object]:
-    """Give a unit's printed content for its line, leaving out what it does not hold.
+    """Give a unit's content for its line, leaving out what it does not hold.
 
     Parameters
     ----------
@@ -255,8 +263,9 @@ def _content(unit: Unit) -> dict[str, object]:
     -------
     dict[str, object]
         The text of a text, code or formula unit, a list's entries, a table's rows of
-        cells, the text printed in a figure, or a field's prompt, value, options and
-        check mark. Each entry, row and cell gives its place.
+        cells, a figure's description and the text printed in it, or a field's
+        prompt, value, options and check mark. Each entry, row and cell gives its
+        place.
     """
 
     content: dict[str, object] = {}
@@ -284,8 +293,11 @@ def _content(unit: Unit) -> dict[str, object]:
             }
             for row_index, row in enumerate(unit.table.rows)
         ]
-    if unit.figure is not None and unit.figure.text is not None:
-        content["text"] = unit.figure.text.text
+    if unit.figure is not None:
+        # The description is not printed, so it is never a place's text.
+        content["description"] = unit.figure.description.text
+        if unit.figure.text is not None:
+            content["text"] = unit.figure.text.text
     if unit.field is not None:
         content |= _field_content(unit.field)
     return content
@@ -385,7 +397,7 @@ def _unit_line(unit: Unit, *, node: str | None) -> str:
     str
         The unit's ID, kind, role, label and pages, then the box it sits in, the
         section it sits under, the unit it captions and its node when it has them,
-        then its printed content.
+        then its content: its printed text, and a figure's description.
     """
 
     line: dict[str, object] = {
@@ -627,7 +639,7 @@ def window_request(
         The projector's instructions, from `projector_instructions`, the same for
         every window of a run.
     units
-        Every unit of the reading flow, by ID.
+        Every unit, page furniture included, by ID.
 
     Returns
     -------
@@ -639,7 +651,7 @@ def window_request(
         window's. A list with nothing in it says ``none``.
     """
 
-    headings = [_unit_line(units[unit_id], node=None) for unit_id in window.context]
+    context = [_unit_line(units[unit_id], node=None) for unit_id in window.context]
     lines = [
         _unit_line(units[unit_id], node=window.nodes.get(unit_id))
         for unit_id in window.units
@@ -659,8 +671,9 @@ def window_request(
             f"The section's heading path: {json_line(list(window.heading_path))}\n"
             f"{part}"
             "The window's context, the headings above its units and those of the "
-            "records around it, one per line:\n"
-            + ("\n".join(headings) or "none")
+            "records around it, then the page furniture printed on its pages, one "
+            "per line:\n"
+            + ("\n".join(context) or "none")
             + "\nThe window's units in reading order, one per line:\n"
             + ("\n".join(lines) or "none")
         ),

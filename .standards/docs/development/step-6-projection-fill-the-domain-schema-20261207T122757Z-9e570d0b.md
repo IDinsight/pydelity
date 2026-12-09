@@ -7,8 +7,8 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 `Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
-`NONE`
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -962,6 +962,9 @@ Evidence (2026-12-08, working tree on `ad963f1`; tools from `.venv/bin`):
   section it sits under, its own included, is placed at those items.
 - The context line in the request now reads
   `The window's context, the headings above its units and those of the records around it, one per line:`.
+- Replaced in part by DEV-020: page furniture is sent and given as context, and
+  the keyed-record headings reach arrays through `$ref` and, for arrays told
+  apart by key fields, every window.
 
 ### DEV-010 — Answer checks: `required` left to the merge, markers in quotes
 
@@ -1035,6 +1038,8 @@ Evidence (2026-12-08, working tree on `5a62e5a`; tools from `.venv/bin`):
 - A quote's message shows the cited printed lines as a JSON list.
 - The key-field message is the one `shape` gave before for a missing required
   property.
+- Replaced in part by DEV-021: `shape` also holds the way down above the
+  window's node and the required values of records only the window gives.
 
 ### DEV-011 — Merge: identifying places, combined lists, the fill and `window_uncited`
 
@@ -1144,6 +1149,9 @@ Evidence (2026-12-08, working tree on `a03e9f2`; tools from `.venv/bin`):
 - `empty_values` in `projecting/validators.py` finds each missing required
   property through the same walk as `validate_value`, and gives the merge the
   schema node of each empty object, so `objects` names it.
+- Replaced in part by DEV-022: the places that can identify an item are the
+  window entry's units at or below the target, and context headings too above
+  it; page furniture never.
 - Within one answer, records with equal key fields merge when the answer is
   read. Records told apart by places are grouped only as each later answer is
   combined, in one pass over the kept items and then the given ones.
@@ -2026,6 +2034,272 @@ step uncommitted):
 
 ---
 
+### DEV-020 — Page furniture and keyed-record context in windows, figure descriptions in window lines
+
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`:
+`AC-001, AC-002, AC-004, AC-012, AC-013, AC-016`
+
+**Goal**
+
+Send the page furniture that the notes place by its own entry or a box's, one
+copy of repeated text per path; give every window the furniture printed on its
+pages as context; give the keyed-record headings through `$ref` and, for an
+array told apart by key fields, always; and give each figure's description in
+window lines (design **Places**, **Placement and windows**, **Requests**).
+Findings:
+`../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-005`,
+`#F-006`, and `#F-007`'s figure descriptions.
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/projecting/places.py`:
+  - `Place` gains whether it is page furniture or inside it. `document_places`
+    lists the units of `document.furniture` with their list entries, rows and
+    cells too.
+  - Reading-order positions: a furniture unit sorts just before the first unit
+    of the reading flow whose first page is its own first page or a later one
+    (after every unit when there is none), furniture units at one place in
+    `document.furniture` order, and a whole unit still before its parts. The
+    position tuples change shape so that furniture can sort between two units of
+    the reading flow. Window order, window grouping and the keyed-record
+    headings read these positions.
+  - A new public function places `document.furniture` by rules 2 and 3 only (its
+    own `parts` entry, else its innermost box's), and keeps only the units that
+    are sent: placed at a schema node, and not a later unit at the same path
+    whose whitespace-free printed text equals an earlier one's. `place_units`
+    stays the reading flow's, which the coverage report lists.
+  - `make_windows` takes the sent furniture with the reading flow. A sent
+    furniture unit joins windows by its own `section_path`, like any unit.
+    `Window` gains the units of its window entry across every chunk, which
+    DEV-021 and DEV-022 read.
+  - Window context: the keyed-record headings for each array whose items hold
+    the window's node, found also through `$defs` entries (each `items` node
+    whose `$ref` chain, or an `anyOf` choice's, leads to the entry, then the
+    arrays whose items hold that node, stopping at an entry seen before); for an
+    array whose array node's `x-key` names fields, always; then every furniture
+    unit that shares a page with the window's units and is not one of them, in
+    `document.furniture` order after the headings.
+  - The module docstring describes the furniture rules in place of "never sent".
+- `MODIFY` `src/pydelity/projecting/prompts.py`: a unit line gives a figure's
+  `description` as the evidence pack does. The request's context line names the
+  page furniture. The instructions say what **Requests** lists for context and
+  figures: the records-around headings are for the record the window's content
+  belongs to; the context may hold the page furniture printed on the window's
+  pages, from which a field of the window's content may take its value and
+  citation; a furniture line is a unit line whose `role` says it is furniture; a
+  figure's description is not printed text, so it fills a field that describes
+  the figure and is never copied or quoted. The module docstring follows.
+  `PROMPT_VERSION` stays 1.
+- `MODIFY` `src/pydelity/projecting/projection.py`: `plan_projection` places the
+  furniture, gives `make_windows` the sent furniture and `window_request` every
+  unit, furniture included. The coverage report keeps reading the reading flow's
+  placements only.
+- `projecting/validators.py` `places`: no change expected, since furniture
+  places are now in `document_places` and in windows or their context. The step
+  checks it.
+
+**Expected Outcome**
+
+Built from the ten real runs' `document.json` and `schema_notes.json` under
+`pydelity-output/real-0.6.0c/default/` (gitignored), with no model request:
+
+- The Japanese gazette has a window at `/properties/issue` holding `u-p0000-001`
+  to `-003` (the running header and masthead). The window of the section "政令"
+  (`section:u-p0000-004`) has the heading of "政令第百四十三号" (`u-p0000-009`)
+  in its context, since `cabinet_orders` is keyed by `order_number`.
+- The Pulaar window `part:u-p0046-004` at
+  `/$defs/lesson_block/properties/contents` has the nearest lessons' headings in
+  its context, and every window on page index 46 has the tabs `u-p0046-001` to
+  `-003` ("Semaine 3", "Jour 1", "Leçon 7") and the footer in its context.
+- A figure unit's line gives its `description`; furniture repeated at one path
+  is sent once.
+- The coverage report built from the plan lists no furniture place.
+- Every window's text, and so its fingerprint, changes.
+
+**Self-Check**
+
+From the repository root: `uv run ruff check src`,
+`uv run ruff format --check src`, `uv run ty check`, `uv run interrogate src`,
+the projection tests and doctests
+(`uv run pytest tests/pydelity/projecting --doctest-modules src/pydelity/projecting -q`;
+failures that assert the windows, context or request text this step replaces are
+listed for Tester), and a scratch script, outside the repository, that rebuilds
+the placements and windows of the gazette, Pulaar, IMNCI and Afrikaans runs and
+prints the windows above, a figure line, the furniture context of a Pulaar
+window and the coverage report's furniture places (none).
+
+Evidence (2026-12-09, working tree on `6885da5` with this step uncommitted):
+
+- `uv run ruff check src`, `uv run ruff format --check src`, `uv run ty check`,
+  `uv run interrogate src` (100%): passed.
+- `uv run pytest tests/pydelity/projecting --doctest-modules src/pydelity/projecting -q`:
+  51 passed. `KEEP_GOING=1 just test`: 535 passed; doctests 90 passed, 1 skipped
+  (three new doctests). No existing test asserts the windows, context or request
+  text this step changes. Run outside the sandbox, which blocks uv's cache.
+- Scratch scripts
+  `/private/tmp/claude-501/s/224588661849/scratchpad/dev020_windows.py` and
+  `dev020_pulaar.py`, on `pydelity-output/real-0.6.0c/default/` (no model
+  request):
+  - Gazette: window `part:u-p0000-001` at `/properties/issue` holds
+    `u-p0000-001` to `-003`. `section:u-p0000-004`'s context starts with
+    `u-p0000-009` ("政令第百四十三号"), then the page's furniture. Of the six
+    furniture units, five are sent; `u-p0000-024` ("○" at `other_text`, as
+    `u-p0000-022`) is not. 7 windows, 5 before.
+  - Pulaar: `part:u-p0046-004` at `/$defs/lesson_block/properties/contents` has
+    the next record's heading `u-p0046-005` in its context (through `$ref`),
+    then the tabs `u-p0046-001` to `-003` and the footer. All 8 windows on page
+    index 46 have the three tabs and the footer in their context. The
+    illustration `u-p0033-027`'s line in `section:u-p0033-025` gives
+    `"description": "Pictogramme d'un enseignant montrant le tableau"`. The
+    notes place no furniture, so none is sent.
+  - Afrikaans: `section:u-p0105-014` has `u-p0105-021` ("WEEK 5") in its
+    context.
+  - Furniture sent per run: gazette 5, Arabic 2, Chinese 2, W-9 1, slide deck 16
+    of 32 (footers that differ by page number), 0 in the other five.
+  - The coverage report built with nothing cited lists no furniture place in any
+    of the ten runs.
+  - Every window with a saved answer has a new request text (gazette 5, Pulaar
+    1,267, IMNCI 211, Afrikaans 164, Arabic 25, W-9 30, slide deck 34, CAPS 97,
+    GPF 51, Chinese 25), so each would be asked again.
+  - Furniture in context: up to 87 units for an Afrikaans window that spans many
+    pages, 38 for GPF, 33 for CAPS, 15 for Pulaar.
+
+**Implementation Notes**
+
+- Positions: `(i, 1)` for the reading flow's unit at index `i`, `(i, 0, k)` for
+  `document.furniture[k]` sorting before it, then the entry's, row's and cell's
+  indexes. `unit_positions` gives them; `document_places` returns places in that
+  order.
+- `place_furniture` returns only the furniture sent. `place_units` and
+  `ProjectionPlan.placements` stay the reading flow's, so the coverage report
+  never sees furniture.
+- A furniture unit with no printed text (a logo figure) has an empty
+  whitespace-free text, so a second one at the same path is not sent.
+- `whitespace_free_form` moved from `validators.py` to `places.py`, which needs
+  it and which `validators.py` imports.
+- `Window.entry_units` is not read yet; DEV-021 and DEV-022 read it.
+- For Tester: no test covers furniture places and positions, furniture placement
+  and its one-copy rule, furniture context, keyed-record context through `$ref`
+  or for key-field arrays at a section's own items, or figure descriptions in
+  window lines.
+- For Documenter: `scripts/generate_reference_docs.py` strips the parenthesized
+  names `make_windows` and `place_units`, with the space before each, from
+  `places.py`'s docstring. The docstring now also names `place_furniture` that
+  way.
+
+---
+
+### DEV-021 — `shape`: the way down above the window's node, and required values on records only the window gives
+
+`Status`: `PENDING` `Depends On`: `DEV-020` `Acceptance`: `AC-001, AC-002`
+
+**Goal**
+
+Send back an answer that gives content above its window's node, and one whose
+record only that window gives leaves out a required property with no empty value
+(design **Checks** `shape`, **Requests** instructions). Findings:
+`../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-005`
+(content one level too high) and `#F-007`.
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/projecting/validators.py`:
+  - The walk records each target location.
+  - The way-down rule: outside every target, a record gives only its citation
+    property, each property whose value holds a target, and, as an item of an
+    array told apart by key fields, those fields. Any other property whose value
+    is not `null` is a `shape` failure, whose message says that the window's
+    content goes at the window's node or inside it and that above it the answer
+    cites the context heading of the record the content belongs to.
+  - Records only the window gives: in a window not cut into chunks, each item at
+    or below the target of an array told apart by places, and every record
+    inside one, gives each property that one of its object nodes requires and
+    whose nodes allow no empty value by the fill's rule (`_empty_value`). A
+    missing one is a `shape` failure naming the record and the property. Other
+    records stay as they are.
+  - The check functions learn whether the window is cut into chunks. The merge's
+    and `window_uncited`'s walks find the same records and arrays as before.
+- `MODIFY` `src/pydelity/projecting/prompts.py`: the instructions add, as
+  **Requests** lists: above the window's node, cite the context heading of the
+  record the window's content belongs to; give every required field with no
+  empty value of an item at or below the window's node of an array told apart by
+  places, and of everything inside one. `PROMPT_VERSION` stays 1.
+- `MODIFY` `src/pydelity/projecting/projection.py` only if the window's chunk
+  count must pass through `WindowRequest.checks`.
+
+**Expected Outcome**
+
+Run on the ten real runs' saved answers with the windows DEV-020 builds (each
+answer file found through `domain.json`'s `answers`), with no model request:
+
+- The Pulaar answer `projection/window-f9258de072ee82d7.json` fails `shape` for
+  the illustration that lacks its required `description`.
+- An answer that gives a parent record's fields above its window's node fails
+  `shape` with the way-down message, such as the Pulaar activity window that
+  made its heading the lesson block's `subject` (`u-p0144-025`).
+- IMNCI answers that give `heading` and `parent_heading` at their target pass
+  the way-down rule.
+- A count of `shape` failures per run, before and after, shows which windows a
+  new run would send back.
+
+**Self-Check**
+
+From the repository root: `uv run ruff check src`,
+`uv run ruff format --check src`, `uv run ty check`, `uv run interrogate src`,
+`uv run pytest tests/pydelity/projecting --doctest-modules src/pydelity/projecting -q`
+(failures this step's rules cause are listed for Tester), and a scratch script
+that runs `run_projection_checks` on every saved kept answer of the ten runs and
+prints the counts and messages above.
+
+---
+
+### DEV-022 — Merge: items identified by the window's own units at its node, context headings above it, furniture never
+
+`Status`: `PENDING` `Depends On`: `DEV-020` `Acceptance`:
+`AC-011, AC-001, AC-012`
+
+**Goal**
+
+Keep apart the records of different windows that cite one context heading at
+their targets, let a record above a nested window's target join its record
+through the context heading it cites, and let page furniture identify nothing
+(design **Merge**, items told apart by places). Findings:
+`../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-008`
+and `#F-005`'s Pulaar cases.
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/projecting/merging.py`: reading an answer knows its
+  window. An item's places that can identify it are, at or below its answer's
+  target, those in the units of its window entry (a unit or a place within one),
+  and above the target, those and the window context's heading units; never a
+  place of page furniture. Its identifying places are those of its own places
+  that can identify it and that no other item of the same array in the same
+  answer has. The module docstring follows.
+- `projection.py`: no change expected, since `merge_answers` already gets each
+  answer's window.
+
+**Expected Outcome**
+
+Re-merging each real run's saved kept answers with the windows DEV-020 builds,
+with no model request:
+
+- IMNCI's `chart_sections` holds one record per section its answers give, each
+  with its own `heading`, in place of 11 records, one per chapter.
+- The gazette's, the Pulaar guide's and the IRS runs' record counts are listed
+  before and after; any change is explained.
+
+**Self-Check**
+
+From the repository root: `uv run ruff check src`,
+`uv run ruff format --check src`, `uv run ty check`, `uv run interrogate src`,
+`uv run pytest tests/pydelity/projecting --doctest-modules src/pydelity/projecting -q`,
+then `KEEP_GOING=1 just test` and `just build` before the handoff to Tester, and
+a scratch script that re-merges the runs above and prints the record counts and
+IMNCI's first section headings.
+
+---
+
 ## Plan Notes
 
 - Names to approve with this plan (scope **Constraints**, design **Decision**):
@@ -2179,6 +2453,26 @@ step uncommitted):
     `advanced.schema.model`, and no page quotes the package description. The
     documentation record's two Developer observations are what DEV-018 and
     DEV-019 correct, and its conclusion still applies.
+- Recovery frame 1 (final review
+  `../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-005`
+  to `#F-008`, from `REVIEWING_FINAL`, owner `ARCHITECTING`, rerun through
+  `DOCUMENTING`), 2026-12-09: Developer reruns against the design revised in
+  `6885da5`, which changes projection's placement, windows, requests, `shape`
+  and merge (its Build Plan step 8). DEV-020 to DEV-022 are added and the plan
+  is `PROPOSED` again. The design adds no setting, option, file, output field or
+  issue name, so no new name needs approval. DEV-001 to DEV-019 keep their
+  status and evidence; DEV-009's, DEV-010's and DEV-011's notes point to the new
+  steps for the rules they replace. Stepwise pauses apply: DEV-020, then
+  DEV-021, then DEV-022. Every `PROMPT_VERSION` and output `schema_version`
+  stays 1.
+- No step of this revision sends a model request. Self-checks read the ten real
+  runs' saved outputs under `pydelity-output/real-0.6.0c/default/` (gitignored),
+  whose answers predate the new requests, so they show the new windows, checks
+  and merge on the old answers only. Every window's text changes, so the real
+  runs the user makes again (`AC-038`, `AC-046`) ask nearly every projection
+  window again (design **Risks**).
+- Approval (2026-12-09): the user approved DEV-020 to DEV-022 and asked to start
+  DEV-020.
 
 ### Suspended Assignment 1
 

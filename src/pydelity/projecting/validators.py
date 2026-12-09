@@ -82,7 +82,7 @@ from pydantic import JsonValue
 
 # Package Library
 from pydelity.assembling.schemas import DocumentFile, ProjectionCheckResult
-from pydelity.projecting.places import Place, Window
+from pydelity.projecting.places import Place, Window, whitespace_free_form
 from pydelity.projecting.prompts import citation_property, object_node
 from pydelity.proposing.validators import (
     escape,
@@ -1939,25 +1939,3 @@ def walk_answer(value: JsonValue, *, path: str, schema: _Node) -> AnswerWalk:
     if value is not None:
         _walk(walk, value, at="", item=ArrayItems(), nodes=[("", schema)], target=False)
     return walk.result()
-
-
-def whitespace_free_form(text: str) -> str:
-    r"""Give a text after Unicode NFC normalization, with every whitespace dropped.
-
-    Parameters
-    ----------
-    text
-        The text.
-
-    Returns
-    -------
-    str
-        The text in the whitespace-free form. Case and list markers are kept.
-
-    Examples
-    --------
-    >>> whitespace_free_form("• First line\n  3.1 GRADE R")
-    '•Firstline3.1GRADER'
-    """
-
-    return _WHITESPACE.sub("", unicodedata.normalize("NFC", text))

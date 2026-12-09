@@ -1,29 +1,40 @@
 """Places in ``document.json``, where each unit goes, and the windows sent to fill.
 
-A place is a unit of the reading flow, or a list entry, table row or table cell
-within one. A unit is named by its ID (``u-p0003-007``), a list entry by its ID
-(``u-p0003-007.2``), a table row as ``<unit id>/r<row>`` and a table cell as
-``<unit id>/r<row>/c<cell>``. Rows count from 0 in the table's rows, and a cell is
-its position in its row's list of cells, from 0. A place's printed lines are its
-printed texts with each list entry's starting with its marker and a space, when
-``document.json`` records one. Quotes are checked against them.
+A place is a unit of the reading flow or of the page furniture, or a list entry,
+table row or table cell within one. A unit is named by its ID (``u-p0003-007``), a
+list entry by its ID (``u-p0003-007.2``), a table row as ``<unit id>/r<row>`` and a
+table cell as ``<unit id>/r<row>/c<cell>``. Rows count from 0 in the table's rows,
+and a cell is its position in its row's list of cells, from 0. A place's printed
+lines are its printed texts with each list entry's starting with its marker and a
+space, when ``document.json`` records one. Quotes are checked against them. A unit of
+page furniture sorts just before the first unit of the reading flow printed on its
+first page or a later one, so a page's header sorts at the start of that page's
+content.
 
 Each unit of the reading flow goes where the most specific entry of
-``schema_notes.json`` puts it (`place_units`). One request fills each window
-(`make_windows`). A unit's window is that of its window entry: among the entries that
-place units of its section, the one with the shortest path that holds the path of the
-unit's own entry. So a part entry inside a record that its section's entry places
-joins that entry's window, and one window holds the whole record, its key included.
-Each unit whose own entry gives another path than its window's is sent with that
-path, its node. A window too long for one request is cut into chunks at unit
-boundaries.
+``schema_notes.json`` puts it (`place_units`). A unit of page furniture is sent only
+when its own entry or the entry of a box holding it puts it at a schema node, and
+only once for each printed text at each node (`place_furniture`). Its section is
+where its page broke, not what it labels, so its section's entry does not place it.
+One request fills each window (`make_windows`). A unit's window is that of its window
+entry: among the entries that place units of its section, the one with the shortest
+path that holds the path of the unit's own entry. So a part entry inside a record
+that its section's entry places joins that entry's window, and one window holds the
+whole record, its key included. Each unit whose own entry gives another path than its
+window's is sent with that path, its node. A window too long for one request is cut
+into chunks at unit boundaries.
 
-A window's context is the headings above its units that it does not hold, and, when
-its node sits inside the items of an array and none of its units sits in a section
-placed at those items, the headings of the nearest such sections before and after
-it. Its request gives them too, so that an answer can cite where the key of a record
-holding the window's content is printed. Page furniture outside the reading flow is
-never sent.
+A window's context is what its request gives besides its units, so that an answer can
+cite where a value or the key of a record holding the window's content is printed:
+
+- the headings above its units that it does not hold;
+- the headings of the nearest records before and after it in each array whose items
+  hold its node, when none of its units sits in a section placed at those items, and
+  always for an array whose items are told apart by key fields;
+- the page furniture printed on its units' pages.
+
+A node inside a ``$defs`` entry is inside the items of each array whose items lead to
+that entry through ``$ref``.
 
 A path holds another when it equals it or is a prefix of it that ends where a pointer
 segment ends, as written: ``/properties/a`` holds ``/properties/a/items``, not
@@ -32,9 +43,16 @@ same entry.
 """
 
 # Standard Library
-from collections.abc import Iterable, Sequence
+import bisect
+import re
+import unicodedata
+
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
+
+# Third Party Library
+from pydantic import JsonValue
 
 # Package Library
 from pydelity.assembling.schemas import (
@@ -48,7 +66,10 @@ from pydelity.assembling.schemas import (
     UnitTable,
 )
 from pydelity.proposing.schemas import SchemaNotesFile
-from pydelity.proposing.validators import schema_nodes
+from pydelity.proposing.validators import ref_pointer, ref_target, schema_nodes
+
+# A schema node: a JSON object of a domain schema.
+type _Node = Mapping[str, JsonValue]
 
 # The ID of the entry, and of the window, for the text before the first heading.
 _BEFORE_FIRST_HEADING = "before_first_heading"
@@ -56,8 +77,16 @@ _BEFORE_FIRST_HEADING = "before_first_heading"
 # The start of the JSON Pointer of every ``$defs`` entry.
 _DEFS = "/$defs/"
 
+# The second number of a unit's position: page furniture sorts before the unit of
+# the reading flow it is placed by.
+_FLOW_RANK = 1
+_FURNITURE_RANK = 0
+
 # The end of the JSON Pointer of an array's ``items`` node.
 _ITEMS = "/items"
+
+# Each run of whitespace, which the whitespace-free form drops.
+_WHITESPACE = re.compile(r"\s+")
 
 # What happened to a unit of the reading flow: its entry places it at a schema node,
 # its entry leaves it out, no entry places it, or its entry names a path that is no
@@ -95,11 +124,50 @@ class _Entry:
 
 
 @dataclass(frozen=True)
+class _Layout:
+    """What finding a window's context needs about the whole document.
+
+    Attributes
+    ----------
+    flow
+        The units of the reading flow, by ID.
+    furniture
+        The units of page furniture, in ``document.furniture`` order.
+    keyed
+        The ``items`` nodes of the arrays whose items are told apart by key fields:
+        each array node whose ``x-key`` names fields.
+    placements
+        Where each unit sent goes, by unit ID.
+    positions
+        Each unit's place in reading order, by ID, from `unit_positions`.
+    records
+        The heading units of the sections placed at each ``items`` node, in reading
+        order, by the node's JSON Pointer.
+    sections
+        The path each section's entry gives, by the section's heading unit, for the
+        heading units in the reading flow whose entry gives one.
+    units
+        Every unit, page furniture included, by ID.
+    """
+
+    flow: Mapping[str, Unit]
+    furniture: Sequence[Unit]
+    keyed: frozenset[str]
+    placements: Mapping[str, "Placement"]
+    positions: Mapping[str, tuple[int, ...]]
+    records: Mapping[str, Sequence[str]]
+    sections: Mapping[str, str]
+    units: Mapping[str, Unit]
+
+
+@dataclass(frozen=True)
 class Place:
     """A place in ``document.json``: a unit, or a list entry, table row or cell in one.
 
     Attributes
     ----------
+    furniture
+        Whether it is a unit of page furniture or inside one.
     id
         The place's reference, such as ``u-p0003-007``, ``u-p0003-007.2``,
         ``u-p0003-007/r2`` or ``u-p0003-007/r2/c1``.
@@ -111,8 +179,8 @@ class Place:
         gives its sources' pages, and a row its cells', each falling back to its
         unit's pages when it has no source.
     position
-        Its place in reading order: the unit's index in ``document.units``, then the
-        entry's or row's index, then the cell's. A unit sorts before its parts.
+        Its place in reading order: its unit's position from `unit_positions`, then
+        the entry's or row's index, then the cell's. A unit sorts before its parts.
     texts
         Its printed texts, in order: a text, code or formula unit's text, a list's
         entry texts, a table's cell texts row by row, a row's cell texts, a cell's or
@@ -123,6 +191,7 @@ class Place:
         too; empty for a unit.
     """
 
+    furniture: bool
     id: str
     lines: tuple[str, ...]
     pages: tuple[int, ...]
@@ -145,7 +214,7 @@ class Place:
 
 @dataclass(frozen=True)
 class Placement:
-    """Where one unit of the reading flow goes.
+    """Where one unit of the reading flow or of the page furniture goes.
 
     Attributes
     ----------
@@ -189,12 +258,17 @@ class Window:
     chunks
         How many chunks its entry's units are cut into: 1 when they are not cut.
     context
-        The heading units the window's request gives besides its units, in reading
-        order, so that the model can cite the places their keys come from: those
-        above the window's units that are not in it, and those of the records
-        around it in an array whose items hold its node.
+        The units the window's request gives besides its units, so that the model
+        can cite the places values and keys come from. First the heading units, in
+        reading order: those above the window's units that are not in it, and those
+        of the records around it in an array whose items hold its node. Then the
+        page furniture printed on the window's units' pages, in
+        ``document.furniture`` order.
     entry
         The ID of the window entry, which gathers the window's units.
+    entry_units
+        Every unit the window entry gathers, in reading order, those of the other
+        chunks included.
     heading_path
         The printed headings of the window entry's section, from the top level of
         the outline down; empty before the first heading.
@@ -215,6 +289,7 @@ class Window:
     chunks: int
     context: tuple[str, ...]
     entry: str
+    entry_units: tuple[str, ...]
     heading_path: tuple[str, ...]
     id: str
     nodes: dict[str, str]
@@ -291,76 +366,75 @@ def _chunks(unit_ids: Sequence[str], *, sizes: dict[str, int]) -> list[list[str]
     return chunks
 
 
-def _context(  # noqa: PLR0913 - each fact the context is found from
-    unit_ids: Sequence[str],
-    *,
-    nodes: set[str],
-    path: str,
-    placements: dict[str, Placement],
-    positions: dict[str, int],
-    sections: dict[str, str],
-    units: dict[str, Unit],
+def _context(
+    unit_ids: Sequence[str], *, holding: Sequence[str], layout: _Layout
 ) -> tuple[str, ...]:
-    """List the heading units a window's request gives besides its units.
+    """List the units a window's request gives besides its units.
 
     Parameters
     ----------
     unit_ids
         The window's units, in reading order.
-    nodes
-        The JSON Pointers of the domain schema's nodes.
-    path
-        The JSON Pointer of the schema node the window fills.
-    placements
-        Where each unit of the reading flow goes, by unit ID.
-    positions
-        Each unit of the reading flow's index in ``document.units``, by ID.
-    sections
-        The path each section's entry gives, by the section's heading unit, for the
-        heading units in the reading flow whose entry gives one.
-    units
-        The units of the reading flow, by ID.
+    holding
+        The ``items`` nodes of the arrays whose items hold the window's node, from
+        `_holding_items`.
+    layout
+        What finding the context needs about the whole document.
 
     Returns
     -------
     tuple[str, ...]
-        In reading order and with no unit of the window: the heading units named in
-        the units' ``section_path``s that are in the reading flow, and for each array
-        whose items hold ``path`` when no section a unit of the window belongs to is
-        placed at exactly those items, the heading unit of the nearest section placed
-        there before the window's first unit and of the nearest one after its last
-        unit.
+        With no unit of the window, first, in reading order, the heading units named
+        in the units' ``section_path``s that are in the reading flow, and for each
+        array in ``holding``, the heading unit of the nearest section placed at its
+        items before the window's first unit and of the nearest one after its last
+        unit. The array's headings are given when no section a unit of the window
+        belongs to is placed at those items, and always for an array whose items
+        are told apart by key fields. Then each unit of page furniture printed on a
+        page of the window's units, in ``document.furniture`` order.
     """
 
+    inside = set(unit_ids)
+    units = layout.units
     headings = {
         heading
         for unit_id in unit_ids
         for heading in units[unit_id].section_path
-        if heading in positions
+        if heading in layout.flow
     }
     held = {
-        sections[heading]
+        layout.sections[heading]
         for unit_id in unit_ids
-        for heading in (*units[unit_id].section_path, placements[unit_id].section)
-        if heading in sections
+        for heading in (
+            *units[unit_id].section_path,
+            layout.placements[unit_id].section,
+        )
+        if heading is not None and heading in layout.sections
     }
-    for items in _items_paths(path, nodes=nodes):
-        if items not in held:
+    first, last = layout.positions[unit_ids[0]], layout.positions[unit_ids[-1]]
+    for items in holding:
+        if items not in held or items in layout.keyed:
             headings.update(
                 _nearest_records(
-                    items,
-                    first=positions[unit_ids[0]],
-                    last=positions[unit_ids[-1]],
-                    positions=positions,
-                    sections=sections,
+                    layout.records.get(items, ()),
+                    first=first,
+                    last=last,
+                    positions=layout.positions,
                 )
             )
-    inside = set(unit_ids)
-    return tuple(
-        sorted(
+
+    pages = {page for unit_id in unit_ids for page in units[unit_id].pages}
+    furniture = (
+        unit.id
+        for unit in layout.furniture
+        if unit.id not in inside and not pages.isdisjoint(unit.pages)
+    )
+    return (
+        *sorted(
             (heading for heading in headings if heading not in inside),
-            key=positions.__getitem__,
-        )
+            key=layout.positions.__getitem__,
+        ),
+        *furniture,
     )
 
 
@@ -390,6 +464,43 @@ def _defs_entry(path: str) -> str | None:
         return None
     name, _, _ = path.removeprefix(_DEFS).partition("/")
     return f"{_DEFS}{name}"
+
+
+def _defs_items(schema: _Node) -> dict[str, list[str]]:
+    """Find the ``items`` nodes that lead to each ``$defs`` entry.
+
+    Parameters
+    ----------
+    schema
+        The domain schema in use.
+
+    Returns
+    -------
+    dict[str, list[str]]
+        For each ``$defs`` entry's JSON Pointer, the ``items`` nodes of arrays whose
+        ``$ref`` chain, or the chain of an ``anyOf`` choice along it, leads to the
+        entry, in document order.
+
+    Examples
+    --------
+    >>> schema = {
+    ...     "type": "object",
+    ...     "properties": {
+    ...         "lessons": {"type": "array", "items": {"$ref": "#/$defs/lesson"}},
+    ...     },
+    ...     "$defs": {"lesson": {"type": "object"}},
+    ... }
+    >>> _defs_items(schema)
+    {'/$defs/lesson': ['/properties/lessons/items']}
+    """
+
+    nodes = dict(schema_nodes(schema))
+    found: dict[str, list[str]] = {}
+    for pointer, node in nodes.items():
+        if pointer.endswith(_ITEMS) and pointer.removesuffix(_ITEMS) in nodes:
+            for entry in _ref_entries(node, schema=schema):
+                found.setdefault(entry, []).append(pointer)
+    return found
 
 
 def _entries(notes: SchemaNotesFile) -> dict[str, _Entry]:
@@ -479,6 +590,62 @@ def _field_texts(field: UnitField) -> list[Text]:
     return [*texts, *field.options]
 
 
+def _holding_items(
+    path: str,
+    *,
+    defs_items: Mapping[str, Sequence[str]],
+    nodes: set[str],
+    seen: frozenset[str],
+) -> list[str]:
+    """List the ``items`` nodes of the arrays whose items hold a schema node.
+
+    Parameters
+    ----------
+    path
+        The schema node's JSON Pointer.
+    defs_items
+        The ``items`` nodes that lead to each ``$defs`` entry, from `_defs_items`.
+    nodes
+        The JSON Pointers of the domain schema's nodes.
+    seen
+        The ``$defs`` entries already followed.
+
+    Returns
+    -------
+    list[str]
+        Each ``items`` node that is a prefix of ``path``, from `_items_paths`. When
+        ``path`` lies inside a ``$defs`` entry not in ``seen``, also each ``items``
+        node that leads to that entry and the ``items`` nodes that hold it in turn.
+        Each node once.
+
+    Examples
+    --------
+    >>> nodes = {"", "/properties/lessons", "/properties/lessons/items",
+    ...          "/$defs/lesson", "/$defs/lesson/properties/contents"}
+    >>> _holding_items(
+    ...     "/$defs/lesson/properties/contents",
+    ...     defs_items={"/$defs/lesson": ["/properties/lessons/items"]},
+    ...     nodes=nodes,
+    ...     seen=frozenset(),
+    ... )
+    ['/properties/lessons/items']
+    """
+
+    found = dict.fromkeys(_items_paths(path, nodes=nodes))
+    entry = _defs_entry(path)
+    if entry is None or entry in seen:
+        return list(found)
+    for items in defs_items.get(entry, ()):
+        found.update(
+            dict.fromkeys(
+                _holding_items(
+                    items, defs_items=defs_items, nodes=nodes, seen=seen | {entry}
+                )
+            )
+        )
+    return list(found)
+
+
 def _holds(outer: str, inner: str) -> bool:
     """Tell whether one JSON Pointer holds another, as the module docstring says.
 
@@ -550,53 +717,135 @@ def _items_paths(path: str, *, nodes: set[str]) -> list[str]:
     ]
 
 
-def _nearest_records(
-    items: str,
+def _keyed_items(schema: _Node) -> frozenset[str]:
+    """List the ``items`` nodes of the arrays whose items are told apart by key fields.
+
+    Parameters
+    ----------
+    schema
+        The domain schema in use.
+
+    Returns
+    -------
+    frozenset[str]
+        The ``items`` node of each array node whose ``x-key`` names fields.
+
+    Examples
+    --------
+    >>> schema = {
+    ...     "type": "object",
+    ...     "properties": {
+    ...         "orders": {"type": "array", "x-key": ["number"], "items": {}},
+    ...         "notes": {"type": "array", "x-key": "position", "items": {}},
+    ...     },
+    ... }
+    >>> sorted(_keyed_items(schema))
+    ['/properties/orders/items']
+    """
+
+    nodes = dict(schema_nodes(schema))
+    return frozenset(
+        f"{pointer}{_ITEMS}"
+        for pointer, node in nodes.items()
+        if isinstance(key := node.get("x-key"), list)
+        and key
+        and all(isinstance(name, str) for name in key)
+        and f"{pointer}{_ITEMS}" in nodes
+    )
+
+
+def _layout(
+    document: DocumentFile,
     *,
-    first: int,
-    last: int,
-    positions: dict[str, int],
-    sections: dict[str, str],
+    entries: dict[str, _Entry],
+    placements: Sequence[Placement],
+    positions: Mapping[str, tuple[int, ...]],
+    schema: _Node,
+) -> _Layout:
+    """Gather what finding a window's context needs about the whole document.
+
+    Parameters
+    ----------
+    document
+        The contents of ``document.json``.
+    entries
+        The notes' entries, by ID.
+    placements
+        Where each unit sent goes.
+    positions
+        Each unit's position, from `unit_positions`.
+    schema
+        The domain schema in use.
+
+    Returns
+    -------
+    _Layout
+        The reading flow, the page furniture, the arrays told apart by key fields,
+        the placements, positions and units by ID, and the sections placed at each
+        schema node.
+    """
+
+    flow = {unit.id: unit for unit in document.units}
+    sections = {
+        heading: entry.path
+        for heading in flow
+        if (entry := entries.get(f"section:{heading}")) is not None
+        and entry.path is not None
+    }
+    records: dict[str, list[str]] = {}
+    # `sections` follows the reading flow, so each list is in reading order.
+    for heading, path in sections.items():
+        records.setdefault(path, []).append(heading)
+    return _Layout(
+        flow=flow,
+        furniture=tuple(document.furniture),
+        keyed=_keyed_items(schema),
+        placements={placement.unit: placement for placement in placements},
+        positions=positions,
+        records=records,
+        sections=sections,
+        units={unit.id: unit for unit in [*document.units, *document.furniture]},
+    )
+
+
+def _nearest_records(
+    records: Sequence[str],
+    *,
+    first: tuple[int, ...],
+    last: tuple[int, ...],
+    positions: Mapping[str, tuple[int, ...]],
 ) -> list[str]:
     """Find the nearest sections placed at an array's items around a window.
 
     Parameters
     ----------
-    items
-        The JSON Pointer of the array's ``items`` node.
+    records
+        The heading units of the sections placed at the array's ``items`` node, in
+        reading order.
     first
-        The index in ``document.units`` of the window's first unit.
+        The position of the window's first unit, from `unit_positions`.
     last
-        The index in ``document.units`` of the window's last unit.
+        The position of the window's last unit.
     positions
-        Each unit of the reading flow's index in ``document.units``, by ID.
-    sections
-        The path each section's entry gives, by the section's heading unit, for the
-        heading units in the reading flow.
+        Each unit's position, by ID.
 
     Returns
     -------
     list[str]
-        The heading unit of the nearest section placed at ``items`` that comes
-        before the window, and of the nearest one that comes after it, when there
-        are such sections.
+        The heading unit of the nearest of ``records`` that comes before the window,
+        and of the nearest one that comes after it, when there are such sections.
 
     Examples
     --------
     >>> _nearest_records(
-    ...     "/items",
-    ...     first=3,
-    ...     last=4,
-    ...     positions={"h1": 0, "h2": 2, "h3": 6, "h4": 9},
-    ...     sections={"h1": "/items", "h2": "/items", "h3": "/items", "h4": "/items"},
+    ...     ["h1", "h2", "h3", "h4"],
+    ...     first=(3, 1),
+    ...     last=(4, 1),
+    ...     positions={"h1": (0, 1), "h2": (2, 1), "h3": (6, 1), "h4": (9, 1)},
     ... )
     ['h2', 'h3']
     """
 
-    records = sorted(
-        (heading for heading, placed in sections.items() if placed == items),
-        key=positions.__getitem__,
-    )
     before = [heading for heading in records if positions[heading] < first]
     after = [heading for heading in records if positions[heading] > last]
     return before[-1:] + after[:1]
@@ -673,6 +922,64 @@ def _pages(sources: Iterable[Source], *, fallback: tuple[int, ...]) -> tuple[int
     return pages or fallback
 
 
+def _ref_entries(node: _Node, *, schema: _Node) -> list[str]:
+    """List the ``$defs`` entries a node leads to through ``$ref``.
+
+    Parameters
+    ----------
+    node
+        The node.
+    schema
+        The domain schema in use.
+
+    Returns
+    -------
+    list[str]
+        The JSON Pointer of each ``$defs`` entry along the node's ``$ref`` chain, and
+        along the chain of each ``anyOf`` choice of a node on that chain, each once.
+    """
+
+    links = _ref_links(node, schema=schema)
+    entries = [pointer for pointer, _ in links]
+    for linked in [node, *(found for _, found in links)]:
+        choices = linked.get("anyOf")
+        for choice in choices if isinstance(choices, list) else []:
+            if isinstance(choice, Mapping):
+                entries.extend(
+                    pointer for pointer, _ in _ref_links(choice, schema=schema)
+                )
+    return [entry for entry in dict.fromkeys(entries) if entry.startswith(_DEFS)]
+
+
+def _ref_links(node: _Node, *, schema: _Node) -> list[tuple[str, _Node]]:
+    """List the nodes a node's ``$ref`` leads to, in turn.
+
+    Parameters
+    ----------
+    node
+        The node.
+    schema
+        The domain schema in use.
+
+    Returns
+    -------
+    list[tuple[str, _Node]]
+        Each node its references name, with its JSON Pointer. The list stops at a
+        ``$ref`` seen before or one that names no node.
+    """
+
+    links: list[tuple[str, _Node]] = []
+    seen: set[str] = set()
+    while isinstance(ref := node.get("$ref"), str) and ref not in seen:
+        seen.add(ref)
+        target = ref_target(ref, schema=schema)
+        if target is None:
+            break
+        node = target
+        links.append((ref_pointer(ref), node))
+    return links
+
+
 def _section(unit: Unit, *, headings: set[str]) -> str | None:
     """Give the heading unit of the section a unit belongs to.
 
@@ -695,15 +1002,19 @@ def _section(unit: Unit, *, headings: set[str]) -> str | None:
     return unit.section_path[-1] if unit.section_path else None
 
 
-def _table_places(table: UnitTable, *, index: int, unit: Unit) -> list[Place]:
+def _table_places(
+    table: UnitTable, *, furniture: bool, position: tuple[int, ...], unit: Unit
+) -> list[Place]:
     """List a table unit's rows and cells as places.
 
     Parameters
     ----------
     table
         The unit's table.
-    index
-        The unit's index in ``document.units``.
+    furniture
+        Whether the unit is page furniture.
+    position
+        The unit's position, from `unit_positions`.
     unit
         The unit.
 
@@ -720,23 +1031,25 @@ def _table_places(table: UnitTable, *, index: int, unit: Unit) -> list[Place]:
         texts = tuple(cell.text for cell in row if cell.text is not None)
         places.append(
             Place(
+                furniture=furniture,
                 id=row_id,
                 lines=tuple(text.text for text in texts),
                 pages=_pages(
                     (source for cell in row for source in cell.sources),
                     fallback=unit_pages,
                 ),
-                position=(index, row_index),
+                position=(*position, row_index),
                 texts=texts,
                 within=(unit.id,),
             )
         )
         places.extend(
             Place(
+                furniture=furniture,
                 id=f"{row_id}/c{cell_index}",
                 lines=() if cell.text is None else (cell.text.text,),
                 pages=_pages(cell.sources, fallback=unit_pages),
-                position=(index, row_index, cell_index),
+                position=(*position, row_index, cell_index),
                 texts=() if cell.text is None else (cell.text,),
                 within=(unit.id, row_id),
             )
@@ -810,25 +1123,76 @@ def _unit_lines(unit: Unit) -> tuple[str, ...]:
     return (*head, *entries, *(text.text for text in rest))
 
 
+def _unit_places(
+    unit: Unit, *, furniture: bool, position: tuple[int, ...]
+) -> list[Place]:
+    """List a unit and its list entries, or its table's rows and cells, as places.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+    furniture
+        Whether the unit is page furniture.
+    position
+        The unit's position, from `unit_positions`.
+
+    Returns
+    -------
+    list[Place]
+        The unit, then its list entries, then its table's rows and cells.
+    """
+
+    pages = tuple(unit.pages)
+    places = [
+        Place(
+            furniture=furniture,
+            id=unit.id,
+            lines=_unit_lines(unit),
+            pages=pages,
+            position=position,
+            texts=tuple(printed_texts(unit)),
+            within=(),
+        ),
+        *(
+            Place(
+                furniture=furniture,
+                id=entry.id,
+                lines=(_entry_line(entry),),
+                pages=_pages(entry.sources, fallback=pages),
+                position=(*position, entry_index),
+                texts=(entry.text,),
+                within=(unit.id,),
+            )
+            for entry_index, entry in enumerate(unit.entries or ())
+        ),
+    ]
+    if unit.table is not None:
+        places.extend(
+            _table_places(unit.table, furniture=furniture, position=position, unit=unit)
+        )
+    return places
+
+
 def _window_entries(
     placements: Sequence[Placement],
     *,
     entries: dict[str, _Entry],
     nodes: set[str],
-    positions: dict[str, int],
+    positions: Mapping[str, tuple[int, ...]],
 ) -> dict[str, str]:
     """Find each placed unit's window entry.
 
     Parameters
     ----------
     placements
-        Where each unit of the reading flow goes, in reading order.
+        Where each unit sent goes, in reading order.
     entries
         The notes' entries, by ID.
     nodes
         The JSON Pointers of the domain schema's nodes.
     positions
-        Each unit of the reading flow's index in ``document.units``, by ID.
+        Each unit's position, from `unit_positions`.
 
     Returns
     -------
@@ -841,7 +1205,7 @@ def _window_entries(
         section's own entry, else the entry whose first unit comes first.
     """
 
-    first_units: dict[str, int] = {}
+    first_units: dict[str, tuple[int, ...]] = {}
     candidates: dict[str | None, set[str]] = {}
     for placement in placements:
         if placement.outcome == "placed" and placement.entry is not None:
@@ -861,7 +1225,7 @@ def _window_entries(
             (
                 len(entries[entry_id].path or ""),
                 entry_id != own,
-                first_units.get(entry_id, -1),
+                first_units.get(entry_id, ()),
                 entry_id,
             )
             for entry_id in candidates[placement.section]
@@ -872,7 +1236,7 @@ def _window_entries(
 
 
 def document_places(document: DocumentFile) -> dict[str, Place]:
-    """List every place in ``document.json``'s reading flow.
+    """List every place in ``document.json``, page furniture included.
 
     Parameters
     ----------
@@ -882,41 +1246,30 @@ def document_places(document: DocumentFile) -> dict[str, Place]:
     Returns
     -------
     dict[str, Place]
-        Each unit of the reading flow, then its list entries or its table's rows and
-        cells, by reference, in reading order.
+        Each unit of the reading flow and of the page furniture, then its list
+        entries or its table's rows and cells, by reference, in reading order.
     """
 
-    places: dict[str, Place] = {}
-    for index, unit in enumerate(document.units):
-        found = [
-            Place(
-                id=unit.id,
-                lines=_unit_lines(unit),
-                pages=tuple(unit.pages),
-                position=(index,),
-                texts=tuple(printed_texts(unit)),
-                within=(),
-            ),
-            *(
-                Place(
-                    id=entry.id,
-                    lines=(_entry_line(entry),),
-                    pages=_pages(entry.sources, fallback=tuple(unit.pages)),
-                    position=(index, entry_index),
-                    texts=(entry.text,),
-                    within=(unit.id,),
-                )
-                for entry_index, entry in enumerate(unit.entries or ())
-            ),
-        ]
-        if unit.table is not None:
-            found.extend(_table_places(unit.table, index=index, unit=unit))
-        places.update((place.id, place) for place in found)
-    return places
+    positions = unit_positions(document)
+    found = [
+        place
+        for furniture, units in ((False, document.units), (True, document.furniture))
+        for unit in units
+        for place in _unit_places(
+            unit, furniture=furniture, position=positions[unit.id]
+        )
+    ]
+    return {
+        place.id: place for place in sorted(found, key=lambda place: place.position)
+    }
 
 
 def make_windows(
-    document: DocumentFile, *, notes: SchemaNotesFile, placements: Sequence[Placement]
+    document: DocumentFile,
+    *,
+    furniture: Sequence[Placement],
+    notes: SchemaNotesFile,
+    placements: Sequence[Placement],
 ) -> list[Window]:
     """Group the placed units into windows by window entry, cut into chunks as needed.
 
@@ -924,6 +1277,8 @@ def make_windows(
     ----------
     document
         The contents of ``document.json``.
+    furniture
+        Where each unit of page furniture sent goes, as `place_furniture` gives it.
     notes
         The contents of ``schema_notes.json``.
     placements
@@ -936,23 +1291,23 @@ def make_windows(
     """
 
     entries = _entries(notes)
-    nodes = {pointer for pointer, _ in schema_nodes(notes.domain_schema)}
-    units = {unit.id: unit for unit in document.units}
-    positions = {unit.id: index for index, unit in enumerate(document.units)}
+    schema = notes.domain_schema
+    nodes = {pointer for pointer, _ in schema_nodes(schema)}
+    positions = unit_positions(document)
+    sent = sorted(
+        [*placements, *furniture], key=lambda placement: positions[placement.unit]
+    )
+    layout = _layout(
+        document, entries=entries, placements=sent, positions=positions, schema=schema
+    )
+    defs_items = _defs_items(schema)
     sizes = {
-        unit.id: sum(len(text.text) for text in printed_texts(unit))
-        for unit in document.units
-    }
-    by_unit = {placement.unit: placement for placement in placements}
-    sections = {
-        heading: entry.path
-        for heading in positions
-        if (entry := entries.get(f"section:{heading}")) is not None
-        and entry.path is not None
+        unit_id: sum(len(text.text) for text in printed_texts(unit))
+        for unit_id, unit in layout.units.items()
     }
     grouped: dict[str, list[str]] = {}
     for unit_id, entry_id in _window_entries(
-        placements, entries=entries, nodes=nodes, positions=positions
+        sent, entries=entries, nodes=nodes, positions=positions
     ).items():
         grouped.setdefault(entry_id, []).append(unit_id)
 
@@ -960,28 +1315,24 @@ def make_windows(
     for entry_id, unit_ids in grouped.items():
         entry = entries[entry_id]
         path = entry.path or ""
+        holding = _holding_items(
+            path, defs_items=defs_items, nodes=nodes, seen=frozenset()
+        )
         chunks = _chunks(unit_ids, sizes=sizes)
         windows.extend(
             Window(
                 chars=sum(sizes[unit_id] for unit_id in chunk),
                 chunk=number,
                 chunks=len(chunks),
-                context=_context(
-                    chunk,
-                    nodes=nodes,
-                    path=path,
-                    placements=by_unit,
-                    positions=positions,
-                    sections=sections,
-                    units=units,
-                ),
+                context=_context(chunk, holding=holding, layout=layout),
                 entry=entry_id,
+                entry_units=tuple(unit_ids),
                 heading_path=entry.heading_path,
                 id=entry_id if len(chunks) == 1 else f"{entry_id}#{number}",
                 nodes={
                     unit_id: node
                     for unit_id in chunk
-                    if (node := by_unit[unit_id].path or path) != path
+                    if (node := layout.placements[unit_id].path or path) != path
                 },
                 path=path,
                 units=tuple(chunk),
@@ -989,6 +1340,67 @@ def make_windows(
             for number, chunk in enumerate(chunks, start=1)
         )
     return sorted(windows, key=lambda window: positions[window.units[0]])
+
+
+def place_furniture(
+    document: DocumentFile, *, notes: SchemaNotesFile
+) -> list[Placement]:
+    """Find the units of page furniture sent to be filled, and where each goes.
+
+    A unit of page furniture goes where its own entry in ``parts`` puts it, else where
+    the entry of the innermost box holding it puts it. Its section's entry and the
+    entry for the text before the first heading do not place it, since its section
+    is where its page broke, not what it labels. Of the units placed at one schema
+    node, one whose printed text, in whitespace-free form, equals that of an earlier
+    one is not sent, so one copy of a repeated header or logo fills the node.
+
+    Parameters
+    ----------
+    document
+        The contents of ``document.json``.
+    notes
+        The contents of ``schema_notes.json``.
+
+    Returns
+    -------
+    list[Placement]
+        The placement of each unit sent, in ``document.furniture`` order. Its
+        section is the last ID of its ``section_path``, or ``None``.
+    """
+
+    entries = _entries(notes)
+    boxes = {box.id: box for box in document.containers}
+    nodes = {pointer for pointer, _ in schema_nodes(notes.domain_schema)}
+
+    printed: set[tuple[str, str]] = set()
+    placements: list[Placement] = []
+    for unit in document.furniture:
+        entry = entries.get(f"part:{unit.id}")
+        if entry is None:
+            entry = _box_entry(unit, boxes=boxes, entries=entries)
+        if (
+            entry is None
+            or entry.path is None
+            or _outcome(entry, nodes=nodes) != "placed"
+        ):
+            continue
+        text = whitespace_free_form(
+            "\n".join(text.text for text in printed_texts(unit))
+        )
+        if (entry.path, text) in printed:
+            continue
+        printed.add((entry.path, text))
+        placements.append(
+            Placement(
+                entry=entry.id,
+                outcome="placed",
+                path=entry.path,
+                reason=None,
+                section=_section(unit, headings=set()),
+                unit=unit.id,
+            )
+        )
+    return placements
 
 
 def place_units(document: DocumentFile, *, notes: SchemaNotesFile) -> list[Placement]:
@@ -1070,3 +1482,67 @@ def printed_texts(unit: Unit) -> list[Text]:
     if unit.field is not None:
         texts.extend(_field_texts(unit.field))
     return texts
+
+
+def unit_positions(document: DocumentFile) -> dict[str, tuple[int, ...]]:
+    """Give each unit its place in reading order, page furniture included.
+
+    A unit of page furniture sorts just before the first unit of the reading flow
+    whose first page is its own first page or a later one, so a page's header sorts
+    at the start of that page's content. Units of page furniture that meet at one
+    place keep their ``document.furniture`` order.
+
+    Parameters
+    ----------
+    document
+        The contents of ``document.json``.
+
+    Returns
+    -------
+    dict[str, tuple[int, ...]]
+        By unit ID: ``(i, 1)`` for the unit at index ``i`` of ``document.units``, and
+        ``(i, 0, k)`` for the unit at index ``k`` of ``document.furniture``, where
+        ``i`` is the index of the unit of the reading flow it sorts before, or the
+        number of units of the reading flow when there is none or the furniture has
+        no page.
+    """
+
+    positions: dict[str, tuple[int, ...]] = {
+        unit.id: (index, _FLOW_RANK) for index, unit in enumerate(document.units)
+    }
+    # The highest first page of the reading flow so far, unit by unit, which never
+    # goes down, so a search finds the first unit printed on a page or a later one.
+    reached: list[int] = []
+    highest = -1
+    for unit in document.units:
+        if unit.pages:
+            highest = max(highest, min(unit.pages))
+        reached.append(highest)
+    for number, unit in enumerate(document.furniture):
+        index = (
+            bisect.bisect_left(reached, min(unit.pages)) if unit.pages else len(reached)
+        )
+        positions[unit.id] = (index, _FURNITURE_RANK, number)
+    return positions
+
+
+def whitespace_free_form(text: str) -> str:
+    r"""Give a text after Unicode NFC normalization, with every whitespace dropped.
+
+    Parameters
+    ----------
+    text
+        The text.
+
+    Returns
+    -------
+    str
+        The text in the whitespace-free form. Case and list markers are kept.
+
+    Examples
+    --------
+    >>> whitespace_free_form("• First line\n  3.1 GRADE R")
+    '•Firstline3.1GRADER'
+    """
+
+    return _WHITESPACE.sub("", unicodedata.normalize("NFC", text))
