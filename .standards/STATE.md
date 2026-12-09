@@ -1,8 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
-`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
-`PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -28,8 +27,9 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `RESUME` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
-`Recovery frame 2's rerun through TESTING is done: full verification COMPLETE, 534 tests pass, with new scenarios for implementation.md#F-006, the anyOf array-key rule within and across answers, citations on arrays with no x-key, and #F-007. Frame 2 popped; implementation review resumes. Frame 1 stays with RerunThrough DOCUMENTING.`
+`Kind`: `FORWARD` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`: `NONE`
+`Reason`:
+`Implementation review (fourth pass) COMPLETE: implementation.md#F-006 and #F-007 resolved, no open findings. Frame 1's rerun continues to DOCUMENTING (its RerunThrough); AC-031, AC-032 and AC-044 wait on Documenter.`
 
 ## Recovery
 
