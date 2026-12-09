@@ -8,14 +8,15 @@ pages with the items and containers its verdict names drawn over them, and the
 verdict below. The document shows its units in reading order, each joined unit with
 the pages it spans, its page furniture, containers, continuation markers and the
 content left out as repeats, with each assembly issue, such as a chain that stays
-split, on its unit. The domain schema shows where it came from, the schema itself and
-each section of the outline with the schema node it goes to or the reason it is left
-out. Projection shows the filled domain, each window's answer, each object with the
-places it cites, and the coverage report: the places nothing cites, by section and
-with why, the answers sent back for a verbatim string, and the fields that answers
-gave different values. It is static HTML with its stylesheet inlined, so it runs no
-JavaScript and loads nothing from elsewhere. Every string taken from the PDF, the
-settings, the user's schema or the model is HTML-escaped.
+split, on its unit, and the model answers it was built from, among them each window
+of pages of a chain joined in windows. The domain schema shows where it came from,
+the schema itself and each section of the outline with the schema node it goes to or
+the reason it is left out. Projection shows the filled domain, each window's answer,
+each object with the places it cites, and the coverage report: the places nothing
+cites, by section and with why, the answers sent back for a verbatim string, and the
+fields that answers gave different values. It is static HTML with its stylesheet
+inlined, so it runs no JavaScript and loads nothing from elsewhere. Every string taken
+from the PDF, the settings, the user's schema or the model is HTML-escaped.
 """
 
 # Standard Library
@@ -24,7 +25,7 @@ import json
 import re
 
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
@@ -34,6 +35,7 @@ from pydelity.assembling.chains import unit_texts
 from pydelity.assembling.schemas import (
     AnswerRecord,
     BreakDecision,
+    ChainWindow,
     DocumentContainer,
     DocumentFile,
     LeftOut,
@@ -186,13 +188,23 @@ def _answer_verifier_text(outcome: VerifierOutcome | None) -> str:
     return f"found {problems}, listed for review"
 
 
-def _answers_table(answers: list[AnswerRecord]) -> str:
+def _answers_table(
+    answers: list[AnswerRecord],
+    *,
+    windows: Mapping[str, list[ChainWindow]] | None = None,
+) -> str:
     """List the model answers the document was built from, with the verifier's outcome.
+
+    A chain joined in windows of pages is followed by a row for each window, with
+    the window's checks and what the verifier made of its answer.
 
     Parameters
     ----------
     answers
         The answers, in the order ``document.json`` lists them.
+    windows
+        The windows of each chain answer file joined in windows, by the file's path
+        relative to the output folder; none when not given.
 
     Returns
     -------
@@ -202,17 +214,34 @@ def _answers_table(answers: list[AnswerRecord]) -> str:
 
     rows = []
     for answer in answers:
+        joined = (windows or {}).get(answer.file, [])
         failed = [str(result.name) for result in answer.checks if not result.passed]
+        reviewed = any(window.verification is not None for window in joined)
         rows.append(
             [
                 answer.kind,
                 "" if answer.page_index is None else str(answer.page_index + 1),
                 answer.target or "",
                 "failed: " + ", ".join(failed) if failed else "passed",
-                _answer_verifier_text(answer.verification),
+                "in its windows below"
+                if reviewed
+                else _answer_verifier_text(answer.verification),
                 answer.file,
             ]
         )
+        for window in joined:
+            first, last = window.first_page_index, window.last_page_index
+            failed = [str(result.name) for result in window.checks if not result.passed]
+            rows.append(
+                [
+                    "chain window",
+                    str(first + 1),
+                    f"{answer.target}, {_page_span(first, last)}",
+                    "failed: " + ", ".join(failed) if failed else "passed",
+                    _answer_verifier_text(_window_outcome(window)),
+                    answer.file,
+                ]
+            )
     return _table(
         caption=None,
         headers=["Kind", "First page", "About", "Checks", "Verifier", "Answer file"],
@@ -220,13 +249,22 @@ def _answers_table(answers: list[AnswerRecord]) -> str:
     )
 
 
-def _answers_verifier(answers: list[AnswerRecord]) -> str:
+def _answers_verifier(
+    answers: list[AnswerRecord],
+    *,
+    windows: Mapping[str, list[ChainWindow]] | None = None,
+) -> str:
     """Count what a step's verifier made of the answers a document was built from.
+
+    A chain joined in windows of pages counts the answer of each window.
 
     Parameters
     ----------
     answers
         The step's answer records.
+    windows
+        The windows of each chain answer file joined in windows, by the file's path
+        relative to the output folder; none when not given.
 
     Returns
     -------
@@ -235,15 +273,20 @@ def _answers_verifier(answers: list[AnswerRecord]) -> str:
         review``, or ``no verifier ran``.
     """
 
-    outcomes = [
-        answer.verification for answer in answers if answer.verification is not None
-    ]
+    every: list[VerifierOutcome | None] = []
+    for answer in answers:
+        joined = (windows or {}).get(answer.file)
+        if joined:
+            every += [_window_outcome(window) for window in joined]
+        else:
+            every.append(answer.verification)
+    outcomes = [outcome for outcome in every if outcome is not None]
     if not outcomes:
         return "no verifier ran"
     corrected = sum(outcome.correction_applied for outcome in outcomes)
     passed = sum(outcome.passed for outcome in outcomes)
     return (
-        f"{len(outcomes)} of {len(answers)} answers reviewed: {passed} passed, "
+        f"{len(outcomes)} of {len(every)} answers reviewed: {passed} passed, "
         f"{corrected} corrected, {len(outcomes) - passed - corrected} listed for "
         "review"
     )
@@ -977,13 +1020,18 @@ def _definitions(items: list[tuple[str, str]]) -> str:
     return f"<dl>{body}</dl>"
 
 
-def _document_answers(document: DocumentFile) -> list[str]:
+def _document_answers(
+    document: DocumentFile, *, windows: Mapping[str, list[ChainWindow]]
+) -> list[str]:
     """Show the model answers assembly and translation used, a table for each step.
 
     Parameters
     ----------
     document
         The document.
+    windows
+        The windows of each chain answer file joined in windows, by the file's path
+        relative to the output folder.
 
     Returns
     -------
@@ -994,7 +1042,10 @@ def _document_answers(document: DocumentFile) -> list[str]:
 
     parts = []
     if document.assembly.answers:
-        parts += ["<h3>Model answers</h3>", _answers_table(document.assembly.answers)]
+        parts += [
+            "<h3>Model answers</h3>",
+            _answers_table(document.assembly.answers, windows=windows),
+        ]
     translation = document.translation
     if translation is not None and translation.answers:
         parts += ["<h3>Translation answers</h3>", _answers_table(translation.answers)]
@@ -1007,6 +1058,7 @@ def _document_section(
     boxed: set[int],
     item_units: dict[str, str],
     review: list[ReviewIssue],
+    windows: Mapping[str, list[ChainWindow]],
 ) -> str:
     """Show the document, its units and what assembly and translation found.
 
@@ -1021,6 +1073,9 @@ def _document_section(
     review
         The run's review issues. An assembly or translation issue goes on its unit's
         card.
+    windows
+        The windows of each chain answer file joined in windows, by the file's path
+        relative to the output folder.
 
     Returns
     -------
@@ -1082,7 +1137,7 @@ def _document_section(
         ("Containers", str(len(document.containers))),
         ("Continuation markers", str(len(document.markers))),
         ("Left out as repeats", str(len(document.left_out))),
-        ("Verifier", _answers_verifier(document.assembly.answers)),
+        ("Verifier", _answers_verifier(document.assembly.answers, windows=windows)),
         ("Assembled", f"{document.assembly.assembled_at:%Y-%m-%d %H:%M:%S} UTC"),
     ]
     parts = [
@@ -1117,7 +1172,7 @@ def _document_section(
             "<h3>Left out as repeats</h3>",
             _left_out_table(document.left_out, boxed=boxed),
         ]
-    parts += _document_answers(document)
+    parts += _document_answers(document, windows=windows)
     return _section("document", "Document", "".join(parts))
 
 
@@ -1979,6 +2034,33 @@ def _page_numbers(page_indexes: Sequence[int]) -> str:
     return ", ".join(str(index + 1) for index in page_indexes) or "-"
 
 
+def _page_span(first_page_index: int, last_page_index: int) -> str:
+    """Write a run of pages by their page numbers.
+
+    Parameters
+    ----------
+    first_page_index
+        The first page (0-based).
+    last_page_index
+        The last page (0-based).
+
+    Returns
+    -------
+    str
+        ``page`` and its number for one page, or ``pages`` and the first and last
+        numbers.
+
+    Examples
+    --------
+    >>> _page_span(0, 0), _page_span(2, 4)
+    ('page 1', 'pages 3 to 5')
+    """
+
+    if first_page_index == last_page_index:
+        return f"page {first_page_index + 1}"
+    return f"pages {first_page_index + 1} to {last_page_index + 1}"
+
+
 def _page_text(index: int | None) -> str:
     """Write a page index, or a dash when there is none.
 
@@ -2184,7 +2266,15 @@ def _profile_section(survey: PdfSurvey) -> str:
                 or "none",
             ),
             ("Your survey instructions", survey.inputs.instructions or "none"),
-            ("Verifier", _verifier_text(survey.verification)),
+            (
+                "Page ranges",
+                ", ".join(
+                    _page_span(r.first_page_index, r.last_page_index)
+                    for r in survey.ranges
+                )
+                or "none",
+            ),
+            ("Verifier", _survey_verifier_text(survey)),
         ]
     )
     notes = "<h3>Continuation notes</h3>" + _list(profile.continuation_notes)
@@ -2737,6 +2827,32 @@ def _short_name(name: str) -> str:
     return re.sub(r"\[\d+\]$", "", name.rsplit(".", 1)[-1])
 
 
+def _survey_verifier_text(survey: PdfSurvey) -> str:
+    """Say what the verifier made of the survey, reviewed whole or in page ranges.
+
+    Parameters
+    ----------
+    survey
+        The survey.
+
+    Returns
+    -------
+    str
+        ``passed``, or the problems the verifier found and whether its correction
+        was kept, for the whole survey or for each page range it reviewed, or ``no
+        verifier ran``.
+    """
+
+    reviewed = [r for r in survey.ranges if r.verification is not None]
+    if survey.verification is not None or not reviewed:
+        return _verifier_text(survey.verification)
+    return "; ".join(
+        f"{_page_span(r.first_page_index, r.last_page_index)}: "
+        f"{_verifier_text(r.verification)}"
+        for r in reviewed
+    )
+
+
 def _table(*, caption: str | None, headers: list[str], rows: list[list[str]]) -> str:
     """Build a table of plain-text cells.
 
@@ -3198,6 +3314,34 @@ def _warnings_section(record: RunRecord) -> str:
     )
 
 
+def _window_outcome(window: ChainWindow) -> VerifierOutcome | None:
+    """Summarize the verifier's review of one window of a chain's pages.
+
+    Parameters
+    ----------
+    window
+        The window, from its chain's answer file.
+
+    Returns
+    -------
+    VerifierOutcome | None
+        Whether the verifier passed the window's answer, its problems, and whether
+        its correction is used, or ``None`` when no verifier reviewed it.
+    """
+
+    verification = window.verification
+    if verification is None:
+        return None
+    verdict = verification.verdict
+    return VerifierOutcome(
+        attempts=verification.attempts,
+        correction_applied=verification.correction_applied,
+        correction_failures=verification.correction_failures,
+        passed=verdict.passed,
+        problems=verdict.problems,
+    )
+
+
 @dataclass(frozen=True)
 class ReportInputs:
     """What a report is written from: the run's record and the files it has."""
@@ -3208,6 +3352,10 @@ class ReportInputs:
 
     breaks: list[BreakFile]
     """The verdicts, in break order."""
+
+    chain_windows: dict[str, list[ChainWindow]]
+    """The windows of each chain answer file joined in windows of pages that the
+    document was built from, by the file's path relative to the output folder."""
 
     document: DocumentFile | None
     """The document, if the run assembled or reused one."""
@@ -3304,7 +3452,11 @@ def write_report(inputs: ReportInputs) -> Path:
         )
         parts.append(
             _document_section(
-                document, boxed=boxed, item_units=item_units, review=record.review
+                document,
+                boxed=boxed,
+                item_units=item_units,
+                review=record.review,
+                windows=inputs.chain_windows,
             )
         )
     if inputs.schema_notes is not None:

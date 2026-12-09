@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -14,8 +14,7 @@
 `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
 `Development`:
 `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-017 (runner and report for the new issues, ranges and windows) of the development plan.`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
@@ -28,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Design revised for final-deliverable.md#F-001 to F-005 (identifying places, markers in quotes, fill of required properties, combined lists, windows by record with keyed-record context, required no longer enforced on answers) and for AC-038 and AC-041 to AC-050 (context-window rejection starts survey page ranges, chain windows, or text in place of PDF pages; PromptPair). Frame 1 reruns Developer, Tester, implementation Reviewer and Documenter, then resumes final review.`
+`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`Development plan COMPLETE: DEV-009 to DEV-017 implement the revised design for final-deliverable.md#F-001 to F-005 and AC-038, AC-041 to AC-050. Full verification is next in recovery frame 1's rerun through DOCUMENTING.`
 
 ## Recovery
 

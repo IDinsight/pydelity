@@ -83,7 +83,7 @@ from pydelity.assembling.assembly import (
 )
 from pydelity.assembling.chains import unit_texts
 from pydelity.assembling.llm import StepModel as AssemblyStepModel
-from pydelity.assembling.schemas import DocumentFile
+from pydelity.assembling.schemas import ChainAnswerFile, ChainWindow, DocumentFile
 from pydelity.config.loading import read_api_key
 from pydelity.config.schemas import (
     AssemblyConfig,
@@ -1339,6 +1339,42 @@ def _breaks_text(count: int) -> str:
     """
 
     return f"{count} break{'' if count == 1 else 's'}"
+
+
+def _chain_windows(
+    document: DocumentFile | None, *, output_folder: Path
+) -> dict[str, list[ChainWindow]]:
+    """Read the windows of each chain the document was joined from in windows.
+
+    Only a chain answer with no review of the whole answer can have been joined in
+    windows, so only those answer files are read.
+
+    Parameters
+    ----------
+    document
+        The document, or ``None`` when the run has none.
+    output_folder
+        The output folder.
+
+    Returns
+    -------
+    dict[str, list[ChainWindow]]
+        The windows of each chain answer file joined in windows of pages, by the
+        file's path relative to the output folder. A file that is missing or
+        damaged is left out.
+    """
+
+    found: dict[str, list[ChainWindow]] = {}
+    answers = [] if document is None else document.assembly.answers
+    for answer in answers:
+        if answer.kind != "chain" or answer.verification is not None:
+            continue
+        loaded = load_model(
+            model_type=ChainAnswerFile, path=output_folder / answer.file
+        )
+        if loaded.model is not None and loaded.model.windows:
+            found[answer.file] = loaded.model.windows
+    return found
 
 
 def _cost(*, ledger: Ledger, run_id: str) -> tuple[RunCost, list[int]]:
@@ -3163,6 +3199,9 @@ def _report_files(record: RunRecord, *, run: _Run) -> Path:
         ReportInputs(
             break_pages=run.break_pages,
             breaks=[run.breaks[index] for index in sorted(run.breaks)],
+            chain_windows=_chain_windows(
+                run.document, output_folder=run.config.output_folder
+            ),
             document=run.document,
             domain=run.domain,
             domain_coverage=run.domain_coverage,

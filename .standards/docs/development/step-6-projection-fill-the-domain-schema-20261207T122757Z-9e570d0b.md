@@ -7,7 +7,7 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 `Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION`
 `Current Increment`: `NONE`
 
 ## Implementation Contract
@@ -1669,7 +1669,7 @@ Evidence (2026-12-08, working tree on `2abfc9c`; tools from `.venv/bin`):
 
 ### DEV-017 — Runner and report for the new issues, ranges and windows
 
-`Status`: `PENDING` `Depends On`: `DEV-011, DEV-014, DEV-015, DEV-016`
+`Status`: `DONE` `Depends On`: `DEV-011, DEV-014, DEV-015, DEV-016`
 `Acceptance`: `AC-029, AC-030, AC-041`
 
 **Goal**
@@ -1695,6 +1695,70 @@ ranges and chain windows.
 Lint, format, `ty` and `interrogate`; the suite; `report.html` of those runs
 opened in the browser pane; then `KEEP_GOING=1 just test` and `just build`
 before the handoff to Tester.
+
+**Evidence**
+
+Evidence (2026-12-08, working tree on `324b19a`; tools from `.venv/bin`):
+
+- `ruff check src`, `ruff format --check src` and `interrogate src` (100%) pass.
+  `ty check` reports only the DEV-015 diagnostic in Tester's
+  `tests/pydelity/surveying/test_survey.py:736`. `pytest --doctest-modules src`:
+  84 passed, 1 skipped (one new doctest, `_page_span`).
+- `pytest -q -n 8 -p no:randomly tests`: 506 passed, 10 failed, the same ten as
+  at DEV-016.
+- `KEEP_GOING=1 just test`: 506 passed, 10 failed (the same ten); doctests 84
+  passed, 1 skipped. `just build`: passed (`twine check --strict`). Both ran
+  outside the sandbox, which blocks uv's cache.
+- `run.json` already carried the new issues before this step: the runner's
+  review list reads `document.json`'s `issues`, the notes' `issues` and
+  projection's issues. In the earlier scratch runs: DEV-014's run with every
+  PDF request rejected lists `pages_as_text` twice under `assembly` (outliner,
+  verifier) and twice under `schema` (proposer, verifier); the DEV-011,
+  DEV-014, DEV-015 and DEV-016 runs list `window_uncited` under `projection`.
+  That run's `report.html` shows them in the review section under Assembly,
+  Domain schema and Projection, the projection row with the window and its
+  units' links.
+- New stand-in runs (no spend), since DEV-015's full runs had no survey
+  verifier and its survey-only runs write no `run.json` or report:
+  - The IRS form end to end with the survey verifier on, the whole-PDF survey
+    request rejected so the survey runs in one-page ranges, the verifier
+    passing page 1 and correcting page 2: the profile shows `Page ranges: page
+    1, page 2` and `Verifier: page 1: passed; page 2: found 1 problem and its
+    correction was kept`. With the verifier listing a problem on page 2 and no
+    correction: `page 2: found 1 problem, listed for review`.
+  - DEV-016's five-page chain run: with limit 3 and the verifier on, the
+    document's `Verifier` reads `3 of 3 answers reviewed: 3 passed, 0
+    corrected, 0 listed for review` (the outline and two windows), and the
+    model answers table has the chain's row (`Verifier`: `in its windows
+    below`) followed by a `chain window` row for pages 1 to 3 and pages 3 to 5,
+    each with its checks and review. Correcting each window: `1 passed, 2
+    corrected`; listing a problem: `1 passed, 0 corrected, 2 listed for
+    review`. Limit 2 with no verifier: four window rows, `no verifier ran`. No
+    limit with the verifier on: one chain row, `passed`, `2 of 2 answers
+    reviewed`.
+- The browser pane opened a report as a static snapshot; its page tools cannot
+  read a local file, so the checks above parsed the written HTML.
+
+**Implementation Notes**
+
+- `runner._chain_windows` reads the answer file of each chain answer with no
+  `verification` and keeps the windows of those joined in windows, by the
+  file's path; `ReportInputs.chain_windows` carries them to the report. A
+  missing or damaged file is left out, so the report shows the answer record
+  alone.
+- The model answers table follows a chain joined in windows with a `chain
+  window` row for each window: its first page, the chain's unit and pages, its
+  checks and its review. When the verifier reviewed the windows, the chain's
+  own `Verifier` cell reads `in its windows below`. The document's `Verifier`
+  count takes each window's review in place of the chain answer's.
+- The profile gains a `Page ranges` row, `none` for a survey in one request,
+  and its `Verifier` row gives each reviewed range's outcome when the survey
+  was reviewed by range.
+- `pages_as_text` and `window_uncited` needed no change: both reach `run.json`
+  and the review section from the steps' files.
+- For Tester: `test_runner`'s and `test_html`'s failing tests are the ones
+  DEV-011 records (`window_uncited` now listed); no test covers the window rows,
+  the range rows or the `pages_as_text` rows in the report.
 
 ---
 
@@ -1769,3 +1833,17 @@ before the handoff to Tester.
   for every step of this revision.
 - Project references loaded: `NONE` (`.standards/project-references/developer/`
   does not exist).
+- Completion of this revision (2026-12-08, working tree on `324b19a` with
+  DEV-017 uncommitted): DEV-009 to DEV-017 are `DONE` and the plan is
+  `COMPLETE`. `KEEP_GOING=1 just test`: 506 passed, 10 failed; doctests 84
+  passed, 1 skipped. `just build`: passed. The ten failures are Tester's tests
+  that assert the rules this revision replaced: five in `test_projection.py`,
+  and `test_runner`'s, `test_html`'s, `test_cli`'s and `test_verification`'s
+  runs, which now list a `window_uncited` issue (DEV-011's notes), and
+  `test_survey.py::test_profile_owns_other_dedupes_kinds_and_converts_region_boxes`,
+  which calls `build_survey` without `ranges` (DEV-015's notes, also the one
+  `ty` diagnostic). Each step's Implementation Notes list the new paths that
+  need tests, and the stand-in switches the scratch runs patched in place of a
+  stand-in option. Not run: real model requests (`AC-038`, `AC-046`), which are
+  the user's, with their API keys and go-ahead. Recovery frame 1 stays active
+  with `RerunThrough` `DOCUMENTING`, so Developer hands off forward to Tester.
