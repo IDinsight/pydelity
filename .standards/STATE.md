@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FAILURE` `From`: `DEVELOPING` `FailureType`: `ARCHITECTURE` `Reason`:
-`An array under anyOf record kinds that key it differently takes the earlier kind's x-key, so distinct items merge; see the development plan's DEV-011 correction.`
+`Kind`: `RESUME` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
+`Recovery frame 3 closed: an array is told apart by key fields only when all its array nodes, and every array merged at its location, give the same x-key; otherwise by places (design, Walking an answer and Merge). Developer reconciles DEV-011, then frame 2 continues.`
 
 ## Recovery
 
@@ -47,13 +47,6 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `IMPLEMENTATION` `Reason`:
 `domain.json objects of an anyOf record kind get the first choice's schema_path, since an answer's walk no longer counts required (implementation.md#F-006, AC-015); a survey range answer kept with pages outside its range is joined unclipped and its failures never reach the review list (F-007, AC-047).`
 `ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `NONE`
-
-### Frame 3
-
-`From`: `DEVELOPING` `Owner`: `ARCHITECTING` `FailureType`: `ARCHITECTURE`
-`Reason`:
-`Walking an answer takes an array's keys from the first x-key among its nodes, and a record in an answer takes every anyOf choice whose properties it fits, required aside. Under anyOf record kinds that key one array differently, the earlier kind's x-key applies, so distinct items merge and one is lost (development plan, DEV-011 correction; AC-010, AC-015).`
-`ResumeAt`: `DEVELOPING` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 

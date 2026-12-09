@@ -20,7 +20,10 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
   properties nothing fills, lists from several windows, and records split over
   several windows. It also adds work items 10 and 11: a run finishes on a PDF
   whose request passes the model's context window, and every `prompts.py` module
-  uses `PromptPair` where a request fits it.
+  uses `PromptPair` where a request fits it. It also corrects how an array's
+  keys are read when a record fits several `anyOf` kinds that key one of its
+  arrays differently (development plan, DEV-011 correction; **Walking an
+  answer**, **Merge**).
 - Nearest analogues (`.standards/CONTEXT.md`, **Nearest Analogues**): the domain
   schema step (`proposing/`) for streamed requests, output validators with
   `ModelRetry`, answer files by fingerprint, the opt-in verifier and review
@@ -145,16 +148,18 @@ option, file or folder. Names approved earlier stand: the step noun
 - `AC-008`: window fingerprints cover printed text only; `domain.json` is merged
   again from saved answers when `document.json` changes, with no request.
 - `AC-009`: key paths and IDs under **Merge**, unique within each array.
-- `AC-010`: keyed array merge, records merged item by item, lists of other
+- `AC-010`: keyed array merge, by key fields only where every array merged at a
+  location gives the same `x-key`, records merged item by item, lists of other
   values combined, `null` giving way to a value, `values_differ` issues for the
-  rest, under **Merge**.
+  rest, under **Walking an answer** and **Merge**.
 - `AC-011`: identifying places for items told apart by places, under **Merge**.
 - `AC-012`: array order by earliest citation under **Merge**.
 - `AC-013`, `AC-014`: `domain_coverage.json` under **Coverage report**, with
   `sent_back` records in answer files for verbatim retries.
 - `AC-015`: the fixed envelope (Decision 3); the answer form transform; and
   **Walking an answer**, which applies every node and every fitting `anyOf`
-  choice. Projection never writes a schema file.
+  choice, and tells an array's items apart by places when the kinds a record
+  fits key it differently. Projection never writes a schema file.
 - `AC-016`: tolerant placement, no special property names, keyword values the
   subset does not allow ignored, a merge that never raises, `null` copies for
   missing plain versions and translations, and the fill and keyed-record context
@@ -387,8 +392,15 @@ value with the schema in use by these rules, through one walk in
 - A record's schema node is its innermost object node: the earliest chosen
   `anyOf` choice that is or leads through `$ref` to an object node, else the
   last object node along its `$ref` chain, else none.
-- An array's keys come from the first `x-key` among its nodes. Its items are
-  told apart by key fields when that `x-key` names fields, else by places.
+- An array node is a node whose `type` is or includes `array`, or a node with no
+  `type` that has `items`. An array's items are told apart by key fields when
+  all of its array nodes give the same `x-key` and it names fields. Otherwise
+  they are told apart by places: an `x-key` of `"position"`, array nodes that
+  give different `x-key`s or none, an `x-key` of another form, or no array node.
+  So when a record fits several `anyOf` kinds that key one of its arrays
+  differently, or that key it in one kind only, that array's items are told
+  apart by places, since the answer does not say which kind the record is. A
+  kind that names no such property gives the array no node.
 - The target is the outermost location where one of the value's nodes is the
   window's node; "at or below the target" covers it and everything inside it.
 - A keyword value the subset does not allow is ignored as keywords outside the
@@ -449,12 +461,16 @@ what **Walking an answer** finds.
   combined: the kept array's items, then each of the other's items that equals
   no item already kept (equal as JSON, and for a verbatim string also citing the
   same places). `[]` adds nothing. Arrays never conflict.
+- The arrays merged at one location are told apart by key fields only when every
+  one of them that holds a record is told apart by the same key fields in its
+  answer's walk. Otherwise their items, the kept ones included, are told apart
+  by places from then on. An array that holds no record does not change this.
 - Items told apart by key fields: records whose key values are equal are one
   item, within and across answers. String keys compare by key form (NFC,
   whitespace runs as one space, trimmed); other values by canonical JSON. A
   record missing a key field is told apart by places.
-- Items told apart by places (an array keyed by `"position"`, with no usable
-  `x-key`, or a record missing a key field):
+- Items told apart by places (an array not told apart by key fields by the rules
+  above, or a record missing a key field):
   - An item's own places are its citations plus its own verbatim strings'. Its
     identifying places, computed within its answer, are its own places that no
     other item of the same array in the same answer also has among its own.
@@ -839,6 +855,11 @@ what **Walking an answer** finds.
   raised for an array.
 - `AC-011`: two items of one array from one answer are never one item; items
   from different answers are one only when their identifying places overlap.
+- `AC-010`, `AC-011`, `AC-015`: records of an array merge by key fields only
+  when every array node of that array, in every answer that gives it records,
+  gives the same `x-key` naming fields. Under `anyOf` record kinds that key the
+  array differently, two records one answer gives with equal key values stay two
+  items.
 - `AC-015`: the provider output type is `WindowAnswer` for every schema; the
   schema dict in the notes is unchanged after projection.
 - `AC-016`, `AC-001`: a part entry inside a record its section's entry places is
@@ -875,9 +896,10 @@ step 3 is on the critical path for 4, 5 and 6.
 
 1. Projection corrections: `MODIFY` `projecting/places.py` (printed lines,
    window grouping, unit nodes, keyed-record context),
-   `projecting/validators.py` (`shape` without `required`, `verbatim`),
-   `projecting/merging.py` (windows per value, identifying places, combined
-   lists, the fill, `$n`), `projecting/prompts.py` (unit nodes, instructions),
+   `projecting/validators.py` (`shape` without `required`, `verbatim`, array
+   keys), `projecting/merging.py` (windows per value, identifying places,
+   combined lists, the fill, `$n`, the keys of arrays merged at one location),
+   `projecting/prompts.py` (unit nodes, instructions),
    `projecting/projection.py` (`window_uncited`), `projecting/schemas.py` as
    needed, `review.py`.
 2. Prompt classes: `MODIFY` `assembling/prompts.py`, `assembling/llm.py`,
@@ -914,6 +936,9 @@ Tests, the stand-in's too-long rejection and canned answers are Tester's
     folders or `overwrite`.
   - Windows with joined part entries or new context get new fingerprints and are
     asked again.
+  - When `domain.json` is merged again, records of an array that its record
+    kinds key differently get `$place` IDs where they had key-field IDs, and
+    items that were merged by key may stay apart.
   - `pdf_survey.json`, chain answer files, outline and schema answer files, and
     `review.py`'s issue names gain values or fields (`ranges`, `windows`,
     nullable `pdf_sha256`, `window_uncited`, `pages_as_text`); code that matches
@@ -931,6 +956,11 @@ Tests, the stand-in's too-long rejection and canned answers are Tester's
     belongs to neither may be given to one of them.
   - A later answer whose item cites places that earlier items held apart joins
     the first of them only.
+  - An array that a record's `anyOf` kinds key differently, in any answer, is
+    told apart by places, so its records that are split over windows merge only
+    when they share identifying places. A schema that tells its kinds apart,
+    with closed records or a property whose `enum` differs by kind, keeps its
+    keys wherever an answer's record fits one kind only.
   - Combined lists keep every distinct item, so two windows that print the same
     value twice for one list keep it once, and a list item two windows quote
     from different places is kept twice.
@@ -980,6 +1010,12 @@ Tests, the stand-in's too-long rejection and canned answers are Tester's
   promulgation sits before its order's section, so its key stays out of reach.
 - Keeping `required` on answers and asking windows for `null`: forces the model
   to invent or misplace values it cannot see, as in the IRS runs.
+- Choosing among the `anyOf` kinds an answer's record fits by their `required`:
+  a window gives only what it holds, so a record whose required field sits in
+  another window would be read as another kind and keyed by that kind's `x-key`.
+- Taking an array's keys from its record's schema node (the earliest chosen
+  kind) or from the first `x-key` found: when several kinds fit, that is a
+  guess, and a wrong guess merges distinct items and loses one.
 - Making a version of the merge rules part of `domain.json`'s fingerprint:
   output versions stay at their first value in this project; deleting
   `domain.json` re-merges for free.
