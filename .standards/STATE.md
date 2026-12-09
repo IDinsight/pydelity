@@ -14,7 +14,8 @@
 `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
 `Development`:
 `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Final review (final-deliverable.md, AC-038 and AC-046): will you make real runs through projection on the current code (HEAD b9d5751) on Anthropic models, covering a two-column right-to-left PDF, a Chinese or Japanese PDF, a tax or fillable form, a slide deck or image-heavy PDF, CAPS, and one PDF whose whole-PDF request passes the context window, and then accept or reject them? Each rerun is a full run (estimates in the report).`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
