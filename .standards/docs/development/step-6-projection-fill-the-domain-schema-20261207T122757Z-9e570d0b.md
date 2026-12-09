@@ -7,8 +7,8 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 `Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -1463,21 +1463,21 @@ Evidence (2026-12-08, working tree on `a6b78be`; tools from `.venv/bin`):
     4-7 with the answer cut to each. `ranges` has the two reviews, top-level
     `verification` is `null`, the page numbering is clipped to 0-3 and 4-7, and
     every check passes.
-  - Surveyor limit 3, verifier limit 1, correcting every range after the
-    first: each two-page range is surveyed once, its verifier request gets 400,
-    and the verifier reviews that range's kept answer in two one-page halves; no
-    range is surveyed again (requests 0-7, 0-3, 0-1, then verifier 0-1 (400),
-    0-0, 1-1, and so on). `ranges` has eight one-page reviews, `attempts` 1
-    each; the combined checks pass with `attempts` 4, and each correction
-    carries the earlier ones' notes.
+  - Surveyor limit 3, verifier limit 1, correcting every range after the first:
+    each two-page range is surveyed once, its verifier request gets 400, and the
+    verifier reviews that range's kept answer in two one-page halves; no range
+    is surveyed again (requests 0-7, 0-3, 0-1, then verifier 0-1 (400), 0-0,
+    1-1, and so on). `ranges` has eight one-page reviews, `attempts` 1 each; the
+    combined checks pass with `attempts` 4, and each correction carries the
+    earlier ones' notes.
   - Surveyor whole PDF, verifier limit 1: the verifier's review of the whole
     answer halves down to one page (0-7, 0-3, 0-1 rejected, then 0-0, 1-1, ...),
     eight reviews in `ranges`.
-  - Surveyor limit 3, verifier limit 0: the verifier's one-page request 0-0
-    gets 400 and the survey stops with the one-page `ProviderError` for the
-    verifier; no range is surveyed again and no `pdf_survey.json` is written.
-  - Reruns of the folders above with the same settings: `Survey reused`, 0
-    model requests.
+  - Surveyor limit 3, verifier limit 0: the verifier's one-page request 0-0 gets
+    400 and the survey stops with the one-page `ProviderError` for the verifier;
+    no range is surveyed again and no `pdf_survey.json` is written.
+  - Reruns of the folders above with the same settings: `Survey reused`, 0 model
+    requests.
   - `irs_form_1040_1950.pdf` (4 pages), limit 0: requests 0-3, 0-1 and 0-0 get
     400, and the survey stops with
     `ProviderError: ... The request was for survey, surveyor, page 1 (index 0). The request carried those pages of irs_form_1040_1950.pdf as a PDF of their own (1 page, 41,219 bytes). One page is the smallest range the survey can send. Set survey_model to a model with a larger context window.`
@@ -1505,10 +1505,10 @@ Evidence (2026-12-08, working tree on `a6b78be`; tools from `.venv/bin`):
   their own SHA-256 like any PDF. Their ledger wrapper is
   `LedgerModel.for_range`, so holds count the range's pages.
 - When the verifier's request about a range is too long, the verifier reviews
-  that range's kept answer in two halves, as it does for the whole PDF's
-  answer, and the range is not surveyed again (the user's choice, 2026-12-08).
-  The design names this case only for the whole PDF. Each reviewed half has its
-  own entry in `ranges`, with the range survey's `attempts`.
+  that range's kept answer in two halves, as it does for the whole PDF's answer,
+  and the range is not surveyed again (the user's choice, 2026-12-08). The
+  design names this case only for the whole PDF. Each reviewed half has its own
+  entry in `ranges`, with the range survey's `attempts`.
 - A range cut from a larger answer for the verifier lists the repeated lines up
   to that answer's last page, since the answer accounts for them, and its text
   leaves out the survey so far, which the answer holds.
@@ -1573,10 +1573,10 @@ Evidence (2026-12-08, working tree on `2abfc9c`; tools from `.venv/bin`):
   83 passed, 1 skipped.
 - `pytest -q -n 8 -p no:randomly tests`: 506 passed, 10 failed, the same ten as
   at DEV-015.
-- Stand-in runs of the whole pipeline on `anthropic:claude-opus-5-5` (no
-  spend), on a blank five-page PDF whose pages hold one sentence, each page's
-  text item joined to the next by a `continue_text` verdict. A scratch patch of
-  the stand-in rejects chain requests (joiner and verifier) with more than a set
+- Stand-in runs of the whole pipeline on `anthropic:claude-opus-5-5` (no spend),
+  on a blank five-page PDF whose pages hold one sentence, each page's text item
+  joined to the next by a `continue_text` verdict. A scratch patch of the
+  stand-in rejects chain requests (joiner and verifier) with more than a set
   number of images with Anthropic's HTTP 400 `prompt is too long: ...`, and
   answers each window from its request: the continued units' references, then
   the window's items.
@@ -1586,24 +1586,23 @@ Evidence (2026-12-08, working tree on `2abfc9c`; tools from `.venv/bin`):
     2, and `verification` is null. The document has the joined unit. The
     `cost.jsonl` targets are `u-p0000-001, page indexes 0 to 2` (page 0) and
     `u-p0000-001, page indexes 2 to 4` (page 2). The window 2-4 request names
-    the chain's and the window's page indexes on its first text, and carries
-    the continued unit (`p0000-001` to `p0002-001`) after the pages and before
-    the links.
-  - Limit 2, the first answer of a later window leaving out the continued
-    unit's earlier references: requests 0-4 (400), 0-2 (400), 0-1, 1-2, 1-2
-    again, 2-4 (400), 2-3, 3-4. The retry names the `coverage` and
-    `verdict_joins` failures (`p0000-001 is in no unit`, the break after page
-    index 0). Four `windows`, window 1-2 with `attempts` 2, combined `attempts`
-    5; the chain is joined.
+    the chain's and the window's page indexes on its first text, and carries the
+    continued unit (`p0000-001` to `p0002-001`) after the pages and before the
+    links.
+  - Limit 2, the first answer of a later window leaving out the continued unit's
+    earlier references: requests 0-4 (400), 0-2 (400), 0-1, 1-2, 1-2 again, 2-4
+    (400), 2-3, 3-4. The retry names the `coverage` and `verdict_joins` failures
+    (`p0000-001 is in no unit`, the break after page index 0). Four `windows`,
+    window 1-2 with `attempts` 2, combined `attempts` 5; the chain is joined.
   - Limit 3, verifier on, correcting each window with its own answer and one
     problem: joiner 0-2, verifier 0-2, joiner 2-4, verifier 2-4, each window's
     review with `correction_applied` true; 0 review issues.
   - Limit 3, verifier on, listing a problem on `p0001-001` with no correction:
     one `verifier` issue per window, on page 2 (index 1).
-  - Limit 2, the window starting on page index 2 saying it cannot join:
-    windows 0-1, 1-2 and 2-3 are asked and 3-4 is not; the combined answer
-    cannot join, with that window's reason, and the chain stays split with a
-    `chain_split` issue.
+  - Limit 2, the window starting on page index 2 saying it cannot join: windows
+    0-1, 1-2 and 2-3 are asked and 3-4 is not; the combined answer cannot join,
+    with that window's reason, and the chain stays split with a `chain_split`
+    issue.
   - Limit 1: requests 0-4, 0-2 and 0-1 get 400, and the run stops with
     `ProviderError: ... The request was for assembly, page 1 (index 0), joiner, u-p0000-001, page indexes 0 to 1. Two pages are the smallest window of a chain's pages. Set assembly_model to a model with a larger context window.`
   - Reruns: the limit-2 folder with `document.json` moved aside logs
@@ -1614,10 +1613,10 @@ Evidence (2026-12-08, working tree on `2abfc9c`; tools from `.venv/bin`):
     with 0 chain requests.
 - Scratch calls on that run's page and break files: with a chain so far of a
   unit on pages 0-1 and one on page 2, window 2-4 continues only the second; a
-  window answer that names `p0001-001` again fails `coverage` (`named more than
-  once`); a first window 0-2 that names `p0003-001` fails `references`; the
-  right first-window answer passes the window checks and fails the full chain
-  checks (`coverage`, `verdict_joins`).
+  window answer that names `p0001-001` again fails `coverage`
+  (`named more than once`); a first window 0-2 that names `p0003-001` fails
+  `references`; the right first-window answer passes the window checks and fails
+  the full chain checks (`coverage`, `verdict_joins`).
 - With no rejection, the joiner's and the verifier's request texts for the
   five-page chain are those of `2abfc9c`, byte for byte (HEAD's `src` on
   `PYTHONPATH`, the same stand-in run).
@@ -1635,8 +1634,8 @@ Evidence (2026-12-08, working tree on `2abfc9c`; tools from `.venv/bin`):
   earlier units then the window's.
 - `prompts.join_window` writes a window's request, and `ChainPrompts` gains
   `continued_text` (`None` for a whole chain and a first window). The window's
-  paragraph follows the chain's line on its first page text. `join_chain`'s
-  text is unchanged.
+  paragraph follows the chain's line on its first page text. `join_chain`'s text
+  is unchanged.
 - `llm._ChainRequest` holds one request (label, checks, images, ledger page and
   target, prompts). `ask_joiner`, `verify_chain` and the windows share
   `_ask_chain` and `_review_chain`; `create_chain_agent` takes a checks function
@@ -1644,25 +1643,24 @@ Evidence (2026-12-08, working tree on `2abfc9c`; tools from `.venv/bin`):
   and ask the windows, the first half taking the extra page.
 - The combined answer's reason joins the windows' reasons; `attempts` counts the
   joiner's answers over the windows; `checks` are the full chain checks;
-  `verification` is null and each window's review is in `windows`.
-  `_join_units` lists each window's verifier problems that no correction
-  fixed.
+  `verification` is null and each window's review is in `windows`. `_join_units`
+  lists each window's verifier problems that no correction fixed.
 - Three cases the design leaves open:
   - Once a window's kept answer cannot join the chain or still fails a check
     after its retries, no more windows are asked. The chain stays split either
     way: the combined answer cannot join, with that window's reason, or fails
     the full checks.
-  - A window's verifier request that is too long raises the `ProviderError`,
-    as the whole chain's verifier request does when the joiner's fits.
+  - A window's verifier request that is too long raises the `ProviderError`, as
+    the whole chain's verifier request does when the joiner's fits.
   - A chain joined in windows with the verifier off is joined again when the
     verifier is turned on, since windows are reviewed one by one as they are
     joined and the file keeps no window answers. `_plan_chains` drops such a
     saved answer, so the plan logs and counts the chain as asked.
 - For Tester: the new paths need tests (window halving, continued units, window
   checks and send-backs, the verifier per window, the stop when a window cannot
-  join, the two-page stop, reuse, joining again with the verifier). The
-  stand-in has no switch to reject a chain request by image count; the scratch
-  runs patched `MockProviders._model_reply` and `_step_answer`.
+  join, the two-page stop, reuse, joining again with the verifier). The stand-in
+  has no switch to reject a chain request by image count; the scratch runs
+  patched `MockProviders._model_reply` and `_step_answer`.
 - For DEV-017: a chain joined in windows has a `run.json` answer record with
   `verification` null, so the report's verifier row should read its windows'
   reviews, as for survey ranges.
@@ -1711,49 +1709,48 @@ Evidence (2026-12-08, working tree on `324b19a`; tools from `.venv/bin`):
   outside the sandbox, which blocks uv's cache.
 - `run.json` already carried the new issues before this step: the runner's
   review list reads `document.json`'s `issues`, the notes' `issues` and
-  projection's issues. In the earlier scratch runs: DEV-014's run with every
-  PDF request rejected lists `pages_as_text` twice under `assembly` (outliner,
-  verifier) and twice under `schema` (proposer, verifier); the DEV-011,
-  DEV-014, DEV-015 and DEV-016 runs list `window_uncited` under `projection`.
-  That run's `report.html` shows them in the review section under Assembly,
-  Domain schema and Projection, the projection row with the window and its
-  units' links.
-- New stand-in runs (no spend), since DEV-015's full runs had no survey
-  verifier and its survey-only runs write no `run.json` or report:
+  projection's issues. In the earlier scratch runs: DEV-014's run with every PDF
+  request rejected lists `pages_as_text` twice under `assembly` (outliner,
+  verifier) and twice under `schema` (proposer, verifier); the DEV-011, DEV-014,
+  DEV-015 and DEV-016 runs list `window_uncited` under `projection`. That run's
+  `report.html` shows them in the review section under Assembly, Domain schema
+  and Projection, the projection row with the window and its units' links.
+- New stand-in runs (no spend), since DEV-015's full runs had no survey verifier
+  and its survey-only runs write no `run.json` or report:
   - The IRS form end to end with the survey verifier on, the whole-PDF survey
-    request rejected so the survey runs in one-page ranges, the verifier
-    passing page 1 and correcting page 2: the profile shows `Page ranges: page
-    1, page 2` and `Verifier: page 1: passed; page 2: found 1 problem and its
-    correction was kept`. With the verifier listing a problem on page 2 and no
-    correction: `page 2: found 1 problem, listed for review`.
+    request rejected so the survey runs in one-page ranges, the verifier passing
+    page 1 and correcting page 2: the profile shows
+    `Page ranges: page 1, page 2` and
+    `Verifier: page 1: passed; page 2: found 1 problem and its correction was kept`.
+    With the verifier listing a problem on page 2 and no correction:
+    `page 2: found 1 problem, listed for review`.
   - DEV-016's five-page chain run: with limit 3 and the verifier on, the
-    document's `Verifier` reads `3 of 3 answers reviewed: 3 passed, 0
-    corrected, 0 listed for review` (the outline and two windows), and the
-    model answers table has the chain's row (`Verifier`: `in its windows
-    below`) followed by a `chain window` row for pages 1 to 3 and pages 3 to 5,
-    each with its checks and review. Correcting each window: `1 passed, 2
-    corrected`; listing a problem: `1 passed, 0 corrected, 2 listed for
-    review`. Limit 2 with no verifier: four window rows, `no verifier ran`. No
-    limit with the verifier on: one chain row, `passed`, `2 of 2 answers
-    reviewed`.
+    document's `Verifier` reads
+    `3 of 3 answers reviewed: 3 passed, 0 corrected, 0 listed for review` (the
+    outline and two windows), and the model answers table has the chain's row
+    (`Verifier`: `in its windows below`) followed by a `chain window` row for
+    pages 1 to 3 and pages 3 to 5, each with its checks and review. Correcting
+    each window: `1 passed, 2 corrected`; listing a problem:
+    `1 passed, 0 corrected, 2 listed for review`. Limit 2 with no verifier: four
+    window rows, `no verifier ran`. No limit with the verifier on: one chain
+    row, `passed`, `2 of 2 answers reviewed`.
 - The browser pane opened a report as a static snapshot; its page tools cannot
   read a local file, so the checks above parsed the written HTML.
 
 **Implementation Notes**
 
 - `runner._chain_windows` reads the answer file of each chain answer with no
-  `verification` and keeps the windows of those joined in windows, by the
-  file's path; `ReportInputs.chain_windows` carries them to the report. A
-  missing or damaged file is left out, so the report shows the answer record
-  alone.
-- The model answers table follows a chain joined in windows with a `chain
-  window` row for each window: its first page, the chain's unit and pages, its
-  checks and its review. When the verifier reviewed the windows, the chain's
-  own `Verifier` cell reads `in its windows below`. The document's `Verifier`
-  count takes each window's review in place of the chain answer's.
-- The profile gains a `Page ranges` row, `none` for a survey in one request,
-  and its `Verifier` row gives each reviewed range's outcome when the survey
-  was reviewed by range.
+  `verification` and keeps the windows of those joined in windows, by the file's
+  path; `ReportInputs.chain_windows` carries them to the report. A missing or
+  damaged file is left out, so the report shows the answer record alone.
+- The model answers table follows a chain joined in windows with a
+  `chain window` row for each window: its first page, the chain's unit and
+  pages, its checks and its review. When the verifier reviewed the windows, the
+  chain's own `Verifier` cell reads `in its windows below`. The document's
+  `Verifier` count takes each window's review in place of the chain answer's.
+- The profile gains a `Page ranges` row, `none` for a survey in one request, and
+  its `Verifier` row gives each reviewed range's outcome when the survey was
+  reviewed by range.
 - `pages_as_text` and `window_uncited` needed no change: both reach `run.json`
   and the review section from the steps' files.
 - For Tester: `test_runner`'s and `test_html`'s failing tests are the ones

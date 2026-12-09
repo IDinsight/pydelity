@@ -494,10 +494,10 @@ def test_a_box_in_two_forms_both_judgments_record_is_listed_once_and_drawn(
     assert [
         issue for issue in result.record.review if issue.step == "page_breaks"
     ] == break_file.issues
-    # The stand-in fills nothing in projection, so the empty domain is listed too.
+    # The stand-in's projection answer cites nothing, so its window is listed too.
     assert (
         "INFO",
-        "Review issues by check: box_forms_differ 1, domain_invalid 1",
+        "Review issues by check: box_forms_differ 1, window_uncited 1",
     ) in log_messages
     assert ("INFO", f"  page_breaks, item p0000-001: {message}") in log_messages
     html = Path("out/report.html").read_text(encoding="utf-8")

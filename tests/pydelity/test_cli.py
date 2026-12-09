@@ -402,7 +402,7 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         "places; 1 issue)" in projected.stderr
     )
     assert "domain.json, domain_coverage.json" in projected.stderr
-    assert "projection: domain_invalid" in projected.stderr
+    assert "projection: window_uncited" in projected.stderr
     assert "Paused" not in projected.stderr
 
 

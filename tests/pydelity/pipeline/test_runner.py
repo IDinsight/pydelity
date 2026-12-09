@@ -400,7 +400,7 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
     )
 
     assert first.record is not None
-    issue, left_out, unfilled = first.record.review
+    issue, left_out, uncited = first.record.review
     assert (issue.step, issue.check, issue.page_index, issue.item_id) == (
         "extraction",
         "verifier",
@@ -409,7 +409,12 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
     )
     # The canned outline leaves the form's tax year out, which assembly reports.
     assert (left_out.step, left_out.check) == ("assembly", "heading_left_out")
-    assert (unfilled.step, unfilled.check) == ("projection", "domain_invalid")
+    # The canned answer for the dependents' section cites none of its units.
+    assert (uncited.step, uncited.check, uncited.details["window"]) == (
+        "projection",
+        "window_uncited",
+        "section:u-p0001-005",
+    )
     assert issue.message == "verifier: The first box is ticked on the page."
     # Pages run at the same time, so their ledger lines can come in any order.
     assert sorted(

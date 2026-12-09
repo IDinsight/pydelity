@@ -1,7 +1,8 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
+`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
+`PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +28,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
-`Development plan COMPLETE: DEV-009 to DEV-017 implement the revised design for final-deliverable.md#F-001 to F-005 and AC-038, AC-041 to AC-050. Full verification is next in recovery frame 1's rerun through DOCUMENTING.`
+`Kind`: `FORWARD` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
+`Full verification COMPLETE in recovery frame 1's rerun: 529 tests pass, including new projection scenarios for final-deliverable.md#F-001 to F-005 and long-PDF scenarios on both providers (AC-041 to AC-043, AC-045, AC-047 to AC-049); AC-050 checked. Pending Documenter: AC-031, AC-032, AC-044, the reference-page generator's crash, and the plan reflow prek needs. Pending the user: AC-038, AC-046. Implementation review is next.`
 
 ## Recovery
 

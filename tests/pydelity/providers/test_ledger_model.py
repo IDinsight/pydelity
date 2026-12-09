@@ -78,7 +78,9 @@ def test_a_request_the_provider_rejects_is_sent_once_and_raises_its_message(
 ) -> None:
     """A 400 is not retried; `ProviderError` keeps the message and the SDK error.
 
-    The run is recorded as failed and every file in the folder still loads.
+    The message names the context window, but the provider's error is not the one
+    for a request too long for it, so the survey does not try page ranges. The run
+    is recorded as failed and every file in the folder still loads.
     """
 
     mock = mock_providers(answers=[survey_answer()])
@@ -91,11 +93,12 @@ def test_a_request_the_provider_rejects_is_sent_once_and_raises_its_message(
     assert _model_statuses(mock) == [400]
     error = raised.value
     assert error.provider_message == rejection
-    assert (error.status_code, error.temporary, error.upload_error) == (
-        400,
-        False,
-        None,
-    )
+    assert (
+        error.status_code,
+        error.temporary,
+        error.upload_error,
+        error.context_window_exceeded,
+    ) == (400, False, None, False)
     assert (error.provider, error.model) == ("anthropic", "claude-opus-5-5")
     assert isinstance(error.__cause__, ModelHTTPError)
     loaded = pydelity.load("out")

@@ -734,7 +734,12 @@ def test_profile_owns_other_dedupes_kinds_and_converts_region_boxes(
     answer = SurveyAnswer.model_validate(survey_answer(labels=labels, regions=regions))
 
     survey = build_survey(
-        answer=answer, attempts=1, config=config, facts=facts, verification=None
+        answer=answer,
+        attempts=1,
+        config=config,
+        facts=facts,
+        ranges=[],
+        verification=None,
     )
 
     profile = survey.profile

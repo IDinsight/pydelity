@@ -1235,8 +1235,9 @@ def test_report_shows_projection_s_domain_coverage_and_review_issues(
     """The report shows projection's counts, the filled domain and the uncited places.
 
     The scan's two windows fill 14 objects and leave 18 places uncited, each listed
-    under its section with why. The proposed schema needs ``other_text``, which no
-    answer gives, so the review section lists that issue under projection.
+    under its section with why. The answer for the dependents' section cites none of
+    its units, so the review section lists that window under projection. The fill
+    gives every required property no answer gave, so the domain is valid.
     """
 
     mock_providers(**canned_answers(_SCAN))
@@ -1267,9 +1268,13 @@ def test_report_shows_projection_s_domain_coverage_and_review_issues(
     start = html.index('id="review-title"')
     review = html[start : html.index("</section>", start)]
     projection = review[review.index("<h3>Projection</h3>") :]
-    assert "<dt>domain_invalid</dt><dd>1</dd>" in review
+    assert "<dt>window_uncited</dt><dd>1</dd>" in review
+    assert "domain_invalid" not in review
     assert (
-        html_text.escape('domain_invalid: at the root, the object has no "other_text"')
+        html_text.escape(
+            "window_uncited: the answer for section:u-p0001-005 cites no place in "
+            "the window's 7 units"
+        )
         in projection
     )
 

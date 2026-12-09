@@ -42,7 +42,10 @@ whose text holds "The answer to review:" is that step's verifier, and gets the c
 next verdict on the agent whose answer it reviews, or a verdict that passes the answer.
 
 The answer `REFUSAL` makes the reply a refusal with no text, and `OUTPUT_LIMIT` a reply
-cut off at the output token limit. An upload succeeds and gets a new file ID. A model
+cut off at the output token limit. A model request that the caller's ``too_long`` test
+says is too long, from its agent and the PDF pages and images it carries, gets the
+provider's HTTP 400 for a request longer than the model's context window, and uses up
+no answer. An upload succeeds and gets a new file ID. A model
 request that names a file ID the server does not hold gets HTTP 404 naming that ID,
 which is how the providers answer once an upload has expired. Faults the caller adds
 make requests fail; temporary ones (408, 409, 429 and 5xx) carry a ``retry-after-ms``
@@ -96,7 +99,7 @@ import time
 import uuid
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from email import policy
@@ -133,6 +136,16 @@ _BREAK_LINE = re.compile(r"Page break between page indexes (\d+) and ")
 
 # The line that starts the text of each chain request, naming the chain's unit.
 _CHAIN_LINE = re.compile(r"Chain (u-\S+) across page indexes \d+ to \d+\.")
+
+# The messages each provider gives a request longer than the model's context window.
+# PydanticAI reads Anthropic's message and OpenAI's error code to tell them apart.
+_CONTEXT_WINDOW_MESSAGES: dict[str, str] = {
+    "anthropic": "prompt is too long: 1000001 tokens > 1000000 maximum",
+    "openai": (
+        "Your input exceeds the context window of this model. Please adjust your input "
+        "and try again."
+    ),
+}
 
 # The line that starts the text of each decision request, naming the page before its
 # break.
@@ -197,6 +210,10 @@ _PAGE_LINE = re.compile(r"Page index (\d+) \(")
 # The verdict an assembly or translation verifier request gets when the caller gave
 # none: the answer passes.
 _PASSED: dict[str, object] = {"corrected": None, "passed": True, "problems": []}
+
+# A page object in a PDF file, which the server counts to tell how many pages an
+# uploaded PDF has. The PDFs the tests upload keep their page objects uncompressed.
+_PDF_PAGE = re.compile(rb"/Type\s*/Page(?![A-Za-z])")
 
 # The line that starts the text of each plain-version request, naming its batch.
 _PLAIN_LINE = re.compile(r"Plain versions, batch (\d+) of \d+\.")
@@ -699,11 +716,15 @@ def _assembly_target(text: str) -> tuple[Agent, str] | None:
     return None
 
 
-def _error(*, message: str, provider: Provider, status: int) -> _Reply:
+def _error(
+    *, code: str | None = None, message: str, provider: Provider, status: int
+) -> _Reply:
     """Make an error reply in the provider's error format.
 
     Parameters
     ----------
+    code
+        OpenAI's error code, such as ``context_length_exceeded``, or ``None``.
     message
         The error message.
     provider
@@ -729,7 +750,7 @@ def _error(*, message: str, provider: Provider, status: int) -> _Reply:
         error_type = "server_error" if server_error else "invalid_request_error"
         payload = {
             "error": {
-                "code": None,
+                "code": code,
                 "message": message,
                 "param": None,
                 "type": error_type,
@@ -1080,14 +1101,20 @@ def _parse_upload(*, body: bytes, content_type: str) -> dict[str, object]:
     Returns
     -------
     dict[str, object]
-        ``fields`` (the text fields), and the file's ``filename``, ``content_type``
-        and size in ``bytes``. The file's contents are not kept.
+        ``fields`` (the text fields), and the file's ``filename``, ``content_type``,
+        size in ``bytes`` and number of ``pages`` (0 for a file that is no PDF). The
+        file's contents are not kept.
     """
 
     header = f"Content-Type: {content_type}\r\n\r\n".encode()
     message = BytesParser(policy=policy.HTTP).parsebytes(header + body)
     fields: dict[str, str] = {}
-    summary: dict[str, object] = {"bytes": 0, "content_type": None, "filename": None}
+    summary: dict[str, object] = {
+        "bytes": 0,
+        "content_type": None,
+        "filename": None,
+        "pages": 0,
+    }
     for part in message.iter_parts():
         payload = part.get_payload(decode=True)
         data = payload if isinstance(payload, bytes) else b""
@@ -1100,6 +1127,7 @@ def _parse_upload(*, body: bytes, content_type: str) -> dict[str, object]:
                 "bytes": len(data),
                 "content_type": part.get_content_type(),
                 "filename": filename,
+                "pages": len(_PDF_PAGE.findall(data)),
             }
     return {"fields": fields, **summary}
 
@@ -1143,6 +1171,45 @@ def _projection_target(body: Mapping[str, object]) -> tuple[Agent, str] | None:
         if match is not None:
             return "projector", match[1]
     return None
+
+
+def _request_size(
+    *, body: Mapping[str, object], file_pages: Mapping[str, int], target: _Target
+) -> "RequestSize":
+    """Measure what a model request carries.
+
+    Parameters
+    ----------
+    body
+        The model request's JSON body.
+    file_pages
+        The page count of each uploaded file the provider holds, by file ID.
+    target
+        The request's agent and what it is about.
+
+    Returns
+    -------
+    RequestSize
+        The request's agent, the agent it reviews, the PDF pages of the files it
+        names and the images it holds.
+    """
+
+    def images(value: object) -> int:
+        """Count the image parts of a body or any part of it."""
+
+        if isinstance(value, dict):
+            own = 1 if value.get("type") in {"image", "input_image"} else 0
+            return own + sum(images(item) for item in value.values())
+        if isinstance(value, list):
+            return sum(images(item) for item in value)
+        return 0
+
+    return RequestSize(
+        agent=target.agent,
+        images=images(body),
+        pdf_pages=sum(file_pages.get(file_id, 0) for file_id in _file_ids(body)),
+        reviews=target.reviews,
+    )
 
 
 def _request_target(body: Mapping[str, object]) -> _Target:
@@ -1365,6 +1432,25 @@ class RecordedRequest:
         return _strings(self.body) if self.route == "model" else []
 
 
+@dataclass(frozen=True)
+class RequestSize:
+    """What one model request carries, for the caller's ``too_long`` test."""
+
+    agent: Agent | None
+    """The agent the request came from, as `RecordedRequest.agent` gives it."""
+
+    images: int
+    """How many images the request holds, such as a chain request's page images."""
+
+    pdf_pages: int
+    """How many pages the uploaded PDFs it names have together; 0 for a request that
+    carries no PDF."""
+
+    reviews: Agent | None
+    """The agent whose answer a verifier request reviews, as `RecordedRequest.reviews`
+    gives it."""
+
+
 class MockProviders:
     """A stand-in for both providers' APIs, run on a loopback port in a thread.
 
@@ -1424,6 +1510,10 @@ class MockProviders:
         The survey verifier's verdicts. Each survey verifier request gets the next
         one; once they run out, the last one repeats. A survey verifier request with
         none here gets HTTP 400.
+    too_long
+        Tells from a model request's `RequestSize` whether it is longer than the
+        model's context window. Such a request gets the provider's HTTP 400 for that,
+        and no answer is used up. With ``None``, no request is too long.
     input_tokens
         The input tokens each model reply reports.
     mapping_answers
@@ -1486,6 +1576,7 @@ class MockProviders:
         projection_answers: Mapping[str, Answer | Sequence[Answer]] | None = None,
         proposal_answers: Sequence[Answer] = (),
         survey_verdicts: Sequence[Answer] = (),
+        too_long: Callable[[RequestSize], bool] | None = None,
         translation_answers: Sequence[Answer] = (),
         translation_texts: Mapping[str, str] | None = None,
         verbose: bool = False,
@@ -1535,6 +1626,10 @@ class MockProviders:
         self._step_answers = step_answers
         self._step_answers_sent: Counter[tuple[str, str | None]] = Counter()
         self._faults: list[_Fault] = []
+        self._file_pages: dict[Provider, dict[str, int]] = {
+            "anthropic": {},
+            "openai": {},
+        }
         self._files: dict[Provider, set[str]] = {"anthropic": set(), "openai": set()}
         self._lock = threading.Lock()
         self._model_request_seen = threading.Event()
@@ -1544,6 +1639,7 @@ class MockProviders:
         self._survey_verdicts = [_answer_text(item) for item in survey_verdicts]
         self._survey_verdicts_sent = 0
         self._thread: threading.Thread | None = None
+        self._too_long = too_long
         self._translation_texts = dict(translation_texts or {})
         self._usage = (input_tokens, output_tokens)
         self.delay_seconds = delay_seconds
@@ -1686,7 +1782,8 @@ class MockProviders:
         Returns
         -------
         _Reply
-            HTTP 404 naming the first file ID the server does not hold, or else the
+            HTTP 404 naming the first file ID the server does not hold, HTTP 400 for
+            a request the caller's ``too_long`` test finds too long, or else the
             answer for an assembly or translation request, the break's next answer
             for a page-break request, the page's answer for a page extraction
             request, the next survey verdict for a survey verifier request, or the
@@ -1705,6 +1802,16 @@ class MockProviders:
             )
 
         target = _request_target(body)
+        size = _request_size(
+            body=body, file_pages=self._file_pages[provider], target=target
+        )
+        if self._too_long is not None and self._too_long(size):
+            return _error(
+                code="context_length_exceeded",
+                message=_CONTEXT_WINDOW_MESSAGES[provider],
+                provider=provider,
+                status=400,
+            )
         agent = target.agent
         if target.target is not None:
             answer, wanted = self._step_answer(body=body, target=target)
@@ -1966,7 +2073,9 @@ class MockProviders:
         fields = cast("dict[str, str]", body["fields"])
         make = _anthropic_file if provider == "anthropic" else _openai_file
         reply = make(fields=fields, upload=body)
-        self._files[provider].add(str(reply.payload["id"]))
+        file_id = str(reply.payload["id"])
+        self._files[provider].add(file_id)
+        self._file_pages[provider][file_id] = cast("int", body["pages"])
         return reply
 
     def add_fault(

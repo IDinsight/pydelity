@@ -401,12 +401,13 @@ def test_each_unit_goes_to_its_most_specific_entry_and_the_report_says_why_it_is
 ) -> None:
     """A unit fills its own part's node, else its box's, else its section's.
 
-    The mapping gives the box on page 2 a node, and one unit in it another. It
-    leaves out one section with a reason, gives another a path the schema lacks,
-    gives the first section twice and has no entry for the cover before the first
-    heading. Only the three windows that place units are sent, each with its own
-    units, and the run still writes both files. The coverage report lists each
-    uncited unit by section, with why it is uncited.
+    The mapping gives the box on page 2 a node, and one unit in it the node of its
+    section. It leaves out one section with a reason, gives another a path the
+    schema lacks, gives the first section twice and has no entry for the cover
+    before the first heading. The unit whose node is its section's joins the
+    section's window, so only two windows are sent, and the run still writes both
+    files. The coverage report lists each uncited unit by section, with why it is
+    uncited.
     """
 
     Path("schema.json").write_text(json.dumps(_TEXTS_SCHEMA), encoding="utf-8")
@@ -474,9 +475,8 @@ def test_each_unit_goes_to_its_most_specific_entry_and_the_report_says_why_it_is
         if request.agent == "projector"
     }
     assert sent == {
-        "section:u-p0000-002": {"u-p0000-002", "u-p0000-003"},
+        "section:u-p0000-002": {"u-p0000-002", "u-p0000-003", "u-p0001-002"},
         "part:c-p0001-c01": {"u-p0000-002", "u-p0001-001"},
-        "part:u-p0001-002": {"u-p0000-002", "u-p0001-002"},
     }
     _, coverage = _loaded()
     assert [
@@ -520,6 +520,10 @@ def test_each_unit_goes_to_its_most_specific_entry_and_the_report_says_why_it_is
     assert (places["u-p0001-001"].window, places["u-p0001-001"].path) == (
         "part:c-p0001-c01",
         "/properties/other_text",
+    )
+    assert (places["u-p0001-002"].window, places["u-p0001-002"].path) == (
+        "section:u-p0000-002",
+        "/properties/grades",
     )
 
 
@@ -611,41 +615,219 @@ def test_a_refused_window_stops_the_run_and_the_next_run_asks_only_for_it(
     assert [answer.target for answer in resumed.domain.answers] == [_FIRST, _SECOND]
 
 
-def test_a_window_that_fills_nothing_leaves_an_invalid_domain_on_the_review_list(
+def test_windows_that_fill_nothing_are_listed_and_the_domain_is_the_root_s_empty_value(
     grades_pdf: Callable[..., MockProviders],
 ) -> None:
-    """When no answer fills anything, ``domain.json`` says its value does not validate.
+    """When no answer fills anything, ``domain.json`` holds the root's empty value.
 
-    Every window answers with a null value. The schema needs an object at its root,
-    so ``domain.json`` is written with a ``domain_invalid`` issue at the root.
+    Every window answers with a null value, so each is listed with its units as
+    citing none of them. The schema needs the grades at its root, so the value is an
+    object with no grades. It cites nothing and validates.
     """
 
     grades_pdf()
 
     domain, _ = _loaded()
-    assert domain.value is None
-    assert [(issue.check, issue.details["pointer"]) for issue in domain.issues] == [
-        ("domain_invalid", "")
+    assert domain.value == {"grades": []}
+    assert [(item.id, _citations(item)) for item in domain.objects] == [("[]", [])]
+    assert [
+        (issue.check, issue.details["window"], issue.details["places"])
+        for issue in domain.issues
+    ] == [
+        ("window_uncited", _FIRST, ["u-p0000-001", "u-p0000-002"]),
+        ("window_uncited", _SECOND, ["u-p0001-001", "u-p0001-002", "u-p0001-003"]),
     ]
 
 
-def test_items_keyed_by_position_are_told_apart_by_the_places_they_cite(
+def test_every_record_gets_the_empty_values_of_the_required_properties_no_answer_gave(
     grades_pdf: Callable[..., MockProviders],
 ) -> None:
-    """Items that cite one place are one item, and items citing others stay apart.
+    """The fill gives each record its missing required properties as empty values.
+
+    The table's answer gives each grade its name alone, and the notes' window answers
+    null. Each grade gets a null subject, no terms and details made of their own
+    empty values, listed with no citations, and the root gets no notes. A grade's
+    year is an integer, which has no empty value, so it stays missing and the review
+    list names each grade that lacks it.
+    """
+
+    schema = {
+        "additionalProperties": False,
+        "properties": {
+            "grades": {
+                "items": {
+                    "additionalProperties": False,
+                    "properties": {
+                        "details": {
+                            "additionalProperties": False,
+                            "properties": {
+                                "room": {"type": ["string", "null"]},
+                                "times": {"items": {"type": "string"}, "type": "array"},
+                            },
+                            "required": ["room", "times"],
+                            "type": "object",
+                        },
+                        "grade": _COPIED,
+                        "subject": {"type": ["string", "null"]},
+                        "terms": {"items": {"type": "string"}, "type": "array"},
+                        "year": {"type": "integer"},
+                    },
+                    "required": ["details", "grade", "subject", "terms", "year"],
+                    "type": "object",
+                },
+                "type": "array",
+                "x-key": ["grade"],
+            },
+            "notes": {"items": _COPIED, "type": "array"},
+        },
+        "required": ["grades", "notes"],
+        "type": "object",
+    }
+    grades_pdf(
+        projection_answers={
+            _FIRST: {
+                "value": {
+                    "grades": [
+                        {"$cites": [f"u-p0000-002/r{row}"], "grade": {"copy": cell}}
+                        for row, cell in (
+                            (1, "u-p0000-002/r1/c0"),
+                            (2, "u-p0000-002/r2/c0"),
+                        )
+                    ]
+                }
+            }
+        },
+        run={"advanced": {"projection": {"check_retries": 0}}},
+        schema=schema,
+    )
+
+    domain, _ = _loaded()
+    empty = {"room": None, "times": []}
+    assert domain.value == {
+        "grades": [
+            {"details": empty, "grade": "Grade 3", "subject": None, "terms": []},
+            {"details": empty, "grade": "Grade 4", "subject": None, "terms": []},
+        ],
+        "notes": [],
+    }
+    assert [(item.pointer, _citations(item)) for item in domain.objects[1:]] == [
+        ("/grades/0", [("u-p0000-002/r1", [0]), ("u-p0000-002/r1/c0", [0])]),
+        ("/grades/0/details", []),
+        ("/grades/1", [("u-p0000-002/r2", [0]), ("u-p0000-002/r2/c0", [0])]),
+        ("/grades/1/details", []),
+    ]
+    assert [issue.message for issue in domain.issues] == [
+        f"window_uncited: the answer for {_SECOND} cites no place in the window's "
+        "3 units",
+        'domain_invalid: at /grades/0, the object has no "year"',
+        'domain_invalid: at /grades/1, the object has no "year"',
+    ]
+
+
+def test_lists_of_values_from_several_windows_are_combined_in_reading_order(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """Every window's strings for one list are kept once each, in reading order.
+
+    Four sections, each a heading and a line, fill one list of copied strings. The
+    first section's answer gives an empty list, and the other three each give their
+    own line. Two of them also copy the first heading, which is in their context.
+    The list holds the heading once and the three lines, ordered as printed, with no
+    conflict. Only the first window is listed, as citing none of its units.
+    """
+
+    Path("schema.json").write_text(
+        json.dumps(
+            {
+                "additionalProperties": False,
+                "properties": {"lines": {"items": _COPIED, "type": "array"}},
+                "required": ["lines"],
+                "type": "object",
+            }
+        ),
+        encoding="utf-8",
+    )
+    headings = [f"u-p000{page}-001" for page in range(4)]
+    assemble_pdf(
+        [
+            page_answer(
+                page_item(label="Heading", role="heading", text=f"Part {page + 1}"),
+                page_item(text=f"Line {page + 1}."),
+            )
+            for page in range(4)
+        ],
+        mapping_answers=[
+            {
+                "before_first_heading": None,
+                "parts": [],
+                "sections": [
+                    {"path": "/properties/lines", "reason": None, "unit": unit}
+                    for unit in headings
+                ],
+            }
+        ],
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [
+                    {
+                        "parent": None if unit == headings[0] else headings[0],
+                        "unit": unit,
+                    }
+                    for unit in headings
+                ],
+                "unmatched": [],
+            }
+        ],
+        projection_answers={
+            "section:u-p0000-001": {"value": {"lines": []}},
+            "section:u-p0001-001": {
+                "value": {"lines": [{"copy": "u-p0001-002"}, {"copy": "u-p0000-001"}]}
+            },
+            "section:u-p0002-001": {"value": {"lines": [{"copy": "u-p0002-002"}]}},
+            "section:u-p0003-001": {
+                "value": {"lines": [{"copy": "u-p0000-001"}, {"copy": "u-p0003-002"}]}
+            },
+        },
+        run={"schema": "schema.json"},
+    )
+
+    domain, coverage = _loaded()
+    assert domain.value == {"lines": ["Part 1", "Line 2.", "Line 3.", "Line 4."]}
+    assert [(string.pointer, _citations(string)) for string in domain.strings] == [
+        ("/lines/0", [("u-p0000-001", [0])]),
+        ("/lines/1", [("u-p0001-002", [1])]),
+        ("/lines/2", [("u-p0002-002", [2])]),
+        ("/lines/3", [("u-p0003-002", [3])]),
+    ]
+    assert coverage.conflicts == []
+    assert [(issue.check, issue.details["window"]) for issue in domain.issues] == [
+        ("window_uncited", "section:u-p0000-001")
+    ]
+
+
+def test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answer_has(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """Items told apart by places join only by the places that tell them apart.
 
     The notes are a subsection of the grades, so their window may cite the "Grades"
     heading above it. Both windows give an item for that heading, which becomes one
-    item. Each window's other item cites a place of its own. The items follow the
-    reading order of their places, and the missing grades are on the review list.
+    item. The table's two rows each cite the "Subject" cell as their label as well as
+    their own row, so they stay apart. Two items cite only the "Grade" cell, so
+    neither has a place of its own: they stay apart and their IDs are numbered. The
+    items follow the reading order of their places, and the domain validates.
     """
 
-    def item(place: str, text: dict[str, object]) -> dict[str, object]:
-        """Write an item of the other text that cites one place."""
+    def item(cites: list[str], text: dict[str, object]) -> dict[str, object]:
+        """Write an item of the other text that cites these places."""
 
-        return {"$cites": [place], "text": text}
+        return {"$cites": cites, "text": text}
 
-    heading = item("u-p0000-001", {"copy": "u-p0000-001"})
+    heading = item(["u-p0000-001"], {"copy": "u-p0000-001"})
+    label = "u-p0000-002/r0/c0"
     grades_pdf(
         mapping_answers=[
             {
@@ -672,40 +854,52 @@ def test_items_keyed_by_position_are_told_apart_by_the_places_they_cite(
                 "value": {
                     "other_text": [
                         item(
-                            "u-p0000-002/r1",
-                            {"from": ["u-p0000-002/r1"], "quote": "Grade 3 Reading"},
+                            ["u-p0000-002/r0/c1", "u-p0000-002/r1"],
+                            {"copy": "u-p0000-002/r1/c1"},
+                        ),
+                        item(
+                            ["u-p0000-002/r0/c1", "u-p0000-002/r2"],
+                            {"copy": "u-p0000-002/r2/c1"},
                         ),
                         heading,
+                        item([label], {"from": [label], "quote": "Gra"}),
+                        item([label], {"from": [label], "quote": "de"}),
                     ]
                 }
             },
             _SECOND: {
                 "value": {
                     "other_text": [
-                        item("u-p0001-002", {"copy": "u-p0001-002"}),
+                        item(["u-p0001-002"], {"copy": "u-p0001-002"}),
                         heading,
                     ]
                 }
             },
         },
+        schema=_TEXTS_SCHEMA,
     )
 
     domain, _ = _loaded()
     assert domain.value == {
+        "grades": [],
         "other_text": [
             {"text": "Grades"},
-            {"text": "Grade 3 Reading"},
+            {"text": "Gra"},
+            {"text": "de"},
+            {"text": "Reading"},
+            {"text": "Maths"},
             {"text": "Grade 4 starts in May."},
-        ]
+        ],
     }
     assert [item.id for item in domain.objects[1:]] == [
         '["other_text",{"$place":"u-p0000-001"}]',
+        '["other_text",{"$n":1,"$place":"u-p0000-002/r0/c0"}]',
+        '["other_text",{"$n":2,"$place":"u-p0000-002/r0/c0"}]',
         '["other_text",{"$place":"u-p0000-002/r1"}]',
+        '["other_text",{"$place":"u-p0000-002/r2"}]',
         '["other_text",{"$place":"u-p0001-002"}]',
     ]
-    assert [issue.message for issue in domain.issues] == [
-        'domain_invalid: at the root, the object has no "grades"'
-    ]
+    assert domain.issues == []
 
 
 def test_project_fills_the_schema_without_pausing_and_load_drops_a_stale_domain(
@@ -921,9 +1115,10 @@ def test_a_nullable_record_with_a_wrong_value_is_resolved_and_listed_where_it_fa
 
     The grade is a record or null, and its level must be one of two words. The kept
     answer gives another word. The review list names the level, in the answer and in
-    ``domain.json``, and nowhere else. ``domain.json`` still holds the grade's copied
-    text and its objects with their citations, and the coverage report does not list
-    the places the grade cites.
+    ``domain.json``, and no other place in the domain. The notes' window answers
+    null, so it is listed as citing none of its units. ``domain.json`` still holds
+    the grade's copied text and its objects with their citations, and the coverage
+    report does not list the places the grade cites.
     """
 
     schema = {
@@ -1001,8 +1196,12 @@ def test_a_nullable_record_with_a_wrong_value_is_resolved_and_listed_where_it_fa
             [("u-p0000-002/r1/c1", [0])],
         ),
     ]
-    assert [(issue.check, issue.details["pointer"]) for issue in domain.issues] == [
+    assert [
+        (issue.check, issue.details.get("pointer", issue.details.get("window")))
+        for issue in domain.issues
+    ] == [
         ("shape", "/grade/level"),
+        ("window_uncited", _SECOND),
         ("domain_invalid", "/grade/level"),
     ]
     uncited = {place.place for section in coverage.sections for place in section.places}
@@ -1278,8 +1477,8 @@ def test_a_kept_proposal_with_an_unknown_type_name_is_filled_without_an_error(
 
     The proposal types a grade's start as ``date``, which fails the domain schema's
     keyword check. With no retry allowed, the proposal is kept with that issue.
-    Projection then fills the grade and its start, the run completes, and
-    ``domain.json`` lists no issue.
+    Projection then fills the grade and its start from both windows, the run
+    completes, and ``domain.json`` lists no issue.
     """
 
     proposal = {
@@ -1320,7 +1519,18 @@ def test_a_kept_proposal_with_an_unknown_type_name_is_filled_without_an_error(
                         }
                     ]
                 }
-            }
+            },
+            _SECOND: {
+                "value": {
+                    "grades": [
+                        {
+                            "$cites": ["u-p0001-002"],
+                            "grade": {"from": ["u-p0001-002"], "quote": "Grade 4"},
+                            "starts": "May",
+                        }
+                    ]
+                }
+            },
         },
         proposal_answers=[proposal],
         run={"advanced": {"schema": {"check_retries": 0}}, "schema": None},
@@ -1486,3 +1696,316 @@ def test_the_verifier_s_correction_is_kept_only_when_it_passes_every_check(
     assert [issue.message for issue in problems] == [
         "verifier: Grade 3's row is elsewhere."
     ]
+
+
+def test_a_quote_may_be_a_list_marker_or_a_leading_number_with_or_without_the_rest(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """Quotes are checked against the printed lines, list markers included.
+
+    The heading is "3.1 GRADE R" and the list under it has the entries "Reads
+    aloud" marked ``•`` and "Counts to ten" marked ``3.1``. The answer quotes the
+    section number ``3.1`` from the heading, the marker ``•`` alone, the first entry
+    with its marker, the second entry's marker, and the second entry without its
+    marker. Every quote passes, so the window is asked once. A quote equal to its
+    entry once the marker is dropped is whole.
+    """
+
+    Path("schema.json").write_text(
+        json.dumps(
+            {
+                "additionalProperties": False,
+                "properties": {
+                    "grade": {
+                        "additionalProperties": False,
+                        "properties": {
+                            "number": _COPIED,
+                            "steps": {
+                                "items": {
+                                    "additionalProperties": False,
+                                    "properties": {"marker": _COPIED, "text": _COPIED},
+                                    "required": ["text"],
+                                    "type": "object",
+                                },
+                                "type": "array",
+                                "x-key": "position",
+                            },
+                        },
+                        "required": ["number", "steps"],
+                        "type": "object",
+                    }
+                },
+                "required": ["grade"],
+                "type": "object",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def quote(place: str, text: str) -> dict[str, object]:
+        """Write a quote of this text from one place."""
+
+        return {"from": [place], "quote": text}
+
+    mock, _ = assemble_pdf(
+        [
+            page_answer(
+                page_item(label="Heading", role="heading", text="3.1 GRADE R"),
+                page_item(
+                    "list",
+                    entries=[
+                        {"level": 0, "marker": "•", "text": "Reads aloud"},
+                        {"level": 0, "marker": "3.1", "text": "Counts to ten"},
+                    ],
+                ),
+            )
+        ],
+        mapping_answers=[
+            {
+                "before_first_heading": None,
+                "parts": [],
+                "sections": [
+                    {"path": "/properties/grade", "reason": None, "unit": "u-p0000-001"}
+                ],
+            }
+        ],
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [{"parent": None, "unit": "u-p0000-001"}],
+                "unmatched": [],
+            }
+        ],
+        projection_answers={
+            "section:u-p0000-001": {
+                "value": {
+                    "grade": {
+                        "$cites": ["u-p0000-001"],
+                        "number": quote("u-p0000-001", "3.1"),
+                        "steps": [
+                            {
+                                "$cites": [entry],
+                                "marker": quote(entry, marker),
+                                "text": quote(entry, text),
+                            }
+                            for entry, marker, text in (
+                                ("u-p0000-002.1", "•", "• Reads aloud"),
+                                ("u-p0000-002.2", "3.1", "Counts to ten"),
+                            )
+                        ],
+                    }
+                }
+            }
+        },
+        run={"schema": "schema.json"},
+    )
+
+    assert _projection_requests(mock) == ["projector section:u-p0000-001"]
+    domain, _ = _loaded()
+    assert domain.value == {
+        "grade": {
+            "number": "3.1",
+            "steps": [
+                {"marker": "•", "text": "• Reads aloud"},
+                {"marker": "3.1", "text": "Counts to ten"},
+            ],
+        }
+    }
+    assert [(string.pointer, string.whole) for string in domain.strings] == [
+        ("/grade/number", False),
+        ("/grade/steps/0/marker", False),
+        ("/grade/steps/0/text", True),
+        ("/grade/steps/1/marker", False),
+        ("/grade/steps/1/text", True),
+    ]
+    assert domain.issues == []
+
+
+def test_a_unit_placed_inside_its_section_s_record_joins_the_section_s_window(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """A part placed inside the records its section fills is sent with the section.
+
+    The notes' section fills the grades, and its second note has its own entry for
+    a grade's note. The note joins the notes' window, so only the two section windows
+    are asked. Its line gives its node, and the other lines give none. Both windows'
+    answers merge into the two grades.
+    """
+
+    note = "/properties/grades/items/properties/note"
+    mock = grades_pdf(
+        mapping_answers=[
+            {
+                "before_first_heading": None,
+                "parts": [{"id": "u-p0001-003", "path": note}],
+                "sections": [
+                    {"path": "/properties/grades", "reason": None, "unit": unit}
+                    for unit in ("u-p0000-001", "u-p0001-001")
+                ],
+            }
+        ],
+        projection_answers={_FIRST: _FIRST_ANSWER, _SECOND: _SECOND_ANSWER},
+    )
+
+    assert sorted(_projection_requests(mock)) == [
+        f"projector {_FIRST}",
+        f"projector {_SECOND}",
+    ]
+    (request,) = (
+        request
+        for request in mock.requests
+        if request.agent == "projector" and request.target == _SECOND
+    )
+    lines = [
+        json.loads(line)
+        for text in request.texts
+        for line in text.splitlines()
+        if line.startswith('{"unit": "u-p0001-')
+    ]
+    nodes = {line["unit"]: line.get("node") for line in lines}
+    assert nodes == {"u-p0001-001": None, "u-p0001-002": None, "u-p0001-003": note}
+    domain, _ = _loaded()
+    assert domain.value == {
+        "grades": [
+            {"grade": "Grade 3", "note": "Grade 3 reads aloud.", "subject": "Reading"},
+            {"grade": "Grade 4", "note": "starts in May", "subject": "Maths"},
+        ]
+    }
+
+
+def test_a_window_inside_keyed_records_sees_the_records_around_it_and_gives_their_key(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """A window that fills a field of keyed records names its record by its key.
+
+    Two sections are each one grade, keyed by its name, and the note printed between
+    them fills a grade's note. The note's window holds the headings of both grades
+    as context. Its first answer leaves out the grade's name, so it is sent back
+    naming the key field. Its second answer gives the name from the "Grade 4"
+    heading and no subject, which the schema requires but a window need not give.
+    The note joins Grade 4, and the domain validates.
+    """
+
+    Path("schema.json").write_text(
+        json.dumps(
+            {
+                "additionalProperties": False,
+                "properties": {
+                    "grades": {
+                        "items": {
+                            "additionalProperties": False,
+                            "properties": {
+                                "grade": _COPIED,
+                                "note": _COPIED,
+                                "subject": _COPIED,
+                            },
+                            "required": ["grade", "subject"],
+                            "type": "object",
+                        },
+                        "type": "array",
+                        "x-key": ["grade"],
+                    }
+                },
+                "required": ["grades"],
+                "type": "object",
+            }
+        ),
+        encoding="utf-8",
+    )
+    grade = "/properties/grades/items"
+
+    def record(heading: str, text: str) -> dict[str, object]:
+        """Write an answer that gives one grade from its heading and its subject."""
+
+        return {
+            "value": {
+                "grades": [
+                    {
+                        "$cites": [heading, text],
+                        "grade": {"copy": heading},
+                        "subject": {"copy": text},
+                    }
+                ]
+            }
+        }
+
+    note: dict[str, Any] = {"$cites": ["u-p0001-002"], "note": {"copy": "u-p0001-002"}}
+    mock, _ = assemble_pdf(
+        [
+            page_answer(
+                page_item(label="Heading", role="heading", text=heading),
+                page_item(text=text),
+            )
+            for heading, text in (
+                ("Grade 3", "Reading"),
+                ("Note", "Starts in May."),
+                ("Grade 4", "Maths"),
+            )
+        ],
+        mapping_answers=[
+            {
+                "before_first_heading": None,
+                "parts": [],
+                "sections": [
+                    {"path": path, "reason": None, "unit": unit}
+                    for unit, path in (
+                        ("u-p0000-001", grade),
+                        ("u-p0001-001", f"{grade}/properties/note"),
+                        ("u-p0002-001", grade),
+                    )
+                ],
+            }
+        ],
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [
+                    {"parent": None, "unit": f"u-p000{page}-001"} for page in range(3)
+                ],
+                "unmatched": [],
+            }
+        ],
+        projection_answers={
+            "section:u-p0000-001": record("u-p0000-001", "u-p0000-002"),
+            "section:u-p0001-001": [
+                {"value": {"grades": [note]}},
+                {"value": {"grades": [note | {"grade": {"copy": "u-p0002-001"}}]}},
+            ],
+            "section:u-p0002-001": record("u-p0002-001", "u-p0002-002"),
+        },
+        run={"schema": "schema.json"},
+    )
+
+    assert sorted(_projection_requests(mock)) == [
+        "projector section:u-p0000-001",
+        "projector section:u-p0001-001",
+        "projector section:u-p0001-001",
+        "projector section:u-p0002-001",
+    ]
+    first, second = (
+        request
+        for request in mock.requests
+        if request.agent == "projector" and request.target == "section:u-p0001-001"
+    )
+    window = next(text for text in first.texts if text.startswith("Projection window"))
+    context = window.split("one per line:\n")[1].split("\nThe window's units")[0]
+    assert [json.loads(line)["unit"] for line in context.splitlines()] == [
+        "u-p0000-001",
+        "u-p0002-001",
+    ]
+    assert any(
+        'shape: at /grades/0, the object has no "grade"' in text
+        for text in second.texts
+    )
+    domain, _ = _loaded()
+    assert domain.value == {
+        "grades": [
+            {"grade": "Grade 3", "subject": "Reading"},
+            {"grade": "Grade 4", "note": "Starts in May.", "subject": "Maths"},
+        ]
+    }
+    assert domain.issues == []
