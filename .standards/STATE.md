@@ -1,7 +1,8 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
+`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
+`PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +28,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
-`Recovery frame 2's corrections are done (DEV-011 for implementation.md#F-006 and the frame 3 array-key rule, DEV-015 for #F-007), and the plan is COMPLETE. Tester reruns through TESTING, then frame 2 resumes REVIEWING_IMPLEMENTATION.`
+`Kind`: `RESUME` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
+`Recovery frame 2's rerun through TESTING is done: full verification COMPLETE, 534 tests pass, with new scenarios for implementation.md#F-006, the anyOf array-key rule within and across answers, citations on arrays with no x-key, and #F-007. Frame 2 popped; implementation review resumes. Frame 1 stays with RerunThrough DOCUMENTING.`
 
 ## Recovery
 
@@ -40,13 +41,6 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `Reason`:
 `Final review on the real runs: the merge folds position-keyed items that share any cited place (final-deliverable.md#F-001, AC-011); no verbatim quote of a leading list marker or section number can pass (F-002, AC-005); a required property nothing fills is left out (F-003, AC-002); lists from several windows are not combined, so an earlier empty or partial list replaces the rest (F-004, AC-010); a record split over several windows is dropped or copied into the wrong field (F-005, AC-001).`
 `ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
-
-### Frame 2
-
-`From`: `REVIEWING_IMPLEMENTATION` `Owner`: `DEVELOPING` `FailureType`:
-`IMPLEMENTATION` `Reason`:
-`domain.json objects of an anyOf record kind get the first choice's schema_path, since an answer's walk no longer counts required (implementation.md#F-006, AC-015); a survey range answer kept with pages outside its range is joined unclipped and its failures never reach the review list (F-007, AC-047).`
-`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `TESTING`
 
 ## Outstanding Obligations
 

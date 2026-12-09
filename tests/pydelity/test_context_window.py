@@ -445,6 +445,98 @@ def test_the_survey_s_verifier_reviews_the_answer_in_page_ranges_when_it_is_too_
     assert result.survey.issues == []
 
 
+def test_a_range_answer_with_pages_outside_its_range_joins_only_its_own_pages(
+    mock_providers: Callable[..., MockProviders],
+    blank_pdf: Callable[..., Path],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A range answer that keeps naming another range's pages is joined on its own.
+
+    The four pages go in two ranges. On both of its attempts, the second range's
+    answer gives a region, a rotation and a writing-direction range on pages 0 and
+    1, as if they were indexes of its own two-page PDF, beside a region on its page
+    2. It is kept with those failures. The survey keeps the first range's region on
+    page 1, adds the second range's region on page 2, leaves pages 0 and 1 unturned
+    and left to right, and lists the three failures in ``pdf_survey.json``,
+    ``run.json`` and ``report.html``.
+    """
+
+    def region(page_index: int) -> dict[str, object]:
+        """Write a region of the body label on this page."""
+
+        return {
+            "bbox": {"x0": 0.1, "x1": 0.9, "y0": 0.1, "y1": 0.2},
+            "label": "Body",
+            "note": "",
+            "page_index": page_index,
+        }
+
+    misplaced = survey_answer(
+        regions=[region(0), region(2)],
+        rotation=[{"degrees": 180, "first_page_index": 0, "last_page_index": 1}],
+        writing_direction={
+            "default": "ltr",
+            "ranges": [
+                {"direction": "rtl", "first_page_index": 0, "last_page_index": 1}
+            ],
+        },
+    )
+    mock = mock_providers(
+        answers=[survey_answer(regions=[region(1)]), misplaced],
+        too_long=lambda size: size.pdf_pages > 2,
+    )
+
+    result = pydelity.run(
+        blank_pdf(4), advanced={"survey": {"check_retries": 1}}, output_dir="out"
+    )
+
+    assert [(agent, status) for agent, status, _ in _survey_requests(mock)] == [
+        ("surveyor", 400),
+        ("surveyor", 200),
+        ("surveyor", 200),
+        ("surveyor", 200),
+    ]
+    survey = result.survey
+    assert survey is not None
+    failed = {
+        (one.first_page_index, one.last_page_index): sorted(
+            check.name for check in one.checks if not check.passed
+        )
+        for one in survey.ranges
+    }
+    assert failed == {
+        (0, 1): [],
+        (2, 3): ["regions", "rotation", "writing_direction"],
+    }
+    assert [found.page_index for found in survey.proposal.regions] == [1, 2]
+    assert survey.profile.rotation == []
+    assert survey.profile.writing_direction.model_dump() == {
+        "default": "ltr",
+        "ranges": [],
+    }
+    assert all(check.passed for check in survey.checks)
+    listed = [(issue.step, issue.check, issue.message) for issue in survey.issues]
+    outside = "range 0-1 is not inside this request's page indexes 2-3"
+    assert listed == [
+        (
+            "survey",
+            "regions",
+            "regions: a region is on page index 0, but this request's page indexes "
+            "are 2-3",
+        ),
+        ("survey", "rotation", f"rotation: {outside}, or ends before it starts"),
+        (
+            "survey",
+            "writing_direction",
+            f"writing_direction: {outside}, or ends before it starts",
+        ),
+    ]
+    assert result.record is not None
+    assert result.record.review == survey.issues
+    report = Path("out/report.html").read_text(encoding="utf-8")
+    assert "a region is on page index 0, but this request" in report
+
+
 def test_a_page_range_is_held_to_max_cost_before_it_is_sent(
     mock_providers: Callable[..., MockProviders],
     blank_pdf: Callable[..., Path],

@@ -61,6 +61,53 @@ _FIRST_ANSWER: dict[str, Any] = {
 # The OpenAI model the tests choose for projection.
 _OPENAI = "openai:gpt-6.2-astra"
 
+# A user's schema whose plan is a lesson or an activity. A lesson has a level and
+# steps keyed by their name. An activity has minutes and steps keyed by position.
+_PLAN_SCHEMA: dict[str, Any] = {
+    "$defs": {
+        "activity": {
+            "additionalProperties": False,
+            "properties": {
+                "minutes": {"type": "integer"},
+                "steps": {
+                    "items": {"$ref": "#/$defs/step"},
+                    "type": "array",
+                    "x-key": "position",
+                },
+                "title": _COPIED,
+            },
+            "required": ["title"],
+            "type": "object",
+        },
+        "lesson": {
+            "additionalProperties": False,
+            "properties": {
+                "level": {"type": "integer"},
+                "steps": {
+                    "items": {"$ref": "#/$defs/step"},
+                    "type": "array",
+                    "x-key": ["name"],
+                },
+                "title": _COPIED,
+            },
+            "required": ["title"],
+            "type": "object",
+        },
+        "step": {
+            "additionalProperties": False,
+            "properties": {"name": _COPIED},
+            "required": ["name"],
+            "type": "object",
+        },
+    },
+    "additionalProperties": False,
+    "properties": {
+        "plan": {"anyOf": [{"$ref": "#/$defs/lesson"}, {"$ref": "#/$defs/activity"}]}
+    },
+    "required": ["plan"],
+    "type": "object",
+}
+
 # The grades document's window for its second section, the notes.
 _SECOND = "section:u-p0001-001"
 
@@ -256,6 +303,23 @@ def _projection_requests(mock: MockProviders, *, start: int = 0) -> list[str]:
         for request in mock.requests[start:]
         if request.route == "model" and "projector" in {request.agent, request.reviews}
     ]
+
+
+def _step(place: str) -> dict[str, object]:
+    """Write a step whose name quotes "Grade" from one place.
+
+    Parameters
+    ----------
+    place
+        The place the step cites and quotes.
+
+    Returns
+    -------
+    dict[str, object]
+        The step, as an answer gives it.
+    """
+
+    return {"$cites": [place], "name": {"from": [place], "quote": "Grade"}}
 
 
 def test_a_failing_answer_is_sent_back_and_kept_with_its_failures_listed(
@@ -2006,6 +2070,265 @@ def test_a_window_inside_keyed_records_sees_the_records_around_it_and_gives_thei
         "grades": [
             {"grade": "Grade 3", "subject": "Reading"},
             {"grade": "Grade 4", "note": "Starts in May.", "subject": "Maths"},
+        ]
+    }
+    assert domain.issues == []
+
+
+def test_a_record_under_any_of_is_labeled_with_the_kind_whose_required_fields_it_has(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """Each object gets the schema path of the kind it fits with its required fields.
+
+    The entries are headings, which have a text and a level and need both, or
+    paragraphs, which have a text. A paragraph's properties fit both kinds, but it
+    has only the paragraph's required fields. Each window gives a heading and a
+    paragraph. ``domain.json`` labels every heading and every paragraph with its own
+    kind and lists no issue.
+    """
+
+    schema = {
+        "$defs": {
+            "heading": {
+                "additionalProperties": False,
+                "properties": {"level": {"type": "integer"}, "text": _COPIED},
+                "required": ["level", "text"],
+                "type": "object",
+            },
+            "paragraph": {
+                "additionalProperties": False,
+                "properties": {"text": _COPIED},
+                "required": ["text"],
+                "type": "object",
+            },
+        },
+        "additionalProperties": False,
+        "properties": {
+            "entries": {
+                "items": {
+                    "anyOf": [
+                        {"$ref": "#/$defs/heading"},
+                        {"$ref": "#/$defs/paragraph"},
+                    ]
+                },
+                "type": "array",
+            }
+        },
+        "required": ["entries"],
+        "type": "object",
+    }
+
+    def entries(heading: str, paragraph: str) -> dict[str, object]:
+        """Write an answer that gives a heading of level 1 and a paragraph."""
+
+        return {
+            "value": {
+                "entries": [
+                    {"$cites": [heading], "level": 1, "text": {"copy": heading}},
+                    {"$cites": [paragraph], "text": {"copy": paragraph}},
+                ]
+            }
+        }
+
+    grades_pdf(
+        mapping_answers=[_mapping("/properties/entries", "/properties/entries")],
+        projection_answers={
+            _FIRST: entries("u-p0000-001", "u-p0000-002/r1/c0"),
+            _SECOND: entries("u-p0001-001", "u-p0001-002"),
+        },
+        schema=schema,
+    )
+
+    domain, _ = _loaded()
+    assert domain.value == {
+        "entries": [
+            {"level": 1, "text": "Grades"},
+            {"text": "Grade 3"},
+            {"level": 1, "text": "Notes"},
+            {"text": "Grade 4 starts in May."},
+        ]
+    }
+    assert [(item.pointer, item.schema_path) for item in domain.objects[1:]] == [
+        ("/entries/0", "/$defs/heading"),
+        ("/entries/1", "/$defs/paragraph"),
+        ("/entries/2", "/$defs/heading"),
+        ("/entries/3", "/$defs/paragraph"),
+    ]
+    assert domain.issues == []
+
+
+def test_steps_of_a_record_whose_kinds_key_them_differently_are_told_apart_by_places(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """Two steps with one name stay two items when the answer does not say the kind.
+
+    The plan gives a title and steps only, so it fits a lesson, which keys its steps
+    by name, and an activity, which keys them by position. Its two steps are both
+    named "Grade", from different rows. They stay two items, each with its own place
+    as its ID, and nothing conflicts.
+    """
+
+    grades_pdf(
+        mapping_answers=[_mapping("/properties/plan", None)],
+        projection_answers={
+            _FIRST: {
+                "value": {
+                    "plan": {
+                        "$cites": ["u-p0000-001"],
+                        "steps": [_step("u-p0000-002/r1"), _step("u-p0000-002/r2")],
+                        "title": {"copy": "u-p0000-001"},
+                    }
+                }
+            }
+        },
+        schema=_PLAN_SCHEMA,
+    )
+
+    domain, coverage = _loaded()
+    assert domain.value == {
+        "plan": {"steps": [{"name": "Grade"}, {"name": "Grade"}], "title": "Grades"}
+    }
+    assert [item.id for item in domain.objects[2:]] == [
+        '["plan","steps",{"$place":"u-p0000-002/r1"}]',
+        '["plan","steps",{"$place":"u-p0000-002/r2"}]',
+    ]
+    assert domain.issues == []
+    assert coverage.conflicts == []
+
+
+def test_steps_keyed_by_name_in_one_window_and_by_position_in_another_are_kept_apart(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """A lesson's steps and an activity's steps for one plan are told apart by places.
+
+    The table's window gives the plan as a lesson, with its level and one step named
+    "Grade". The notes' window gives it as an activity, with its minutes and two
+    steps named "Grade" from its two lines. The two answers key the steps
+    differently, so the lesson's step, kept first, and the activity's steps are
+    three items with place IDs, in reading order. The plan holds a level and
+    minutes, which no kind allows together, so it is listed as invalid.
+    """
+
+    grades_pdf(
+        mapping_answers=[_mapping("/properties/plan", "/properties/plan")],
+        projection_answers={
+            _FIRST: {
+                "value": {
+                    "plan": {
+                        "$cites": ["u-p0000-001"],
+                        "level": 1,
+                        "steps": [_step("u-p0000-002/r1")],
+                        "title": {"copy": "u-p0000-001"},
+                    }
+                }
+            },
+            _SECOND: {
+                "value": {
+                    "plan": {
+                        "$cites": ["u-p0001-001"],
+                        "minutes": 30,
+                        "steps": [_step("u-p0001-002"), _step("u-p0001-003")],
+                    }
+                }
+            },
+        },
+        schema=_PLAN_SCHEMA,
+    )
+
+    domain, coverage = _loaded()
+    assert domain.value == {
+        "plan": {
+            "level": 1,
+            "minutes": 30,
+            "steps": [{"name": "Grade"}, {"name": "Grade"}, {"name": "Grade"}],
+            "title": "Grades",
+        }
+    }
+    assert [item.id for item in domain.objects[2:]] == [
+        '["plan","steps",{"$place":"u-p0000-002/r1"}]',
+        '["plan","steps",{"$place":"u-p0001-002"}]',
+        '["plan","steps",{"$place":"u-p0001-003"}]',
+    ]
+    assert [(issue.check, issue.details["pointer"]) for issue in domain.issues] == [
+        ("domain_invalid", "/plan")
+    ]
+    assert coverage.conflicts == []
+
+
+def test_a_record_above_the_window_in_an_array_with_no_x_key_must_cite_a_place(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """A grade that holds the notes' window cites a place, as its array has no key.
+
+    The grade's node gives its properties and no ``type``, so the grades need no
+    ``x-key`` and are told apart by places. The notes' section fills a grade's note.
+    Its first answer gives the grade with its note and no citation, so it is sent
+    back naming the ``citations`` check. The second answer cites the note's line and
+    passes every check.
+    """
+
+    schema = {
+        "additionalProperties": False,
+        "properties": {
+            "grades": {
+                "items": {
+                    "additionalProperties": False,
+                    "properties": {"grade": _COPIED, "note": _COPIED},
+                    "required": ["grade"],
+                },
+                "type": "array",
+            }
+        },
+        "required": ["grades"],
+        "type": "object",
+    }
+    grade = {
+        "grade": {"from": ["u-p0001-002"], "quote": "Grade 4"},
+        "note": {"copy": "u-p0001-002"},
+    }
+    mock = grades_pdf(
+        mapping_answers=[
+            _mapping("/properties/grades", "/properties/grades/items/properties/note")
+        ],
+        projection_answers={
+            _FIRST: {
+                "value": {
+                    "grades": [
+                        {
+                            "$cites": ["u-p0000-002/r1"],
+                            "grade": {"copy": "u-p0000-002/r1/c0"},
+                        }
+                    ]
+                }
+            },
+            _SECOND: [
+                {"value": {"grades": [grade]}},
+                {"value": {"grades": [{"$cites": ["u-p0001-002"]} | grade]}},
+            ],
+        },
+        schema=schema,
+    )
+
+    first, second = (
+        request
+        for request in mock.requests
+        if request.agent == "projector" and request.target == _SECOND
+    )
+    assert not any("citations:" in text for text in first.texts)
+    assert any("citations: at /grades/0" in text for text in second.texts)
+    domain, _ = _loaded()
+    assert [
+        (
+            answer.target,
+            answer.checks[0].attempts,
+            [check.passed for check in answer.checks],
+        )
+        for answer in domain.answers
+    ] == [(_FIRST, 1, [True] * 4), (_SECOND, 2, [True] * 4)]
+    assert domain.value == {
+        "grades": [
+            {"grade": "Grade 3"},
+            {"grade": "Grade 4", "note": "Grade 4 starts in May."},
         ]
     }
     assert domain.issues == []
