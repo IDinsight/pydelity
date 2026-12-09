@@ -1,7 +1,8 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
+`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
+`PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +28,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
-`Development plan complete for frame 1's rerun: DEV-020 to DEV-022 implement design 04f71e5 (page furniture and record context in windows, figure descriptions, shape's way down and records only the window gives, identifying places in the merge). Three of Tester's tests assert replaced rules (development plan, DEV-021 and DEV-022 evidence). Frame 1 continues through DOCUMENTING.`
+`Kind`: `FORWARD` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
+`Full verification complete for frame 1's rerun on 1a3570b: three tests of replaced rules updated, nine new scenarios (user-approved increase) cover DEV-020 to DEV-022, 542 tests pass, and lint, build and prek pass. AC-031, AC-032 and AC-044 wait for Documenter, AC-038 and AC-046 for the user's real runs. Frame 1 continues through DOCUMENTING.`
 
 ## Recovery
 

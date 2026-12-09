@@ -32,34 +32,39 @@ and each `values_differ` issue.
 
 ## Places and windows
 
-A place is a unit of the reading flow, or a list entry, table row or table cell
-within one. A unit is named by its ID (`u-p0003-007`), a list entry by its ID
-(`u-p0003-007.2`), a table row as `<unit id>/r<row>` and a table cell as
-`<unit id>/r<row>/c<cell>`. Rows count from 0 in the table's rows, and a cell is
-its position in its row's list of cells, from 0. A place's printed lines are its
-printed texts with each list entry's starting with its marker and a space, when
-`document.json` records one. Quotes are checked against them.
+A place is a unit of the reading flow or of the page furniture, or a list entry,
+table row or table cell within one. A unit is named by its ID (`u-p0003-007`), a
+list entry by its ID (`u-p0003-007.2`), a table row as `<unit id>/r<row>` and a
+table cell as `<unit id>/r<row>/c<cell>`. Rows count from 0 in the table's rows,
+and a cell is its position in its row's list of cells, from 0. A place's printed
+lines are its printed texts with each list entry's starting with its marker and
+a space, when `document.json` records one. Quotes are checked against them. A
+unit of page furniture sorts just before the first unit of the reading flow
+printed on its first page or a later one, so a page's header sorts at the start
+of that page's content.
 
 Each unit of the reading flow goes where the most specific entry of
-`schema_notes.json` puts it. One request fills each window. A unit's window is
-that of its window entry: among the entries that place units of its section, the
-one with the shortest path that holds the path of the unit's own entry. So a
-part entry inside a record that its section's entry places joins that entry's
-window, and one window holds the whole record, its key included. Each unit whose
-own entry gives another path than its window's is sent with that path, its node.
-A window too long for one request is cut into chunks at unit boundaries.
+`schema_notes.json` puts it. A unit of page furniture is sent only when its own
+entry or the entry of a box holding it puts it at a schema node, and only once
+for each printed text at each node (`place_furniture`). Its section is where its
+page broke, not what it labels, so its section's entry does not place it. One
+request fills each window. A unit's window is that of its window entry: among
+the entries that place units of its section, the one with the shortest path that
+holds the path of the unit's own entry. So a part entry inside a record that its
+section's entry places joins that entry's window, and one window holds the whole
+record, its key included. Each unit whose own entry gives another path than its
+window's is sent with that path, its node. A window too long for one request is
+cut into chunks at unit boundaries.
 
-A window's context is the headings above its units that it does not hold, and,
-when its node sits inside the items of an array and none of its units sits in a
-section placed at those items, the headings of the nearest such sections before
-and after it. Its request gives them too, so that an answer can cite where the
-key of a record holding the window's content is printed. Page furniture outside
-the reading flow is never sent.
+A window's context is what its request gives besides its units, so that an
+answer can cite where a value or the key of a record holding the window's
+content is printed:
 
-A path holds another when it equals it or is a prefix of it that ends where a
-pointer segment ends, as written: `/properties/a` holds `/properties/a/items`,
-not `/properties/ab`. A path inside a `$defs` entry is held only by paths inside
-the same entry.
+- the headings above its units that it does not hold; - the headings of the
+  nearest records before and after it in each array whose items hold its node,
+  when none of its units sits in a section placed at those items, and always for
+  an array whose items are told apart by key fields; - the page furniture
+  printed on its units' pages.
 
 - `WINDOW_CHARS` = `60000`: The most printed characters a window holds before it
   is cut into chunks. A unit longer than this is a chunk by itself.
@@ -130,10 +135,16 @@ Every answer and every verifier correction gets four checks, in this order:
 
 Every value fits its nodes in the answer form (types, `enum`, `properties` with
 `additionalProperties: false`, `items`, `anyOf`, `$ref`, and the copy and quote
-forms). `required` does not hold in an answer, since a window gives only what it
-holds and the merge completes each record. Every record that is an item of an
-array told apart by key fields gives those fields, above, at or below the
-target.
+forms). `required` does not hold in an answer in general, since a window gives
+only what it holds and the merge completes each record. Every record that is an
+item of an array told apart by key fields gives those fields, above, at or below
+the target. Above the target the answer gives no content: a string, number,
+boolean, copy or quote there fails, unless it is in a record's citations or a
+key field. In a window not cut into chunks, a record only the window gives (an
+item at or below the target of an array told apart by places, or a record inside
+one) has each property its nodes require that has no empty value. Under `anyOf`,
+it needs only what one kind it fits requires, found by a walk of its own that
+leaves the answer's kinds as they are.
 
 ### `places`
 
@@ -195,12 +206,19 @@ Code merges the answers in window order and decides no content:
   Other values compare as JSON.
 - The records of any other array, and the records of an array told apart by key
   fields that lack a key field, are told apart by places. An item's own places
-  are its citations and its verbatim strings'. Its identifying places are those
-  of its own places that no other item of the array in its answer has among its
-  own. Items of one answer never merge. Going through the items in order, the
-  kept ones first, an item joins the first group whose identifying places
-  overlap its own and that holds no item from a window it came from, else it
-  starts a group. An item with no identifying place merges with nothing.
+  are its citations and its verbatim strings'. The places that can identify it
+  are those in the units of its window's entry, every chunk of it, and, for an
+  item above its answer's target, also those in the heading units of the
+  window's context. A place of page furniture never identifies an item. Its
+  identifying places are those of its own places that can identify it and that
+  no other item of the array in its answer has among its own. So a record at its
+  window's target is told apart by its own heading and content, not by a chapter
+  heading it cites from the context, and a record above the target joins its
+  record by the context heading it cites. Items of one answer never merge. Going
+  through the items in order, the kept ones first, an item joins the first group
+  whose identifying places overlap its own and that holds no item from a window
+  it came from, else it starts a group. An item with no identifying place merges
+  with nothing.
 - `null` and another value at one location are one value. The other value is
   kept, and no conflict is listed.
 - Any other two values at one location are one value when they are equal as
