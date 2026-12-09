@@ -7,8 +7,8 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 `Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -2363,8 +2363,7 @@ after frame 2's revised **Checks**):
 
 ### DEV-022 — Merge: items identified by the window's own units at its node, context headings above it, furniture never
 
-`Status`: `PENDING` `Depends On`: `DEV-020` `Acceptance`:
-`AC-011, AC-001, AC-012`
+`Status`: `DONE` `Depends On`: `DEV-020` `Acceptance`: `AC-011, AC-001, AC-012`
 
 **Goal**
 
@@ -2405,6 +2404,53 @@ From the repository root: `uv run ruff check src`,
 then `KEEP_GOING=1 just test` and `just build` before the handoff to Tester, and
 a scratch script that re-merges the runs above and prints the record counts and
 IMNCI's first section headings.
+
+Evidence (2026-12-09, working tree on `eab2622` with this step uncommitted):
+
+- `uv run ruff check src`, `uv run ruff format --check src`, `uv run ty check`,
+  `uv run interrogate src` (100%): passed. `just build`: passed (wheel and
+  sdist, `twine check --strict`, description length).
+- `KEEP_GOING=1 just test`: 532 passed, 3 failed; doctests 90 passed, 1 skipped.
+  Each failure asserts a rule this revision replaced:
+  - `test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answer_has`
+    and
+    `test_items_of_two_record_kinds_from_both_windows_are_merged_in_reading_order`:
+    the notes' window gives, at its own target, an item for the "Grades"
+    heading, which is in its context. A context heading now identifies only a
+    record above the target, so that item no longer joins the first window's and
+    "Grades" appears twice.
+  - `test_a_record_above_the_window_in_an_array_with_no_x_key_must_cite_a_place`:
+    DEV-021's way-down failure (DEV-021 evidence).
+- Scratch script
+  `/private/tmp/claude-501/s/224588661849/scratchpad/dev022_merge.py` re-merges
+  each real run's saved kept answers with the windows DEV-020 builds, with no
+  model request:
+  - IMNCI: `chart_sections` goes from 11 records to 182, one per section its
+    answers give. The first headings are "ESSENTIAL NEWBORN CARE ACTIONS",
+    "Immediate Newborn Care After Birth", "CHECK THE NEWBORN FOR BIRTH
+    ASPHYXIA". Its `other_text` items inside them go from 63 to 81, and its
+    `values_differ` issues from 22 to 0, since sections no longer merge into
+    their chapter.
+  - The other nine runs keep every count. Gazette 8 objects, Pulaar 2,910 (337
+    lesson blocks), W-9 143, Arabic 50, Chinese 50, slide deck 43, CAPS 1,152,
+    GPF 1,763, Afrikaans 802. Their `domain_invalid` and `values_differ` counts
+    are also unchanged. Answers to the new requests may differ.
+
+**Implementation Notes**
+
+- `merge_answers` gives each answer's reading context the window entry's units
+  (`Window.entry_units`, every chunk) and the context's heading units, page
+  furniture left out of both (`_unit_ids`). `_identify` keeps only own places in
+  those units: the entry's units for a record at or below the target
+  (`Cited.target` from the answer's walk), and those plus the context headings
+  above it. A place inside a unit counts by its unit (`_place_unit`).
+- The uniqueness rule still counts every own place among the array's items in
+  the answer, as the design says.
+- For Tester: no test covers a record at its target that cites a context heading
+  staying apart, a record above the target joining by a context heading, a later
+  chunk's record joining the first chunk's by the section heading, or page
+  furniture identifying nothing.
+- For Documenter: the merge's identifying places changed as above.
 
 ---
 
@@ -2596,6 +2642,16 @@ IMNCI's first section headings.
   **Checks**. The step's files, dependencies and purpose are unchanged, so this
   is bookkeeping with no reapproval. DEV-021 resumes from Suspended
   Assignment 2.
+- Completion of this revision (2026-12-09, working tree on `eab2622` with
+  DEV-022 uncommitted): DEV-020 to DEV-022 are `DONE` and the plan is
+  `COMPLETE`. `KEEP_GOING=1 just test`: 532 passed, 3 failed; doctests 90
+  passed, 1 skipped. `just build`: passed. The three failures are Tester's tests
+  that assert rules this revision replaced (DEV-021's and DEV-022's evidence).
+  Not run: real model requests (`AC-038`, `AC-046`), which are the user's.
+  Re-running every real run asks nearly every projection window again, and the
+  saved answers show 478 answers the new `shape` rules would send back. Recovery
+  frame 1 stays active with `RerunThrough` `DOCUMENTING`, so Developer hands off
+  forward to Tester.
 
 ### Suspended Assignment 1
 

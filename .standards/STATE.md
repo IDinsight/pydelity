@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -14,8 +14,8 @@
 `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
 `Development`:
 `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`DEV-021 is done. Continue with DEV-022?` `PendingVerificationCadence`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
 
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `RESUME` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Frame 2 closed: Checks now settles both shape cases. A record only the window gives meets the required properties with no empty value of one anyOf kind it fits, found by a walk of its own that leaves the answer's kinds as they are; outside every target an answer gives no content, so null, an empty array and a record that only cites pass. No rerun; Developer resumes DEV-021.`
+`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`Development plan complete for frame 1's rerun: DEV-020 to DEV-022 implement design 04f71e5 (page furniture and record context in windows, figure descriptions, shape's way down and records only the window gives, identifying places in the merge). Three of Tester's tests assert replaced rules (development plan, DEV-021 and DEV-022 evidence). Frame 1 continues through DOCUMENTING.`
 
 ## Recovery
 

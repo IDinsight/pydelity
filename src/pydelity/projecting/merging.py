@@ -26,13 +26,18 @@ Code merges the answers in window order and decides no content:
   values compare as JSON.
 - The records of any other array, and the records of an array told apart by key
   fields that lack a key field, are told apart by places. An item's own places are
-  its citations and its verbatim strings'. Its
-  identifying places are those of its own places that no other item of the array in
-  its answer has among its own. Items of one answer never merge. Going through the
-  items in order, the kept ones first, an item joins the first group whose
-  identifying places overlap its own and that holds no item from a window it came
-  from, else it starts a group. An item with no identifying place merges with
-  nothing.
+  its citations and its verbatim strings'. The places that can identify it are those
+  in the units of its window's entry, every chunk of it, and, for an item above its
+  answer's target, also those in the heading units of the window's context. A place
+  of page furniture never identifies an item. Its identifying places are those of
+  its own places that can identify it and that no other item of the array in its
+  answer has among its own. So a record at its window's target is told apart by its
+  own heading and content, not by a chapter heading it cites from the context, and a
+  record above the target joins its record by the context heading it cites. Items of
+  one answer never merge. Going through the items in order, the kept ones first, an
+  item joins the first group whose identifying places overlap its own and that holds
+  no item from a window it came from, else it starts a group. An item with no
+  identifying place merges with nothing.
 - ``null`` and another value at one location are one value. The other value is
   kept, and no conflict is listed.
 - Any other two values at one location are one value when they are equal as JSON.
@@ -140,8 +145,12 @@ class _Context:
     ----------
     cite
         The citation property's name.
+    headings
+        The heading units of the window's context, page furniture left out.
     markers
         The list markers ``document.json`` records, longest first.
+    own_units
+        The units of the window's entry, every chunk of it, page furniture left out.
     places
         Every place of ``document.json``, by reference.
     walk
@@ -151,7 +160,9 @@ class _Context:
     """
 
     cite: str
+    headings: frozenset[str]
     markers: Sequence[str]
+    own_units: frozenset[str]
     places: Mapping[str, Place]
     walk: AnswerWalk
     window: str
@@ -218,8 +229,9 @@ class _Object:
         one.
     identifying
         For an item of an array, its identifying places: those of its own places
-        that no other item of the array in its answer has among its own, in the
-        order first given. Those of the items merged into it are added.
+        that can identify it and that no other item of the array in its answer has
+        among its own, in the order first given. Those of the items merged into it
+        are added.
     properties
         Its properties, the citation property left out.
     window
@@ -758,20 +770,37 @@ def _holds_records(value: _Array) -> bool:
     return any(isinstance(item, _Object) for item in value.items)
 
 
-def _identify(items: Sequence[_Value]) -> None:
+def _identify(items: Sequence[_Value], *, at: str, context: _Context) -> None:
     """Find the identifying places of the records of an array of one answer.
+
+    A record's place can identify it when it is in a unit of the window's entry, or,
+    for a record above the answer's target, in a heading unit of the window's
+    context. A place of page furniture never does.
 
     Parameters
     ----------
     items
         The array's items, each record changed in place.
+    at
+        The array's JSON Pointer in the answer.
+    context
+        What reading the answer needs.
     """
 
     owned = [_item_places(item) for item in items]
     counts = Counter(place for places in owned for place in places)
-    for item, places in zip(items, owned, strict=True):
-        if isinstance(item, _Object):
-            item.identifying = {place: None for place in places if counts[place] == 1}
+    for index, (item, places) in enumerate(zip(items, owned, strict=True)):
+        if not isinstance(item, _Object):
+            continue
+        found = context.walk.cited.get(f"{at}/{index}")
+        units = context.own_units
+        if found is None or not found.target:
+            units = units | context.headings
+        item.identifying = {
+            place: None
+            for place in places
+            if counts[place] == 1 and _place_unit(place, places=context.places) in units
+        }
 
 
 def _in_order(references: Collection[str], *, places: Mapping[str, Place]) -> list[str]:
@@ -1114,6 +1143,26 @@ def _place_group(item: _Value, *, groups: Sequence[_Group]) -> _Group | None:
     )
 
 
+def _place_unit(reference: str, *, places: Mapping[str, Place]) -> str:
+    """Give the unit a place is in.
+
+    Parameters
+    ----------
+    reference
+        The place, which is in ``document.json``.
+    places
+        Every place of ``document.json``, by reference.
+
+    Returns
+    -------
+    str
+        The unit's ID: the place itself for a unit, else the unit that holds it.
+    """
+
+    place = places[reference]
+    return place.within[0] if place.within else place.id
+
+
 def _read(
     value: JsonValue, *, at: str, context: _Context, holder: tuple[str, ...]
 ) -> _Value:
@@ -1168,7 +1217,7 @@ def _read(
             _read(child, at=f"{at}/{index}", context=context, holder=holder)
             for index, child in enumerate(value)
         ]
-        _identify(items)
+        _identify(items, at=at, context=context)
         return _Array(
             items=items,
             rule=context.walk.arrays.get(at, ArrayItems()),
@@ -1442,6 +1491,27 @@ def _uncited(
     ]
 
 
+def _unit_ids(units: Sequence[str], *, places: Mapping[str, Place]) -> frozenset[str]:
+    """Give the units of a window that are in ``document.json`` and not page furniture.
+
+    Parameters
+    ----------
+    units
+        The units' IDs.
+    places
+        Every place of ``document.json``, by reference.
+
+    Returns
+    -------
+    frozenset[str]
+        The IDs of the units of the reading flow among them.
+    """
+
+    return frozenset(
+        unit for unit in units if unit in places and not places[unit].furniture
+    )
+
+
 def _value_citations(value: _Value, *, emit: _Emit) -> list[str]:
     """Give the places a value came from, in reading order.
 
@@ -1602,7 +1672,9 @@ def merge_answers(
             continue
         context = _Context(
             cite=cite,
+            headings=_unit_ids(window.context, places=places),
             markers=markers,
+            own_units=_unit_ids(window.entry_units, places=places),
             places=places,
             walk=walk_answer(value, path=window.path, schema=schema),
             window=window.id,
