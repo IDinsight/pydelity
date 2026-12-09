@@ -266,28 +266,35 @@ page ranges and a row for each chain window. See
 
 Some runs still stop with an error, and the command exits with code 1:
 
-- When the text alone is too long for the outline or the domain schema, the run
-  stops with an `AssemblyError` or a `SchemaError` that starts like this:
+- When the text alone is too long for the outline, the domain schema or the
+  verifier of either, the run stops with an `AssemblyError` or a `SchemaError`
+  such as this one:
 
   ```text
-  Outline, outliner: the document's text is too long for one request to the assembly model, anthropic:claude-opus-5-5, even with no PDF.
+  Outline, outliner: the document's text is too long for one request to the assembly model, anthropic:claude-opus-5-5, even with no PDF. Set advanced.assembly.model to a model with a larger context window.
   ```
 
-  Choose a model with a larger context window for that step, with
-  `advanced.assembly.model` or `advanced.schema.model`.
+  The domain schema's message names `advanced.schema.model`.
 
-- When the request for one page of the survey, or for a window of two pages of a
-  chain, is still too long, the run stops with the provider's error, a
-  `ProviderError`. Its message adds that one page is the smallest range the
-  survey can send, or that two pages are the smallest window of a chain. The
-  same goes for a chain verifier's request that is too long.
-- Other requests are not split. Page extraction sends up to three page images in
-  each request, or up to five with `advanced.extraction.neighbor_pages` set to
-  2, and page-break verification sends two. Each image is sized to fit both
-  providers' image limits. Projection sends text only, and cuts a window of more
-  than 60,000 printed characters into chunks at unit boundaries, one request
-  each. If a provider rejects one of these requests, the run stops with a
-  `ProviderError`.
+- When the request for one page of the survey or its verifier, or for a window
+  of two pages of a chain, is still too long, the run stops with the provider's
+  error, a `ProviderError`. Its message adds that one page is the smallest range
+  the survey can send and that you can set `model` to a model with a larger
+  context window, or that two pages are the smallest window of a chain and that
+  you can set `advanced.assembly.model`.
+- When a request from assembly's verifier about a chain or a window of its pages
+  is too long, the run stops with the provider's error, a `ProviderError`.
+- Other requests are not split. These are the requests of page extraction,
+  page-break verification, assembly's decisions and plain versions, translation
+  and projection, and their verifiers. Page extraction sends up to three page
+  images in each request, or up to five with
+  `advanced.extraction.neighbor_pages` set to 2, and page-break verification
+  sends two. Each image is sized to fit both providers' image limits. Projection
+  sends text only, and cuts a window of more than 60,000 printed characters into
+  chunks at unit boundaries, one request each. If a provider rejects one of
+  these requests as too long, the run stops with a `ProviderError`. Choose a
+  model with a larger context window for that step, with its own setting, such
+  as `advanced.translation.model`.
 - pydelity sends a request in parts or as text only when the provider says that
   it is longer than the model's context window. A PDF the provider rejects for
   its file size or its page count stops the run with a `ProviderError`, with the

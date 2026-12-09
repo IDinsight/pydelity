@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,20 +27,12 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `USER_REWORK` `From`: `REVIEWING_FINAL` `FailureType`: `DOCUMENTATION`
-`Reason`:
-`The user asked, during final review, to update the docs, including the two limitations in final-deliverable.md: the FAQ answer "What if my PDF is too long for the model?" (faq.md:315-318) says the run stops "only" in two cases, and guides/costs.md:276-277 gives a chain-window target with page indexes that cannot occur. Corrections under AC-044 and AC-032.`
+`Kind`: `RESUME` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
+`Docs updated for the user's rework: the FAQ answer on a PDF too long for the model lists every case that stops the run, Large PDFs matches it and quotes the full stop message, and the costs.md chain-window example uses page indexes 3 to 5. Documenter gate passed; no rerun needed, frame 1 popped.`
 
 ## Recovery
 
-`Active`: `true`
-
-### Frame 1
-
-`From`: `REVIEWING_FINAL` `Owner`: `DOCUMENTING` `FailureType`: `DOCUMENTATION`
-`Reason`:
-`User rework during final review: update the docs, including the FAQ answer on a PDF too long for the model (faq.md:315-318), which must list every case that stops the run (AC-044), and the chain-window target example in guides/costs.md:276-277, which must use page indexes the target can hold (AC-032).`
-`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `NONE`
+`Active`: `false`
 
 ## Outstanding Obligations
 

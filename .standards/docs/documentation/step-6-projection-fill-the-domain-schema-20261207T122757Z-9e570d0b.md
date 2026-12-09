@@ -13,7 +13,48 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 ## Assessed Inputs and Boundary
 
-- Workflow: `STANDARD`, `FULL_DELIVERABLE`, Brownfield. This pass is a rerun in
+### Current pass: user rework during final review
+
+- Workflow: `STANDARD`, `FULL_DELIVERABLE`, Brownfield. Recovery frame 1 (from
+  `REVIEWING_FINAL`, owner `DOCUMENTING`, `FailureType` `DOCUMENTATION`,
+  `ResumeAt` `REVIEWING_FINAL`, `RerunThrough` `NONE`), entered with
+  `USER_REWORK`. No outstanding obligation. The request: update the docs,
+  including the FAQ answer "What if my PDF is too long for the model?", which
+  must list every case that stops the run (AC-044), and the chain-window target
+  example in `guides/costs.md`, which must use page indexes the target can hold
+  (AC-032). Source: the final review's two limitations,
+  `.standards/docs/reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md`
+  ("FAQ only" and "Chain-window example").
+- Inputs at HEAD `24035ed`, clean tree before this pass, as git blob IDs (first
+  12 hex digits), unchanged from the start of this pass to the gate check:
+  - scope `482815d293b4`, design `f3ab1cedc2d2`, context `f1ed59cd42a7`,
+    implementation review `321e0fb45eb2`: unchanged since the previous pass.
+  - plan `3c8ba2684f7d` and verification `9ef211d4e164`: changed since the
+    previous pass by the user's earlier rework (stop messages and package
+    description), reconciled below.
+  - final review `afb2b4b7d294` (`BLOCKED` on AC-038 and AC-046, no open
+    finding, the two limitations above routed here).
+  - user style `.standards/user-styles/documenter/tony.md` `fe0837c6a97b`.
+  - code read for this pass: `assembling/llm.py` `07c089e8a6a5` (`_cannot_cut`,
+    `_cut_in_two`, `_InWindows.ask`, `run_with_pdf_or_text`, the window
+    `target`), `surveying/survey.py` `21df36abfcdb` (`_cannot_cut` for the
+    survey and its verifier's one-page ranges), `config/schemas.py`
+    `ecfbfe4c9b47` (`AdvancedConfig` steps with `model`, `SurveyConfig` without
+    one, `survey_model` reads `model`), `pyproject.toml` `5335b4999496`,
+    `tests/pydelity/test_context_window.py` (the three asserted stop messages).
+- Code changes since the previous pass (`34428ce..24035ed` outside
+  `.standards/`): `bcf4aa9` changes the three stop messages to name `model` and
+  `advanced.<step>.model`, `f2e9f39` names projection in the package description
+  (269 characters), `b9d5751` asserts the messages in tests. The docs quoted the
+  old messages only up to the setting, so they stayed correct, and this pass now
+  quotes the full outline message and says which setting each message names. The
+  package description is Developer's configuration and needs no docs change.
+- Editing boundary: prose in `docs/`. Not changed: `src`, `tests`, `scripts`,
+  `pyproject.toml`, generated reference pages.
+
+### Previous pass (rerun of the architecture frame, on `34428ce`)
+
+- Workflow: `STANDARD`, `FULL_DELIVERABLE`, Brownfield. That pass was a rerun in
   recovery frame 1 (from `REVIEWING_FINAL`, owner `ARCHITECTING`, `ResumeAt`
   `REVIEWING_FINAL`, `RerunThrough` `DOCUMENTING`), entered with a FORWARD
   handoff from `REVIEWING_IMPLEMENTATION`. No outstanding obligation.
@@ -78,7 +119,67 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 ## Documentation Work and Evidence
 
-Saved identities are git blob IDs after the last `just lint`.
+### Current pass work
+
+Saved identities are git blob IDs after this pass's `just lint`, which left them
+unchanged.
+
+- `faq.md` `f72514c311cc`, "What if my PDF is too long for the model?" (AC-044).
+  The answer no longer says "only". It lists every case that stops the run, each
+  checked against the code:
+  - the text alone too long for the outline, the domain schema or the verifier
+    of either (`run_with_pdf_or_text` raises `AssemblyError` or `SchemaError`,
+    used by the outliner, proposer, mapper and their verifiers);
+  - one page of the survey or its verifier still too long (`survey.py`
+    `_cannot_cut`, raised for a one-page range of both);
+  - a window of two pages of a chain still too long (`llm.py` `_cut_in_two` and
+    `_cannot_cut`);
+  - a request from assembly's verifier about a chain or window too long
+    (`_review_chain` errors are not caught, so the provider's error stops the
+    run);
+  - a request pydelity doesn't split: page extraction, page-break verification,
+    assembly's decisions and plain versions, translation, projection and their
+    verifiers (no `context_window_exceeded` handling in those paths; projection
+    cuts windows of more than 60,000 characters before sending);
+  - a PDF the provider rejects for its file size or page count. It says to set
+    `model` for the survey and the step's own setting for the other steps, which
+    matches `Config.survey_model` and the `model` field of each `advanced` step,
+    and to check the provider's limits for a PDF rejected for its size or page
+    count.
+- `guides/costs.md` `d3a8c47c9a0a` (AC-032): the chain-window target example is
+  now `u-p0003-007, page indexes 3 to 5`. The target is
+  `f"{unit_id}, page indexes {first} to {last}"` (`llm.py:784-785`) with PDF
+  page indexes, and a unit `u-p0003-...` starts on page index 3, so the first
+  window can start there. `reference/cost-jsonl.md` keeps its consistent
+  `u-p0000-002, page indexes 0 to 2`.
+- `guides/models-and-providers.md` `70ece1edad21`, "Large PDFs" (AC-044,
+  AC-042), so that the page the FAQ links matches it:
+  - the text-too-long case names the verifier of either, and its example now
+    quotes the full message, ending "Set advanced.assembly.model to a model with
+    a larger context window.", which is the string `test_context_window.py`
+    asserts with `where` "Outline, outliner"; the domain schema's message names
+    `advanced.schema.model`;
+  - the survey and chain case adds the survey verifier's one-page request and
+    says which setting each message names (`model`, `advanced.assembly.model`);
+  - the chain verifier case is its own item;
+  - "Other requests are not split" now lists every such step, not only page
+    extraction, page-break verification and projection, and says to choose a
+    model with a larger context window with the step's own setting.
+- Checked, no change needed: `guides/domain-schema.md:387-395`,
+  `guides/assembly.md:419-425` and `guides/python.md:489-494` (they describe the
+  stops they cover correctly and link "Large PDFs");
+  `start/first-survey.md:54-59`; the per-step "A request fails, and the run
+  stops, only when no usable answer comes back" passages in `assembly.md`,
+  `translation.md`, `projection.md`, `page-extraction.md`, `page-breaks.md` and
+  `domain-schema.md`, which list "the provider keeps returning errors" among the
+  causes and link the failure sections. No page names `survey_model`,
+  `assembly_model` or `schema_model`.
+
+### Previous pass work
+
+Saved identities are git blob IDs after that pass's `just lint`. Later changes
+to `faq.md`, `guides/costs.md` and `guides/models-and-providers.md` are listed
+under the current pass.
 
 **Generated reference pages (AC-031).** Audience: users looking up exact fields,
 settings and checks.
@@ -212,9 +313,45 @@ the implementation review.
 - AC-034: owner evidence in the verification report; this role's `just lint`,
   `just test` and `just docs-build` runs are under Checks.
 - AC-036: the added lines were searched for process terms (see Checks).
-- AC-038, AC-046: the user's real runs at sign-off; no documentation impact.
+- AC-038, AC-046: the user's real runs, which the user makes during final review
+  after this docs update; no documentation impact.
+- Current pass: AC-044 (the FAQ answer and "Large PDFs") and AC-032 (the
+  `costs.md` example) have new evidence above. AC-042's docs now quote the full
+  outline message and name each stop message's setting. Every other disposition
+  above still holds: only three prose pages changed, the code changes since the
+  previous pass are the three stop messages, the package description and their
+  tests, and the regenerated reference pages did not change.
 
 ## Checks and Applicability
+
+### Current pass checks
+
+Run on 2026-12-09 in the repository root on macOS with `.venv` (Python 3.13), on
+HEAD `24035ed` plus this pass's three changed docs pages.
+
+- `node .standards/bin/check.mjs` before the work: "STANDARDS check passed".
+- `just lint`: the sandboxed run failed at once (`uv` could not create a
+  temporary file in `~/.cache/uv`, "Operation not permitted"), so it ran
+  unsandboxed: exit 0. Reference pages regenerated, prettier and markdownlint
+  passed, STANDARDS check passed, ruff, ty, interrogate (100%) and zizmor (no
+  findings) passed. Afterward `git status --short` listed only `faq.md`,
+  `guides/costs.md` and `guides/models-and-providers.md`, so the generated pages
+  still match the code and CI's stale-page check holds.
+- `just docs-build` (unsandboxed, for `pnpm`): exit 0, "Checked local links and
+  fragments in 44 HTML pages", which covers the FAQ's link to `#large-pdfs`. The
+  only warning is the existing `i18n` content-config one.
+- Quoted message: `test_context_window.py:350-355` builds the expected message
+  from `where`, the step and `anthropic:claude-opus-5-5` and asserts
+  `str(raised.value) == message`; with `OUTLINE_LABEL` "Outline" and `OUTLINER`
+  "outliner" this is the docs' example line.
+- Style and process search of every added line (`git diff -U0`): no `AC-`,
+  `DEV-`, `DOC-`, `F-0`, STANDARDS, recovery, role names, semicolons, em dashes,
+  "wins over", "trip", "simply", "exactly", "ever" or British spellings.
+- Not run: `just test`. No file in `src`, `tests` or `scripts` changed since
+  `b9d5751`, where the final review ran the full suite (535 passed) and the
+  doctests (87 passed, 1 skipped). The docs pages hold no executed examples.
+
+### Previous pass checks
 
 All commands ran in the repository root on macOS with `.venv` (Python 3.13), on
 the working tree described above. `just lint`, `just test` and `just docs-build`
@@ -241,31 +378,34 @@ ran unsandboxed, since `uv` and `pnpm` write caches outside the repository.
 
 ## Discrepancies, Dependencies, and Remaining Work
 
-- Discrepancies: `NONE`.
-- Non-blocking observations, owner Developer:
-  - The stop messages in `assembling/llm.py:429-430` and `:1486-1487` and
-    `surveying/survey.py:518-519` say "Set survey_model", "assembly_model" or
-    "schema_model". Those are `Config` properties, not settings a user can set.
-    The docs name the real settings, `model` or `advanced.<step>.model`, and
-    quote the messages only up to that sentence, so the docs are correct and the
-    gate is not blocked. Changing the messages is behavior, outside this role.
-  - `pyproject.toml`'s description, which PyPI shows, still lists the steps up
-    to the domain schema and not projection. AC-032 covers the README and docs.
+- Discrepancies: `NONE`. The final review's two docs limitations (the FAQ's
+  "only" and the `costs.md` example) are corrected in the current pass.
+- The previous pass's two observations for Developer are resolved by the user's
+  earlier rework: the stop messages now name `model` and `advanced.<step>.model`
+  (`bcf4aa9`), and the package description names projection (`f2e9f39`).
 - The implementation review's limitations (verifier cut hiding off-PDF failures,
   chain windows stopping after a failing window, bridging records, and the
-  others) are behavior as built; the guides describe what the code does and do
-  not promise more.
-- Reassessment dependency: final review of this documentation is Reviewer's.
-  AC-038 and AC-046 stay with the user's real runs at sign-off.
+  others) are behavior as built. The guides describe what the code does and do
+  not promise more. The final review's "Other too-long stops" limitation (a
+  chain verifier's request and the steps never split stop with the provider's
+  error and name no setting) is behavior. The docs now list those stops and say
+  which setting to change.
+- Reassessment dependency: Reviewer reconciles this pass's three pages in the
+  resumed final review. AC-038 and AC-046 stay with the user's real runs, which
+  the user makes during final review after this docs update.
 
 ## Resume and Conclusion
 
-- Gate: inputs rechecked unchanged at HEAD `34428ce`, every surface above saved
-  and read back, every check passed, no discrepancy or Documenter obligation
-  open. The full Documenter gate is complete for the active change. This is not
-  cycle completion or sign-off.
-- The changes are uncommitted. The generated pages, the docstring and the guides
-  must be committed together for CI's stale-page check.
-- Handoff: Documenter is frame 1's `RerunThrough`, so the frame is popped and
-  the workflow resumes at `REVIEWING_FINAL` (final deliverable review).
+- Gate: inputs rechecked unchanged at HEAD `24035ed` after the edits, the three
+  changed pages saved and read back in `git diff`, every check above passed, and
+  no discrepancy, Documenter obligation or blocking question is open. Every
+  other surface keeps its evidenced disposition from the previous pass. The full
+  Documenter gate is complete for the active change. This is not cycle
+  completion or sign-off.
+- The changes are uncommitted: `faq.md`, `guides/costs.md`,
+  `guides/models-and-providers.md` and this record.
+- Handoff: this pass owns recovery frame 1 (`RerunThrough` `NONE`). Nothing
+  already produced between `DOCUMENTING` and `REVIEWING_FINAL` needs a rerun, so
+  the frame is popped and the workflow resumes at `REVIEWING_FINAL` (final
+  deliverable review) with `RESUME`. Recovery is then inactive.
 - Blocking question: `NONE`.

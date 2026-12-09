@@ -312,11 +312,26 @@ The run goes on in most cases. When the provider rejects a request as longer
 than the model's context window, the survey reads the PDF in page ranges, a
 chain of content across many pages is joined in windows of pages, and assembly's
 outline and the domain schema send the document's text in place of the PDF. The
-review list says which requests saw the pages as text. The run stops only when
-the document's text alone is too long for one request, or when one page of the
-survey or two pages of a chain are still too long. Then choose a model with a
-larger context window for that step. See
-[Large PDFs](../guides/models-and-providers/#large-pdfs).
+review list says which requests saw the pages as text.
+
+The run stops with an error in these cases:
+
+- The document's text alone is too long for one request of the outline, the
+  domain schema or the verifier of either.
+- A request about one page of the survey, from the survey or its verifier, is
+  still too long.
+- A request about a window of two pages of a chain is still too long.
+- A request from assembly's verifier about a chain is too long.
+- A request that pydelity doesn't split is too long. These are the requests of
+  page extraction, page-break verification, assembly's decisions and plain
+  versions, translation and projection, and their verifiers.
+- The provider rejects the PDF for its file size or its page count.
+
+When a request is too long for the model's context window, set the step's model
+to one with a larger context window. Use `model` for the survey, and the step's
+own setting for the other steps, such as `advanced.assembly.model`. When the
+provider rejects the PDF for its size or page count, check your provider's
+limits. See [Large PDFs](../guides/models-and-providers/#large-pdfs).
 
 ### How long does the provider keep my PDF?
 

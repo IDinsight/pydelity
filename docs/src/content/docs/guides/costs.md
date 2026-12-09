@@ -274,7 +274,7 @@ the page before the break in `page_index`. Assembly's, translation's and
 projection's lines name what the request was about in `target`: a chain's unit
 ID, such as `u-p0003-007`, a batch, such as `batch 2`, or a window, such as
 `section:u-p0000-001`. A chain joined in windows of pages adds the window's page
-indexes, such as `u-p0003-007, page indexes 0 to 2`, and a survey read in page
+indexes, such as `u-p0003-007, page indexes 3 to 5`, and a survey read in page
 ranges names each range's pages, such as `pages 1 to 2 (indexes 0 to 1)`. A
 decision's line names the page before its break in `page_index`. Lines from
 every run in the folder stay in the file, so it is the folder's full spending
