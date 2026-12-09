@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,9 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FAILURE` `From`: `REVIEWING_FINAL` `FailureType`: `ARCHITECTURE`
-`Reason`:
-`Final review's real runs show four architecture defects in projection: F-005 (records split when a window cannot give or join its record: the Japanese gazette's promulgation keyed by a heading, two Pulaar lesson blocks), F-006 (page furniture is never sent, so content the schema asks for is lost: the gazette's issue, IRS labels, Pulaar week/day/lesson, Afrikaans week labels), F-007 (shape never sends back an answer missing a required property with no empty value, so domain.json fails its schema with no retry), F-008 (records from different windows citing the same context heading merge: IMNCI's 182 chart sections become 11). See the final-deliverable review.`
+`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
+`Design revised for final-deliverable.md#F-005 to F-008: page furniture placed by its own entry or a box's is sent (one copy of repeated text) and every window gets its pages' furniture as context; figure descriptions in window lines; keyed-record headings through $ref and for arrays told apart by key fields; shape keeps content at or below the window's node and requires required values with no empty value on records only the window gives; at a window's node only its entry's units identify an item, context headings only above it, furniture never. Frame 1 reruns Developer, Tester, implementation Reviewer and Documenter, then resumes final review.`
 
 ## Recovery
 
@@ -40,7 +39,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `REVIEWING_FINAL` `Owner`: `ARCHITECTING` `FailureType`: `ARCHITECTURE`
 `Reason`:
 `Final review's real runs show four architecture defects in projection: F-005 (records split when a window cannot give or join its record: the Japanese gazette's promulgation keyed by a heading, two Pulaar lesson blocks), F-006 (page furniture is never sent, so content the schema asks for is lost: the gazette's issue, IRS labels, Pulaar week/day/lesson, Afrikaans week labels), F-007 (shape never sends back an answer missing a required property with no empty value, so domain.json fails its schema with no retry), F-008 (records from different windows citing the same context heading merge: IMNCI's 182 chart sections become 11). See the final-deliverable review.`
-`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `NONE`
+`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
 
 ## Outstanding Obligations
 

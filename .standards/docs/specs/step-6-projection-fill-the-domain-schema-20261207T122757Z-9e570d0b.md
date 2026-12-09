@@ -14,16 +14,31 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
   domain schema. It reads `document.json` (`DocumentFile`) and
   `schema_notes.json` (`SchemaNotesFile`) from the output folder, fills the
   schema in use, and writes `domain.json` and a coverage report.
-- This revision corrects the rules the final review's real runs showed wrong
+- This revision corrects the rules the final review's real runs on the Japanese
+  gazette, the Pulaar guide, IMNCI and the Afrikaans workbook showed wrong
   (`.standards/docs/reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md`,
-  `F-001` to `F-005`): position-keyed items, verbatim markers, required
-  properties nothing fills, lists from several windows, and records split over
-  several windows. It also adds work items 10 and 11: a run finishes on a PDF
-  whose request passes the model's context window, and every `prompts.py` module
-  uses `PromptPair` where a request fits it. It also corrects how an array's
-  keys are read when a record fits several `anyOf` kinds that key one of its
-  arrays differently (development plan, DEV-011 correction; **Walking an
-  answer**, **Merge**).
+  `F-005` to `F-008`): content printed before its record's heading or in a
+  window that sits in another section (F-005), content printed only in page
+  furniture (F-006), a required value the window holds but leaves out (F-007),
+  and records merged through a heading their windows only cite as context
+  (F-008). The rules F-001 to F-004 corrected stand, as do work items 10 and 11
+  (a run finishes on a PDF whose request passes the model's context window;
+  `PromptPair` in every `prompts.py`) and the reading of an array's keys under
+  `anyOf` kinds that key it differently.
+- What the runs show: the gazette's notes place a category heading section
+  ("政令") at the cabinet orders' items, before the subsection that prints the
+  order's number, and place the running header and masthead (page furniture) at
+  `issue` by their own `parts` entries. The Pulaar guide's notes place 335
+  lessons at `lesson_blocks/items`, 485 activity subsections at
+  `/$defs/activity` and one contents table, printed at the top of a page before
+  its lesson's heading and so in the previous section, at
+  `/$defs/lesson_block/properties/contents`; the week, day and lesson numbers
+  are printed only in page-header tabs that no entry places, and a tab at a
+  page's top has the previous section in its `section_path`. IMNCI's notes place
+  182 sections, chapters and their subsections alike, at `chart_sections/items`,
+  whose items are told apart by places. Projection requests leave out figure
+  descriptions, which the domain schema's evidence pack gives and which its
+  schemas ask for (the Pulaar `illustration`'s required `description`).
 - Nearest analogues (`.standards/CONTEXT.md`, **Nearest Analogues**): the domain
   schema step (`proposing/`) for streamed requests, output validators with
   `ModelRetry`, answer files by fingerprint, the opt-in verifier and review
@@ -68,14 +83,18 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 ## Decision
 
 1. **Windows by record.** Code places every unit of the reading flow by the
-   notes' rule. Within a section, a unit whose entry's path lies inside another
-   entry's path joins that entry's window, so one window holds a whole record.
-   Windows are split at unit boundaries above `WINDOW_CHARS` (60,000) printed
-   characters. One projector request fills each window. Windows are independent,
-   so they run concurrently and resume one by one.
+   notes' rule, and a page furniture unit only when the notes place it by its
+   own entry or a box's. Within a section, a unit whose entry's path lies inside
+   another entry's path joins that entry's window, so one window holds a whole
+   record. Windows are split at unit boundaries above `WINDOW_CHARS` (60,000)
+   printed characters. One projector request fills each window. Windows are
+   independent, so they run concurrently and resume one by one.
 2. **Text only.** A projector request carries document.json's printed text, with
-   a place reference on every unit, list entry, table row and cell. It carries
-   no PDF, page image, plain version or translation.
+   a place reference on every unit, list entry, table row and cell, and each
+   figure's description, which is not printed and is never copied or quoted. Its
+   context gives the page furniture printed on the window's pages, which an
+   answer may take values from. It carries no PDF, page image, plain version or
+   translation.
 3. **A fixed answer envelope, with the domain's answer form in the prompt.** The
    provider's output type is one fixed Pydantic model whose `value` is free
    JSON: prompted on Anthropic, native with `strict` off on OpenAI. The
@@ -86,13 +105,17 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
    answer is a record that cites its places.
 5. **Each answer holds the root, with keys on the way down.** Code merges every
    answer by key path, so no request waits for another.
-6. **Code checks, merges and reports; it decides no content.** An answer may
-   leave out any property its window does not give, `required` or not, except
-   the key fields of a keyed item. After the merge, a required property nothing
-   gave gets the empty value its schema allows. Items told apart by places are
-   identified by the places that set them apart from their siblings, lists from
-   several windows are combined, and a quote may hold or leave out a list
-   marker.
+6. **Code checks, merges and reports; it decides no content.** An answer gives
+   the window's content at the window's node or inside it, and above it only the
+   way down. It may leave out any property its window does not give, `required`
+   or not, except the key fields of a keyed item and, on a record only this
+   window can give, a required property with no empty value. After the merge, a
+   required property nothing gave gets the empty value its schema allows. Items
+   told apart by places are identified by the places that set them apart from
+   their siblings, among the window's own units at or below the window's node; a
+   context heading identifies only a record above it, which joins its parent
+   record that way, and page furniture identifies nothing. Lists from several
+   windows are combined, and a quote may hold or leave out a list marker.
 7. **Provenance beside the value.** `domain.json` holds the filled instance in
    `value` and side tables of IDs, key paths, schema nodes and citations, with
    pages. The coverage report is a separate file.
@@ -128,9 +151,14 @@ option, file or folder. Names approved earlier stand: the step noun
 ## Acceptance Coverage
 
 - `AC-001`: **Placement and windows**: the code rule matches `SchemaNotesFile`'s
-  docstring, only placed units of `document.units` are sent, and each unit's
-  line names the node its own entry gives when it differs from its window's.
-- `AC-002`: the `shape` check per answer; the fill of required properties under
+  docstring, only placed units of `document.units` and page furniture the notes
+  place by its own entry or a box's are sent, and each unit's line names the
+  node its own entry gives when it differs from its window's; the keyed-record
+  context, and the `shape` rule that keeps an answer's content at or below the
+  window's node, so that each unit fills the node its entry gives.
+- `AC-002`: the `shape` check per answer, which sends back a record only the
+  window can give that leaves out a required property with no empty value;
+  figure descriptions in the window lines; the fill of required properties under
   **Merge**; whole-tree validation with `domain_invalid` issues, a value under
   `anyOf` that fits no choice being reported where its closest choice fails;
   `domain.json` is written in either case.
@@ -138,8 +166,9 @@ option, file or folder. Names approved earlier stand: the step noun
   record with the citation property (**Answer form**, **Walking an answer**);
   copy/quote citations; the `objects` and `strings` tables; the `citations`
   check. An empty value the fill gives cites nothing.
-- `AC-004`: place references and the `places` check on every citation, copy and
-  quote the walk finds, with retries and kept failures listed.
+- `AC-004`: place references, page furniture included, and the `places` check on
+  every citation, copy and quote the walk finds, with retries and kept failures
+  listed.
 - `AC-005`: copy and quote forms; the `verbatim` check against the cited places'
   printed lines, markers included, under **Checks**.
 - `AC-006`: `strings[].whole` with `plain`, `translation` and
@@ -152,10 +181,15 @@ option, file or folder. Names approved earlier stand: the step noun
   location gives the same `x-key`, records merged item by item, lists of other
   values combined, `null` giving way to a value, `values_differ` issues for the
   rest, under **Walking an answer** and **Merge**.
-- `AC-011`: identifying places for items told apart by places, under **Merge**.
-- `AC-012`: array order by earliest citation under **Merge**.
-- `AC-013`, `AC-014`: `domain_coverage.json` under **Coverage report**, with
-  `sent_back` records in answer files for verbatim retries.
+- `AC-011`: identifying places for items told apart by places, under **Merge**:
+  at or below the window's node, places in the units of the window's entry only;
+  above it, context headings too; page furniture never.
+- `AC-012`: array order by earliest citation under **Merge**, page furniture at
+  the start of its first page's content.
+- `AC-013`: `domain_coverage.json` under **Coverage report**, on places of the
+  reading flow only; page furniture, sent or context, is never in it.
+- `AC-014`: `domain_coverage.json` under **Coverage report**, with `sent_back`
+  records in answer files for verbatim retries.
 - `AC-015`: the fixed envelope (Decision 3); the answer form transform; and
   **Walking an answer**, which applies every node and every fitting `anyOf`
   choice, and tells an array's items apart by places when the kinds a record
@@ -163,7 +197,8 @@ option, file or folder. Names approved earlier stand: the step noun
 - `AC-016`: tolerant placement, no special property names, keyword values the
   subset does not allow ignored, a merge that never raises, `null` copies for
   missing plain versions and translations, and the fill and keyed-record context
-  for schemas whose records no entry reaches.
+  (through `$ref` too) for schemas whose records no entry reaches or whose
+  record content sits in another section.
 - `AC-017`: `run_agent` maps refusals, used-up output tokens and unusable
   answers to `ProjectionError`; walking, checks, the merge and the fill never
   stop a run.
@@ -204,9 +239,10 @@ option, file or folder. Names approved earlier stand: the step noun
 ## Components
 
 - `src/pydelity/projecting/` (the step's package):
-  - `places.py`: place references, each place's printed texts and printed lines,
-    `Text`s, pages and reading-order position; the placement rule; windows,
-    their per-unit nodes and their context.
+  - `places.py`: place references, page furniture included, each place's printed
+    texts and printed lines, `Text`s, pages and reading-order position; the
+    placement rule, for page furniture too; windows, their per-unit nodes and
+    their context (headings, keyed-record headings and page furniture).
   - `prompts.py`: `PROMPT_VERSION = 1`, the answer form transform, window lines,
     projector and verifier instructions, request text.
   - `schemas.py`: the answer envelope, verifier verdict, answer file,
@@ -240,11 +276,12 @@ option, file or folder. Names approved earlier stand: the step noun
 
 ### Places
 
-- A place is a reading-flow unit, or a list entry, table row or table cell
-  within one. References: a unit by its ID (`u-p0003-007`); a list entry by its
-  `UnitEntry.id` (`u-p0003-007.2`); a table row as `<unit id>/r<row>`; a cell as
-  `<unit id>/r<row>/c<cell>`. Rows count from 0 in `table.rows`, and a cell is
-  its position in its row's list of cells, from 0.
+- A place is a unit of `document.units` or `document.furniture`, or a list
+  entry, table row or table cell within one. References: a unit by its ID
+  (`u-p0003-007`); a list entry by its `UnitEntry.id` (`u-p0003-007.2`); a table
+  row as `<unit id>/r<row>`; a cell as `<unit id>/r<row>/c<cell>`. Rows count
+  from 0 in `table.rows`, and a cell is its position in its row's list of cells,
+  from 0.
 - A place's printed texts, in order: a text, code or formula unit's `text`; a
   list's entry texts; a table's cell texts row by row; a row's cell texts; a
   cell's or entry's text; a figure's `figure.text` (never its description); a
@@ -257,7 +294,13 @@ option, file or folder. Names approved earlier stand: the step noun
   a row's cells' sources' page indexes; each falls back to the enclosing place's
   pages when it has no sources. Pages are 0-based.
 - Reading-order position: the unit's index in `document.units`, then the entry's
-  or row's index, then the cell's index; a whole unit sorts before its parts.
+  or row's index, then the cell's index; a whole unit sorts before its parts. A
+  page furniture unit sorts just before the first unit of the reading flow whose
+  first page is its own first page or a later one (after every unit when there
+  is none), and furniture units that meet at one place keep their
+  `document.furniture` order. So a page's header sorts at the start of that
+  page's content, for array order, window order and the keyed-record headings
+  alike.
 
 ### Placement and windows
 
@@ -274,7 +317,18 @@ option, file or folder. Names approved earlier stand: the step noun
 - Outcome per unit: placed at a path; `left_out` (the entry gives no path, with
   its reason or `null`); `not_placed` (no entry applies); or `unknown_path` (the
   entry's path names no node of the schema in use). Only placed units are sent.
-  Page furniture outside the reading flow is never sent and is not in coverage.
+- Page furniture (`document.furniture`) is placed by rules 2 and 3 only, with
+  the outcomes above: its own `parts` entry, else the entry of the innermost box
+  holding it. A furniture unit whose section's entry or `before_first_heading`
+  would place it is not sent to be filled: its `section_path` names the section
+  where its page broke, not what it labels (a tab at the top of a Pulaar page
+  has the previous lesson's section), and every running footer would join every
+  record. Of the furniture units placed at one path, one whose printed text, in
+  whitespace-free form, equals that of an earlier one in `document.furniture` is
+  not sent either, so one copy of a repeated logo or header fills the node. A
+  placed furniture unit that is sent joins windows like a unit of the reading
+  flow, by its own `section_path`. Every furniture unit reaches the windows on
+  its pages as context (below). Page furniture is never in the coverage report.
 - A unit's section is the heading unit of rules 1, 4 and 5 (`null` before the
   first heading). A path holds another when it equals it or is a prefix of it
   that ends where a pointer segment ends (`/properties/a` holds
@@ -299,13 +353,26 @@ option, file or folder. Names approved earlier stand: the step noun
 - A window's context, in reading order, with no unit that is in the window:
   - the heading units named in its units' `section_path`s that are in the
     reading flow;
-  - for each array whose items hold the window's node (each prefix of the node
-    that ends in `/items`), when none of the window's units has a section placed
-    at exactly those items: the heading unit of the nearest section placed there
-    before the window's first unit and of the nearest one after its last unit.
-    This gives the model the keys and places of the records around content that
-    sits outside them, such as a promulgation printed before its order's
-    heading.
+  - the keyed-record headings: for each array whose items hold the window's
+    node, the heading unit of the nearest section placed at exactly those items
+    before the window's first unit and of the nearest one after its last unit,
+    when none of the window's units has a section placed there, or, for an array
+    told apart by key fields, always. This gives the model the keys and places
+    of the records around content that sits outside them, such as a promulgation
+    printed before its order's number, or a contents table printed before its
+    lesson's heading. An array told apart by key fields here is one whose array
+    node (the items node without its last segment) gives an `x-key` that names
+    fields;
+  - the page furniture printed on the pages of the window's units, every unit of
+    `document.furniture` whose `pages` share one, in `document.furniture` order
+    after the headings.
+- The arrays whose items hold a node: each prefix of the node that ends in
+  `/items` and is an array's `items` node; and, when the node lies inside a
+  `$defs` entry, each `items` node whose `$ref` chain, or an `anyOf` choice's,
+  leads to that entry, with the arrays whose items hold that `items` node in
+  turn, stopping at an entry seen before. So the items of
+  `/properties/lesson_blocks`, whose `$ref` is `#/$defs/lesson_block`, hold
+  `/$defs/lesson_block/properties/contents`.
 
 ### Requests
 
@@ -317,8 +384,10 @@ option, file or folder. Names approved earlier stand: the step noun
   window's node as a JSON Pointer, the window's heading path (the window
   entry's, from the notes' `heading_path`, `[]` before the first heading), which
   chunk it is when split, the context lines and the window lines. Lines are JSON
-  as in `evidence_pack`, with `place` on each entry, row and cell, printed text
-  only, and `node` on each unit line whose node differs from the window's.
+  as in `evidence_pack`, with `place` on each entry, row and cell, printed text,
+  a figure's `description` (as the evidence pack gives it), and `node` on each
+  unit line whose node differs from the window's. A page furniture line is a
+  unit line like any other; its `role` says it is furniture.
 - Answer envelope (`WindowAnswer`): `value: JsonValue`, the domain's root in the
   answer form with the window's content at the window's node or inside it, or
   `null` when nothing in the window fills it.
@@ -334,11 +403,20 @@ option, file or folder. Names approved earlier stand: the step noun
   for projection's model.
 - Instructions say, besides what they say now: a unit line's `node` is where
   that unit's content goes; context may hold the headings of the records around
-  the window, whose keys and places the answer may use; leave out a field the
+  the window, whose keys and places the answer may use for the record the
+  window's content belongs to, and the page furniture printed on the window's
+  pages, from which a field of the window's content may take its value and
+  citation; above the window's node, give only the way down (citations, the
+  property that leads down, and the key fields of an item told apart by key
+  fields), and cite there the context heading of the record the window's content
+  belongs to; a figure's description is not printed text, so it fills a field
+  that describes the figure but is never copied or quoted; leave out a field the
   window does not give a value for, even one the form marks required, but give
-  the key fields of every item of an array told apart by key fields; a quote may
-  hold the marker that starts a list entry, leave it out, or be the marker
-  alone. `PROMPT_VERSION` stays 1.
+  the key fields of every item of an array told apart by key fields, and every
+  required field with no empty value of an item at or below the window's node of
+  an array told apart by places, and of everything inside one; a quote may hold
+  the marker that starts a list entry, leave it out, or be the marker alone.
+  `PROMPT_VERSION` stays 1.
 
 ### Answer form
 
@@ -415,11 +493,29 @@ what **Walking an answer** finds.
 - `shape`: every value fits its nodes in the answer form (types, `enum`,
   `properties` with `additionalProperties: false`, `items`, `anyOf` by the
   choice rules, `$ref`, copy and quote forms). `required` is not enforced on an
-  answer: a window gives only what it holds, and the merge and the fill complete
-  the record. Every record that is an item of an array told apart by key fields
-  gives those fields, above, at or below the target.
+  answer in general: a window gives only what it holds, and the merge and the
+  fill complete the record. Three rules add to it:
+  - Every record that is an item of an array told apart by key fields gives
+    those fields, above, at or below the target.
+  - The way down: outside every target, a record gives only its citation
+    property, each property whose value holds a target, and, as an item of an
+    array told apart by key fields, those fields. Any other property there is a
+    failure, whose message says that the window's content goes at the window's
+    node or inside it and that above it the answer cites the context heading of
+    the record the content belongs to. A `null` value is never a failure.
+  - Records only the window gives: in a window not cut into chunks, each item at
+    or below the target of an array told apart by places, and every record
+    inside one, gives each property that one of its object nodes requires and
+    whose nodes allow no empty value by the fill's rule (under **Merge**). Its
+    identifying places are the window's own units (under **Merge**), so another
+    window joins it only from above its own target, through a context heading,
+    where the way-down rule lets it give nothing but the way down; no other
+    answer gives that property. A missing one is a failure naming the record and
+    the property. Other records, such as an item told apart by key fields, which
+    another window can give with the same key, or a record above the target,
+    stay as they are.
 - `places`: every place the answer names (citations, `copy`, `from`) exists in
-  `document.json` and is in the window or its context.
+  `document.json` and is in the window or its context, page furniture included.
 - `citations`: every record at or below the target, and every record that is an
   item of an array told apart by places, cites at least one place.
 - `verbatim`: a copy names a place with exactly one printed text. A quote passes
@@ -471,9 +567,21 @@ what **Walking an answer** finds.
   record missing a key field is told apart by places.
 - Items told apart by places (an array not told apart by key fields by the rules
   above, or a record missing a key field):
-  - An item's own places are its citations plus its own verbatim strings'. Its
-    identifying places, computed within its answer, are its own places that no
-    other item of the same array in the same answer also has among its own.
+  - An item's own places are its citations plus its own verbatim strings'. The
+    places that can identify it are, for an item at or below its answer's
+    target, those in the units of its window's entry (every chunk of it: a unit
+    or a place within one); for an item above the target, those and the heading
+    units of the window's context. A place of page furniture, in the window or
+    its context, never identifies an item. Its identifying places, computed
+    within its answer, are those of its own places that can identify it and that
+    no other item of the same array in the same answer also has among its own.
+  - So a record at its window's target, such as an IMNCI chart section, is told
+    apart by its own heading and content, never by a chapter heading it copies
+    from its context, and a record above the target, which a nested window gives
+    only to lead down (a Pulaar lesson above an activity's window), joins its
+    record by the context heading it cites. A later chunk's record joins the
+    first chunk's by the section heading the first chunk holds. Page furniture,
+    such as a page tab two records on one page both cite, joins nothing.
   - Items from the same answer never merge with each other: the model gave them
     apart.
   - Going through the items in order (the kept items first, then the given
@@ -562,10 +670,11 @@ what **Walking an answer** finds.
   (each answer sent back: agent, attempt and failures by check), `fingerprint`,
   `inputs`, `verification` and `kept`.
 - Window fingerprint (`WindowInputs`): node, heading path, the window and
-  context text as sent (printed text and unit nodes, without the window ID
-  line), the answer form's SHA-256, model, `check_retries`, `effort`,
-  `max_output_tokens`, instructions, `PROMPT_VERSION`. Plain versions,
-  translations, concurrency, timeouts and `verify` are not in it.
+  context text as sent (the lines with their printed text, figure descriptions
+  and unit nodes, page furniture included, without the window ID line), the
+  answer form's SHA-256, model, `check_retries`, `effort`, `max_output_tokens`,
+  instructions, `PROMPT_VERSION`. Plain versions, translations, concurrency,
+  timeouts and `verify` are not in it.
 - A window with a matching saved answer makes no request; with the verifier on
   and no saved review, only the review is asked. `domain.json` and the coverage
   report are reused when `domain.json`'s fingerprint matches, `overwrite` is
@@ -781,12 +890,17 @@ what **Walking an answer** finds.
 ### Docs
 
 - Documenter's. The projection guide and reference pages describe the corrected
-  rules: windows by record, unit nodes and keyed-record context, `required` not
-  enforced on answers, the fill, identifying places, combined lists, markers in
-  quotes, and `window_uncited`. The guides and generated reference pages
-  describe AC-044: page ranges, chain windows, text in place of PDF pages,
-  `pages_as_text`, and the stop when the text alone is too long. Generated pages
-  come from `scripts/generate_reference_docs.py`.
+  rules: windows by record, unit nodes and keyed-record context, page furniture
+  (sent when the notes place it by its own entry or a box's, one copy of
+  repeated text, and context on its pages otherwise, never in coverage), figure
+  descriptions in requests, the way down above the window's node, `required`
+  enforced only on records only the window gives, the fill, identifying places
+  (the window's own units at its node; context headings above it; furniture
+  never), combined lists, markers in quotes, and `window_uncited`. Anything the
+  docs now say about page furniture never being sent changes. The guides and
+  generated reference pages describe AC-044: page ranges, chain windows, text in
+  place of PDF pages, `pages_as_text`, and the stop when the text alone is too
+  long. Generated pages come from `scripts/generate_reference_docs.py`.
 
 ### Test seams
 
@@ -814,12 +928,13 @@ what **Walking an answer** finds.
    issue.
 3. Domain schema: proposal or mapping with the PDF or as text, then its verifier
    the same way; notes with any `pages_as_text` issue.
-4. Projection: `plan_projection` places units, builds windows by record with
-   their nodes and context, renders requests, computes fingerprints, loads saved
-   answers and decides reuse; asks the missing windows concurrently and the
-   verifier when on; merges in window order, fills required properties,
-   validates, lists `window_uncited` answers, and writes `domain.json` and the
-   coverage report atomically.
+4. Projection: `plan_projection` places units and the page furniture the notes
+   place by its own entry or a box's, builds windows by record with their nodes
+   and context (headings, keyed-record headings, the furniture of their pages),
+   renders requests, computes fingerprints, loads saved answers and decides
+   reuse; asks the missing windows concurrently and the verifier when on; merges
+   in window order, fills required properties, validates, lists `window_uncited`
+   answers, and writes `domain.json` and the coverage report atomically.
 5. The runner records each step, adds issues to the review list, and writes
    `run.json` and `report.html`.
 
@@ -829,10 +944,22 @@ what **Walking an answer** finds.
   placed unit appears in exactly one window's request, with its own entry's path
   as its node; no `left_out`, `not_placed` or `unknown_path` unit appears in a
   request except as context.
+- `AC-001`: a page furniture unit appears in a window's units only when its own
+  `parts` entry or a box's entry places it at a schema node and no earlier
+  furniture unit placed at the same path has the same whitespace-free printed
+  text; every furniture unit that shares a page with a window's units and is not
+  one of them is in that window's context.
+- `AC-001`: an answer that gives a property outside every target other than its
+  citation property, a property leading to a target, or a key field of an item
+  told apart by key fields fails `shape`.
 - `AC-002`: `domain.json` is written whenever projection completes; a required
   property that no answer gave and whose schema allows `null`, `[]` or an empty
   object of the same kind is present; each remaining validation failure is a
   `domain_invalid` issue.
+- `AC-002`: in a window not cut into chunks, an answer whose item at or below
+  the target of an array told apart by places, or a record inside one, lacks a
+  required property with no empty value fails `shape`; no other missing required
+  property fails it; a figure unit's line gives its description.
 - `AC-003`, `AC-007`: every entry of `objects` and `strings` that holds content
   from an answer that passed `citations` has at least one citation, and every
   citation has `pages`.
@@ -855,16 +982,24 @@ what **Walking an answer** finds.
   raised for an array.
 - `AC-011`: two items of one array from one answer are never one item; items
   from different answers are one only when their identifying places overlap.
+- `AC-011`: an item at or below its answer's target has no identifying place
+  outside the units of its window's entry; no place of page furniture is ever an
+  identifying place; so records of different windows that cite the same context
+  heading at their targets stay apart, and a record above a nested window's
+  target that cites its record's context heading joins it.
 - `AC-010`, `AC-011`, `AC-015`: records of an array merge by key fields only
   when every array node of that array, in every answer that gives it records,
   gives the same `x-key` naming fields. Under `anyOf` record kinds that key the
   array differently, two records one answer gives with equal key values stay two
   items.
+- `AC-013`: no place of page furniture is listed in `domain_coverage.json`.
 - `AC-015`: the provider output type is `WindowAnswer` for every schema; the
   schema dict in the notes is unchanged after projection.
 - `AC-016`, `AC-001`: a part entry inside a record its section's entry places is
   in that entry's window; a window inside the items of an array gets the nearest
-  records' headings as context when its units sit in none of them.
+  records' headings as context when its units sit in none of them, and, for an
+  array told apart by key fields, always; a node inside a `$defs` entry is
+  inside the items of each array whose items lead to that entry through `$ref`.
 - `AC-017`: no walk, check, merge, fill or validation raises, whatever keyword
   values the schema holds.
 - `AC-018`: projection never reads notes whose evidence hash differs from the
@@ -890,9 +1025,9 @@ what **Walking an answer** finds.
 
 ## Build Plan
 
-Developer works `STEPWISE` and gets the user's approval of the new names above
-before the step that creates them. Steps 1 and 2 are independent of the rest;
-step 3 is on the critical path for 4, 5 and 6.
+Developer works `STEPWISE`. Steps 1 to 7 are built. Step 8, this revision's
+correction, adds no name that needs the user's approval and changes no file
+outside `src/pydelity/projecting/`.
 
 1. Projection corrections: `MODIFY` `projecting/places.py` (printed lines,
    window grouping, unit nodes, keyed-record context),
@@ -919,6 +1054,16 @@ step 3 is on the critical path for 4, 5 and 6.
    `assembling/validators.py`.
 7. Wiring: `MODIFY` `pipeline/runner.py` and `report/html.py` only where the new
    issues, `ranges` and `windows` need them.
+8. Corrections from the real runs: `MODIFY` `projecting/places.py` (furniture
+   places and their reading-order position, furniture placement and its one-copy
+   rule, keyed-record context through `$ref` and for arrays told apart by key
+   fields, furniture context by page), `projecting/prompts.py` (figure
+   descriptions in unit lines, instructions), `projecting/validators.py` (the
+   way-down and records-only-the-window-gives rules in `shape`),
+   `projecting/merging.py` (the places that can identify an item, from the
+   window's entry units and context), and `projecting/projection.py` as the
+   plan, coverage and checks need the furniture and the window's entry units.
+   Coverage stays on the reading flow.
 
 Tests, the stand-in's too-long rejection and canned answers are Tester's
 (`CANDIDATE` `tests/fixtures/mock_providers.py`, `tests/pydelity/surveying/`,
@@ -943,17 +1088,49 @@ Tests, the stand-in's too-long rejection and canned answers are Tester's
     `review.py`'s issue names gain values or fields (`ranges`, `windows`,
     nullable `pdf_sha256`, `window_uncited`, `pages_as_text`); code that matches
     them exhaustively needs updating.
+  - This revision changes the text of every window with a figure, page furniture
+    on its pages, or a new keyed-record heading, so nearly every saved window
+    answer is asked again (paid), and `domain.json` merged from older answers
+    can change IDs: a record that joined another through a context heading at
+    its target now stays apart with its own `$place`. The ten accepted and
+    checked real runs no longer show the delivered code.
 - Projection:
-  - With `required` no longer enforced on answers, a field the model leaves out
-    by mistake is filled empty or reported only as `domain_invalid`, not sent
-    back. It also removes the second attempts the final review counted for
-    missing empty arrays.
+  - With `required` enforced only on records only the window gives, a field the
+    model leaves out by mistake elsewhere is filled empty or reported only as
+    `domain_invalid`, not sent back: on a record at the target that is not an
+    item of an array told apart by places (the gazette's `issue`, which other
+    windows at the same node could also fill), or on an item told apart by key
+    fields. A required value with no empty value that the notes place in another
+    section's window, inside an item only this window gives, costs a retry that
+    cannot succeed and is kept as a `shape` failure.
+  - The way-down rule sends back an answer that gives a parent's fields above
+    the window's node, a paid retry where the model would have placed content
+    one level too high.
   - Holding is read on pointers as written, so a part entry inside a `$defs`
     record placed through `$ref` does not join its record's window; it stays its
-    own window, which now may leave out what it does not hold.
+    own window, which joins its record through the keyed-record heading it
+    cites.
   - The keyed-record context gives the nearest records before and after; the
     model picks the right one. Content between two records of one array that
-    belongs to neither may be given to one of them.
+    belongs to neither may be given to one of them. For an array told apart by
+    key fields every window at its items gets its neighbors' headings, so a
+    model that gives a neighbor's key to its own record merges two records.
+  - A section the notes place as its own item of an array told apart by places
+    stays its own record even when its content belongs to the next one, as a
+    category heading with a promulgation would: context never identifies a
+    record at its target. Arrays told apart by key fields join it by the key the
+    model gives from context.
+  - Page furniture whose notes entry is its section's or `before_first_heading`
+    is not filled where that entry says; it reaches only the windows on its
+    pages, as context. Furniture on a page that holds no unit of any window
+    reaches no window. Furniture texts that differ only in a page number, such
+    as a slide deck's numbered footers that the notes place at a catch-all
+    array, are each sent and kept. A footer sorts at the start of its page's
+    content, not after it.
+  - Furniture context adds each page's headers, footers and tabs to every window
+    on that page, a small share of each request.
+  - Figure descriptions were written by an earlier step's model, not printed; a
+    field that describes a figure takes its value from that description.
   - A later answer whose item cites places that earlier items held apart joins
     the first of them only.
   - An array that a record's `anyOf` kinds key differently, in any answer, is
@@ -1009,7 +1186,25 @@ Tests, the stand-in's too-long rejection and canned answers are Tester's
   first suggestion) without the keyed-record context: the Japanese gazette's
   promulgation sits before its order's section, so its key stays out of reach.
 - Keeping `required` on answers and asking windows for `null`: forces the model
-  to invent or misplace values it cannot see, as in the IRS runs.
+  to invent or misplace values it cannot see, as in the IRS runs. Requiring it
+  on every record at or below the target has the same effect on records other
+  windows complete; a retry round after the merge for each `domain_invalid`
+  failure would re-ask windows after all answers are in and serialize them.
+- Sending page furniture by the notes' whole rule, its section's entry included:
+  the section is where the page broke, so a Pulaar tab would fill the previous
+  lesson, and every running footer would be sent to fill a record. Furniture
+  only as context, never sent: no window would hold the gazette's masthead, so
+  `issue` could not be filled. Keeping repeated furniture out of `other_text` by
+  name: no property name is special.
+- Letting context places never identify any record: a nested window's record
+  above its target could no longer join its parent, as the Pulaar activities
+  join their lessons. Letting them identify at the target, as before: IMNCI's
+  182 sections became 11.
+- Joining part entries to their record's window through `$ref`: none of the
+  observed splits needs it, since the Pulaar contents table and activities sit
+  in other sections, and recursive schemas would gather much larger windows.
+- Requiring a record above the target to cite a context heading: wrong where the
+  parent's heading is a unit of the window itself.
 - Choosing among the `anyOf` kinds an answer's record fits by their `required`:
   a window gives only what it holds, so a record whose required field sits in
   another window would be read as another kind and keyed by that kind's `x-key`.
