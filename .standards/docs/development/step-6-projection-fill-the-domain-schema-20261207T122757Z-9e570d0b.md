@@ -2191,7 +2191,7 @@ Evidence (2026-12-09, working tree on `6885da5` with this step uncommitted):
 
 ### DEV-021 — `shape`: the way down above the window's node, and required values on records only the window gives
 
-`Status`: `PENDING` `Depends On`: `DEV-020` `Acceptance`: `AC-001, AC-002`
+`Status`: `IN_PROGRESS` `Depends On`: `DEV-020` `Acceptance`: `AC-001, AC-002`
 
 **Goal**
 
@@ -2250,6 +2250,55 @@ From the repository root: `uv run ruff check src`,
 (failures this step's rules cause are listed for Tester), and a scratch script
 that runs `run_projection_checks` on every saved kept answer of the ten runs and
 prints the counts and messages above.
+
+Progress (2026-12-09, working tree on `98ef642` with this step uncommitted):
+`validators.py` implements both rules as the design states them. `prompts.py` is
+not changed yet. The step is interrupted by recovery frame 2 (see Plan Notes and
+Suspended Assignment 2).
+
+- `uv run ruff check src`, `uv run ruff format --check src`, `uv run ty check`,
+  `uv run interrogate src` (100%): passed.
+- `KEEP_GOING=1 just test`: 524 passed, 11 failed; doctests 91 passed, 1
+  skipped.
+  - Nine failures (six in `test_cli.py`, two in `test_runner.py`, one in
+    `test_html.py`) come from one fixture answer,
+    `tests/fixtures/projection_answers/irs_form_1040a_1965_scan.json`'s
+    `{"dependents": []}` for the window at `/properties/dependents/items`. The
+    way-down rule counts the empty array as more than the way down, since it
+    holds no target, so the answer is sent back twice.
+  - `test_a_record_above_the_window_in_an_array_with_no_x_key_must_cite_a_place`:
+    the second answer gives the grade's `grade` above the window's node, in an
+    array told apart by places. The design means this to fail. Tester updates
+    the test.
+  - `test_a_record_under_any_of_is_labeled_with_the_kind_whose_required_fields_it_has`:
+    a paragraph `{"text": ...}` fits both `anyOf` kinds in an answer's walk,
+    since `required` does not choose kinds there. So the rule asks it for the
+    heading kind's `level`, which has no empty value.
+- Scratch script
+  `/private/tmp/claude-501/s/224588661849/scratchpad/dev021_shape.py` on the ten
+  real runs' saved answers, with no model request: no answer failed `shape`
+  before this step.
+  - Afterward, 473 of Pulaar's 1,267 answers fail, with 624 failures. 607 are
+    way-down failures: activity windows (`/$defs/activity`, 333) and step
+    windows (`/$defs/step`, 274) give the lesson block's `subject` (468) or the
+    activity's `title` (135) above their node. Among them is
+    `section:u-p0144-027`, which made the activity heading `u-p0144-025` the
+    lesson block's `subject`. 16 illustrations lack their required
+    `description`, among them `projection/window-f9258de072ee82d7.json`
+    (`section:u-p0033-025`). One lesson block lacks its `subject`
+    (`section:u-p0046-005`, at `/properties/lesson_blocks/items`).
+  - In the slide deck, 5 of 34 answers give `slide_title` above their node in
+    `program_slides`, whose `x-key` is `position`.
+  - The other eight runs have no failure, so IMNCI's answers that give `heading`
+    and `parent_heading` at their target pass.
+- Implementation notes so far:
+  - The walk records each target and every value that holds one.
+  - Way-down failures name only the outermost property, since it holds the
+    others.
+  - Missing required properties are recorded for every record of an answer, and
+    the check reads them only for records only the window gives.
+  - Neither rule changes `AnswerWalk.problems`, so choosing an `anyOf` choice,
+    the merge and `window_uncited` read the answer as before.
 
 ---
 
@@ -2474,6 +2523,16 @@ IMNCI's first section headings.
 - Approval (2026-12-09): the user approved DEV-020 to DEV-022 and asked to start
   DEV-020.
 
+- Recovery frame 2 (2026-12-09, from `DEVELOPING`, owner `ARCHITECTING`, resume
+  at `DEVELOPING`): DEV-021 shows two gaps in the design's `shape` rules.
+  - Records only the window gives: a record that fits several `anyOf` kinds is
+    asked for every property any chosen kind requires.
+  - The way down: a property that leads to the window's node but holds no
+    target, such as `{"dependents": []}`, counts as content above the node,
+    though the instructions call it the property that leads down.
+  - DEV-021's progress notes give the evidence. DEV-020 stays `DONE`. DEV-021
+    stays `IN_PROGRESS` with its code uncommitted, and DEV-022 waits.
+
 ### Suspended Assignment 1
 
 `Recovery Frame`: `3` `Recovery Reason`:
@@ -2484,3 +2543,12 @@ IMNCI's first section headings.
 `Working tree on 637c8df with DEV-011's ../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/implementation.md#F-006 correction uncommitted: merging.py 97256d4bdbd2, validators.py 03012ab0ffb5; design a24954c946f8; scope 482815d293b4`
 `Next Action`:
 `Reconcile DEV-011 with the revised x-key rule (reopen it if the merge changes), then correct DEV-015 for ../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/implementation.md#F-007 under stepwise pauses, then plan frame 2's rerun through TESTING.`
+
+### Suspended Assignment 2
+
+`Recovery Frame`: `2` `Recovery Reason`:
+`The design's shape rules (Checks) leave two cases unsettled, shown by DEV-021 (development plan, DEV-021 progress). Records only the window gives: required does not choose anyOf kinds in an answer's walk, so a record that fits several kinds is asked for every property any of them requires; a paragraph that also fits the heading kind is sent back for the heading's level, against a record being labeled with the kind whose required fields it has (test_a_record_under_any_of_is_labeled_with_the_kind_whose_required_fields_it_has). The way down: only a property that is or holds a target passes, so {"dependents": []} for a window at /properties/dependents/items is sent back twice (the 1040A fixture), though the instructions call it the property that leads down.`
+`Purpose`: `DEVELOPMENT` `Target`: `NONE` `Assessed Inputs`:
+`Working tree on 98ef642 (DEV-020 committed) with DEV-021 uncommitted: validators.py 5112eaaa4379; design 57b45f8e50df; scope 482815d293b4`
+`Next Action`:
+`Reconcile DEV-021 with the Architect's frame 2 correction of the shape rules (which anyOf kinds a record only the window gives must satisfy; whether an empty array or object on the way down passes), finish DEV-021's validators.py and prompts.py changes and self-checks, then DEV-022 under stepwise pauses, then hand off forward to Tester under frame 1.`

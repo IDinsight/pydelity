@@ -14,8 +14,8 @@
 `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
 `Development`:
 `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`DEV-020 is done. Continue with DEV-021?` `PendingVerificationCadence`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
 
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Design revised for final-deliverable.md#F-005 to F-008: page furniture placed by its own entry or a box's is sent (one copy of repeated text) and every window gets its pages' furniture as context; figure descriptions in window lines; keyed-record headings through $ref and for arrays told apart by key fields; shape keeps content at or below the window's node and requires required values with no empty value on records only the window gives; at a window's node only its entry's units identify an item, context headings only above it, furniture never. Frame 1 reruns Developer, Tester, implementation Reviewer and Documenter, then resumes final review.`
+`Kind`: `RESUME` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
+`Frame 2 closed: Checks now settles both shape cases. A record only the window gives meets the required properties with no empty value of one anyOf kind it fits, found by a walk of its own that leaves the answer's kinds as they are; outside every target an answer gives no content, so null, an empty array and a record that only cites pass. No rerun; Developer resumes DEV-021.`
 
 ## Recovery
 

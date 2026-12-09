@@ -25,6 +25,11 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
   (a run finishes on a PDF whose request passes the model's context window;
   `PromptPair` in every `prompts.py`) and the reading of an array's keys under
   `anyOf` kinds that key it differently.
+- DEV-021 then showed two cases the `shape` rules left open (development plan,
+  DEV-021 progress): which `anyOf` kinds a record only the window gives must
+  meet, since an answer's walk does not choose kinds by `required`, and whether
+  a way down with nothing at its end, such as the IRS 1040A fixture's
+  `{"dependents": []}`, passes. **Checks** settles both.
 - What the runs show: the gazette's notes place a category heading section
   ("政令") at the cabinet orders' items, before the subsection that prints the
   order's number, and place the running header and masthead (page furniture) at
@@ -109,13 +114,14 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
    the window's content at the window's node or inside it, and above it only the
    way down. It may leave out any property its window does not give, `required`
    or not, except the key fields of a keyed item and, on a record only this
-   window can give, a required property with no empty value. After the merge, a
-   required property nothing gave gets the empty value its schema allows. Items
-   told apart by places are identified by the places that set them apart from
-   their siblings, among the window's own units at or below the window's node; a
-   context heading identifies only a record above it, which joins its parent
-   record that way, and page furniture identifies nothing. Lists from several
-   windows are combined, and a quote may hold or leave out a list marker.
+   window can give, a required property with no empty value (of one kind it
+   fits, under `anyOf`). After the merge, a required property nothing gave gets
+   the empty value its schema allows. Items told apart by places are identified
+   by the places that set them apart from their siblings, among the window's own
+   units at or below the window's node; a context heading identifies only a
+   record above it, which joins its parent record that way, and page furniture
+   identifies nothing. Lists from several windows are combined, and a quote may
+   hold or leave out a list marker.
 7. **Provenance beside the value.** `domain.json` holds the filled instance in
    `value` and side tables of IDs, key paths, schema nodes and citations, with
    pages. The coverage report is a separate file.
@@ -157,11 +163,12 @@ option, file or folder. Names approved earlier stand: the step noun
   context, and the `shape` rule that keeps an answer's content at or below the
   window's node, so that each unit fills the node its entry gives.
 - `AC-002`: the `shape` check per answer, which sends back a record only the
-  window can give that leaves out a required property with no empty value;
-  figure descriptions in the window lines; the fill of required properties under
-  **Merge**; whole-tree validation with `domain_invalid` issues, a value under
-  `anyOf` that fits no choice being reported where its closest choice fails;
-  `domain.json` is written in either case.
+  window can give that leaves out a required property with no empty value of
+  every `anyOf` kind it fits; figure descriptions in the window lines; the fill
+  of required properties under **Merge**; whole-tree validation with
+  `domain_invalid` issues, a value under `anyOf` that fits no choice being
+  reported where its closest choice fails; `domain.json` is written in either
+  case.
 - `AC-003`: every JSON object of an answer other than a copy or a quote is a
   record with the citation property (**Answer form**, **Walking an answer**);
   copy/quote citations; the `objects` and `strings` tables; the `citations`
@@ -414,9 +421,9 @@ option, file or folder. Names approved earlier stand: the step noun
   window does not give a value for, even one the form marks required, but give
   the key fields of every item of an array told apart by key fields, and every
   required field with no empty value of an item at or below the window's node of
-  an array told apart by places, and of everything inside one; a quote may hold
-  the marker that starts a list entry, leave it out, or be the marker alone.
-  `PROMPT_VERSION` stays 1.
+  an array told apart by places, and of everything inside one, for the kind it
+  is when the form gives several; a quote may hold the marker that starts a list
+  entry, leave it out, or be the marker alone. `PROMPT_VERSION` stays 1.
 
 ### Answer form
 
@@ -497,23 +504,34 @@ what **Walking an answer** finds.
   fill complete the record. Three rules add to it:
   - Every record that is an item of an array told apart by key fields gives
     those fields, above, at or below the target.
-  - The way down: outside every target, a record gives only its citation
-    property, each property whose value holds a target, and, as an item of an
-    array told apart by key fields, those fields. Any other property there is a
-    failure, whose message says that the window's content goes at the window's
-    node or inside it and that above it the answer cites the context heading of
-    the record the content belongs to. A `null` value is never a failure.
+  - The way down: outside every target, the answer gives no content. There, each
+    value is `null`, a record or an array, apart from a record's citation
+    property and the key fields of an item of an array told apart by key fields,
+    whatever those hold. Any other value outside every target (a string, number
+    or boolean, a copy or a quote) is a failure at its own JSON Pointer, whose
+    message says that the window's content goes at the window's node or inside
+    it and that above it the answer cites the context heading of the record the
+    content belongs to. So `null`, an empty array and a record that gives only
+    its citations pass there, as does `{"dependents": []}` for a window at
+    `/properties/dependents/items` whose text fills no dependent.
   - Records only the window gives: in a window not cut into chunks, each item at
     or below the target of an array told apart by places, and every record
-    inside one, gives each property that one of its object nodes requires and
-    whose nodes allow no empty value by the fill's rule (under **Merge**). Its
-    identifying places are the window's own units (under **Merge**), so another
-    window joins it only from above its own target, through a context heading,
-    where the way-down rule lets it give nothing but the way down; no other
-    answer gives that property. A missing one is a failure naming the record and
-    the property. Other records, such as an item told apart by key fields, which
-    another window can give with the same key, or a record above the target,
-    stay as they are.
+    inside one, gives each property that its nodes require and whose nodes allow
+    no empty value by the fill's rule (under **Merge**). Its identifying places
+    are the window's own units (under **Merge**), so another window joins it
+    only from above its own target, through a context heading, where the
+    way-down rule lets it give no content; no other answer gives that property.
+    For this rule, each outermost such item is walked again with those
+    properties counted as required, so an `anyOf` choice fits only when it has
+    them too, and when no choice fits, the closest is chosen by the walk's rule.
+    A record that fits several kinds therefore needs only what one of them
+    requires: a paragraph `{"text": …}` that also fits a heading kind requiring
+    `level` passes. Each property missing in that walk is a failure naming the
+    record and the property; the walk's other problems are not. The answer's own
+    walk, which the other rules and checks, the merge and `window_uncited` read,
+    chooses its kinds as before. Other records, such as an item told apart by
+    key fields, which another window can give with the same key, or a record
+    above the target, stay as they are.
 - `places`: every place the answer names (citations, `copy`, `from`) exists in
   `document.json` and is in the window or its context, page furniture included.
 - `citations`: every record at or below the target, and every record that is an
@@ -893,14 +911,16 @@ what **Walking an answer** finds.
   rules: windows by record, unit nodes and keyed-record context, page furniture
   (sent when the notes place it by its own entry or a box's, one copy of
   repeated text, and context on its pages otherwise, never in coverage), figure
-  descriptions in requests, the way down above the window's node, `required`
-  enforced only on records only the window gives, the fill, identifying places
-  (the window's own units at its node; context headings above it; furniture
-  never), combined lists, markers in quotes, and `window_uncited`. Anything the
-  docs now say about page furniture never being sent changes. The guides and
-  generated reference pages describe AC-044: page ranges, chain windows, text in
-  place of PDF pages, `pages_as_text`, and the stop when the text alone is too
-  long. Generated pages come from `scripts/generate_reference_docs.py`.
+  descriptions in requests, the way down above the window's node (no content
+  there; `null`, empty arrays and records that only cite pass), `required`
+  enforced only on records only the window gives (one `anyOf` kind's when they
+  fit several), the fill, identifying places (the window's own units at its
+  node; context headings above it; furniture never), combined lists, markers in
+  quotes, and `window_uncited`. Anything the docs now say about page furniture
+  never being sent changes. The guides and generated reference pages describe
+  AC-044: page ranges, chain windows, text in place of PDF pages,
+  `pages_as_text`, and the stop when the text alone is too long. Generated pages
+  come from `scripts/generate_reference_docs.py`.
 
 ### Test seams
 
@@ -949,17 +969,20 @@ what **Walking an answer** finds.
   furniture unit placed at the same path has the same whitespace-free printed
   text; every furniture unit that shares a page with a window's units and is not
   one of them is in that window's context.
-- `AC-001`: an answer that gives a property outside every target other than its
-  citation property, a property leading to a target, or a key field of an item
-  told apart by key fields fails `shape`.
+- `AC-001`: an answer that gives a string, number, boolean, copy or quote
+  outside every target, other than in a record's citation property or a key
+  field of an item told apart by key fields, fails `shape` at that value;
+  `null`, an empty array and a record that gives only its citations pass there.
 - `AC-002`: `domain.json` is written whenever projection completes; a required
   property that no answer gave and whose schema allows `null`, `[]` or an empty
   object of the same kind is present; each remaining validation failure is a
   `domain_invalid` issue.
 - `AC-002`: in a window not cut into chunks, an answer whose item at or below
   the target of an array told apart by places, or a record inside one, lacks a
-  required property with no empty value fails `shape`; no other missing required
-  property fails it; a figure unit's line gives its description.
+  required property with no empty value fails `shape`; under `anyOf`, a record
+  that has those of one kind it fits passes, and the answer's kinds for the
+  other checks and the merge are those its own walk chooses; no other missing
+  required property fails it; a figure unit's line gives its description.
 - `AC-003`, `AC-007`: every entry of `objects` and `strings` that holds content
   from an answer that passed `citations` has at least one citation, and every
   citation has `pages`.
@@ -1106,6 +1129,14 @@ Tests, the stand-in's too-long rejection and canned answers are Tester's
   - The way-down rule sends back an answer that gives a parent's fields above
     the window's node, a paid retry where the model would have placed content
     one level too high.
+  - The way-down rule lets a record that gives only citations stand anywhere
+    above the target. One that cites the window's own units rather than a
+    context heading becomes a record of its own after the merge, its required
+    fields filled empty or reported as `domain_invalid`.
+  - A record only the window gives that fits several `anyOf` kinds needs only
+    one kind's required fields, so a heading that leaves out its `level` reads
+    as a paragraph, is not sent back, and is labeled a paragraph in
+    `domain.json`.
   - Holding is read on pointers as written, so a part entry inside a `$defs`
     record placed through `$ref` does not join its record's window; it stays its
     own window, which joins its record through the keyed-record heading it
@@ -1208,6 +1239,17 @@ Tests, the stand-in's too-long rejection and canned answers are Tester's
 - Choosing among the `anyOf` kinds an answer's record fits by their `required`:
   a window gives only what it holds, so a record whose required field sits in
   another window would be read as another kind and keyed by that kind's `x-key`.
+  Only the records-only-the-window-gives rule counts them, in its own walk,
+  since no other window gives those records' fields.
+- Asking a record only the window gives for every property any kind it fits
+  requires: a paragraph that also fits a heading kind is sent back for the
+  heading's `level`, which it does not have.
+- Letting a property pass the way down only when its value holds a target: an
+  answer that gives the way down with nothing at its end, such as
+  `{"dependents": []}` for a window whose text fills no dependent, is sent back
+  twice. Reading the way down from the schema, as the properties whose nodes
+  lead to the window's node through `$ref` and `anyOf`, needs that search to
+  tell apart only records that give no content.
 - Taking an array's keys from its record's schema node (the earliest chosen
   kind) or from the first `x-key` found: when several kinds fit, that is a
   guess, and a wrong guess merges distinct items and loses one.
