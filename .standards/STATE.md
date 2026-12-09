@@ -14,7 +14,8 @@
 `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
 `Development`:
 `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Final review needs the user's real runs for AC-038 and AC-046 on the current code (HEAD 0a7ac34 or a successor with no change in src, pyproject.toml or uv.lock): runs through projection on Anthropic models covering a two-column right-to-left PDF, a Chinese or Japanese PDF, a tax or fillable form, a slide deck or image-heavy PDF, and CAPS (AC-038), and the Pulaar guide or another PDF whose whole-PDF request passes the context window (AC-046). Which run folders hold them, and does the user accept each run?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
