@@ -12,12 +12,14 @@ When the request with the whole PDF is longer than the model's context window, t
 PDF is surveyed in page ranges in reading order, each request carrying a PDF of only
 its pages and the survey of the earlier ranges. A range whose request is still too
 long is cut in two. When the verifier is on, it reviews each range's answer before
-the next range is asked. When only the verifier's request with the whole PDF is too
-long, the survey's answer is cut into page ranges that the verifier reviews in order.
+the next range is asked. When only the verifier's request is too long, about the
+whole PDF or a range, the accepted answer is cut into page ranges that the verifier
+reviews in order, and the answer is not asked for again.
 """
 
 # Standard Library
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import partial
@@ -107,11 +109,19 @@ class _InRanges:
     ----------
     step
         The survey's settings, facts, model and PDF.
+    cut
+        Cuts pages from the PDF into a PDF of their own, from `_page_cutter`.
     """
 
-    def __init__(self, step: SurveyStep) -> None:
+    def __init__(
+        self,
+        step: SurveyStep,
+        *,
+        cut: Callable[[int, int], Awaitable[PdfRange]],
+    ) -> None:
         """Start with no range asked."""
 
+        self.cut = cut
         self.ranges: list[SurveyRange] = []
         self.so_far: SurveyAnswer | None = None
         self.step = step
@@ -140,12 +150,11 @@ class _InRanges:
             How the range's last request carried its PDF.
         """
 
+        failures = request.checks(kept.answer)
         self.ranges.append(
             SurveyRange(
                 attempts=kept.attempts,
-                checks=check_results(
-                    request.checks(kept.answer), attempts=kept.attempts
-                ),
+                checks=check_results(failures, attempts=kept.attempts),
                 first_page_index=pages.first,
                 last_page_index=pages.last,
                 verification=kept.verification,
@@ -153,6 +162,55 @@ class _InRanges:
         )
         self.so_far = _joined(self.so_far, kept.answer, first=pages.first)
         self.transport = transport
+
+    async def each(
+        self,
+        *,
+        ask: Callable[[PdfRange], Awaitable[ProviderError | None]],
+        first: int,
+        last: int,
+    ) -> None:
+        """Ask about pages ``first`` to ``last`` in two ranges, cutting any too long.
+
+        The pages are cut in two, the first half taking the extra page, and each
+        half is asked in order. A range whose request is longer than the model's
+        context window is cut in two the same way, and its halves are asked in its
+        place.
+
+        Parameters
+        ----------
+        ask
+            Asks about one range. It returns the provider's error when the request
+            was too long, and ``None`` when the range was accepted.
+        first
+            The first page.
+        last
+            The last page, inclusive, after ``first``.
+
+        Raises
+        ------
+        ProviderError
+            If a request about one page is too long.
+        """
+
+        step = self.step
+        pending = _halves(first, last)
+        while pending:
+            start, end = pending.pop(0)
+            pages = await self.cut(start, end)
+            error = await ask(pages)
+            if error is None:
+                continue
+            if start == end:
+                raise _cannot_cut(error) from error
+            logger.info(
+                "{name}: the request about {pages} is too long for the survey model, "
+                "{setting}, so those pages are cut in two",
+                name=step.pdf.name,
+                pages=pages.label,
+                setting=step.config.survey_model.setting,
+            )
+            pending[:0] = _halves(start, end)
 
     def outcome(self, *, attempts: int) -> "_Outcome":
         """Return the survey so far as the survey's kept answer.
@@ -183,25 +241,32 @@ class _InRanges:
             verification=None,
         )
 
-    async def review(self, pages: PdfRange, *, surveyed: ModelSurvey) -> None:
-        """Have the verifier review the range's part of the whole PDF's answer.
+    async def review(
+        self, pages: PdfRange, *, reviewed: "_Reviewed"
+    ) -> ProviderError | None:
+        """Have the verifier review the range's part of a larger accepted answer.
 
-        The range's answer is the whole answer's regions, rotation, page numbering
+        The range's answer is the larger answer's regions, rotation, page numbering
         and writing-direction ranges on its pages, with the other fields of the
-        survey so far, or of the whole answer for the first range.
+        larger answer for its first range, and of the survey so far after that.
 
         Parameters
         ----------
         pages
             The range's pages, cut from the PDF.
-        surveyed
-            The survey's accepted answer about the whole PDF.
+        reviewed
+            The accepted answer the range is cut from, and the pages it covers.
+
+        Returns
+        -------
+        ProviderError | None
+            The provider's error when the verifier's request was too long, or
+            ``None`` when the range's answer was kept.
 
         Raises
         ------
         ProviderError
-            If a request fails, such as for being longer than the model's context
-            window.
+            If a request fails for another reason.
         SurveyError
             If the verifier gives no usable verdict.
         """
@@ -212,39 +277,56 @@ class _InRanges:
             name=step.pdf.name,
             pages=pages.label,
         )
+        carried = (
+            reviewed.answer
+            if self.so_far is None or pages.first == reviewed.first
+            else self.so_far
+        )
         answer = _range_answer(
-            surveyed.answer,
-            carried=surveyed.answer if self.so_far is None else self.so_far,
-            first=pages.first,
-            last=pages.last,
+            reviewed.answer, carried=carried, first=pages.first, last=pages.last
         )
         request = _range_request(
-            step, earlier=self.so_far, from_whole=True, pages=pages
+            step, cut_through=reviewed.last, earlier=self.so_far, pages=pages
         )
         attachment = await attach(step, pdf=pages.pdf)
-        verified = await ask_verifier(
-            step, answer=answer, attachment=attachment, request=request
-        )
+        try:
+            verified = await ask_verifier(
+                step, answer=answer, attachment=attachment, request=request
+            )
+        except ProviderError as error:
+            if not error.context_window_exceeded:
+                raise
+            return error
         self._keep(
-            _kept_answer(answer=answer, attempts=surveyed.attempts, verified=verified),
+            _kept_answer(answer=answer, attempts=reviewed.attempts, verified=verified),
             pages=pages,
             request=request,
             transport=verified.attachment.transport,
         )
+        return None
 
-    async def survey(self, pages: PdfRange) -> None:
+    async def survey(self, pages: PdfRange) -> ProviderError | None:
         """Survey the range, and have the verifier review it when it is on.
+
+        When the verifier's request about the range is too long, the verifier
+        reviews the range's accepted answer in two halves the same way.
 
         Parameters
         ----------
         pages
             The range's pages, cut from the PDF.
 
+        Returns
+        -------
+        ProviderError | None
+            The provider's error when the survey's request was too long, or ``None``
+            when the range's answer was kept.
+
         Raises
         ------
         ProviderError
-            If a request fails, such as for being longer than the model's context
-            window.
+            If a request fails for another reason, or a verifier's request about one
+            page is too long.
         SurveyError
             If the model or the verifier gives no usable answer.
         """
@@ -252,29 +334,63 @@ class _InRanges:
         step = self.step
         logger.info("{name}: surveying {pages}", name=step.pdf.name, pages=pages.label)
         request = _range_request(
-            step, earlier=self.so_far, from_whole=False, pages=pages
+            step, cut_through=None, earlier=self.so_far, pages=pages
         )
-        surveyed = await ask_model(step, request=request)
-        verified = (
-            await ask_verifier(
+        try:
+            surveyed = await ask_model(step, request=request)
+        except ProviderError as error:
+            if not error.context_window_exceeded:
+                raise
+            return error
+        self.surveyor_attempts += surveyed.attempts
+        if not step.config.verify_survey:
+            self._keep(
+                _kept_answer(
+                    answer=surveyed.answer, attempts=surveyed.attempts, verified=None
+                ),
+                pages=pages,
+                request=request,
+                transport=surveyed.attachment.transport,
+            )
+            return None
+        try:
+            verified = await ask_verifier(
                 step,
                 answer=surveyed.answer,
                 attachment=surveyed.attachment,
                 request=request,
             )
-            if step.config.verify_survey
-            else None
-        )
-        self.surveyor_attempts += surveyed.attempts
-        last = surveyed if verified is None else verified
+        except ProviderError as error:
+            _raise_unless_cut(error, first=pages.first, last=pages.last)
+            logger.info(
+                "{name}: the verifier's request about {pages} is too long for the "
+                "survey model, {setting}, so the verifier reviews that range's answer "
+                "in two halves",
+                name=step.pdf.name,
+                pages=pages.label,
+                setting=step.config.survey_model.setting,
+            )
+            reviewed = _Reviewed(
+                answer=surveyed.answer,
+                attempts=surveyed.attempts,
+                first=pages.first,
+                last=pages.last,
+            )
+            await self.each(
+                ask=partial(self.review, reviewed=reviewed),
+                first=pages.first,
+                last=pages.last,
+            )
+            return None
         self._keep(
             _kept_answer(
                 answer=surveyed.answer, attempts=surveyed.attempts, verified=verified
             ),
             pages=pages,
             request=request,
-            transport=last.attachment.transport,
+            transport=verified.attachment.transport,
         )
+        return None
 
 
 @dataclass(frozen=True)
@@ -321,6 +437,28 @@ class _Outcome:
     ranges: list[SurveyRange]
     transport: PdfTransport
     verification: SurveyVerification | None
+
+
+@dataclass(frozen=True)
+class _Reviewed:
+    """An accepted answer that the verifier reviews in page ranges.
+
+    Attributes
+    ----------
+    answer
+        The surveyor's accepted answer, about the whole PDF or a range of it.
+    attempts
+        How many answers the surveyor gave for it.
+    first
+        The first page it covers.
+    last
+        The last page it covers, inclusive.
+    """
+
+    answer: SurveyAnswer
+    attempts: int
+    first: int
+    last: int
 
 
 def _accepted(verification: SurveyVerification | None) -> bool:
@@ -471,58 +609,6 @@ def _directions(
         DirectionRange(direction=default, first_page_index=start, last_page_index=end)
         for start, end in _uncovered(ranges, first=first, last=last)
     ]
-
-
-async def _each_range(
-    step: SurveyStep, ask: Callable[[PdfRange], Awaitable[None]]
-) -> None:
-    """Ask about the PDF's pages in two ranges in order, cutting in two each too long.
-
-    Each range is cut from the PDF into a temporary PDF of its own. A range whose
-    request is longer than the model's context window is cut in two, the first half
-    taking the extra page, and its halves are asked in its place.
-
-    Parameters
-    ----------
-    step
-        The survey's settings, facts, model and PDF.
-    ask
-        Asks about one range, raising the provider's error when a request fails.
-
-    Raises
-    ------
-    ProviderError
-        If a request fails for another reason, or a request about one page is too
-        long.
-    """
-
-    pdf = step.pdf
-    pending = _halves(0, pdf.page_count - 1)
-    with TemporaryDirectory(prefix="pydelity-survey-") as folder:
-        async with PdfWorker(pdf.path) as worker:
-            while pending:
-                first, last = pending.pop(0)
-                pages = await worker.call(
-                    partial(
-                        cut_pages,
-                        first=first,
-                        folder=Path(folder),
-                        last=last,
-                        source=pdf,
-                    )
-                )
-                try:
-                    await ask(pages)
-                except ProviderError as error:
-                    _raise_unless_cut(error, first=first, last=last)
-                    logger.info(
-                        "{name}: the request about {pages} is too long for the survey "
-                        "model, {setting}, so those pages are cut in two",
-                        name=pdf.name,
-                        pages=pages.label,
-                        setting=step.config.survey_model.setting,
-                    )
-                    pending[:0] = _halves(first, last)
 
 
 def _halves(first: int, last: int) -> list[tuple[int, int]]:
@@ -718,6 +804,45 @@ def _languages(answer: SurveyAnswer, user_languages: list[str]) -> list[str]:
     return languages
 
 
+@asynccontextmanager
+async def _page_cutter(
+    pdf: PdfInfo,
+) -> AsyncGenerator[Callable[[int, int], Awaitable[PdfRange]]]:
+    """Open the PDF to cut ranges of its pages into PDFs of their own.
+
+    The ranges are cut on a `PdfWorker` into a temporary folder, which is removed
+    with them when the block ends.
+
+    Parameters
+    ----------
+    pdf
+        The PDF.
+
+    Yields
+    ------
+    Callable[[int, int], Awaitable[PdfRange]]
+        Cuts the pages from a first to a last page, inclusive.
+    """
+
+    with TemporaryDirectory(prefix="pydelity-survey-") as folder:
+        async with PdfWorker(pdf.path) as worker:
+
+            async def cut(first: int, last: int) -> PdfRange:
+                """Cut pages ``first`` to ``last`` into a PDF of their own."""
+
+                return await worker.call(
+                    partial(
+                        cut_pages,
+                        first=first,
+                        folder=Path(folder),
+                        last=last,
+                        source=pdf,
+                    )
+                )
+
+            yield cut
+
+
 def _raise_unless_cut(error: ProviderError, *, first: int, last: int) -> None:
     """Raise a request's error unless the request was too long and can be cut in two.
 
@@ -795,7 +920,11 @@ def _range_answer(
 
 
 def _range_request(
-    step: SurveyStep, *, earlier: SurveyAnswer | None, from_whole: bool, pages: PdfRange
+    step: SurveyStep,
+    *,
+    cut_through: int | None,
+    earlier: SurveyAnswer | None,
+    pages: PdfRange,
 ) -> SurveyRequest:
     """Build a request about a range of pages, with its text, checks and hints.
 
@@ -803,13 +932,14 @@ def _range_request(
     ----------
     step
         The survey's settings, facts, model and PDF.
+    cut_through
+        For a range the verifier reviews, cut from a larger accepted answer, the
+        last page that answer covers; ``None`` for a range the surveyor is asked
+        about. That answer accounts for the repeated lines up to its last page, so
+        the request lists them, and its text leaves out the survey so far, which
+        the answer holds.
     earlier
         The survey of the pages before the range, or ``None`` for the first range.
-    from_whole
-        Whether the request's answer is cut from an answer about the whole PDF, whose
-        fields that describe the whole document account for every repeated line.
-        The request then lists every repeated line, and its text leaves out the
-        survey so far, which the answer holds.
     pages
         The range's pages, cut from the PDF.
 
@@ -824,9 +954,8 @@ def _range_request(
     config, facts = step.config, step.facts.facts
     first, last = pages.first, pages.last
     page_count = len(facts.pages)
-    measured = range_facts(facts, first=first, last=last)
-    if from_whole:
-        measured = measured.model_copy(update={"repeated_lines": facts.repeated_lines})
+    lines_through = last if cut_through is None else cut_through
+    measured = range_facts(facts, first=first, last=last, lines_through=lines_through)
     span = PageSpan(first=first, last=last, page_count=page_count)
 
     def checks(answer: SurveyAnswer) -> dict[SurveyCheckName, list[CheckFailure]]:
@@ -854,10 +983,10 @@ def _range_request(
             instructions=config.advanced.survey.instructions,
             languages=config.languages,
             last=last,
-            lines_through=page_count - 1 if from_whole else last,
+            lines_through=lines_through,
             page_count=page_count,
             repeated_lines=measured.repeated_lines,
-            so_far=None if from_whole else earlier,
+            so_far=earlier if cut_through is None else None,
         ),
     )
 
@@ -925,8 +1054,15 @@ async def _review_in_ranges(step: SurveyStep, *, surveyed: ModelSurvey) -> _Outc
         Every range's kept answer joined, with each range's entry.
     """
 
-    in_ranges = _InRanges(step)
-    await _each_range(step, partial(in_ranges.review, surveyed=surveyed))
+    last = step.pdf.page_count - 1
+    reviewed = _Reviewed(
+        answer=surveyed.answer, attempts=surveyed.attempts, first=0, last=last
+    )
+    async with _page_cutter(step.pdf) as cut:
+        in_ranges = _InRanges(step, cut=cut)
+        await in_ranges.each(
+            ask=partial(in_ranges.review, reviewed=reviewed), first=0, last=last
+        )
     return in_ranges.outcome(attempts=surveyed.attempts)
 
 
@@ -1015,8 +1151,11 @@ async def _survey_in_ranges(step: SurveyStep) -> _Outcome:
         Every range's kept answer joined, with each range's entry.
     """
 
-    in_ranges = _InRanges(step)
-    await _each_range(step, in_ranges.survey)
+    async with _page_cutter(step.pdf) as cut:
+        in_ranges = _InRanges(step, cut=cut)
+        await in_ranges.each(
+            ask=in_ranges.survey, first=0, last=step.pdf.page_count - 1
+        )
     return in_ranges.outcome(attempts=in_ranges.surveyor_attempts)
 
 

@@ -813,14 +813,14 @@ class SurveyRange(_Output):
     """One range of pages that the survey asked about, or reviewed, on its own.
 
     The survey goes in page ranges when its request with the whole PDF is longer
-    than the model's context window, and the verifier reviews the survey in page
-    ranges when its own request with the whole PDF is.
+    than the model's context window. The verifier reviews an accepted answer in page
+    ranges when its own request about the answer's pages is too long.
     """
 
     attempts: int
     """How many answers the model that gave the range's kept answer gave: the
-    surveyor's for the range, or for the whole PDF when the range was cut from its
-    answer for the verifier, and the verifier's when its correction was kept."""
+    surveyor's for the range, or for the larger range or whole PDF the range was cut
+    from for the verifier, and the verifier's when its correction was kept."""
 
     checks: list[CheckResult]
     """The result of each check on the range's kept answer, C1 to C8 in order, with

@@ -490,7 +490,7 @@ async def measure_facts(
     return result
 
 
-def range_facts(facts: Facts, *, first: int, last: int) -> Facts:
+def range_facts(facts: Facts, *, first: int, last: int, lines_through: int) -> Facts:
     """Keep the facts a survey request about a range of pages is sent and checked with.
 
     Parameters
@@ -501,14 +501,18 @@ def range_facts(facts: Facts, *, first: int, last: int) -> Facts:
         The range's first page (0-based).
     last
         The range's last page, inclusive.
+    lines_through
+        The last page whose repeated lines are kept: ``last`` for a request to the
+        surveyor, or the last page of the answer a range the verifier reviews is cut
+        from.
 
     Returns
     -------
     Facts
         The facts of the range's pages: its pages, its printed-number ranges cut to
         it, the bookmarks and form fields on its pages, and every repeated line found
-        on pages 0 to ``last``, with only those pages. The form, the structure tags
-        and the facts that could not be read are kept as they are.
+        on pages 0 to ``lines_through``, with only those pages. The form, the
+        structure tags and the facts that could not be read are kept as they are.
     """
 
     numbering = []
@@ -527,7 +531,7 @@ def range_facts(facts: Facts, *, first: int, last: int) -> Facts:
             )
     lines = []
     for line in facts.repeated_lines:
-        pages = [page for page in line.pages if page <= last]
+        pages = [page for page in line.pages if page <= lines_through]
         if pages:
             lines.append(line.model_copy(update={"pages": pages}))
     return facts.model_copy(

@@ -1463,7 +1463,20 @@ Evidence (2026-12-08, working tree on `a6b78be`; tools from `.venv/bin`):
     4-7 with the answer cut to each. `ranges` has the two reviews, top-level
     `verification` is `null`, the page numbering is clipped to 0-3 and 4-7, and
     every check passes.
-  - Reruns of the last two folders with the same settings: `Survey reused`, 0
+  - Surveyor limit 3, verifier limit 1, correcting every range after the
+    first: each two-page range is surveyed once, its verifier request gets 400,
+    and the verifier reviews that range's kept answer in two one-page halves; no
+    range is surveyed again (requests 0-7, 0-3, 0-1, then verifier 0-1 (400),
+    0-0, 1-1, and so on). `ranges` has eight one-page reviews, `attempts` 1
+    each; the combined checks pass with `attempts` 4, and each correction
+    carries the earlier ones' notes.
+  - Surveyor whole PDF, verifier limit 1: the verifier's review of the whole
+    answer halves down to one page (0-7, 0-3, 0-1 rejected, then 0-0, 1-1, ...),
+    eight reviews in `ranges`.
+  - Surveyor limit 3, verifier limit 0: the verifier's one-page request 0-0
+    gets 400 and the survey stops with the one-page `ProviderError` for the
+    verifier; no range is surveyed again and no `pdf_survey.json` is written.
+  - Reruns of the folders above with the same settings: `Survey reused`, 0
     model requests.
   - `irs_form_1040_1950.pdf` (4 pages), limit 0: requests 0-3, 0-1 and 0-0 get
     400, and the survey stops with
@@ -1476,8 +1489,9 @@ Evidence (2026-12-08, working tree on `a6b78be`; tools from `.venv/bin`):
     the fixture's answer clipped to it, and every step completes.
 - With no rejection the survey's and verifier's texts are those of `a6b78be`:
   `survey_pdf`, `verify_survey` and the facts summary, against HEAD's modules,
-  give the same system and user messages for the six PDFs above with and without
-  instructions and languages (24 pairs).
+  give the same system and user messages for the facts of every run above (13
+  `pdf_facts.json` of four PDFs), with and without instructions and languages
+  (52 pairs).
 
 **Implementation Notes**
 
@@ -1490,12 +1504,14 @@ Evidence (2026-12-08, working tree on `a6b78be`; tools from `.venv/bin`):
   with `attach_pdf`; uploads of range PDFs are recorded in `uploads.json` by
   their own SHA-256 like any PDF. Their ledger wrapper is
   `LedgerModel.for_range`, so holds count the range's pages.
-- When the verifier's request about a range is too long, the range is cut in two
-  and both halves are surveyed again, so every range entry has its own survey
-  and review. The design names this case only for the whole PDF.
-- A range cut from the whole PDF's answer for the verifier lists every repeated
-  line, since the answer accounts for all of them, and its text leaves out the
-  survey so far, which the answer holds.
+- When the verifier's request about a range is too long, the verifier reviews
+  that range's kept answer in two halves, as it does for the whole PDF's
+  answer, and the range is not surveyed again (the user's choice, 2026-12-08).
+  The design names this case only for the whole PDF. Each reviewed half has its
+  own entry in `ranges`, with the range survey's `attempts`.
+- A range cut from a larger answer for the verifier lists the repeated lines up
+  to that answer's last page, since the answer accounts for them, and its text
+  leaves out the survey so far, which the answer holds.
 - `validators.run_range_checks` and `PageSpan` bound C2, C3, C4 and C6 to the
   range and run C1, C5, C7 and C8 on the survey so far. `compare_with_hints`
   takes the PDF's page count when given a range's facts. `facts.range_facts`
