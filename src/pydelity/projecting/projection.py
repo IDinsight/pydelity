@@ -78,7 +78,6 @@ from pydelity.projecting.places import (
     make_windows,
     place_furniture,
     place_units,
-    printed_texts,
 )
 from pydelity.projecting.prompts import (
     PROMPT_VERSION,
@@ -120,20 +119,23 @@ from pydelity.utils.prompts import PromptPair
 from pydelity.verifying.prompts import json_line
 
 # The characters of the answer form of a schema the domain schema has yet to
-# propose, for the estimate. It is not measured yet.
-_TYPICAL_FORM_CHARS = 8_000
+# propose, for the estimate. The forms of 11 real documents' schemas ran from 13,000
+# to 133,000 characters, about 41,000 in the middle.
+_TYPICAL_FORM_CHARS = 40_000
 
-# The printed characters of a typical window, for counting windows before the notes
-# exist. It is not measured yet. A window holds the units of one top-level section of
-# the outline.
-_TYPICAL_WINDOW_CHARS = 4_000
+# The printed characters of a typical window, for counting windows before
+# ``document.json`` exists. A window holds the units of one top-level section of the
+# outline. The windows of 11 real documents averaged from 120 to 30,000 printed
+# characters a document, about 7,800 in the middle.
+_TYPICAL_WINDOW_CHARS = 7_800
 
 # A window answer's kind, the start of its answer file's name.
 _WINDOW_KIND = "window"
 
-# Characters of a window's text per printed character, for the estimate before the
-# notes exist. Each unit's line gives its ID, kind, pages and places around its
-# text. The scanned 1965 IRS form in the tests gives about 3.8.
+# Characters of a window's text per printed character, for the estimate before
+# ``document.json`` exists. Each unit's line gives its ID, kind, pages and places
+# around its text. The windows of 11 real documents gave from 2.2 to 19, about 3.8
+# in the middle.
 _WINDOW_TEXT_CHARS_PER_PRINTED_CHAR = 4
 
 # The coverage report's file name in the output folder.
@@ -577,6 +579,24 @@ def _text_sha256(prompts: PromptPair) -> str:
     return f"sha256:{hashlib.sha256(body.encode('utf-8')).hexdigest()}"
 
 
+def _window_limit(config: Config) -> int:
+    """Give the most printed characters a window holds, unless it is one unit.
+
+    Parameters
+    ----------
+    config
+        The run's settings.
+
+    Returns
+    -------
+    int
+        Half of projection's ``max_output_tokens``, since an answer repeats its
+        window's text with the structure around it.
+    """
+
+    return config.advanced.projection.max_output_tokens // 2
+
+
 def _window_uncited(
     window: Window,
     *,
@@ -993,7 +1013,7 @@ def plan_projection(
     for window in make_windows(
         document,
         furniture=furniture,
-        limit=config.advanced.projection.max_output_tokens // 2,
+        limit=_window_limit(config),
         placements=placements,
     ):
         prompts = window_request(window, system_message=system_message, units=units)
@@ -1072,17 +1092,17 @@ def window_request_sizes(plan: ProjectionPlan) -> list[WindowRequestSize]:
     -------
     list[WindowRequestSize]
         One size per window a request is planned for, in window order, answered when
-        only the verifier's review is to be sent.
+        only the verifier's review is to be sent. The shared part is the projector's
+        instructions and the answer format, and the window's own part its text.
     """
 
     answer_format = len(json.dumps(WindowAnswer.model_json_schema()))
     return [
         WindowRequestSize(
             answered=planned.saved is not None,
-            chars=len(planned.request.prompts.system_message)
-            + len(planned.request.prompts.user_message)
-            + answer_format,
+            own_chars=len(planned.request.prompts.user_message),
             printed_chars=planned.request.window.chars,
+            shared_chars=len(planned.request.prompts.system_message) + answer_format,
         )
         for planned in plan.pending
     ]
@@ -1097,11 +1117,13 @@ def window_request_sizes_before_notes(
 ) -> list[WindowRequestSize]:
     """Size projection's requests before ``schema_notes.json`` exists.
 
-    The reading flow's printed characters, or the text layer's before
-    ``document.json`` exists, are split into windows of about `_TYPICAL_WINDOW_CHARS`
-    each. A window's text is counted as `_WINDOW_TEXT_CHARS_PER_PRINTED_CHAR`
-    characters for each printed one. The answer form is the given schema's, or
-    `_TYPICAL_FORM_CHARS` long when the domain schema is to propose one.
+    With ``document.json``, the windows are made by the window rules, with every unit
+    of the reading flow placed and no page furniture sent, and each window's text is
+    measured. Before it exists, the text layer's printed characters are split into
+    windows of about `_TYPICAL_WINDOW_CHARS` each, and a window's text is counted as
+    `_WINDOW_TEXT_CHARS_PER_PRINTED_CHAR` characters for each printed one. The answer
+    form is the given schema's, or `_TYPICAL_FORM_CHARS` long when the domain schema
+    is to propose one.
 
     Parameters
     ----------
@@ -1122,19 +1144,11 @@ def window_request_sizes_before_notes(
         and none for a document with no unit in its reading flow.
     """
 
-    if document is None:
-        printed = sum(page.text.chars for page in facts.pages)
-    elif not document.units:
-        return []
-    else:
-        printed = sum(
-            len(text.text) for unit in document.units for text in printed_texts(unit)
-        )
     if schema is None:
         citation, form = citation_property({}), _TYPICAL_FORM_CHARS
     else:
         citation, form = citation_property(schema), len(json_line(answer_form(schema)))
-    fixed = (
+    shared = (
         len(
             projector_instructions(
                 config.advanced.projection.instructions, citation=citation, form={}
@@ -1143,13 +1157,37 @@ def window_request_sizes_before_notes(
         + form
         + len(json.dumps(WindowAnswer.model_json_schema()))
     )
-    count = max(1, math.ceil(printed / _TYPICAL_WINDOW_CHARS))
-    share = printed // count
+    if document is None:
+        printed = sum(page.text.chars for page in facts.pages)
+        count = max(1, math.ceil(printed / _TYPICAL_WINDOW_CHARS))
+        share = printed // count
+        return [
+            WindowRequestSize(
+                answered=False,
+                own_chars=share * _WINDOW_TEXT_CHARS_PER_PRINTED_CHAR,
+                printed_chars=share,
+                shared_chars=shared,
+            )
+            for _ in range(count)
+        ]
+    placements = [
+        Placement(outcome="placed", path=None, reason=None, section=None, unit=unit.id)
+        for unit in document.units
+    ]
+    units = {unit.id: unit for unit in [*document.units, *document.furniture]}
     return [
         WindowRequestSize(
             answered=False,
-            chars=fixed + share * _WINDOW_TEXT_CHARS_PER_PRINTED_CHAR,
-            printed_chars=share,
+            own_chars=len(
+                window_request(window, system_message="", units=units).user_message
+            ),
+            printed_chars=window.chars,
+            shared_chars=shared,
         )
-        for _ in range(count)
+        for window in make_windows(
+            document,
+            furniture=[],
+            limit=_window_limit(config),
+            placements=placements,
+        )
     ]

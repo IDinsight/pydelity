@@ -7,7 +7,7 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 `Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION`
 `Current Increment`: `NONE`
 
 ## Implementation Contract
@@ -3156,7 +3156,7 @@ tools run from `.venv/bin`, since the sandbox blocks uv's cache):
 
 ### DEV-028 — Projection's estimate for whole-record windows
 
-`Status`: `PENDING` `Depends On`: `DEV-027` `Acceptance`: `AC-024`
+`Status`: `DONE` `Depends On`: `DEV-027` `Acceptance`: `AC-024`
 
 **Goal**
 
@@ -3204,6 +3204,83 @@ tests that read the estimate (failures that assert the old pricing listed), the
 doctests of `costs/`, and a scratch script that runs the estimate on copies of
 the 11 test runs (whole, without `schema_notes.json`, and without
 `document.json`) and prints each estimate beside the run's projection spend.
+
+Evidence (2026-12-10, working tree on `8a91c3d`, DEV-027's commit, with this step
+uncommitted; the tools run from `.venv/bin`, and `just` outside the sandbox, which
+blocks uv's cache):
+
+- `ruff check src tests`, `ruff format --check src` (92 files), `ty check` and
+  `interrogate src` (100%): passed.
+- `pytest tests/pydelity/costs tests/pydelity/projecting --doctest-modules src/pydelity/costs src/pydelity/projecting -q`:
+  66 passed, 16 failed, the 16 DEV-027 lists. The new `price_usage` example
+  (1,000,000 cache-read tokens on `anthropic:claude-opus-5-5`, 0.2 USD) passes.
+- `KEEP_GOING=1 just test`: 522 passed, 26 failed, the same 26 DEV-027 lists;
+  docstring examples 83 passed, 1 skipped. No test asserts projection's old
+  pricing, so none fails for this step.
+- `just build`: the wheel and sdist built, `twine check --strict` passed and the
+  description is within 512 characters.
+- A scratch script (outside the repository) estimated projection on the 11
+  record-window test runs with the default settings (Opus 5.5, 8 concurrent
+  requests, no verifier), from an empty output folder holding only
+  `document.json`, and set each beside the run's projection spend in its
+  `cost.jsonl` (54.70 USD in all):
+
+  | Run | Spent | Estimate (windows) | Before notes (windows) | Before `document.json` (windows) | No schema yet |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | Afrikaans | 11.55 | 6.63 (26) | 6.60 (27) | 4.79 (18) | 4.00 |
+  | BLS slides | 0.73 | 0.70 (16) | 0.68 (16) | 0.17 (1) | 0.18 |
+  | CAPS | 5.54 | 6.96 (9) | 6.95 (10) | 7.05 (32) | 6.93 |
+  | gpf_reading | 7.51 | 9.76 (16) | 9.88 (17) | 9.77 (43) | 9.21 |
+  | Pulaar | 17.96 | 18.40 (400) | 18.14 (400) | 8.26 (37) | 8.03 |
+  | IMNCI | 6.60 | 5.03 (16) | 4.96 (16) | 4.34 (20) | 4.41 |
+  | W-9 | 0.98 | 1.15 (4) | 1.14 (4) | 1.16 (5) | 1.08 |
+  | Arabic | 0.21 | 0.32 (2) | 0.27 (1) | 0.30 (2) | 0.34 |
+  | Chinese | 0.19 | 0.18 (2) | 0.13 (1) | 0.13 (1) | 0.16 |
+  | Gazette | 0.27 | 0.17 (3) | 0.12 (2) | 0.06 (1) | 0.07 |
+  | Wolof | 3.17 | 2.25 (7) | 2.24 (7) | 2.15 (9) | 2.14 |
+  | All | 54.70 | 51.55 | 51.10 | 38.17 | 36.57 |
+
+  The estimate is 0.57 to 1.48 of each run's spend, 0.94 in all, where the
+  design expected about 58 USD, 0.69 to 1.69. Pricing the test's own windows
+  (rebuilt as in DEV-027) by the new rule gives 51.66, so the gap with the
+  design's figure comes from counting input at `PROMPT_CHARS_PER_TOKEN`, not from
+  the new windows. The runs spent more than the estimate where their answers
+  took more than one output token per printed character (Afrikaans 1.38, Wolof
+  1.36, IMNCI 1.19), where answers were sent back (Afrikaans 7), and on cache
+  writes, which Anthropic charges at 1.25 times the input price and the estimate
+  prices at the input price. They spent less where answers took about half a
+  token per printed character (CAPS, gpf_reading, W-9).
+- The same estimate with the verifier on: IMNCI 10.86 USD for 5.03 and 96
+  requests at most for 48; Pulaar 39.72 for 18.40, and 2,400 for 1,200.
+- Before the notes, the windows follow the run's within one or two (an entry
+  that leaves units out, or page furniture with its own entry, changes the
+  count). Before `document.json`, the count comes from the text layer, and is
+  far off for documents of many small top-level sections (BLS 1 for 16, Pulaar
+  37 for 400) and for long ones (gpf_reading 43 for 16).
+
+**Implementation Notes**
+
+- `price_usage` and the budget's `_price` take `cache_read_tokens`, 0 unless
+  given, counted inside `input_tokens` as `genai-prices` and `_config_price`
+  count it. No cache write is priced.
+- The verifier's request is priced with the projector's shared length; its
+  instructions run about 1,350 characters longer (Pulaar, IMNCI, W-9).
+- Constants: `TYPICAL_WINDOW_OUTPUT_TOKENS` is 1,000 (design). Measured on the
+  11 runs' new windows: `_TYPICAL_WINDOW_CHARS` is 7,800, the middle of the
+  runs' average window (the design's 6,400 came from the test's windows);
+  `_TYPICAL_FORM_CHARS` is 40,000 (forms ran from 13,000 to 133,000 characters,
+  about 41,000 in the middle; it was 8,000); `_WINDOW_TEXT_CHARS_PER_PRINTED_CHAR`
+  stays 4 (2.2 to 19, about 3.8 in the middle), now used only before
+  `document.json` exists. Before the notes, each window's text is measured with
+  `window_request`.
+- `_window_limit` gives `max_output_tokens // 2` to both `plan_projection` and
+  the count before the notes.
+- For Tester: no test checks projection's estimate by amount. The estimate tests
+  can use `price_usage` with cache reads, the first `concurrent_requests` windows
+  asked at the input price, and one output token per printed character plus
+  1,000.
+- For Documenter: the costs guide's description of projection's estimate
+  changes, with its cache reads.
 
 ---
 
@@ -3472,6 +3549,11 @@ the 11 test runs (whole, without `schema_notes.json`, and without
   (design **Risks**).
 - Approval (2026-12-10): the user approved DEV-027 and DEV-028 and asked to
   start DEV-027.
+- Continue (2026-12-10): after DEV-027's stepwise pause, the user asked to start
+  DEV-028.
+- DEV-028 is `DONE` (2026-12-10). Every approved step is `DONE` and the plan is
+  `COMPLETE`. Frame 2's rerun continues with full verification in `TESTING`, then
+  `REVIEWING_IMPLEMENTATION`, before it resumes `DOCUMENTING`.
 
 ### Suspended Assignment 1
 

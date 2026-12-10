@@ -117,11 +117,13 @@ TYPICAL_TRANSLATION_OUTPUT_TOKENS = 8_000
 # estimate.
 TYPICAL_VERDICT_OUTPUT_TOKENS = 3_000
 
-# The output tokens of a typical window answer beyond its text, thinking included,
-# for the estimate. It is not measured yet. An answer repeats the window's printed
-# text, counted at `TEXT_CHARS_PER_OUTPUT_TOKEN`, inside the schema's structure, with
-# the places each value cites.
-TYPICAL_WINDOW_OUTPUT_TOKENS = 4_000
+# The output tokens of a window answer beyond one per printed character of the window,
+# thinking included, for the estimate. An answer repeats the window's printed text
+# inside the schema's structure, with the places each value cites. On 11 real
+# documents, windows over 10,000 printed characters took from 0.33 to 1.8 output
+# tokens per printed character, and small windows more, since an answer's structure
+# costs tokens whatever its text.
+TYPICAL_WINDOW_OUTPUT_TOKENS = 1_000
 
 # Returns whether a run may exceed max_cost, given the warning's details.
 type OverMaxCostDecision = Callable[[MaxCostWarning], bool]
@@ -160,16 +162,24 @@ def _over_message(
 
 
 def _price(
-    *, config: Config, input_tokens: int, model: str, output_tokens: int
+    *,
+    cache_read_tokens: int = 0,
+    config: Config,
+    input_tokens: int,
+    model: str,
+    output_tokens: int,
 ) -> Decimal | None:
     """Price one request's token counts.
 
     Parameters
     ----------
+    cache_read_tokens
+        The request's input tokens read from the prompt cache, counted in
+        `input_tokens` too.
     config
         The run's settings, for any price overrides.
     input_tokens
-        The request's input tokens.
+        The request's input tokens, cache reads included.
     model
         The model, as ``<provider>:<model-id>``.
     output_tokens
@@ -182,6 +192,7 @@ def _price(
     """
 
     return price_usage(
+        cache_read_tokens=cache_read_tokens,
         input_tokens=input_tokens,
         model=model,
         output_tokens=output_tokens,
@@ -541,17 +552,20 @@ class WindowRequestSize:
     answered
         Whether the window's answer is saved, so only the verifier's request is
         needed.
-    chars
-        The projector's instructions, with the answer form, the window's text and
-        the answer format, in characters.
+    own_chars
+        The window's text, in characters.
     printed_chars
         The printed characters of the window's units, which an answer's text roughly
         matches.
+    shared_chars
+        The part of the request every window sends alike, the projector's
+        instructions with the answer form and the answer format, in characters.
     """
 
     answered: bool
-    chars: int
+    own_chars: int
     printed_chars: int
+    shared_chars: int
 
 
 def estimate_assembly(  # noqa: PLR0913 - the sizes of each kind of request
@@ -851,16 +865,18 @@ def estimate_projection(
 ) -> StepEstimate:
     """Estimate what projection will cost, before anything is spent.
 
-    Each request's input tokens are its size divided by `PROMPT_CHARS_PER_TOKEN`.
-    The expected cost is one projector request per window whose answer is not saved.
-    Its output is the window's printed characters divided by
-    `TEXT_CHARS_PER_OUTPUT_TOKEN`, plus `TYPICAL_WINDOW_OUTPUT_TOKENS`, up to
+    Each request's input tokens are its characters divided by
+    `PROMPT_CHARS_PER_TOKEN`. The expected cost is one projector request per window
+    whose answer is not saved. The part of the request every window sends alike is
+    priced at the input price for the first ``concurrent_requests`` of them, and as a
+    cache read for the others, which the provider serves from its prompt cache. The
+    window's own text is priced at the input price. The output is one token per
+    printed character of the window plus `TYPICAL_WINDOW_OUTPUT_TOKENS`, up to
     ``max_output_tokens``. While projection's verifier is on, each window also has
-    one verifier request, which sends the same request with the answer added and
-    gives a verdict as long as the answer. The expected cost prices the input at the
-    plain input price, where a provider can charge part of it as a cache read or
-    write, so it can come out lower or higher than what the step pays. The request
-    count is the first request and every check retry of each.
+    one verifier request, priced the same way with the answer added to its own
+    text, and a verdict as long as the answer. Its instructions are counted at the
+    projector's length. The request count is the first request and every check
+    retry of each.
 
     Parameters
     ----------
@@ -868,7 +884,7 @@ def estimate_projection(
         The run's settings, with projection's model and settings.
     windows
         The size of each window to ask for its answer, or whose saved answer the
-        verifier is to review.
+        verifier is to review, in the order they are sent.
 
     Returns
     -------
@@ -881,40 +897,47 @@ def estimate_projection(
     settings = config.advanced.projection
     verify = config.verify_projection
     expected: list[Decimal | None] = []
-    for window in windows:
-        tokens = math.ceil(window.chars / PROMPT_CHARS_PER_TOKEN)
+    asked = 0
+    for reviewed, window in enumerate(windows):
+        shared = math.ceil(window.shared_chars / PROMPT_CHARS_PER_TOKEN)
+        own = math.ceil(window.own_chars / PROMPT_CHARS_PER_TOKEN)
         answer = min(
             settings.max_output_tokens,
-            math.ceil(window.printed_chars / TEXT_CHARS_PER_OUTPUT_TOKEN)
-            + TYPICAL_WINDOW_OUTPUT_TOKENS,
+            window.printed_chars + TYPICAL_WINDOW_OUTPUT_TOKENS,
         )
         if not window.answered:
             expected.append(
                 _price(
+                    cache_read_tokens=(
+                        shared if asked >= settings.concurrent_requests else 0
+                    ),
                     config=config,
-                    input_tokens=tokens,
+                    input_tokens=shared + own,
                     model=model,
                     output_tokens=answer,
                 )
             )
+            asked += 1
         if verify:
             expected.append(
                 _price(
+                    cache_read_tokens=(
+                        shared if reviewed >= settings.concurrent_requests else 0
+                    ),
                     config=config,
-                    input_tokens=tokens + answer,
+                    input_tokens=shared + own + answer,
                     model=model,
                     output_tokens=answer,
                 )
             )
-    asked = sum(not window.answered for window in windows)
-    reviewed = len(windows) if verify else 0
+    reviews = len(windows) if verify else 0
     return StepEstimate(
         breaks=None,
         expected_usd=_sum_or_none(expected),
         model=model,
         name="projection",
         pages=None,
-        requests_max=(asked + reviewed) * (settings.check_retries + 1),
+        requests_max=(asked + reviews) * (settings.check_retries + 1),
         reused=not windows,
         verifier=verify and bool(windows),
     )

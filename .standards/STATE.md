@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -14,8 +14,7 @@
 `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
 `Development`:
 `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Stepwise pause after DEV-027: the user to review it and say whether to continue with DEV-028, the estimate for whole-record windows.`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
@@ -28,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Frame 2 design done: one window per top-level outline section, cut by max_output_tokens // 2 printed characters, filling the schema from the root with the headings above the first unit and the page furniture as context; the way down, record headings, the holding record's heading and the required send-back are removed; identifying places are the window's units and context headings; the root needs no citation; the estimate prices output by printed characters and the shared prefix as a cache read. Build steps 11 and 12 are new, and step 11 names every function, field and constant the removed rules leave unused. Rerun through REVIEWING_IMPLEMENTATION, then resume DOCUMENTING.`
+`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`Frame 2 rerun: DEV-027 (whole-record windows filling the schema from the root, small-window rules removed) and DEV-028 (estimate with cache reads and output by printed characters) are done and the plan is COMPLETE. Full verification next; 26 tests assert the replaced behavior (development plan, DEV-027 evidence). Rerun through REVIEWING_IMPLEMENTATION, then resume DOCUMENTING.`
 
 ## Recovery
 
