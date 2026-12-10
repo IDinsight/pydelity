@@ -1,8 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
-`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
-`PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -28,8 +27,9 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
-`Full verification complete on 8f01c90 with uncommitted Tester test changes for frame 2's rerun of DEV-027 and DEV-028 (verification report). Implementation review is the last rerun state before DOCUMENTING.`
+`Kind`: `RESUME` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`: `NONE`
+`Reason`:
+`Frame 2 closed: the seventh implementation review pass found no material findings on b57c550 (implementation review report). Documenter reruns for AC-031 (fix the generator and commit the regenerated projection-checks.md and cost-jsonl.md now in the working tree), AC-032 (projection and costs guides for whole-record windows and the new estimate), AC-044 and AC-054. AC-038, AC-046 and AC-055 stay with the user's real runs in final review. Frame 1 continues to its RerunThrough DOCUMENTING.`
 
 ## Recovery
 
@@ -41,13 +41,6 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `Reason`:
 `Final review's real runs show four architecture defects in projection: F-005 (records split when a window cannot give or join its record: the Japanese gazette's promulgation keyed by a heading, two Pulaar lesson blocks), F-006 (page furniture is never sent, so content the schema asks for is lost: the gazette's issue, IRS labels, Pulaar week/day/lesson, Afrikaans week labels), F-007 (shape never sends back an answer missing a required property with no empty value, so domain.json fails its schema with no retry), F-008 (records from different windows citing the same context heading merge: IMNCI's 182 chart sections become 11). See the final-deliverable review.`
 `ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
-
-### Frame 2
-
-`From`: `DOCUMENTING` `Owner`: `ARCHITECTING` `FailureType`: `ARCHITECTURE`
-`Reason`:
-`User rework: projection fills the schema from the root in one window per record (the sections under one top-level outline section, cut by expected answer size), with the headings above each window as context, and drops the rules that rebuild records from small windows. See the request's last addition.`
-`ResumeAt`: `DOCUMENTING` `RerunThrough`: `REVIEWING_IMPLEMENTATION`
 
 ## Outstanding Obligations
 

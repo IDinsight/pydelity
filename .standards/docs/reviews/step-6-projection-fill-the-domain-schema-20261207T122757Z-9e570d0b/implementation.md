@@ -11,181 +11,188 @@ ReviewKind: IMPLEMENTATION
 
 ## Assessed Inputs and Scope
 
-This is the sixth pass, the last rerun state of recovery frame 2 (the user's
-rework from `DOCUMENTING`, owner `SCOPING`, `RerunThrough`
-`REVIEWING_IMPLEMENTATION`, `ResumeAt` `DOCUMENTING`). Frame 1 stays below it
-(the final review's `final-deliverable.md#F-005` to `#F-008`, in this folder,
-`RerunThrough` `DOCUMENTING`, `ResumeAt` `REVIEWING_FINAL`). The fifth pass
-ended on `fc7ad25` with no open finding. Since then the scope added work item
-12 and AC-052 to AC-056 and retired AC-051, the design added decisions 12 and 13
-and build steps 9 and 10, and Developer built DEV-023 to DEV-026 (with DEV-024's
-frame 3 correction).
+This is the seventh pass, the last rerun state of recovery frame 2 (the user's
+rework from `DOCUMENTING`, now owned by `ARCHITECTING`, `FailureType`
+`ARCHITECTURE`, `RerunThrough` `REVIEWING_IMPLEMENTATION`, `ResumeAt`
+`DOCUMENTING`). Frame 1 stays below it (the final review's
+`final-deliverable.md#F-005` to `#F-008`, in this folder, `RerunThrough`
+`DOCUMENTING`, `ResumeAt` `REVIEWING_FINAL`). The sixth pass ended on `2dfadf7`
+with no open finding. Since then the user asked for whole-record windows that
+fill the schema from the root; the design was revised, Developer built DEV-027
+and DEV-028, and Tester reverified.
 
 - Cycle mode `STANDARD`, completion policy `FULL_DELIVERABLE`, project mode
   `BROWNFIELD`. Current acceptance set: AC-001 to AC-036, AC-038, AC-041 to
-  AC-050, AC-052 to AC-056. Retired: AC-037, AC-039, AC-040, AC-051.
-- Contract (git blob, first 12 characters):
+  AC-050, AC-052 to AC-056. Retired: AC-037, AC-039, AC-040, AC-051. The scope
+  did not change since the sixth pass.
+- Contract (git blob, first 12 characters; each equals HEAD):
   - Scope
     `.standards/docs/scope/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-    `45b1d59fc25c` (was `482815d293b4`): work item 12, AC-056 under work item 1,
-    two new non-goals, AC-051 retired.
+    `45b1d59fc25c` (unchanged).
   - Design
     `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-    `e16afcc1f8c2` (was `5768498b8ec7`): decision 6 (the holding record's
-    heading, identifying places above the node), decisions 12 and 13, record
-    sections and record headings under **Placement and windows**, the heading
-    exception of `shape` and the record-heading rule of `citations` under
-    **Checks**, **Order** under **Merge**, **Proposal rules**, and technical
-    criteria under AC-001, AC-011, AC-012, AC-056, AC-052 and AC-053.
+    `fbeacfdc6819` (was `e16afcc1f8c2`, revised in `3f17d9f`): windows by
+    top-level section cut at the size limit, context of headings above and
+    furniture, every answer filled from the root, the small-window rules
+    (record sections, record headings, way down, holding records) dropped,
+    identifying and ordering places, `shape` and `citations` rewritten, the
+    estimate with cache reads, and build steps 11 and 12.
   - Plan
     `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-    `2e9481dbee4d`: `COMPLETE`, cadence `AFTER_IMPLEMENTATION`, increment
-    `NONE`, DEV-001 to DEV-026 `DONE`.
+    `4868e18ee32e`: `COMPLETE`, cadence `AFTER_IMPLEMENTATION`, increment
+    `NONE`, DEV-001 to DEV-028 `DONE`.
   - Verification report
     `.standards/docs/verification/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-    `985fee4537f8`: `COMPLETE`, `REVERIFY`, purpose `FULL`, target `NONE`, on
-    `0822570`.
+    `a679b3e1c961`: `COMPLETE`, `REVERIFY`, purpose `FULL`, target `NONE`, on
+    `8f01c90` with the tests later committed in `b57c550`.
   - Final review `final-deliverable.md` in this folder `e1396726d262`;
     documentation record
     `.standards/docs/documentation/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
     `ff31a941ee1d`; context `.standards/CONTEXT.md` `f1ed59cd42a7`. All three
-    unchanged since the fifth pass.
-- Range: `fc7ad25..5412135` on `tz6/step6`. Code changes: `80d42da` (DEV-023),
-  `376501e` (DEV-024), `d56c87e` (DEV-025), `27ddc55` (DEV-026), `0822570`
-  (DEV-024's frame 3 correction). Tests: `b97964d`. The rest are scope, design,
-  plan, verification and `STATE.md` commits. `5412135` changes only the
-  verification report and `STATE.md`, so `src` and `tests` at HEAD are those of
-  `0822570`, the tree Tester verified. The `STATE.md` moves since `14a3c00` are
-  legal: frame 2 pushed by the user's rework from `DOCUMENTING`, frames 3 and 4
-  pushed and popped through Scoper and Architect, frame 2 given `RerunThrough`
-  `REVIEWING_IMPLEMENTATION`, Architect's frame 3 corrections popped with no
-  rerun, `DEVELOPING` to `TESTING`, frame 3 from `TESTING` to `DEVELOPING` and
-  back, then here. The tree is clean apart from this report.
-- Source blobs at HEAD: `projecting/places.py` `00a5125a572f`,
-  `projecting/validators.py` `7f6fdcce0d5d`, `projecting/merging.py`
-  `7db1862995c0`, `projecting/prompts.py` `418acb774f21`,
-  `proposing/prompts.py` `c66dad5e08c4`; `projecting/projection.py`
-  `4dea03d26a97` (unchanged). Tests: `tests/pydelity/projecting/test_projection.py`
-  `f3b1f1d5efe0`, `tests/pydelity/projecting/conftest.py` `d7c935989775`,
-  `tests/pydelity/proposing/test_domain_schema.py` `797bb8b09005`.
-- Real-run data, read only, gitignored: the twelve runs under
-  `pydelity-output/real-0.6.0d/default/` (`document.json`,
-  `schema_notes.json`, `domain.json`, `projection/*.json`). Their answers were
-  made before DEV-023 to DEV-026, so they show the new windows, checks and merge
-  on the old answers only.
+    unchanged since the sixth pass.
+- Range: `2dfadf7..b57c550` on `tz6/step6`. `3f17d9f` (design and `STATE.md`),
+  `8a91c3d` (DEV-027), `8f01c90` (DEV-028), `b57c550` (tests, verification
+  report, `STATE.md`). The `STATE.md` moves are legal: frame 2 pushed by the
+  user's rework from `DOCUMENTING`, Architect forward to `DEVELOPING`, the
+  stepwise pause between DEV-027 and DEV-028, `TESTING`, then here.
+  `artifacts/next_cycle_inputs.md` gained the four items the design leaves
+  unfixed, under "Pushed to later steps".
+- Source blobs at HEAD: `projecting/places.py` `857ed76ca895`,
+  `projecting/prompts.py` `c82b0f24fe31`, `projecting/validators.py`
+  `b9159c0aa6e6`, `projecting/merging.py` `89a1ba14f312`,
+  `projecting/projection.py` `4c1b6a44e21f`, `projecting/schemas.py`
+  `79d1326e8ad9`, `projecting/agents.py` `c7b704d0e614`, `projecting/llm.py`
+  `28e5f8cdb3e8`, `costs/budget.py` `a6201d09e128`, `costs/pricing.py`
+  `b64506397fa9`, `pipeline/runner.py` `80d4e0b9ba98`. Tests:
+  `tests/pydelity/projecting/test_projection.py` `718386aeda08`,
+  `tests/pydelity/projecting/conftest.py` `2e9f8a3166a3`,
+  `tests/pydelity/costs/test_budget.py` `b40eb49e4ae0`,
+  `tests/pydelity/test_cli.py` `3e6671b6cabe`,
+  `tests/pydelity/pipeline/test_runner.py` `58d015ff0746`,
+  `tests/pydelity/report/test_html.py` `27b4d86ba32d`, fixture
+  `projection_answers/irs_form_1040a_1965_scan.json` `c921448b948c`. Each
+  matches the verification report.
+- Dirty tree apart from this report: `docs/src/content/docs/reference/cost-jsonl.md`
+  and `reference/projection-checks.md`, changed at 12:34 on 2026-12-10 before
+  my checks, not by me (likely a `just lint` run regenerating them). They are
+  what `scripts/generate_reference_docs.py` writes for HEAD, after Prettier.
+  They are Documenter's files; left as found (AC-031 below).
+- Real-run data, read only, gitignored: the eleven runs with a `document.json`
+  under `pydelity-output/real-0.6.0d/default/` (afrikaans, bls, caps,
+  gpf_reading, pulaar, imnci, w9, arabic, chinese, gazette, wolof) and
+  `records/`. Their answers were made for the old small windows, so they show
+  the new windows, checks and merge on old answers only.
 - User style `.standards/user-styles/reviewer/tony.md` (`f522cb51e7db`): no
-  backwards compatibility. Saved answers and proposals from earlier builds
-  being reused under the new instructions (design **Risks**) is not a finding.
-  No compatibility code was found in the added lines.
+  backwards compatibility. Old window answer files no longer load (the inputs
+  lost `heading_path` and `target`); `load_answers` gives a `damaged_output`
+  warning and asks again. That is a break with the earlier build, not a
+  finding. No compatibility code was found in the added lines.
 - Project references loaded: `NONE` (`.standards/project-references/reviewer/`
   does not exist).
 - Session: this chat began with the Reviewer invocation and holds no authoring
   history. No helper agents were used. Scripts are in
-  `/private/tmp/claude-501/s/387959762364/scratchpad/`. The authoring
+  `/private/tmp/claude-501/s/202023057134/scratchpad/`. The authoring
   sessions' models are not known.
-- Inspected by me: every source change in `fc7ad25..HEAD` (`places.py`:
-  `_record_headings`, `_record_nodes`, `_window_records`, `_context`'s
-  `belongs`, `Window.headings` and `record_headings`; `validators.py`:
-  `_heading_failures`, `_holder_headings`, `_holding_records`, `_leads_to`,
-  `array_record_headings`, the walk's `targets`, `holders` and `item_nodes`;
-  `merging.py`: `_identify`, `_ordering_unit`, `_combined`, `_merge_objects`,
-  `merge_answers`' context; both `prompts.py` modules), their callers
-  (`_read`, `_emit`, `run_projection_checks`, `make_windows`,
-  `projector_instructions`, `verifier_instructions`), and the new tests. Not
-  re-inspected: code unchanged since the fifth pass, whose conclusions stand
-  because it did not change and the full suite passes.
+- Inspected by me: every source change in `2dfadf7..HEAD`. `places.py`:
+  `make_windows`, `_cut`, `_pack`, `_context`, `_top_section`,
+  `place_furniture`, `place_units`, `unit_positions`, `Window`. `prompts.py`:
+  `_ANSWER`, `_CITING`, `_EVIDENCE`, `_FILLING`, `_VERBATIM`, `window_request`.
+  `validators.py`: `_required_problems`, the `citations` rule, `_place_failures`,
+  `walk_answer`. `merging.py`: `_Context` (identifying and ordering places).
+  `projection.py`: `_window_limit`, `WindowInputs`, `window_request_sizes`,
+  `window_request_sizes_before_notes`. `costs/budget.py`: `WindowRequestSize`,
+  `estimate_projection`, `_price`. `costs/pricing.py`: `price_usage`,
+  `_config_price`. Their callers (`run_projection`, the runner, the CLI
+  estimate, the report) and every changed or new test. A search of `src` for
+  each removed name found none left.
 - The scope's review rule: only defects that make delivered output wrong, lose
   money, fail a run, or break a function the acceptance review relies on, on
   input the release targets. Smaller problems are limitations.
 
 ## Contract and Evidence Assessment
 
-"Tests" are Tester's formal evidence in the verification report (T1, V1 to V3,
-M1 to M3, P1 to P3 are its new scenarios). "Probe" are my diagnostics on the
-real runs' saved data (see **Checks and Results**).
+"Tests" are Tester's formal evidence in the verification report (E1, W1, W2
+are its new scenarios; N1, N3, N4, N9, V1, M2/M3 and scenarios 1, 6 and 17
+were rewritten for the new windows). "Probe" are my diagnostics on the real
+runs' saved data (see **Checks and Results**).
 
 | Obligation / criterion | Assessed evidence | Current disposition |
 | --- | --- | --- |
-| AC-001 windows by record, unit nodes, page furniture, way down | Earlier passes; N1, N2, N4; code unchanged apart from the rules below | Supported |
-| AC-001, AC-011 record sections and record headings; `citations`' record-heading rule (design criterion) | T1, V3; `_record_headings`, `_record_nodes`, `_window_records`, `_heading_failures` read; probes `probe_rh2.py`, `probe_pulaar.py` | Supported. Pulaar `part:u-p0046-004` has `u-p0045-016` and `u-p0046-005` for `/properties/lesson_blocks/items`; `section:u-p0145-005` has `u-p0144-023` for it and `u-p0144-025` for the activities. Their saved answers fail the new rule and no other saved answer in the twelve runs does. Citing the record heading instead passes every check and re-merges to 335 lesson blocks (was 337) with no `domain_invalid` (was 3) |
-| AC-001, AC-016 keyed-record context on record sections through `$ref` and `anyOf` (design criterion) | V3; `_record_nodes` doctest; `_context` read | Supported |
-| AC-011 above the node, only the record headings it cites identify an item (design criterion) | M1; `_identify` read | Supported |
-| AC-012 order by ordering unit, then merge order (design criterion) | M2, M3, the grades merge test, "identifying places"; `_ordering_unit`, `_identify`, `_combined` read; probes `probe_order.py`, `probe_toc.py` | Supported. Re-merging every run's saved answers: IMNCI `chart_sections`, Pulaar `lesson_blocks` and W-9 `instructions` no longer step back in reading order (10, 1 and 1 steps back with `fc7ad25`'s code). IMNCI's first table of contents now lists pages 15 to 20 before 67 to 89 (the Annex entries came between 69 and 15 before). Object and merge-issue counts equal each saved `domain.json` in all twelve runs |
-| AC-056, AC-001 the holding record takes a heading of the window; nothing further up (design criterion) | V1, V2, N4; `_holder_headings`, `_holding_records`, `_leads_to` read; probes `probe_wolof.py`, `probe_gpf.py` | Supported. Wolof `section:u-p0016-001`: a copy or quote of `u-p0016-001` in the domain's `punctual_learning_heading` passes, with or without a value at the target; a plain string fails `shape`; a copy on the cover's title fails `shape`; the re-merge gives `strings` `/domains/0/punctual_learning_heading` citing `u-p0016-001`. gpf_reading `section:u-p0030-001` with a root field added for "TABLE 5…": a heading-only answer passes, fills that field, and Grade 1 keeps its own title with no `values_differ` |
-| AC-056 projector and verifier instructions (design criterion) | Inspection of `projecting/prompts.py`; `projector_instructions` and `verifier_instructions` printed | Supported: both hold the heading sentences and the record-heading sentence |
-| AC-002, AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-010 | Earlier passes; suite passes | Supported |
-| AC-013, AC-014, AC-015, AC-016, AC-017, AC-018 | Earlier passes; suite passes; crash probe `fuzz_new.py` | Supported. Mutated saved answers of six runs (citations swapped to window and context places, copies dropped into record fields, items shuffled) raise nothing in the checks or the merge |
-| AC-019, AC-020, AC-021, AC-022, AC-023, AC-024, AC-025, AC-026, AC-027, AC-028, AC-029, AC-030 | Earlier passes; code unchanged; suite passes | Supported |
-| AC-031 reference pages | Generator run on a scratch clone of HEAD (unformatted); Tester's `just lint` run | Permitted later dependency: Documenter (see below) |
-| AC-032 projection guide | `guides/projection.md` unchanged since the fifth pass | Permitted later dependency: Documenter |
+| AC-001, AC-016 windows by top-level section wherever the reading order prints it; size limit `max_output_tokens // 2`; cuts before a section heading, a run over the limit cut between units (design criterion) | W1, W2, scenario 3, N9; `make_windows`, `_cut`, `_pack`, `_top_section` read; probes `probe_old.py`, `probe_new.py` | Supported. In all eleven runs each placed unit is in exactly one window, IDs are unique, every window holds one top-level section in reading order, every cut starts at a heading, and no window passes 64,000 printed characters unless it is one unit. 479 of HEAD's 501 windows hold the same units as a window the test built from the old code (bls, imnci, arabic, chinese and gazette all of them) |
+| AC-001 each unit line gives its node, left out at the root; furniture by its own entry, other furniture on the pages as context | Placement test, N1; `place_furniture`, `_context` read | Supported. Sent furniture in a window with no flow unit on its pages is only the page-0 mastheads and logos of arabic, chinese and gazette, which go to `before_first_heading` and fill root fields |
+| AC-001, AC-016 context: headings above the first unit not held, then furniture on its pages (design criterion) | W2, scenario 1; `_context` read; `probe_new.py` | Supported. Every window equal by units to the old one has the same context and nodes |
+| AC-002 missing required property not sent back; filled after merge | N3, scenario 6; `_required_problems` read | Supported: only key fields of keyed-array items are sent back |
+| AC-003, AC-007 the root may cite nothing; any other record must cite | Scenario 17, V1; the `citations` rule read | Supported |
+| AC-004, AC-005, AC-006, AC-008, AC-009, AC-010 | Suite; saved answers re-checked (`probe_new.py`) | Supported. The saved answers of every window equal by units pass the new checks |
+| AC-011 identifying places: window units and context headings, never furniture (design criterion) | Scenario 1, page-tab test, N9; `_Context` read; probe re-merge | Supported. Merging the saved answers over the test's windows gives each run's saved `domain.json` value and issues, except Pulaar `/sessions` 338 to 336 and activities 488 to 487, the context-heading joins the design expects |
+| AC-012 order by ordering unit from the window's own units; context never sets it (design criterion) | M2/M3, page-tab test; `_Context.units` read | Supported |
+| AC-013, AC-014, AC-015, AC-018 | Suite; N1; fuzz probe `fuzz.py` | Supported. Mutated saved answers of all eleven runs raise nothing in the checks or the merge |
+| AC-017 no walk, check, merge, fill or validation raises; default limit 64,000 printed characters | Suite, W2, `fuzz.py`; `_window_limit` read | Supported |
+| AC-019, AC-020, AC-021, AC-022, AC-023, AC-025, AC-026, AC-027, AC-028, AC-029, AC-030 | Suite with the CLI, runner and report tests updated for one IRS window | Supported |
+| AC-024 estimate: answer from printed characters, shared part as a cache read after the first `concurrent_requests` windows, capped at `max_output_tokens` (design criterion) | E1 (2 rows); `estimate_projection`, `_price`, `price_usage` read; probe `probe_estimate.py` | Supported. Default settings over the eleven runs: estimate 51.55 USD against 54.70 USD spent, per run 0.57 to 1.48 of spend, as Developer reported. The scope sets no accuracy target |
+| AC-031 reference pages | Generator run on a scratch clone of HEAD; the two dirty pages | Permitted later dependency: Documenter (see below) |
+| AC-032 projection and costs guides | `guides/projection.md` unchanged (line 311 still describes the way down) | Permitted later dependency: Documenter |
 | AC-033 mocked providers | Suite | Supported |
 | AC-034 quality gates | Suite, doctests, ruff, ty, interrogate below; Tester's `just lint`, `just test`, `just build`, `prek` on the same `src` and tests | Supported for this phase |
-| AC-035 neutrality | Search of added `src` lines | Supported. Only doctest example data names lessons; the proposal paragraphs name no language, document type or writing direction |
+| AC-035 neutrality | Search of added `src` lines | Supported, no match |
 | AC-036 no process terms | Search of added `src` lines | Supported, no match |
 | AC-038, AC-046 real runs | None in this phase | Permitted later dependency: the user, in final review |
 | AC-041, AC-042, AC-043, AC-044 (code side), AC-045, AC-047, AC-048, AC-049, AC-050 | Earlier passes; code unchanged; suite passes | Supported. AC-044's docs are below |
 | AC-044 docs for requests too long | Final review checked them on `0a7ac34` | Permitted later dependency: Documenter's rerun and final review |
-| AC-052, AC-053 proposal rules | P1, P2, P3; `proposer_instructions` read | Supported: both paragraphs sit between "Text to copy." and "Other text." in the PDF and text forms, the verifier's rules are `proposer_instructions(None, as_text=…)`, the mapper's are unchanged, and the words are the ones the user approved with DEV-026 |
+| AC-052, AC-053 proposal rules | P1, P2, P3; `proposing/` unchanged | Supported |
 | AC-054 domain schema guide | None in this phase | Permitted later dependency: Documenter |
 | AC-055 real runs with the default instructions | None in this phase | Permitted later dependency: the user, in final review |
+| AC-056 a heading copied into the holding record's `x-verbatim` field passes and cites it; projector instructions (design criterion) | V1; `_ANSWER` read | Supported |
 
-Technical criteria in the design: **Placement and windows** (record sections
-through `$ref` and `anyOf`, the keyed-record context on them, a window's record
-headings), **Checks** (`shape`'s heading exception on the nearest record above
-each target, the way-down message's sentence, `citations`' record-heading rule
-and its message), **Merge** (identifying places above the target, ordering
-places and ordering units, stable sort from the merge order), **Requests** (the
-projector's and verifier's sentences) and **Proposal rules** all hold in the code
-as written. The earlier criteria hold as in the fifth pass.
+Technical criteria in the design: **Placement and windows** (top-level
+sections, the limit, `_cut` and `_pack`, window IDs with `#n`, context),
+**Requests** (every sentence the design lists is in `_ANSWER`, `_CITING`,
+`_EVIDENCE`, `_FILLING` or `_VERBATIM`, and the old way-down and record-heading
+paragraphs are gone; the piece line), **Checks** (`shape` on key fields only,
+`citations` on every record but the root, `places` within window and context),
+**Merge** (identifying and ordering places, fill after merge) and **Costs**
+(cache reads, printed characters, `TYPICAL_WINDOW_OUTPUT_TOKENS`, the cap) all
+hold in the code as written. The earlier criteria hold as in the sixth pass.
 
 ## Checks and Results
 
-All from `/Users/tzz/Projects/private/idi/pydelity` on HEAD `5412135`, clean
-tree apart from this report, macOS, Python 3.13.9 from `.venv`, 2026-12-10. No
-provider or network call was made.
+All from `/Users/tzz/Projects/private/idi/pydelity` on HEAD `b57c550`, tree as
+above, macOS, Python 3.13.9 from `.venv`, 2026-12-10. No provider or network
+call was made.
 
-- `node .standards/bin/check.mjs` before starting: 5 problems, all in this
-  report (`COMPLETE` from the fifth pass without AC-052 to AC-056). Fixed by
-  reopening it.
+- `node .standards/bin/check.mjs` before starting: passed.
 - `.venv/bin/pytest --numprocesses auto -q -p no:randomly -p no:cacheprovider tests`:
   exit 0, 548 passed.
 - `.venv/bin/pytest --doctest-modules src -q -p no:randomly -p no:cacheprovider`:
-  94 passed, 1 skipped.
+  83 passed, 1 skipped.
 - `ruff check scripts src tests`, `ruff format --check scripts src tests` (148
-  files), `ty check`, `interrogate src` (100%): passed. The tree stayed clean.
-- Test validity: `src` of `fc7ad25` extracted with `git archive` to
-  `…/scratchpad/oldfc7/src` and put first on `PYTHONPATH`. The nine new or
-  changed tests for this rerun (T1, V3, M1, M2 and M3, V1 and V2, N4, the grades
-  order test, P1, P2 and P3) all fail there and pass on HEAD.
+  files), `ty check`, `interrogate src` (100%): passed.
+- Test validity: `src` of `3f17d9f` (before DEV-027) first on `PYTHONPATH`:
+  the projection, CLI, runner and report tests give 24 failed, 72 passed
+  (Tester counted 22; the replaced and new tests all fail either way). `src` of
+  `8a91c3d` (before DEV-028): the costs tests give 2 failed (both E1 rows), 24
+  passed.
 - Real-run probes, no model request:
-  - `probe_rh2.py`: in all twelve runs, the only window whose record headings
-    for an array told apart by places above its node come from neighboring
-    records alone is Pulaar's `part:u-p0046-004`, the case the rule is for. The
-    only saved answers failing the record-heading rule are Pulaar's two.
-  - `probe_pulaar.py`: those two answers citing `u-p0046-005` and `u-p0144-023`
-    pass every check; the re-merge has 335 lesson blocks and no
-    `domain_invalid` (337 and 3 with the saved answers).
-  - `probe_order.py`: re-merge of every run with HEAD's code and with
-    `fc7ad25`'s; results in the table above.
-  - `probe_toc.py`: IMNCI's first table of contents, pages in order on HEAD.
-  - `probe_wolof.py`, `probe_gpf.py`: the AC-056 cases in the table above.
-  - `fuzz_new.py`: three rounds on each of imnci, Wolof, gpf_reading, the
-    gazette, the W-9 and Pulaar; no exception.
+  - `probe_old.py`: rebuilt the test's windows with `2dfadf7`'s code and found
+    every saved answer (504 windows).
+  - `probe_new.py`: HEAD's windows, the invariants in the table above, the new
+    checks on the saved answers of every window equal by units (no failure),
+    and the merge over the test's windows (value and issues as in the table).
+  - `probe_estimate.py`: the default-settings estimate for each run against its
+    spend.
+  - `probe_furniture.py`: where sent furniture with no flow unit on its pages
+    goes.
+  - `fuzz.py`: three rounds on each of the eleven runs; no exception.
 - Reference pages: `scripts/generate_reference_docs.py` on a scratch clone of
-  HEAD (`…/scratchpad/clone`), exit 0, not formatted with Prettier. The
-  projection checks page's **Places and windows** still runs the context list's
-  three items together as one bullet, leaves `place_furniture` in the text in
-  parentheses, and leaves out the paragraphs on `$defs` entries, record sections
-  and holding paths (AC-031 below). Tester's `just lint` run regenerated the
-  committed page with 45 insertions and 22 deletions, so the committed page is
-  stale.
+  HEAD (`…/scratchpad/clone`), exit 0. Its output matches the two dirty pages
+  before Prettier. The projection checks page drops the two context bullets
+  after "A window's context is what its request gives besides its units:" and
+  leaves `place_furniture` in the text in parentheses (AC-031 below).
 - `just lint`, `just test`, `just build`, `prek run --all-files`: not run here
-  (uv's cache is outside the sandbox). Tester ran each on the same `src` and test
-  blobs, exit 0.
+  (uv's cache is outside the sandbox). Tester ran each on the same `src` and
+  test blobs, exit 0.
 - Python 3.14: not run. CI runs it.
-- `node .standards/bin/check.mjs` after writing this report: see **Progress and
-  Conclusion**.
-- Superseded: the fifth pass's results on `fc7ad25`.
+- Superseded: the sixth pass's results on `5412135`.
 
 ## Findings
 
@@ -375,54 +382,46 @@ passes and are kept for history.
 ## Questions, Limitations, and Later Dependencies
 
 - Limitations (not findings under the scope's review rule):
-  - **A holding record when the answer gives no target** (Developer's open point
-    under DEV-024, assessed by Tester): with no value at the target, as for a
-    window that holds only a heading, every record whose own property leads to
-    the window's node may take the heading. In a schema where one `$defs` type is
-    held by two records on one path (a lesson's steps and its activity's steps),
-    either may take it. No real run's schema does this, the copy must still be
-    of a heading unit of the window, and the design's **Risks** already accept a
-    heading of the window in a holding record's field that is not that heading's.
-  - **A record whose own section is placed inside it** (new): when the notes
-    place a record's own section at a node inside the record rather than at the
-    array's items, while other sections of the array are placed at its items,
-    the window gets only the neighboring records' headings, and `citations` makes
-    the record above cite one of them, so its content joins a neighbor. In the
-    twelve runs the only window with neighbor-only record headings above its node
-    is the Pulaar contents table, the case the rule is for (`probe_rh2.py`).
-  - **Recursive schemas**: where one `$defs` record type nests in itself, a
-    record above the node may cite a record heading of another level and pass,
-    and then stays apart from its record. The design's **Risks** name this ("one
-    of its array's record headings, not the right one").
-  - The fifth pass's limitations stand: sent furniture joining its section's
-    window, one failure reported twice, slide-deck footers, a required value in
-    another section's window, ancestor headings above the target (now only for
-    arrays with no record headings), bridging records, arrays that change to
-    places, the survey verifier cut, chain windows stopping after a failing
-    window, other chain-window and text-form details, survey range details,
-    AC-045 depth, and old run folders (no compatibility asked).
-  - Saved proposals and window answers are reused under the new instructions,
-    which no fingerprint holds (design **Risks**); the real runs for AC-055 need
-    fresh output folders or `overwrite`, as the plan says.
+  - **Two items citing the same context heading**: two items of one array that
+    cite only the same parent heading from different windows join into one.
+    The design's **Risks** accept this.
+  - **Sent furniture grouped by its own section path**: a page tab with its own
+    entry that labels the next top-level section joins the previous section's
+    window, because its `section_path` is where its page broke. No such case in
+    the eleven runs (the Pulaar and Afrikaans tabs are context only).
+  - **Languages in separate top-level sections**: where a document prints each
+    language under its own top-level heading (Afrikaans), the windows follow the
+    headings, so each language is its own window.
+  - **Answers near the output limit**: a window of 64,000 printed characters
+    asks for an answer near `max_output_tokens`; gpf_reading's largest is 63,406
+    characters. A truncated answer is retried and reported as before.
+  - **The estimate**: 0.57 to 1.48 of spend per run; the scope sets no target.
+  - The sixth pass's limitations that still apply stand: one failure reported
+    twice, slide-deck footers, a required value in another section's window,
+    bridging records, arrays that change to places, the survey verifier cut,
+    chain windows stopping after a failing window, other chain-window and
+    text-form details, survey range details, AC-045 depth, and old run folders
+    (no compatibility asked). The limitations on holding records, record
+    sections and recursive record headings went with those rules.
+  - Saved proposals and window answers from earlier builds are not reused
+    safely under the new instructions, which no fingerprint holds; the real
+    runs for AC-038, AC-046 and AC-055 need fresh output folders or
+    `overwrite`.
 - Permitted later dependencies:
-  - AC-031 (Documenter): fix the generator (`scripts/generate_reference_docs.py`,
-    `projection_checks_page` and `_CHECK_REFERENCES`) so the projection checks
-    page keeps the context list's three bullets apart, drops the parenthesized
-    function name, and keeps the paragraphs on `$defs` entries, record sections,
-    record headings and holding paths from `places.py`'s docstring; regenerate
-    from the changed docstrings of `places.py`, `validators.py` and `merging.py`;
-    pass `just lint` and CI's changed-file check (also AC-034).
-  - AC-032 (Documenter): `guides/projection.md` describes the corrected rules:
-    a heading of the window copied or quoted into an `x-verbatim` field of the
-    record holding its node (and a non-`x-verbatim` field not filled that way),
-    record headings and the `citations` rule above the node, and array order by
-    the first unit each item gives, then the model's order. `just docs-build`
-    passes.
+  - AC-031 (Documenter): fix the generator (`scripts/generate_reference_docs.py`)
+    so the projection checks page keeps both context bullets and drops the
+    parenthesized `place_furniture`; regenerate `reference/projection-checks.md`
+    and `reference/cost-jsonl.md` (the new `TYPICAL_WINDOW_OUTPUT_TOKENS`);
+    pass `just lint` and CI's changed-file check (also AC-034). The two pages
+    are already regenerated, uncommitted, in the working tree.
+  - AC-032 (Documenter): `guides/projection.md` describes whole-record windows
+    by top-level section and the size limit, context, identifying and ordering
+    places, the root needing no citation, and the estimate; the costs guide
+    gives the projection estimate with cache reads. `just docs-build` passes.
   - AC-044 (Documenter): unchanged by this frame's code; Documenter confirms in
     its rerun.
-  - AC-054 (Documenter): the domain schema guide says how a proposal treats text
-    printed in more than one language or place and a heading printed above a
-    list or table, as the design's **Docs** lists.
+  - AC-054 (Documenter): the domain schema guide's proposal rules, as the
+    design's **Docs** lists.
   - AC-038, AC-046 and AC-055 (the user): real runs on the fixed code with the
     default instructions, in fresh output folders or with `overwrite`, reviewed
     in final review with spend from `cost.jsonl`.
@@ -430,42 +429,41 @@ passes and are kept for history.
 
 ## Progress and Conclusion
 
-- Sixth pass complete. Every input changed since the fifth pass was reconciled:
-  the scope's new and retired IDs, the design's new rules and criteria, DEV-023
-  to DEV-026, the tests in `b97964d`, and the verification report. Conclusions
-  for code outside `fc7ad25..HEAD`'s changes are kept because that code did not
-  change and the full suite passes on HEAD.
-- The full Developer gate (plan `COMPLETE`, DEV-001 to DEV-026 `DONE`, increment
+- Seventh pass complete. Every input changed since the sixth pass was
+  reconciled: the design's rework, DEV-027 and DEV-028, the tests in
+  `b57c550`, and the verification report. The scope did not change, so the
+  inventory is the sixth pass's. Conclusions for code outside
+  `2dfadf7..HEAD`'s changes are kept because that code did not change and the
+  full suite passes on HEAD.
+- The full Developer gate (plan `COMPLETE`, DEV-001 to DEV-028 `DONE`, increment
   `NONE`) and the full Tester gate (report `COMPLETE`, `FULL`, 548 passed on
-  `0822570`, whose `src` and tests HEAD keeps) hold for the current
-  implementation, as the protocol's **Full Verification Boundary** requires.
-- The code follows the revised design for the user's three projection
-  corrections and the heading's field, and the saved real-run data shows each
-  one: the two Pulaar answers that split lessons are now sent back and, once
-  they cite their lesson's heading, join it; IMNCI's chart sections and table of
-  contents, Pulaar's lessons and the W-9's instructions are in reading order;
-  the Wolof domain takes its "Apprentissages ponctuels" heading. The proposal
-  rules are in the proposer's and its verifier's instructions. Whether the models
-  follow them shows only in the real runs (AC-038, AC-046, AC-055).
+  `8f01c90`, whose `src` HEAD keeps, with the tests HEAD commits) hold for the
+  current implementation, as the protocol's **Full Verification Boundary**
+  requires.
+- The code follows the revised design. On the saved real-run data the new
+  windows are nearly all the windows the old code already sent whole, the
+  saved answers pass the new checks, and the merge gives the same domain apart
+  from the context-heading joins the design expects. Whether the models fill
+  the schema well from the root shows only in the real runs (AC-038, AC-046,
+  AC-055).
 - Gate: passed. No open finding or material gap. AC-031, AC-032, AC-044 and
   AC-054 wait on Documenter, and AC-038, AC-046 and AC-055 on the user in final
   review.
 - `node .standards/bin/check.mjs` after writing this report: passed. Inputs
-  rechecked just before the handoff: HEAD `5412135`, only this report changed.
-  After the move to `DOCUMENTING` in `STATE.md`, `check` reports 5 problems, all
-  in Documenter's record (`COMPLETE` from before AC-052 to AC-056); Documenter
-  reopens it in its rerun.
+  rechecked just before the handoff: HEAD `b57c550`, only this report and the
+  two regenerated reference pages changed. After the move to `DOCUMENTING` in
+  `STATE.md`, `check` reports 5 problems, all in Documenter's record
+  (`COMPLETE` from before AC-052 to AC-056); Documenter reopens it in its
+  rerun.
 - Next: frame 2 reaches its `RerunThrough`, so it is popped and the workflow
   resumes `DOCUMENTING` (`RESUME`). Frame 1 stays, with `RerunThrough`
   `DOCUMENTING` and `ResumeAt` `REVIEWING_FINAL`.
-- Plain-language summary: the work can go back to documentation. The fixes you
-  asked for are in the code and tested: a lesson piece printed before its
-  lesson's heading, or a step under an activity, must now name its lesson's
-  heading, so it joins that lesson; lists stay in the order the PDF prints them;
-  a heading printed above a list can fill its own field on the record that
-  holds the list; and the schema proposal now asks for a field per language and
-  a field for each list or table heading. Replaying your saved runs shows each
-  fix where the runs went wrong. Documenter still has to fix one generated
-  reference page and update the projection and domain schema guides, and the
-  real runs for AC-038, AC-046 and AC-055 are still yours to make in final
-  review.
+- Plain-language summary: the work can go back to documentation. Projection now
+  sends each top-level part of the PDF whole, cut only when it is too long, and
+  every answer fills the schema from the top. Replaying your saved runs gives
+  the same windows almost everywhere, the old answers still pass, and the
+  merged result is the same apart from two Pulaar sessions joining the ones
+  they belong to. The new estimate comes to 51.55 USD for runs that cost
+  54.70 USD. Documenter still has to fix the generated reference page and
+  update the projection, costs and domain schema guides, and the real runs for
+  AC-038, AC-046 and AC-055 are still yours to make in final review.
