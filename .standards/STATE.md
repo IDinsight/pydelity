@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Frame 2 design done: records one answer gives apart are never one item, keyed or not (a keyed record joins the first group with equal key values holding no item from its window; _settle goes); windows are ordered by their first unit of the reading flow, page furniture only for a window with none. Offline re-merge of the 11 real runs changes only the Afrikaans cards (893 to 895 objects, 4 conflicts to 0) and the gazette's root order. Build step 13 is new. Rerun through REVIEWING_IMPLEMENTATION, then resume DOCUMENTING.`
+`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`Frame 2 rerun: DEV-029 done and the plan COMPLETE. Records one answer gives apart stay apart, keyed or not (_settle removed), and windows follow their first unit of the reading flow. Full verification next, then implementation review, before DOCUMENTING resumes.`
 
 ## Recovery
 

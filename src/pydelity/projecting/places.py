@@ -24,6 +24,11 @@ limit, they are cut before a section's heading, and a section over the limit on 
 own is cut between units. Every window's answer fills the domain schema from its
 root, and each unit goes at the schema node its own entry gives.
 
+Windows are sent, and their answers merged, in the reading order of their first unit
+of the reading flow. A window that holds only page furniture goes by its first unit.
+Page furniture sorts at the start of its page, so a window that holds a page's
+footer would otherwise go before the windows whose text that page prints first.
+
 A window's context is what its request gives besides its units:
 
 - the headings above its first unit of the reading flow that it does not hold, so
@@ -733,6 +738,30 @@ def _unit_places(
     return places
 
 
+def _window_position(window: Window, *, layout: _Layout) -> tuple[int, ...]:
+    """Give the place in reading order that a window is sent and merged at.
+
+    Parameters
+    ----------
+    window
+        The window.
+    layout
+        The document's units and their places in reading order.
+
+    Returns
+    -------
+    tuple[int, ...]
+        The place of its first unit of the reading flow, or of its first unit when
+        it holds only page furniture.
+    """
+
+    first = next(
+        (unit_id for unit_id in window.units if unit_id in layout.flow),
+        window.units[0],
+    )
+    return layout.positions[first]
+
+
 def document_places(document: DocumentFile) -> dict[str, Place]:
     """List every place in ``document.json``, page furniture included.
 
@@ -786,7 +815,8 @@ def make_windows(
     Returns
     -------
     list[Window]
-        The windows, ordered by their first unit's place in reading order.
+        The windows, ordered by the place in reading order of their first unit of
+        the reading flow, or of their first unit when they hold none.
     """
 
     headings = {node.unit for node in document.outline.nodes}
@@ -833,7 +863,7 @@ def make_windows(
             )
             for number, cut in enumerate(cuts, start=1)
         )
-    return sorted(windows, key=lambda window: positions[window.units[0]])
+    return sorted(windows, key=lambda window: _window_position(window, layout=layout))
 
 
 def place_furniture(

@@ -57,7 +57,11 @@ the limit on its own is cut between units. Every window's answer fills the
 domain schema from its root, and each unit goes at the schema node its own entry
 gives.
 
-A window's context is what its request gives besides its units:
+Windows are sent, and their answers merged, in the reading order of their first
+unit of the reading flow. A window that holds only page furniture goes by its
+first unit. Page furniture sorts at the start of its page, so a window that
+holds a page's footer would otherwise go before the windows whose text that page
+prints first.
 
 ## The answer form
 
@@ -180,10 +184,17 @@ Code merges the answers in window order and decides no content:
   one that holds a record is told apart by the same key fields in its answer's
   walk. Otherwise all their items, the kept ones included, are told apart by
   places from then on. An array that holds no record does not change this.
+- Items that one answer gives are never one item, whatever tells them apart,
+  since the model gave them apart. So the items of an answer's array join
+  nothing until another answer gives the same array.
 - The records of an array told apart by key fields are one item when their key
-  fields are equal, within and across answers. A string key compares in key
-  form: NFC, each run of whitespace as one space, and no whitespace at the ends.
-  Other values compare as JSON.
+  fields are equal and they come from different answers. Going through the items
+  in order, the kept ones first, a record joins the first group whose key fields
+  equal its own and that holds no item from a window it came from, else it
+  starts a group. So two records one answer gives with equal key fields stay
+  two, and a later answer's record with those key fields joins the first of
+  them. A string key compares in key form: NFC, each run of whitespace as one
+  space, and no whitespace at the ends. Other values compare as JSON.
 - The records of any other array, and the records of an array told apart by key
   fields that lack a key field, are told apart by places. An item's own places
   are its citations and its verbatim strings'. The places that can identify it
@@ -192,11 +203,10 @@ Code merges the answers in window order and decides no content:
   places are those of its own places that can identify it and that no other item
   of the array in its answer has among its own. So a record continued in a later
   window joins the earlier window's record through the heading both cite, a unit
-  of the earlier window and context of the later one. Items of one answer never
-  merge. Going through the items in order, the kept ones first, an item joins
-  the first group whose identifying places overlap its own and that holds no
-  item from a window it came from, else it starts a group. An item with no
-  identifying place merges with nothing.
+  of the earlier window and context of the later one. Going through the items in
+  order, the kept ones first, an item joins the first group whose identifying
+  places overlap its own and that holds no item from a window it came from, else
+  it starts a group. An item with no identifying place merges with nothing.
 - `null` and another value at one location are one value. The other value is
   kept, and no conflict is listed.
 - Any other two values at one location are one value when they are equal as

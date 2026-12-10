@@ -3284,6 +3284,138 @@ blocks uv's cache):
 
 ---
 
+### DEV-029 — Records one answer gives apart stay apart, and windows follow the reading flow
+
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`:
+`AC-009, AC-010, AC-011, AC-012`
+
+**Goal**
+
+Keep apart the records one answer gives apart, keyed or not, and order windows,
+and so the merge, by their first unit of the reading flow (design **Placement
+and windows**, **Merge**, decisions 1, 6 and 12; Build Plan step 13). No
+prompt, answer form, fingerprint, answer file or estimate changes, so no saved
+answer is asked again.
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/projecting/merging.py`:
+  - `_groups`: a record told apart by key fields joins the first group whose
+    key values equal its own and that holds no item from a window the record
+    came from, else it starts a group. The `keyed` map holds every group with a
+    key, in order, and each group tracks its windows, keyed or told apart by
+    places.
+  - `_settle` and its call in `merge_answers` go: merging one answer alone joins
+    nothing, so the first answer's arrays are kept as given.
+  - The module docstring and the docstrings of `_Group`, `_groups` and
+    `_merge_items` say that items one answer gives apart are never one item, for
+    every array, and drop "within and across answers".
+- `MODIFY` `src/pydelity/projecting/places.py`: `make_windows` sorts windows by
+  the reading-order position of their first unit of the reading flow, or of
+  their first unit when they hold none. Its docstring and the module docstring
+  say so.
+- `MODIFY` `docs/src/content/docs/reference/projection-checks.md`, regenerated
+  with `just docs-reference` from the changed docstrings, so CI's check for
+  stale generated pages passes. No other page changes.
+
+**Expected Outcome**
+
+Re-merging the saved answers of the real runs in
+`pydelity-output/real-0.6.0f/default/` offline, with no model request:
+
+- Afrikaans: both video cards of week 4 (1.12 and 1.13) and of week 5 (1.15 and
+  1.16) are objects in `domain.json`, with `$n` IDs where their titles are
+  equal; objects go from 893 to 895 and the four `values_differ` issues on the
+  cards go (4 conflicts to 0).
+- Japanese gazette: window `section:u-p0000-004` sorts before
+  `section:u-p0000-016`, so `domain.json`'s root lists 政令 before 告示.
+- W-9: its window order changes and its `domain.json` value stays the same.
+- Every other run: the same `domain.json` value, objects and issues as now.
+
+A run folder made before this step keeps its `domain.json` until it and
+`domain_coverage.json` are deleted (Afrikaans), or until a moved window changes
+`domain.json`'s fingerprint (gazette, W-9); the next run then merges the saved
+answers again with no request.
+
+**Self-Check**
+
+From the repository root: `ruff check src tests`, `ruff format --check src`,
+`ty check`, `interrogate src`,
+`pytest tests/pydelity/projecting --doctest-modules src/pydelity/projecting -q`
+(any test asserting the merge of equal keys within one answer, or the old
+window order, listed), `just docs-reference` with a diff showing only the
+changed docstring passages, a search of `src/` for `_settle` in `projecting/`
+and for private names with no caller, and a scratch script (outside the
+repository) that plans the windows of each run in
+`pydelity-output/real-0.6.0f/default/` from its `document.json` and
+`schema_notes.json`, merges its saved window answers with this step's code and
+compares the window order, `domain.json` value, object count and issues with
+the run's saved `domain.json`.
+
+Evidence (2026-12-10, working tree on `9f13966` with this step uncommitted; the
+tools run from `.venv/bin`, and uv outside the sandbox, which blocks uv's
+cache):
+
+- `ruff check src tests`, `ruff format --check src` (92 files), `ty check` and
+  `interrogate src` (100%): passed.
+- `pytest tests/pydelity/projecting --doctest-modules src/pydelity/projecting -q`:
+  54 passed. The whole suite (`pytest -q`): 548 passed. `pytest --doctest-modules
+  src -q`: 84 passed, 1 skipped (the new `_groups` example included). No test
+  asserts the merge of equal keys within one answer or the old window order, so
+  none fails.
+- `python scripts/generate_reference_docs.py`, then
+  `uv run --locked prek exec prettier-markdown -- node scripts/format_markdown.mjs`
+  (the `docs-reference` and `lint-markdown` recipes' commands): only
+  `docs/src/content/docs/reference/projection-checks.md` changes, with the new
+  merge bullet, the reworded key-field bullet and the window-order paragraph.
+  `prek run markdownlint-cli2` on it: passed.
+- `src/pydelity/projecting/` names `_settle` nowhere. No private name there is
+  left without a caller (`_holds_records` and `_merge_items` keep theirs in
+  `_combine`; `_window_position` is called by `make_windows`). Removed:
+  `_settle` and its call in `merge_answers`. Added: `_window_position`.
+- A scratch script (outside the repository) copied each run of
+  `pydelity-output/real-0.6.0f/default/` (12 runs, gpf_math included) with its
+  `document.json`, `schema_notes.json` and `projection/`, planned projection
+  with the run's own settings (every window found its saved answer, no request)
+  and merged the saved answers, once with `9f13966`'s code and once with this
+  step's. The merge with `9f13966`'s code gives each run's saved `domain.json`
+  (value, object IDs, answer order). This step's code changes three runs:
+  - Afrikaans: 893 objects to 895 and 4 `values_differ` issues to 0. Week 4's
+    cards 1.12 (`u-p0083-007`) and 1.13 (`u-p0083-014`) and week 5's 1.15
+    (`u-p0105-012`) and 1.16 (`u-p0105-018`) are each their own object, with
+    `$n` 1 and 2 under the title they share, each with its own series label,
+    code and citations.
+  - Gazette: windows go `before_first_heading`, `section:u-p0000-004`,
+    `section:u-p0000-016` (`section:u-p0000-016` was second), and the root's
+    properties go `issue`, `cabinet_order_category`, `notice_category`,
+    `other_text`, so 政令 comes before 告示. Its 10 objects and value are the
+    same.
+  - W-9: windows go `before_first_heading`, `section:u-p0000-002`,
+    `section:u-p0000-044`, `section:u-p0002-014` (`section:u-p0000-044` was
+    first). Its value, objects and issues are the same.
+  - The other 9 runs: the same windows, value, objects and issues.
+
+**Implementation Notes**
+
+- `_groups` keeps, for each key, the groups with that key in order, and a record
+  with key fields joins the first of them that holds no item from its windows.
+  Every group now records the windows of all its records, keyed or not.
+- For Tester: the design's tests for this step are the Afrikaans case (two
+  records with equal key values in one answer, and a later answer's record
+  joining the first of them) and a window whose page furniture lies on a page
+  before its first unit of the reading flow. The `_groups` doctest shows the
+  first case on bare objects.
+- For Documenter: `guides/projection.md` should say that items whose key fields
+  are equal merge only across answers, and that windows merge in reading order.
+  The generator's `projection_checks_page` takes paragraphs 1 to 4 of
+  `places.py`'s module docstring. Since DEV-027 the fourth was the lead-in
+  "A window's context is what its request gives besides its units:" with its
+  list cut off, and the page already showed it with nothing after it. With this
+  step the fourth is the window-order paragraph, so the page shows that and no
+  longer shows the dangling lead-in. The context list is still left off the page.
+
+---
+
 ## Plan Notes
 
 - Names to approve with this plan (scope **Constraints**, design **Decision**):
@@ -3554,6 +3686,28 @@ blocks uv's cache):
 - DEV-028 is `DONE` (2026-12-10). Every approved step is `DONE` and the plan is
   `COMPLETE`. Frame 2's rerun continues with full verification in `TESTING`, then
   `REVIEWING_IMPLEMENTATION`, before it resumes `DOCUMENTING`.
+
+- Recovery frame 2 (user rework from `DOCUMENTING`, owner `ARCHITECTING`, rerun
+  through `REVIEWING_IMPLEMENTATION`), 2026-12-10, second correction: Developer
+  reruns against the design revised in `9f13966` (its Build Plan step 13), which
+  keeps apart the records one answer gives apart, keyed or not, and orders
+  windows by their first unit of the reading flow. DEV-029 is added and the plan
+  is `PROPOSED` again, since it changes merge behavior. DEV-001 to DEV-028 keep
+  their status and evidence: DEV-011's and DEV-027's merge of equal key fields
+  within one answer (`_settle`) and DEV-027's window order by first unit are
+  replaced by DEV-029. The design adds no setting, option, file, output field or
+  issue name, and changes no prompt, answer form or fingerprint; every
+  `PROMPT_VERSION` and output `schema_version` stays 1.
+- DEV-029's self-check sends no model request. It re-merges the saved answers of
+  the real runs in `pydelity-output/real-0.6.0f/default/` (gitignored).
+- Approval (2026-12-10): the user approved DEV-029 and asked to start it.
+- DEV-029 is `DONE` (2026-12-10). Every approved step is `DONE` and the plan is
+  `COMPLETE` (full completion: `pytest -q` 548 passed, doctests 84 passed and 1
+  skipped). Frame 2's rerun continues with full verification in `TESTING`, then
+  `REVIEWING_IMPLEMENTATION`, before it resumes `DOCUMENTING`. Tester's earlier
+  full assessment does not cover the merge and window-order change, which has
+  no test yet. The implementation review must assess the change. Not run: real
+  model requests, which this step does not need, since it changes no request.
 
 ### Suspended Assignment 1
 

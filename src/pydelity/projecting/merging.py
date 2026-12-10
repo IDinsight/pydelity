@@ -20,10 +20,17 @@ Code merges the answers in window order and decides no content:
   that holds a record is told apart by the same key fields in its answer's walk.
   Otherwise all their items, the kept ones included, are told apart by places from
   then on. An array that holds no record does not change this.
+- Items that one answer gives are never one item, whatever tells them apart, since
+  the model gave them apart. So the items of an answer's array join nothing until
+  another answer gives the same array.
 - The records of an array told apart by key fields are one item when their key
-  fields are equal, within and across answers. A string key compares in key form:
-  NFC, each run of whitespace as one space, and no whitespace at the ends. Other
-  values compare as JSON.
+  fields are equal and they come from different answers. Going through the items in
+  order, the kept ones first, a record joins the first group whose key fields equal
+  its own and that holds no item from a window it came from, else it starts a group.
+  So two records one answer gives with equal key fields stay two, and a later
+  answer's record with those key fields joins the first of them. A string key
+  compares in key form: NFC, each run of whitespace as one space, and no whitespace
+  at the ends. Other values compare as JSON.
 - The records of any other array, and the records of an array told apart by key
   fields that lack a key field, are told apart by places. An item's own places are
   its citations and its verbatim strings'. The places that can identify it are those
@@ -32,10 +39,10 @@ Code merges the answers in window order and decides no content:
   own places that can identify it and that no other item of the array in its answer
   has among its own. So a record continued in a later window joins the earlier
   window's record through the heading both cite, a unit of the earlier window and
-  context of the later one. Items of one answer never merge. Going through the items
-  in order, the kept ones first, an item joins the first group whose identifying
-  places overlap its own and that holds no item from a window it came from, else it
-  starts a group. An item with no identifying place merges with nothing.
+  context of the later one. Going through the items in order, the kept ones first,
+  an item joins the first group whose identifying places overlap its own and that
+  holds no item from a window it came from, else it starts a group. An item with no
+  identifying place merges with nothing.
 - ``null`` and another value at one location are one value. The other value is
   kept, and no conflict is listed.
 - Any other two values at one location are one value when they are equal as JSON.
@@ -209,6 +216,9 @@ class _Emit:
 class _Group:
     """The items of an array that are one item, as `_groups` gathers them.
 
+    It holds at most one item from each window, since items that one answer gives
+    are never one item.
+
     Attributes
     ----------
     indexes
@@ -216,7 +226,7 @@ class _Group:
     places
         The identifying places of its items told apart by places.
     windows
-        The windows its items told apart by places came from.
+        The windows its records came from.
     """
 
     indexes: list[int]
@@ -726,33 +736,65 @@ def _groups(items: Sequence[_Value], *, rule: ArrayItems) -> list[list[int]]:
     -------
     list[list[int]]
         Each group's items by index, in order, the groups in the order of their first
-        items. Records with equal key fields are one group. A record told apart by
-        places joins the first group whose identifying places overlap its own and
-        that holds no item from a window it came from. An item that is not a record
-        is a group by itself.
+        items. Items that one answer gives are never in one group. A record with key
+        fields joins the first group whose key fields equal its own and that holds
+        no item from a window it came from. A record told apart by places joins the
+        first group whose identifying places overlap its own and that holds no item
+        from a window it came from. An item that is not a record is a group by
+        itself.
+
+    Examples
+    --------
+    Two cards one answer gives with one title stay two, and another answer's card
+    with that title joins the first:
+
+    >>> def card(window: str) -> _Object:
+    ...     title = _Plain(citations=(), value="Week 4 overview", window=window)
+    ...     return _Object(
+    ...         citations={},
+    ...         conflicts={},
+    ...         identifying={},
+    ...         ordering={},
+    ...         properties={"title": title},
+    ...         window=window,
+    ...         windows={window},
+    ...     )
+    >>> _groups(
+    ...     [card("section:a"), card("section:a"), card("section:b")],
+    ...     rule=ArrayItems(keys=("title",)),
+    ... )
+    [[0, 2], [1]]
     """
 
     groups: list[_Group] = []
-    keyed: dict[str, _Group] = {}
+    keyed: dict[str, list[_Group]] = {}
     for index, item in enumerate(items):
         key = (
             _item_key(item, keys=rule.keys)
             if isinstance(item, _Object) and rule.keys
             else None
         )
-        if key is not None and key in keyed:
-            keyed[key].indexes.append(index)
-            continue
-        group = _place_group(item, groups=groups) if key is None else None
+        if isinstance(item, _Object) and key is not None:
+            group = next(
+                (
+                    group
+                    for group in keyed.get(key, [])
+                    if group.windows.isdisjoint(item.windows)
+                ),
+                None,
+            )
+        else:
+            group = _place_group(item, groups=groups)
         if group is None:
             group = _Group(indexes=[])
             groups.append(group)
             if key is not None:
-                keyed[key] = group
+                keyed.setdefault(key, []).append(group)
         group.indexes.append(index)
-        if key is None and isinstance(item, _Object):
-            group.places.update(item.identifying)
+        if isinstance(item, _Object):
             group.windows.update(item.windows)
+            if key is None:
+                group.places.update(item.identifying)
     return [group.indexes for group in groups]
 
 
@@ -939,8 +981,9 @@ def _merge_items(items: list[_Value], *, rule: ArrayItems) -> list[_Value]:
     Returns
     -------
     list[_Value]
-        One item for each group, the group's first item with the others merged into
-        it, in the order of the groups' first items. Items grouped by their key
+        One item for each group of `_groups`, the group's first item with the others
+        merged into it, in the order of the groups' first items. Items that one
+        answer gives are never merged with each other. Items grouped by their key
         fields are equal in key form there, so the first item's key values are kept
         and the others' are not compared.
     """
@@ -1431,26 +1474,6 @@ def _segment(
     return {"$place": found[0]} if found else {"$index": index}
 
 
-def _settle(value: _Value) -> None:
-    """Merge the records that are one item in each array inside one answer's value.
-
-    Parameters
-    ----------
-    value
-        The value, changed in place. Records with equal key fields merge, and
-        records told apart by places stay apart, since they come from one window.
-    """
-
-    if isinstance(value, _Object):
-        for child in value.properties.values():
-            _settle(child)
-    elif isinstance(value, _Array):
-        for item in value.items:
-            _settle(item)
-        if _holds_records(value):
-            value.items = _merge_items(value.items, rule=value.rule)
-
-
 def _sorted(items: Sequence[_Value], *, emit: _Emit) -> list[_Value]:
     """Sort an array's items by their ordering units in reading order.
 
@@ -1732,7 +1755,6 @@ def merge_answers(
             window=window.id,
         )
         given = _read(value, at="", context=context, holder=())
-        _settle(given)
         merged = given if root is None else _combine(root, given)
         if merged is None:
             root_values.append(given)
