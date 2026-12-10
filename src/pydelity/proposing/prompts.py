@@ -22,7 +22,9 @@ before the first heading, and each unit or box whose content fills a different p
 from its section. An entry gives the JSON Pointer of the schema node it fills, or, for
 a section or the text before the first heading, a reason to leave it out. The
 instructions ask for keys whose values the document prints, or for the position form,
-and for an entry that reaches every record type. No prompt names a language as the
+and for an entry that reaches every record type. They ask for a field per language for
+content printed in more than one language, and for a field outside a list's or table's
+items for the heading printed above it. No prompt names a language as the
 document's, a document type or a writing direction. Property names and descriptions
 are in English unless the user's instructions ask for another language.
 
@@ -502,6 +504,25 @@ def proposer_instructions(instructions: str | None, *, as_text: bool = False) ->
         'Text to copy. Put "x-verbatim": true on each string that the later step must '
         'copy word for word from the document. It goes only on a node whose "type" is '
         '"string", or "string" and "null".\n\n'
+        "Text printed more than once. When the document prints the same content in "
+        "more than one language, give each language its own field for every text it "
+        "prints in that language, such as one field per language named for the "
+        "language. This holds for every field, list and record, not only for titles, "
+        "so that no field holds the text of two languages. When the same value is "
+        "printed in more than one place, say in the field's description which printed "
+        "place fills it and whether a printed label before or around the value is "
+        "part of the value. This does not take a field away. A value printed in more "
+        "than one place keeps a field in each record type it belongs to, such as a "
+        "label printed on each page of a record and again in an overview table.\n\n"
+        "Headings of lists and tables. Give each heading printed above a list or "
+        "table a field of its own on the object that holds the list or table, outside "
+        "the list's or table's items, so that no item has to hold the heading. Make it "
+        'a string with "x-verbatim": true. A heading that already fills a field '
+        "outside the items, such as the title of the record that holds the list or "
+        "table, gets no second field. A heading whose section prints text of its own "
+        "before its list, table or subsections, such as an introduction, titles a "
+        "record of its own. It stays that record's title and gets no field on the "
+        "object that holds the list or table.\n\n"
         "Other text. Text that fits none of the record types goes in arrays named "
         '"other_text", each with this schema: '
         f"{json_line(OTHER_TEXT_SCHEMA)}. The root's properties have one, for text "

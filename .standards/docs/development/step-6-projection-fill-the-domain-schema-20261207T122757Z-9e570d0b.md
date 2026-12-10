@@ -7,8 +7,8 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 `Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -2809,7 +2809,7 @@ uncommitted):
 
 ### DEV-026 — Proposal rules for text printed twice and headings of lists and tables
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-052, AC-053`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-052, AC-053`
 
 **Goal**
 
@@ -2860,6 +2860,38 @@ and
 `uv run python -c "from pydelity.proposing.prompts import proposer_instructions as p; print(p(None))"`
 to read the paragraphs in place. Then `KEEP_GOING=1 just test` and `just build`
 before the handoff to Tester.
+
+Evidence (2026-12-10, working tree on `d56c87e` with this step uncommitted):
+
+- `uv run ruff check src`, `uv run ruff format --check src`, `uv run ty check`,
+  `uv run interrogate src` (100%): passed, run outside the sandbox.
+- `uv run pytest tests/pydelity/proposing --doctest-modules src/pydelity/proposing -q`:
+  53 passed.
+- Printing `proposer_instructions(None)` and
+  `proposer_instructions(None, as_text=True)`: each holds "Text printed more
+  than once." and "Headings of lists and tables." once, in that order, between
+  "Text to copy." and "Other text.", word for word as approved.
+  `mapper_instructions(None)` holds neither. The proposal's verifier takes its
+  rules from `proposer_instructions(None, as_text=as_text)`
+  (`proposing/llm.py`), so it holds both. Neither paragraph names a language,
+  document type or writing direction.
+- `KEEP_GOING=1 just test`: 535 passed and 7 failed in the tests, 94 passed and
+  1 skipped in the docstring examples. The 7 are the tests DEV-023 and DEV-025
+  list as asserting the rules they replace
+  (`test_a_value_copied_from_a_page_tab_cites_it_and_records_citing_a_tab_stay_apart`,
+  and the six on the grades fixture's order). No other test fails.
+- `just build`: the wheel and sdist built, `twine check --strict` passed and the
+  description is within 512 characters.
+
+**Implementation Notes**
+
+- The module docstring says the instructions ask for a field per language and a
+  field outside a list's or table's items for its heading.
+- For Tester: no test checks either paragraph. The real runs for `AC-055` use
+  fresh output folders or `overwrite`, since the instructions are in no
+  fingerprint and a folder made before this step reuses its saved proposal.
+- For Documenter: the domain schema guide's description of the default
+  instructions gains both rules.
 
 ---
 
@@ -3086,8 +3118,10 @@ before the handoff to Tester.
   included, and asked to start DEV-023.
 - DEV-023 is `DONE` (2026-12-09). The user asked to start DEV-024.
 - DEV-024 is `DONE` (2026-12-09). The user asked to start DEV-025.
-- DEV-025 is `DONE` (2026-12-09). DEV-026 waits for the user under stepwise
-  pauses.
+- DEV-025 is `DONE` (2026-12-09). The user asked to start DEV-026.
+- DEV-026 is `DONE` (2026-12-10). Every approved step is `DONE` and the plan is
+  `COMPLETE`. Frame 2's rerun continues with full verification in `TESTING`,
+  then `REVIEWING_IMPLEMENTATION`, before it resumes `DOCUMENTING`.
 
 ### Suspended Assignment 1
 
