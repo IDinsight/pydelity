@@ -9,11 +9,12 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 - Scope:
   `.standards/docs/scope/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-  (`AC-001` to `AC-036`, `AC-038`, `AC-041` to `AC-055`; `AC-037`, `AC-039` and
-  `AC-040` retired). Design mode: feature. Projection is a new step after the
-  domain schema. It reads `document.json` (`DocumentFile`) and
-  `schema_notes.json` (`SchemaNotesFile`) from the output folder, fills the
-  schema in use, and writes `domain.json` and a coverage report.
+  (`AC-001` to `AC-036`, `AC-038`, `AC-041` to `AC-050`, `AC-052` to `AC-056`;
+  `AC-037`, `AC-039`, `AC-040` and `AC-051` retired). Design mode: feature.
+  Projection is a new step after the domain schema. It reads `document.json`
+  (`DocumentFile`) and `schema_notes.json` (`SchemaNotesFile`) from the output
+  folder, fills the schema in use, and writes `domain.json` and a coverage
+  report.
 - This revision corrects the rules the final review's real runs on the Japanese
   gazette, the Pulaar guide, IMNCI and the Afrikaans workbook showed wrong
   (`.standards/docs/reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md`,
@@ -31,7 +32,8 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
   a way down with nothing at its end, such as the IRS 1040A fixture's
   `{"dependents": []}`, passes. **Checks** settles both.
 - The user's rework after the reruns on that code (`STATE.md` frame 3) adds
-  three projection corrections, and work item 12 (`AC-051` to `AC-055`):
+  three projection corrections, the heading's field on the record holding a list
+  or table (`AC-056`), and work item 12 (`AC-052` to `AC-055`):
   - Pulaar run `20261209T211616Z-62f6d27c`: the window `part:u-p0046-004` (Leçon
     7's contents table, placed at `/$defs/lesson_block/properties/contents`) had
     both neighboring lessons' headings as context (`u-p0045-016`, `u-p0046-005`;
@@ -61,6 +63,10 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
     array items whose schema has no field for the heading, so four answers cite
     nothing (`window_uncited`) and "TABLE 5…" became Grade 1's title.
     `proposer_instructions(None)` is also the verifier's rules.
+  - The user then narrowed the heading's field to an `x-verbatim` string field
+    (`AC-056`, replacing `AC-051`): a heading field that is not an `x-verbatim`
+    string, which a user's or edited schema may give, is a non-goal and is
+    filled only as before.
 - What the runs show: the gazette's notes place a category heading section
   ("政令") at the cabinet orders' items, before the subsection that prints the
   order's number, and place the running header and masthead (page furniture) at
@@ -291,10 +297,12 @@ with answer files `window-<16 hex digits>.json`; `project` and `aproject`;
 - `AC-048`: **Text in place of PDF pages**.
 - `AC-049`: **Chains in windows of pages**.
 - `AC-050`: **Prompt classes**.
-- `AC-051`: the heading exception to the way-down rule under **Checks**, the
+- `AC-056`: the heading exception to the way-down rule under **Checks**, the
   projector's instructions under **Requests**, and the copy or quote's citations
-  in `strings`; a heading field whose node is not an `x-verbatim` string is not
-  covered (**Risks and Follow-up**).
+  in `strings`. A copy or quote exists only at an `x-verbatim` string node
+  (**Answer form**), so the exception covers exactly the fields `AC-056` names;
+  a heading field that is not an `x-verbatim` string is the scope's non-goal and
+  still fails the way-down rule there.
 - `AC-052`, `AC-053`: **Proposal rules**.
 - `AC-054`: no architectural decision beyond **Proposal rules**, which the guide
   describes; Documenter's work under **Docs**.
@@ -1168,7 +1176,7 @@ what **Walking an answer** finds.
   item's ordering unit. On the saved answers of the IMNCI and Pulaar runs, the
   chart sections and lesson blocks follow their headings' reading order, and the
   table of contents keeps the order the model gave.
-- `AC-051`: a copy or quote of a window unit whose `role` is `heading`, as a
+- `AC-056`: a copy or quote of a window unit whose `role` is `heading`, as a
   property of the nearest record above a target, passes `shape`; a plain string,
   a copy of a body unit, or the same copy on a record further up fails it. With
   the Wolof run's notes and schema, an answer for `section:u-p0016-001` that
@@ -1331,7 +1339,7 @@ Tests, the stand-in's too-long rejection and canned answers are Tester's
     `values_differ`. Only the nearest record above the target can take a
     heading, and only as a copy or quote: a heading field that is not an
     `x-verbatim` string, as a user's schema may have, is not filled from a
-    window below it.
+    window below it (the scope's non-goal).
   - Items whose ordering units coincide keep the model's order, so a model that
     lists one table's rows out of order is kept as it gave them. A record above
     a target that joins nothing sorts at the record heading it cites.
@@ -1409,7 +1417,7 @@ Tests, the stand-in's too-long rejection and canned answers are Tester's
     fields to fill and more output; a document printed once is unaffected.
   - A heading's own field is filled only when the notes place its section at a
     node inside the object that holds the field, and the window keeps the copy
-    (`AC-051`). Placed elsewhere, such as at the heading's field, the window
+    (`AC-056`). Placed elsewhere, such as at the heading's field, the window
     fills it at its target.
 - Pushed item kept for later: plain versions and translations of part of a text.
 

@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
-`Frame 2's rules are in the scope (AC-052 to AC-055). The user narrowed AC-051 to heading fields that are x-verbatim strings: AC-051 is retired for AC-056, and a plain-string heading field is a non-goal. Frame 2 reruns through REVIEWING_IMPLEMENTATION: the design accounts for AC-056 in place of AC-051, then build steps 9 and 10, testing and implementation review.`
+`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
+`The design accounts for AC-056 in place of the retired AC-051 with the heading rule as it stands: a copy or quote exists only at an x-verbatim string node, so no technical decision changes. Frame 2 continues its rerun through REVIEWING_IMPLEMENTATION: build steps 9 and 10, then testing and implementation review.`
 
 ## Recovery
 
