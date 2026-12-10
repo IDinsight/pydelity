@@ -4,7 +4,7 @@ description:
   The checks every domain schema goes through, the keywords it may use, and the
   domain schema's review issues.
 sidebar:
-  order: 18
+  order: 20
 ---
 
 <!-- Generated from pydelity's code by scripts/generate_reference_docs.py. Run `just docs-reference` instead of editing this file. -->

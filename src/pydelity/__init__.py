@@ -18,6 +18,7 @@ from pydelity.api import (
     aestimate,
     aextract,
     ameasure,
+    aproject,
     apropose_schema,
     arun,
     assemble,
@@ -28,6 +29,7 @@ from pydelity.api import (
     extract,
     load,
     measure,
+    project,
     propose_schema,
     run,
     survey,
@@ -46,6 +48,7 @@ from pydelity.errors import (
     OutputError,
     PageBreakError,
     PdfError,
+    ProjectionError,
     ProviderError,
     PydelityError,
     PydelityWarning,
@@ -55,6 +58,7 @@ from pydelity.errors import (
 )
 from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline.schemas import RunRecord, RunResult
+from pydelity.projecting.schemas import DomainCoverageFile, DomainFile
 from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.surveying.schemas import PdfFacts, PdfSurvey
 from pydelity.verifying.schemas import BreakFile
@@ -67,6 +71,8 @@ __all__ = [
     "ConfigError",
     "CostEstimate",
     "DocumentFile",
+    "DomainCoverageFile",
+    "DomainFile",
     "ExtractionError",
     "MissingApiKeyError",
     "OutputError",
@@ -75,6 +81,7 @@ __all__ = [
     "PdfError",
     "PdfFacts",
     "PdfSurvey",
+    "ProjectionError",
     "ProviderError",
     "PydelityError",
     "PydelityWarning",
@@ -89,6 +96,7 @@ __all__ = [
     "aestimate",
     "aextract",
     "ameasure",
+    "aproject",
     "apropose_schema",
     "arun",
     "assemble",
@@ -99,6 +107,7 @@ __all__ = [
     "extract",
     "load",
     "measure",
+    "project",
     "propose_schema",
     "run",
     "survey",

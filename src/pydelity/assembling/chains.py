@@ -19,6 +19,12 @@ Where two texts meet, the earlier text loses its trailing whitespace and the lat
 text its leading whitespace. A ``newline`` join removes only the later text's blank
 lines before its first line with content, so code keeps that line's indentation. No
 other character of a copied text changes.
+
+A chain whose request with every page is too long for the model is joined in windows
+of pages, each starting on the page where the one before it ends. A window's answer
+gives again the units of the earlier windows that hold an item on its first page,
+and is checked with the other earlier units against the chain's content up to its
+last page.
 """
 
 # Standard Library
@@ -2655,6 +2661,8 @@ class OutlineContext:
         Every page's page file, in page order, for the units' boxes.
     profile
         The survey's profile of the PDF.
+    units
+        Every unit of the document, in reading order, for the request's text form.
     """
 
     bookmarks: list[Bookmark] | None
@@ -2662,6 +2670,7 @@ class OutlineContext:
     navigation: list[Unit]
     pages: list[PageFile]
     profile: Profile
+    units: list[Unit]
 
     @cached_property
     def ref_pages(self) -> dict[str, int | None]:
@@ -2690,6 +2699,68 @@ class OutlineContext:
         for number, bookmark in enumerate(self.bookmarks or []):
             pages[f"bookmark-{number}"] = bookmark.page_index
         return pages
+
+
+@dataclass(frozen=True)
+class WindowContext:
+    """What the request about one window of a chain's pages shows and is checked with.
+
+    Attributes
+    ----------
+    context
+        The whole chain's context.
+    continued
+        The units of the chain so far that hold an item on the window's first page,
+        which the window's answer gives again whole; empty for the first window.
+    earlier
+        The other units of the chain so far, which stay as they are.
+    first_page_index
+        The window's first page (0-based).
+    last_page_index
+        The window's last page, inclusive.
+    """
+
+    context: ChainContext
+    continued: list[ChainUnit]
+    earlier: list[ChainUnit]
+    first_page_index: int
+    last_page_index: int
+
+    @cached_property
+    def pages(self) -> list[PageFile]:
+        """The page files of the window's pages, in page order."""
+
+        return [
+            page
+            for page in self.context.pages
+            if self.first_page_index <= page.page_index <= self.last_page_index
+        ]
+
+    @cached_property
+    def through(self) -> ChainContext:
+        """The chain's context cut to its pages up to the window's last page.
+
+        It holds the chain's items and offered figures on those pages, the breaks
+        between them, and the content those breaks leave out and their markers.
+        """
+
+        last = self.last_page_index
+        context = self.context
+        pages = [page for page in context.pages if page.page_index <= last]
+        on_pages = {item.id for page in pages for item in page.items}
+        return ChainContext(
+            chain=Chain(
+                items=[item for item in context.chain.items if item in on_pages],
+                pages=[index for index in context.chain.pages if index <= last],
+            ),
+            left_out=[
+                record for record in context.left_out if record.page_index <= last
+            ],
+            links=[link for link in context.links if link.earlier_page_index < last],
+            markers=[marker for marker in context.markers if marker.page_index <= last],
+            offered=[figure for figure in context.offered if figure in on_pages],
+            pages=pages,
+        )
 
 
 def answer_units(
@@ -3191,7 +3262,7 @@ def outline_context(
     Parameters
     ----------
     units
-        The units of the reading flow, in reading order.
+        The document's units, in reading order.
     bookmarks
         The PDF's bookmarks, or ``None`` when they could not be read.
     pages
@@ -3202,8 +3273,8 @@ def outline_context(
     Returns
     -------
     OutlineContext
-        The context, with the units whose role is ``heading`` and those whose role
-        is ``navigation``.
+        The context, with the units whose role is ``heading``, those whose role is
+        ``navigation``, and every unit.
     """
 
     flow = list(units)
@@ -3213,6 +3284,7 @@ def outline_context(
         navigation=[unit for unit in flow if unit.role == ItemRole.NAVIGATION],
         pages=list(pages),
         profile=profile,
+        units=flow,
     )
 
 
@@ -3312,3 +3384,46 @@ def unit_texts(unit: Unit) -> list[Text]:
 
     map_texts(unit, collect)
     return found
+
+
+def window_context(
+    context: ChainContext,
+    *,
+    first_page_index: int,
+    last_page_index: int,
+    so_far: Sequence[ChainUnit],
+) -> WindowContext:
+    """Collect what the request about one window of a chain's pages shows.
+
+    Parameters
+    ----------
+    context
+        The whole chain's context.
+    first_page_index
+        The window's first page (0-based).
+    last_page_index
+        The window's last page, inclusive.
+    so_far
+        The units of the earlier windows' kept answers, in order; empty for the
+        first window.
+
+    Returns
+    -------
+    WindowContext
+        The window, with the units of the chain so far split into those that hold
+        an item on its first page and the others.
+    """
+
+    continued: list[ChainUnit] = []
+    earlier: list[ChainUnit] = []
+    for unit in so_far:
+        found = [context.parse(reference) for reference in _unit_references(unit)]
+        pages = {reference.page_index for reference in found if reference is not None}
+        (continued if first_page_index in pages else earlier).append(unit)
+    return WindowContext(
+        context=context,
+        continued=continued,
+        earlier=earlier,
+        first_page_index=first_page_index,
+        last_page_index=last_page_index,
+    )

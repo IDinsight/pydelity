@@ -30,7 +30,9 @@ from pydelity.costs.budget import (
     AssemblyRequestSize,
     SpendDeclinedError,
     SpendGuard,
+    WindowRequestSize,
     estimate_assembly,
+    estimate_projection,
 )
 from pydelity.costs.pricing import price_response
 from pydelity.costs.schemas import CostEstimate, MaxCostWarning, StepEstimate
@@ -330,7 +332,7 @@ def test_an_estimate_and_a_run_s_confirmation_hold_no_maximum_cost(
             "reused",
             "verifier",
         }
-    ] * 5
+    ] * 6
 
 
 def test_an_unpriced_model_trips_max_cost_with_no_projection(
@@ -502,9 +504,9 @@ def test_estimate_writes_nothing_and_a_reusable_survey_costs_nothing(
 
     Before the first run, the survey would pause the run, so only the survey is
     estimated. After a run through every step with the verifiers on, the survey,
-    every page file, every verdict file, assembly's answers and the domain schema's
-    notes are reused, so no step's figures include a verifier. The estimate also
-    reports the folder's spend so far.
+    every page file, every verdict file, assembly's answers, the domain schema's
+    notes and projection's ``domain.json`` are reused, so no step's figures include a
+    verifier. The estimate also reports the folder's spend so far.
     """
 
     mock = mock_providers(**canned_answers(_SCAN), survey_verdicts=[survey_verdict()])
@@ -532,6 +534,7 @@ def test_estimate_writes_nothing_and_a_reusable_survey_costs_nothing(
         ("page_breaks", True, False),
         ("assembly", True, False),
         ("schema", True, False),
+        ("projection", True, False),
     ]
     assert (after.expected_usd, after.over_max_cost) == (0, False)
     assert run.record is not None
@@ -663,10 +666,11 @@ def test_the_estimate_adds_translation_only_with_translate_to_and_its_verifier_w
 ) -> None:
     """Translation is estimated only when ``translate_to`` is set.
 
-    Without it, the domain schema follows assembly. With it, translation comes
-    between them, counting a batch of translations and a batch of their plain
-    versions with their check retries, and doubling its requests only when its
-    verifier is on. The run's figures are the steps' sums.
+    Without it, the domain schema follows assembly, and projection the domain schema.
+    With it, translation comes between assembly and the domain schema, counting a
+    batch of translations and a batch of their plain versions with their check
+    retries, and doubling its requests only when its verifier is on. The run's
+    figures are the steps' sums.
     """
 
     mock = mock_providers(answers=[survey_answer()])
@@ -681,10 +685,19 @@ def test_the_estimate_adds_translation_only_with_translate_to_and_its_verifier_w
     ]
 
     assert mock.requests == []
+    with_translation = [
+        "survey",
+        "extraction",
+        "page_breaks",
+        "assembly",
+        "translation",
+        "schema",
+        "projection",
+    ]
     assert [[step.name for step in estimate.steps] for estimate in estimates] == [
-        ["survey", "extraction", "page_breaks", "assembly", "schema"],
-        ["survey", "extraction", "page_breaks", "assembly", "translation", "schema"],
-        ["survey", "extraction", "page_breaks", "assembly", "translation", "schema"],
+        ["survey", "extraction", "page_breaks", "assembly", "schema", "projection"],
+        with_translation,
+        with_translation,
     ]
     without, with_verifier = (estimate.steps[4] for estimate in estimates[1:])
     assert [
@@ -714,10 +727,11 @@ def test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_
     only when the verifier is on, which the step's estimate says. With the
     verifiers on, assembly also counts a decision for the break. The domain schema
     counts its proposal with its check retries, and a verifier request for each
-    attempt only with its verifier on. With only page 2 selected, page 1 would have
-    no page file, so the run would judge no break, not assemble and make no domain
-    schema, and the estimate leaves those steps out. The run's figures are the
-    steps' sums.
+    attempt only with its verifier on. Projection counts a request for each window
+    with its check retries, and a verifier request for each attempt only with its
+    verifier on. With only page 2 selected, page 1 would have no page file, so the
+    run would judge no break, not assemble, make no domain schema and not fill it,
+    and the estimate leaves those steps out. The run's figures are the steps' sums.
     """
 
     mock = mock_providers(answers=[survey_answer()])
@@ -732,9 +746,17 @@ def test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_
     ]
 
     assert mock.requests == []
+    every_step = [
+        "survey",
+        "extraction",
+        "page_breaks",
+        "assembly",
+        "schema",
+        "projection",
+    ]
     assert [[step.name for step in estimate.steps] for estimate in estimates] == [
-        ["survey", "extraction", "page_breaks", "assembly", "schema"],
-        ["survey", "extraction", "page_breaks", "assembly", "schema"],
+        every_step,
+        every_step,
         ["survey", "extraction"],
         ["survey", "extraction"],
     ]
@@ -783,7 +805,24 @@ def test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_
         ("anthropic:claude-opus-5-5", None, None, 3, False),
         ("anthropic:claude-opus-5-5", None, None, 6, True),
     ]
-    for without, with_verifier in (pages[:2], pages[2:], breaks, assembly, schema):
+    projection = [estimate.steps[5] for estimate in estimates[:2]]
+    # Before any run, the scan, which has no text layer, counts as one window with
+    # three attempts, and with the verifier on a verifier request for each attempt.
+    assert [
+        (step.model, step.pages, step.breaks, step.requests_max, step.verifier)
+        for step in projection
+    ] == [
+        ("anthropic:claude-opus-5-5", None, None, 3, False),
+        ("anthropic:claude-opus-5-5", None, None, 6, True),
+    ]
+    for without, with_verifier in (
+        pages[:2],
+        pages[2:],
+        breaks,
+        assembly,
+        schema,
+        projection,
+    ):
         assert without.expected_usd is not None
         assert with_verifier.expected_usd is not None
         assert without.expected_usd < with_verifier.expected_usd
@@ -954,6 +993,60 @@ def test_the_extraction_estimate_prices_every_page_image_its_requests_carry(  # 
     assert without.expected_usd is not None
     assert with_images.expected_usd is not None
     assert with_images.expected_usd - without.expected_usd == 2 * images
+
+
+@pytest.mark.parametrize(
+    ("verify", "expected", "requests"),
+    [(False, Decimal("0.143"), 9), (True, Decimal("0.404"), 21)],
+)
+def test_the_projection_estimate_reads_the_shared_part_from_the_cache_after_the_first(
+    expected: Decimal, pdf_path: Callable[[str], Path], requests: int, verify: bool
+) -> None:
+    """Projection's estimate prices the shared part as a cache read after the first.
+
+    With two requests at once, 10 dollars per million input tokens, 1 per million
+    read from the cache and 20 per million output tokens, four windows each share
+    1,000 tokens of instructions and answer form. The second window's answer is
+    saved. Each answer is its window's printed characters plus 1,000 tokens, up to
+    ``max_output_tokens``, which caps the third window's. The first two windows
+    asked pay the full input price, and the third asked reads the shared part from
+    the cache. With the verifier on, each window's review adds the answer to its own
+    text, and the third and fourth reviews read the shared part from the cache.
+    """
+
+    prices = ModelPrices(
+        cache_read_usd_per_mtok=Decimal(1),
+        input_usd_per_mtok=Decimal(10),
+        output_usd_per_mtok=Decimal(20),
+    )
+    config = Config(
+        advanced={
+            "models": {"anthropic:claude-opus-5-5": prices},
+            "projection": {"concurrent_requests": 2, "max_output_tokens": 3_000},
+        },
+        pdf=pdf_path(_SCAN),
+        verify=verify,
+    )
+    windows = [
+        WindowRequestSize(
+            answered=answered,
+            own_chars=own_chars,
+            printed_chars=printed_chars,
+            shared_chars=4_000,
+        )
+        for answered, own_chars, printed_chars in (
+            (False, 2_000, 500),
+            (True, 400, 1_000),
+            (False, 800, 2_500),
+            (False, 1_200, 100),
+        )
+    ]
+
+    estimate = estimate_projection(config=config, windows=windows)
+
+    assert estimate.expected_usd == expected
+    assert (estimate.requests_max, estimate.verifier) == (requests, verify)
+    assert not estimate.reused
 
 
 def test_the_survey_estimate_prices_its_verifier_only_when_it_runs(

@@ -15,11 +15,16 @@ the model's reading of the PDF decides. A hint difference never sends an answer
 back. `pdf_survey.json` records it, and the review list shows it unless the
 verifier passed the answer or its correction was kept. The checks and hints use page
 indexes, values and IDs only, never word lists.
+
+A request about a range of pages, made when the request with the whole PDF is too
+long, is checked by `run_range_checks`: its page-tied fields must lie inside the
+range, and its other fields are checked with the survey of the earlier ranges.
 """
 
 # Standard Library
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
 # Package Library
@@ -30,14 +35,20 @@ from pydelity.surveying.schemas import (
     Facts,
     HintResult,
     ItemRole,
+    PageFacts,
     PageNumberingRange,
+    ProposedRegion,
+    RepeatedLine,
     RotationRange,
     SurveyAnswer,
 )
 
-# Checks the answer, or compares it with a hint, using the facts, and returns every
-# failure or difference found.
+# Checks the answer using the facts, and returns every failure found.
 type Check = Callable[[SurveyAnswer, Facts], list[CheckFailure]]
+
+# Compares the answer with a hint on some pages of a PDF of a given page count, and
+# returns every difference found.
+type Hint = Callable[[SurveyAnswer, Sequence[PageFacts], int], list[CheckFailure]]
 
 
 class _PageRange(Protocol):
@@ -50,6 +61,60 @@ class _PageRange(Protocol):
     @property
     def last_page_index(self) -> int:
         """The last page of the range, inclusive."""
+
+
+def _artifact_failures(
+    answer: SurveyAnswer, *, repeated_lines: Sequence[RepeatedLine]
+) -> list[CheckFailure]:
+    """Check that each repeated line is accounted for exactly once.
+
+    Parameters
+    ----------
+    answer
+        The model's answer.
+    repeated_lines
+        The repeated lines the request listed.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One failure per missing, repeated or unknown ID.
+    """
+
+    proposed = [i for artifact in answer.artifacts for i in artifact.repeated_line_ids]
+    proposed += [line.repeated_line_id for line in answer.non_artifact_lines]
+    counts = Counter(proposed)
+    failures = []
+    for line in repeated_lines:
+        count = counts[line.id]
+        if count == 1:
+            continue
+        message = (
+            f"repeated line {line.id} ({line.text!r}) is in no artifact and not in "
+            "non_artifact_lines"
+            if count == 0
+            else f"repeated line {line.id} is listed {count} times; list it once"
+        )
+        failures.append(
+            _failure(
+                "artifacts",
+                message,
+                details={"proposed": count, "repeated_line_id": line.id},
+                page_index=None,
+            )
+        )
+
+    known = {line.id for line in repeated_lines}
+    for unknown in sorted(set(proposed) - known):
+        failures.append(
+            _failure(
+                "artifacts",
+                f"{unknown} is not a repeated line the facts list",
+                details={"proposed": unknown},
+                page_index=None,
+            )
+        )
+    return failures
 
 
 def _failure(
@@ -84,7 +149,76 @@ def _failure(
     )
 
 
-def _page_number_differences(answer: SurveyAnswer, facts: Facts) -> list[CheckFailure]:
+def _label_failures(answer: SurveyAnswer, *, page_count: int) -> list[CheckFailure]:
+    """Check that label names are present and unique, and regions use them.
+
+    Parameters
+    ----------
+    answer
+        The model's answer.
+    page_count
+        The PDF's number of pages, for the page of a region's failure.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One failure per empty name, repeated name, label without kinds, and region
+        whose label does not exist.
+    """
+
+    failures = []
+    names = Counter(label.name.strip().casefold() for label in answer.labels)
+    for name, count in names.items():
+        if not name:
+            failures.append(
+                _failure(
+                    "labels",
+                    f"{count} label(s) have an empty name",
+                    details={"proposed": ""},
+                    page_index=None,
+                )
+            )
+        elif count > 1:
+            failures.append(
+                _failure(
+                    "labels",
+                    f"the name {name!r} is used by {count} labels; names must be "
+                    "unique regardless of case",
+                    details={"proposed": name},
+                    page_index=None,
+                )
+            )
+    for label in answer.labels:
+        if not label.kinds:
+            failures.append(
+                _failure(
+                    "labels",
+                    f"label {label.name!r} has no kinds; give it at least one",
+                    details={"proposed": label.name},
+                    page_index=None,
+                )
+            )
+
+    known = set(names) | {"other"}
+    for region in answer.regions:
+        if region.label.strip().casefold() in known:
+            continue
+        page = region.page_index
+        failures.append(
+            _failure(
+                "labels",
+                f"a region on page index {page} uses label {region.label!r}, which is "
+                "not one of the labels",
+                details={"proposed": region.label},
+                page_index=page if 0 <= page < page_count else None,
+            )
+        )
+    return failures
+
+
+def _page_number_differences(
+    answer: SurveyAnswer, pages: Sequence[PageFacts], page_count: int
+) -> list[CheckFailure]:
     """List the pages whose measured printed number the profile does not give.
 
     This is a hint. A page can differ only where the probe measured a printed
@@ -95,8 +229,10 @@ def _page_number_differences(answer: SurveyAnswer, facts: Facts) -> list[CheckFa
     ----------
     answer
         The answer.
-    facts
-        The measured facts.
+    pages
+        The measured facts of the pages to compare.
+    page_count
+        The PDF's number of pages.
 
     Returns
     -------
@@ -105,8 +241,7 @@ def _page_number_differences(answer: SurveyAnswer, facts: Facts) -> list[CheckFa
     """
 
     differences = []
-    page_count = len(facts.pages)
-    for page in facts.pages:
+    for page in pages:
         measured = page.printed_number
         if measured is None or measured.value is None:
             continue
@@ -182,9 +317,9 @@ def _profile_number(numbering: PageNumberingRange | None, *, page: int) -> int |
 
 
 def _range_failures(
-    check: SurveyCheckName, ranges: Sequence[_PageRange], page_count: int
+    check: SurveyCheckName, ranges: Sequence[_PageRange], *, span: "PageSpan"
 ) -> list[CheckFailure]:
-    """Check that page ranges lie inside the PDF and do not overlap.
+    """Check that page ranges lie inside the request's pages and do not overlap.
 
     Parameters
     ----------
@@ -192,14 +327,14 @@ def _range_failures(
         The check the ranges belong to.
     ranges
         The answer's ranges.
-    page_count
-        The PDF's number of pages.
+    span
+        The pages the request covers.
 
     Returns
     -------
     list[CheckFailure]
-        One failure per range outside the PDF, and one per page that several ranges
-        cover.
+        One failure per range outside the pages, and one per page that several
+        ranges cover.
     """
 
     failures = []
@@ -207,18 +342,16 @@ def _range_failures(
     for page_range in ranges:
         first = page_range.first_page_index
         last = page_range.last_page_index
-        if 0 <= first <= last < page_count:
+        if span.first <= first <= last <= span.last:
             inside.append(page_range)
             continue
         failures.append(
             _failure(
                 check,
-                f"range {first}-{last} is not inside the PDF's page indexes 0-"
-                f"{page_count - 1}, or ends before it starts",
-                details={
-                    "page_count": page_count,
-                    "proposed": {"first_page_index": first, "last_page_index": last},
-                },
+                f"range {first}-{last} is not inside {span.owner} page indexes "
+                f"{span.first}-{span.last}, or ends before it starts",
+                details=span.details
+                | {"proposed": {"first_page_index": first, "last_page_index": last}},
                 page_index=None,
             )
         )
@@ -234,6 +367,55 @@ def _range_failures(
                     page_index=page,
                 )
             )
+    return failures
+
+
+def _region_failures(
+    regions: Sequence[ProposedRegion], *, span: "PageSpan"
+) -> list[CheckFailure]:
+    """Check that each region is on a page of the request, with a box inside it.
+
+    Parameters
+    ----------
+    regions
+        The answer's regions.
+    span
+        The pages the request covers.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One failure per region on another page, and one per region whose box is
+        not ``0 <= x0 < x1 <= 1`` and ``0 <= y0 < y1 <= 1``.
+    """
+
+    failures = []
+    for region in regions:
+        page = region.page_index
+        if not span.first <= page <= span.last:
+            failures.append(
+                _failure(
+                    "regions",
+                    f"a region is on page index {page}, but {span.owner} page indexes "
+                    f"are {span.first}-{span.last}",
+                    details=span.details | {"proposed": page},
+                    page_index=None,
+                )
+            )
+            continue
+        box = region.bbox
+        if 0 <= box.x0 < box.x1 <= 1 and 0 <= box.y0 < box.y1 <= 1:
+            continue
+        values = [box.x0, box.y0, box.x1, box.y1]
+        failures.append(
+            _failure(
+                "regions",
+                f"a region on page index {page} has the box {values}; a box needs "
+                "0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1",
+                details={"proposed": values},
+                page_index=page,
+            )
+        )
     return failures
 
 
@@ -265,7 +447,9 @@ def _review_issue(
     )
 
 
-def _rotation_differences(answer: SurveyAnswer, facts: Facts) -> list[CheckFailure]:
+def _rotation_differences(
+    answer: SurveyAnswer, pages: Sequence[PageFacts], page_count: int
+) -> list[CheckFailure]:
     """List the pages whose confident measured rotation the profile does not give.
 
     This is a hint. A page can differ only where the probe measured a confident text
@@ -276,8 +460,10 @@ def _rotation_differences(answer: SurveyAnswer, facts: Facts) -> list[CheckFailu
     ----------
     answer
         The answer.
-    facts
-        The measured facts.
+    pages
+        The measured facts of the pages to compare.
+    page_count
+        The PDF's number of pages.
 
     Returns
     -------
@@ -286,8 +472,7 @@ def _rotation_differences(answer: SurveyAnswer, facts: Facts) -> list[CheckFailu
     """
 
     differences = []
-    page_count = len(facts.pages)
-    for page in facts.pages:
+    for page in pages:
         measured = page.orientation.dominant
         if not page.orientation.confident or measured is None:
             continue
@@ -309,9 +494,73 @@ def _rotation_differences(answer: SurveyAnswer, facts: Facts) -> list[CheckFailu
     return differences
 
 
+def _whole(facts: Facts) -> "PageSpan":
+    """Return the span of every page of the PDF.
+
+    Parameters
+    ----------
+    facts
+        The measured facts, for the page count.
+
+    Returns
+    -------
+    PageSpan
+        From page 0 to the last page.
+    """
+
+    page_count = len(facts.pages)
+    return PageSpan(first=0, last=page_count - 1, page_count=page_count)
+
+
+@dataclass(frozen=True)
+class PageSpan:
+    """The pages one survey request covers, in a PDF of ``page_count`` pages.
+
+    Attributes
+    ----------
+    first
+        The first page (0-based).
+    last
+        The last page, inclusive.
+    page_count
+        The PDF's number of pages.
+    """
+
+    first: int
+    last: int
+    page_count: int
+
+    @property
+    def details(self) -> dict[str, object]:
+        """What a failure about the span gives in its details.
+
+        The PDF's page count, and for a span short of the whole PDF its first and
+        last page as ``pages``.
+        """
+
+        if self.whole:
+            return {"page_count": self.page_count}
+        return {"page_count": self.page_count, "pages": [self.first, self.last]}
+
+    @property
+    def owner(self) -> str:
+        """Say whose page indexes the span holds, for a failure's message.
+
+        ``the PDF's``, or ``this request's`` for a span short of the whole PDF.
+        """
+
+        return "the PDF's" if self.whole else "this request's"
+
+    @property
+    def whole(self) -> bool:
+        """Whether the span covers every page of the PDF."""
+
+        return self.first == 0 and self.last == self.page_count - 1
+
+
 # The hints an answer is compared with, in the order they run. A difference never
 # sends the answer back.
-HINTS: dict[SurveyHintName, Check] = {
+HINTS: dict[SurveyHintName, Hint] = {
     "rotation_differs": _rotation_differences,
     "page_number_differs": _page_number_differences,
 }
@@ -375,40 +624,7 @@ def check_artifacts(answer: SurveyAnswer, facts: Facts) -> list[CheckFailure]:
         One failure per missing, repeated or unknown ID.
     """
 
-    proposed = [i for artifact in answer.artifacts for i in artifact.repeated_line_ids]
-    proposed += [line.repeated_line_id for line in answer.non_artifact_lines]
-    counts = Counter(proposed)
-    failures = []
-    for line in facts.repeated_lines:
-        count = counts[line.id]
-        if count == 1:
-            continue
-        message = (
-            f"repeated line {line.id} ({line.text!r}) is in no artifact and not in "
-            "non_artifact_lines"
-            if count == 0
-            else f"repeated line {line.id} is listed {count} times; list it once"
-        )
-        failures.append(
-            _failure(
-                "artifacts",
-                message,
-                details={"proposed": count, "repeated_line_id": line.id},
-                page_index=None,
-            )
-        )
-
-    known = {line.id for line in facts.repeated_lines}
-    for unknown in sorted(set(proposed) - known):
-        failures.append(
-            _failure(
-                "artifacts",
-                f"{unknown} is not a repeated line the facts list",
-                details={"proposed": unknown},
-                page_index=None,
-            )
-        )
-    return failures
+    return _artifact_failures(answer, repeated_lines=facts.repeated_lines)
 
 
 def check_labels(answer: SurveyAnswer, facts: Facts) -> list[CheckFailure]:
@@ -431,55 +647,7 @@ def check_labels(answer: SurveyAnswer, facts: Facts) -> list[CheckFailure]:
         whose label does not exist.
     """
 
-    failures = []
-    names = Counter(label.name.strip().casefold() for label in answer.labels)
-    for name, count in names.items():
-        if not name:
-            failures.append(
-                _failure(
-                    "labels",
-                    f"{count} label(s) have an empty name",
-                    details={"proposed": ""},
-                    page_index=None,
-                )
-            )
-        elif count > 1:
-            failures.append(
-                _failure(
-                    "labels",
-                    f"the name {name!r} is used by {count} labels; names must be "
-                    "unique regardless of case",
-                    details={"proposed": name},
-                    page_index=None,
-                )
-            )
-    for label in answer.labels:
-        if not label.kinds:
-            failures.append(
-                _failure(
-                    "labels",
-                    f"label {label.name!r} has no kinds; give it at least one",
-                    details={"proposed": label.name},
-                    page_index=None,
-                )
-            )
-
-    known = set(names) | {"other"}
-    page_count = len(facts.pages)
-    for region in answer.regions:
-        if region.label.strip().casefold() in known:
-            continue
-        page = region.page_index
-        failures.append(
-            _failure(
-                "labels",
-                f"a region on page index {page} uses label {region.label!r}, which is "
-                "not one of the labels",
-                details={"proposed": region.label},
-                page_index=page if 0 <= page < page_count else None,
-            )
-        )
-    return failures
+    return _label_failures(answer, page_count=len(facts.pages))
 
 
 def check_languages(answer: SurveyAnswer, facts: Facts) -> list[CheckFailure]:
@@ -539,7 +707,7 @@ def check_page_numbering(answer: SurveyAnswer, facts: Facts) -> list[CheckFailur
         The failures, one per affected page where a page applies.
     """
 
-    return _range_failures("page_numbering", answer.page_numbering, len(facts.pages))
+    return _range_failures("page_numbering", answer.page_numbering, span=_whole(facts))
 
 
 def check_regions(answer: SurveyAnswer, facts: Facts) -> list[CheckFailure]:
@@ -559,35 +727,7 @@ def check_regions(answer: SurveyAnswer, facts: Facts) -> list[CheckFailure]:
         whose box is not ``0 <= x0 < x1 <= 1`` and ``0 <= y0 < y1 <= 1``.
     """
 
-    page_count = len(facts.pages)
-    failures = []
-    for region in answer.regions:
-        page = region.page_index
-        if not 0 <= page < page_count:
-            failures.append(
-                _failure(
-                    "regions",
-                    f"a region is on page index {page}, but the PDF's page indexes "
-                    f"are 0-{page_count - 1}",
-                    details={"page_count": page_count, "proposed": page},
-                    page_index=None,
-                )
-            )
-            continue
-        box = region.bbox
-        if 0 <= box.x0 < box.x1 <= 1 and 0 <= box.y0 < box.y1 <= 1:
-            continue
-        values = [box.x0, box.y0, box.x1, box.y1]
-        failures.append(
-            _failure(
-                "regions",
-                f"a region on page index {page} has the box {values}; a box needs "
-                "0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1",
-                details={"proposed": values},
-                page_index=page,
-            )
-        )
-    return failures
+    return _region_failures(answer.regions, span=_whole(facts))
 
 
 def check_results(
@@ -635,7 +775,7 @@ def check_rotation(answer: SurveyAnswer, facts: Facts) -> list[CheckFailure]:
         The failures, one per affected page where a page applies.
     """
 
-    return _range_failures("rotation", answer.rotation, len(facts.pages))
+    return _range_failures("rotation", answer.rotation, span=_whole(facts))
 
 
 def check_writing_direction(answer: SurveyAnswer, facts: Facts) -> list[CheckFailure]:
@@ -655,7 +795,7 @@ def check_writing_direction(answer: SurveyAnswer, facts: Facts) -> list[CheckFai
     """
 
     return _range_failures(
-        "writing_direction", answer.writing_direction.ranges, len(facts.pages)
+        "writing_direction", answer.writing_direction.ranges, span=_whole(facts)
     )
 
 
@@ -673,9 +813,9 @@ CHECKS: dict[SurveyCheckName, Check] = {
 
 
 def compare_with_hints(
-    answer: SurveyAnswer, facts: Facts
+    answer: SurveyAnswer, facts: Facts, *, page_count: int | None = None
 ) -> dict[SurveyHintName, list[CheckFailure]]:
-    """Compare an answer with every hint, in order.
+    """Compare an answer with every hint on the facts' pages, in order.
 
     A comparison never changes the answer and never sends it back to the model.
 
@@ -684,7 +824,9 @@ def compare_with_hints(
     answer
         The answer.
     facts
-        The measured facts.
+        The measured facts, of every page or of a range's pages.
+    page_count
+        The PDF's number of pages, when the facts hold only a range's pages.
 
     Returns
     -------
@@ -693,7 +835,8 @@ def compare_with_hints(
         an empty list when the answer agrees with it.
     """
 
-    return {name: hint(answer, facts) for name, hint in HINTS.items()}
+    count = len(facts.pages) if page_count is None else page_count
+    return {name: hint(answer, facts.pages, count) for name, hint in HINTS.items()}
 
 
 def covering_range[RangeT: _PageRange](
@@ -843,3 +986,48 @@ def run_checks(
     """
 
     return {name: check(answer, facts) for name, check in CHECKS.items()}
+
+
+def run_range_checks(
+    answer: SurveyAnswer, *, facts: Facts, so_far: SurveyAnswer, span: PageSpan
+) -> dict[SurveyCheckName, list[CheckFailure]]:
+    """Run checks C1 to C8 on the answer to a request about a range of pages.
+
+    The answer's regions, rotation, page numbering and writing-direction ranges must
+    lie inside the range. The labels, the repeated lines, the languages and the
+    artifact label are checked on the survey so far, which joins the earlier ranges'
+    page-tied fields to this answer.
+
+    Parameters
+    ----------
+    answer
+        The model's answer for the range.
+    facts
+        The measured facts of the range, from
+        `pydelity.surveying.facts.range_facts`, with the repeated lines found up to
+        its last page.
+    so_far
+        The survey so far, with this answer.
+    span
+        The range's pages.
+
+    Returns
+    -------
+    dict[SurveyCheckName, list[CheckFailure]]
+        Each check's failures, C1 to C8 in order; an empty list when it passed.
+    """
+
+    return {
+        "labels": _label_failures(so_far, page_count=span.page_count),
+        "regions": _region_failures(answer.regions, span=span),
+        "rotation": _range_failures("rotation", answer.rotation, span=span),
+        "page_numbering": _range_failures(
+            "page_numbering", answer.page_numbering, span=span
+        ),
+        "artifacts": _artifact_failures(so_far, repeated_lines=facts.repeated_lines),
+        "writing_direction": _range_failures(
+            "writing_direction", answer.writing_direction.ranges, span=span
+        ),
+        "languages": check_languages(so_far, facts),
+        "artifact_label": check_artifact_label(so_far, facts),
+    }

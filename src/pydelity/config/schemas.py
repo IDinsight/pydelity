@@ -32,6 +32,7 @@ from pydelity.providers.profiles import (
     DEFAULT_ASSEMBLY_MODEL,
     DEFAULT_EXTRACTION_MODEL,
     DEFAULT_PAGE_BREAKS_MODEL,
+    DEFAULT_PROJECTION_MODEL,
     DEFAULT_SCHEMA_MODEL,
     DEFAULT_SURVEY_MODEL,
     DEFAULT_TRANSLATION_MODEL,
@@ -379,6 +380,52 @@ class PageBreaksConfig(BaseModel):
     first verdict, so the two verdicts can be compared; ``verify`` if unset."""
 
 
+class ProjectionConfig(BaseModel):
+    """Settings for projection, which fills the domain schema in ``domain.json``.
+
+    They apply to projection's requests and to its verifier's requests alike.
+    """
+
+    model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
+
+    check_retries: Annotated[int, Field(ge=0, le=5)] = 2
+    """How many times a model may answer again after failing projection's checks."""
+
+    concurrent_requests: Annotated[int, Field(ge=1, le=32)] = 8
+    """How many of projection's requests run at the same time."""
+
+    effort: Literal["low", "medium", "high"] = "high"
+    """How hard the model thinks before answering."""
+
+    instructions: Annotated[str, AfterValidator(_blank_as_unset)] | None = None
+    """What is particular, different or nuanced about this PDF, in your own words, for
+    projection's model and its verifier, such as which content belongs in which
+    record, or which printed text a value should copy. Blank text counts as unset."""
+
+    max_output_tokens: Annotated[int, Field(gt=0)] = 128_000
+    """The most tokens one of projection's answers may contain, thinking included. The
+    default is the most that projection's default model gives in one answer. A model
+    that allows fewer needs this lowered to that model's maximum. The spend held
+    against ``max_cost`` counts this many output tokens for each of projection's
+    requests. A window of the document holds at most half this many printed
+    characters, unless one unit alone holds more, so a lower value sends more,
+    smaller windows."""
+
+    model: Annotated[str, AfterValidator(_check_model_setting)] | None = None
+    """The model for projection, as ``<provider>:<model-id>``; ``model``, or else
+    projection's default, if unset."""
+
+    request_timeout_seconds: Annotated[float, Field(gt=0)] = 3_600
+    """How long to wait, in seconds, for each part of one of projection's requests.
+    Projection's requests stream, so this limits each wait for the provider to
+    connect, to take the request or to send the next part of the answer, not the time
+    the whole answer takes. The model sends nothing while it thinks, so one wait can
+    last as long as its thinking."""
+
+    verify: bool | None = None
+    """Whether a verifier reviews each of projection's answers; ``verify`` if unset."""
+
+
 class SchemaConfig(BaseModel):
     """Settings for the domain schema, the JSON Schema for the PDF's content.
 
@@ -522,6 +569,9 @@ with warnings.catch_warnings():
         page_breaks: PageBreaksConfig = Field(default_factory=PageBreaksConfig)
         """Settings for page-break verification."""
 
+        projection: ProjectionConfig = Field(default_factory=ProjectionConfig)
+        """Settings for projection."""
+
         provider_retries: Annotated[int, Field(ge=0, le=10)] = 2
         """How many times a request to the provider is retried after a temporary
         failure."""
@@ -616,6 +666,11 @@ with warnings.catch_warnings():
         instead of proposing a schema, and never writes to the file. If unset, the
         domain schema is proposed."""
 
+        schema_only: bool = False
+        """Whether to end the run once the domain schema is made, with no projection.
+        With ``document_only`` also set, the run ends once ``document.json`` is
+        written."""
+
         translate_to: Annotated[str, AfterValidator(_check_language_tag)] | None = None
         """The language to translate ``document.json``'s text into, as a BCP-47 tag such
         as ``fr``, in standard form; no translation if unset. Turning it off keeps the
@@ -684,6 +739,19 @@ with warnings.catch_warnings():
             return parse_model(setting)
 
         @property
+        def projection_model(self) -> ModelChoice:
+            """The projection model.
+
+            It is ``advanced.projection.model``, else ``model``, else projection's
+            default.
+            """
+
+            setting = (
+                self.advanced.projection.model or self.model or DEFAULT_PROJECTION_MODEL
+            )
+            return parse_model(setting)
+
+        @property
         def schema_model(self) -> ModelChoice:
             """The domain schema model.
 
@@ -743,6 +811,16 @@ with warnings.catch_warnings():
             """
 
             override = self.advanced.page_breaks.verify
+            return self.verify if override is None else override
+
+        @property
+        def verify_projection(self) -> bool:
+            """Whether projection's verifier runs.
+
+            It is ``advanced.projection.verify`` when set, else ``verify``.
+            """
+
+            override = self.advanced.projection.verify
             return self.verify if override is None else override
 
         @property

@@ -5,11 +5,14 @@ one text part: ``Domain schema proposal.`` and the evidence pack. The mapping re
 for a schema the user gave or edited, carries the PDF, then ``Domain schema
 mapping.``, the evidence pack and the schema. Each ends with a cache point, so retries
 read all of it from the provider's prompt cache. Both go through assembly's
-`run_with_pdf` with the domain schema's model and settings, so they stream, and their
-errors are the domain schema's.
+`run_with_pdf_or_text` with the domain schema's model and settings, so they stream,
+their errors are the domain schema's, and their text form, with the same text and no
+PDF, goes instead when the request with the PDF is too long for the model's context
+window.
 
 A verifier request carries the PDF and the text part of the answer's request, then the
-answer with the checks it still fails, and a cache point. Its correction is used only
+answer with the checks it still fails, and a cache point, or the same with no PDF in
+its text form. Its correction is used only
 when it passes every check of the answer's kind; a proposal's corrected schema must
 also hold no ``NaN`` or infinity, which JSON cannot hold.
 """
@@ -20,14 +23,15 @@ from dataclasses import dataclass
 
 # Third Party Library
 from pydantic import JsonValue
+from pydantic_ai import Agent
 
 # Package Library
 from pydelity.assembling.agents import create_verifier_agent
-from pydelity.assembling.llm import StepModel, run_with_pdf
+from pydelity.assembling.llm import StepModel, run_with_pdf_or_text
 from pydelity.assembling.prompts import review_text
 from pydelity.assembling.schemas import (
-    AnswerVerification,
     DocumentFile,
+    PdfAnswerVerification,
     SchemaCheckResult,
 )
 from pydelity.config.schemas import Config
@@ -109,8 +113,9 @@ def _verification[VerdictT: MappingVerifierVerdict | ProposalVerifierVerdict](
     *,
     attempts: int,
     checks: Sequence[SchemaCheckResult],
-    verification_type: type[AnswerVerification[VerdictT]],
-) -> AnswerVerification[VerdictT]:
+    pdf_sha256: str | None,
+    verification_type: type[PdfAnswerVerification[VerdictT]],
+) -> PdfAnswerVerification[VerdictT]:
     """Record the verifier's review, using its correction when it passes every check.
 
     Parameters
@@ -121,12 +126,15 @@ def _verification[VerdictT: MappingVerifierVerdict | ProposalVerifierVerdict](
         How many verdicts the verifier gave.
     checks
         Each check's result on the verdict's correction, empty when it has none.
+    pdf_sha256
+        The SHA-256 hex digest of the PDF the review's request carried, or ``None``
+        for its text form.
     verification_type
         The review's model for the kind of answer reviewed.
 
     Returns
     -------
-    AnswerVerification[VerdictT]
+    PdfAnswerVerification[VerdictT]
         The review, with the checks a correction that is not used still fails.
     """
 
@@ -137,6 +145,7 @@ def _verification[VerdictT: MappingVerifierVerdict | ProposalVerifierVerdict](
         correction_failures=[]
         if applied
         else [check for check in checks if not check.passed],
+        pdf_sha256=pdf_sha256,
         verdict=verdict,
     )
 
@@ -149,6 +158,8 @@ class MappingResult:
     ----------
     answer
         The accepted answer.
+    as_text
+        Whether the request carried the document's text in place of the PDF.
     attempts
         How many answers the model gave: 1 plus the retries used.
     failures
@@ -156,6 +167,7 @@ class MappingResult:
     """
 
     answer: MappingAnswer
+    as_text: bool
     attempts: int
     failures: dict[SchemaCheckName, list[CheckFailure]]
 
@@ -168,6 +180,8 @@ class ProposalResult:
     ----------
     answer
         The accepted answer.
+    as_text
+        Whether the request carried the document's text in place of the PDF.
     attempts
         How many answers the model gave: 1 plus the retries used.
     failures
@@ -175,6 +189,7 @@ class ProposalResult:
     """
 
     answer: ProposalAnswer
+    as_text: bool
     attempts: int
     failures: dict[SchemaCheckName, list[CheckFailure]]
 
@@ -191,7 +206,8 @@ async def ask_mapper(  # noqa: PLR0913 - the request's parts and the PDF
 ) -> MappingResult:
     """Attach the PDF and ask the model to map the document to a schema, with checks.
 
-    The PDF is attached as in `ask_proposer`.
+    The PDF is attached as in `ask_proposer`, and the text form goes instead when
+    the request with the PDF is too long for the model's context window.
 
     Parameters
     ----------
@@ -216,7 +232,8 @@ async def ask_mapper(  # noqa: PLR0913 - the request's parts and the PDF
     Returns
     -------
     MappingResult
-        The accepted answer, the number of answers and the checks it still fails.
+        The accepted answer, whether it came from the text form, the number of
+        answers and the checks it still fails.
 
     Raises
     ------
@@ -225,30 +242,40 @@ async def ask_mapper(  # noqa: PLR0913 - the request's parts and the PDF
         or a request fails after the provider retries.
     SchemaError
         If the model refuses, runs out of output tokens, or never gives an answer
-        that matches the answer format.
+        that matches the answer format, or the text form is too long for the
+        model's context window too.
     """
 
-    prompts = mapping_request(
-        pack, instructions=model.settings.instructions, schema=schema
-    )
-    created = create_mapper_agent(
-        check_retries=model.settings.check_retries,
-        document=document,
-        instructions=prompts.system_message,
-        model=model.model.for_agent(agent=MAPPER),
-        schema=schema,
-    )
-    result = await run_with_pdf(
-        created,
+    def request(as_text: bool) -> tuple[Agent[None, MappingAnswer], list[str]]:
+        """Make the mapper's agent and text parts for one form of the request."""
+
+        prompts = mapping_request(
+            pack,
+            as_text=as_text,
+            instructions=model.settings.instructions,
+            schema=schema,
+        )
+        created = create_mapper_agent(
+            check_retries=model.settings.check_retries,
+            document=document,
+            instructions=prompts.system_message,
+            model=model.model.for_agent(agent=MAPPER),
+            schema=schema,
+        )
+        return created, [prompts.user_message]
+
+    sent = await run_with_pdf_or_text(
+        request,
         config=config,
         model=model,
         on_attached=on_attached,
         pdf=pdf,
-        texts=[prompts.user_message],
         where=f"{SCHEMA_LABEL}, {MAPPER}",
     )
+    result = sent.result
     return MappingResult(
         answer=result.output,
+        as_text=sent.as_text,
         attempts=result.usage.requests,
         failures=run_mapping_checks(result.output, document=document, schema=schema),
     )
@@ -268,6 +295,8 @@ async def ask_proposer(  # noqa: PLR0913 - the request's parts and the PDF
     The PDF's upload on the step's provider is reused or made, or the PDF goes inside
     the request when the upload fails. If the provider answers that it no longer has
     the uploaded file, the PDF is uploaded again once and the request starts over.
+    When the request with the PDF is too long for the model's context window, its
+    text form goes instead, with the same text and no PDF.
 
     Parameters
     ----------
@@ -290,7 +319,8 @@ async def ask_proposer(  # noqa: PLR0913 - the request's parts and the PDF
     Returns
     -------
     ProposalResult
-        The accepted answer, the number of answers and the checks it still fails.
+        The accepted answer, whether it came from the text form, the number of
+        answers and the checks it still fails.
 
     Raises
     ------
@@ -299,28 +329,37 @@ async def ask_proposer(  # noqa: PLR0913 - the request's parts and the PDF
         or a request fails after the provider retries.
     SchemaError
         If the model refuses, runs out of output tokens, or never gives an answer
-        that matches the answer format and holds a schema JSON can hold.
+        that matches the answer format and holds a schema JSON can hold, or the
+        text form is too long for the model's context window too.
     """
 
-    prompts = proposal_request(pack, instructions=model.settings.instructions)
-    created = create_proposer_agent(
-        check_retries=model.settings.check_retries,
-        document=document,
-        instructions=prompts.system_message,
-        model=model.model.for_agent(agent=PROPOSER),
-        printed=pack.printed,
-    )
-    result = await run_with_pdf(
-        created,
+    def request(as_text: bool) -> tuple[Agent[None, ProposalAnswer], list[str]]:
+        """Make the proposer's agent and text parts for one form of the request."""
+
+        prompts = proposal_request(
+            pack, as_text=as_text, instructions=model.settings.instructions
+        )
+        created = create_proposer_agent(
+            check_retries=model.settings.check_retries,
+            document=document,
+            instructions=prompts.system_message,
+            model=model.model.for_agent(agent=PROPOSER),
+            printed=pack.printed,
+        )
+        return created, [prompts.user_message]
+
+    sent = await run_with_pdf_or_text(
+        request,
         config=config,
         model=model,
         on_attached=on_attached,
         pdf=pdf,
-        texts=[prompts.user_message],
         where=f"{SCHEMA_LABEL}, {PROPOSER}",
     )
+    result = sent.result
     return ProposalResult(
         answer=result.output,
+        as_text=sent.as_text,
         attempts=result.usage.requests,
         failures=run_proposal_checks(
             result.output, document=document, printed=pack.printed
@@ -338,10 +377,12 @@ async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
     on_attached: Callable[[PdfTransport], None],
     pdf: PdfInfo,
     schema: Mapping[str, JsonValue],
-) -> AnswerVerification[MappingVerifierVerdict]:
+) -> PdfAnswerVerification[MappingVerifierVerdict]:
     """Attach the PDF and ask the verifier to review a mapping, checks enforced.
 
-    The PDF is attached as for the mapping's request.
+    The PDF is attached as for the mapping's request, and the review's text form
+    goes instead when the review with the PDF is too long for the model's context
+    window.
 
     Parameters
     ----------
@@ -366,8 +407,9 @@ async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
 
     Returns
     -------
-    AnswerVerification[MappingVerifierVerdict]
-        The review, with whether its correction is used.
+    PdfAnswerVerification[MappingVerifierVerdict]
+        The review, with whether its correction is used and the PDF its request
+        carried.
 
     Raises
     ------
@@ -376,7 +418,8 @@ async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
         or a request fails after the provider retries.
     SchemaError
         If the verifier refuses, runs out of output tokens, or never gives a verdict
-        that matches the verdict format.
+        that matches the verdict format, or the text form is too long for the
+        model's context window too.
     """
 
     def check_correction(
@@ -390,37 +433,50 @@ async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
         return run_mapping_checks(corrected, document=document, schema=schema)
 
     label = f"{SCHEMA_LABEL}, {VERIFIER}"
-    created = create_verifier_agent(
-        check_retries=model.settings.check_retries,
-        correction_failures=check_correction,
-        instructions=verifier_instructions(
-            mapper_instructions(None), instructions=model.settings.instructions
-        ),
-        label=label,
-        model=model.model.for_agent(agent=VERIFIER),
-        verdict_type=MappingVerifierVerdict,
-    )
-    result = await run_with_pdf(
-        created,
-        config=config,
-        model=model,
-        on_attached=on_attached,
-        pdf=pdf,
-        texts=[
-            mapping_request(pack, instructions=None, schema=schema).user_message,
+
+    def request(
+        as_text: bool,
+    ) -> tuple[Agent[None, MappingVerifierVerdict], list[str]]:
+        """Make the verifier's agent and text parts for one form of the review."""
+
+        created = create_verifier_agent(
+            check_retries=model.settings.check_retries,
+            correction_failures=check_correction,
+            instructions=verifier_instructions(
+                mapper_instructions(None, as_text=as_text),
+                instructions=model.settings.instructions,
+            ),
+            label=label,
+            model=model.model.for_agent(agent=VERIFIER),
+            verdict_type=MappingVerifierVerdict,
+        )
+        prompts = mapping_request(
+            pack, as_text=as_text, instructions=None, schema=schema
+        )
+        return created, [
+            prompts.user_message,
             review_text(
                 answer,
                 failures=run_mapping_checks(answer, document=document, schema=schema),
             ),
-        ],
+        ]
+
+    sent = await run_with_pdf_or_text(
+        request,
+        config=config,
+        model=model,
+        on_attached=on_attached,
+        pdf=pdf,
         where=label,
     )
+    result = sent.result
     attempts = result.usage.requests
     return _verification(
         result.output,
         attempts=attempts,
         checks=check_results(check_correction(result.output), attempts=attempts),
-        verification_type=AnswerVerification[MappingVerifierVerdict],
+        pdf_sha256=None if sent.as_text else pdf.sha256,
+        verification_type=PdfAnswerVerification[MappingVerifierVerdict],
     )
 
 
@@ -433,10 +489,12 @@ async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
     model: StepModel,
     on_attached: Callable[[PdfTransport], None],
     pdf: PdfInfo,
-) -> AnswerVerification[ProposalVerifierVerdict]:
+) -> PdfAnswerVerification[ProposalVerifierVerdict]:
     """Attach the PDF and ask the verifier to review a proposal, checks enforced.
 
-    The PDF is attached as for the proposal's request.
+    The PDF is attached as for the proposal's request, and the review's text form
+    goes instead when the review with the PDF is too long for the model's context
+    window.
 
     Parameters
     ----------
@@ -459,8 +517,9 @@ async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
 
     Returns
     -------
-    AnswerVerification[ProposalVerifierVerdict]
-        The review, with whether its correction is used.
+    PdfAnswerVerification[ProposalVerifierVerdict]
+        The review, with whether its correction is used and the PDF its request
+        carried.
 
     Raises
     ------
@@ -469,7 +528,8 @@ async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
         or a request fails after the provider retries.
     SchemaError
         If the verifier refuses, runs out of output tokens, or never gives a verdict
-        that matches the verdict format.
+        that matches the verdict format, or the text form is too long for the
+        model's context window too.
     """
 
     def check_correction(
@@ -483,37 +543,48 @@ async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
         return _correction_failures(corrected, document=document, printed=pack.printed)
 
     label = f"{SCHEMA_LABEL}, {VERIFIER}"
-    created = create_verifier_agent(
-        check_retries=model.settings.check_retries,
-        correction_failures=check_correction,
-        instructions=verifier_instructions(
-            proposer_instructions(None), instructions=model.settings.instructions
-        ),
-        label=label,
-        model=model.model.for_agent(agent=VERIFIER),
-        verdict_type=ProposalVerifierVerdict,
-    )
-    result = await run_with_pdf(
-        created,
-        config=config,
-        model=model,
-        on_attached=on_attached,
-        pdf=pdf,
-        texts=[
-            proposal_request(pack, instructions=None).user_message,
+
+    def request(
+        as_text: bool,
+    ) -> tuple[Agent[None, ProposalVerifierVerdict], list[str]]:
+        """Make the verifier's agent and text parts for one form of the review."""
+
+        created = create_verifier_agent(
+            check_retries=model.settings.check_retries,
+            correction_failures=check_correction,
+            instructions=verifier_instructions(
+                proposer_instructions(None, as_text=as_text),
+                instructions=model.settings.instructions,
+            ),
+            label=label,
+            model=model.model.for_agent(agent=VERIFIER),
+            verdict_type=ProposalVerifierVerdict,
+        )
+        prompts = proposal_request(pack, as_text=as_text, instructions=None)
+        return created, [
+            prompts.user_message,
             review_text(
                 answer,
                 failures=run_proposal_checks(
                     answer, document=document, printed=pack.printed
                 ),
             ),
-        ],
+        ]
+
+    sent = await run_with_pdf_or_text(
+        request,
+        config=config,
+        model=model,
+        on_attached=on_attached,
+        pdf=pdf,
         where=label,
     )
+    result = sent.result
     attempts = result.usage.requests
     return _verification(
         result.output,
         attempts=attempts,
         checks=check_results(check_correction(result.output), attempts=attempts),
-        verification_type=AnswerVerification[ProposalVerifierVerdict],
+        pdf_sha256=None if sent.as_text else pdf.sha256,
+        verification_type=PdfAnswerVerification[ProposalVerifierVerdict],
     )

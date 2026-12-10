@@ -491,8 +491,14 @@ def test_a_box_in_two_forms_both_judgments_record_is_listed_once_and_drawn(
     assert result.record is not None
     assert result.record.status == "completed"
     assert result.record.steps[2].status == "completed"
-    assert result.record.review == break_file.issues
-    assert ("INFO", "Review issues by check: box_forms_differ 1") in log_messages
+    assert [
+        issue for issue in result.record.review if issue.step == "page_breaks"
+    ] == break_file.issues
+    # The stand-in's projection answer cites nothing, so its window is listed too.
+    assert (
+        "INFO",
+        "Review issues by check: box_forms_differ 1, window_uncited 1",
+    ) in log_messages
     assert ("INFO", f"  page_breaks, item p0000-001: {message}") in log_messages
     html = Path("out/report.html").read_text(encoding="utf-8")
     card = html[html.index('<article class="break" id="break-0000">') :]
@@ -586,8 +592,10 @@ def test_a_failed_check_is_sent_back_then_the_last_verdict_is_kept_for_review(
     assert result.record is not None
     assert result.record.status == "completed"
     assert [
-        (issue.step, issue.check, issue.message) for issue in result.record.review
-    ] == [("page_breaks", "continues", message)]
+        (issue.check, issue.message)
+        for issue in result.record.review
+        if issue.step == "page_breaks"
+    ] == [("continues", message)]
     assert ("INFO", f"  page_breaks: {message}") in log_messages
 
 
@@ -674,12 +682,14 @@ def test_a_narrowed_pages_judges_every_break_once_the_other_pages_are_current(
         "page_breaks",
         "assembly",
         "schema",
+        "projection",
     ]
     assert (estimate.steps[2].breaks, estimate.steps[2].reused) == (1, False)
     assert _sent(mock) == [("break", 0), ("extractor", 0), ("extractor", 1)]
     assert second.record is not None
     assert [step.status for step in second.record.steps] == [
         "reused",
+        "completed",
         "completed",
         "completed",
         "completed",
@@ -1333,9 +1343,12 @@ def test_run_pauses_after_the_survey_and_page_extraction_then_judges(
         for record in records
         if record is not None
     ] == [
-        ("paused", ["completed", "skipped", "skipped", "skipped", "skipped"]),
-        ("paused", ["reused", "completed", "skipped", "skipped", "skipped"]),
-        ("paused", ["reused", "reused", "completed", "skipped", "skipped"]),
+        (
+            "paused",
+            ["completed", "skipped", "skipped", "skipped", "skipped", "skipped"],
+        ),
+        ("paused", ["reused", "completed", "skipped", "skipped", "skipped", "skipped"]),
+        ("paused", ["reused", "reused", "completed", "skipped", "skipped", "skipped"]),
     ]
     (break_file,) = runs[2].breaks
     assert break_file.verification is None
@@ -1459,6 +1472,7 @@ def test_the_step_s_instructions_reach_only_its_requests_and_rerun_only_it(
         "completed",
         "completed",
         "reused",
+        "completed",
     ]
     assert _sent(mock, start=before) == [
         ("break", 0),
@@ -1576,6 +1590,8 @@ def test_the_verifier_judges_the_break_again_unseen_and_lists_each_difference(  
             "verifier": "no_space",
         }
     assert result.record is not None
-    assert result.record.review == break_file.issues
+    assert [
+        issue for issue in result.record.review if issue.step == "page_breaks"
+    ] == break_file.issues
     report = Path("out/report.html").read_text(encoding="utf-8")
     assert f"<dt>Verifier</dt><dd>{report_line}</dd>" in report

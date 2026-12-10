@@ -67,27 +67,32 @@ The contents of `schema_notes.json`.
 
 ## `answer`
 
-A model answer that `document.json` or `schema_notes.json` was built from.
+A model answer that an output file was built from.
 
 - `checks` (list of (objects ([`answer.checks[]`](#answerchecks)) or object
   ([`answer.checks[]` (BreakCheckResult)](#answerchecks-breakcheckresult)) or
   object ([`checks[]`](#checks)) or object
-  ([`answer.checks[]` (TranslationCheckResult)](#answerchecks-translationcheckresult)));
+  ([`answer.checks[]` (TranslationCheckResult)](#answerchecks-translationcheckresult))
+  or object
+  ([`answer.checks[]` (ProjectionCheckResult)](#answerchecks-projectioncheckresult)));
   required): The result of each check on the answer used, the verifier's
   correction when it is used, in the order the checks run. A decision is checked
   with page-break verification's checks, a batch of translations with
-  translation's, and a domain schema's answer with the domain schema's.
+  translation's, a domain schema's answer with the domain schema's, and a
+  window's answer with projection's.
 - `file` (string; required): The answer file, relative to the output folder,
   such as `assembly/chain-3f2a9c41d07b8e65.json`,
-  `translation/translation-5b07e1c93a2d4f68.json` or
-  `schema/proposal-9c2e47b1a0d3f856.json`.
+  `translation/translation-5b07e1c93a2d4f68.json`,
+  `schema/proposal-9c2e47b1a0d3f856.json` or
+  `projection/window-7d1e0a5c93b2f486.json`.
 - `kind` (one of `chain`, `decision`, `outline`, `plain`, `translation`,
-  `proposal`, `mapping`; required): What the answer is about.
+  `proposal`, `mapping`, `window`; required): What the answer is about.
 - `page_index` (integer or null; required): The first page the answer is about
   (0-based): a chain's first page or the page before a decision's break, or
   `None` when no single page applies.
 - `target` (string or null; required): What the answer is about besides its
-  page: a chain's unit ID, or `None`, as for a batch of plain versions.
+  page: a chain's unit ID, a window's ID, or `None`, as for a batch of plain
+  versions.
 - `verification` (object ([`answer.verification`](#answerverification)) or null;
   required): What the step's verifier made of the answer, or `None` when no
   verifier reviewed it.
@@ -118,12 +123,15 @@ The result of one of the domain schema's checks on a model answer.
 
 What a mapping of the document to a given domain schema depends on.
 
-- `evidence_sha256` (string; required): `sha256:` and the hex digest of the text
-  sent with the PDF, made from the part of `document.json` the request reads.
+- `evidence_sha256` (string; required): `sha256:` and the hex digest of the
+  evidence pack, the text sent with the PDF or alone in the text form, made from
+  the part of `document.json` the request reads.
 - `instructions` (string or null; required): `advanced.schema.instructions`.
 - `model` (string; required): The domain schema model, as
   `<provider>:<model-id>`.
-- `pdf_sha256` (string; required): The PDF's SHA-256 hex digest.
+- `pdf_sha256` (string or null; required): The SHA-256 hex digest of the PDF the
+  request carried, or null for the text form, which carries the document's text
+  in place of the PDF.
 - `prompt_version` (integer; required): The version of the domain schema's
   prompts.
 - `settings` (object ([`inputs.settings`](#inputssettings)); required): The
@@ -136,12 +144,15 @@ What a mapping of the document to a given domain schema depends on.
 
 What a proposed domain schema depends on, which its fingerprint covers.
 
-- `evidence_sha256` (string; required): `sha256:` and the hex digest of the text
-  sent with the PDF, made from the part of `document.json` the request reads.
+- `evidence_sha256` (string; required): `sha256:` and the hex digest of the
+  evidence pack, the text sent with the PDF or alone in the text form, made from
+  the part of `document.json` the request reads.
 - `instructions` (string or null; required): `advanced.schema.instructions`.
 - `model` (string; required): The domain schema model, as
   `<provider>:<model-id>`.
-- `pdf_sha256` (string; required): The PDF's SHA-256 hex digest.
+- `pdf_sha256` (string or null; required): The SHA-256 hex digest of the PDF the
+  request carried, or null for the text form, which carries the document's text
+  in place of the PDF.
 - `prompt_version` (integer; required): The version of the domain schema's
   prompts.
 - `settings` (object ([`inputs.settings`](#inputssettings)); required): The
@@ -159,27 +170,31 @@ A problem a person should review.
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
   `form_fields`, `text_dropped`, `text_added`, `images_dropped` or
-  `no_matching_label` or one of `keywords`, `keys`, `printed_keys`, `verbatim`,
-  `enums`, `other_text`, `sections`, `parts`, `paths`, `reach` or one of
-  `labels`, `regions`, `rotation`, `page_numbering`, `artifacts`,
-  `writing_direction`, `languages`, `artifact_label` or one of
-  `rotation_differs`, `page_number_differs` or one of `translations`,
-  `plain_versions` or `verifier`; required): What found the problem: a check, a
-  hint or another source. `step` says whose, since two steps can have checks and
-  hints of the same name.
+  `no_matching_label` or one of `shape`, `places`, `citations`, `verbatim` or
+  one of `values_differ`, `domain_invalid`, `window_uncited` or one of
+  `keywords`, `keys`, `printed_keys`, `verbatim`, `enums`, `other_text`,
+  `sections`, `parts`, `paths`, `reach` or one of `labels`, `regions`,
+  `rotation`, `page_numbering`, `artifacts`, `writing_direction`, `languages`,
+  `artifact_label` or one of `rotation_differs`, `page_number_differs` or
+  `pages_as_text` or one of `translations`, `plain_versions` or `verifier`;
+  required): What found the problem: a check, a hint or another source. `step`
+  says whose, since two steps can have checks and hints of the same name.
 - `details` (map of string to any value; required): The values the problem is
   about. A survey hint gives values such as `{"measured": 90, "profile": 0}`,
   and a check gives its failure's `details`, such as `{"item_ref": "t3"}` on a
-  page, `{"item": "p0004-002"}` on a page break, or
+  page, `{"item": "p0004-002"}` on a page break,
   `{"path": "/properties/grades", "section": "u-p0002-001"}` in the domain
-  schema. A `no_matching_label` issue gives the `kind` and `role` that no label
-  fits, with the items' refs and IDs (`item_refs`, `item_ids`). A `verifier`
-  issue gives the problem's `category`, with its `item_ref` on a page. A
-  `verdicts_differ` issue gives the difference's `details`, with the `field`,
-  the `kept` and `verifier` values, and the `item`, `entry` and `cell` where
-  they apply. A `box_forms_differ` issue gives the box's ID on the page before
-  the break and on the page after it (`earlier`, `later`), and the `verdict`
-  that records it, `kept` or `verifier`.
+  schema, or `{"pointer": "/grades/0", "window": "section:u-p0002-001"}` in
+  projection. A `no_matching_label` issue gives the `kind` and `role` that no
+  label fits, with the items' refs and IDs (`item_refs`, `item_ids`). A
+  `verifier` issue gives the problem's `category`, with its `item_ref` on a
+  page. A `verdicts_differ` issue gives the difference's `details`, with the
+  `field`, the `kept` and `verifier` values, and the `item`, `entry` and `cell`
+  where they apply. A `box_forms_differ` issue gives the box's ID on the page
+  before the break and on the page after it (`earlier`, `later`), and the
+  `verdict` that records it, `kept` or `verifier`. A `pages_as_text` issue gives
+  the `agent` whose request carried the document's text in place of the PDF and
+  the first and last page indexes it covers (`pages`).
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
 - `message` (string; required): What is wrong.
@@ -187,7 +202,8 @@ A problem a person should review.
   `None` when no single page applies. For page-break verification, it is the
   page before the break.
 - `step` (one of `survey`, `extraction`, `page_breaks`, `assembly`,
-  `translation`, `schema`; required): The step whose check found the problem.
+  `translation`, `schema`, `projection`; required): The step whose check found
+  the problem.
 
 ## `parts[]`
 
@@ -257,6 +273,18 @@ The result of one of translation's checks on a model answer.
 - `name` (one of `translations`, `plain_versions`; required): The check.
 - `passed` (boolean; required): Whether the answer passed: `failures` is empty.
 
+## `answer.checks[]` (ProjectionCheckResult)
+
+The result of one of projection's checks on a model answer.
+
+- `attempts` (integer; required): How many answers were checked: 1 plus the
+  retries used.
+- `failures` (list of objects ([`checks[].failures[]`](#checksfailures));
+  required): The problems the check found in the answer.
+- `name` (one of `shape`, `places`, `citations`, `verbatim`; required): The
+  check.
+- `passed` (boolean; required): Whether the answer passed: `failures` is empty.
+
 ## `answer.verification`
 
 What the verifier made of a model answer that an output file was built from.
@@ -269,7 +297,9 @@ What the verifier made of a model answer that an output file was built from.
   or object
   ([`answer.checks[]` (BreakCheckResult)](#answerchecks-breakcheckresult)) or
   object ([`checks[]`](#checks)) or object
-  ([`answer.checks[]` (TranslationCheckResult)](#answerchecks-translationcheckresult)));
+  ([`answer.checks[]` (TranslationCheckResult)](#answerchecks-translationcheckresult))
+  or object
+  ([`answer.checks[]` (ProjectionCheckResult)](#answerchecks-projectioncheckresult)));
   required): The checks a correction that is not used still failed; empty when
   it is used or there is none.
 - `passed` (boolean; required): Whether the verifier passed the answer.
@@ -302,7 +332,11 @@ A problem a check found in a model's answer, or a difference from a hint.
   about as `section`, the ID of the unit or box it is about as `part`, and
   `before_first_heading` as `true` for the entry for the text before the first
   heading, such as `{"path": "/properties/grades"}` or
-  `{"path": "/properties/grades/items", "section": "u-p0002-001"}`.
+  `{"path": "/properties/grades/items", "section": "u-p0002-001"}`. A projection
+  check gives the ID of the window it is about as `window`, the JSON Pointer of
+  the value in the answer as `pointer` and, where it applies, the places it is
+  about as `places`, such as
+  `{"places": ["u-p0003-007.2"], "pointer": "/grades/0", "window": "section:u-p0002-001"}`.
 - `message` (string; required): What is wrong or differs, starting with the name
   of the check, hint or comparison.
 - `page_index` (integer or null; required): The page the problem is on, or
@@ -325,6 +359,7 @@ A problem the verifier found in a model answer.
 
 - `description` (string; required): What is wrong and where, so that a person
   can find it.
-- `ref` (string or null; required): The item, list entry, row, cell, unit or
-  text ID the problem is about, as the request names it; null when it is about
-  none in particular.
+- `ref` (string or null; required): What the problem is about, as the request
+  names it: an item, list entry, row, cell, unit, box or text ID,
+  `before_first_heading`, a JSON Pointer into the answer, or a place; null when
+  it is about none in particular.

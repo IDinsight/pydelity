@@ -17,7 +17,7 @@ import pytest
 import pydelity
 
 from pydelity.assembling.schemas import DocumentFile, Unit
-from tests.fixtures.mock_providers import MockProviders
+from tests.fixtures.mock_providers import MockProviders, RequestSize
 
 # The survey's labels: running content of every kind, headings, figures, contents
 # pages and page furniture.
@@ -53,6 +53,13 @@ _LABELS = [
         "role": "artifact",
     },
 ]
+
+# The outline of the long document: its one heading.
+_LONG_OUTLINE: dict[str, object] = {
+    "left_out": [],
+    "nodes": [{"parent": None, "unit": "u-p0000-001"}],
+    "unmatched": [],
+}
 
 # A verdict that nothing continues.
 _NOTHING_CONTINUES = {
@@ -158,6 +165,85 @@ def find_unit() -> Callable[[DocumentFile, str], Unit]:
         return found
 
     return find
+
+
+@pytest.fixture
+def long_pdf(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    survey_verdict: Callable[..., dict[str, object]],
+) -> Callable[..., tuple[MockProviders, DocumentFile]]:
+    """Return a function that runs every step on a four-page document of one chain.
+
+    The first page has the heading ``u-p0000-001`` and the start of a text that goes
+    on over every break to the last page, so assembly joins one chain,
+    ``u-p0000-002``, of the items ``p0000-002``, ``p0001-001``, ``p0002-001`` and
+    ``p0003-001``. The chain's answers suit windows of pages 0 to 2 and 2 to 3.
+
+    Returns
+    -------
+    Callable[..., tuple[MockProviders, DocumentFile]]
+        Takes the stand-in's ``too_long`` test, as ``run`` other settings for the
+        run, and the stand-in's other options, such as ``mapping_answers``, and
+        returns the stand-in and the document.
+    """
+
+    texts = ["A text that starts here", "goes on", "and on", "and ends here."]
+    pages = [
+        page_answer(
+            page_item(label="Heading", role="heading", text="Long text"),
+            page_item(text=texts[0]),
+        ),
+        *(page_answer(page_item(text=text)) for text in texts[1:]),
+    ]
+    items = ["p0000-002", "p0001-001", "p0002-001", "p0003-001"]
+    verdicts = {
+        index: continuing(
+            piece("continue_text", items[index], items[index + 1], text_join="space")
+        )
+        for index in range(3)
+    }
+
+    def window(*sources: str) -> dict[str, object]:
+        """Write a chain answer that joins these items into one text unit."""
+
+        return {
+            "joined": True,
+            "reason": "The text goes on over the breaks.",
+            "units": [
+                {
+                    "entries": None,
+                    "item": None,
+                    "kind": "text",
+                    "table": None,
+                    "text": {"separator": None, "sources": list(sources)},
+                }
+            ],
+        }
+
+    def run(
+        *,
+        run: dict[str, object] | None = None,
+        too_long: Callable[[RequestSize], bool],
+        **options: object,
+    ) -> tuple[MockProviders, DocumentFile]:
+        """Run every step with this test of what is too long."""
+
+        return assemble_pdf(
+            pages,
+            verdicts,
+            chain_answers={"u-p0000-002": [window(*items[:3]), window(*items)]},
+            outline_answers=[_LONG_OUTLINE],
+            run=run,
+            survey_verdicts=[survey_verdict()],
+            too_long=too_long,
+            **options,
+        )
+
+    return run
 
 
 @pytest.fixture

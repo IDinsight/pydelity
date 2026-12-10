@@ -58,6 +58,33 @@ _NOT_JSON = '{\n  "type": "object",\n  "properties": ,\n}\n'
 # The OpenAI model the tests choose for the domain schema.
 _OPENAI = "openai:gpt-6.2-astra"
 
+# The proposal's rules for text printed more than once and for headings of lists and
+# tables, in the order the proposer's instructions give them, between the rule on
+# text to copy and the one on other text.
+_PROPOSAL_RULES = (
+    "Text to copy.",
+    "Text printed more than once. When the document prints the same content in more "
+    "than one language, give each language its own field for every text it prints in "
+    "that language",
+    "This holds for every field, list and record, not only for titles, so that no "
+    "field holds the text of two languages.",
+    "When the same value is printed in more than one place, say in the field's "
+    "description which printed place fills it and whether a printed label before or "
+    "around the value is part of the value.",
+    "A value printed in more than one place keeps a field in each record type it "
+    "belongs to",
+    "Headings of lists and tables. Give each heading printed above a list or table a "
+    "field of its own on the object that holds the list or table, outside the list's "
+    "or table's items, so that no item has to hold the heading.",
+    'Make it a string with "x-verbatim": true.',
+    "A heading that already fills a field outside the items, such as the title of the "
+    "record that holds the list or table, gets no second field.",
+    "A heading whose section prints text of its own before its list, table or "
+    "subsections, such as an introduction, titles a record of its own. It stays that "
+    "record's title and gets no field on the object that holds the list or table.",
+    "Other text.",
+)
+
 # A user's schema with an enum value the scanned PDF does not print, no place for
 # text that fits no record type, an annotation pydelity does not use, an array keyed by
 # a number the document need not print, and one keyed by position.
@@ -120,8 +147,33 @@ def _edit_proposed() -> bytes:
     return path.read_bytes()
 
 
+def _holds_in_order(text: str, *, parts: tuple[str, ...]) -> bool:
+    """Tell whether a text holds each part once, in the order given.
+
+    Parameters
+    ----------
+    text
+        The text to search.
+    parts
+        The parts, in the order they must appear.
+
+    Returns
+    -------
+    bool
+        Whether each part appears exactly once and each after the one before it.
+    """
+
+    if any(text.count(part) != 1 for part in parts):
+        return False
+    starts = [text.index(part) for part in parts]
+    return starts == sorted(starts)
+
+
 def _model_agents(mock: MockProviders, *, since: int = 0) -> list[str | None]:
     """List the agents of the model requests the stand-in received.
+
+    Projection's requests and their reviews are left out, since these tests are about
+    the steps before it.
 
     Parameters
     ----------
@@ -137,7 +189,10 @@ def _model_agents(mock: MockProviders, *, since: int = 0) -> list[str | None]:
     """
 
     return [
-        request.agent for request in mock.requests[since:] if request.route == "model"
+        request.agent
+        for request in mock.requests[since:]
+        if request.route == "model"
+        and "projector" not in {request.agent, request.reviews}
     ]
 
 
@@ -434,7 +489,7 @@ def test_a_failed_schema_request_stops_with_the_provider_s_error_and_keeps_the_r
     """A proposal request the provider rejects stops the run with `ProviderError`.
 
     The step writes no file, ``document.json`` is left as it was, and the next run
-    reuses every earlier step and asks only for the proposal.
+    reuses every earlier step and, before projection, asks only for the proposal.
     """
 
     mock = mock_providers(**canned_answers(_SCAN))
@@ -891,10 +946,10 @@ def test_a_user_schema_set_or_removed_reruns_only_the_domain_schema(
     The user's schema has an enum value the document does not print, no place for
     text that fits no record type, an annotation pydelity does not use, a key the
     document need not print, a key by position, and record types no entry reaches.
-    It is used as it is, with no issue, and its file is never written. Only one
-    mapping request goes to OpenAI, with the PDF and the schema, and every earlier
-    step is reused. Without the setting, the saved proposal is used again with no
-    request.
+    It is used as it is, with no issue, and its file is never written. Apart from
+    projection's, only one mapping request goes to OpenAI, with the PDF and the
+    schema, and every earlier step is reused. Without the setting, the saved proposal
+    is used again with no request.
     """
 
     mock = mock_providers(**canned_answers(_SCAN), mapping_answers=[_MAPPING])
@@ -910,7 +965,11 @@ def test_a_user_schema_set_or_removed_reruns_only_the_domain_schema(
         pdf, advanced=advanced, output_dir="out", schema=user_file, pause=False
     )
 
-    (request,) = [request for request in mock.requests[sent:] if request.route]
+    (request,) = [
+        request
+        for request in mock.requests[sent:]
+        if request.route and request.agent != "projector"
+    ]
     assert (request.agent, request.target, request.provider) == (
         "mapper",
         "mapping",
@@ -925,6 +984,7 @@ def test_a_user_schema_set_or_removed_reruns_only_the_domain_schema(
         ("page_breaks", "reused"),
         ("assembly", "reused"),
         ("schema", "completed"),
+        ("projection", "completed"),
     ]
     notes = mapped.schema_notes
     assert notes is not None
@@ -1155,10 +1215,10 @@ def test_an_overwrite_with_the_pause_on_keeps_a_proposed_schema_that_is_not_json
 
     assert paused.record is not None
     assert paused.record.status == "paused"
-    assert (paused.record.steps[-1].name, paused.record.steps[-1].status) == (
-        "schema",
-        "skipped",
-    )
+    assert [(step.name, step.status) for step in paused.record.steps][-2:] == [
+        ("schema", "skipped"),
+        ("projection", "skipped"),
+    ]
     assert paused.schema_notes is None
     assert _model_agents(mock, since=sent) == ["surveyor"]
     assert (path.read_bytes(), path.stat().st_mtime_ns) == broken
@@ -1273,6 +1333,7 @@ def test_changing_the_step_s_effort_asks_for_a_new_proposal(
         ("page_breaks", "reused"),
         ("assembly", "reused"),
         ("schema", "completed"),
+        ("projection", "completed"),
     ]
 
 
@@ -1431,6 +1492,42 @@ def test_the_instructions_leave_furniture_out_of_the_text_before_any_heading() -
         assert "unit lines with no section" not in instructions
 
 
+def test_the_proposal_and_its_verifier_ask_for_a_field_per_language_and_per_heading(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """The proposer's and its verifier's requests carry both proposal rules.
+
+    With no instructions of the user's, the proposer's request asks for a field per
+    language for text printed in more than one language, for a description that
+    names the printed place of a value printed in more than one place, and for a
+    field outside a list's or table's items for the heading printed above it, after
+    the rule on text to copy and before the one on other text. The verifier's
+    request holds the same rules, as it checks the proposal against them.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+
+    pydelity.run(
+        pdf_path(_SCAN),
+        advanced={"schema": {"verify": True}},
+        output_dir="out",
+        pause=False,
+    )
+
+    schema = _schema_requests(mock)
+    assert [(request.agent, request.reviews) for request in schema] == [
+        ("proposer", None),
+        ("verifier", "proposer"),
+    ]
+    for request in schema:
+        (instructions,) = (
+            text for text in request.texts if text.count("Text to copy.") == 1
+        )
+        assert _holds_in_order(instructions, parts=_PROPOSAL_RULES)
+
+
 def test_the_proposal_and_its_verifier_run_on_openai(
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
@@ -1550,6 +1647,27 @@ def test_the_proposal_request_carries_the_printed_document_and_the_survey_s_uplo
     (survey,) = [request for request in mock.requests if request.agent == "surveyor"]
     assert request.file_ids == survey.file_ids != []
     assert [request.route for request in mock.requests].count("upload") == 1
+
+
+def test_the_proposer_s_text_form_holds_both_rules_and_the_mapper_s_holds_neither() -> (
+    None
+):
+    """The text form of the proposer's instructions has both rules, the mapper none.
+
+    When a PDF is too long for one request, the proposal and its verifier get the
+    text form of the instructions, which holds both rules in the same place. The
+    mapper fits a user's schema, which is never changed, so neither form of its
+    instructions asks for a field per language or for a heading's field.
+    """
+
+    assert _holds_in_order(
+        proposer_instructions(None, as_text=True), parts=_PROPOSAL_RULES
+    )
+    for instructions in (
+        mapper_instructions(None),
+        mapper_instructions(None, as_text=True),
+    ):
+        assert not any(rule in instructions for rule in _PROPOSAL_RULES[1:-1])
 
 
 def test_the_step_s_instructions_reach_only_its_proposer_and_verifier(

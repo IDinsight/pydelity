@@ -153,13 +153,13 @@ Assembly joins what the verdicts link, so check the verdicts in `report.html`
 before you pay for assembly. Then run the same command again. The next run
 reuses the survey, the page files and the verdicts and goes on to assembly.
 
-A new PDF therefore takes up to five runs: the survey, page extraction,
-page-break verification, assembly, then the domain schema. With `translate_to`
-set it can take six, because a run that made new translations stops again before
-the domain schema. The run that assembles the document goes on to the domain
-schema, or to translation when `translate_to` is set, unless assembly asked the
-model for a decision, a chain or the outline. Then that run stops before the
-next step, so you can check the document. See
+A new PDF therefore takes up to six runs: the survey, page extraction,
+page-break verification, assembly, the domain schema, then projection. With
+`translate_to` set it can take seven, because a run that made new translations
+stops again before the domain schema. The run that assembles the document goes
+on to the domain schema, or to translation when `translate_to` is set, unless
+assembly asked the model for a decision, a chain or the outline. Then that run
+stops before the next step, so you can check the document. See
 [Check the document first](../domain-schema/#check-the-document-first). To run
 every step without stopping, turn the pause off with `--no-pause` (`-np`),
 `pause: false` in a config file or `pause=False` in Python. A run that reuses
@@ -175,13 +175,13 @@ When `pages` leaves out a page that has no current page file, pydelity extracts
 the selected pages, judges no break, assembles nothing and warns you:
 
 ```text
-Page-break verification, assembly and the domain schema need a current page file for every page, and page 2 has none. Run pydelity again without --pages (pages in the config file), or with pages that include it, to verify the page breaks, assemble the document and make the domain schema.
+Page-break verification, assembly, the domain schema and projection need a current page file for every page, and page 2 has none. Run pydelity again without --pages (pages in the config file), or with pages that include it, to verify the page breaks, assemble the document, make the domain schema and fill it.
 ```
 
 The run still completes, and `run.json` records page-break verification,
-assembly and the domain schema as `skipped`, and translation too when
-`translate_to` is set. A `document.json` from an earlier run stays in the folder
-until assembly runs again.
+assembly, the domain schema and projection as `skipped`, and translation too
+when `translate_to` is set. A `document.json` from an earlier run stays in the
+folder until assembly runs again.
 
 ## Choose the model
 
@@ -278,6 +278,17 @@ request carries:
 
 It carries no PDF, none of the text stored in the PDF and no other step's
 instructions.
+
+When the provider rejects a chain's request as longer than the model's context
+window, such as for a table that runs over many pages, the chain is joined in
+windows of pages that share one page, one request each, in reading order. A
+window still too long is cut in two again. Every page reaches the model as an
+image, each break lies inside one window, and a window after the first carries
+the units of the earlier windows that go on into its pages. pydelity checks each
+window's answer with the units before it, then the whole chain as it checks any
+chain. The chain's answer file lists each window in `windows`, and `report.html`
+shows a `chain window` row for each. See
+[Large PDFs](../models-and-providers/#large-pdfs).
 
 The model's answer names page content only by reference, such as `p0003-007` for
 an item, `p0003-007.2` for a list entry, `p0003-007/r2` for a table row and
@@ -405,6 +416,14 @@ upload that the survey made when both use the same provider. See
 [How long the provider keeps your PDF](../models-and-providers/#how-long-the-provider-keeps-your-pdf).
 A document with no heading units gets an empty outline, and no request is made.
 
+When the provider rejects the outline's request as longer than the model's
+context window, it goes again with no PDF. Its hints are then followed by every
+unit of the document in reading order, one line of JSON each, with the text as
+printed, and the model decides the levels from those lines. A `pages_as_text`
+issue on the review list says that the outliner saw the pages as text. When even
+that request is too long, the run stops with an `AssemblyError`. See
+[Large PDFs](../models-and-providers/#large-pdfs).
+
 Each unit then gets its section path. `section_path` lists the IDs of the
 outline headings the unit sits under, outermost first, and `section_path_text`
 lists each one's printed text, in the same order. A heading unit in the outline
@@ -514,7 +533,5 @@ A request fails, and the run stops, only when no usable answer comes back: the
 model refuses, its answer runs out of output tokens, or the provider keeps
 returning errors. The run then raises an `AssemblyError` or a `ProviderError`,
 and the command exits with code 1. The answers already saved stay, and the next
-run asks only for the rest. A long chain, such as a table that runs over many
-pages, sends every page image of the chain in one request, which a provider can
-reject as too large. See
+run asks only for the rest. See
 [When assembly fails](../models-and-providers/#when-assembly-fails).

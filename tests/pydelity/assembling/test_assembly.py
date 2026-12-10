@@ -470,7 +470,7 @@ def test_a_chain_answer_that_keeps_using_a_reference_twice_stays_split(
 
     Every answer uses the second page's line twice. After three requests the chain
     stays split as the page files give it, one ``chain_split`` issue names it, and
-    the run completes.
+    the run completes through projection.
     """
 
     mock, document = assemble_pdf(
@@ -495,6 +495,10 @@ def test_a_chain_answer_that_keeps_using_a_reference_twice_stays_split(
     record = pydelity.load("out").record
     assert record is not None
     assert record.status == "completed"
+    assert (record.steps[-1].name, record.steps[-1].status) == (
+        "projection",
+        "completed",
+    )
     assert any(issue.check == "chain_split" for issue in record.review)
 
 
@@ -1220,9 +1224,9 @@ def test_assembly_requests_stream_with_room_for_the_longest_answer(  # noqa: PLR
 
     With every verifier on and a translation, each request of assembly and its
     verifier streams, with 128,000 output tokens and a one-hour read timeout, on
-    either provider, and so does the domain schema's proposal. The earlier steps and
-    translation send whole requests with their own limits and timeouts, and every
-    request is recorded once.
+    either provider, and so do the domain schema's proposal and projection's request
+    on Anthropic. The earlier steps and translation send whole requests with their
+    own limits and timeouts, and every request is recorded once.
     """
 
     joined = continuing(
@@ -1260,6 +1264,8 @@ def test_assembly_requests_stream_with_room_for_the_longest_answer(  # noqa: PLR
     )
 
     sent = [request for request in mock.requests if request.route == "model"]
+    projection = [request for request in sent if request.agent == "projector"]
+    sent = [request for request in sent if request.agent != "projector"]
     earlier = [request for request in sent if request.target is None]
     schema = [request for request in sent if request.target == "proposal"]
     assembly = [
@@ -1274,14 +1280,17 @@ def test_assembly_requests_stream_with_room_for_the_longest_answer(  # noqa: PLR
         if request.target not in (None, "proposal")
         and request.provider != assembly_provider
     ]
-    assert (len(earlier), len(assembly), len(translation), len(schema)) == (
-        5,
-        8,
-        2,
-        1,
-    )
+    assert (
+        len(earlier),
+        len(assembly),
+        len(translation),
+        len(schema),
+        len(projection),
+    ) == (5, 8, 2, 1, 1)
+    assert {request.provider for request in projection} == {"anthropic"}
     assert _limits(assembly) == {(True, 128_000, 3_600.0)}
     assert _limits(schema) == {(True, 128_000, 3_600.0)}
+    assert _limits(projection) == {(True, 128_000, 3_600.0)}
     assert _limits(earlier) == {(False, 32_000, 900.0), (False, 32_000, 600.0)}
     assert _limits(translation) == {(False, 32_000, 600.0)}
     ledger = pydelity.load("out").ledger
@@ -1289,6 +1298,7 @@ def test_assembly_requests_stream_with_room_for_the_longest_answer(  # noqa: PLR
         "assembly": 8,
         "extraction": 2,
         "page_breaks": 2,
+        "projection": 1,
         "schema": 1,
         "survey": 1,
         "translation": 2,
@@ -1675,6 +1685,7 @@ def test_the_estimate_leaves_out_assembly_until_a_verdict_beside_an_empty_page_e
         ("assembly", "skipped", 0),
         ("translation", "skipped", 0),
         ("schema", "skipped", 0),
+        ("projection", "skipped", 0),
     ]
     assert len(mock.requests) == sent
     assert [step.name for step in after.steps] == [

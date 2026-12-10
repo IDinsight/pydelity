@@ -29,6 +29,7 @@ from pydelity.config.schemas import (
     Config,
     ExtractionConfig,
     PageBreaksConfig,
+    ProjectionConfig,
     SchemaConfig,
     SurveyConfig,
     TranslationConfig,
@@ -118,6 +119,7 @@ async def build_model(
     step_settings: AssemblyConfig
     | ExtractionConfig
     | PageBreaksConfig
+    | ProjectionConfig
     | SchemaConfig
     | SurveyConfig
     | TranslationConfig,

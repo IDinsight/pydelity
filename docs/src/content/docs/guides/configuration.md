@@ -129,6 +129,14 @@ Most runs never need them.
 | `advanced.page_breaks.model`                   | not set  | The model for page-break verification only, in place of `model`                                |
 | `advanced.page_breaks.request_timeout_seconds` | `600`    | How long to wait for one page-break request                                                    |
 | `advanced.page_breaks.verify`                  | not set  | Turns page-break verification's verifier on or off, in place of `verify`                       |
+| `advanced.projection.check_retries`            | `2`      | How often a model may try again after failing projection's checks                              |
+| `advanced.projection.concurrent_requests`      | `8`      | How many of projection's requests run at the same time, from 1 to 32                           |
+| `advanced.projection.effort`                   | `high`   | How hard the model thinks: `low`, `medium` or `high`                                           |
+| `advanced.projection.instructions`             | not set  | Which content belongs in which record, in your words                                           |
+| `advanced.projection.max_output_tokens`        | `128000` | The longest answer a model may give for one request, thinking included                         |
+| `advanced.projection.model`                    | not set  | The model for projection only, in place of `model`                                             |
+| `advanced.projection.request_timeout_seconds`  | `3600`   | How long to wait for each part of one of projection's answers                                  |
+| `advanced.projection.verify`                   | not set  | Turns projection's verifier on or off, in place of `verify`                                    |
 | `advanced.provider_retries`                    | `2`      | Retries after a temporary provider failure, such as a timeout                                  |
 | `advanced.schema.check_retries`                | `2`      | How often a model may try again after failing the domain schema's checks                       |
 | `advanced.schema.effort`                       | `high`   | How hard the model thinks: `low`, `medium` or `high`                                           |
@@ -154,9 +162,12 @@ Most runs never need them.
 | `advanced.uploads.expiry_hours`                | not set  | How long the provider keeps the PDF uploaded for the survey, the outline and the domain schema |
 
 Lowering `effort` or `check_retries` makes a run cheaper and faster, and can
-make the answer less reliable. Assembly and the domain schema allow longer
-answers than the other steps, since assembly's outline answer lists every
-heading in the PDF and the domain schema's answer holds a whole schema.
+make the answer less reliable. Assembly, the domain schema and projection allow
+longer answers than the other steps, since assembly's outline answer lists every
+heading in the PDF, the domain schema's answer holds a whole schema and each of
+projection's answers fills that schema with one window of the document. A window
+holds at most half as many printed characters as projection's
+`max_output_tokens`, so a lower value sends more, smaller windows.
 [Choose the model](../assembly/#choose-the-model) says when to lower
 `advanced.assembly.max_output_tokens`. [Extract pages](../page-extraction/)
 covers page extraction's settings and instructions,
@@ -164,7 +175,8 @@ covers page extraction's settings and instructions,
 [Assemble the document](../assembly/) covers assembly's and `plain_text`,
 [Translate the document](../translation/) covers translation's and
 `translate_to`, [Make the domain schema](../domain-schema/) covers the domain
-schema's, `schema` and `document_only`,
+schema's, `schema` and `document_only`, [Fill the domain schema](../projection/)
+covers projection's and `schema_only`,
 [Review answers with a verifier](../verifiers/) covers `verify` and each step's
 override, [Models and providers](../models-and-providers/) covers retries and
 uploads, and [Control costs](../costs/) covers prices.

@@ -6,6 +6,9 @@ with a message listing every failure. The answer to the last allowed attempt is
 accepted as it is, and the caller records the checks it still fails.
 """
 
+# Standard Library
+from collections.abc import Callable
+
 # Third Party Library
 from loguru import logger
 from pydantic_ai import Agent, ModelRetry, RunContext
@@ -13,12 +16,16 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 # Package Library
 from pydelity.providers.factory import structured_output
 from pydelity.providers.ledger_model import LedgerModel
-from pydelity.surveying.schemas import Facts, SurveyAnswer, SurveyVerdict
-from pydelity.surveying.validators import retry_message, run_checks
+from pydelity.review import CheckFailure, SurveyCheckName
+from pydelity.surveying.schemas import SurveyAnswer, SurveyVerdict
+from pydelity.surveying.validators import retry_message
+
+# Runs checks C1 to C8 on an answer, and returns each check's failures in order.
+type SurveyChecks = Callable[[SurveyAnswer], dict[SurveyCheckName, list[CheckFailure]]]
 
 
 def create_survey_agent(
-    *, check_retries: int, facts: Facts, instructions: str, model: LedgerModel
+    *, check_retries: int, checks: SurveyChecks, instructions: str, model: LedgerModel
 ) -> Agent[None, SurveyAnswer]:
     """Create the agent that surveys one PDF.
 
@@ -32,8 +39,8 @@ def create_survey_agent(
     check_retries
         How many times the model may answer again. An answer that does not match
         `SurveyAnswer` also uses one.
-    facts
-        The measured facts the answers are checked against.
+    checks
+        Runs the checks on an answer, against the whole PDF's facts or a range's.
     instructions
         The survey's instructions to the model.
     model
@@ -74,7 +81,7 @@ def create_survey_agent(
             If the answer fails a check and retries remain.
         """
 
-        failures = run_checks(answer, facts)
+        failures = checks(answer)
         count = sum(len(found) for found in failures.values())
         number = context.retry + 1
         if not count:
@@ -104,7 +111,7 @@ def create_survey_agent(
 
 
 def create_verifier_agent(
-    *, check_retries: int, facts: Facts, instructions: str, model: LedgerModel
+    *, check_retries: int, checks: SurveyChecks, instructions: str, model: LedgerModel
 ) -> Agent[None, SurveyVerdict]:
     """Create the agent that reviews the survey of one PDF.
 
@@ -117,8 +124,8 @@ def create_verifier_agent(
     check_retries
         How many times the verifier may answer again. A verdict that does not match
         `SurveyVerdict` also uses one.
-    facts
-        The measured facts corrections are checked against.
+    checks
+        Runs the checks on a correction, against the whole PDF's facts or a range's.
     instructions
         The verifier's instructions.
     model
@@ -171,7 +178,7 @@ def create_verifier_agent(
             )
             return verdict
 
-        failures = run_checks(verdict.corrected, facts)
+        failures = checks(verdict.corrected)
         count = sum(len(found) for found in failures.values())
         if not count or context.last_attempt:
             logger.info(

@@ -14,7 +14,9 @@ check. Decisions are made before any chain is formed, since they decide the link
 
 Assembly keeps the values of the effective verdicts it can apply, merges the page
 containers they link into document containers and groups the items they link into
-chains. One request per chain asks the model how the chain's items join. Each
+chains. One request per chain asks the model how the chain's items join. When that
+request is too long for the model's context window, the chain is joined in windows of
+pages that share a page, one request each, and its answer combines theirs. Each
 decision and chain answer is saved in ``assembly/`` as soon as it is accepted. A
 saved answer whose fingerprint matches is reused, so a page file or verdict made
 again only asks again about the decisions and chains that depend on it. With
@@ -56,7 +58,8 @@ written again with the review. A decision is reviewed before the chains are foun
 from it. The verifier's correction is used in place of the answer when it passes
 every check. Otherwise the answer is used, and the problems the verifier found are
 listed. A saved answer that no verifier reviewed keeps its answer and is only
-reviewed.
+reviewed. A chain joined in windows has each window's answer reviewed as soon as it
+is accepted, so a saved one that no verifier reviewed is joined again.
 
 Before the file is written, code checks that every piece of page content is in one
 place in the document.
@@ -103,11 +106,14 @@ from pydelity.assembling.chains import (
     unit_texts,
 )
 from pydelity.assembling.llm import (
+    OUTLINER,
+    VERIFIER,
     StepModel,
     ask_arbiter,
     ask_joiner,
     ask_outliner,
     ask_simplifier,
+    join_in_windows,
     verify_chain,
     verify_decision,
     verify_outline,
@@ -139,6 +145,7 @@ from pydelity.assembling.schemas import (
     ChainInputs,
     ChainPage,
     ChainVerifierVerdict,
+    ChainWindow,
     DecisionAnswerFile,
     DecisionInputs,
     DecisionVerifierVerdict,
@@ -167,12 +174,12 @@ from pydelity.assembling.validators import (
 )
 from pydelity.config.schemas import Config
 from pydelity.costs.budget import AssemblyRequestSize
-from pydelity.errors import AssemblyError
+from pydelity.errors import AssemblyError, ProviderError
 from pydelity.extracting.extraction import page_file_path
-from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker
+from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker, UprightImage
 from pydelity.extracting.schemas import PageFile
 from pydelity.providers.profiles import PdfTransport
-from pydelity.review import ReviewIssue
+from pydelity.review import ReviewIssue, pages_as_text_issue
 from pydelity.schema_versions import (
     ASSEMBLY_ANSWER_SCHEMA_VERSION,
     DOCUMENT_SCHEMA_VERSION,
@@ -521,9 +528,10 @@ async def _ask_outline(
 ) -> "PlannedOutline":
     """Ask the model for the outline and have it reviewed, saving its answer file.
 
-    The outline is asked for when it has no saved answer. While assembly's verifier
-    is on, the verifier reviews it when it has no review, and the answer file is
-    written again.
+    The outline is asked for when it has no saved answer. An answer from the text
+    form of the request is saved with the text form's inputs. While assembly's
+    verifier is on, the verifier reviews it when it has no review, and the answer
+    file is written again.
 
     Parameters
     ----------
@@ -555,13 +563,14 @@ async def _ask_outline(
             pdf=pdf,
         )
         attempts = result.attempts
+        inputs = planned.text_inputs if result.as_text else planned.inputs
         answer_file = OutlineAnswerFile(
             answer=result.answer,
             answered_at=datetime.now(UTC),
             attempts=attempts,
             checks=check_results(result.failures, attempts=attempts),
-            fingerprint=planned.fingerprint,
-            inputs=planned.inputs,
+            fingerprint=_answer_fingerprint(inputs),
+            inputs=inputs,
             kind=_OUTLINE_KIND,
             pydelity_version=version("pydelity"),
             schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
@@ -816,7 +825,7 @@ def _build(
     if outline is not None and outline.saved is not None:
         answer_file = outline.saved
         kept = answer_file.kept
-        file = _answer_file(fingerprint=outline.fingerprint, kind=_OUTLINE_KIND)
+        file = _answer_file(fingerprint=answer_file.fingerprint, kind=_OUTLINE_KIND)
         checks = check_results(
             run_outline_checks(kept, outline.context),
             attempts=answer_file.attempts,
@@ -840,6 +849,7 @@ def _build(
                 for unit in outline.context.headings
             },
         )
+        issues += _pages_as_text_issues(answer_file, page_count=len(pages))
         found = Outline.model_validate(kept.model_dump())
 
     units, plain_records, plain_issues = _apply_plain(
@@ -1367,7 +1377,9 @@ def _join_units(
     answer's units, and the content its verdicts leave out is listed apart. Any
     other chain stays split, with a ``chain_split`` issue. A chain with no answer
     yet, which happens only while planning, stays split with no issue. Every item
-    not in a joined chain becomes a unit of its own.
+    not in a joined chain becomes a unit of its own. The problems the verifier found
+    in an answer, or in a window's answer of a chain joined in windows, are listed
+    when its correction is not used.
 
     Parameters
     ----------
@@ -1417,7 +1429,16 @@ def _join_units(
             left_out += planned.context.left_out
         else:
             issues.append(_split_issue(chain, answer=kept, checks=checks, file=file))
-        issues += _verifier_issues(record, places=_item_places(planned.context.pages))
+        places = _item_places(planned.context.pages)
+        issues += _verifier_issues(record, places=places)
+        for window in answer_file.windows:
+            reviewed = record.model_copy(
+                update={
+                    "page_index": window.first_page_index,
+                    "verification": _outcome(window.verification),
+                }
+            )
+            issues += _verifier_issues(reviewed, places=places)
 
     units += [
         unit
@@ -1430,6 +1451,74 @@ def _join_units(
         records=records,
         units=link_captions(in_reading_order(units, pages=pages), pages=pages),
     )
+
+
+async def _join_chain(
+    planned: "PlannedChain",
+    *,
+    folder: Path,
+    images: list[UprightImage],
+    model: StepModel,
+    verify: bool,
+) -> ChainAnswerFile:
+    """Ask the model how a chain's items join, and write its answer file.
+
+    When the request with every page is too long for the model, the chain is joined
+    in windows of pages, each reviewed as it is joined when ``verify`` is set.
+
+    Parameters
+    ----------
+    planned
+        The chain.
+    folder
+        Assembly's folder in the output folder.
+    images
+        The upright image of each of the chain's pages, in page order.
+    model
+        The step's model and settings.
+    verify
+        Whether assembly's verifier is on.
+
+    Returns
+    -------
+    ChainAnswerFile
+        The answer file, as written, with no review of the whole answer.
+
+    Raises
+    ------
+    AssemblyError
+        If the joiner or the verifier gives no usable answer.
+    ProviderError
+        If a request fails for another reason than its length, or a window of two
+        pages or a verifier's request about a window is too long.
+    """
+
+    windows: list[ChainWindow] = []
+    try:
+        result = await ask_joiner(planned.context, images=images, model=model)
+    except ProviderError as error:
+        joined = await join_in_windows(
+            planned.context, error=error, images=images, model=model, verify=verify
+        )
+        answer, attempts, windows = joined.answer, joined.attempts, joined.windows
+        failures = run_checks(answer, planned.context)
+    else:
+        answer, attempts, failures = result.answer, result.attempts, result.failures
+    answer_file = ChainAnswerFile(
+        answer=answer,
+        answered_at=datetime.now(UTC),
+        attempts=attempts,
+        checks=check_results(failures, attempts=attempts),
+        fingerprint=planned.fingerprint,
+        inputs=planned.inputs,
+        kind=_CHAIN_KIND,
+        pydelity_version=version("pydelity"),
+        schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
+        verification=None,
+        windows=windows,
+    )
+    _write_answer(answer_file, folder=folder)
+    return answer_file
 
 
 async def _join_concurrently(  # noqa: PLR0913 - the step's shared parts
@@ -1445,7 +1534,8 @@ async def _join_concurrently(  # noqa: PLR0913 - the step's shared parts
 
     Each answer file is written as soon as its answer is accepted, so a run that
     stops keeps the answers it has. With ``verify``, each answer is reviewed in the
-    same turn, and its file is written again with the review.
+    same turn, and its file is written again with the review. A chain joined in
+    windows has each window reviewed as it is joined.
 
     Parameters
     ----------
@@ -1482,22 +1572,10 @@ async def _join_concurrently(  # noqa: PLR0913 - the step's shared parts
             ]
             answer_file = planned.saved
             if answer_file is None:
-                result = await ask_joiner(planned.context, images=images, model=model)
-                attempts = result.attempts
-                answer_file = ChainAnswerFile(
-                    answer=result.answer,
-                    answered_at=datetime.now(UTC),
-                    attempts=attempts,
-                    checks=check_results(result.failures, attempts=attempts),
-                    fingerprint=planned.fingerprint,
-                    inputs=planned.inputs,
-                    kind=_CHAIN_KIND,
-                    pydelity_version=version("pydelity"),
-                    schema_version=ASSEMBLY_ANSWER_SCHEMA_VERSION,
-                    verification=None,
+                answer_file = await _join_chain(
+                    planned, folder=folder, images=images, model=model, verify=verify
                 )
-                _write_answer(answer_file, folder=folder)
-            if verify and answer_file.verification is None:
+            if verify and not _reviewed(answer_file):
                 verification = await verify_chain(
                     planned.context,
                     answer=answer_file.answer,
@@ -1770,6 +1848,37 @@ def _outline_issues(
     return issues
 
 
+def _pages_as_text_issues(
+    answer_file: OutlineAnswerFile, *, page_count: int
+) -> list[ReviewIssue]:
+    """List the outline's answer and review that saw the document as text.
+
+    Parameters
+    ----------
+    answer_file
+        The outline's answer file.
+    page_count
+        The PDF's number of pages.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        A ``pages_as_text`` issue for the answer when it came from the text form of
+        the request, then one for the review when it did.
+    """
+
+    agents = []
+    if answer_file.inputs.pdf_sha256 is None:
+        agents.append(OUTLINER)
+    review = answer_file.verification
+    if review is not None and review.pdf_sha256 is None:
+        agents.append(VERIFIER)
+    return [
+        pages_as_text_issue(agent=agent, page_count=page_count, step="assembly")
+        for agent in agents
+    ]
+
+
 def _plain_base(config: Config, *, pdf_sha256: str) -> PlainInputs:
     """Collect what every batch of plain versions depends on, besides its texts.
 
@@ -1996,7 +2105,8 @@ def _plan_chains(  # noqa: PLR0913 - the verdicts, the pages and the saved answe
     -------
     tuple[list[BreakLinks], list[DocumentContainer], list[PlannedChain]]
         Each break's values that apply, the document containers, and the chains in
-        reading order of their first item.
+        reading order of their first item. A chain joined in windows that no
+        verifier reviewed has no saved answer while assembly's verifier is on.
     """
 
     links = []
@@ -2022,12 +2132,19 @@ def _plan_chains(  # noqa: PLR0913 - the verdicts, the pages and the saved answe
         crosses_undecided = any(
             index in undecided for index in range(chain.pages[0], chain.pages[-1])
         )
+        saved = None if crosses_undecided else answers.get(expected)
+        if (
+            saved is not None
+            and saved.windows
+            and config.verify_assembly
+            and not _reviewed(saved)
+        ):
+            # Windows are reviewed one by one as they are joined, so a chain joined in
+            # windows without the verifier is joined again.
+            saved = None
         planned.append(
             PlannedChain(
-                context=context,
-                fingerprint=expected,
-                inputs=inputs,
-                saved=None if crosses_undecided else answers.get(expected),
+                context=context, fingerprint=expected, inputs=inputs, saved=saved
             )
         )
     return links, containers, planned
@@ -2110,7 +2227,8 @@ def _plan_outline(
     Returns
     -------
     PlannedOutline | None
-        The outline, or ``None`` when no unit is a heading unit.
+        The outline, with the saved answer of the request with the PDF, else of its
+        text form, or ``None`` when no unit is a heading unit.
     """
 
     context = outline_context(
@@ -2119,20 +2237,28 @@ def _plan_outline(
     if not context.headings:
         return None
     instructions = config.advanced.assembly.instructions
-    outline_inputs = OutlineInputs(
+    pdf_inputs = OutlineInputs(
         instructions=instructions,
         model=config.assembly_model.setting,
         pdf_sha256=inputs.pdf_sha256,
         prompt_version=PROMPT_VERSION,
         settings=_settings(config),
-        text=outline_request(context, instructions=instructions).text,
+        text=outline_request(context, instructions=instructions).user_message,
     )
-    expected = _answer_fingerprint(outline_inputs)
+    text_inputs = pdf_inputs.model_copy(
+        update={
+            "pdf_sha256": None,
+            "text": outline_request(
+                context, as_text=True, instructions=instructions
+            ).user_message,
+        }
+    )
+    names = [_answer_fingerprint(pdf_inputs), _answer_fingerprint(text_inputs)]
     return PlannedOutline(
         context=context,
-        fingerprint=expected,
-        inputs=outline_inputs,
-        saved=answers.get(expected),
+        inputs=pdf_inputs,
+        saved=next((answers[name] for name in names if name in answers), None),
+        text_inputs=text_inputs,
     )
 
 
@@ -2268,6 +2394,26 @@ def _read_breaks(
             )
         )
     return breaks
+
+
+def _reviewed(answer_file: _AnswerFile) -> bool:
+    """Tell whether the verifier reviewed an answer.
+
+    Parameters
+    ----------
+    answer_file
+        The answer file.
+
+    Returns
+    -------
+    bool
+        Whether the file holds the verifier's review: of each window, for a chain
+        joined in windows, else of the answer.
+    """
+
+    if isinstance(answer_file, ChainAnswerFile) and answer_file.windows:
+        return all(window.verification is not None for window in answer_file.windows)
+    return answer_file.verification is not None
 
 
 async def _run_all(jobs: Sequence[Coroutine[object, object, None]]) -> None:
@@ -2454,7 +2600,7 @@ def _to_send(answer_file: _AnswerFile | None, *, verify: bool) -> bool:
         reviewed it.
     """
 
-    return answer_file is None or (verify and answer_file.verification is None)
+    return answer_file is None or (verify and not _reviewed(answer_file))
 
 
 def _verifier_issues(
@@ -2797,19 +2943,20 @@ class PlannedOutline:
     context
         What the outline's request shows and its answer is checked against, with at
         least one heading unit.
-    fingerprint
-        The ``sha256:`` fingerprint of ``inputs``.
     inputs
-        What the outline depends on.
+        What the outline's answer depends on when its request carries the PDF.
     saved
-        The saved answer file whose fingerprint matches, or ``None`` when the model
-        is to be asked.
+        The saved answer file whose fingerprint matches either form's inputs, or
+        ``None`` when the model is to be asked.
+    text_inputs
+        What the outline's answer depends on when its request carries the
+        document's text in place of the PDF.
     """
 
     context: OutlineContext
-    fingerprint: str
     inputs: OutlineInputs
     saved: OutlineAnswerFile | None
+    text_inputs: OutlineInputs
 
 
 async def assemble_document(
@@ -3082,7 +3229,7 @@ def outline_request_size(plan: AssemblyPlan) -> AssemblyRequestSize | None:
     return AssemblyRequestSize(
         answered=answered,
         chars=len(prompts.system_message)
-        + len(prompts.text)
+        + len(prompts.user_message)
         + len(json.dumps(OutlineAnswer.model_json_schema())),
         images=0,
         pdf_pages=len(plan.pages),
@@ -3150,7 +3297,9 @@ def plain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
         sizes.append(
             AssemblyRequestSize(
                 answered=planned.saved is not None,
-                chars=len(prompts.system_message) + len(prompts.text) + answer_format,
+                chars=len(prompts.system_message)
+                + len(prompts.user_message)
+                + answer_format,
                 images=0,
                 pdf_pages=0,
             )

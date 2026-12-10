@@ -3,12 +3,14 @@
 A step's checks find problems in a model's answer, and its hints compare the answer
 with what pydelity measured or the survey found. Checks still failing on the kept
 answer, and hint differences that no verifier accepted, become review issues. So do
-the problems the verifiers of the survey, page extraction, assembly, translation and
-the domain schema find when their corrections are not kept, the ways page-break
-verification's two judgments of a break differ, and what assembly could not do or the
-outline's model reported. Each step saves its own issues with its output, and
-``run.json`` lists them all. The check and hint names are part of the ``run.json``
-contract.
+the problems the verifiers of the survey, page extraction, assembly, translation, the
+domain schema and projection find when their corrections are not kept, the ways
+page-break verification's two judgments of a break differ, what assembly could not do
+or the outline's model reported, where projection's answers disagree or its filled
+schema fails validation, and which answers and reviews of the outline or the domain
+schema saw the document as text in place of the PDF. Each step saves its own issues
+with its output, and ``run.json`` lists them all. The check and hint names are part
+of the ``run.json`` contract.
 """
 
 # Standard Library
@@ -96,6 +98,16 @@ type ExtractionHintName = Literal[
 # back: content that no label in the profile fits.
 type ExtractionIssueName = Literal["no_matching_label"]
 
+# Projection's checks on each answer for a window of the document, in the order they
+# run. A failure may send the answer back.
+type ProjectionCheckName = Literal["shape", "places", "citations", "verbatim"]
+
+# Projection's other review issues, found once every answer is merged and never sent
+# back: two answers that give one field different values, a part of the filled schema
+# that fails validation against the domain schema, and a kept answer that cites none
+# of its window's units.
+type ProjectionIssueName = Literal["values_differ", "domain_invalid", "window_uncited"]
+
 # The domain schema's checks on each answer, in the order they run: on a proposed
 # schema and its mapping of the document, or on a mapping of the document to a schema
 # the user gave or edited. A failure may send the answer back. A schema the user gave
@@ -124,16 +136,25 @@ type IssueName = (
     | ExtractionCheckName
     | ExtractionHintName
     | ExtractionIssueName
+    | ProjectionCheckName
+    | ProjectionIssueName
     | SchemaCheckName
     | SurveyCheckName
     | SurveyHintName
+    | TextFormIssueName
     | TranslationCheckName
     | VerifierIssueName
 )
 
 # The steps whose problems go on the review list.
 type StepName = Literal[
-    "survey", "extraction", "page_breaks", "assembly", "translation", "schema"
+    "survey",
+    "extraction",
+    "page_breaks",
+    "assembly",
+    "translation",
+    "schema",
+    "projection",
 ]
 
 # The survey's checks, C1 to C8 in order.
@@ -157,8 +178,13 @@ type SurveyHintName = Literal["rotation_differs", "page_number_differs"]
 # answer back.
 type TranslationCheckName = Literal["translations", "plain_versions"]
 
-# A problem the verifier of the survey, page extraction, assembly, translation or the
-# domain schema found whose correction was not kept.
+# An answer or review of assembly's outline or of the domain schema whose request
+# carried the document's text in place of the PDF, because the request with the PDF
+# was too long for the model's context window.
+type TextFormIssueName = Literal["pages_as_text"]
+
+# A problem the verifier of the survey, page extraction, assembly, translation, the
+# domain schema or projection found whose correction was not kept.
 type VerifierIssueName = Literal["verifier"]
 
 
@@ -192,7 +218,11 @@ class CheckFailure(_Output):
     unit or box it is about as ``part``, and ``before_first_heading`` as ``true`` for
     the entry for the text before the first heading, such as
     ``{"path": "/properties/grades"}`` or
-    ``{"path": "/properties/grades/items", "section": "u-p0002-001"}``."""
+    ``{"path": "/properties/grades/items", "section": "u-p0002-001"}``. A projection
+    check gives the ID of the window it is about as ``window``, the JSON Pointer of the
+    value in the answer as ``pointer`` and, where it applies, the places it is about as
+    ``places``, such as ``{"places": ["u-p0003-007.2"], "pointer": "/grades/0",
+    "window": "section:u-p0002-001"}``."""
 
     message: str
     """What is wrong or differs, starting with the name of the check, hint or
@@ -218,15 +248,18 @@ class ReviewIssue(_Output):
     """The values the problem is about. A survey hint gives values such as
     ``{"measured": 90, "profile": 0}``, and a check gives its failure's ``details``,
     such as ``{"item_ref": "t3"}`` on a page, ``{"item": "p0004-002"}`` on a page
-    break, or ``{"path": "/properties/grades", "section": "u-p0002-001"}`` in the
-    domain schema. A ``no_matching_label`` issue gives the ``kind`` and ``role`` that no
+    break, ``{"path": "/properties/grades", "section": "u-p0002-001"}`` in the
+    domain schema, or ``{"pointer": "/grades/0", "window": "section:u-p0002-001"}`` in
+    projection. A ``no_matching_label`` issue gives the ``kind`` and ``role`` that no
     label fits, with the items' refs and IDs (``item_refs``, ``item_ids``). A
     ``verifier`` issue gives the problem's ``category``, with its ``item_ref`` on a
     page. A ``verdicts_differ`` issue gives the difference's ``details``, with the
     ``field``, the ``kept`` and ``verifier`` values, and the ``item``, ``entry`` and
     ``cell`` where they apply. A ``box_forms_differ`` issue gives the box's ID on the
     page before the break and on the page after it (``earlier``, ``later``), and the
-    ``verdict`` that records it, ``kept`` or ``verifier``."""
+    ``verdict`` that records it, ``kept`` or ``verifier``. A ``pages_as_text`` issue
+    gives the ``agent`` whose request carried the document's text in place of the PDF
+    and the first and last page indexes it covers (``pages``)."""
 
     item_id: str | None
     """The item the problem is about, or ``None`` when no single item applies."""
@@ -240,3 +273,36 @@ class ReviewIssue(_Output):
 
     step: StepName
     """The step whose check found the problem."""
+
+
+def pages_as_text_issue(*, agent: str, page_count: int, step: StepName) -> ReviewIssue:
+    """Record that a model saw the document as text, with no PDF.
+
+    Parameters
+    ----------
+    agent
+        The agent whose answer or review came from the text form of its request,
+        such as ``outliner`` or ``verifier``.
+    page_count
+        The PDF's number of pages.
+    step
+        The step the request belongs to, ``assembly`` or ``schema``.
+
+    Returns
+    -------
+    ReviewIssue
+        A ``pages_as_text`` issue that gives the agent and the first and last page
+        indexes, with no page and no item.
+    """
+
+    last = page_count - 1
+    pages = "page 1" if last == 0 else f"pages 1 to {last + 1}"
+    return ReviewIssue(
+        check="pages_as_text",
+        details={"agent": agent, "pages": [0, last]},
+        item_id=None,
+        message=f"pages_as_text: the {agent} saw {pages} as text, not as PDF pages, "
+        "because the request with the PDF was longer than the model's context window",
+        page_index=None,
+        step=step,
+    )

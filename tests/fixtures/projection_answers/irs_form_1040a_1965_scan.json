@@ -1,0 +1,230 @@
+{
+  "section:u-p0000-001": {
+    "value": {
+      "lines": [
+        {
+          "$cites": [
+            "u-p0000-003"
+          ],
+          "number": {
+            "quote": "1.",
+            "from": [
+              "u-p0000-003"
+            ]
+          },
+          "prompt": {
+            "quote": "Name (If a joint return of husband and wife, use first names and middle initials of both)",
+            "from": [
+              "u-p0000-003"
+            ]
+          }
+        },
+        {
+          "$cites": [
+            "u-p0000-006"
+          ],
+          "number": {
+            "quote": "2.",
+            "from": [
+              "u-p0000-006"
+            ]
+          },
+          "prompt": {
+            "quote": "Your social security number (Husband's if joint return)",
+            "from": [
+              "u-p0000-006"
+            ]
+          }
+        },
+        {
+          "$cites": [
+            "u-p0000-007"
+          ],
+          "number": {
+            "quote": "3.",
+            "from": [
+              "u-p0000-007"
+            ]
+          },
+          "prompt": {
+            "quote": "Wife's number, if joint return",
+            "from": [
+              "u-p0000-007"
+            ]
+          }
+        },
+        {
+          "$cites": [
+            "u-p0000-008"
+          ],
+          "number": {
+            "quote": "4.",
+            "from": [
+              "u-p0000-008"
+            ]
+          },
+          "prompt": {
+            "quote": "Check one: a. Single",
+            "from": [
+              "u-p0000-008"
+            ]
+          }
+        },
+        {
+          "$cites": [
+            "u-p0000-013"
+          ],
+          "number": {
+            "quote": "5.",
+            "from": [
+              "u-p0000-013"
+            ]
+          },
+          "prompt": {
+            "quote": "Enter total wages, salaries, tips, etc. Enclose Forms W-2, Copy B.",
+            "from": [
+              "u-p0000-013"
+            ]
+          }
+        },
+        {
+          "$cites": [
+            "u-p0000-014"
+          ],
+          "number": {
+            "quote": "6.",
+            "from": [
+              "u-p0000-014"
+            ]
+          },
+          "prompt": {
+            "quote": "Interest and dividends",
+            "from": [
+              "u-p0000-014"
+            ]
+          }
+        },
+        {
+          "$cites": [
+            "u-p0000-015"
+          ],
+          "number": {
+            "quote": "7.",
+            "from": [
+              "u-p0000-015"
+            ]
+          },
+          "prompt": {
+            "quote": "Total income (add items 5 and 6)",
+            "from": [
+              "u-p0000-015"
+            ]
+          }
+        },
+        {
+          "$cites": [
+            "u-p0000-016"
+          ],
+          "number": {
+            "quote": "8.",
+            "from": [
+              "u-p0000-016"
+            ]
+          },
+          "prompt": {
+            "quote": "Tax from Tax Table or tax computation schedule",
+            "from": [
+              "u-p0000-016"
+            ]
+          }
+        },
+        {
+          "$cites": [
+            "u-p0000-017"
+          ],
+          "number": {
+            "quote": "9.",
+            "from": [
+              "u-p0000-017"
+            ]
+          },
+          "prompt": {
+            "quote": "Total Federal income tax withheld (from Forms W-2)",
+            "from": [
+              "u-p0000-017"
+            ]
+          }
+        },
+        {
+          "$cites": [
+            "u-p0000-019"
+          ],
+          "number": {
+            "quote": "10.",
+            "from": [
+              "u-p0000-019"
+            ]
+          },
+          "prompt": {
+            "quote": "If item 8 is larger than item 9, enter balance due",
+            "from": [
+              "u-p0000-019"
+            ]
+          }
+        },
+        {
+          "$cites": [
+            "u-p0000-020"
+          ],
+          "number": {
+            "quote": "11.",
+            "from": [
+              "u-p0000-020"
+            ]
+          },
+          "prompt": {
+            "quote": "If item 9 is larger than item 8, enter refund",
+            "from": [
+              "u-p0000-020"
+            ]
+          }
+        },
+        {
+          "$cites": [
+            "u-p0001-001"
+          ],
+          "number": {
+            "quote": "12.",
+            "from": [
+              "u-p0001-001"
+            ]
+          },
+          "prompt": {
+            "quote": "Exemptions for yourself and wife (only if all her income is included in this return, or she had no income). Check boxes which apply: Yourself, Regular",
+            "from": [
+              "u-p0001-001"
+            ]
+          }
+        },
+        {
+          "$cites": [
+            "u-p0001-004"
+          ],
+          "number": {
+            "quote": "13.",
+            "from": [
+              "u-p0001-004"
+            ]
+          },
+          "prompt": {
+            "quote": "First names of your dependent children who lived with you",
+            "from": [
+              "u-p0001-004"
+            ]
+          }
+        }
+      ],
+      "dependents": []
+    }
+  }
+}

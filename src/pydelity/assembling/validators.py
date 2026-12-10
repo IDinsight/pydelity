@@ -6,7 +6,9 @@ allows and nothing the verdicts leave out (``references``), each unit fills the 
 its kind uses (``kinds``), every piece of the chain's content that is not left out is
 in exactly one unit (``coverage``), and the units keep what each piece of the verdicts
 says (``verdict_joins``). An answer that still fails one when the retries run out is
-not used, and the chain stays split.
+not used, and the chain stays split. The answer about one window of a chain's pages
+is checked with the earlier windows' units against the chain's content up to the
+window's last page.
 
 The checks on the outline test it against the heading and contents-page units: each
 parent is a node and no parents loop (``tree``), each parent comes before its
@@ -35,7 +37,12 @@ from itertools import groupby, pairwise
 from typing import Literal
 
 # Package Library
-from pydelity.assembling.chains import ChainContext, OutlineContext, Reference
+from pydelity.assembling.chains import (
+    ChainContext,
+    OutlineContext,
+    Reference,
+    WindowContext,
+)
 from pydelity.assembling.schemas import (
     AssemblyCheckResult,
     CellAnswer,
@@ -2449,3 +2456,33 @@ def run_plain_checks(
     """
 
     return {"plain_versions": check_plain_versions(answer, texts)}
+
+
+def run_window_checks(
+    answer: ChainAnswer, window: WindowContext
+) -> dict[AssemblyCheckName, list[CheckFailure]]:
+    """Run every check on a window's answer with the units of the earlier windows.
+
+    The answer's units come first and the earlier units it does not give again after
+    them, so a failure names a unit of the answer as the answer numbers it. They are
+    checked against the chain's content up to the window's last page. An answer that
+    cannot join the chain is checked alone.
+
+    Parameters
+    ----------
+    answer
+        The window's answer.
+    window
+        The window.
+
+    Returns
+    -------
+    dict[AssemblyCheckName, list[CheckFailure]]
+        Each check's failures, in the order the checks run, with an empty list for
+        a check that passed.
+    """
+
+    if not answer.joined:
+        return run_checks(answer, window.through)
+    so_far = answer.model_copy(update={"units": [*answer.units, *window.earlier]})
+    return run_checks(so_far, window.through)

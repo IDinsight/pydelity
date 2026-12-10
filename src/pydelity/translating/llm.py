@@ -96,7 +96,7 @@ async def ask_translator(
     )
     result = await run_agent(
         created,
-        content=[prompts.text, CachePoint()],
+        content=[prompts.user_message, CachePoint()],
         model=model,
         where=f"{translation_label(batch, translate_to=translate_to)}, {TRANSLATOR}",
     )
@@ -170,7 +170,7 @@ async def verify_translations(
     result = await run_agent(
         created,
         content=[
-            request.text,
+            request.user_message,
             review_text(answer, failures=run_checks(answer, batch.texts)),
             CachePoint(),
         ],

@@ -490,11 +490,81 @@ async def measure_facts(
     return result
 
 
+def range_facts(facts: Facts, *, first: int, last: int, lines_through: int) -> Facts:
+    """Keep the facts a survey request about a range of pages is sent and checked with.
+
+    Parameters
+    ----------
+    facts
+        The measured facts of every page.
+    first
+        The range's first page (0-based).
+    last
+        The range's last page, inclusive.
+    lines_through
+        The last page whose repeated lines are kept: ``last`` for a request to the
+        surveyor, or the last page of the answer a range the verifier reviews is cut
+        from.
+
+    Returns
+    -------
+    Facts
+        The facts of the range's pages: its pages, its printed-number ranges cut to
+        it, the bookmarks and form fields on its pages, and every repeated line found
+        on pages 0 to ``lines_through``, with only those pages. The form, the
+        structure tags and the facts that could not be read are kept as they are.
+    """
+
+    numbering = []
+    for found in facts.page_numbering:
+        start = max(found.first_page_index, first)
+        end = min(found.last_page_index, last)
+        if start <= end:
+            numbering.append(
+                found.model_copy(
+                    update={
+                        "first_page_index": start,
+                        "last_page_index": end,
+                        "pages_measured": min(found.pages_measured, end - start + 1),
+                    }
+                )
+            )
+    lines = []
+    for line in facts.repeated_lines:
+        pages = [page for page in line.pages if page <= lines_through]
+        if pages:
+            lines.append(line.model_copy(update={"pages": pages}))
+    return facts.model_copy(
+        update={
+            "bookmarks": None
+            if facts.bookmarks is None
+            else [
+                bookmark
+                for bookmark in facts.bookmarks
+                if bookmark.page_index is not None
+                and first <= bookmark.page_index <= last
+            ],
+            "form_fields": None
+            if facts.form_fields is None
+            else [
+                form_field
+                for form_field in facts.form_fields
+                if first <= form_field.page_index <= last
+            ],
+            "page_numbering": numbering,
+            "pages": [page for page in facts.pages if first <= page.index <= last],
+            "repeated_lines": lines,
+        }
+    )
+
+
 def summarize(facts: Facts) -> list[str]:
     """Describe the facts as plain-text lines.
 
     The same facts always give the same lines. They are logged, sent to the model with
-    the survey request and placed at the top of the report's facts section.
+    the survey request and placed at the top of the report's facts section. The facts
+    of a range of pages, from `range_facts`, give the lines sent with a request about
+    the range.
 
     Parameters
     ----------
@@ -508,7 +578,7 @@ def summarize(facts: Facts) -> list[str]:
     """
 
     pages = facts.pages
-    last = f" (indexes 0-{len(pages) - 1})" if pages else ""
+    last = f" (indexes {pages[0].index}-{pages[-1].index})" if pages else ""
     return [
         f"{_count(len(pages), 'page')}{last}; page indexes start at 0.",
         *_text_lines(pages),

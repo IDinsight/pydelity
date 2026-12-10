@@ -23,7 +23,7 @@ import pydelity
 
 from pydelity.assembling.chains import unit_texts
 from pydelity.errors import ExitCode
-from tests.fixtures.mock_providers import MockProviders
+from tests.fixtures.mock_providers import OUTPUT_LIMIT, MockProviders
 
 # The question asked before spending, when max_cost is not in the way.
 _CONFIRM = "Go ahead with the model requests?"
@@ -198,7 +198,7 @@ def test_a_missing_api_key_stops_after_saving_the_facts(
     assert loaded.record.status == "failed"
 
 
-def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PLR0915 - five runs in a row
+def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PLR0915 - six runs in a row
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
@@ -213,9 +213,11 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     break with its estimate before the request, and pauses after the new verdict
     files. A fourth run reuses all three, assembles the document, lists its
     review issue in the summary and pauses after the new document. A fifth run
-    reuses all four and proposes the domain schema with its estimate before the
-    request. Each step's estimate line gives its expected cost
-    and its request count, and the next line gives the output folder's spend.
+    reuses all four, proposes the domain schema with its estimate before the request
+    and pauses after the new proposal. A sixth run reuses all five, fills the domain
+    schema with its estimate before the request, and names projection's outputs in
+    the summary. Each step's estimate line gives its expected cost and
+    its request count, and the next line gives the output folder's spend.
     """
 
     mock = mock_providers(**canned_answers(_SCAN))
@@ -233,6 +235,7 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         ("page_breaks", "skipped"),
         ("assembly", "skipped"),
         ("schema", "skipped"),
+        ("projection", "skipped"),
     ]
     assert re.fullmatch(
         r"Survey cost estimate: about \$[\d,]+\.\d{2} "
@@ -242,8 +245,8 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     assert "Extraction cost estimate" not in result.stderr
     assert (
         "Run paused: survey completed, extraction skipped, page_breaks skipped, "
-        "assembly skipped, schema skipped; cost $0.02 this run (survey $0.02), $0.02 "
-        "in the output folder; 0 review issues" in result.stderr
+        "assembly skipped, schema skipped, projection skipped; cost $0.02 this run "
+        "(survey $0.02), $0.02 in the output folder; 0 review issues" in result.stderr
     )
     assert "Paused after the new survey." in result.stderr
     assert "run pydelity again to extract the pages" in result.stderr
@@ -263,6 +266,7 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         ("page_breaks", "skipped"),
         ("assembly", "skipped"),
         ("schema", "skipped"),
+        ("projection", "skipped"),
     ]
     assert re.fullmatch(
         r"Extraction cost estimate: about \$[\d,]+\.\d{2} "
@@ -295,6 +299,7 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         ("page_breaks", "completed"),
         ("assembly", "skipped"),
         ("schema", "skipped"),
+        ("projection", "skipped"),
     ]
     assert re.fullmatch(
         r"Page-break verification cost estimate: about \$[\d,]+\.\d{2} "
@@ -325,6 +330,7 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         ("page_breaks", "reused"),
         ("assembly", "completed"),
         ("schema", "skipped"),
+        ("projection", "skipped"),
     ]
     assert re.fullmatch(
         r"Assembly cost estimate: about \$[\d,]+\.\d{2} "
@@ -351,10 +357,11 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     assert schemed.exit_code == ExitCode.COMPLETED, schemed.output
     assert [request.agent for request in mock.requests[7:]] == ["proposer"]
     record = _record(str(folder))
-    assert record.status == "completed"
-    assert [(step.name, step.status) for step in record.steps][-2:] == [
+    assert record.status == "paused"
+    assert [(step.name, step.status) for step in record.steps][-3:] == [
         ("assembly", "reused"),
         ("schema", "completed"),
+        ("projection", "skipped"),
     ]
     assert re.fullmatch(
         r"Domain schema cost estimate: about \$[\d,]+\.\d{2} "
@@ -365,9 +372,38 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
         "schema completed (proposed schema; 2 sections mapped, 0 left out; 0 units and "
         "boxes placed on their own; 0 issues)" in schemed.stderr
     )
-    assert "Paused" not in schemed.stderr
+    assert "Projection cost estimate" not in schemed.stderr
+    assert (
+        "Paused after the domain schema wrote a new proposal. Check "
+        "schema_proposed.json, schema_notes.json and report.html, then run pydelity "
+        "again to fill the domain schema" in schemed.stderr
+    )
     assert (folder / "schema_proposed.json").is_file()
     assert (folder / "schema_notes.json").is_file()
+    assert not (folder / "domain.json").exists()
+
+    projected = run_cli([str(pdf_path(_SCAN)), "--yes"])
+
+    assert projected.exit_code == ExitCode.COMPLETED, projected.output
+    assert [request.agent for request in mock.requests[8:]] == ["projector"]
+    record = _record(str(folder))
+    assert record.status == "completed"
+    assert [(step.name, step.status) for step in record.steps][-2:] == [
+        ("schema", "reused"),
+        ("projection", "completed"),
+    ]
+    assert re.fullmatch(
+        r"Projection cost estimate: about \$[\d,]+\.\d{2} "
+        r"\(up to 3 requests to anthropic:claude-opus-5-5\)",
+        _log_line(projected.stderr, "Projection cost estimate: "),
+    )
+    assert (
+        "projection completed (1 window, 1 asked, 0 reused; 14 objects; 18 uncited "
+        "places; 0 issues)" in projected.stderr
+    )
+    assert "domain.json, domain_coverage.json" in projected.stderr
+    assert "projection: window_uncited" not in projected.stderr
+    assert "Paused" not in projected.stderr
 
 
 def test_a_pdf_the_provider_rejects_ends_with_its_message(
@@ -390,6 +426,33 @@ def test_a_pdf_the_provider_rejects_ends_with_its_message(
         "(2 pages, 85,909 bytes)." in result.stderr
     )
     assert _record().status == "failed"
+
+
+def test_a_projection_answer_cut_off_ends_with_projection_s_error(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+) -> None:
+    """A window's answer that uses all its output tokens ends the run with exit code 1.
+
+    The error names the window and the settings to change, and no ``domain.json`` is
+    written.
+    """
+
+    answers = canned_answers(_SCAN)
+    mock_providers(
+        **answers | {"projection_answers": {"section:u-p0000-001": OUTPUT_LIMIT}}
+    )
+
+    result = run_cli([str(pdf_path(_SCAN)), "-y", "-d", "out", "-np"])
+
+    assert result.exit_code == ExitCode.FAILED, result.output
+    assert "section:u-p0000-001" in result.stderr
+    assert "the model used all 128,000 output tokens" in result.stderr
+    assert "Raise advanced.projection.max_output_tokens" in result.stderr
+    assert _record().status == "failed"
+    assert not Path("out/domain.json").exists()
 
 
 def test_a_request_that_would_go_over_max_cost_asks_before_it_is_sent(
@@ -551,6 +614,33 @@ def test_document_only_ends_the_run_once_the_document_is_written(
     assert not names & {"schema", "schema_notes.json", "schema_proposed.json"}
 
 
+def test_schema_only_ends_the_run_once_the_domain_schema_is_made(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+) -> None:
+    """``-so`` ends the run after the domain schema, with no projection request or file.
+
+    The estimate leaves projection out, and the run's last step is the domain schema.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+
+    result = run_cli([str(pdf_path(_SCAN)), "-y", "-d", "out", "-so", "-np"])
+
+    assert result.exit_code == ExitCode.COMPLETED, result.output
+    assert "projector" not in [request.agent for request in mock.requests]
+    record = _record()
+    assert record.status == "completed"
+    assert [step.name for step in record.steps][-1] == "schema"
+    assert "Projection cost estimate" not in result.stderr
+    assert "Domain schema cost estimate" in result.stderr
+    names = {path.name for path in Path("out").iterdir()}
+    assert "schema_notes.json" in names
+    assert not names & {"domain.json", "domain_coverage.json", "projection"}
+
+
 def test_invalid_options_are_all_named_and_nothing_runs(
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
@@ -608,7 +698,7 @@ def test_no_plain_text_makes_no_plain_versions_and_leaves_them_out_of_the_estima
 
     assert result.exit_code == ExitCode.COMPLETED, result.output
     agents = [request.agent for request in mock.requests if request.route == "model"]
-    assert agents[-2:] == ["outliner", "proposer"]
+    assert agents[-3:] == ["outliner", "proposer", "projector"]
     assert "simplifier" not in agents
     assert "Assembly cost estimate: about $" in result.stderr
     assert "(up to 6 requests to anthropic:claude-opus-5-5)" in result.stderr
@@ -718,7 +808,7 @@ def test_overwrite_with_no_pause_replaces_a_proposed_schema_that_is_not_json(
 
     A run stops before any request with exit code 2 and names
     ``--overwrite --no-pause``. A run with those options redoes every step and
-    writes a new proposal in place of the file.
+    writes a new proposal in place of the file, then fills it.
     """
 
     answers = canned_answers(_SCAN)
@@ -742,7 +832,7 @@ def test_overwrite_with_no_pause_replaces_a_proposed_schema_that_is_not_json(
     agents = [
         request.agent for request in mock.requests[sent:] if request.route == "model"
     ]
-    assert (agents[0], agents[-1]) == ("surveyor", "proposer")
+    assert (agents[0], agents[-2:]) == ("surveyor", ["proposer", "projector"])
     assert json.loads(path.read_text(encoding="utf-8")) == proposal["domain_schema"]
 
 
@@ -755,8 +845,9 @@ def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
     """``-p 2 -np`` surveys the PDF and extracts only page 2 in the same run.
 
     The estimate before spending covers the survey and page extraction. Page 1 has
-    no page file, so page-break verification and assembly make no request, are
-    skipped with a warning naming page 1, and the run still completes. The summary
+    no page file, so page-break verification, assembly, the domain schema and
+    projection make no request, are skipped with a warning naming page 1 and each of
+    them, and the run still completes. The summary
     gives each step's status, page counts and cost, and lists the page's review issue
     with its step, its page numbered from 1 and its item.
     """
@@ -783,6 +874,7 @@ def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
         ("page_breaks", "skipped"),
         ("assembly", "skipped"),
         ("schema", "skipped"),
+        ("projection", "skipped"),
     ]
     (warning,) = record.warnings
     assert (warning.code, warning.step, warning.details) == (
@@ -791,10 +883,11 @@ def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
         {"page_indexes": [0]},
     )
     assert warning.message == (
-        "Page-break verification, assembly and the domain schema need a current page "
-        "file for every page, and page 1 has none. Run pydelity again without --pages "
-        "(pages in the config file), or with pages that include it, to verify the "
-        "page breaks, assemble the document and make the domain schema."
+        "Page-break verification, assembly, the domain schema and projection need a "
+        "current page file for every page, and page 1 has none. Run pydelity again "
+        "without --pages (pages in the config file), or with pages that include it, "
+        "to verify the page breaks, assemble the document, make the domain schema and "
+        "fill it."
     )
     assert "Paused" not in result.stderr
     assert "Extraction cost estimate: about $" in result.stderr
@@ -803,7 +896,8 @@ def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
     assert (
         "Run completed: survey completed, extraction completed (1 page selected: 1 "
         "extracted, 0 reused), page_breaks skipped, assembly skipped, schema "
-        "skipped; cost $0.10 this run (survey $0.02, extraction $0.07)"
+        "skipped, projection skipped; cost $0.10 this run (survey $0.02, extraction "
+        "$0.07)"
     ) in result.stderr
     assert (
         "extraction, page 2, item p0001-001: labels: item 'f1' has the label "
@@ -895,9 +989,8 @@ def test_translate_to_translates_the_document_after_assembly(
 
     The estimate before spending adds translation, the translation request names
     the language, the run records a translation step between assembly and the
-    domain schema, the summary
-    counts the texts translated into it, and every text of ``document.json`` holds
-    its translation.
+    domain schema, which projection follows, the summary counts the texts translated
+    into it, and every text of ``document.json`` holds its translation.
     """
 
     mock = mock_providers(**canned_answers(_SCAN))
@@ -908,10 +1001,11 @@ def test_translate_to_translates_the_document_after_assembly(
     (request,) = [request for request in mock.requests if request.agent == "translator"]
     assert request.target == "batch 1"
     assert "Translation into fr, batch 1 of 1." in json.dumps(request.body)
-    assert [(step.name, step.status) for step in _record().steps][-3:] == [
+    assert [(step.name, step.status) for step in _record().steps][-4:] == [
         ("assembly", "completed"),
         ("translation", "completed"),
         ("schema", "completed"),
+        ("projection", "completed"),
     ]
     assert "Translation cost estimate: about $" in result.stderr
     assert (
@@ -938,13 +1032,14 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
 ) -> None:
     """``--verify`` and ``-vf`` turn every step's verifier on.
 
-    The survey, each page, the break, each of assembly's answers and the domain
-    schema's proposal get a verifier request after their own, the estimate before
-    spending names each step's verifier and counts its requests, and the ledger
-    names each agent. The survey and the page files hold the verifiers' reviews,
-    the verdict file holds the verifier's second judgment, which matches the
-    first, ``document.json`` says that assembly's answers were reviewed, and the
-    domain schema's notes say that its proposal was.
+    The survey, each page, the break, each of assembly's answers, the domain
+    schema's proposal and each projection window's answer get a verifier request
+    after their own, the estimate before spending names each step's verifier and
+    counts its requests, and the ledger names each agent. The survey and the page
+    files hold the verifiers' reviews, the verdict file holds the verifier's second
+    judgment, which matches the first, ``document.json`` says that assembly's answers
+    were reviewed, the domain schema's notes say that its proposal was, and
+    ``domain.json`` that every window's answer was.
     """
 
     mock = mock_providers(**canned_answers(_SCAN), survey_verdicts=[survey_verdict()])
@@ -966,17 +1061,21 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
         (1, None, "verifier"),
     ]
     assert agents[6:8] == [(None, 0, None), (None, 0, None)]
-    assert len(agents) == 14
+    assert len(agents) == 16
     # The outline and the plain versions can run at the same time.
-    assert sorted(f"{r.agent} {r.reviews}" for r in mock.requests[-6:-2]) == [
+    assert sorted(f"{r.agent} {r.reviews}" for r in mock.requests[-8:-4]) == [
         "outliner None",
         "simplifier None",
         "verifier outliner",
         "verifier simplifier",
     ]
-    assert [f"{r.agent} {r.reviews}" for r in mock.requests[-2:]] == [
+    assert [f"{r.agent} {r.reviews}" for r in mock.requests[-4:-2]] == [
         "proposer None",
         "verifier proposer",
+    ]
+    assert [f"{r.agent} {r.reviews} {r.target}" for r in mock.requests[-2:]] == [
+        "projector None section:u-p0000-001",
+        "verifier projector section:u-p0000-001",
     ]
     assert "Extraction with its verifier cost estimate: about $" in result.stderr
     assert "(2 pages, up to 12 requests to anthropic:claude-opus-5-5)" in result.stderr
@@ -988,7 +1087,9 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
     assert "Assembly with its verifier cost estimate: about $" in result.stderr
     assert "(up to 24 requests to anthropic:claude-opus-5-5)" in result.stderr
     assert "Domain schema with its verifier cost estimate: about $" in result.stderr
+    assert "Projection with its verifier cost estimate: about $" in result.stderr
     assert "2 answers reviewed by the verifier" in result.stderr
+    assert "(1 window, 1 asked, 0 reused, 1 reviewed by the verifier" in result.stderr
     loaded = pydelity.load("out")
     assert [(line.step, line.agent) for line in loaded.ledger[:2]] == [
         ("survey", "surveyor"),
@@ -1005,6 +1106,8 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
         ("assembly", "simplifier"),
         ("assembly", "verifier"),
         ("assembly", "verifier"),
+        ("projection", "projector"),
+        ("projection", "verifier"),
         ("schema", "proposer"),
         ("schema", "verifier"),
     ]
@@ -1022,6 +1125,12 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
     )
     assert loaded.schema_notes is not None
     assert loaded.schema_notes.verified
+    assert loaded.domain is not None
+    assert loaded.domain.verified
+    assert [
+        (answer.target, answer.verification is not None)
+        for answer in loaded.domain.answers
+    ] == [("section:u-p0000-001", True)]
 
 
 def test_verify_counts_the_survey_s_verifier_in_the_estimate_and_the_question(

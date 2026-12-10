@@ -3,13 +3,18 @@
 The prompts name no document type, no language and no writing direction, and hold no
 word lists, so they read the same for any PDF in any language. The facts summary tells
 the models what was measured and which facts could not be read, and every repeated
-line is listed so the models can say which are page furniture.
+line is listed so the models can say which are page furniture. A request about a range
+of pages, made when the request with the whole PDF is too long, has its own text from
+`survey_range`.
 """
 
 # Standard Library
 import json
 
 from collections.abc import Iterable, Mapping, Sequence
+
+# Third Party Library
+from pydantic.main import IncEx
 
 # Package Library
 from pydelity.review import CheckFailure, SurveyCheckName, SurveyHintName
@@ -106,6 +111,36 @@ top-left corner. Leave regions empty when no area needs one.
 
 Notes. Add anything else about the layout that later steps should know."""
 
+# The fields of the survey so far that a range request after the first is sent: the
+# ones that describe the whole document.
+_SO_FAR_FIELDS: IncEx = {
+    "artifacts": True,
+    "continuation_notes": True,
+    "labels": True,
+    "languages": True,
+    "non_artifact_lines": True,
+    "notes": True,
+    "start_markers": True,
+    "writing_direction": {"default"},
+}
+
+# The survey's instructions to the model, for the whole PDF or a range of pages.
+_SURVEY = f"""\
+You receive a PDF and facts measured from it without a model. Describe how the PDF's \
+pages are laid out, so that later steps can take its content apart page by page.
+
+The facts come from the PDF's text layer and internal structure, not from the pages \
+as a reader sees them, so they can miss or mistake things, such as text inside images \
+or a number in a table taken for a page number. Treat them as hints. Wherever your \
+own reading of the PDF differs from them, answer with what you read.
+
+{_CONVENTIONS}
+
+{_RULES}
+
+Your answer is checked for form and completeness, and you will be told what to fix \
+if a check fails."""
+
 # The verifier's verdict rules.
 _VERDICT = """\
 Give a verdict. When the survey is faithful to the PDF and nothing material is wrong, \
@@ -145,6 +180,27 @@ def _listed(found: Iterable[Sequence[CheckFailure]]) -> str:
 
     lines = [f"- {failure.message}" for failures in found for failure in failures]
     return "\n".join(lines) if lines else "none"
+
+
+def _repeated_line(line: RepeatedLine) -> str:
+    """Describe a repeated line on one line of a survey request.
+
+    Parameters
+    ----------
+    line
+        The repeated line.
+
+    Returns
+    -------
+    str
+        Such as ``R1: "Section A", on 12 pages, usually in the top band``.
+    """
+
+    count = len(line.pages)
+    return (
+        f"{line.id}: {json.dumps(line.text, ensure_ascii=False)}, on {count} "
+        f"page{'' if count == 1 else 's'}, usually in the {line.band} band"
+    )
 
 
 def _with_user_instructions(system_message: str, instructions: str | None) -> str:
@@ -218,21 +274,6 @@ def survey_pdf(
     The user says the PDF is written in: en
     """
 
-    system_message = f"""\
-You receive a PDF and facts measured from it without a model. Describe how the PDF's \
-pages are laid out, so that later steps can take its content apart page by page.
-
-The facts come from the PDF's text layer and internal structure, not from the pages \
-as a reader sees them, so they can miss or mistake things, such as text inside images \
-or a number in a table taken for a page number. Treat them as hints. Wherever your \
-own reading of the PDF differs from them, answer with what you read.
-
-{_CONVENTIONS}
-
-{_RULES}
-
-Your answer is checked for form and completeness, and you will be told what to fix \
-if a check fails."""
     pages = (
         "1 page, with index 0"
         if page_count == 1
@@ -244,19 +285,114 @@ if a check fails."""
     ]
     if repeated_lines:
         sections.append(
-            "Repeated lines:\n"
-            + "\n".join(
-                f"{line.id}: {json.dumps(line.text, ensure_ascii=False)}, on "
-                f"{len(line.pages)} page{'' if len(line.pages) == 1 else 's'}, "
-                f"usually in the {line.band} band"
-                for line in repeated_lines
-            )
+            "Repeated lines:\n" + "\n".join(map(_repeated_line, repeated_lines))
         )
     if languages:
         sections.append(f"The user says the PDF is written in: {', '.join(languages)}")
 
     return PromptPair(
-        system_message=_with_user_instructions(system_message, instructions),
+        system_message=_with_user_instructions(_SURVEY, instructions),
+        user_message="\n\n".join(sections),
+    )
+
+
+def survey_range(  # noqa: PLR0913 - one argument per part of the request's text
+    *,
+    facts_summary: list[str],
+    first: int,
+    instructions: str | None,
+    languages: list[str],
+    last: int,
+    lines_through: int,
+    page_count: int,
+    repeated_lines: list[RepeatedLine],
+    so_far: SurveyAnswer | None,
+) -> PromptPair:
+    """Write the messages of a survey request about a range of pages.
+
+    The request carries a PDF of only the range's pages. Its answer gives page
+    indexes as the document's, and gives regions, rotation, page numbering and
+    writing-direction ranges only for the range's pages.
+
+    Parameters
+    ----------
+    facts_summary
+        The summary lines of the range's measured facts.
+    first
+        The range's first page (0-based).
+    instructions
+        The user's instructions for the survey (``advanced.survey.instructions``), if
+        any.
+    languages
+        The user's languages, as BCP-47 tags in standard form.
+    last
+        The range's last page, inclusive.
+    lines_through
+        The last page whose repeated lines ``repeated_lines`` holds: ``last``, or the
+        document's last page when the range is cut from an answer about the whole
+        PDF.
+    page_count
+        The document's number of pages.
+    repeated_lines
+        The repeated lines found on pages 0 to ``lines_through``.
+    so_far
+        The survey of the earlier ranges, whose fields that describe the whole
+        document the request is sent, or ``None`` for the first range.
+
+    Returns
+    -------
+    PromptPair
+        The survey's instructions as the system message, ending with the user's
+        instructions when given. The user message has the range's pages, their
+        facts, the repeated lines, the survey so far when given, and the user's
+        languages when given.
+
+    Examples
+    --------
+    >>> prompts = survey_range(facts_summary=["Text: good on every page."], first=2,
+    ...     instructions=None, languages=[], last=3, lines_through=3, page_count=6,
+    ...     repeated_lines=[], so_far=None)
+    >>> print(prompts.user_message)  # doctest: +NORMALIZE_WHITESPACE
+    The PDF holds pages 3 to 4 of a document of 6 pages, with the document's indexes
+    2 to 3. Give every page index as the document's index, and give regions,
+    rotation, page numbering and writing-direction ranges only for these pages.
+    <BLANKLINE>
+    Measured facts:
+    Text: good on every page.
+    """
+
+    held = (
+        f"page {first + 1} of a document of {page_count} pages, with the document's "
+        f"index {first}"
+        if first == last
+        else f"pages {first + 1} to {last + 1} of a document of {page_count} pages, "
+        f"with the document's indexes {first} to {last}"
+    )
+    sections = [
+        f"The PDF holds {held}. Give every page index as the document's index, and "
+        "give regions, rotation, page numbering and writing-direction ranges only for "
+        "these pages.",
+        "Measured facts:\n" + "\n".join(facts_summary),
+    ]
+    if repeated_lines:
+        sections.append(
+            f"Repeated lines on the document's pages 0 to {lines_through}:\n"
+            + "\n".join(map(_repeated_line, repeated_lines))
+        )
+    if so_far is not None:
+        fields = so_far.model_dump(include=_SO_FAR_FIELDS, mode="json")
+        sections.append(
+            f"The survey of the document's pages 0 to {first - 1} so far, with the "
+            "fields that describe the whole document:\n"
+            + json.dumps(fields, ensure_ascii=False)
+            + f"\nKeep these fields consistent with it, and give them for pages 0 to "
+            f"{last}: keep what still holds, and change or add what these pages need."
+        )
+    if languages:
+        sections.append(f"The user says the PDF is written in: {', '.join(languages)}")
+
+    return PromptPair(
+        system_message=_with_user_instructions(_SURVEY, instructions),
         user_message="\n\n".join(sections),
     )
 

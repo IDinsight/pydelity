@@ -6,17 +6,17 @@ description:
 ---
 
 A verifier is a second request to a step's own model. The survey, page
-extraction, page-break verification, assembly, translation and the domain schema
-each have one.
+extraction, page-break verification, assembly, translation, the domain schema
+and projection each have one.
 
 The survey's and page extraction's verifiers review the step's answer against
 the PDF after the code checks, and look for mistakes that code can't find. Each
 either passes the answer or lists the problems it found, usually with a
 corrected answer. Page-break verification's verifier judges each page break a
 second time without seeing the first verdict, and pydelity compares the two
-verdicts. Assembly's, translation's and the domain schema's verifiers review
-each model answer against the request it answered, and pass it or list its
-problems, usually with a corrected answer.
+verdicts. Assembly's, translation's, the domain schema's and projection's
+verifiers review each model answer against the request it answered, and pass it
+or list its problems, usually with a corrected answer.
 
 Verifiers are off by default, because each verifier request costs money. Without
 one, a step checks its answers with code only, and every difference from what
@@ -93,10 +93,11 @@ A verifier uses its step's model and settings. The survey's verifier uses the
 survey's model and the `advanced.survey` settings, page extraction's uses page
 extraction's model and the `advanced.extraction` settings, and page-break
 verification's uses that step's model and the `advanced.page_breaks` settings.
-Assembly's, translation's and the domain schema's use their step's model and the
-`advanced.assembly`, `advanced.translation` or `advanced.schema` settings. Each
-step's `instructions`, `effort`, `max_output_tokens`, `request_timeout_seconds`
-and `check_retries` apply to its verifier too.
+Assembly's, translation's, the domain schema's and projection's use their step's
+model and the `advanced.assembly`, `advanced.translation`, `advanced.schema` or
+`advanced.projection` settings. Each step's `instructions`, `effort`,
+`max_output_tokens`, `request_timeout_seconds` and `check_retries` apply to its
+verifier too.
 
 ## What each verifier does
 
@@ -120,7 +121,11 @@ wrong. It looks for:
   (`start_markers`)
 
 It may correct any part of the survey's answer. The measured facts never change,
-and the languages you set with `languages` stay first in the profile.
+and the languages you set with `languages` stay first in the profile. When the
+survey reads the PDF in page ranges, the verifier reviews each range's answer
+with that range's pages, before the next range is asked. When only the
+verifier's request is too long for the model, it reviews the survey's answer in
+page ranges the same way. See [Large PDFs](../models-and-providers/#large-pdfs).
 
 **Page extraction's verifier** gets the page image with the same neighboring
 page images as page extraction's request, the extraction, the
@@ -146,7 +151,10 @@ answer's own request, with the page images or the PDF it carried, followed by
 the answer and the checks it still fails. It looks for what code can't find,
 such as items joined in the wrong order, a table whose columns don't line up, a
 heading under the wrong parent or a plain version that changes words. A decision
-is reviewed before any chain is found from it. See
+is reviewed before any chain is found from it. A chain joined in windows of
+pages gets one review for each window, right after the window's answer. Like the
+outline's own request, the outline verifier's request goes again as text, with
+no PDF, when the request with the PDF is too long for the model. See
 [Review each answer](../assembly/#review-each-answer).
 
 **Translation's verifier** reviews each batch of translations and each batch of
@@ -158,8 +166,17 @@ been translated. See [Translate the document](../translation/).
 request carries the PDF and the text of the answer's request again, followed by
 the answer and the checks it still fails. It looks for what the checks can't
 find, such as a record type that doesn't fit the document, a field that is
-missing, or a section, unit or box placed in the wrong part of the schema. See
+missing, or a section, unit or box placed in the wrong part of the schema. When
+its request with the PDF is too long for the model, it goes again with the text
+and no PDF, and a `pages_as_text` issue says so. See
 [How an answer is checked](../domain-schema/#how-an-answer-is-checked).
+
+**Projection's verifier** reviews each window's answer. Its request carries the
+text of the window's request again, followed by the answer and the checks it
+still fails. It looks for what the checks can't find, such as a value in the
+wrong field, content of the window that the answer leaves out, or a citation of
+the wrong place. See
+[How an answer is checked](../projection/#how-an-answer-is-checked).
 
 ## What the verifier changes
 
@@ -187,13 +204,14 @@ For page-break verification, the verdict file always keeps the first verdict:
   decision in place of the first verdict. See
   [Breaks whose verdicts differ](../assembly/#breaks-whose-verdicts-differ).
 
-For assembly, translation and the domain schema:
+For assembly, translation, the domain schema and projection:
 
 - **The verifier passes the answer.** pydelity uses the answer.
 - **It finds problems and gives a correction that passes every check.** The
   correction goes through the same checks as the answer, with retries, and is
   used in place of the answer. The problems stay in the answer's record, in
-  `document.json` or `schema_notes.json`, and none goes on the review list.
+  `document.json`, `schema_notes.json` or the window's file in `projection/`,
+  and none goes on the review list.
 - **It finds problems and gives no correction, or its correction still fails a
   check.** pydelity uses the answer and puts each problem on the review list as
   a `verifier` issue.
@@ -222,10 +240,10 @@ For page-break verification:
 A box in two forms is listed whichever of the two verdicts records it. See
 [A box in two forms](../page-breaks/#a-box-in-two-forms).
 
-For assembly, translation and the domain schema, a check that the answer used
-still fails, and the other issues assembly lists, such as `chain_split` or
-`heading_left_out`, are listed with or without a verifier. The verifier adds its
-problems (`verifier`) only when its correction isn't used.
+For assembly, translation, the domain schema and projection, a check that the
+answer used still fails, and the other issues assembly lists, such as
+`chain_split` or `heading_left_out`, are listed with or without a verifier. The
+verifier adds its problems (`verifier`) only when its correction isn't used.
 
 A difference left off the list is still saved, in the `hints` of
 `pdf_survey.json`, the page file or the verdict file. A difference from a hint
@@ -238,9 +256,11 @@ never sends an answer or a correction back, with or without a verifier. See
 
 Each verifier adds at least one request: one for the survey, one for each page
 it reviews, one for each page break it judges again and one for each of
-assembly's, translation's and the domain schema's answers. The survey's and the
-domain schema's verifiers send the whole PDF again, so a reviewed survey or
-domain schema costs about twice as much as one without. Page-break
+assembly's, translation's, the domain schema's and projection's answers. The
+survey's and the domain schema's verifiers send the whole PDF again, so a
+reviewed survey or domain schema costs about twice as much as one without.
+Projection's verifier sends each window's text again with the answer, so it
+costs about as much as projection's own requests, or more. Page-break
 verification's verifier sends each break's request again, so it costs about as
 much as the first judgment. When the verifier's request follows soon after the
 first judgment, a provider that caches prompts, such as Anthropic, can read most
@@ -272,13 +292,14 @@ with its verifier:
 Page-break verification with its verifier cost estimate: about $0.29 (1 break, up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
-Assembly's estimate was about $0.10, translation's into French about $0.20, and
-the domain schema's about $0.36. With their verifiers:
+Assembly's estimate was about $0.10, translation's into French about $0.20, the
+domain schema's about $0.36 and projection's about $0.09. With their verifiers:
 
 ```text
 Assembly with its verifier cost estimate: about $0.20 (up to 12 requests to anthropic:claude-opus-5-5)
 Translation with its verifier cost estimate: about $0.44 (up to 12 requests to anthropic:claude-opus-5-5)
 Domain schema with its verifier cost estimate: about $0.78 (up to 6 requests to anthropic:claude-opus-5-5)
+Projection with its verifier cost estimate: about $0.19 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 `pydelity.aestimate` gives the same figures without an API key, and each step's
@@ -298,17 +319,21 @@ covers verifier requests like any other. See [Control costs](../costs/).
   tables of model answers give each answer's outcome, as for a page. The "Domain
   schema" section's "Verifier" line counts its answer in the same way, such as
   `1 of 1 answers reviewed: 1 passed, 0 corrected, 0 listed for review`, or says
-  `no verifier ran`, and its model answer table gives the answer's outcome.
+  `no verifier ran`, and its model answer table gives the answer's outcome. The
+  "Projection" section's "Verifier" line counts its windows' answers in the same
+  way, such as
+  `2 of 2 answers reviewed: 2 passed, 0 corrected, 0 listed for review`.
 - **The command's log.** With `--verbose`, the survey's line and each page's
   line give the outcome: `verifier passed`, `verifier corrected the survey` (or
   `verifier corrected the extraction` on a page), such as
   `verifier found 2 problems`, or `no verifier`. Each page break's line says
   `verifier agrees`, `verifier differs in 2 places` with the number of
-  differences, or `no verifier`. Each of assembly's, translation's and the
-  domain schema's verifier requests has a line such as
+  differences, or `no verifier`. Each of assembly's, translation's, the domain
+  schema's and projection's verifier requests has a line such as
   `Outline, verifier: passed the answer`,
-  `Outline, verifier: found 2 problems; its correction passed the checks` or
-  `Domain schema, verifier: passed the answer`.
+  `Outline, verifier: found 2 problems; its correction passed the checks`,
+  `Domain schema, verifier: passed the answer` or
+  `Projection window section:u-p0000-001, verifier: passed the answer`.
 - **The output files.** `verification` in `pdf_survey.json` and in each page
   file is `null` when no verifier ran. Otherwise it holds the verdict as the
   verifier gave it (`passed`, the `problems` it found and any `corrected`
@@ -331,14 +356,17 @@ covers verifier requests like any other. See [Control costs](../costs/).
   translations. When assembly makes `document.json` again and keeps the earlier
   translations, `translation.verified` also keeps its value until translation
   runs again. In `schema_notes.json`, `answer.verification` is `null` when no
-  verifier reviewed the answer, and `verified` says whether one did.
+  verifier reviewed the answer, and `verified` says whether one did. In
+  `domain.json`, each entry of `answers` has a `verification`, `null` when no
+  verifier reviewed the window's answer, and `verified` says whether the
+  verifier reviewed every window's answer.
 - **The costs.** Each line of `cost.jsonl` names the request's `agent`:
   `surveyor` or `verifier` for the survey, `extractor` or `verifier` for page
   extraction, `judge` or `verifier` for page-break verification, `arbiter`,
   `joiner`, `outliner`, `simplifier` or `verifier` for assembly, `translator`,
-  `simplifier` or `verifier` for translation, and `proposer`, `mapper` or
-  `verifier` for the domain schema. A step's cost in `run.json` includes its
-  verifier.
+  `simplifier` or `verifier` for translation, `proposer`, `mapper` or `verifier`
+  for the domain schema, and `projector` or `verifier` for projection. A step's
+  cost in `run.json` includes its verifier.
 
 The [pdf_survey.json](../../reference/pdf-survey-json/#verification),
 [page file](../../reference/page-json/#verification) and
@@ -354,9 +382,9 @@ each saved verdict that has no second judgment and asks only for the second
 judgment, as long as nothing the verdict was made from has changed. A break with
 no request, because a page of it has no content items, gets no second judgment.
 With `--verbose`, the command says so for each survey, page or break. Turning
-assembly's, translation's or the domain schema's verifier on keeps each saved
-answer that no verifier reviewed and asks only for its review. Outputs that
-already have a verifier's verdict are reused as usual.
+assembly's, translation's, the domain schema's or projection's verifier on keeps
+each saved answer that no verifier reviewed and asks only for its review.
+Outputs that already have a verifier's verdict are reused as usual.
 
 Turning a verifier off keeps the outputs made with it, which costs nothing. To
 make them again without the verifier, use `overwrite`. See
@@ -377,7 +405,7 @@ error that lasts through the retries, a timeout, a refusal, an answer that runs
 out of output tokens, or no verdict in the form pydelity expects. The run stops.
 The command shows the error and exits with code 1, and in Python the error is a
 `ProviderError`, `SurveyError`, `ExtractionError`, `PageBreakError`,
-`AssemblyError`, `TranslationError` or `SchemaError`.
+`AssemblyError`, `TranslationError`, `SchemaError` or `ProjectionError`.
 
 When the survey's verifier fails, pydelity saves no new `pdf_survey.json` and
 leaves an existing one as it was. The upload is kept for the next run, which
@@ -388,5 +416,5 @@ and when a page break's verifier fails, the break fails as described in
 [When page-break verification fails](../models-and-providers/#when-page-break-verification-fails).
 The break's first verdict is already saved, so the next run with the verifier on
 asks only for the second judgment. In the same way, an answer of assembly,
-translation or the domain schema is saved before its verifier's request, so the
-next run asks only for the review.
+translation, the domain schema or projection is saved before its verifier's
+request, so the next run asks only for the review.

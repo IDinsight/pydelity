@@ -809,6 +809,35 @@ class SurveyVerification(_Output):
     """The verdict as the verifier gave it."""
 
 
+class SurveyRange(_Output):
+    """One range of pages that the survey asked about, or reviewed, on its own.
+
+    The survey goes in page ranges when its request with the whole PDF is longer
+    than the model's context window. The verifier reviews an accepted answer in page
+    ranges when its own request about the answer's pages is too long.
+    """
+
+    attempts: int
+    """How many answers the model that gave the range's kept answer gave: the
+    surveyor's for the range, or for the larger range or whole PDF the range was cut
+    from for the verifier, and the verifier's when its correction was kept."""
+
+    checks: list[CheckResult]
+    """The result of each check on the range's kept answer, C1 to C8 in order, with
+    its page-tied fields inside the range and its other fields checked with the
+    survey of the earlier ranges."""
+
+    first_page_index: int
+    """The range's first page (0-based)."""
+
+    last_page_index: int
+    """The range's last page, inclusive."""
+
+    verification: SurveyVerification | None
+    """The verifier's review of the range's answer; ``None`` when the verifier is
+    off."""
+
+
 class PdfSurvey(_Output):
     """The contents of ``pdf_survey.json``: the checked survey of one PDF."""
 
@@ -831,10 +860,14 @@ class PdfSurvey(_Output):
     """What the survey was made from."""
 
     issues: list[ReviewIssue]
-    """The review list: each failure still on the kept answer; then its hint
-    differences, unless the verifier passed the answer or its correction was kept;
-    then the verifier's problems, when its correction was not kept. The ``hints`` list
-    keeps every hint difference either way."""
+    """The review list: each failure still on the kept answer; for a survey in
+    ranges, each failure of a range's regions, rotation, page numbering or
+    writing-direction checks not listed yet, such as a region the range's answer
+    put outside its pages, which the kept answer leaves out; then its hint
+    differences, unless the verifier passed the answer or its correction was kept,
+    or for a survey in ranges, the range that holds the difference's page; then the
+    verifier's problems, when its correction was not kept. The ``hints`` list keeps
+    every hint difference either way."""
 
     profile: Profile
     """How the PDF's pages are laid out, for later steps."""
@@ -842,8 +875,16 @@ class PdfSurvey(_Output):
     proposal: Proposal
     """The rest of the model's answer."""
 
+    ranges: list[SurveyRange]
+    """Each range of pages the survey asked about, or the verifier reviewed, in
+    order. Empty when every request carried the whole PDF. ``checks``, ``hints``,
+    ``profile`` and ``proposal`` describe the combined answer, which joins each
+    range's regions and page ranges on its own pages."""
+
     schema_version: str
     """The version of this file's schema, ``"MAJOR.MINOR"``."""
 
     verification: SurveyVerification | None
-    """The verifier's review; ``None`` when no verifier reviewed the survey."""
+    """The verifier's review of the whole PDF's answer; ``None`` when no verifier
+    reviewed the survey, or when it reviewed the survey in ranges, whose entries in
+    ``ranges`` hold the reviews."""

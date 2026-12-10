@@ -4,7 +4,7 @@ description:
   The fields of cost.jsonl and of the cost estimate, and the figures the
   estimate uses.
 sidebar:
-  order: 11
+  order: 13
 ---
 
 <!-- Generated from pydelity's code by scripts/generate_reference_docs.py. Run `just docs-reference` instead of editing this file. -->
@@ -46,9 +46,12 @@ One model request that returned a response, as a line of `cost.jsonl`.
   `"MAJOR.MINOR"`.
 - `step` (string; required): The step that made the request, such as `survey`.
 - `target` (string or null; required): What the request was about within its
-  step and page, when the page does not say: for assembly, the unit ID of a
-  chain's request and of its verifier's, and `batch <n>` for a batch of plain
-  versions or translations; `None` otherwise.
+  step and page, when the page does not say: for the survey in page ranges, the
+  range's pages, such as `pages 1 to 2 (indexes 0 to 1)`; for assembly, the unit
+  ID of a chain's request and of its verifier's, followed for a window of the
+  chain's pages by its page indexes, such as `u-p0000-002, page indexes 0 to 2`,
+  and `batch <n>` for a batch of plain versions or translations; for projection,
+  the window's ID; `None` otherwise.
 - `timestamp` (date and time (ISO 8601); required): When the response arrived
   (UTC).
 
@@ -153,6 +156,13 @@ The figures the cost estimate and the `max_cost` checks use.
   it is set to the same value as a survey answer.
 - `TYPICAL_VERDICT_OUTPUT_TOKENS` = `3000`: The output tokens of a typical
   verdict on a page, thinking included, for the estimate.
+- `TYPICAL_WINDOW_OUTPUT_TOKENS` = `1000`: The output tokens of a window answer
+  beyond one per printed character of the window, thinking included, for the
+  estimate. An answer repeats the window's printed text inside the schema's
+  structure, with the places each value cites. On 11 real documents, windows
+  over 10,000 printed characters took from 0.33 to 1.8 output tokens per printed
+  character, and small windows more, since an answer's structure costs tokens
+  whatever its text.
 
 - `anthropic`: 4,784 image and 3,000 text input tokens per PDF page; uploads
   kept 1 to 2,160 hours.

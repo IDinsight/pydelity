@@ -14,11 +14,9 @@ instructions.
 No prompt names a language, a document type or a writing direction as a default.
 """
 
-# Standard Library
-from dataclasses import dataclass
-
 # Package Library
 from pydelity.assembling.prompts import PlainBatch
+from pydelity.utils.prompts import PromptPair
 from pydelity.verifying.prompts import json_line, with_user_instructions
 
 # The version of the prompts. Increase it whenever the text of the instructions or of
@@ -27,25 +25,9 @@ from pydelity.verifying.prompts import json_line, with_user_instructions
 PROMPT_VERSION = 1
 
 
-@dataclass(frozen=True)
-class TranslationPrompts:
-    """The instructions and text of a translation request.
-
-    Attributes
-    ----------
-    system_message
-        The instructions.
-    text
-        The request's only content. Its first line names the request.
-    """
-
-    system_message: str
-    text: str
-
-
 def translation_request(
     batch: PlainBatch, *, instructions: str | None, translate_to: str
-) -> TranslationPrompts:
+) -> PromptPair:
     """Write the messages of a translation request.
 
     Parameters
@@ -59,18 +41,18 @@ def translation_request(
 
     Returns
     -------
-    TranslationPrompts
-        The instructions and the text, which lists each text as one line of JSON
-        that starts with its ID.
+    PromptPair
+        The instructions and the request's only content, whose first line names the
+        request and which lists each text as one line of JSON that starts with its ID.
     """
 
     lines = "\n".join(
         json_line({"id": sent.id, "language": sent.language, "text": sent.text})
         for sent in batch.texts
     )
-    return TranslationPrompts(
+    return PromptPair(
         system_message=translator_instructions(instructions, translate_to=translate_to),
-        text=f"Translation into {translate_to}, batch {batch.number} of "
+        user_message=f"Translation into {translate_to}, batch {batch.number} of "
         f"{batch.total}.\n\nThe texts, one per line:\n{lines}",
     )
 

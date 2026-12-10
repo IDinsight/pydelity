@@ -128,6 +128,7 @@ def price_response(
 
 def price_usage(
     *,
+    cache_read_tokens: int = 0,
     input_tokens: int,
     model: str,
     output_tokens: int,
@@ -135,12 +136,15 @@ def price_usage(
 ) -> Decimal | None:
     """Price token counts for a model, as a cost estimate does.
 
-    No prompt caching is assumed, so every input token is priced in full.
+    Input tokens read from the prompt cache are priced at the model's cache-read
+    price, and every other input token in full, with no cache write.
 
     Parameters
     ----------
+    cache_read_tokens
+        Input tokens read from the prompt cache, counted in `input_tokens` too.
     input_tokens
-        Input tokens.
+        All input tokens, cache reads included.
     model
         The model setting, ``<provider>:<model-id>``.
     output_tokens
@@ -162,18 +166,30 @@ def price_usage(
     ...     overrides={},
     ... )
     Decimal('4.0')
+    >>> price_usage(
+    ...     cache_read_tokens=1_000_000,
+    ...     input_tokens=1_000_000,
+    ...     model="anthropic:claude-opus-5-5",
+    ...     output_tokens=0,
+    ...     overrides={},
+    ... )
+    Decimal('0.2')
     """
 
     if model in overrides:
         return _config_price(
-            cache_read_tokens=0,
+            cache_read_tokens=cache_read_tokens,
             cache_write_tokens=0,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             prices=overrides[model],
         )
     choice = parse_model(model)
-    usage = Usage(input_tokens=input_tokens, output_tokens=output_tokens)
+    usage = Usage(
+        cache_read_tokens=cache_read_tokens,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+    )
     try:
         return calc_price(
             usage, choice.model_id, provider_id=choice.provider

@@ -148,8 +148,11 @@ class LedgerEntry(_Record):
 
     target: str | None
     """What the request was about within its step and page, when the page does not
-    say: for assembly, the unit ID of a chain's request and of its verifier's, and
-    ``batch <n>`` for a batch of plain versions or translations; ``None`` otherwise."""
+    say: for the survey in page ranges, the range's pages, such as ``pages 1 to 2
+    (indexes 0 to 1)``; for assembly, the unit ID of a chain's request and of its
+    verifier's, followed for a window of the chain's pages by its page indexes, such
+    as ``u-p0000-002, page indexes 0 to 2``, and ``batch <n>`` for a batch of plain
+    versions or translations; for projection, the window's ID; ``None`` otherwise."""
 
     timestamp: datetime
     """When the response arrived (UTC)."""

@@ -59,8 +59,8 @@ class ExitCode(IntEnum):
 
     FAILED = 1
     """The run failed: a provider error, a survey, page extraction, page-break
-    verification, assembly, translation or domain schema error, or an unexpected
-    error."""
+    verification, assembly, translation, domain schema or projection error, or an
+    unexpected error."""
 
     INTERRUPTED = 130
     """The run was interrupted with Ctrl+C."""
@@ -103,6 +103,15 @@ class PdfError(PydelityError):
     """The PDF is empty, password-protected or cannot be opened."""
 
 
+class ProjectionError(PydelityError):
+    """Projection could not get a usable answer for a window of the document.
+
+    The model refused, ran out of output tokens, or never gave an answer that matches
+    the answer format. The message names the window and the model's role in it, the
+    projector or the verifier.
+    """
+
+
 class ProviderError(PydelityError):
     """A model provider failed or rejected a request after its retries.
 
@@ -110,6 +119,9 @@ class ProviderError(PydelityError):
     ----------
     message
         The error's text: the provider and model, then the provider's message.
+    context_window_exceeded
+        Whether the provider rejected the request as longer than the model's context
+        window.
     model
         The model ID the request was for.
     provider
@@ -131,6 +143,7 @@ class ProviderError(PydelityError):
         self,
         message: str,
         *,
+        context_window_exceeded: bool = False,
         model: str,
         provider: str,
         provider_message: str,
@@ -141,6 +154,7 @@ class ProviderError(PydelityError):
         """Set the error's message and fields."""
 
         super().__init__(message)
+        self.context_window_exceeded = context_window_exceeded
         self.model = model
         self.provider = provider
         self.provider_message = provider_message

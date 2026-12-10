@@ -6,7 +6,11 @@ holds the request's highest possible cost until the request ends. After a respon
 arrives, it prices the response's usage and appends a line to the output folder's
 ``cost.jsonl``, with the step, page and agent the request belongs to. A streamed
 request is priced and recorded once its stream closes. A request that the provider
-fails or rejects, after the SDK's retries, raises `pydelity.errors.ProviderError`.
+fails or rejects, after the SDK's retries, raises `pydelity.errors.ProviderError`,
+which says when the provider rejected the request as longer than the model's context
+window. A request that carries only some pages of the PDF, cut into a PDF of their
+own, goes through a wrapper from `LedgerModel.for_range`, which counts only those
+pages.
 """
 
 # Standard Library
@@ -24,7 +28,12 @@ from typing import Any, NamedTuple
 # Third Party Library
 from loguru import logger
 from pydantic_ai import RunContext
-from pydantic_ai.exceptions import ModelAPIError, ModelConnectionError, ModelHTTPError
+from pydantic_ai.exceptions import (
+    ModelAPIError,
+    ModelConnectionError,
+    ModelContextWindowExceededError,
+    ModelHTTPError,
+)
 from pydantic_ai.messages import (
     BinaryContent,
     DocumentUrl,
@@ -50,7 +59,7 @@ from pydelity.costs.schemas import LedgerEntry
 from pydelity.errors import ProviderError
 from pydelity.providers.profiles import ModelChoice
 from pydelity.schema_versions import LEDGER_SCHEMA_VERSION
-from pydelity.utils.pdf import PdfInfo
+from pydelity.utils.pdf import PdfInfo, PdfRange
 
 # Ledger costs are rounded to this many decimal places of a US dollar.
 _COST_QUANTUM = Decimal("0.000001")
@@ -284,6 +293,9 @@ class LedgerContext:
         the whole PDF.
     pdf
         The PDF the step's requests carry, or ``None`` when they carry none.
+    pdf_range
+        The pages of ``pdf`` the requests carry instead of the whole PDF, cut into a
+        PDF of their own, or ``None`` when they carry the whole PDF or none.
     run_id
         The run that makes the requests.
     step
@@ -298,6 +310,7 @@ class LedgerContext:
     ledger_path: Path
     page_index: int | None
     pdf: PdfInfo | None
+    pdf_range: PdfRange | None
     run_id: str
     step: str
     target: str | None
@@ -378,6 +391,33 @@ class LedgerModel(WrapperModel):
             parts.append(context.target)
         return ", ".join(parts)
 
+    def _pdf_sentence(self, pdf: PdfInfo) -> str:
+        """Say which PDF, or which of its pages, a failed request carried.
+
+        Parameters
+        ----------
+        pdf
+            The step's PDF.
+
+        Returns
+        -------
+        str
+            Such as ``The request carried report.pdf (42 pages, 1,024 bytes).`` or,
+            for a page range, which the request's target names, ``The request carried
+            those pages of report.pdf as a PDF of their own (3 pages, 512 bytes).``
+        """
+
+        pages = self._context.pdf_range
+        carried = pdf if pages is None else pages.pdf
+        count = f"{carried.page_count} page" + ("" if carried.page_count == 1 else "s")
+        size = f"({count}, {carried.bytes:,} bytes)"
+        if pages is None:
+            return f"The request carried {pdf.name} {size}."
+        return (
+            f"The request carried those pages of {pdf.name} as a PDF of their own "
+            f"{size}."
+        )
+
     def _provider_error(
         self,
         error: ModelAPIError,
@@ -402,9 +442,10 @@ class LedgerModel(WrapperModel):
         ProviderError
             The error, with a message that names the provider and model, then the
             provider's message, the page, agent and target when the request was
-            about one page or target, the PDF when the request carried it, and
-            either that the answer stopped part way or, for a temporary failure, the
-            retries made.
+            about one page or target, the PDF or its pages when the request carried
+            them, and either that the answer stopped part way or, for a temporary
+            failure, the retries made. ``context_window_exceeded`` is true when the
+            provider rejected the request as longer than the model's context window.
         """
 
         choice = self._choice
@@ -422,10 +463,7 @@ class LedgerModel(WrapperModel):
             if isinstance(message, ModelRequest)
         )
         if pdf is not None and documents:
-            pages = f"{pdf.page_count} page" + ("" if pdf.page_count == 1 else "s")
-            sentences.append(
-                f"The request carried {pdf.name} ({pages}, {pdf.bytes:,} bytes)."
-            )
+            sentences.append(self._pdf_sentence(pdf))
         if answer_started:
             sentences.append(
                 "The answer stopped part way. A request is not retried once its "
@@ -439,6 +477,7 @@ class LedgerModel(WrapperModel):
             )
         return ProviderError(
             " ".join(sentences),
+            context_window_exceeded=isinstance(error, ModelContextWindowExceededError),
             model=choice.model_id,
             provider=choice.provider,
             provider_message=provider_message,
@@ -522,6 +561,9 @@ class LedgerModel(WrapperModel):
 
         profile = self._choice.profile
         pdf = self._context.pdf
+        pages = self._context.pdf_range
+        if pages is not None:
+            pdf = pages.pdf
         pdf_tokens = 0 if pdf is None else pdf.page_count * profile.pdf_tokens_per_page
         input_tokens = _input_tokens(
             image_tokens=profile.image_tokens,
@@ -585,6 +627,41 @@ class LedgerModel(WrapperModel):
             choice=self._choice,
             config=self._config,
             context=replace(self._context, agent=agent, page_index=page_index),
+        )
+
+    def for_range(self, *, agent: str, pages: PdfRange) -> "LedgerModel":
+        """Wrap the same provider model for one agent's requests about a page range.
+
+        Each request through the new wrapper carries the range's own PDF instead of
+        the step's PDF, so its highest possible cost counts only the range's pages.
+        The wrapper shares the provider model, its SDK client and the run's
+        ``max_cost`` guard, counts its own requests, and records them with the range
+        as their target, such as ``pages 3 to 5 (indexes 2 to 4)``.
+
+        Parameters
+        ----------
+        agent
+            The step's agent that makes the requests, such as ``surveyor``.
+        pages
+            The pages the requests carry, cut from the step's PDF.
+
+        Returns
+        -------
+        LedgerModel
+            The wrapper for that agent and range.
+        """
+
+        return LedgerModel(
+            self.wrapped,
+            choice=self._choice,
+            config=self._config,
+            context=replace(
+                self._context,
+                agent=agent,
+                page_index=None,
+                pdf_range=pages,
+                target=pages.label,
+            ),
         )
 
     def for_target(

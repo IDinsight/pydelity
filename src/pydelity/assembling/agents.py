@@ -20,7 +20,7 @@ from loguru import logger
 from pydantic_ai import Agent, ModelRetry, RunContext
 
 # Package Library
-from pydelity.assembling.chains import ChainContext, OutlineContext
+from pydelity.assembling.chains import ChainContext, OutlineContext, WindowContext
 from pydelity.assembling.prompts import PlainBatch
 from pydelity.assembling.schemas import (
     ChainAnswer,
@@ -33,7 +33,6 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.assembling.validators import (
     retry_message,
-    run_checks,
     run_outline_checks,
     run_plain_checks,
 )
@@ -129,21 +128,26 @@ def chain_label(context: ChainContext) -> str:
 def create_chain_agent(
     *,
     check_retries: int,
-    context: ChainContext,
+    checks: Callable[[ChainAnswer], Mapping[AssemblyCheckName, list[CheckFailure]]],
     instructions: str,
+    label: str,
     model: LedgerModel,
 ) -> Agent[None, ChainAnswer]:
-    """Create the agent that joins one chain.
+    """Create the agent that joins one chain, or one window of a chain's pages.
 
     Parameters
     ----------
     check_retries
         How many times the model may answer again. An answer that does not match
         `ChainAnswer` also uses one.
-    context
-        The chain's context, which answers are checked against.
+    checks
+        Each check's failures on an answer, from `run_checks` for a whole chain or
+        `run_window_checks` for a window.
     instructions
         The request's instructions.
+    label
+        What the request is about and the agent, for the log, such as ``Chain
+        u-p0003-007 across pages 4 to 6, joiner``.
     model
         The model, wrapped for this chain and the joiner.
 
@@ -159,7 +163,6 @@ def create_chain_agent(
         output_type=structured_output(model, ChainAnswer),
         retries={"output": check_retries},
     )
-    label = f"{chain_label(context)}, joiner"
 
     @created.output_validator
     def check_answer(run: RunContext[None], answer: ChainAnswer) -> ChainAnswer:
@@ -178,12 +181,7 @@ def create_chain_agent(
             The answer, when it passes every check or no retries are left.
         """
 
-        _check(
-            run_checks(answer, context),
-            kept="the chain stays split",
-            label=label,
-            run=run,
-        )
+        _check(checks(answer), kept="the chain stays split", label=label, run=run)
         return answer
 
     return created
@@ -443,3 +441,23 @@ def plain_label(batch: PlainBatch) -> str:
     """
 
     return f"Plain versions, batch {batch.number} of {batch.total}"
+
+
+def window_label(window: WindowContext) -> str:
+    """Name one window of a chain's pages for log lines and errors.
+
+    Parameters
+    ----------
+    window
+        The window.
+
+    Returns
+    -------
+    str
+        Such as ``Chain u-p0003-007 across pages 4 to 9, window of pages 4 to 6``.
+    """
+
+    return (
+        f"{chain_label(window.context)}, window of pages "
+        f"{window.first_page_index + 1} to {window.last_page_index + 1}"
+    )

@@ -13,6 +13,14 @@ BREAK_SCHEMA_VERSION = "1.0"
 # ``document.json``: the whole PDF as one document in reading order.
 DOCUMENT_SCHEMA_VERSION = "1.0"
 
+# ``domain_coverage.json``: the document's content that ``domain.json`` leaves
+# uncited, the answers sent back for a verbatim string, and merge conflicts.
+DOMAIN_COVERAGE_SCHEMA_VERSION = "1.0"
+
+# ``domain.json``: the domain schema filled with the document's content, with
+# citations.
+DOMAIN_SCHEMA_VERSION = "1.0"
+
 # ``pdf_facts.json``: the measured facts and their summary.
 FACTS_SCHEMA_VERSION = "1.0"
 
@@ -24,6 +32,10 @@ MANIFEST_SCHEMA_VERSION = "1.0"
 
 # ``pages/<NNNN>.json``: one page's extracted items and their checks.
 PAGE_SCHEMA_VERSION = "1.0"
+
+# Each answer file in ``projection/``: one model answer projection kept for a window,
+# with its checks.
+PROJECTION_ANSWER_SCHEMA_VERSION = "1.0"
 
 # ``run.json``: one run on one PDF.
 RUN_SCHEMA_VERSION = "1.0"

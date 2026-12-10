@@ -25,11 +25,11 @@ result = await pydelity.arun("document.pdf", model="openai:gpt-6.2-astra")
 ```
 
 `model` sets the model for every step. To use a different model for page
-extraction, page-break verification, assembly, translation or the domain schema
-only, set `advanced.extraction.model`, `advanced.page_breaks.model`,
-`advanced.assembly.model`, `advanced.translation.model` or
-`advanced.schema.model` in a config file or from Python. That step then uses it
-in place of `model`, and the other steps still use `model`:
+extraction, page-break verification, assembly, translation, the domain schema or
+projection only, set `advanced.extraction.model`, `advanced.page_breaks.model`,
+`advanced.assembly.model`, `advanced.translation.model`, `advanced.schema.model`
+or `advanced.projection.model` in a config file or from Python. That step then
+uses it in place of `model`, and the other steps still use `model`:
 
 ```yaml
 model: anthropic:claude-opus-5-5
@@ -42,11 +42,12 @@ pydelity sends the model ID to the provider exactly as you give it. It keeps no
 list of models, so you can use any model ID your provider accepts. The survey's
 model must read PDFs, page extraction's and page-break verification's must read
 images, assembly's must read both, and the domain schema's must read PDFs.
-Translation sends only text. Every step's model must support the `effort`
-setting (`advanced.survey.effort`, `advanced.extraction.effort`,
+Translation and projection send only text. Every step's model must support the
+`effort` setting (`advanced.survey.effort`, `advanced.extraction.effort`,
 `advanced.page_breaks.effort`, `advanced.assembly.effort`,
-`advanced.translation.effort` and `advanced.schema.effort`). An older model that
-doesn't fails with the provider's error.
+`advanced.translation.effort`, `advanced.schema.effort` and
+`advanced.projection.effort`). An older model that doesn't fails with the
+provider's error.
 
 Each provider needs its own API key: `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. A
 run that uses both providers needs both keys. See
@@ -64,7 +65,8 @@ For the survey, pydelity sends the provider:
 
 With the survey's verifier on, a second request sends the same PDF again, with
 the survey's answer, the checks it still fails and its differences from the
-measured facts.
+measured facts. When a request with the whole PDF is too long for the model, the
+survey sends the PDF in page ranges instead. See [Large PDFs](#large-pdfs).
 
 For page extraction, each request extracts one page and carries:
 
@@ -116,7 +118,10 @@ Each carries pydelity's instructions for assembly and your
 `advanced.assembly.instructions`, if you set them. Only the outline's request
 carries the PDF, and none sends the text stored in the PDF. With assembly's
 verifier on, a second request sends the same request again with the answer and
-the checks it still fails.
+the checks it still fails. When a chain's request is too long for the model, the
+chain is joined in windows of pages. When the outline's request is too long, it
+goes again with every unit of the document in place of the PDF. See
+[Large PDFs](#large-pdfs).
 
 For translation, each request carries a batch of the document's texts in reading
 order, each with its language, pydelity's instructions and your
@@ -131,8 +136,20 @@ evidence pack that pydelity makes from `document.json`: the outline's sections,
 the units in reading order and the page furniture, with the text as printed and
 no plain versions or translations. A mapping to a schema of yours also carries
 the schema. With the domain schema's verifier on, a second request sends the
-same PDF and text again, with the answer and the checks it still fails. See
-[What is sent](../domain-schema/#what-is-sent).
+same PDF and text again, with the answer and the checks it still fails. When a
+request with the PDF is too long for the model, it goes again with the same text
+and no PDF. See [What is sent](../domain-schema/#what-is-sent) and
+[Large PDFs](#large-pdfs).
+
+For projection, each request carries pydelity's instructions, your
+`advanced.projection.instructions`, if you set them, the answer form that
+pydelity makes from the domain schema, and the text of one window of
+`document.json`, with the text as printed. A window is a top-level section of
+the outline, or the text before the first heading, with the headings above it
+and the page furniture printed on its pages. Projection sends no image and no
+PDF. With projection's verifier on, a second request sends the same text again,
+with the answer and the checks it still fails. See
+[What is sent](../projection/#what-is-sent).
 
 No request asks a model to change its answer to match a hint. Run with
 `--verbose` to see the text sent with the survey.
@@ -145,10 +162,13 @@ survey, then points each survey request at the upload. It records the upload in
 hour is left before it expires. Assembly's outline request points at an upload
 to assembly's provider, so it reuses the survey's upload when both use the same
 provider, and uploads the PDF to the other provider when they don't. The domain
-schema's requests do the same with the domain schema's provider. Page
+schema's requests do the same with the domain schema's provider. When the survey
+reads the PDF in page ranges, it uploads a PDF of each range's pages too, named
+after the PDF and the range's page indexes, such as
+`document-pages-0000-0049.pdf`, and records each upload in `uploads.json`. Page
 extraction, page-break verification and assembly's other requests send their
-page images inside each request and upload nothing, and translation sends only
-text.
+page images inside each request and upload nothing, and translation and
+projection send only text.
 
 By default the provider keeps the PDF for as long as it allows:
 
@@ -179,22 +199,118 @@ large.
 ## Large PDFs
 
 pydelity doesn't check a PDF's size or page count against the model's limits,
-because those limits change. It sends the PDF and, if the provider rejects it,
-shows the provider's error. The command exits with code 1. In Python, the error
-is a `ProviderError`, with the provider's own message in `provider_message`.
+because those limits change. It sends each request as it is. When the provider
+rejects a request because it is longer than the model's context window, the step
+sends it in smaller parts or as text, and the run goes on:
 
-A rejected request reports no usage, so it adds nothing to `cost.jsonl`. Check
-your provider's documentation for its current limits on PDF size and pages.
+- **The survey** reads the PDF in page ranges. It cuts the pages into two
+  ranges, the first one page longer when the count is odd, and asks about each
+  in turn. Each request carries a PDF of only its range's pages, and each range
+  still too long is cut in two again. Every page reaches the model as a PDF
+  page, whether or not the PDF stores its text. A range after the first also
+  gets the earlier ranges' answer about the whole document, such as its labels,
+  its languages and which repeated lines are page furniture, so that the model
+  keeps them the same. pydelity joins the answers into one `pdf_survey.json`,
+  each range's regions and page ranges on its own pages only.
+- **A chain** is joined in windows of pages that share one page, such as pages 1
+  to 3 and 3 to 4 of a chain across pages 1 to 4, one request each, in reading
+  order. Each window still too long is cut in two again. Every page of the chain
+  reaches the model as an image, and each break between two pages lies inside
+  one window. A window after the first also gets the units of the earlier
+  windows that go on into its first page, and gives each of them again whole,
+  with its pages added. Each window's answer is checked with the units before
+  it. When one still fails a check after its retries, or doesn't join the chain,
+  no later window is asked and the chain stays split. pydelity then checks the
+  joined chain as it checks any chain.
+- **The outline, the domain schema's proposal or mapping, and the verifier of
+  either** go again with the document's text in place of the PDF. The outline's
+  request then lists every unit of `document.json` in reading order, and the
+  domain schema's request carries its evidence pack, which already holds every
+  unit's printed text. The model no longer sees how the pages look, and sees
+  figures only by their printed text and description. Each answer or review made
+  this way puts a `pages_as_text` issue on the review list.
 
-Page extraction sends up to three page images in each request, or up to five
-with `advanced.extraction.neighbor_pages` set to 2, and page-break verification
-sends two. Each image is sized to fit both providers' image limits, so the PDF's
-length doesn't matter there. Assembly's outline request carries the whole PDF,
-as the survey does. The domain schema's request carries the whole PDF and the
-evidence pack, which grows with the document's text, so both together must fit
-in the model's context window. A chain request carries one image for each page
-the chain spans, so a table or list that runs over many pages makes a large
-request, which the provider can reject.
+With a step's verifier on, it reviews each range's or window's answer before the
+next one is asked. When only the survey verifier's request is too long, it
+reviews the survey's answer in page ranges, cut from that answer the same way.
+The verifier of the outline or the domain schema sends its text form as its
+step's request does.
+
+With `--verbose`, the log has a line for each request that was too long and what
+the step does instead:
+
+```text
+blank.pdf: the survey's request with the whole PDF is too long for the survey model, anthropic:claude-opus-5-5, so the PDF is surveyed in page ranges
+blank.pdf: surveying pages 1 to 2 (indexes 0 to 1)
+blank.pdf: surveying pages 3 to 4 (indexes 2 to 3)
+Chain u-p0000-002 across pages 1 to 4, joiner: the request is too long for the assembly model, anthropic:claude-opus-5-5, so its pages are cut into two windows that share a page
+Outline, outliner: the request with the PDF is too long for the assembly model, anthropic:claude-opus-5-5, so it goes again with the document's text in place of the PDF
+```
+
+The review list names each request that sent the text in place of the PDF, with
+its step, its role and the pages it saw as text, which are all of the PDF's
+pages:
+
+```text
+  assembly: pages_as_text: the outliner saw pages 1 to 4 as text, not as PDF pages, because the request with the PDF was longer than the model's context window
+  schema: pages_as_text: the proposer saw pages 1 to 4 as text, not as PDF pages, because the request with the PDF was longer than the model's context window
+```
+
+A range's answer that gives a region or a page range outside its own pages is
+kept on its own pages only, and each such problem goes on the review list with
+`survey` as its step, such as
+`regions: a region is on page index 0, but this request's page indexes are 2-3`.
+`pdf_survey.json` lists each range in `ranges`, and a chain's answer file in
+`assembly/` lists each window in `windows`. `report.html` shows the survey's
+page ranges and a row for each chain window. See
+[pdf_survey.json](../outputs/#pdf_surveyjson).
+
+Some runs still stop with an error, and the command exits with code 1:
+
+- When the text alone is too long for the outline, the domain schema or the
+  verifier of either, the run stops with an `AssemblyError` or a `SchemaError`
+  such as this one:
+
+  ```text
+  Outline, outliner: the document's text is too long for one request to the assembly model, anthropic:claude-opus-5-5, even with no PDF. Set advanced.assembly.model to a model with a larger context window.
+  ```
+
+  The domain schema's message names `advanced.schema.model`.
+
+- When the request for one page of the survey or its verifier, or for a window
+  of two pages of a chain, is still too long, the run stops with the provider's
+  error, a `ProviderError`. Its message adds that one page is the smallest range
+  the survey can send and that you can set `model` to a model with a larger
+  context window, or that two pages are the smallest window of a chain and that
+  you can set `advanced.assembly.model`.
+- When a request from assembly's verifier about a chain or a window of its pages
+  is too long, the run stops with the provider's error, a `ProviderError`.
+- Other requests are not split. These are the requests of page extraction,
+  page-break verification, assembly's decisions and plain versions, translation
+  and projection, and their verifiers. Page extraction sends up to three page
+  images in each request, or up to five with
+  `advanced.extraction.neighbor_pages` set to 2, and page-break verification
+  sends two. Each image is sized to fit both providers' image limits. Projection
+  sends text only, and cuts a top-level section with more printed characters
+  than half of `advanced.projection.max_output_tokens` into several windows, one
+  request each. If a provider rejects one of these requests as too long, the run
+  stops with a `ProviderError`. Choose a model with a larger context window for
+  that step, with its own setting, such as `advanced.translation.model`.
+- pydelity sends a request in parts or as text only when the provider says that
+  it is longer than the model's context window. A PDF the provider rejects for
+  its file size or its page count stops the run with a `ProviderError`, with the
+  provider's own message in `provider_message`. Check your provider's
+  documentation for its current limits on PDF size and pages.
+
+A rejected request reports no usage, so it adds nothing to `cost.jsonl`. Each
+range, window or text request is held to `max_cost` on its own before it is
+sent, and `cost.jsonl` names a range's pages or a window's page indexes in its
+`target`. The cost estimate doesn't know that a request will be cut or sent as
+text, so it still prices the whole PDF and every page image. A rerun with
+unchanged inputs reuses the survey, the chains, the outline and the domain
+schema made this way, and asks the model nothing for them. Ranges and windows
+are not saved one by one, so a run that stops part way through them asks for all
+of them again.
 
 ## Failed requests and retries
 
@@ -203,10 +319,11 @@ timeout, a rate limit or a server error, the provider's SDK tries it again.
 `advanced.provider_retries` sets how many times, from 0 to 10. The default is 2.
 After the last retry, the run fails with a `ProviderError`.
 
-Assembly's and the domain schema's requests stream, so the provider sends each
-answer in parts as the model writes it. A streamed request that fails after its
-answer has started is not tried again. The run stops with a `ProviderError` that
-says the answer stopped part way, and the next run asks for that answer again.
+Assembly's, the domain schema's and projection's requests stream, so the
+provider sends each answer in parts as the model writes it. A streamed request
+that fails after its answer has started is not tried again. The run stops with a
+`ProviderError` that says the answer stopped part way, and the next run asks for
+that answer again.
 
 How long pydelity waits for one request is set per step:
 `advanced.survey.request_timeout_seconds` (900 seconds by default, which leaves
@@ -214,22 +331,27 @@ room for a long PDF), `advanced.extraction.request_timeout_seconds` (600 seconds
 by default, for one page), `advanced.page_breaks.request_timeout_seconds` (600
 seconds by default, for one break), `advanced.assembly.request_timeout_seconds`
 (3,600 seconds by default), `advanced.translation.request_timeout_seconds` (600
-seconds by default, for one batch of texts) and
-`advanced.schema.request_timeout_seconds` (3,600 seconds by default).
+seconds by default, for one batch of texts),
+`advanced.schema.request_timeout_seconds` (3,600 seconds by default) and
+`advanced.projection.request_timeout_seconds` (3,600 seconds by default).
 
-For assembly's and the domain schema's streamed requests, the timeout limits
-each wait for the provider to connect, take the request or send the next part of
-the answer, not the time the whole answer takes. The model sends nothing while
-it thinks, so one wait can last as long as its thinking. The default is the time
-Anthropic's SDK expects an answer of 128,000 tokens to take. If a slower model
-times out while it thinks, raise `advanced.assembly.request_timeout_seconds` or
-`advanced.schema.request_timeout_seconds`.
+For assembly's, the domain schema's and projection's streamed requests, the
+timeout limits each wait for the provider to connect, take the request or send
+the next part of the answer, not the time the whole answer takes. The model
+sends nothing while it thinks, so one wait can last as long as its thinking. The
+default is the time Anthropic's SDK expects an answer of 128,000 tokens to take.
+If a slower model times out while it thinks, raise
+`advanced.assembly.request_timeout_seconds`,
+`advanced.schema.request_timeout_seconds` or
+`advanced.projection.request_timeout_seconds`.
 
 Page extraction sends up to 8 pages' requests at the same time
 (`advanced.extraction.concurrent_pages`), page-break verification up to 8
-breaks' requests (`advanced.page_breaks.concurrent_breaks`), and assembly and
-translation up to 8 requests each (`advanced.assembly.concurrent_requests` and
-`advanced.translation.concurrent_requests`). The domain schema sends one request
+breaks' requests (`advanced.page_breaks.concurrent_breaks`), and assembly,
+translation and projection up to 8 requests each
+(`advanced.assembly.concurrent_requests`,
+`advanced.translation.concurrent_requests` and
+`advanced.projection.concurrent_requests`). The domain schema sends one request
 at a time. If your provider account has low rate limits, runs can fail with
 rate-limit errors after the retries. Lower these settings to send fewer requests
 at once.
@@ -238,10 +360,10 @@ A request that times out on pydelity's side may still finish at the provider,
 and the provider may still bill it. pydelity never sees what such a request
 used, so it is missing from `cost.jsonl`. With retries, each timed-out attempt
 can add cost of this kind. The same goes for requests still in flight when a run
-stops. An assembly or domain schema request that stops after its answer has
-started is recorded in `cost.jsonl` with the tokens the provider reported until
-then, and the provider may bill more. If you see timeouts, check your provider's
-usage page.
+stops. An assembly, domain schema or projection request that stops after its
+answer has started is recorded in `cost.jsonl` with the tokens the provider
+reported until then, and the provider may bill more. If you see timeouts, check
+your provider's usage page.
 
 ## When the survey fails
 
@@ -367,3 +489,24 @@ with what is still wrong on the review list. A schema of yours, or an edited
 `schema_proposed.json`, that fails its checks stops the run before any request,
 with a `ConfigError` and exit code 2. See
 [Make the domain schema](../domain-schema/).
+
+## When projection fails
+
+A projection request fails in the same ways, and the run stops with a
+`ProviderError` or a `ProjectionError`. A `ProjectionError` names the window and
+the request's role, `projector` or `verifier`:
+
+```text
+Projection window section:u-p0000-001, projector: the model used all 128,000 output tokens before finishing its answer. Raise advanced.projection.max_output_tokens, or lower advanced.projection.effort.
+```
+
+With the default model, `advanced.projection.max_output_tokens` is already the
+most it gives, so lower `advanced.projection.effort` so that the model thinks
+less. The command shows the error and exits with code 1. The windows' answers
+already saved in `projection/` stay for the next run, and `domain.json` and
+`domain_coverage.json` stay as they were.
+
+An answer that fails the [projection checks](../../reference/projection-checks/)
+is not a failure. pydelity sends it back up to
+`advanced.projection.check_retries` times, then uses it with what is still wrong
+on the review list. See [Fill the domain schema](../projection/).

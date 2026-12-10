@@ -76,6 +76,10 @@ DEFAULT_EXTRACTION_MODEL = "anthropic:claude-opus-5-5"
 # nor ``model`` is set.
 DEFAULT_PAGE_BREAKS_MODEL = "anthropic:claude-opus-5-5"
 
+# The projection model used when neither ``advanced.projection.model`` nor ``model``
+# is set.
+DEFAULT_PROJECTION_MODEL = "anthropic:claude-opus-5-5"
+
 # The domain schema model used when neither ``advanced.schema.model`` nor ``model`` is
 # set.
 DEFAULT_SCHEMA_MODEL = "anthropic:claude-opus-5-5"

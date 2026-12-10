@@ -16,6 +16,8 @@ gets a place of its own.
 With no schema of yours, the model proposes one. With your own schema, pydelity
 checks it and the model maps the document to it. If you turn on the domain
 schema's verifier, a second request reviews each answer and can correct it.
+Projection, the step after it, fills the schema with the document's content. See
+[Fill the domain schema](../projection/).
 
 ## Run it
 
@@ -131,6 +133,38 @@ from, what the verifier did, the schema, a table of every entry with its place
 in the schema or the reason it is left out, and the model's answer. See the
 [schema_notes.json reference](../../reference/schema-notes-json/).
 
+With the pause on, a run in which the domain schema wrote a new proposal or
+mapping then stops before projection, so you can check the schema first. See
+[Check the domain schema first](../projection/#check-the-domain-schema-first).
+
+## Text printed more than once, and headings of lists and tables
+
+When the model proposes a schema, pydelity's instructions ask it to give some
+printed text a field of its own, so that projection's answers don't have to fill
+one field with different texts:
+
+- When the PDF prints the same content in more than one language, each language
+  gets its own field for every text printed in it, such as one field per
+  language named for its language. This holds for every field, list and record,
+  not only for titles, so no field holds the text of two languages.
+- When the PDF prints one value in more than one place, the field's description
+  says which printed place fills it and whether a printed label before or around
+  the value is part of it. The value still has a field in each record type it
+  belongs to, such as a label printed on each page of a record and again in an
+  overview table.
+- A heading printed above a list or table gets a string field marked
+  `"x-verbatim": true` on the object that holds the list or table, outside its
+  items, so no item has to hold the heading. A heading that already fills a
+  field outside the items, such as the title of the record that holds the list,
+  gets no second field. A heading whose section prints text of its own before
+  its list, table or subsections, such as an introduction, stays the title of a
+  record of its own.
+
+The proposal's verifier follows the same rules. The model decides the schema, so
+no check tests them. Projection fills a heading's field with the heading's text.
+See [What is sent](../projection/#what-is-sent). These rules apply only to a
+proposal, since a mapping never changes your own schema.
+
 ## Check the document first
 
 With the pause on, a run in which assembly asked the model for a decision, a
@@ -148,16 +182,18 @@ stopping, use `--no-pause` (`-np`), `pause: false` in a config file or
 
 ## Stop at document.json
 
-To skip the domain schema, use `--document-only` (`-do`), `document_only: true`
-in a config file or `document_only=True` in Python:
+To skip the domain schema and projection, use `--document-only` (`-do`),
+`document_only: true` in a config file or `document_only=True` in Python:
 
 ```sh
 pydelity document.pdf --document-only
 ```
 
 The run then ends once `document.json` is written, and translated when
-`translate_to` is set. Its cost estimate leaves the domain schema out. A later
-run without the setting goes on to the domain schema and reuses the rest.
+`translate_to` is set. Its cost estimate leaves the domain schema and projection
+out. A later run without the setting goes on to the domain schema and reuses the
+rest. To stop once the domain schema is made instead, use `--schema-only`. See
+[Stop at the domain schema](../projection/#stop-at-the-domain-schema).
 
 ## Edit the proposed schema
 
@@ -376,10 +412,15 @@ proposal and never changes the schema.
 
 The PDF goes as an upload to the domain schema's provider. The step reuses the
 survey's upload, recorded in `uploads.json`, when both use the same provider.
-The request must fit in the model's context window: the PDF and the evidence
-pack together. If the provider rejects it as too large, the run stops with a
-`ProviderError`. See
-[What is sent to the provider](../models-and-providers/#what-is-sent-to-the-provider).
+When the provider rejects a request as longer than the model's context window,
+the request goes again with the evidence pack and no PDF. The pack already holds
+every unit's printed text, so the model still gets the whole document's content,
+but not how its pages look. A `pages_as_text` issue on the review list names the
+request's role, `proposer`, `mapper` or `verifier`, and says that it saw the
+pages as text. When even the request with no PDF is too long, the run stops with
+a `SchemaError`. A PDF the provider rejects for its file size or page count
+stops the run with a `ProviderError`. See
+[Large PDFs](../models-and-providers/#large-pdfs).
 
 ## How an answer is checked
 
@@ -438,7 +479,8 @@ Each answer is saved in `schema/` as soon as it is accepted. The next run reuses
 it while the evidence pack, the PDF, the domain schema's model, `check_retries`,
 `effort`, `max_output_tokens` and instructions are unchanged, and for a mapping,
 the schema. New translations or plain versions don't change the evidence pack,
-so they don't ask again. A document assembled again with other content does.
+so they don't ask again. A document assembled again with other content does. An
+answer made with the evidence pack and no PDF is saved and reused the same way.
 `schema_notes.json` is reused as it is when it matches, and a damaged one is
 written again from the saved answer.
 

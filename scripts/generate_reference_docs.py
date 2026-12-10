@@ -4,12 +4,12 @@
 Run it with ``just docs-reference``; ``just lint`` runs it before formatting Markdown.
 It writes one Markdown page per topic to ``docs/src/content/docs/reference/``: the
 settings, the ``pydelity`` command, the Python API, each output file, and the checks
-of the survey, page extraction, page-break verification, assembly, translation and
-the domain schema. The pages come from the Pydantic models and their field
+of the survey, page extraction, page-break verification, assembly, translation, the
+domain schema and projection. The pages come from the Pydantic models and their field
 docstrings, the Typer command, the public functions and their NumPy docstrings, the
 checks' docstrings, and the constants the probe, the cost estimate, the page-break
-checks and the domain schema's checks use. Prettier
-formats the pages afterward, and running both again gives the same bytes, so CI
+checks, the domain schema's checks and projection's windows use. Prettier formats the
+pages afterward, and running both again gives the same bytes, so CI
 catches a page the code has outgrown and a new page left uncommitted.
 """
 
@@ -51,6 +51,11 @@ from pydelity.extracting import text_layer
 from pydelity.extracting import validators as extraction_checks
 from pydelity.extracting.schemas import PageFile
 from pydelity.pipeline.schemas import RunRecord
+from pydelity.projecting import merging as projection_merging
+from pydelity.projecting import places as projection_places
+from pydelity.projecting import prompts as projection_prompts
+from pydelity.projecting import validators as projection_checks
+from pydelity.projecting.schemas import DomainCoverageFile, DomainFile
 from pydelity.proposing import validators as schema_checks
 from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.providers.profiles import PROFILES
@@ -69,8 +74,8 @@ _BOUND_WORDS: dict[type, tuple[str, str]] = {
     annotated_types.Lt: ("lt", "less than"),
 }
 
-# Code names in the page-extraction checks' docstrings, and the words a reader of the
-# checks page sees instead.
+# Code names in the checks' docstrings, and the words a reader of a checks page sees
+# instead.
 _CHECK_REFERENCES = {
     "`comparison_status` is ``compared``": (
         "the page file's ``text_comparison`` is ``compared``"
@@ -79,6 +84,12 @@ _CHECK_REFERENCES = {
         "those items are listed for review as ``no_matching_label`` instead"
     ),
     "passes `check_labels`": "passes the ``labels`` check",
+    " (`make_windows`)": "",
+    " (`place_furniture`)": "",
+    " (`place_units`)": "",
+    " (`empty_values`)": "",
+    " (`walk_answer`)": "",
+    "one of ``markers``": "a list entry's marker that ``document.json`` records",
 }
 
 # The reference page that describes each exported class, by class name.
@@ -86,6 +97,8 @@ _CLASS_PAGES = {
     "BreakFile": "page-break-json",
     "Config": "configuration",
     "DocumentFile": "document-json",
+    "DomainCoverageFile": "domain-coverage-json",
+    "DomainFile": "domain-json",
     "PageFile": "page-json",
     "PdfFacts": "pdf-facts-json",
     "PdfSurvey": "pdf-survey-json",
@@ -263,6 +276,26 @@ def _bounds(field: FieldInfo) -> list[str]:
             if isinstance(item, kind):
                 phrases.append(f"{words} {getattr(item, attribute)}")
     return list(dict.fromkeys(phrases))
+
+
+def _bullets(text: str) -> list[str]:
+    """Write a docstring's bulleted list as Markdown list items.
+
+    Parameters
+    ----------
+    text
+        The list: each item starts a line with ``- ``, and its later lines are
+        indented.
+
+    Returns
+    -------
+    list[str]
+        Each item as one Markdown list item, in the order given, with its code names
+        in `_CHECK_REFERENCES` replaced.
+    """
+
+    items = re.split(r"^- ", text.strip(), flags=re.MULTILINE)
+    return [f"- {_prose(_check_text(item))}" for item in items if item.strip()]
 
 
 def _check_text(doc: str | None) -> str:
@@ -957,7 +990,7 @@ def assembly_checks_page() -> _Page:
             "issues assembly records."
         ),
         name="assembly-checks",
-        order=16,
+        order=18,
         title="Assembly checks",
     )
 
@@ -1073,7 +1106,7 @@ def cost_page() -> _Page:
             "estimate uses."
         ),
         name="cost-jsonl",
-        order=11,
+        order=13,
         title="cost.jsonl",
     )
 
@@ -1146,7 +1179,7 @@ def extraction_checks_page() -> _Page:
             "with, and the other review issues page extraction records."
         ),
         name="extraction-checks",
-        order=14,
+        order=16,
         title="Page extraction checks",
     )
 
@@ -1222,13 +1255,29 @@ def main(argv: Sequence[str] | None = None) -> int:
             order=9,
             title="schema_notes.json",
         ),
+        model_file_page(
+            description="Every field of domain.json.",
+            extra=[],
+            model=DomainFile,
+            name="domain-json",
+            order=10,
+            title="domain.json",
+        ),
+        model_file_page(
+            description="Every field of domain_coverage.json, the coverage report.",
+            extra=[],
+            model=DomainCoverageFile,
+            name="domain-coverage-json",
+            order=11,
+            title="domain_coverage.json",
+        ),
         python_api_page(),
         model_file_page(
             description="Every field of run.json.",
             extra=[],
             model=RunRecord,
             name="run-json",
-            order=10,
+            order=12,
             title="run.json",
         ),
         survey_checks_page(),
@@ -1236,12 +1285,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         page_break_checks_page(),
         translation_checks_page(),
         schema_checks_page(),
+        projection_checks_page(),
         model_file_page(
             description="Every field of uploads.json.",
             extra=[],
             model=Uploads,
             name="uploads-json",
-            order=12,
+            order=14,
             title="uploads.json",
         ),
     ]
@@ -1407,8 +1457,142 @@ def page_break_checks_page() -> _Page:
             "judge's, and how a box in two forms is listed."
         ),
         name="page-break-checks",
-        order=15,
+        order=17,
         title="Page-break checks",
+    )
+
+
+def projection_checks_page() -> _Page:
+    """Describe projection's windows, its checks, its merge and its review issues.
+
+    Returns
+    -------
+    _Page
+        The page.
+    """
+
+    place_names, placement, windows, order, context, context_rules = _docstring_parts(
+        projection_places.__doc__
+    )[0].split("\n\n")[1:7]
+    form_intro, form_rules = _docstring_parts(projection_prompts.__doc__)[0].split(
+        "\n\n"
+    )[2:4]
+    walk_intro, walk_rules, checks_intro, check_rules, failures = _docstring_parts(
+        projection_checks.__doc__
+    )[0].split("\n\n")[1:6]
+    merge_intro, merge_rules, identity = _docstring_parts(projection_merging.__doc__)[
+        0
+    ].split("\n\n")[1:4]
+    checks = []
+    for item in _bullets(check_rules):
+        name, text = item.removeprefix("- `").split("`: ", 1)
+        checks.append(f"### `{name}`\n\n{text[:1].upper() + text[1:]}")
+    _, comparison = _entries(
+        _docstring_parts(projection_checks.comparison_form.__doc__)[1]["Returns"]
+    )[0]
+    validation = _check_text(projection_checks.validate_value.__doc__).split("\n\n")[1]
+    body = "\n\n".join(
+        [
+            _prose(
+                "Projection fills the domain schema in one request per window, and "
+                "each answer, from the model or in a verifier's correction, goes "
+                "through four checks. While retries remain "
+                "(``advanced.projection.check_retries``), an answer that fails a "
+                "check is sent back to the model with every failure listed. The "
+                "answer given at the last allowed attempt is used as it is, and each "
+                "check it still fails becomes a review issue. Code then merges the "
+                "answers into ``domain.json`` and checks the result against the "
+                "domain schema. What the merge cannot settle, and each part of the "
+                "result that does not fit the schema, also becomes a review issue. "
+                "None of these stops the run."
+            ),
+            _prose(
+                "While projection's verifier is on (``advanced.projection.verify``, "
+                "or ``verify``), it reviews each window's answer no verifier has "
+                "reviewed, the saved ones included. Its correction is used in place "
+                "of the answer when it passes every check. Otherwise the answer is "
+                "used."
+            ),
+            _prose(
+                "Every review issue of projection has ``projection`` as its ``step`` "
+                "and no page or item. It is listed in ``domain.json``'s ``issues`` "
+                "and in ``run.json``'s ``review``. ``domain_coverage.json`` also lists "
+                "each answer sent back for a ``verbatim`` failure and each "
+                "``values_differ`` issue."
+            ),
+            "## Places and windows",
+            _prose(place_names),
+            _prose(_check_text(placement)),
+            _prose(_check_text(windows)),
+            _prose(order),
+            _prose(context),
+            "\n".join(_bullets(context_rules)),
+            "\n".join(_constants(projection_places)),
+            "## The answer form",
+            _prose(form_intro),
+            "\n".join(_bullets(form_rules)),
+            "## How an answer is read",
+            _prose(walk_intro),
+            "\n".join(_bullets(walk_rules)),
+            "## Checks",
+            _prose(checks_intro),
+            *checks,
+            _prose(failures),
+            "### Comparison form",
+            _prose(
+                "A quote and the text of its places are compared in this form: "
+                + _check_text(comparison[:1].lower() + comparison[1:])
+            ),
+            "## How the answers are merged",
+            _prose(merge_intro),
+            "\n".join(_bullets(merge_rules)),
+            _prose(identity),
+            "## Other review issues",
+            "### `values_differ`",
+            _prose(
+                "Two or more answers gave different values for one field, and the "
+                "earliest window's value is kept. Its ``details`` hold the "
+                "``object``'s ID, the field's ``pointer`` in ``domain.json``'s "
+                "``value``, its ``property`` and each of the ``values`` with its "
+                "``window`` and ``citations``, the kept one first."
+            ),
+            "### `domain_invalid`",
+            _prose(
+                "A part of ``domain.json``'s ``value`` that does not fit the domain "
+                "schema in use. " + validation + " Its ``details`` hold the "
+                "``pointer`` of the value in ``value`` and the ``schema_path`` of the "
+                "schema node it fails. ``domain.json`` is written anyway."
+            ),
+            "### `window_uncited`",
+            _prose(
+                "The answer used for a window cites none of the window's units, or "
+                "any place inside them. A ``null`` answer is listed too. The answer "
+                "is not sent back for this. Its ``details`` hold the ``window``'s ID "
+                "and the window's units as ``places``. The coverage report also lists "
+                "each of these units that no other answer cites, as ``uncited``."
+            ),
+            "### `verifier`",
+            _prose(
+                "A problem projection's verifier found in a window's answer whose "
+                "correction is not used, because it gave none or its correction "
+                "failed a check. Its ``details`` hold the answer ``file`` in "
+                "``projection/``, the answer's ``kind``, which is ``window``, the "
+                "``window``'s ID, and the ``ref`` the problem names: a JSON Pointer "
+                'into the answer\'s value, which is ``""`` for the root, a place, or '
+                "``null`` when the problem is about nothing in particular."
+            ),
+        ]
+    )
+    return _Page(
+        body=body,
+        description=(
+            "How projection places the document's content in windows, the checks "
+            "every answer goes through, how the answers are merged, and "
+            "projection's review issues."
+        ),
+        name="projection-checks",
+        order=21,
+        title="Projection checks",
     )
 
 
@@ -1572,7 +1756,7 @@ def schema_checks_page() -> _Page:
             "and the domain schema's review issues."
         ),
         name="schema-checks",
-        order=18,
+        order=20,
         title="Domain schema checks",
     )
 
@@ -1645,7 +1829,7 @@ def survey_checks_page() -> _Page:
             "with, and the survey verifier's review issues."
         ),
         name="survey-checks",
-        order=13,
+        order=15,
         title="Survey checks",
     )
 
@@ -1718,7 +1902,7 @@ def translation_checks_page() -> _Page:
             "issue translation records."
         ),
         name="translation-checks",
-        order=17,
+        order=19,
         title="Translation checks",
     )
 

@@ -1,0 +1,303 @@
+"""Asking the model to fill a window, and to review a window's answer.
+
+A projector request carries the projector's instructions, which end with the answer
+form, then the window's text and a cache point. Every window of a run sends the same
+instructions, so later windows read them from the provider's prompt cache, and retries
+read the whole request from it. A verifier request carries the verifier's
+instructions, then the window's text, the answer with the checks it still fails, and a
+cache point. Both go through assembly's `run_agent` with projection's model and
+settings, so they stream and their errors are projection's.
+
+The verifier's correction is used only when it passes every check, and a correction
+holding ``NaN`` or an infinity, which JSON cannot hold, fails the ``shape`` check.
+"""
+
+# Standard Library
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+# Third Party Library
+from pydantic import JsonValue
+from pydantic_ai.messages import CachePoint
+
+# Package Library
+from pydelity.assembling.llm import StepModel, run_agent
+from pydelity.assembling.prompts import review_text
+from pydelity.assembling.schemas import AnswerVerification, ProjectionCheckResult
+from pydelity.projecting.agents import (
+    PROJECTOR,
+    VERIFIER,
+    create_projector_agent,
+    create_verifier_agent,
+    window_label,
+)
+from pydelity.projecting.places import Place, Window
+from pydelity.projecting.schemas import (
+    SentBackAnswer,
+    WindowAnswer,
+    WindowVerifierVerdict,
+)
+from pydelity.projecting.validators import check_results, run_projection_checks
+from pydelity.review import CheckFailure, ProjectionCheckName
+from pydelity.utils.fingerprints import canonical_json
+from pydelity.utils.prompts import PromptPair
+
+
+def _verification(
+    verdict: WindowVerifierVerdict,
+    *,
+    attempts: int,
+    checks: Sequence[ProjectionCheckResult],
+) -> AnswerVerification[WindowVerifierVerdict]:
+    """Record the verifier's review, using its correction when it passes every check.
+
+    Parameters
+    ----------
+    verdict
+        The verdict the verifier gave.
+    attempts
+        How many verdicts the verifier gave.
+    checks
+        Each check's result on the verdict's correction, empty when it has none.
+
+    Returns
+    -------
+    AnswerVerification[WindowVerifierVerdict]
+        The review, with the checks a correction that is not used still fails.
+    """
+
+    applied = verdict.corrected is not None and all(check.passed for check in checks)
+    return AnswerVerification[WindowVerifierVerdict](
+        attempts=attempts,
+        correction_applied=applied,
+        correction_failures=[]
+        if applied
+        else [check for check in checks if not check.passed],
+        verdict=verdict,
+    )
+
+
+@dataclass(frozen=True)
+class WindowRequest:
+    """What a window's requests send, and what their answers are checked against.
+
+    Attributes
+    ----------
+    markers
+        The list markers ``document.json`` records, for the ``verbatim`` check.
+    places
+        Every place of ``document.json``, by reference.
+    prompts
+        The projector's instructions, with the user's and the answer form, and the
+        window's text, starting ``Projection window <window id>.``.
+    schema
+        The domain schema in use.
+    verifier_instructions
+        The verifier's instructions, with the user's and the answer form, the same
+        for every window of a run.
+    window
+        The window.
+    """
+
+    markers: tuple[str, ...]
+    places: Mapping[str, Place]
+    prompts: PromptPair
+    schema: Mapping[str, JsonValue]
+    verifier_instructions: str
+    window: Window
+
+    def checks(self, value: JsonValue) -> dict[ProjectionCheckName, list[CheckFailure]]:
+        """Run every check on an answer's value.
+
+        Parameters
+        ----------
+        value
+            The answer's ``value``.
+
+        Returns
+        -------
+        dict[ProjectionCheckName, list[CheckFailure]]
+            Each check's failures, in the order the checks run, with one more
+            ``shape`` failure when the value holds ``NaN`` or an infinity.
+        """
+
+        failures = run_projection_checks(
+            value,
+            markers=self.markers,
+            places=self.places,
+            schema=self.schema,
+            window=self.window,
+        )
+        try:
+            canonical_json(value)
+        except ValueError:
+            failures["shape"] = [
+                *failures["shape"],
+                CheckFailure(
+                    details={"pointer": "", "window": self.window.id},
+                    message="shape: the value holds NaN or an infinity, which JSON "
+                    "does not allow",
+                    page_index=None,
+                ),
+            ]
+        return failures
+
+
+@dataclass(frozen=True)
+class WindowResult:
+    """The projector's accepted answer for a window.
+
+    Attributes
+    ----------
+    answer
+        The accepted answer.
+    attempts
+        How many answers the model gave: 1 plus the retries used.
+    failures
+        Each check's failures on the accepted answer, in the order the checks run.
+    sent_back
+        Each answer sent back for failing a check, in the order given.
+    """
+
+    answer: WindowAnswer
+    attempts: int
+    failures: dict[ProjectionCheckName, list[CheckFailure]]
+    sent_back: list[SentBackAnswer]
+
+
+@dataclass(frozen=True)
+class WindowReview:
+    """The verifier's review of a window's answer.
+
+    Attributes
+    ----------
+    sent_back
+        Each correction sent back for failing a check, in the order given.
+    verification
+        The review, with whether its correction is used.
+    """
+
+    sent_back: list[SentBackAnswer]
+    verification: AnswerVerification[WindowVerifierVerdict]
+
+
+async def ask_projector(request: WindowRequest, *, model: StepModel) -> WindowResult:
+    """Ask the model to fill a window, with the checks enforced.
+
+    Parameters
+    ----------
+    request
+        The window's request.
+    model
+        Projection's model and settings. Requests are recorded for the projector,
+        with no page and the window's ID as the target.
+
+    Returns
+    -------
+    WindowResult
+        The accepted answer, the number of answers, the checks it still fails and
+        the answers sent back.
+
+    Raises
+    ------
+    ProjectionError
+        If the model refuses, runs out of output tokens, or never gives an answer
+        that matches the answer format and holds only finite numbers.
+    ProviderError
+        If a request fails after the provider retries.
+    """
+
+    sent_back: list[SentBackAnswer] = []
+    label = f"{window_label(request.window)}, {PROJECTOR}"
+    created = create_projector_agent(
+        check_retries=model.settings.check_retries,
+        checks=request.checks,
+        instructions=request.prompts.system_message,
+        label=label,
+        model=model.model.for_target(
+            agent=PROJECTOR, page_index=None, target=request.window.id
+        ),
+        sent_back=sent_back,
+    )
+    result = await run_agent(
+        created,
+        content=[request.prompts.user_message, CachePoint()],
+        model=model,
+        where=label,
+    )
+    return WindowResult(
+        answer=result.output,
+        attempts=result.usage.requests,
+        failures=request.checks(result.output.value),
+        sent_back=sent_back,
+    )
+
+
+async def verify_window(
+    request: WindowRequest, *, answer: WindowAnswer, model: StepModel
+) -> WindowReview:
+    """Ask the verifier to review a window's answer, with the checks enforced.
+
+    Parameters
+    ----------
+    request
+        The window's request.
+    answer
+        The projector's accepted answer.
+    model
+        Projection's model and settings. Requests are recorded for the verifier,
+        with no page and the window's ID as the target.
+
+    Returns
+    -------
+    WindowReview
+        The review and the corrections sent back.
+
+    Raises
+    ------
+    ProjectionError
+        If the verifier refuses, runs out of output tokens, or never gives a verdict
+        that matches the verdict format.
+    ProviderError
+        If a request fails after the provider retries.
+    """
+
+    def check_correction(
+        verdict: WindowVerifierVerdict,
+    ) -> dict[ProjectionCheckName, list[CheckFailure]]:
+        """Run the checks on the verdict's correction, if it has one."""
+
+        corrected = verdict.corrected
+        return {} if corrected is None else request.checks(corrected.value)
+
+    sent_back: list[SentBackAnswer] = []
+    label = f"{window_label(request.window)}, {VERIFIER}"
+    created = create_verifier_agent(
+        check_retries=model.settings.check_retries,
+        checks=request.checks,
+        instructions=request.verifier_instructions,
+        label=label,
+        model=model.model.for_target(
+            agent=VERIFIER, page_index=None, target=request.window.id
+        ),
+        sent_back=sent_back,
+    )
+    result = await run_agent(
+        created,
+        content=[
+            request.prompts.user_message,
+            review_text(answer, failures=request.checks(answer.value)),
+            CachePoint(),
+        ],
+        model=model,
+        where=label,
+    )
+    attempts = result.usage.requests
+    return WindowReview(
+        sent_back=sent_back,
+        verification=_verification(
+            result.output,
+            attempts=attempts,
+            checks=check_results(check_correction(result.output), attempts=attempts),
+        ),
+    )

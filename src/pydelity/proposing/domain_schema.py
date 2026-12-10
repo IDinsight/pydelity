@@ -28,7 +28,10 @@ flow needs no mapping request.
 An answer's fingerprint covers the evidence pack, the PDF, the domain schema's model,
 settings and instructions, the prompt version, and for a mapping the schema's
 canonical hash. So new translations or plain versions reuse it, while anything that
-changes the pack asks again.
+changes the pack asks again. When the request with the PDF is too long for the
+model's context window, its text form, with no PDF, goes instead, and its answer's
+inputs have no PDF. A saved answer is looked up with the PDF form's fingerprint, then
+the text form's, and notes are current when they match either.
 
 Each answer is saved in ``schema/`` as soon as it is accepted. The outputs are then
 written from it: ``schema_proposed.json``, the proposed schema alone, for a proposal
@@ -56,7 +59,7 @@ used as they are while the verifier is on.
 # Standard Library
 import json
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
@@ -78,6 +81,9 @@ from pydelity.assembling.schemas import (
 from pydelity.config.schemas import Config
 from pydelity.errors import ConfigError
 from pydelity.proposing.llm import (
+    MAPPER,
+    PROPOSER,
+    VERIFIER,
     ask_mapper,
     ask_proposer,
     verify_mapping,
@@ -113,7 +119,12 @@ from pydelity.proposing.validators import (
     run_proposal_checks,
 )
 from pydelity.providers.profiles import PdfTransport
-from pydelity.review import CheckFailure, ReviewIssue, SchemaCheckName
+from pydelity.review import (
+    CheckFailure,
+    ReviewIssue,
+    SchemaCheckName,
+    pages_as_text_issue,
+)
 from pydelity.schema_versions import (
     SCHEMA_ANSWER_SCHEMA_VERSION,
     SCHEMA_NOTES_SCHEMA_VERSION,
@@ -190,7 +201,7 @@ async def _ask_mapping(  # noqa: PLR0913 - the plan, the request's parts and the
     config
         The run's settings.
     inputs
-        What the mapping depends on.
+        What the mapping depends on when its request carries the PDF.
     model
         The domain schema's model and settings.
     on_attached
@@ -203,7 +214,8 @@ async def _ask_mapping(  # noqa: PLR0913 - the plan, the request's parts and the
     Returns
     -------
     MappingAnswerFile
-        The answer file, saved in ``schema/``.
+        The answer file, saved in ``schema/``, with no PDF in its inputs when the
+        answer came from the text form of the request.
     """
 
     result = await ask_mapper(
@@ -215,12 +227,14 @@ async def _ask_mapping(  # noqa: PLR0913 - the plan, the request's parts and the
         pdf=pdf,
         schema=schema,
     )
+    if result.as_text:
+        inputs = inputs.model_copy(update={"pdf_sha256": None})
     answer_file = MappingAnswerFile(
         answer=result.answer,
         answered_at=datetime.now(UTC),
         attempts=result.attempts,
         checks=check_results(result.failures, attempts=result.attempts),
-        fingerprint=plan.fingerprint,
+        fingerprint=_answer_fingerprint(inputs),
         inputs=inputs,
         kind=_MAPPING_KIND,
         pydelity_version=version("pydelity"),
@@ -259,7 +273,8 @@ async def _ask_proposal(
     Returns
     -------
     ProposalAnswerFile
-        The answer file, saved in ``schema/``.
+        The answer file, saved in ``schema/``, with no PDF in its inputs when the
+        answer came from the text form of the request.
     """
 
     result = await ask_proposer(
@@ -270,13 +285,14 @@ async def _ask_proposal(
         on_attached=on_attached,
         pdf=pdf,
     )
+    inputs = plan.text_inputs if result.as_text else plan.inputs
     answer_file = ProposalAnswerFile(
         answer=result.answer,
         answered_at=datetime.now(UTC),
         attempts=result.attempts,
         checks=check_results(result.failures, attempts=result.attempts),
-        fingerprint=plan.fingerprint,
-        inputs=plan.inputs,
+        fingerprint=_answer_fingerprint(inputs),
+        inputs=inputs,
         kind=_PROPOSAL_KIND,
         pydelity_version=version("pydelity"),
         schema_version=SCHEMA_ANSWER_SCHEMA_VERSION,
@@ -291,7 +307,7 @@ async def _ask_proposal(
 def _current(
     notes: SchemaNotesFile,
     *,
-    fingerprint: str,
+    fingerprints: Collection[str],
     output_folder: Path,
     source: "SchemaSource",
     verify: bool,
@@ -302,8 +318,8 @@ def _current(
     ----------
     notes
         The notes, as ``schema_notes.json`` holds them.
-    fingerprint
-        The notes' fingerprint for this run's inputs.
+    fingerprints
+        The notes' fingerprints for this run's inputs, in both forms of the request.
     output_folder
         The output folder.
     source
@@ -320,7 +336,7 @@ def _current(
     """
 
     if (
-        notes.fingerprint != fingerprint
+        notes.fingerprint not in fingerprints
         or notes.schema_source != source.kind
         or notes.schema_file != source.schema_file
     ):
@@ -451,6 +467,37 @@ def _outcome(
         passed=verdict.passed,
         problems=verdict.problems,
     )
+
+
+def _pages_as_text_issues(
+    answer_file: MappingAnswerFile | ProposalAnswerFile, *, page_count: int
+) -> list[ReviewIssue]:
+    """List the answer and review that saw the document as text, with no PDF.
+
+    Parameters
+    ----------
+    answer_file
+        The proposal or mapping.
+    page_count
+        The PDF's number of pages.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        A ``pages_as_text`` issue for the answer when it came from the text form of
+        the request, then one for the review when it did.
+    """
+
+    agents = []
+    if answer_file.inputs.pdf_sha256 is None:
+        agents.append(PROPOSER if answer_file.kind == _PROPOSAL_KIND else MAPPER)
+    review = answer_file.verification
+    if review is not None and review.pdf_sha256 is None:
+        agents.append(VERIFIER)
+    return [
+        pages_as_text_issue(agent=agent, page_count=page_count, step="schema")
+        for agent in agents
+    ]
 
 
 def _part_notes(parts: list[PartAnswer], *, document: DocumentFile) -> list[PartNote]:
@@ -639,7 +686,7 @@ async def _review(  # noqa: PLR0913 - the answer, the plan and the request's par
 
 
 def _saved_answer(
-    *, config: Config, fingerprint: str, mapping: bool, quiet: bool
+    *, config: Config, fingerprints: Sequence[str], mapping: bool, quiet: bool
 ) -> MappingAnswerFile | ProposalAnswerFile | None:
     """Find the saved answer for the step's inputs.
 
@@ -647,8 +694,8 @@ def _saved_answer(
     ----------
     config
         The run's settings.
-    fingerprint
-        The answer's fingerprint.
+    fingerprints
+        The answer's fingerprints, in the order to look them up.
     mapping
         Whether the answer is a mapping, rather than a proposal.
     quiet
@@ -663,21 +710,24 @@ def _saved_answer(
     if config.overwrite:
         return None
     folder = config.output_folder / SCHEMA_FOLDER_NAME
+    answers: Mapping[str, MappingAnswerFile | ProposalAnswerFile]
     if mapping:
-        return load_answers(
+        answers = load_answers(
             folder,
             kind=_MAPPING_KIND,
             model_type=MappingAnswerFile,
             quiet=quiet,
             schema_version=SCHEMA_ANSWER_SCHEMA_VERSION,
-        ).get(fingerprint)
-    return load_answers(
-        folder,
-        kind=_PROPOSAL_KIND,
-        model_type=ProposalAnswerFile,
-        quiet=quiet,
-        schema_version=SCHEMA_ANSWER_SCHEMA_VERSION,
-    ).get(fingerprint)
+        )
+    else:
+        answers = load_answers(
+            folder,
+            kind=_PROPOSAL_KIND,
+            model_type=ProposalAnswerFile,
+            quiet=quiet,
+            schema_version=SCHEMA_ANSWER_SCHEMA_VERSION,
+        )
+    return next((answers[name] for name in fingerprints if name in answers), None)
 
 
 def _saved_notes(output_folder: Path, *, quiet: bool) -> SchemaNotesFile | None:
@@ -873,18 +923,21 @@ def _write_notes(
             verification=_outcome(answer_file.verification),
         )
     # The check failures come first, then the verifier's problems no correction
-    # fixed.
+    # fixed, then the answer and review that saw the document as text.
     issues = _issues(failures)
-    if record is not None:
+    inputs = plan.inputs
+    if answer_file is not None and record is not None:
         issues += _verifier_issues(record)
+        issues += _pages_as_text_issues(answer_file, page_count=document.page_count)
+        inputs = answer_file.inputs
     paths = heading_paths(document)
     notes = SchemaNotesFile(
         answer=record,
         before_first_heading=before_first_heading,
         checks=checks,
         domain_schema=schema,
-        fingerprint=_notes_fingerprint(plan.inputs),
-        inputs=plan.inputs,
+        fingerprint=_notes_fingerprint(inputs),
+        inputs=inputs,
         issues=issues,
         parts=_part_notes(parts, document=document),
         pydelity_version=version("pydelity"),
@@ -933,18 +986,17 @@ class SchemaPlan:
     ----------
     document
         The document, as ``document.json`` holds it.
-    fingerprint
-        The ``sha256:`` fingerprint of the answer file for ``inputs``.
     inputs
-        What the answer depends on: a proposal's inputs, or a mapping's for a
-        ``user`` or ``edited`` schema.
+        What the answer depends on when its request carries the PDF: a proposal's
+        inputs, or a mapping's for a ``user`` or ``edited`` schema.
     notes
         The notes, when they are current and are used as they are, else ``None``.
     pack
         The document's evidence pack.
     saved
-        The saved answer for ``inputs``, or ``None`` when the model is to be asked,
-        no mapping is needed, or the notes are used as they are.
+        The saved answer for ``inputs`` or ``text_inputs``, or ``None`` when the
+        model is to be asked, no mapping is needed, or the notes are used as they
+        are.
     source
         The schema the step uses.
     verify
@@ -952,7 +1004,6 @@ class SchemaPlan:
     """
 
     document: DocumentFile
-    fingerprint: str
     inputs: MappingInputs | ProposalInputs
     notes: SchemaNotesFile | None
     pack: EvidencePack
@@ -995,6 +1046,15 @@ class SchemaPlan:
         """Whether the notes, and for a proposal its file, are used as they are."""
 
         return self.notes is not None
+
+    @property
+    def text_inputs(self) -> MappingInputs | ProposalInputs:
+        """What the answer depends on when its request carries the document's text.
+
+        The text form carries the same text with no PDF, so only the PDF differs.
+        """
+
+        return self.inputs.model_copy(update={"pdf_sha256": None})
 
 
 @dataclass(frozen=True)
@@ -1154,11 +1214,12 @@ def plan_schema(
 ) -> SchemaPlan:
     """Plan the domain schema: reuse its outputs, or find the answer to write them.
 
-    The notes are used as they are when their fingerprint, source and schema file
-    match, ``overwrite`` is not set, a verifier reviewed their answer while the
-    verifier is on, and for a proposal, ``schema_proposed.json`` holds the notes'
-    schema. Otherwise the saved answers are loaded, unless
-    ``overwrite`` is set, and the one for these inputs is used when it is there.
+    The notes are used as they are when their fingerprint matches either form of the
+    request, their source and schema file match, ``overwrite`` is not set, a verifier
+    reviewed their answer while the verifier is on, and for a proposal,
+    ``schema_proposed.json`` holds the notes' schema. Otherwise the saved answers are
+    loaded, unless ``overwrite`` is set, and the one for these inputs is used when it
+    is there, the PDF form's first, then the text form's.
 
     Parameters
     ----------
@@ -1183,11 +1244,11 @@ def plan_schema(
     inputs = _inputs(
         config=config, pack=pack, pdf_sha256=document.pdf_sha256, source=source
     )
-    answer_fingerprint = _answer_fingerprint(inputs)
+    forms = [inputs, inputs.model_copy(update={"pdf_sha256": None})]
     notes = None if config.overwrite else _saved_notes(output_folder, quiet=quiet)
     if notes is not None and _current(
         notes,
-        fingerprint=_notes_fingerprint(inputs),
+        fingerprints={_notes_fingerprint(form) for form in forms},
         output_folder=output_folder,
         source=source,
         verify=config.verify_schema,
@@ -1196,7 +1257,6 @@ def plan_schema(
             logger.info("Domain schema: {name} reused", name=SCHEMA_NOTES_FILE_NAME)
         return SchemaPlan(
             document=document,
-            fingerprint=answer_fingerprint,
             inputs=inputs,
             notes=notes,
             pack=pack,
@@ -1207,11 +1267,13 @@ def plan_schema(
 
     mapping = source.kind != "proposed"
     saved = _saved_answer(
-        config=config, fingerprint=answer_fingerprint, mapping=mapping, quiet=quiet
+        config=config,
+        fingerprints=[_answer_fingerprint(form) for form in forms],
+        mapping=mapping,
+        quiet=quiet,
     )
     plan = SchemaPlan(
         document=document,
-        fingerprint=answer_fingerprint,
         inputs=inputs,
         notes=None,
         pack=pack,

@@ -33,13 +33,19 @@ mapping request (``Domain schema mapping.``) the next mapping answer. With none 
 the reply is made from the evidence pack the request carries: a proposal whose schema
 holds only the place for text that fits no record type, with every section, and the
 text before the first heading when the pack has some, mapped to it, or a mapping that
-leaves them all out. Neither gives a unit or box a place of its own. A request of
-assembly, translation or the domain schema whose text holds "The answer to review:" is
-that step's verifier, and gets the caller's next verdict on the agent whose answer it
-reviews, or a verdict that passes the answer.
+leaves them all out. Neither gives a unit or box a place of its own.
+
+A projection request's text starts ``Projection window <window id>.``. It gets the
+caller's next answer for that window or, with none given, an answer whose value is null,
+which fills nothing. A request of assembly, translation, the domain schema or projection
+whose text holds "The answer to review:" is that step's verifier, and gets the caller's
+next verdict on the agent whose answer it reviews, or a verdict that passes the answer.
 
 The answer `REFUSAL` makes the reply a refusal with no text, and `OUTPUT_LIMIT` a reply
-cut off at the output token limit. An upload succeeds and gets a new file ID. A model
+cut off at the output token limit. A model request that the caller's ``too_long`` test
+says is too long, from its agent and the PDF pages and images it carries, gets the
+provider's HTTP 400 for a request longer than the model's context window, and uses up
+no answer. An upload succeeds and gets a new file ID. A model
 request that names a file ID the server does not hold gets HTTP 404 naming that ID,
 which is how the providers answer once an upload has expired. Faults the caller adds
 make requests fail; temporary ones (408, 409, 429 and 5xx) carry a ``retry-after-ms``
@@ -93,7 +99,7 @@ import time
 import uuid
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from email import policy
@@ -105,8 +111,8 @@ from types import TracebackType
 from typing import Literal, Self, cast
 from urllib.parse import urlsplit
 
-# Text that only assembly's, translation's and the domain schema's verifier requests
-# hold: the heading of the answer they review.
+# Text that only assembly's, translation's, the domain schema's and projection's
+# verifier requests hold: the heading of the answer they review.
 _ANSWER_VERIFIER_TEXT = "The answer to review:"
 
 # Anthropic's error type for each HTTP status that has its own type in the SDK. Other
@@ -130,6 +136,16 @@ _BREAK_LINE = re.compile(r"Page break between page indexes (\d+) and ")
 
 # The line that starts the text of each chain request, naming the chain's unit.
 _CHAIN_LINE = re.compile(r"Chain (u-\S+) across page indexes \d+ to \d+\.")
+
+# The messages each provider gives a request longer than the model's context window.
+# PydanticAI reads Anthropic's message and OpenAI's error code to tell them apart.
+_CONTEXT_WINDOW_MESSAGES: dict[str, str] = {
+    "anthropic": "prompt is too long: 1000001 tokens > 1000000 maximum",
+    "openai": (
+        "Your input exceeds the context window of this model. Please adjust your input "
+        "and try again."
+    ),
+}
 
 # The line that starts the text of each decision request, naming the page before its
 # break.
@@ -195,12 +211,25 @@ _PAGE_LINE = re.compile(r"Page index (\d+) \(")
 # none: the answer passes.
 _PASSED: dict[str, object] = {"corrected": None, "passed": True, "problems": []}
 
+# A page object in a PDF file, which the server counts to tell how many pages an
+# uploaded PDF has. The PDFs the tests upload keep their page objects uncompressed.
+_PDF_PAGE = re.compile(rb"/Type\s*/Page(?![A-Za-z])")
+
 # The line that starts the text of each plain-version request, naming its batch.
 _PLAIN_LINE = re.compile(r"Plain versions, batch (\d+) of \d+\.")
 
 # How often the server checks whether it was asked to stop, so stopping takes at most
 # this long.
 _POLL_INTERVAL_SECONDS = 0.05
+
+# The line that starts the text of each projection request, naming its window. It is
+# matched at the start of each text the request holds, so a document that prints such a
+# line does not route another step's request here.
+_PROJECTION_LINE = re.compile(r"Projection window (\S+)\.\n")
+
+# The answer a projection request gets when the caller gave none for its window: nothing
+# in the window fills the schema.
+_PROJECTION_NONE: dict[str, object] = {"value": None}
 
 # The line that starts the text of each domain schema proposal request.
 _PROPOSAL_LINE = "Domain schema proposal."
@@ -259,15 +288,17 @@ type _Event = tuple[str, dict[str, object]]
 # Which agent a model request comes from: ``surveyor`` or ``verifier`` for the survey,
 # ``extractor`` or ``verifier`` for page extraction, ``arbiter``, ``joiner``,
 # ``outliner``, ``simplifier`` or ``verifier`` for assembly, ``translator``,
-# ``simplifier`` or ``verifier`` for translation, and ``proposer``, ``mapper`` or
-# ``verifier`` for the domain schema. Page-break verification's judge and verifier send
-# the same request, so its requests have no agent here.
+# ``simplifier`` or ``verifier`` for translation, ``proposer``, ``mapper`` or
+# ``verifier`` for the domain schema, and ``projector`` or ``verifier`` for projection.
+# Page-break verification's judge and verifier send the same request, so its requests
+# have no agent here.
 type Agent = Literal[
     "arbiter",
     "extractor",
     "joiner",
     "mapper",
     "outliner",
+    "projector",
     "proposer",
     "simplifier",
     "surveyor",
@@ -456,14 +487,14 @@ class _Target:
     """For a page extraction request, the page it is about; otherwise ``None``."""
 
     reviews: Agent | None
-    """For an assembly, translation or domain schema verifier request, the agent whose
-    answer it reviews; otherwise ``None``."""
+    """For an assembly, translation, domain schema or projection verifier request, the
+    agent whose answer it reviews; otherwise ``None``."""
 
     target: str | None
-    """For an assembly, translation or domain schema request, what it is about: the
-    chain's unit ID, ``break <i>`` for the decision on the break after page index i,
-    ``outline``, ``batch <n>`` for a plain-version or translation batch, ``proposal``
-    or ``mapping``; otherwise ``None``."""
+    """For an assembly, translation, domain schema or projection request, what it is
+    about: the chain's unit ID, ``break <i>`` for the decision on the break after page
+    index i, ``outline``, ``batch <n>`` for a plain-version or translation batch,
+    ``proposal``, ``mapping``, or the window ID; otherwise ``None``."""
 
 
 def _answer_list(given: Answer | Sequence[Answer]) -> list[str]:
@@ -685,11 +716,15 @@ def _assembly_target(text: str) -> tuple[Agent, str] | None:
     return None
 
 
-def _error(*, message: str, provider: Provider, status: int) -> _Reply:
+def _error(
+    *, code: str | None = None, message: str, provider: Provider, status: int
+) -> _Reply:
     """Make an error reply in the provider's error format.
 
     Parameters
     ----------
+    code
+        OpenAI's error code, such as ``context_length_exceeded``, or ``None``.
     message
         The error message.
     provider
@@ -715,7 +750,7 @@ def _error(*, message: str, provider: Provider, status: int) -> _Reply:
         error_type = "server_error" if server_error else "invalid_request_error"
         payload = {
             "error": {
-                "code": None,
+                "code": code,
                 "message": message,
                 "param": None,
                 "type": error_type,
@@ -1066,14 +1101,20 @@ def _parse_upload(*, body: bytes, content_type: str) -> dict[str, object]:
     Returns
     -------
     dict[str, object]
-        ``fields`` (the text fields), and the file's ``filename``, ``content_type``
-        and size in ``bytes``. The file's contents are not kept.
+        ``fields`` (the text fields), and the file's ``filename``, ``content_type``,
+        size in ``bytes`` and number of ``pages`` (0 for a file that is no PDF). The
+        file's contents are not kept.
     """
 
     header = f"Content-Type: {content_type}\r\n\r\n".encode()
     message = BytesParser(policy=policy.HTTP).parsebytes(header + body)
     fields: dict[str, str] = {}
-    summary: dict[str, object] = {"bytes": 0, "content_type": None, "filename": None}
+    summary: dict[str, object] = {
+        "bytes": 0,
+        "content_type": None,
+        "filename": None,
+        "pages": 0,
+    }
     for part in message.iter_parts():
         payload = part.get_payload(decode=True)
         data = payload if isinstance(payload, bytes) else b""
@@ -1086,6 +1127,7 @@ def _parse_upload(*, body: bytes, content_type: str) -> dict[str, object]:
                 "bytes": len(data),
                 "content_type": part.get_content_type(),
                 "filename": filename,
+                "pages": len(_PDF_PAGE.findall(data)),
             }
     return {"fields": fields, **summary}
 
@@ -1109,6 +1151,67 @@ def _pieces(text: str) -> list[str]:
     return [text[start : start + size] for start in range(0, len(text), size)]
 
 
+def _projection_target(body: Mapping[str, object]) -> tuple[Agent, str] | None:
+    """Tell whether a model request is projection's, and for which window.
+
+    Parameters
+    ----------
+    body
+        The model request's JSON body.
+
+    Returns
+    -------
+    tuple[Agent, str] | None
+        ``projector`` and the window ID for a request that fills or reviews a window,
+        or ``None`` for another step's request.
+    """
+
+    for value in _strings(body):
+        match = _PROJECTION_LINE.match(value)
+        if match is not None:
+            return "projector", match[1]
+    return None
+
+
+def _request_size(
+    *, body: Mapping[str, object], file_pages: Mapping[str, int], target: _Target
+) -> "RequestSize":
+    """Measure what a model request carries.
+
+    Parameters
+    ----------
+    body
+        The model request's JSON body.
+    file_pages
+        The page count of each uploaded file the provider holds, by file ID.
+    target
+        The request's agent and what it is about.
+
+    Returns
+    -------
+    RequestSize
+        The request's agent, the agent it reviews, the PDF pages of the files it
+        names and the images it holds.
+    """
+
+    def images(value: object) -> int:
+        """Count the image parts of a body or any part of it."""
+
+        if isinstance(value, dict):
+            own = 1 if value.get("type") in {"image", "input_image"} else 0
+            return own + sum(images(item) for item in value.values())
+        if isinstance(value, list):
+            return sum(images(item) for item in value)
+        return 0
+
+    return RequestSize(
+        agent=target.agent,
+        images=images(body),
+        pdf_pages=sum(file_pages.get(file_id, 0) for file_id in _file_ids(body)),
+        reviews=target.reviews,
+    )
+
+
 def _request_target(body: Mapping[str, object]) -> _Target:
     """Tell which step, agent and page a model request is for.
 
@@ -1125,10 +1228,11 @@ def _request_target(body: Mapping[str, object]) -> _Target:
         requests.
     """
 
-    # The domain schema's lines are looked for first, since its requests carry the
-    # document's printed text, which another step's line could appear in.
+    # Projection's and the domain schema's lines are looked for first, since their
+    # requests carry the document's printed text, which another step's line could
+    # appear in. Projection's line is matched only at the start of a text.
     text = json.dumps(body, ensure_ascii=False)
-    found = _schema_target(text) or _assembly_target(text)
+    found = _projection_target(body) or _schema_target(text) or _assembly_target(text)
     if found is not None:
         worker, about = found
         reviewing = _ANSWER_VERIFIER_TEXT in text
@@ -1294,8 +1398,8 @@ class RecordedRequest:
     ``x-stainless-read-timeout`` header, or ``None`` without that header."""
 
     reviews: Agent | None
-    """For an assembly, translation or domain schema verifier request, the agent whose
-    answer it reviews; otherwise ``None``."""
+    """For an assembly, translation, domain schema or projection verifier request, the
+    agent whose answer it reviews; otherwise ``None``."""
 
     route: Route | None
     """What the request did, or ``None`` for a path the server does not answer."""
@@ -1304,10 +1408,10 @@ class RecordedRequest:
     """The HTTP status the server replied with."""
 
     target: str | None
-    """For an assembly, translation or domain schema request, what it is about: the
-    chain's unit ID, ``break <i>`` for the decision on the break after page index i,
-    ``outline``, ``batch <n>`` for a plain-version or translation batch, ``proposal``
-    or ``mapping``; otherwise ``None``."""
+    """For an assembly, translation, domain schema or projection request, what it is
+    about: the chain's unit ID, ``break <i>`` for the decision on the break after page
+    index i, ``outline``, ``batch <n>`` for a plain-version or translation batch,
+    ``proposal``, ``mapping``, or the window ID; otherwise ``None``."""
 
     @property
     def file_ids(self) -> list[str]:
@@ -1328,6 +1432,25 @@ class RecordedRequest:
         return _strings(self.body) if self.route == "model" else []
 
 
+@dataclass(frozen=True)
+class RequestSize:
+    """What one model request carries, for the caller's ``too_long`` test."""
+
+    agent: Agent | None
+    """The agent the request came from, as `RecordedRequest.agent` gives it."""
+
+    images: int
+    """How many images the request holds, such as a chain request's page images."""
+
+    pdf_pages: int
+    """How many pages the uploaded PDFs it names have together; 0 for a request that
+    carries no PDF."""
+
+    reviews: Agent | None
+    """The agent whose answer a verifier request reviews, as `RecordedRequest.reviews`
+    gives it."""
+
+
 class MockProviders:
     """A stand-in for both providers' APIs, run on a loopback port in a thread.
 
@@ -1338,12 +1461,12 @@ class MockProviders:
         model request that names no page or break gets the next one; once they run
         out, the last one repeats.
     answer_verdicts
-        The verdicts of assembly's, translation's and the domain schema's verifiers,
-        by the agent whose answer they review (``arbiter``, ``joiner``, ``mapper``,
-        ``outliner``, ``proposer``, ``simplifier`` or ``translator``): one verdict, or
-        a list whose next item each verifier request for that agent gets, the last
-        one repeating. A verifier request with none here gets a verdict that passes
-        the answer.
+        The verdicts of assembly's, translation's, the domain schema's and
+        projection's verifiers, by the agent whose answer they review (``arbiter``,
+        ``joiner``, ``mapper``, ``outliner``, ``projector``, ``proposer``,
+        ``simplifier`` or ``translator``): one verdict, or a list whose next item each
+        verifier request for that agent gets, the last one repeating. A verifier
+        request with none here gets a verdict that passes the answer.
     chain_answers
         Assembly's chain answers, by the chain's unit ID, such as ``u-p0000-018``: one
         answer, or a list whose next item each request for that chain gets, the last
@@ -1387,6 +1510,10 @@ class MockProviders:
         The survey verifier's verdicts. Each survey verifier request gets the next
         one; once they run out, the last one repeats. A survey verifier request with
         none here gets HTTP 400.
+    too_long
+        Tells from a model request's `RequestSize` whether it is longer than the
+        model's context window. Such a request gets the provider's HTTP 400 for that,
+        and no answer is used up. With ``None``, no request is too long.
     input_tokens
         The input tokens each model reply reports.
     mapping_answers
@@ -1394,6 +1521,10 @@ class MockProviders:
         once they run out, the last one repeats. With none here, the reply leaves
         every section the request lists, and the text before the first heading when
         the request has some, out with a reason.
+    projection_answers
+        Projection's answers, by window ID, such as ``section:u-p0000-001``: one
+        answer, or a list whose next item each request for that window gets, the last
+        one repeating. A window with none here gets an answer whose value is null.
     proposal_answers
         The domain schema's proposal answers. Each proposal request gets the next one;
         once they run out, the last one repeats. With none here, the reply holds a
@@ -1442,8 +1573,10 @@ class MockProviders:
         plain_answers: Sequence[Answer] = (),
         plain_texts: Mapping[str, str] | None = None,
         port: int = 0,
+        projection_answers: Mapping[str, Answer | Sequence[Answer]] | None = None,
         proposal_answers: Sequence[Answer] = (),
         survey_verdicts: Sequence[Answer] = (),
+        too_long: Callable[[RequestSize], bool] | None = None,
         translation_answers: Sequence[Answer] = (),
         translation_texts: Mapping[str, str] | None = None,
         verbose: bool = False,
@@ -1466,6 +1599,10 @@ class MockProviders:
         )
         step_answers[("mapper", "mapping")] = _answer_list(mapping_answers)
         step_answers[("outliner", "outline")] = _answer_list(outline_answers)
+        step_answers.update(
+            (("projector", window), _answer_list(given))
+            for window, given in (projection_answers or {}).items()
+        )
         step_answers[("proposer", "proposal")] = _answer_list(proposal_answers)
         step_answers[("simplifier", None)] = _answer_list(plain_answers)
         step_answers[("translator", None)] = _answer_list(translation_answers)
@@ -1489,6 +1626,10 @@ class MockProviders:
         self._step_answers = step_answers
         self._step_answers_sent: Counter[tuple[str, str | None]] = Counter()
         self._faults: list[_Fault] = []
+        self._file_pages: dict[Provider, dict[str, int]] = {
+            "anthropic": {},
+            "openai": {},
+        }
         self._files: dict[Provider, set[str]] = {"anthropic": set(), "openai": set()}
         self._lock = threading.Lock()
         self._model_request_seen = threading.Event()
@@ -1498,6 +1639,7 @@ class MockProviders:
         self._survey_verdicts = [_answer_text(item) for item in survey_verdicts]
         self._survey_verdicts_sent = 0
         self._thread: threading.Thread | None = None
+        self._too_long = too_long
         self._translation_texts = dict(translation_texts or {})
         self._usage = (input_tokens, output_tokens)
         self.delay_seconds = delay_seconds
@@ -1640,7 +1782,8 @@ class MockProviders:
         Returns
         -------
         _Reply
-            HTTP 404 naming the first file ID the server does not hold, or else the
+            HTTP 404 naming the first file ID the server does not hold, HTTP 400 for
+            a request the caller's ``too_long`` test finds too long, or else the
             answer for an assembly or translation request, the break's next answer
             for a page-break request, the page's answer for a page extraction
             request, the next survey verdict for a survey verifier request, or the
@@ -1659,6 +1802,16 @@ class MockProviders:
             )
 
         target = _request_target(body)
+        size = _request_size(
+            body=body, file_pages=self._file_pages[provider], target=target
+        )
+        if self._too_long is not None and self._too_long(size):
+            return _error(
+                code="context_length_exceeded",
+                message=_CONTEXT_WINDOW_MESSAGES[provider],
+                provider=provider,
+                status=400,
+            )
         agent = target.agent
         if target.target is not None:
             answer, wanted = self._step_answer(body=body, target=target)
@@ -1693,12 +1846,12 @@ class MockProviders:
             return reply
         return _streamed(drop=self._take_drop(), provider=provider, reply=reply)
 
-    def _step_answer(
+    def _step_answer(  # noqa: PLR0911 - one return for each kind of agent
         self, *, body: Mapping[str, object], target: _Target
     ) -> tuple[str | None, str]:
         """Answer a later step's request. Call with the lock held.
 
-        A later step is assembly, translation or the domain schema.
+        A later step is assembly, translation, the domain schema or projection.
 
         Parameters
         ----------
@@ -1713,7 +1866,8 @@ class MockProviders:
             The answer, or ``None`` when the caller gave none for a chain, decision or
             outline request, and what was wanted, for the error message. A proposal or
             mapping request with no answer from the caller gets one made from the
-            outline sections it lists.
+            outline sections it lists, and a projection request one whose value is
+            null.
         """
 
         agent = str(target.agent)
@@ -1733,6 +1887,13 @@ class MockProviders:
             return (
                 self._texts_answer(agent=agent, body=body) if given is None else given
             ), agent
+        if agent == "projector":
+            given = _next_answer(
+                answers=self._step_answers,
+                key=(agent, target.target),
+                sent=self._step_answers_sent,
+            )
+            return (_answer_text(_PROJECTION_NONE) if given is None else given), agent
         if agent in ("mapper", "proposer"):
             given = _next_answer(
                 answers=self._step_answers,
@@ -1912,7 +2073,9 @@ class MockProviders:
         fields = cast("dict[str, str]", body["fields"])
         make = _anthropic_file if provider == "anthropic" else _openai_file
         reply = make(fields=fields, upload=body)
-        self._files[provider].add(str(reply.payload["id"]))
+        file_id = str(reply.payload["id"])
+        self._files[provider].add(file_id)
+        self._file_pages[provider][file_id] = cast("int", body["pages"])
         return reply
 
     def add_fault(

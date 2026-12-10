@@ -162,10 +162,10 @@ def _array_item(node: _Node, *, schema: _Node) -> _Node | None:
     """
 
     item = node.get("items")
-    if "array" not in _types(node) or not isinstance(item, Mapping):
+    if "array" not in node_types(node) or not isinstance(item, Mapping):
         return None
     _, item = _follow_refs("", node=item, schema=schema)
-    return item if "object" in _types(item) else None
+    return item if "object" in node_types(item) else None
 
 
 def _before_first_heading(document: DocumentFile) -> list[str]:
@@ -261,7 +261,7 @@ def _children(pointer: str, *, node: _Node, root: bool) -> list[tuple[str, _Node
         if key == "properties" or (key == "$defs" and root):
             if isinstance(value, dict):
                 children.extend(
-                    (f"{pointer}/{key}/{_escape(name)}", child)
+                    (f"{pointer}/{key}/{escape(name)}", child)
                     for name, child in value.items()
                     if isinstance(child, dict)
                 )
@@ -368,7 +368,7 @@ def _convert(value: Any, *, pointer: str, problems: list[str]) -> JsonValue:  # 
             if name in converted and name not in repeated:
                 repeated.append(name)
             converted[name] = _convert(
-                child, pointer=f"{pointer}/{_escape(name)}", problems=problems
+                child, pointer=f"{pointer}/{escape(name)}", problems=problems
             )
         where = "the top-level object" if not pointer else f"the object at {pointer}"
         problems.extend(
@@ -504,28 +504,6 @@ def _enum_value(value: JsonValue) -> bool:
     return value is None or isinstance(value, str | int)
 
 
-def _escape(name: str) -> str:
-    """Escape a name for a JSON Pointer.
-
-    Parameters
-    ----------
-    name
-        A property or ``$defs`` name.
-
-    Returns
-    -------
-    str
-        The name with ``~`` written ``~0`` and ``/`` written ``~1``.
-
-    Examples
-    --------
-    >>> _escape("a/b~c")
-    'a~1b~0c'
-    """
-
-    return name.replace("~", "~0").replace("/", "~1")
-
-
 def _failure(  # noqa: PLR0913 - each detail a failure can name
     check: SchemaCheckName,
     message: str,
@@ -603,10 +581,10 @@ def _follow_refs(pointer: str, *, node: _Node, schema: _Node) -> tuple[str, _Nod
         if not isinstance(ref, str) or ref in seen:
             return pointer, node
         seen.add(ref)
-        target = _ref_target(ref, schema=schema)
+        target = ref_target(ref, schema=schema)
         if target is None:
             return pointer, node
-        pointer, node = _ref_pointer(ref), target
+        pointer, node = ref_pointer(ref), target
 
 
 def _items_problems(value: JsonValue) -> list[str]:
@@ -815,15 +793,15 @@ def _links(schema: _Node) -> dict[str, list[str]]:
     """
 
     links: dict[str, list[str]] = {}
-    for pointer, node in _schema_nodes(schema):
+    for pointer, node in schema_nodes(schema):
         targets = [child for child, _ in _children(pointer, node=node, root=False)]
         ref = node.get("$ref")
         if (
             isinstance(ref, str)
             and ref != "#"
-            and _ref_target(ref, schema=schema) is not None
+            and ref_target(ref, schema=schema) is not None
         ):
-            targets.append(_ref_pointer(ref))
+            targets.append(ref_pointer(ref))
         links[pointer] = targets
     return links
 
@@ -919,7 +897,7 @@ def _printed_key_problems(field: _Node) -> list[str]:
         ``x-verbatim: true`` nor an ``enum``.
     """
 
-    types = _types(field)
+    types = node_types(field)
     enum = field.get("enum")
     problems = []
     if not types:
@@ -967,7 +945,7 @@ def _record_types(schema: _Node) -> set[str]:
     """
 
     names: set[str] = set()
-    for pointer, node in _schema_nodes(schema):
+    for pointer, node in schema_nodes(schema):
         items = node.get("items")
         if (
             _array_item(node, schema=schema) is not None
@@ -981,37 +959,11 @@ def _record_types(schema: _Node) -> set[str]:
             if name == "other_text" or not isinstance(child, dict):
                 continue
             pointer, node = _follow_refs(
-                f"/properties/{_escape(name)}", node=child, schema=schema
+                f"/properties/{escape(name)}", node=child, schema=schema
             )
-            if "object" in _types(node):
+            if "object" in node_types(node):
                 names.add(pointer)
     return names
-
-
-def _ref_pointer(ref: str) -> str:
-    """Give the JSON Pointer of the node a ``$ref`` names.
-
-    Parameters
-    ----------
-    ref
-        A ``$ref`` that names a node: ``#`` or ``#/$defs/<name>``.
-
-    Returns
-    -------
-    str
-        ``""`` for ``#``, else ``/$defs/`` and the entry's name, escaped as in the
-        pointers of `_schema_nodes`.
-
-    Examples
-    --------
-    >>> _ref_pointer("#/$defs/a~1b")
-    '/$defs/a~1b'
-    """
-
-    if ref == "#":
-        return ""
-    name = ref.removeprefix("#/$defs/").replace("~1", "/").replace("~0", "~")
-    return f"/$defs/{_escape(name)}"
 
 
 def _ref_problems(value: JsonValue, *, schema: _Node) -> list[str]:
@@ -1031,39 +983,12 @@ def _ref_problems(value: JsonValue, *, schema: _Node) -> list[str]:
         of the root's ``$defs``.
     """
 
-    if isinstance(value, str) and _ref_target(value, schema=schema) is not None:
+    if isinstance(value, str) and ref_target(value, schema=schema) is not None:
         return []
     return [
         f'"$ref" {json_line(value)} names no schema. Use "#" for the root, or '
         '"#/$defs/<name>" for an entry of the root\'s "$defs"'
     ]
-
-
-def _ref_target(ref: str, *, schema: _Node) -> _Node | None:
-    """Find the node a ``$ref`` names.
-
-    Parameters
-    ----------
-    ref
-        The reference.
-    schema
-        The whole schema.
-
-    Returns
-    -------
-    _Node | None
-        The root for ``#``, the entry of the root's ``$defs`` for
-        ``#/$defs/<name>``, or ``None`` when the reference names no node.
-    """
-
-    if ref == "#":
-        return schema
-    name = ref.removeprefix("#/$defs/")
-    defs = schema.get("$defs")
-    if name == ref or "/" in name or not isinstance(defs, dict):
-        return None
-    target = defs.get(name.replace("~1", "/").replace("~0", "~"))
-    return target if isinstance(target, dict) else None
 
 
 def _required_problems(value: JsonValue, *, node: _Node) -> list[str]:
@@ -1099,39 +1024,6 @@ def _required_problems(value: JsonValue, *, node: _Node) -> list[str]:
         if not isinstance(properties, dict) or name not in properties
     )
     return problems
-
-
-def _schema_nodes(schema: _Node) -> list[tuple[str, _Node]]:
-    """List every schema node with its JSON Pointer, root first, in document order.
-
-    Parameters
-    ----------
-    schema
-        The whole schema.
-
-    Returns
-    -------
-    list[tuple[str, _Node]]
-        Each node and its JSON Pointer, ``""`` for the root. ``$ref`` is not
-        followed, so each node is listed once.
-
-    Examples
-    --------
-    >>> schema = {
-    ...     "type": "object",
-    ...     "properties": {"a/b": {"type": "array", "items": {"type": "string"}}},
-    ... }
-    >>> [pointer for pointer, _ in _schema_nodes(schema)]
-    ['', '/properties/a~1b', '/properties/a~1b/items']
-    """
-
-    nodes: list[tuple[str, _Node]] = []
-    stack: list[tuple[str, _Node]] = [("", schema)]
-    while stack:
-        pointer, node = stack.pop()
-        nodes.append((pointer, node))
-        stack.extend(reversed(_children(pointer, node=node, root=node is schema)))
-    return nodes
 
 
 def _shape(value: JsonValue) -> JsonValue:
@@ -1217,28 +1109,6 @@ def _type_problems(value: JsonValue) -> list[str]:
     return []
 
 
-def _types(node: _Node) -> list[str]:
-    """List the JSON types a node's ``type`` names.
-
-    Parameters
-    ----------
-    node
-        The node.
-
-    Returns
-    -------
-    list[str]
-        The type, or the strings of its list; empty when it has none.
-    """
-
-    value = node.get("type")
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, list):
-        return [name for name in value if isinstance(name, str)]
-    return []
-
-
 def _where(pointer: str) -> str:
     """Name a schema node in a message.
 
@@ -1317,7 +1187,7 @@ def check_enums(schema: _Node, *, printed: Sequence[str]) -> list[CheckFailure]:
     # part of one printed text.
     haystack = "\n".join(_comparable(text) for text in printed)
     failures = []
-    for pointer, node in _schema_nodes(schema):
+    for pointer, node in schema_nodes(schema):
         values = node.get("enum")
         if not isinstance(values, list):
             continue
@@ -1359,7 +1229,7 @@ def check_keys(schema: _Node) -> list[CheckFailure]:
     """
 
     failures = []
-    for pointer, node in _schema_nodes(schema):
+    for pointer, node in schema_nodes(schema):
         item = _array_item(node, schema=schema)
         if item is not None:
             problems = _key_problems(node, item=item)
@@ -1405,7 +1275,7 @@ def check_keywords(schema: _Node) -> list[CheckFailure]:
         failures.append(
             _failure("keywords", 'at the root, "type" must be "object"', path="")
         )
-    for pointer, node in _schema_nodes(schema):
+    for pointer, node in schema_nodes(schema):
         for key, value in node.items():
             if key.startswith("x-"):
                 continue
@@ -1451,7 +1321,7 @@ def check_other_text(schema: _Node) -> list[CheckFailure]:
                 path="",
             )
         )
-    for pointer, node in _schema_nodes(schema):
+    for pointer, node in schema_nodes(schema):
         properties = node.get("properties")
         if not isinstance(properties, dict) or "other_text" not in properties:
             continue
@@ -1547,7 +1417,7 @@ def check_paths(answer: _Answer, *, schema: _Node) -> list[CheckFailure]:
         the text before the first heading, then the sections, then the parts.
     """
 
-    nodes = {pointer for pointer, _ in _schema_nodes(schema)}
+    nodes = {pointer for pointer, _ in schema_nodes(schema)}
     hint = (
         'Give the JSON Pointer of a node, such as "/properties/<name>" or '
         '"/properties/<name>/items"'
@@ -1612,7 +1482,7 @@ def check_printed_keys(schema: _Node) -> list[CheckFailure]:
     """
 
     failures = []
-    for pointer, node in _schema_nodes(schema):
+    for pointer, node in schema_nodes(schema):
         item = _array_item(node, schema=schema)
         keys = node.get("x-key")
         properties = None if item is None else item.get("properties")
@@ -1692,7 +1562,7 @@ def check_reach(answer: ProposalAnswer) -> list[CheckFailure]:
             "content fills it to it or to a node inside it",
             path=pointer,
         )
-        for pointer, _ in _schema_nodes(schema)
+        for pointer, _ in schema_nodes(schema)
         if pointer in record_types and pointer not in reached
     ]
 
@@ -1844,7 +1714,7 @@ def check_verbatim(schema: _Node) -> list[CheckFailure]:
     """
 
     failures = []
-    for pointer, node in _schema_nodes(schema):
+    for pointer, node in schema_nodes(schema):
         if "x-verbatim" not in node:
             continue
         if node["x-verbatim"] is not True:
@@ -1878,6 +1748,50 @@ CHECKS: dict[SchemaCheckName, Callable[..., list[CheckFailure]]] = {
     "paths": check_paths,
     "reach": check_reach,
 }
+
+
+def escape(name: str) -> str:
+    """Escape a name for a JSON Pointer.
+
+    Parameters
+    ----------
+    name
+        A property or ``$defs`` name.
+
+    Returns
+    -------
+    str
+        The name with ``~`` written ``~0`` and ``/`` written ``~1``.
+
+    Examples
+    --------
+    >>> escape("a/b~c")
+    'a~1b~0c'
+    """
+
+    return name.replace("~", "~0").replace("/", "~1")
+
+
+def node_types(node: _Node) -> list[str]:
+    """List the JSON types a node's ``type`` names.
+
+    Parameters
+    ----------
+    node
+        The node.
+
+    Returns
+    -------
+    list[str]
+        The type, or the strings of its list; empty when it has none.
+    """
+
+    value = node.get("type")
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [name for name in value if isinstance(name, str)]
+    return []
 
 
 def read_schema_file(path: Path) -> tuple[dict[str, JsonValue] | None, list[str]]:
@@ -1917,6 +1831,59 @@ def read_schema_file(path: Path) -> tuple[dict[str, JsonValue] | None, list[str]
     if not isinstance(value, dict):
         problems.append(f"the top level is {_json_type(value)}, not an object")
     return None, problems
+
+
+def ref_pointer(ref: str) -> str:
+    """Give the JSON Pointer of the node a ``$ref`` names.
+
+    Parameters
+    ----------
+    ref
+        A ``$ref`` that names a node: ``#`` or ``#/$defs/<name>``.
+
+    Returns
+    -------
+    str
+        ``""`` for ``#``, else ``/$defs/`` and the entry's name, escaped as in the
+        pointers of `schema_nodes`.
+
+    Examples
+    --------
+    >>> ref_pointer("#/$defs/a~1b")
+    '/$defs/a~1b'
+    """
+
+    if ref == "#":
+        return ""
+    name = ref.removeprefix("#/$defs/").replace("~1", "/").replace("~0", "~")
+    return f"/$defs/{escape(name)}"
+
+
+def ref_target(ref: str, *, schema: _Node) -> _Node | None:
+    """Find the node a ``$ref`` names.
+
+    Parameters
+    ----------
+    ref
+        The reference.
+    schema
+        The whole schema.
+
+    Returns
+    -------
+    _Node | None
+        The root for ``#``, the entry of the root's ``$defs`` for
+        ``#/$defs/<name>``, or ``None`` when the reference names no node.
+    """
+
+    if ref == "#":
+        return schema
+    name = ref.removeprefix("#/$defs/")
+    defs = schema.get("$defs")
+    if name == ref or "/" in name or not isinstance(defs, dict):
+        return None
+    target = defs.get(name.replace("~1", "/").replace("~0", "~"))
+    return target if isinstance(target, dict) else None
 
 
 def retry_message(failures: Mapping[SchemaCheckName, list[CheckFailure]]) -> str:
@@ -2004,3 +1971,36 @@ def run_proposal_checks(
         "paths": check_paths(answer, schema=schema),
         "reach": check_reach(answer),
     }
+
+
+def schema_nodes(schema: _Node) -> list[tuple[str, _Node]]:
+    """List every schema node with its JSON Pointer, root first, in document order.
+
+    Parameters
+    ----------
+    schema
+        The whole schema.
+
+    Returns
+    -------
+    list[tuple[str, _Node]]
+        Each node and its JSON Pointer, ``""`` for the root. ``$ref`` is not
+        followed, so each node is listed once.
+
+    Examples
+    --------
+    >>> schema = {
+    ...     "type": "object",
+    ...     "properties": {"a/b": {"type": "array", "items": {"type": "string"}}},
+    ... }
+    >>> [pointer for pointer, _ in schema_nodes(schema)]
+    ['', '/properties/a~1b', '/properties/a~1b/items']
+    """
+
+    nodes: list[tuple[str, _Node]] = []
+    stack: list[tuple[str, _Node]] = [("", schema)]
+    while stack:
+        pointer, node = stack.pop()
+        nodes.append((pointer, node))
+        stack.extend(reversed(_children(pointer, node=node, root=node is schema)))
+    return nodes
