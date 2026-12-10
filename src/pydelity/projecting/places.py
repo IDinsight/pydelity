@@ -29,12 +29,17 @@ cite where a value or the key of a record holding the window's content is printe
 
 - the headings above its units that it does not hold;
 - the headings of the nearest records before and after it in each array whose items
-  hold its node, when none of its units sits in a section placed at those items, and
-  always for an array whose items are told apart by key fields;
+  hold its node, when none of its units belongs to a record section of that array,
+  and always for an array whose items are told apart by key fields;
 - the page furniture printed on its units' pages.
 
 A node inside a ``$defs`` entry is inside the items of each array whose items lead to
-that entry through ``$ref``.
+that entry through ``$ref``. An array's record sections are the sections placed at its
+``items`` node or at a node that node leads to through ``$ref``, or through an
+``anyOf`` choice and its own ``$ref`` chain. Their heading units are the array's
+record headings. A window's record headings, for each array whose items hold its
+node, are those of the array that are in the window's context. A record above the
+window's node cites one of them, so that it joins the record it belongs to.
 
 A path holds another when it equals it or is a prefix of it that ends where a pointer
 segment ends, as written: ``/properties/a`` holds ``/properties/a/items``, not
@@ -141,11 +146,9 @@ class _Layout:
     positions
         Each unit's place in reading order, by ID, from `unit_positions`.
     records
-        The heading units of the sections placed at each ``items`` node, in reading
-        order, by the node's JSON Pointer.
-    sections
-        The path each section's entry gives, by the section's heading unit, for the
-        heading units in the reading flow whose entry gives one.
+        Each array's record headings, the heading units of its record sections, in
+        reading order, by the JSON Pointer of the array's ``items`` node, from
+        `_record_headings`.
     units
         Every unit, page furniture included, by ID.
     """
@@ -156,7 +159,6 @@ class _Layout:
     placements: Mapping[str, "Placement"]
     positions: Mapping[str, tuple[int, ...]]
     records: Mapping[str, Sequence[str]]
-    sections: Mapping[str, str]
     units: Mapping[str, Unit]
 
 
@@ -280,6 +282,11 @@ class Window:
         unit of the window whose node differs from ``path``, by unit ID.
     path
         The JSON Pointer of the schema node the window fills, ``""`` for the root.
+    record_headings
+        For each array whose items hold the window's node and that has record
+        headings in ``context``, those headings in reading order, by the JSON Pointer
+        of the array's ``items`` node. A record above the window's node that is an
+        item of such an array cites one of them.
     units
         The window's units, in reading order.
     """
@@ -294,6 +301,7 @@ class Window:
     id: str
     nodes: dict[str, str]
     path: str
+    record_headings: dict[str, tuple[str, ...]]
     units: tuple[str, ...]
 
 
@@ -386,12 +394,12 @@ def _context(
     tuple[str, ...]
         With no unit of the window, first, in reading order, the heading units named
         in the units' ``section_path``s that are in the reading flow, and for each
-        array in ``holding``, the heading unit of the nearest section placed at its
-        items before the window's first unit and of the nearest one after its last
-        unit. The array's headings are given when no section a unit of the window
-        belongs to is placed at those items, and always for an array whose items
-        are told apart by key fields. Then each unit of page furniture printed on a
-        page of the window's units, in ``document.furniture`` order.
+        array in ``holding``, the heading unit of the nearest of its record sections
+        before the window's first unit and of the nearest one after its last unit.
+        The array's headings are given when no section a unit of the window belongs
+        to is one of its record sections, and always for an array whose items are
+        told apart by key fields. Then each unit of page furniture printed on a page
+        of the window's units, in ``document.furniture`` order.
     """
 
     inside = set(unit_ids)
@@ -402,24 +410,22 @@ def _context(
         for heading in units[unit_id].section_path
         if heading in layout.flow
     }
-    held = {
-        layout.sections[heading]
+    belongs = {
+        heading
         for unit_id in unit_ids
         for heading in (
             *units[unit_id].section_path,
             layout.placements[unit_id].section,
         )
-        if heading is not None and heading in layout.sections
+        if heading is not None
     }
     first, last = layout.positions[unit_ids[0]], layout.positions[unit_ids[-1]]
     for items in holding:
-        if items not in held or items in layout.keyed:
+        records = layout.records.get(items, ())
+        if items in layout.keyed or belongs.isdisjoint(records):
             headings.update(
                 _nearest_records(
-                    layout.records.get(items, ()),
-                    first=first,
-                    last=last,
-                    positions=layout.positions,
+                    records, first=first, last=last, positions=layout.positions
                 )
             )
 
@@ -781,29 +787,25 @@ def _layout(
     -------
     _Layout
         The reading flow, the page furniture, the arrays told apart by key fields,
-        the placements, positions and units by ID, and the sections placed at each
-        schema node.
+        the placements, positions and units by ID, and each array's record
+        headings.
     """
 
     flow = {unit.id: unit for unit in document.units}
+    # Follows the reading flow, so each array's record headings are in reading order.
     sections = {
         heading: entry.path
         for heading in flow
         if (entry := entries.get(f"section:{heading}")) is not None
         and entry.path is not None
     }
-    records: dict[str, list[str]] = {}
-    # `sections` follows the reading flow, so each list is in reading order.
-    for heading, path in sections.items():
-        records.setdefault(path, []).append(heading)
     return _Layout(
         flow=flow,
         furniture=tuple(document.furniture),
         keyed=_keyed_items(schema),
         placements={placement.unit: placement for placement in placements},
         positions=positions,
-        records=records,
-        sections=sections,
+        records=_record_headings(schema, sections=sections),
         units={unit.id: unit for unit in [*document.units, *document.furniture]},
     )
 
@@ -815,13 +817,12 @@ def _nearest_records(
     last: tuple[int, ...],
     positions: Mapping[str, tuple[int, ...]],
 ) -> list[str]:
-    """Find the nearest sections placed at an array's items around a window.
+    """Find the nearest record sections of an array around a window.
 
     Parameters
     ----------
     records
-        The heading units of the sections placed at the array's ``items`` node, in
-        reading order.
+        The array's record headings, in reading order.
     first
         The position of the window's first unit, from `unit_positions`.
     last
@@ -920,6 +921,119 @@ def _pages(sources: Iterable[Source], *, fallback: tuple[int, ...]) -> tuple[int
 
     pages = tuple(sorted({source.page_index for source in sources}))
     return pages or fallback
+
+
+def _record_headings(
+    schema: _Node, *, sections: Mapping[str, str]
+) -> dict[str, list[str]]:
+    """Find each array's record headings, the heading units of its record sections.
+
+    Parameters
+    ----------
+    schema
+        The domain schema in use.
+    sections
+        The path each section's entry gives, by the section's heading unit, in
+        reading order.
+
+    Returns
+    -------
+    dict[str, list[str]]
+        For each array whose record sections are not empty, the heading units of the
+        sections placed at its ``items`` node or at a node that node leads to, from
+        `_record_nodes`, in reading order, by the ``items`` node's JSON Pointer.
+
+    Examples
+    --------
+    >>> schema = {
+    ...     "type": "object",
+    ...     "properties": {
+    ...         "lessons": {"type": "array", "items": {"$ref": "#/$defs/lesson"}},
+    ...     },
+    ...     "$defs": {"lesson": {"type": "object"}},
+    ... }
+    >>> _record_headings(
+    ...     schema,
+    ...     sections={
+    ...         "h1": "/$defs/lesson",
+    ...         "h2": "",
+    ...         "h3": "/properties/lessons/items",
+    ...     },
+    ... )
+    {'/properties/lessons/items': ['h1', 'h3']}
+    """
+
+    nodes = dict(schema_nodes(schema))
+    found: dict[str, list[str]] = {}
+    for pointer, node in nodes.items():
+        if not pointer.endswith(_ITEMS) or pointer.removesuffix(_ITEMS) not in nodes:
+            continue
+        reached = _record_nodes(pointer, node=node, schema=schema)
+        headings = [heading for heading, path in sections.items() if path in reached]
+        if headings:
+            found[pointer] = headings
+    return found
+
+
+def _record_nodes(pointer: str, *, node: _Node, schema: _Node) -> set[str]:
+    """List the nodes an array's ``items`` node leads to, where its records are placed.
+
+    Parameters
+    ----------
+    pointer
+        The ``items`` node's JSON Pointer.
+    node
+        The ``items`` node.
+    schema
+        The domain schema in use.
+
+    Returns
+    -------
+    set[str]
+        The ``items`` node's JSON Pointer, and that of each node it leads to through
+        ``$ref``, or through an ``anyOf`` choice and its own ``$ref`` chain and
+        ``anyOf`` in turn. The search stops at a node reached before.
+
+    Examples
+    --------
+    >>> schema = {
+    ...     "type": "object",
+    ...     "properties": {
+    ...         "blocks": {
+    ...             "type": "array",
+    ...             "items": {"anyOf": [{"$ref": "#/$defs/a"}, {"type": "null"}]},
+    ...         },
+    ...     },
+    ...     "$defs": {"a": {"$ref": "#/$defs/b"}, "b": {"type": "object"}},
+    ... }
+    >>> items = schema["properties"]["blocks"]["items"]
+    >>> for found in sorted(
+    ...     _record_nodes("/properties/blocks/items", node=items, schema=schema)
+    ... ):
+    ...     print(found)
+    /$defs/a
+    /$defs/b
+    /properties/blocks/items
+    /properties/blocks/items/anyOf/0
+    /properties/blocks/items/anyOf/1
+    """
+
+    reached: set[str] = set()
+    stack = [(pointer, node)]
+    while stack:
+        at, current = stack.pop()
+        if at in reached:
+            continue
+        reached.add(at)
+        ref = current.get("$ref")
+        target = ref_target(ref, schema=schema) if isinstance(ref, str) else None
+        if isinstance(ref, str) and target is not None:
+            stack.append((ref_pointer(ref), target))
+        choices = current.get("anyOf")
+        for index, choice in enumerate(choices if isinstance(choices, list) else []):
+            if isinstance(choice, Mapping):
+                stack.append((f"{at}/anyOf/{index}", choice))
+    return reached
 
 
 def _ref_entries(node: _Node, *, schema: _Node) -> list[str]:
@@ -1235,6 +1349,50 @@ def _window_entries(
     return chosen
 
 
+def _window_records(
+    context: Sequence[str],
+    *,
+    holding: Sequence[str],
+    records: Mapping[str, Sequence[str]],
+) -> dict[str, tuple[str, ...]]:
+    """Find a window's record headings in its context.
+
+    Parameters
+    ----------
+    context
+        The window's context, from `_context`.
+    holding
+        The ``items`` nodes of the arrays whose items hold the window's node, from
+        `_holding_items`.
+    records
+        Each array's record headings, by its ``items`` node, from
+        `_record_headings`.
+
+    Returns
+    -------
+    dict[str, tuple[str, ...]]
+        For each array in ``holding`` with record headings in ``context``, those
+        headings in the context's order, by the array's ``items`` node.
+
+    Examples
+    --------
+    >>> _window_records(
+    ...     ["h1", "h2", "u-p0003-001"],
+    ...     holding=["/properties/lessons/items", "/properties/notes/items"],
+    ...     records={"/properties/lessons/items": ["h0", "h2", "h5"]},
+    ... )
+    {'/properties/lessons/items': ('h2',)}
+    """
+
+    found: dict[str, tuple[str, ...]] = {}
+    for items in holding:
+        headings = set(records.get(items, ()))
+        listed = tuple(heading for heading in context if heading in headings)
+        if listed:
+            found[items] = listed
+    return found
+
+
 def document_places(document: DocumentFile) -> dict[str, Place]:
     """List every place in ``document.json``, page furniture included.
 
@@ -1319,26 +1477,30 @@ def make_windows(
             path, defs_items=defs_items, nodes=nodes, seen=frozenset()
         )
         chunks = _chunks(unit_ids, sizes=sizes)
-        windows.extend(
-            Window(
-                chars=sum(sizes[unit_id] for unit_id in chunk),
-                chunk=number,
-                chunks=len(chunks),
-                context=_context(chunk, holding=holding, layout=layout),
-                entry=entry_id,
-                entry_units=tuple(unit_ids),
-                heading_path=entry.heading_path,
-                id=entry_id if len(chunks) == 1 else f"{entry_id}#{number}",
-                nodes={
-                    unit_id: node
-                    for unit_id in chunk
-                    if (node := layout.placements[unit_id].path or path) != path
-                },
-                path=path,
-                units=tuple(chunk),
+        for number, chunk in enumerate(chunks, start=1):
+            context = _context(chunk, holding=holding, layout=layout)
+            windows.append(
+                Window(
+                    chars=sum(sizes[unit_id] for unit_id in chunk),
+                    chunk=number,
+                    chunks=len(chunks),
+                    context=context,
+                    entry=entry_id,
+                    entry_units=tuple(unit_ids),
+                    heading_path=entry.heading_path,
+                    id=entry_id if len(chunks) == 1 else f"{entry_id}#{number}",
+                    nodes={
+                        unit_id: node
+                        for unit_id in chunk
+                        if (node := layout.placements[unit_id].path or path) != path
+                    },
+                    path=path,
+                    record_headings=_window_records(
+                        context, holding=holding, records=layout.records
+                    ),
+                    units=tuple(chunk),
+                )
             )
-            for number, chunk in enumerate(chunks, start=1)
-        )
     return sorted(windows, key=lambda window: positions[window.units[0]])
 
 

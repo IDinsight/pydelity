@@ -67,12 +67,15 @@ inside the items of an array, give the items that the window's content belongs t
 context may hold the headings of the records printed around the window, and you may \
 use their key fields and places for the record the window's content belongs to. Above \
 the node, each object cites the context heading of its own record, not the window's \
-units. The context may also hold the page furniture printed on the window's pages, \
-such as running headers, footers, page tabs and page numbers. A field of the window's \
-content may take its value from it and cite it. Set value to null when nothing in the \
-window fills the node. Other requests fill the document's other windows, and code \
-merges the answers, matching items by their key fields or by the places they cite. So \
-give key fields exactly as the document prints them."""
+units. For an item of an array whose items are told apart by the places they cite, \
+that heading is one of the headings of that array's records in the context, the one \
+of the record the window's content belongs to. The context may also hold the page \
+furniture printed on the window's pages, such as running headers, footers, page tabs \
+and page numbers. A field of the window's content may take its value from it and cite \
+it. Set value to null when nothing in the window fills the node. Other requests fill \
+the document's other windows, and code merges the answers, matching items by their key \
+fields or by the places they cite. So give key fields exactly as the document prints \
+them."""
 
 # How the answer's checks are described to the model.
 _CHECKED = (

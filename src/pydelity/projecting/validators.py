@@ -50,7 +50,10 @@ Every answer and every verifier correction gets four checks, in this order:
 - ``places``: every place the answer names, in a citation, a copy or a quote's
   ``from``, is in ``document.json`` and in the window or its context.
 - ``citations``: every record at or below the target, and every record that is an
-  item of an array told apart by places, cites at least one place.
+  item of an array told apart by places, cites at least one place. A record above
+  every target that is an item of an array told apart by places also cites one of the
+  window's record headings for that array, when the window has any: the heading of
+  the record the window's content belongs to.
 - ``verbatim``: a copy names a place with exactly one printed text. A quote is not
   empty in the whitespace-free form, and it is part of the printed lines of the
   places it comes from, joined by line breaks in reading order, in that form or in
@@ -209,6 +212,9 @@ class _Walk:
     empty
         Whether a property's schema nodes allow an empty value by the fill's rule,
         by their JSON Pointers. Shared with the walks of single choices.
+    item_nodes
+        The JSON Pointer of the ``items`` node of each of an array's schema nodes
+        that has one, by the array's JSON Pointer.
     key_fields
         In an answer, the JSON Pointer of each key field of an item above the target,
         which may hold any value.
@@ -242,6 +248,7 @@ class _Walk:
     cited: "dict[str, Cited]" = field(default_factory=dict)
     complete: bool = False
     empty: dict[tuple[str, ...], bool] = field(default_factory=dict)
+    item_nodes: dict[str, tuple[str, ...]] = field(default_factory=dict)
     key_fields: set[str] = field(default_factory=set)
     missing: dict[tuple[str, str], list[tuple[str, _Node]]] = field(
         default_factory=dict
@@ -274,14 +281,16 @@ class _Walk:
         Returns
         -------
         AnswerWalk
-            The arrays, malformed copies and quotes, cited values, content above the
-            target, records only the window gives and problems found.
+            The arrays and their ``items`` nodes, malformed copies and quotes, cited
+            values, content above the target, records only the window gives and
+            problems found.
         """
 
         return AnswerWalk(
             arrays=dict(self.arrays),
             bad_forms=frozenset(self.bad_forms),
             cited=dict(self.cited),
+            item_nodes=dict(self.item_nodes),
             outside=tuple(self.outside),
             own_items=dict(self.own_items),
             problems=[
@@ -326,6 +335,9 @@ class AnswerWalk:
     cited
         Each record, copy and quote, by its JSON Pointer in the value, in the order
         reached.
+    item_nodes
+        The JSON Pointer of the ``items`` node of each of an array's schema nodes
+        that has one, by the array's JSON Pointer in the value.
     outside
         In an answer, the JSON Pointer of each string, number, boolean, copy or quote
         above the target, other than in a record's citations or a key field of an
@@ -342,6 +354,7 @@ class AnswerWalk:
     arrays: "dict[str, ArrayItems]"
     bad_forms: frozenset[str]
     cited: "dict[str, Cited]"
+    item_nodes: dict[str, tuple[str, ...]]
     outside: tuple[str, ...]
     own_items: dict[str, _OwnItem]
     problems: "list[Problem]"
@@ -1065,6 +1078,58 @@ def _fits(value: JsonValue, *, name: str) -> bool:
     return value is None if name == "null" else isinstance(value, kinds.get(name, ()))
 
 
+def _heading_failures(
+    walk: AnswerWalk, *, cite: str, places: Mapping[str, Place], window: Window
+) -> list[CheckFailure]:
+    """Check that each record above the target cites its record's heading.
+
+    Parameters
+    ----------
+    walk
+        What walking the answer found.
+    cite
+        The citation property's name.
+    places
+        Every place of ``document.json``, by reference.
+    window
+        The window the answer fills.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One ``citations`` failure for each record above every target that is an item
+        of an array told apart by places, when the window has record headings for
+        that array and the record cites none of them. The failure lists them with
+        their text.
+    """
+
+    failures = []
+    for found in walk.cited.values():
+        if found.kind != "object" or found.target or not found.by_places:
+            continue
+        array, _, _ = found.pointer.rpartition("/")
+        headings = array_record_headings(array, walk=walk, window=window)
+        if not headings or not set(found.places).isdisjoint(headings):
+            continue
+        named = [
+            f"{heading} {json_line(places[heading].text if heading in places else '')}"
+            for heading in headings
+        ]
+        failures.append(
+            _failure(
+                "citations",
+                "the object is above the schema node the window fills and cites no "
+                "heading of its list's records in the context. In "
+                f"{json_line(cite)}, cite the heading of the record the window's "
+                f"content belongs to, one of {_listed(named)}",
+                places=headings,
+                pointer=found.pointer,
+                window=window.id,
+            )
+        )
+    return failures
+
+
 def _kind(value: JsonValue) -> str:
     """Name a value's JSON type, for a message.
 
@@ -1691,6 +1756,7 @@ def _walk_array(
         for pointer, node in nodes
         if isinstance(found := node.get("items"), Mapping)
     ]
+    walk.item_nodes[at] = tuple(pointer for pointer, _ in items)
     for index, child in enumerate(value):
         _walk(walk, child, at=f"{at}/{index}", item=item, nodes=items, target=target)
 
@@ -1817,6 +1883,36 @@ def _where(pointer: str) -> str:
     """
 
     return pointer or "the root"
+
+
+def array_record_headings(
+    array: str, *, walk: AnswerWalk, window: Window
+) -> tuple[str, ...]:
+    """Give the window's record headings for an array of an answer.
+
+    Parameters
+    ----------
+    array
+        The array's JSON Pointer in the answer.
+    walk
+        What walking the answer found.
+    window
+        The window the answer fills.
+
+    Returns
+    -------
+    tuple[str, ...]
+        The window's record headings for each ``items`` node of the array's schema
+        nodes, each once, in the order of the window's context. Empty when the window
+        has none for them.
+    """
+
+    found = {
+        heading
+        for items in walk.item_nodes.get(array, ())
+        for heading in window.record_headings.get(items, ())
+    }
+    return tuple(heading for heading in window.context if heading in found)
 
 
 def check_results(
@@ -2054,14 +2150,17 @@ def run_projection_checks(
             for failure in _place_failures(found, places=places, window=window)
         ],
         "citations": [
-            _failure(
-                "citations",
-                f"the object cites no place. List the places its values come from in "
-                f"{json_line(cite)}",
-                pointer=found.pointer,
-                window=window.id,
-            )
-            for found in uncited
+            *(
+                _failure(
+                    "citations",
+                    "the object cites no place. List the places its values come from "
+                    f"in {json_line(cite)}",
+                    pointer=found.pointer,
+                    window=window.id,
+                )
+                for found in uncited
+            ),
+            *_heading_failures(walk, cite=cite, places=places, window=window),
         ],
         "verbatim": [
             _failure(

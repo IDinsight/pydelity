@@ -26,15 +26,18 @@ Code merges the answers in window order and decides no content:
   values compare as JSON.
 - The records of any other array, and the records of an array told apart by key
   fields that lack a key field, are told apart by places. An item's own places are
-  its citations and its verbatim strings'. The places that can identify it are those
-  in the units of its window's entry, every chunk of it, and, for an item above its
-  answer's target, also those in the heading units of the window's context. A place
-  of page furniture never identifies an item. Its identifying places are those of
-  its own places that can identify it and that no other item of the array in its
-  answer has among its own. So a record at its window's target is told apart by its
-  own heading and content, not by a chapter heading it cites from the context, and a
-  record above the target joins its record by the context heading it cites. Items of
-  one answer never merge. Going through the items in order, the kept ones first, an
+  its citations and its verbatim strings'. For an item at or below its answer's
+  target, the places that can identify it are those in the units of its window's
+  entry, every chunk of it. For an item above the target, they are the window's
+  record headings for its array that it cites, when the window has any for that
+  array, and otherwise those in the units of the window's entry and in the heading
+  units of the window's context. A place of page furniture never identifies an item.
+  Its identifying places are those of its own places that can identify it and that no
+  other item of the array in its answer has among its own. So a record at its
+  window's target is told apart by its own heading and content, not by a chapter
+  heading it cites from the context, and a record above the target joins its record
+  by that record's heading, not by another heading it also cites. Items of one answer
+  never merge. Going through the items in order, the kept ones first, an
   item joins the first group whose identifying places overlap its own and that holds
   no item from a window it came from, else it starts a group. An item with no
   identifying place merges with nothing.
@@ -95,6 +98,7 @@ from pydelity.projecting.validators import (
     AnswerWalk,
     ArrayItems,
     Cited,
+    array_record_headings,
     comparison_form,
     empty_values,
     validate_value,
@@ -153,6 +157,9 @@ class _Context:
         The units of the window's entry, every chunk of it, page furniture left out.
     places
         Every place of ``document.json``, by reference.
+    record_headings
+        The window's record headings for each array of the answer that has any, by
+        the array's JSON Pointer in the answer.
     walk
         What walking the answer with the schema found.
     window
@@ -164,6 +171,7 @@ class _Context:
     markers: Sequence[str]
     own_units: frozenset[str]
     places: Mapping[str, Place]
+    record_headings: Mapping[str, frozenset[str]]
     walk: AnswerWalk
     window: str
 
@@ -773,9 +781,10 @@ def _holds_records(value: _Array) -> bool:
 def _identify(items: Sequence[_Value], *, at: str, context: _Context) -> None:
     """Find the identifying places of the records of an array of one answer.
 
-    A record's place can identify it when it is in a unit of the window's entry, or,
-    for a record above the answer's target, in a heading unit of the window's
-    context. A place of page furniture never does.
+    A place of a record at or below the answer's target can identify it when it is in
+    a unit of the window's entry. Above the target, only the window's record headings
+    for the array can, when it has any, and otherwise the units of the window's entry
+    and the heading units of its context. A place of page furniture never does.
 
     Parameters
     ----------
@@ -795,7 +804,7 @@ def _identify(items: Sequence[_Value], *, at: str, context: _Context) -> None:
         found = context.walk.cited.get(f"{at}/{index}")
         units = context.own_units
         if found is None or not found.target:
-            units = units | context.headings
+            units = context.record_headings.get(at) or units | context.headings
         item.identifying = {
             place: None
             for place in places
@@ -1670,13 +1679,19 @@ def merge_answers(
     for window, value in answers:
         if value is None:
             continue
+        walk = walk_answer(value, path=window.path, schema=schema)
         context = _Context(
             cite=cite,
             headings=_unit_ids(window.context, places=places),
             markers=markers,
             own_units=_unit_ids(window.entry_units, places=places),
             places=places,
-            walk=walk_answer(value, path=window.path, schema=schema),
+            record_headings={
+                array: frozenset(headings)
+                for array in walk.arrays
+                if (headings := array_record_headings(array, walk=walk, window=window))
+            },
+            walk=walk,
             window=window.id,
         )
         given = _read(value, at="", context=context, holder=())

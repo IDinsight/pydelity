@@ -7,8 +7,8 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 `Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
-`NONE`
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -2454,6 +2454,296 @@ Evidence (2026-12-09, working tree on `eab2622` with this step uncommitted):
 
 ---
 
+### DEV-023 — Record headings: a record above the window's node cites its record's heading and joins by it
+
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-001, AC-011`
+
+**Goal**
+
+Make a record above a window's node, in an array told apart by places, cite the
+heading of the record the window's content belongs to, and join that record by
+it alone (design **Placement and windows** record sections and record headings,
+**Checks** `citations`, **Merge** identifying places, **Requests**). This
+corrects the Pulaar contents table `part:u-p0046-004` keying a lesson of its own
+and the step window `section:u-p0145-005` citing its activity's heading on its
+lesson (design build step 9, first part).
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/projecting/places.py`:
+  - An array's record sections: the sections, in reading order, whose entry's
+    path is the array's `items` node or a node that node leads to through
+    `$ref`, or through an `anyOf` choice and its `$ref` chain in turn, stopping
+    at a node seen before. `_Layout.records` holds their heading units by the
+    array's `items` node, in place of the sections placed at exactly each path.
+  - The keyed-record context reads them: the nearest record section before and
+    after the window, when no section a unit of the window belongs to (its own
+    or one in its `section_path`) is one of the array's record sections, and
+    always for an array told apart by key fields.
+  - `Window` gains its record headings: for each `items` node of an array whose
+    items hold its node, that array's record headings that are in the window's
+    context, in reading order.
+  - The module docstring follows.
+- `MODIFY` `src/pydelity/projecting/validators.py`: the walk gives each array's
+  `items` nodes (one per array node of the array). `citations` also sends back
+  each record above every target that is an item of an array told apart by
+  places and cites none of the window's record headings for any of its array's
+  `items` nodes, when the window has any. The failure names the record's JSON
+  Pointer and lists those headings with their text, saying that the record cites
+  the heading of the record the window's content belongs to. The module
+  docstring follows.
+- `MODIFY` `src/pydelity/projecting/merging.py`: for an item above its answer's
+  target, the places that can identify it are the window's record headings for
+  its array that it cites, when the window has any for that array; otherwise, as
+  now, the places in the units of the window's entry and the context's heading
+  units. Page furniture never identifies. The module docstring follows.
+- `MODIFY` `src/pydelity/projecting/prompts.py`: the answer instructions say
+  that above the node, a record of a list told apart by places cites one of the
+  headings of that list's records in the context. The module docstring follows
+  where it describes the context. `PROMPT_VERSION` stays 1.
+- `projection.py`: no change expected, since the checks and the merge get each
+  window, which carries its record headings.
+
+**Expected Outcome**
+
+Built from the real runs' `document.json` and `schema_notes.json` under
+`pydelity-output/real-0.6.0d/default/` (gitignored), with no model request:
+
+- Pulaar: `part:u-p0046-004` has `u-p0045-016` and `u-p0046-005` as record
+  headings for `/properties/lesson_blocks/items`; `section:u-p0145-005` has
+  `u-p0144-023` (not `u-p0144-025`) for it, and `u-p0144-025` for the
+  activities' `items`.
+- The saved kept answers of those two windows fail `citations` with the new
+  message, naming the lesson record and those headings.
+- For each run: the windows whose context, and so whose request text, changes;
+  the kept answers the new `citations` rule would send back; and the record
+  counts, `domain_invalid` and `values_differ` counts of a re-merge of the saved
+  answers, before and after, each change explained.
+
+**Self-Check**
+
+From the repository root: `uv run ruff check src`,
+`uv run ruff format --check src`, `uv run ty check`, `uv run interrogate src`,
+`uv run pytest tests/pydelity/projecting --doctest-modules src/pydelity/projecting -q`
+(failures that assert rules this step replaces are listed for Tester), and a
+scratch script, outside the repository, that rebuilds the windows of the real
+runs, prints the Pulaar windows' record headings above, re-runs the checks on
+their saved kept answers, and re-merges every run's saved answers.
+
+Evidence (2026-12-09, working tree on `0c46867` with this step uncommitted):
+
+- `uv run ruff check src`, `uv run ruff format --check src`, `uv run ty check`,
+  `uv run interrogate src` (100%): passed. Run outside the sandbox, which blocks
+  uv's cache.
+- `uv run pytest tests/pydelity/projecting --doctest-modules src/pydelity/projecting -q`:
+  60 passed, 1 failed (three new doctests). The failure,
+  `test_projection.py::test_a_value_copied_from_a_page_tab_cites_it_and_records_citing_a_tab_stay_apart`,
+  asserts the rule this step replaces: the windows of Activity B and C give
+  their lesson citing only the page tab, while "Lesson 2" (`u-p0001-004`), a
+  record heading of `/properties/lessons/items`, is in their context, so
+  `citations` now sends both back and the request list has their retries.
+- Scratch script `/private/tmp/claude-501/s/601625266135/scratchpad/dev023.py`,
+  run on `pydelity-output/real-0.6.0d/default/` with the committed code
+  (`git archive HEAD src` on `PYTHONPATH`) and with this step, no model request
+  (`dev023_before.txt`, `dev023_after.txt` beside it):
+  - Pulaar: `part:u-p0046-004` at `/$defs/lesson_block/properties/contents` has
+    `u-p0045-016` and `u-p0046-005` as record headings for
+    `/properties/lesson_blocks/items`. `section:u-p0145-005` at `/$defs/step`
+    has `u-p0144-023` ("Lecture L1") for `/properties/lesson_blocks/items` and
+    `u-p0144-025` for `/$defs/lesson_block/properties/activities/items`.
+  - Their saved kept answers now fail `citations` at `/lesson_blocks/0`, with
+    the message naming those headings and their text. No other kept answer of
+    the twelve runs fails the new rule.
+  - No window's request text changes in any of the twelve runs (the record
+    sections through `$ref` and `anyOf` add no keyed-record context there), so
+    no saved answer is asked again for this step.
+  - The re-merge of every run's saved answers is the same before and after:
+    objects per schema node, `domain_invalid` (Pulaar's 3, at
+    `/lesson_blocks/57`, `/lesson_blocks/220` and
+    `/lesson_blocks/220/activities/0`) and `values_differ` (Afrikaans 47,
+    gpf_reading 1). The two Pulaar answers above still give records of their
+    own, since they cite no record heading; new answers that cite one join their
+    lesson.
+
+**Implementation Notes**
+
+- `_Layout.records` holds each array's record headings by its `items` node
+  (`_record_headings`, `_record_nodes`); `_Layout.sections` is gone. The
+  keyed-record context is given when no section a unit of the window belongs to
+  is one of the array's record sections, or the array is keyed.
+- `Window.record_headings` keeps only arrays with record headings in the
+  context, in context order (`_window_records`).
+- The walk records each array's `items` nodes (`AnswerWalk.item_nodes`).
+  `array_record_headings` gives the window's record headings for an array of an
+  answer; `citations` (`_heading_failures`) and the merge read it. The
+  `citations` failure lists the headings as its `places`.
+- In the merge, an item above the target with record headings for its array is
+  identified only by those it cites; with none, by the window entry's units and
+  the context headings, as before.
+- For Tester: no test covers record sections through `$ref` or `anyOf`, the
+  keyed-record context on them, `Window.record_headings`, the new `citations`
+  failure, or a record above the target joining by its record heading and not by
+  another heading it cites.
+- For Documenter: the projection guide's identifying places above the window's
+  node, the `citations` rule and the instructions' sentence on record headings
+  change.
+
+---
+
+### DEV-024 — The holding record takes a heading of the window
+
+`Status`: `PENDING` `Depends On`: `DEV-023` `Acceptance`: `AC-056, AC-001`
+
+**Goal**
+
+Let the record that holds a window's node take a heading of the window, copied
+or quoted, in a field it has for it, so the Wolof guide's
+`domains[].punctual_learning_heading` is filled, and tell the model to keep that
+heading out of the list's items (design **Checks** `shape` headings on the
+holding record, **Requests**). Design build step 9, second part.
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/projecting/places.py`: `Window` gains its heading
+  units: the window's units whose `role` is `heading`.
+- `MODIFY` `src/pydelity/projecting/validators.py`: the walk notes each target
+  location. In `shape`'s way-down rule, a property of the nearest record above a
+  target whose value is a copy or a quote, with every place it names in a
+  heading unit of the window, is not a failure. A plain string, a copy of a body
+  unit, or a heading on a record further up still fails. The way-down message
+  also says that the record holding the window's node takes a heading of the
+  window in a field it has for it. The module docstring follows.
+- `MODIFY` `src/pydelity/projecting/prompts.py`: the answer instructions say
+  that when the form gives the record that holds the window's node a field for a
+  heading of the window, such as the heading printed above the list or table the
+  window fills, that heading goes there, copied or quoted, and in no item of the
+  list; that no item is made only to hold it; and that the window's other
+  content still fills the item it belongs to, keyed from a heading in the
+  context when that record's key is printed there. The module docstring follows.
+  `PROMPT_VERSION` stays 1.
+- `merging.py`: no change expected; the copy cites the heading through `strings`
+  as any copy does.
+
+**Expected Outcome**
+
+With the Wolof run's notes and schema
+(`pydelity-output/real-0.6.0d/default/math_wolof_OA_fixed`), no model request:
+
+- An answer for `section:u-p0016-001` that copies `u-p0016-001` into the
+  domain's `punctual_learning_heading` passes `shape`, and a merge of it gives a
+  `strings` entry for that field citing `u-p0016-001`.
+- The same field given as a plain string, as a copy of a body unit, or the copy
+  on the root fails `shape` with the new message.
+- The run's saved answers that were sent back for that copy are listed, with the
+  checks each fails now.
+
+**Self-Check**
+
+As DEV-023's, with a scratch script that builds the Wolof windows, runs the
+checks on the answers above, and re-merges one of them.
+
+---
+
+### DEV-025 — Array order from the units each item gives, then the model's order
+
+`Status`: `PENDING` `Depends On`: `DEV-023` `Acceptance`: `AC-012`
+
+**Goal**
+
+Order each array of `domain.json` by the first unit of the content its windows
+gave each item, keeping the merge order within one unit, in place of the sort by
+earliest citation (design **Merge** order, decision 12). This corrects IMNCI's
+chart sections and table of contents and the Pulaar lesson blocks out of reading
+order (design build step 9, third part).
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/projecting/merging.py`:
+  - Reading an answer gives each record and verbatim string its ordering places:
+    its own places there that can identify it (DEV-023's rule, for records and
+    verbatim strings alike), and the places of page furniture among the window
+    entry's units that it cites. Merging an item into another adds them.
+  - Each array is sorted, stably from its merge order, by its items' ordering
+    unit: the earliest unit, in reading order, holding one of its ordering
+    places, else the earliest unit holding one of its citations. Items with no
+    citation go last, in merge order. This replaces `_earliest` and `_sorted`.
+  - The module docstring follows.
+
+**Expected Outcome**
+
+Re-merging the saved kept answers of the real runs, with no model request:
+
+- IMNCI: the 182 chart sections follow their headings' reading order (121 out of
+  it before), and the table of contents keeps the model's order, the left column
+  then the right, with the Annex entries after those for pages 15 to 20.
+- Pulaar: the 337 lesson blocks follow their headings' reading order (4 out of
+  it before).
+- For each other run, the arrays whose order changes are counted and explained.
+
+**Self-Check**
+
+As DEV-023's, with a scratch script that re-merges every run's saved answers and
+counts, for each array of records, the items out of their headings' or first
+units' reading order, before and after.
+
+---
+
+### DEV-026 — Proposal rules for text printed twice and headings of lists and tables
+
+`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-052, AC-053`
+
+**Goal**
+
+Add the two rules to the domain schema proposal's default instructions, which
+its verifier also follows (design **Proposal rules**, decision 13). Design build
+step 10.
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/proposing/prompts.py` (`proposer_instructions`): two
+  paragraphs after "Text to copy." and before "Other text.", in both the PDF and
+  the text form. `mapper_instructions` does not change. `PROMPT_VERSION` stays
+  as it is. Proposed wording, for the user's review with this plan:
+  - "Text printed more than once. When the document prints the same content in
+    more than one language, give each language its own field for every text it
+    prints in that language, such as one field per language named for the
+    language. This holds for every field, list and record, not only for titles,
+    so that no field holds the text of two languages. When the same value is
+    printed in more than one place, say in the field's description which printed
+    place fills it and whether a printed label before or around the value is
+    part of the value. This does not take a field away. A value printed in more
+    than one place keeps a field in each record type it belongs to, such as a
+    label printed on each page of a record and again in an overview table."
+  - "Headings of lists and tables. Give each heading printed above a list or
+    table a field of its own on the object that holds the list or table, outside
+    the list's or table's items, so that no item has to hold the heading. Make
+    it a string with "x-verbatim": true. A heading that already fills a field
+    outside the items, such as the title of the record that holds the list or
+    table, gets no second field. A heading whose section prints text of its own
+    before its list, table or subsections, such as an introduction, titles a
+    record of its own. It stays that record's title and gets no field on the
+    object that holds the list or table."
+
+**Expected Outcome**
+
+`proposer_instructions(None)` and `proposer_instructions(None, as_text=True)`
+hold both paragraphs between "Text to copy." and "Other text.", so the
+proposal's verifier rules hold them too. `mapper_instructions(None)` is
+unchanged. Neither paragraph names a language, document type or writing
+direction.
+
+**Self-Check**
+
+From the repository root: `uv run ruff check src`,
+`uv run ruff format --check src`, `uv run ty check`, `uv run interrogate src`,
+`uv run pytest tests/pydelity/proposing --doctest-modules src/pydelity/proposing -q`,
+and
+`uv run python -c "from pydelity.proposing.prompts import proposer_instructions as p; print(p(None))"`
+to read the paragraphs in place. Then `KEEP_GOING=1 just test` and `just build`
+before the handoff to Tester.
+
+---
+
 ## Plan Notes
 
 - Names to approve with this plan (scope **Constraints**, design **Decision**):
@@ -2652,6 +2942,31 @@ Evidence (2026-12-09, working tree on `eab2622` with this step uncommitted):
   saved answers show 478 answers the new `shape` rules would send back. Recovery
   frame 1 stays active with `RerunThrough` `DOCUMENTING`, so Developer hands off
   forward to Tester.
+
+- Recovery frame 2 (user rework from `DOCUMENTING`, owner `SCOPING`, rerun
+  through `REVIEWING_IMPLEMENTATION`), 2026-12-09: Developer reruns against the
+  scope's `AC-052` to `AC-056` and the design revised through `0c46867` (its
+  Build Plan steps 9 and 10). DEV-023 to DEV-026 are added and the plan is
+  `PROPOSED` again. Design step 9 is split in three: record headings (DEV-023),
+  the holding record's heading (DEV-024) and array order (DEV-025), since each
+  changes a different check or merge rule and shows on different runs. DEV-026
+  is design step 10 and depends on no other step. The design adds no setting,
+  option, file, output field or issue name; DEV-026's paragraph wording is
+  Developer's and is shown in the step for review. DEV-001 to DEV-022 keep their
+  status and evidence; DEV-022's identifying places above the target and
+  DEV-011's sort by earliest citation are replaced by DEV-023 and DEV-025.
+  Stepwise pauses apply: DEV-023, DEV-024, DEV-025, DEV-026. Every
+  `PROMPT_VERSION` and output `schema_version` stays 1.
+- No step of this revision sends a model request. Self-checks read the real
+  runs' saved outputs under `pydelity-output/real-0.6.0d/default/` (gitignored).
+  The instructions are in no fingerprint, so a folder made before this revision
+  reuses its saved answers; the real runs for `AC-055` use fresh output folders
+  or `overwrite` (design **Risks**).
+
+- Approval (2026-12-09): the user approved DEV-023 to DEV-026, DEV-026's wording
+  included, and asked to start DEV-023.
+- DEV-023 is `DONE` (2026-12-09). DEV-024 waits for the user under stepwise
+  pauses.
 
 ### Suspended Assignment 1
 
