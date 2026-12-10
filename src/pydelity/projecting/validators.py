@@ -42,14 +42,16 @@ Every answer and every verifier correction gets four checks, in this order:
   record. Every record that is an item of an array told apart by key fields gives
   those fields, above, at or below the target. Above the target the answer gives no
   content: a string, number, boolean, copy or quote there fails, unless it is in a
-  record's citations or a key field. A record above the target that has a property
-  leading to the node the window fills, such as the record that holds the list the
-  window fills, may also take a copy or a quote of the window's heading units in
-  another of its properties. In a window not cut into chunks, a record only
-  the window gives (an item at or below the target of an array told apart by places,
-  or a record inside one) has each property its nodes require that has no empty
-  value. Under ``anyOf``, it needs only what one kind it fits requires, found by a
-  walk of its own that leaves the answer's kinds as they are.
+  record's citations or a key field. The record that holds the target, the nearest
+  record above it, such as the record that holds the list the window fills, may
+  also take a copy or a quote of the window's heading units in another of its
+  properties. A record further up may not. When the answer gives no value at the
+  target, as for a window that holds only a heading, each record with a property
+  leading to the node the window fills holds it. In a window not cut into chunks, a
+  record only the window gives (an item at or below the target of an array told
+  apart by places, or a record inside one) has each property its nodes require that
+  has no empty value. Under ``anyOf``, it needs only what one kind it fits requires,
+  found by a walk of its own that leaves the answer's kinds as they are.
 - ``places``: every place the answer names, in a citation, a copy or a quote's
   ``from``, is in ``document.json`` and in the window or its context.
 - ``citations``: every record at or below the target, and every record that is an
@@ -238,6 +240,8 @@ class _Walk:
     problems
         For each value that does not fit, by its JSON Pointer and what is wrong, the
         JSON Pointer of the schema node that found it, in the order found.
+    targets
+        In an answer, the JSON Pointer of each target, in the order found.
     trials
         What walking a value with one ``anyOf`` choice alone found wrong, by the
         value's JSON Pointer, the choice's, whether the value is at or below the
@@ -263,6 +267,7 @@ class _Walk:
     outside: dict[str, None] = field(default_factory=dict)
     own_items: dict[str, _OwnItem] = field(default_factory=dict)
     problems: dict[tuple[str, str], str] = field(default_factory=dict)
+    targets: dict[str, None] = field(default_factory=dict)
     trials: "dict[tuple[str, str, bool, ArrayItems], tuple[tuple[str, str], ...]]" = (
         field(default_factory=dict)
     )
@@ -297,7 +302,7 @@ class _Walk:
             arrays=dict(self.arrays),
             bad_forms=frozenset(self.bad_forms),
             cited=dict(self.cited),
-            holders=tuple(self.holders),
+            holders=_holding_records(self),
             item_nodes=dict(self.item_nodes),
             outside=tuple(self.outside),
             own_items=dict(self.own_items),
@@ -344,9 +349,8 @@ class AnswerWalk:
         Each record, copy and quote, by its JSON Pointer in the value, in the order
         reached.
     holders
-        The JSON Pointer of each record above the target that has a property
-        leading to the node the window fills, such as the record that holds the
-        list the window fills, in the order found.
+        The JSON Pointer of each record that holds the target, such as the record
+        that holds the list the window fills, from `_holding_records`.
     item_nodes
         The JSON Pointer of the ``items`` node of each of an array's schema nodes
         that has one, by the array's JSON Pointer in the value.
@@ -1161,8 +1165,8 @@ def _holder_headings(
     -------
     set[str]
         The JSON Pointer of each value above the target that is a property of a
-        record holding the window's node and a copy or a quote whose places all lie
-        in the window's heading units. The way-down rule lets these pass.
+        record holding the target and a copy or a quote whose places all lie in the
+        window's heading units. The way-down rule lets these pass.
     """
 
     holders = set(walk.holders)
@@ -1184,6 +1188,39 @@ def _holder_headings(
         ):
             passing.add(pointer)
     return passing
+
+
+def _holding_records(walk: _Walk) -> tuple[str, ...]:
+    """Find the records that hold the target in an answer.
+
+    Parameters
+    ----------
+    walk
+        The walk of an answer.
+
+    Returns
+    -------
+    tuple[str, ...]
+        The JSON Pointer of the nearest record above each target, in the order the
+        targets were found. When the answer gives no target, such as for a window
+        that holds only a heading, each record above the target that has a property
+        leading to the node the window fills.
+    """
+
+    if not walk.targets:
+        return tuple(walk.holders)
+    records = {
+        pointer for pointer, found in walk.cited.items() if found.kind == "object"
+    }
+    holding: dict[str, None] = {}
+    for target in walk.targets:
+        above = target
+        while above:
+            above, _, _ = above.rpartition("/")
+            if above in records:
+                holding[above] = None
+                break
+    return tuple(holding)
 
 
 def _kind(value: JsonValue) -> str:
@@ -1791,6 +1828,7 @@ def _walk(  # noqa: PLR0913 - each fact a value is walked with
         Whether the value that holds it is at or below the target.
     """
 
+    above = not target
     chains = [_chain(pointer, node=node, schema=walk.schema) for pointer, node in nodes]
     target = target or any(link == walk.path for chain in chains for link, _ in chain)
     trees = [
@@ -1802,6 +1840,8 @@ def _walk(  # noqa: PLR0913 - each fact a value is walked with
         {pointer: node for tree in trees for pointer, node in tree.every()}.items()
     )
     target = target or any(pointer == walk.path for pointer, _ in every)
+    if walk.cite is not None and above and target:
+        walk.targets[at] = None
     verbatim = [pointer for pointer, node in every if _verbatim_node(node)]
     copies = walk.cite is not None and bool(verbatim)
     if walk.cite is not None:

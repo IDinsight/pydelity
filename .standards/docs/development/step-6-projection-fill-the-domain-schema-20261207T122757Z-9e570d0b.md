@@ -2677,6 +2677,39 @@ uncommitted):
   this step (`dev021_shape.py` from the earlier scratchpad): no failure before
   or after in any run.
 
+Recovery frame 3 correction (2026-12-10, working tree on `b97964d` with
+`validators.py` `7f6fdcce0d5d` uncommitted): the holding record is the nearest
+record above each target in the answer, not every record above it with a
+property leading to the window's node.
+
+- `.venv/bin/ruff check src`, `.venv/bin/ruff format --check src`,
+  `.venv/bin/ty check`, `.venv/bin/interrogate src` (100%): passed.
+- Tester's reproducer
+  `.venv/bin/pytest -q -p no:randomly -p no:cacheprovider tests/pydelity/projecting/test_projection.py -k 'holding_a_list_takes or heading'`:
+  8 passed (it failed on `b97964d` with one projector request where two are
+  expected).
+- `.venv/bin/pytest --numprocesses auto -q -p no:randomly tests`: 548 passed.
+  `.venv/bin/pytest -q --doctest-modules src/pydelity/projecting`: 28 passed.
+- `just test` (outside the sandbox, which blocks uv's cache): exit 0, 548
+  passed, coverage 95%, doctests 94 passed and 1 skipped. `just build`:
+  `twine check --strict` passed for the wheel and the sdist, and the description
+  length check passed.
+- Scratch script `/private/tmp/claude-501/s/575057521048/scratchpad/frame3.py`
+  (output `frame3.txt` beside it), no model request. On a schema whose lessons
+  and activities both hold steps of one `$defs` type, with the window at
+  `/$defs/step`, `holders` is:
+  - a step under an activity: `/lessons/0/activities/0` only (was the lesson and
+    the activity);
+  - a step on the lesson: `/lessons/0`;
+  - two activities, one with a step: the activity with the step only;
+  - no target, a heading on the lesson's title and the activity's
+    `steps_heading`: both, as before.
+- With the Wolof run's notes and schema
+  (`pydelity-output/real-0.6.0d/default/math_wolof_OA_fixed`), the answer for
+  `section:u-p0016-001` that copies `u-p0016-001` into the domain's
+  `punctual_learning_heading`, which gives no value at the target, still passes
+  every check, and the same copy on the cover's title still fails `shape`.
+
 **Implementation Notes**
 
 - `Window.headings` holds the window's units whose role is `heading`, in reading
@@ -2695,6 +2728,24 @@ uncommitted):
   record reached through `$ref` or `items`.
 - For Documenter: the projection guide's `shape` rule above the window's node
   and the instructions' sentence on a list's heading change.
+- Frame 3 correction: `_Walk.targets` notes each target of an answer (the
+  outermost value whose nodes include the window's node). `_holding_records`
+  gives `AnswerWalk.holders`: the nearest record above each target, found by
+  walking up the target's JSON Pointer to the first record, so a record further
+  up no longer takes a heading. `_Walk.holders` keeps every record above the
+  target with a property leading to the window's node, and is used only when the
+  answer gives no target, as for a window that holds only a heading (the Wolof
+  window above, which the design's `AC-056` criterion requires to pass).
+- Open point for Tester and Reviewer, not changed by this correction: the
+  design's **Checks** define the holding record from a target in the answer, and
+  do not say which record holds the node when the answer gives none. There the
+  implementation keeps DEV-024's rule, so in a schema where two records on one
+  path both lead to the node (a lesson and its activity), a heading-only answer
+  may put the heading on either. If that needs a rule, it is Architect's.
+- For Documenter: the module docstring of `validators.py` changes, so
+  `just lint` regenerates
+  `docs/src/content/docs/reference/projection-checks.md`. This correction did
+  not run `just lint` and left that page unchanged.
 
 ---
 
@@ -3122,6 +3173,20 @@ Evidence (2026-12-10, working tree on `d56c87e` with this step uncommitted):
 - DEV-026 is `DONE` (2026-12-10). Every approved step is `DONE` and the plan is
   `COMPLETE`. Frame 2's rerun continues with full verification in `TESTING`,
   then `REVIEWING_IMPLEMENTATION`, before it resumes `DOCUMENTING`.
+- Recovery frame 3 (2026-12-10, from `TESTING`, owner `DEVELOPING`, resume at
+  `TESTING`): `shape` lets a heading of the window stand on every record above
+  the target with a property leading to the window's node, not only on the
+  nearest record above the target (verification report, **Open Findings and
+  Dependencies**; Tester's
+  `test_the_record_holding_a_list_takes_its_heading_and_a_record_above_it_does_not`).
+  DEV-024's approved outcome says a heading on a record further up fails, so
+  DEV-024 is reopened for the correction within its approved intent, with no
+  reapproval. Every other step keeps its status and evidence.
+- Frame 3 correction `DONE` (2026-12-10): DEV-024's evidence and notes give it.
+  Every approved step is `DONE` and the plan is `COMPLETE` again. No rerun is
+  needed before `TESTING`: no state lies between `DEVELOPING` and the frame's
+  `ResumeAt`, so frame 3 is popped and Tester resumes its suspended full
+  assessment. Frames 1 and 2 stay below it.
 
 ### Suspended Assignment 1
 
