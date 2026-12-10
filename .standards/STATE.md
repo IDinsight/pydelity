@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `SCOPING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `RESUME` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Frame 3 closed: the design has a record above a window's node cite its array's record heading in the window's context and be identified by it, orders each array by the units its items give (keeping the model's order within a unit), lets the record holding the node take a heading of the window, adds the two domain schema proposal rules, and accounts for AC-051 to AC-055. Build steps 9 and 10 are new. No rerun before SCOPING.`
+`Kind`: `FORWARD` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
+`Frame 2's rules are in the scope (AC-052 to AC-055). The user narrowed AC-051 to heading fields that are x-verbatim strings: AC-051 is retired for AC-056, and a plain-string heading field is a non-goal. Frame 2 reruns through REVIEWING_IMPLEMENTATION: the design accounts for AC-056 in place of AC-051, then build steps 9 and 10, testing and implementation review.`
 
 ## Recovery
 
@@ -45,7 +45,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 `From`: `DOCUMENTING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
 `User rework: the domain schema step's default instructions give each language its own field for text printed in more than one language, and name in the description which printed place fills a value printed in more than one place. The Afrikaans test run (schema-rule-test) took values_differ from 47 to 0 but its proposal dropped the week label.`
-`ResumeAt`: `DOCUMENTING` `RerunThrough`: `NONE`
+`ResumeAt`: `DOCUMENTING` `RerunThrough`: `REVIEWING_IMPLEMENTATION`
 
 ## Outstanding Obligations
 

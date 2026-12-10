@@ -32,7 +32,7 @@ own. Text printed in two languages, or a value printed in two places, shares one
 field, so the answers that fill it disagree. A heading printed above a list or
 table has no field, so projection leaves it uncited or puts it in another field.
 The proposal's default instructions give such text its own field, and projection
-fills a heading's field on the object that holds the list or table.
+fills a heading's `x-verbatim` field on the object that holds the list or table.
 
 Last, every step's `prompts.py` module hands over its requests' messages as the
 shared `PromptPair` where a request fits that shape.
@@ -103,6 +103,10 @@ shared `PromptPair` where a request fits that shape.
   the proposal's default instructions. Its checks, accepted keyword subset, the
   notes' format, the mapping's instructions and the rule that places each unit
   stay as they are, and projection reads them as they are.
+- Filling a heading's field that is not an `x-verbatim` string, which a user's
+  or edited schema may give, from the content of the list or table below it.
+  Such a field is filled only as before this work (the user's choice,
+  2026-12-09).
 - Changing records that follow what the PDF prints: a card printed on each
   language's page stays two records, and a QR code printed with no text stays a
   record whose fields are all `null` (the user's choice, 2026-12-09).
@@ -174,10 +178,10 @@ a program can use `domain.json` on its own.
 - `AC-008`: When only the plain versions or translations in `document.json`
   change, a run updates their copies in `domain.json` and makes no projection
   request.
-- `AC-051`: When the notes place a heading's unit at a node inside an object,
-  such as a list or table the object holds, and the schema gives that object a
-  field for the heading, `domain.json` fills that field with the heading's text
-  and cites the heading.
+- `AC-056`: When the notes place a heading's unit at a node inside an object,
+  such as a list or table the object holds, and the schema gives that object an
+  `x-verbatim` string field for the heading, `domain.json` fills that field with
+  the heading's text and cites the heading.
 
 **Depends on:** None.
 
@@ -492,6 +496,8 @@ chose both rules on 2026-12-09, after a test of the first as
 - `AC-040`: Replaced by `AC-049`. A chain too long for one request is joined in
   overlapping windows of pages that keep every page image, in place of leaving
   some images out (the user's choice, 2026-12-08).
+- `AC-051`: Replaced by `AC-056`, which covers only a heading's field that is an
+  `x-verbatim` string (the user's choice, 2026-12-09).
 
 ## Assumptions
 
@@ -529,4 +535,4 @@ chose both rules on 2026-12-09, after a test of the first as
   only that a default run's `domain.json` quotes it.
 - A heading's field on the object that holds a list or table (`AC-053`) is
   filled only when projection keeps an answer that fills a field on that object
-  (`AC-051`).
+  (`AC-056`).
