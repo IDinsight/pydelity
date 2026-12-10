@@ -28,7 +28,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `RESUME` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Frame 3 closed: the projector's instructions now put a window's heading in the field the holding record has for it and in no list item, not even one keyed from a heading in the context. No built work depends on it, so no rerun; Frame 2 continues: build steps 9 and 10, then testing and implementation review.`
+`Frame 3 closed: the heading instruction now keeps only the heading out of the list's items and makes no item only to hold it, while the window's other content still fills the item it belongs to, keyed from the context where needed (the gazette's promulgation). No built work depends on it, so no rerun; Frame 2 continues: build steps 9 and 10, then testing and implementation review.`
 
 ## Recovery
 

@@ -89,6 +89,16 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
   title is Grade 1's and Grade 1's own title is only in `values_differ`. Such an
   item passes every check, so a heading field on the root alone does not stop
   it.
+- A third rework narrows that rule to the heading alone. The gazette's "政令"
+  window holds a category heading printed above the cabinet orders and the
+  promulgation of the first order; its saved answer
+  (`window-c4f854c4c15b9224.json`) gives an item keyed by the next order's
+  number from the context (`u-p0000-009`) that holds the promulgation, which is
+  the F-005 fix. A rule that made no item keyed from the context there would
+  drop the promulgation as soon as a proposal gives the root a field for "政令",
+  and only the coverage report would show it. List headings followed by text of
+  their own are common (26 in the Afrikaans run, 14 in IMNCI, 6 in CAPS, 4 in
+  gpf_reading, 2 in the W-9).
 - What the runs show: the gazette's notes place a category heading section
   ("政令") at the cabinet orders' items, before the subsection that prints the
   order's number, and place the running header and masthead (page furniture) at
@@ -173,17 +183,19 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
    the window's content at the window's node or inside it, and above it only the
    way down, except that the record holding the window's node takes a heading of
    the window, copied or quoted, in a field it has for that heading, and no list
-   item takes that heading. It may leave out any property its window does not
-   give, `required` or not, except the key fields of a keyed item and, on a
-   record only this window can give, a required property with no empty value (of
-   one kind it fits, under `anyOf`). After the merge, a required property
-   nothing gave gets the empty value its schema allows. Items told apart by
-   places are identified by the places that set them apart from their siblings,
-   among the window's own units at or below the window's node. Above it, an item
-   is identified by the heading of the record it belongs to: one of its array's
-   record headings in the window's context, which the answer must cite when the
-   context holds one. Page furniture identifies nothing. Lists from several
-   windows are combined, and a quote may hold or leave out a list marker.
+   item takes that heading or is made only to hold it; the window's other
+   content still fills the item it belongs to. It may leave out any property its
+   window does not give, `required` or not, except the key fields of a keyed
+   item and, on a record only this window can give, a required property with no
+   empty value (of one kind it fits, under `anyOf`). After the merge, a required
+   property nothing gave gets the empty value its schema allows. Items told
+   apart by places are identified by the places that set them apart from their
+   siblings, among the window's own units at or below the window's node. Above
+   it, an item is identified by the heading of the record it belongs to: one of
+   its array's record headings in the window's context, which the answer must
+   cite when the context holds one. Page furniture identifies nothing. Lists
+   from several windows are combined, and a quote may hold or leave out a list
+   marker.
 7. **Provenance beside the value.** `domain.json` holds the filled instance in
    `value` and side tables of IDs, key paths, schema nodes and citations, with
    pages. The coverage report is a separate file.
@@ -521,8 +533,10 @@ with answer files `window-<16 hex digits>.json`; `project` and `aproject`;
   headings of that list's records in the context; when the form gives the record
   that holds the window's node a field for a heading of the window, such as the
   heading printed above the list or table the window fills, that heading goes
-  there, copied or quoted, and in no item of the list (no item is made for it,
-  keyed from a heading in the context or otherwise); a figure's description is
+  there, copied or quoted, and in no item of the list, and no item is made only
+  to hold it; the window's other content still fills the item it belongs to,
+  keyed from a heading in the context when that record's key is printed there,
+  such as text printed before its record's heading; a figure's description is
   not printed text, so it fills a field that describes the figure but is never
   copied or quoted; leave out a field the window does not give a value for, even
   one the form marks required, but give the key fields of every item of an array
@@ -630,8 +644,9 @@ what **Walking an answer** finds.
     plain string, a copy of a body unit, or a heading on a record further up
     still fails. The way-down message also says that the record holding the
     window's node takes a heading of the window in a field it has for it. No
-    check finds a heading put in an item instead: such an item passes, and only
-    the instructions keep the heading out of it.
+    check finds a heading put in an item instead, or an item made only to hold
+    it: such an item passes, and only the instructions keep the heading out of
+    it.
   - Records only the window gives: in a window not cut into chunks, each item at
     or below the target of an array told apart by places, and every record
     inside one, gives each property that its nodes require and whose nodes allow
@@ -1217,8 +1232,12 @@ what **Walking an answer** finds.
   copies `u-p0016-001` into the domain's `punctual_learning_heading` passes, and
   `domain.json`'s `strings` entry for that field cites `u-p0016-001`. The
   projector's instructions say that a heading of the window goes in the field
-  the holding record has for it and in no item of the list, not even one keyed
-  from a heading in the context.
+  the holding record has for it and in no item of the list, that no item is made
+  only to hold it, and that the window's other content still fills the item it
+  belongs to, keyed from a heading in the context when that record's key is
+  printed there. So with a field on the root for "TABLE 5…", the gpf_reading
+  answer gives no Grade 1 item, and with a field on the root for "政令", the
+  gazette's answer still gives the first order's item with its promulgation.
 - `AC-052`, `AC-053`: `proposer_instructions(None)`, its text form, and so the
   verifier's rules hold both rules; `mapper_instructions` is unchanged; neither
   rule names a language, document type or writing direction. The two-place
@@ -1467,7 +1486,9 @@ Tests, the stand-in's too-long rejection and canned answers are Tester's
     the next record by the key it copied from the context, and its title, from
     the earlier window, wins over that record's own with a `values_differ`
     issue. `AC-055`'s run on a PDF with headings above lists or tables shows
-    whether the instruction holds.
+    whether the instruction holds. A model that reads it too broadly and makes
+    no item for the window's other content leaves that content uncited, seen
+    only in the coverage report, since the heading's copy cites the window.
 - Pushed item kept for later: plain versions and translations of part of a text.
 
 ## Alternatives
