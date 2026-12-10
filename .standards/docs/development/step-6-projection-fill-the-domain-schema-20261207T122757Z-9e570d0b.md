@@ -2592,7 +2592,7 @@ Evidence (2026-12-09, working tree on `0c46867` with this step uncommitted):
 
 ### DEV-024 — The holding record takes a heading of the window
 
-`Status`: `PENDING` `Depends On`: `DEV-023` `Acceptance`: `AC-056, AC-001`
+`Status`: `DONE` `Depends On`: `DEV-023` `Acceptance`: `AC-056, AC-001`
 
 **Goal**
 
@@ -2641,6 +2641,60 @@ With the Wolof run's notes and schema
 
 As DEV-023's, with a scratch script that builds the Wolof windows, runs the
 checks on the answers above, and re-merges one of them.
+
+Evidence (2026-12-09, working tree on `0c46867` with DEV-023 and this step
+uncommitted):
+
+- `uv run ruff check src`, `uv run ruff format --check src`, `uv run ty check`,
+  `uv run interrogate src` (100%): passed, run outside the sandbox.
+- `uv run pytest tests/pydelity/projecting --doctest-modules src/pydelity/projecting -q`:
+  61 passed (two new doctests), 1 failed: the same test as in DEV-023, for the
+  same reason.
+- Scratch script `/private/tmp/claude-501/s/601625266135/scratchpad/dev024.py`
+  on `pydelity-output/real-0.6.0d/default/math_wolof_OA_fixed`, no model request
+  (`dev024_after.txt` beside it). `section:u-p0016-001` fills
+  `/properties/domains/items/properties/punctual_learning` and its heading units
+  are `u-p0016-001`. Answers that give the domain (`name` copied from
+  `u-p0003-002`) with:
+  - `punctual_learning_heading` copied from `u-p0016-001`, or quoted from it:
+    pass every check.
+  - a plain string there: fails `shape` (not a copy or quote, and the way-down
+    rule).
+  - a copy of `u-p0016-002` there: fails `shape` (way down) and `places`.
+  - the copy on the root: fails `shape` (not a property of the root).
+  - the copy in `cover.title`, or in a palier's `jeego_label`: fails `shape`
+    (way down).
+- The run's saved answers re-merged with the passing answer in place of
+  `section:u-p0016-001`'s: `strings` has `/domains/0/punctual_learning_heading`
+  citing `u-p0016-001` on page 16; 4 domains, 0 `domain_invalid`, 0
+  `values_differ`.
+- Saved answers sent back for a value above the target: `section:u-p0026-001`
+  and `section:u-p0047-001`, each at `/domains/0/punctual_learning_heading` on
+  attempt 1, then kept as `null`. Sent-back answers are not saved, so they
+  cannot be checked again. Their windows hold only the heading, as
+  `section:u-p0016-001` does, so the copy above now passes for them.
+- `shape` on every saved kept answer of the twelve runs, committed code against
+  this step (`dev021_shape.py` from the earlier scratchpad): no failure before
+  or after in any run.
+
+**Implementation Notes**
+
+- `Window.headings` holds the window's units whose role is `heading`, in reading
+  order.
+- The holding record is found from the schema, not from the target's value: a
+  window that holds only a heading gives no value at the target. The walk notes
+  each record above the target with a property whose node, through `$ref`,
+  `anyOf` and one `items`, is the window's node (`_leads_to`,
+  `AnswerWalk.holders`). This covers the plan's "nearest record above a target".
+- `_holder_headings` lets pass a value above the target that is a property of
+  such a record and a copy or quote whose places all lie in the window's heading
+  units. Every other value above the target still fails with the way-down
+  message, which now ends with the heading sentence.
+- For Tester: no test covers a heading copied or quoted on the holding record, a
+  heading in another record, a plain string or a body copy there, or a holding
+  record reached through `$ref` or `items`.
+- For Documenter: the projection guide's `shape` rule above the window's node
+  and the instructions' sentence on a list's heading change.
 
 ---
 
@@ -2965,7 +3019,8 @@ before the handoff to Tester.
 
 - Approval (2026-12-09): the user approved DEV-023 to DEV-026, DEV-026's wording
   included, and asked to start DEV-023.
-- DEV-023 is `DONE` (2026-12-09). DEV-024 waits for the user under stepwise
+- DEV-023 is `DONE` (2026-12-09). The user asked to start DEV-024.
+- DEV-024 is `DONE` (2026-12-09). DEV-025 waits for the user under stepwise
   pauses.
 
 ### Suspended Assignment 1

@@ -42,7 +42,10 @@ Every answer and every verifier correction gets four checks, in this order:
   record. Every record that is an item of an array told apart by key fields gives
   those fields, above, at or below the target. Above the target the answer gives no
   content: a string, number, boolean, copy or quote there fails, unless it is in a
-  record's citations or a key field. In a window not cut into chunks, a record only
+  record's citations or a key field. A record above the target that has a property
+  leading to the node the window fills, such as the record that holds the list the
+  window fills, may also take a copy or a quote of the window's heading units in
+  another of its properties. In a window not cut into chunks, a record only
   the window gives (an item at or below the target of an array told apart by places,
   or a record inside one) has each property its nodes require that has no empty
   value. Under ``anyOf``, it needs only what one kind it fits requires, found by a
@@ -212,6 +215,9 @@ class _Walk:
     empty
         Whether a property's schema nodes allow an empty value by the fill's rule,
         by their JSON Pointers. Shared with the walks of single choices.
+    holders
+        In an answer, the JSON Pointer of each record above the target that has a
+        property leading to the node the window fills, in the order found.
     item_nodes
         The JSON Pointer of the ``items`` node of each of an array's schema nodes
         that has one, by the array's JSON Pointer.
@@ -248,6 +254,7 @@ class _Walk:
     cited: "dict[str, Cited]" = field(default_factory=dict)
     complete: bool = False
     empty: dict[tuple[str, ...], bool] = field(default_factory=dict)
+    holders: dict[str, None] = field(default_factory=dict)
     item_nodes: dict[str, tuple[str, ...]] = field(default_factory=dict)
     key_fields: set[str] = field(default_factory=set)
     missing: dict[tuple[str, str], list[tuple[str, _Node]]] = field(
@@ -282,14 +289,15 @@ class _Walk:
         -------
         AnswerWalk
             The arrays and their ``items`` nodes, malformed copies and quotes, cited
-            values, content above the target, records only the window gives and
-            problems found.
+            values, the records that hold the target, content above it, records only
+            the window gives and problems found.
         """
 
         return AnswerWalk(
             arrays=dict(self.arrays),
             bad_forms=frozenset(self.bad_forms),
             cited=dict(self.cited),
+            holders=tuple(self.holders),
             item_nodes=dict(self.item_nodes),
             outside=tuple(self.outside),
             own_items=dict(self.own_items),
@@ -335,6 +343,10 @@ class AnswerWalk:
     cited
         Each record, copy and quote, by its JSON Pointer in the value, in the order
         reached.
+    holders
+        The JSON Pointer of each record above the target that has a property
+        leading to the node the window fills, such as the record that holds the
+        list the window fills, in the order found.
     item_nodes
         The JSON Pointer of the ``items`` node of each of an array's schema nodes
         that has one, by the array's JSON Pointer in the value.
@@ -354,6 +366,7 @@ class AnswerWalk:
     arrays: "dict[str, ArrayItems]"
     bad_forms: frozenset[str]
     cited: "dict[str, Cited]"
+    holders: tuple[str, ...]
     item_nodes: dict[str, tuple[str, ...]]
     outside: tuple[str, ...]
     own_items: dict[str, _OwnItem]
@@ -1130,6 +1143,49 @@ def _heading_failures(
     return failures
 
 
+def _holder_headings(
+    walk: AnswerWalk, *, places: Mapping[str, Place], window: Window
+) -> set[str]:
+    """Find the window's headings that the records holding its node take.
+
+    Parameters
+    ----------
+    walk
+        What walking the answer found.
+    places
+        Every place of ``document.json``, by reference.
+    window
+        The window the answer fills.
+
+    Returns
+    -------
+    set[str]
+        The JSON Pointer of each value above the target that is a property of a
+        record holding the window's node and a copy or a quote whose places all lie
+        in the window's heading units. The way-down rule lets these pass.
+    """
+
+    holders = set(walk.holders)
+    headings = set(window.headings)
+    passing: set[str] = set()
+    for pointer in walk.outside:
+        holder, _, _ = pointer.rpartition("/")
+        found = walk.cited.get(pointer)
+        if (
+            holder in holders
+            and found is not None
+            and found.kind != "object"
+            and found.places
+            and all(
+                reference in places
+                and (places[reference].within or (reference,))[0] in headings
+                for reference in found.places
+            )
+        ):
+            passing.add(pointer)
+    return passing
+
+
 def _kind(value: JsonValue) -> str:
     """Name a value's JSON type, for a message.
 
@@ -1148,6 +1204,62 @@ def _kind(value: JsonValue) -> str:
         if _fits(value, name=name):
             return _TYPE_NAMES[name]
     return "a value of no JSON type"
+
+
+def _leads_to(path: str, *, node: _Node, pointer: str, schema: _Node) -> bool:
+    """Tell whether a property's node is a given node, or its items are.
+
+    Parameters
+    ----------
+    path
+        The given node's JSON Pointer in the schema.
+    node
+        The property's node.
+    pointer
+        The property node's JSON Pointer in the schema.
+    schema
+        The whole schema.
+
+    Returns
+    -------
+    bool
+        Whether the given node is the property's node, one its ``$ref`` or
+        ``anyOf`` lead to, or the ``items`` of one of those, or one their ``$ref``
+        or ``anyOf`` lead to.
+
+    Examples
+    --------
+    >>> schema = {"$defs": {"step": {"type": "object"}}}
+    >>> steps = {"type": "array", "items": {"$ref": "#/$defs/step"}}
+    >>> _leads_to("/$defs/step", node=steps, pointer="/steps", schema=schema)
+    True
+    >>> _leads_to("/$defs/lesson", node=steps, pointer="/steps", schema=schema)
+    False
+    """
+
+    stack = [(pointer, node, True)]
+    seen: set[tuple[str, bool]] = set()
+    while stack:
+        at, found, items = stack.pop()
+        if at == path:
+            return True
+        if (at, items) in seen:
+            continue
+        seen.add((at, items))
+        stack.extend(
+            (link, linked, items)
+            for link, linked in _chain(at, node=found, schema=schema)[1:]
+        )
+        choices = found.get("anyOf")
+        stack.extend(
+            (f"{at}/anyOf/{index}", choice, items)
+            for index, choice in enumerate(choices if isinstance(choices, list) else [])
+            if isinstance(choice, Mapping)
+        )
+        child = found.get("items")
+        if items and isinstance(child, Mapping):
+            stack.append((f"{at}/items", child, False))
+    return False
 
 
 def _listed(names: Sequence[str]) -> str:
@@ -1834,6 +1946,12 @@ def _walk_record(  # noqa: PLR0913 - each fact a value is walked with
     home = schema_path if schema_path is not None else (nodes[0][0] if nodes else "")
     if walk.cite is not None and not target:
         walk.key_fields.update(f"{at}/{escape(name)}" for name in item.keys)
+        if any(
+            _leads_to(walk.path, node=child, pointer=pointer, schema=walk.schema)
+            for children in named.values()
+            for pointer, child in children
+        ):
+            walk.holders[at] = None
     for name, child in value.items():
         child_at = f"{at}/{escape(name)}"
         if walk.cite is not None and name == walk.cite:
@@ -2124,8 +2242,11 @@ def run_projection_checks(
         "Put the window's content at that node or inside it. Above it, give only the "
         "way down: each object's citations, the property that leads down, and the key "
         "fields of an item of an array told apart by key fields. There, cite the "
-        "context heading of the record the window's content belongs to"
+        "context heading of the record the window's content belongs to. The object "
+        "that holds that node takes a heading of the window, copied or quoted, in a "
+        "field it has for that heading"
     )
+    headings = _holder_headings(walk, places=places, window=window)
     return {
         "shape": [
             *(
@@ -2137,6 +2258,7 @@ def run_projection_checks(
             *(
                 _failure("shape", way_down, pointer=pointer, window=window.id)
                 for pointer in walk.outside
+                if pointer not in headings
             ),
             *(
                 _unfilled_failures(walk, schema=schema, window=window)

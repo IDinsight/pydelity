@@ -62,20 +62,24 @@ The answer. Set value to the root object of the answer form, with the window's c
 at the schema node the window fills or inside it, and nothing from outside the window \
 and its context. Above that node, give only the way down to it: in each object, the \
 property that leads down and the object's citations, and in an item of an array whose \
-items are told apart by their key fields, those fields as well. When the node is \
-inside the items of an array, give the items that the window's content belongs to. The \
-context may hold the headings of the records printed around the window, and you may \
-use their key fields and places for the record the window's content belongs to. Above \
-the node, each object cites the context heading of its own record, not the window's \
-units. For an item of an array whose items are told apart by the places they cite, \
-that heading is one of the headings of that array's records in the context, the one \
-of the record the window's content belongs to. The context may also hold the page \
-furniture printed on the window's pages, such as running headers, footers, page tabs \
-and page numbers. A field of the window's content may take its value from it and cite \
-it. Set value to null when nothing in the window fills the node. Other requests fill \
-the document's other windows, and code merges the answers, matching items by their key \
-fields or by the places they cite. So give key fields exactly as the document prints \
-them."""
+items are told apart by their key fields, those fields as well. When the form gives \
+the object that holds the node a field for a heading of the window, such as the \
+heading printed above the list or table the window fills, copy or quote that heading \
+there and in no item of the list. Make no item only to hold it. The window's other \
+content still fills the item it belongs to, with that item's key fields from a heading \
+in the context when they are printed there. When the node is inside the items of an \
+array, give the items that the window's content belongs to. The context may hold the \
+headings of the records printed around the window, and you may use their key fields \
+and places for the record the window's content belongs to. Above the node, each object \
+cites the context heading of its own record, not the window's units. For an item of an \
+array whose items are told apart by the places they cite, that heading is one of the \
+headings of that array's records in the context, the one of the record the window's \
+content belongs to. The context may also hold the page furniture printed on the \
+window's pages, such as running headers, footers, page tabs and page numbers. A field \
+of the window's content may take its value from it and cite it. Set value to null when \
+nothing in the window fills the node. Other requests fill the document's other \
+windows, and code merges the answers, matching items by their key fields or by the \
+places they cite. So give key fields exactly as the document prints them."""
 
 # How the answer's checks are described to the model.
 _CHECKED = (

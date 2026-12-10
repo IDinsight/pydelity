@@ -72,6 +72,7 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.proposing.validators import ref_pointer, ref_target, schema_nodes
+from pydelity.surveying.schemas import ItemRole
 
 # A schema node: a JSON object of a domain schema.
 type _Node = Mapping[str, JsonValue]
@@ -274,6 +275,9 @@ class Window:
     heading_path
         The printed headings of the window entry's section, from the top level of
         the outline down; empty before the first heading.
+    headings
+        The window's units whose role is ``heading``, in reading order. The record
+        that holds the window's node may take a copy or a quote of one of them.
     id
         The window's ID: the window entry's ID, followed by ``#<chunk>`` when the
         units are cut into chunks, such as ``section:u-p0004-001#2``.
@@ -298,6 +302,7 @@ class Window:
     entry: str
     entry_units: tuple[str, ...]
     heading_path: tuple[str, ...]
+    headings: tuple[str, ...]
     id: str
     nodes: dict[str, str]
     path: str
@@ -1488,6 +1493,11 @@ def make_windows(
                     entry=entry_id,
                     entry_units=tuple(unit_ids),
                     heading_path=entry.heading_path,
+                    headings=tuple(
+                        unit_id
+                        for unit_id in chunk
+                        if layout.units[unit_id].role == ItemRole.HEADING
+                    ),
                     id=entry_id if len(chunks) == 1 else f"{entry_id}#{number}",
                     nodes={
                         unit_id: node
