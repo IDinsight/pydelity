@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/IDinsight/pydelity/compare/v0.6.0...v0.7.0) (2026-12-10)
+
+
+### Features
+
+* fill the domain schema with the document's content ([#42](https://github.com/IDinsight/pydelity/issues/42)) ([47addd5](https://github.com/IDinsight/pydelity/commit/47addd571ff261f413528bef8f916ad8c31e2fdc))
+
 ## [0.6.0](https://github.com/IDinsight/pydelity/compare/v0.5.1...v0.6.0) (2026-12-05)
 
 
