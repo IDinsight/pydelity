@@ -79,6 +79,16 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
   often also the title of the record that holds it (the Wolof guide's domain
   heading above its table is the domain's `name`), so the heading clause adds a
   field only for a heading that has none.
+- A second rework before those steps were built (`STATE.md` frame 3) settles
+  where projection puts such a heading. gpf_reading's "TABLE 5…" section holds
+  only its heading, with the grades as its subsections, and is placed at
+  `grade_descriptor_tables/items`, an array keyed by `grade`. Its window's
+  context holds the next record's heading ("GRADE 1"), so the saved answer
+  (`window-7221630fb43a248d.json`) gave a Grade 1 item, its `grade` copied from
+  "GRADE 1" and its `title` from "TABLE 5…". That window comes first, so its
+  title is Grade 1's and Grade 1's own title is only in `values_differ`. Such an
+  item passes every check, so a heading field on the root alone does not stop
+  it.
 - What the runs show: the gazette's notes place a category heading section
   ("政令") at the cabinet orders' items, before the subsection that prints the
   order's number, and place the running header and masthead (page furniture) at
@@ -161,19 +171,19 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
    answer by key path, so no request waits for another.
 6. **Code checks, merges and reports; it decides no content.** An answer gives
    the window's content at the window's node or inside it, and above it only the
-   way down, except that the record holding the window's node may take a heading
-   of the window, copied or quoted, in a field for that heading. It may leave
-   out any property its window does not give, `required` or not, except the key
-   fields of a keyed item and, on a record only this window can give, a required
-   property with no empty value (of one kind it fits, under `anyOf`). After the
-   merge, a required property nothing gave gets the empty value its schema
-   allows. Items told apart by places are identified by the places that set them
-   apart from their siblings, among the window's own units at or below the
-   window's node. Above it, an item is identified by the heading of the record
-   it belongs to: one of its array's record headings in the window's context,
-   which the answer must cite when the context holds one. Page furniture
-   identifies nothing. Lists from several windows are combined, and a quote may
-   hold or leave out a list marker.
+   way down, except that the record holding the window's node takes a heading of
+   the window, copied or quoted, in a field it has for that heading, and no list
+   item takes that heading. It may leave out any property its window does not
+   give, `required` or not, except the key fields of a keyed item and, on a
+   record only this window can give, a required property with no empty value (of
+   one kind it fits, under `anyOf`). After the merge, a required property
+   nothing gave gets the empty value its schema allows. Items told apart by
+   places are identified by the places that set them apart from their siblings,
+   among the window's own units at or below the window's node. Above it, an item
+   is identified by the heading of the record it belongs to: one of its array's
+   record headings in the window's context, which the answer must cite when the
+   context holds one. Page furniture identifies nothing. Lists from several
+   windows are combined, and a quote may hold or leave out a list marker.
 7. **Provenance beside the value.** `domain.json` holds the filled instance in
    `value` and side tables of IDs, key paths, schema nodes and citations, with
    pages. The coverage report is a separate file.
@@ -508,15 +518,16 @@ with answer files `window-<16 hex digits>.json`; `project` and `aproject`;
   property that leads down, and the key fields of an item told apart by key
   fields), and cite there the context heading of the record the window's content
   belongs to, which for a record of a list told apart by places is one of the
-  headings of that list's records in the context; the record that holds the
-  window's node may also take a heading of the window, copied or quoted, in a
-  field the form gives it for that heading, such as the heading printed above
-  the list or table the window fills; a figure's description is not printed
-  text, so it fills a field that describes the figure but is never copied or
-  quoted; leave out a field the window does not give a value for, even one the
-  form marks required, but give the key fields of every item of an array told
-  apart by key fields, and every required field with no empty value of an item
-  at or below the window's node of an array told apart by places, and of
+  headings of that list's records in the context; when the form gives the record
+  that holds the window's node a field for a heading of the window, such as the
+  heading printed above the list or table the window fills, that heading goes
+  there, copied or quoted, and in no item of the list (no item is made for it,
+  keyed from a heading in the context or otherwise); a figure's description is
+  not printed text, so it fills a field that describes the figure but is never
+  copied or quoted; leave out a field the window does not give a value for, even
+  one the form marks required, but give the key fields of every item of an array
+  told apart by key fields, and every required field with no empty value of an
+  item at or below the window's node of an array told apart by places, and of
   everything inside one, for the kind it is when the form gives several; a quote
   may hold the marker that starts a list entry, leave it out, or be the marker
   alone. `PROMPT_VERSION` stays 1.
@@ -618,7 +629,9 @@ what **Walking an answer** finds.
     is `heading` is not a way-down failure. No other content passes there: a
     plain string, a copy of a body unit, or a heading on a record further up
     still fails. The way-down message also says that the record holding the
-    window's node may take a heading of the window in a field for it.
+    window's node takes a heading of the window in a field it has for it. No
+    check finds a heading put in an item instead: such an item passes, and only
+    the instructions keep the heading out of it.
   - Records only the window gives: in a window not cut into chunks, each item at
     or below the target of an array told apart by places, and every record
     inside one, gives each property that its nodes require and whose nodes allow
@@ -1202,7 +1215,10 @@ what **Walking an answer** finds.
   a copy of a body unit, or the same copy on a record further up fails it. With
   the Wolof run's notes and schema, an answer for `section:u-p0016-001` that
   copies `u-p0016-001` into the domain's `punctual_learning_heading` passes, and
-  `domain.json`'s `strings` entry for that field cites `u-p0016-001`.
+  `domain.json`'s `strings` entry for that field cites `u-p0016-001`. The
+  projector's instructions say that a heading of the window goes in the field
+  the holding record has for it and in no item of the list, not even one keyed
+  from a heading in the context.
 - `AC-052`, `AC-053`: `proposer_instructions(None)`, its text form, and so the
   verifier's rules hold both rules; `mapper_instructions` is unchanged; neither
   rule names a language, document type or writing direction. The two-place
@@ -1446,6 +1462,12 @@ Tests, the stand-in's too-long rejection and canned answers are Tester's
     node inside the object that holds the field, and the window keeps the copy
     (`AC-056`). Placed elsewhere, such as at the heading's field, the window
     fills it at its target.
+  - A model that still makes an item for a heading-only window, as the gpf
+    "TABLE 5…" answer did, passes every check. In a keyed array the item joins
+    the next record by the key it copied from the context, and its title, from
+    the earlier window, wins over that record's own with a `values_differ`
+    issue. `AC-055`'s run on a PDF with headings above lists or tables shows
+    whether the instruction holds.
 - Pushed item kept for later: plain versions and translations of part of a text.
 
 ## Alternatives

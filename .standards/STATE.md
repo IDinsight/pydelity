@@ -28,7 +28,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 ## Handoff
 
 `Kind`: `RESUME` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Frame 3 closed: the design's proposal rules now keep a field in each record type for a value printed in more than one place, give no second field to a heading that already has one, and the docs say a heading's field is filled from below only when it is an x-verbatim string. No built work depends on them, so no rerun; Frame 2 continues: build steps 9 and 10, then testing and implementation review.`
+`Frame 3 closed: the projector's instructions now put a window's heading in the field the holding record has for it and in no list item, not even one keyed from a heading in the context. No built work depends on it, so no rerun; Frame 2 continues: build steps 9 and 10, then testing and implementation review.`
 
 ## Recovery
 
