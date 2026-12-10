@@ -243,9 +243,10 @@ def lessons_pdf(
     Returns
     -------
     Callable[..., MockProviders]
-        Takes the stand-in's other options, such as ``projection_answers``. It writes
-        the schema to ``schema.json``, runs ``blank.pdf`` into ``out`` without pauses
-        and returns the stand-in.
+        Takes the stand-in's other options, such as ``projection_answers``, and as
+        ``mapping_answers`` or ``outline_answers`` a mapping or an outline in place
+        of the lessons document's. It writes the schema to ``schema.json``, runs
+        ``blank.pdf`` into ``out`` without pauses and returns the stand-in.
     """
 
     def heading(text: str) -> dict[str, object]:
@@ -282,10 +283,12 @@ def lessons_pdf(
         ]
         mock, _ = assemble_pdf(
             pages,
-            mapping_answers=[_LESSONS_MAPPING],
-            outline_answers=[_LESSONS_OUTLINE],
+            **{
+                "mapping_answers": [_LESSONS_MAPPING],
+                "outline_answers": [_LESSONS_OUTLINE],
+            }
+            | options,
             run={"schema": "schema.json"},
-            **options,
         )
         return mock
 

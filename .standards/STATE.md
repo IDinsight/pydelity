@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
-`Development plan complete for frame 2's rerun: DEV-023 to DEV-026 build design steps 9 and 10 (record headings, the holding record's heading, array order, proposal rules). Seven of Tester's tests assert replaced rules (development plan, DEV-023 and DEV-025 evidence). Frame 2 continues through REVIEWING_IMPLEMENTATION.`
+`Kind`: `FAILURE` `From`: `TESTING` `FailureType`: `IMPLEMENTATION` `Reason`:
+`shape accepts a heading of the window on every record above the target whose property leads to the window's node, not only the nearest record above it, so a heading copied onto a record further up passes. Reproducer: test_the_record_holding_a_list_takes_its_heading_and_a_record_above_it_does_not (verification report, Open Findings and Dependencies; AC-056, AC-001).`
 
 ## Recovery
 
@@ -46,6 +46,13 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `DOCUMENTING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
 `User rework: the domain schema step's default instructions give each language its own field for text printed in more than one language, and name in the description which printed place fills a value printed in more than one place. The Afrikaans test run (schema-rule-test) took values_differ from 47 to 0 but its proposal dropped the week label.`
 `ResumeAt`: `DOCUMENTING` `RerunThrough`: `REVIEWING_IMPLEMENTATION`
+
+### Frame 3
+
+`From`: `TESTING` `Owner`: `DEVELOPING` `FailureType`: `IMPLEMENTATION`
+`Reason`:
+`shape lets a heading of the window stand on every record above the target whose property leads to the window's node, not only the nearest record above the target, so a heading copied onto a record further up passes (verification report, Open Findings and Dependencies; AC-056, AC-001).`
+`ResumeAt`: `TESTING` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 
