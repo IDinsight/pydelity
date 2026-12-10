@@ -1,19 +1,21 @@
 """Projection: the domain schema filled with the document's content.
 
 Projection reads ``document.json`` and ``schema_notes.json``. Each unit of the reading
-flow goes where the most specific entry of the notes puts it, and the units one entry
-places make up a window, cut into parts when it is long. One projector request fills
-each window, with the window's content at the schema node its entry names. Requests
-run at once, up to ``advanced.projection.concurrent_requests``.
+flow goes where the most specific entry of the notes puts it, and the units of one
+top-level section of the outline make up a window, cut when its printed characters
+pass half of ``advanced.projection.max_output_tokens``. One projector request fills
+the domain schema from its root with each window, each unit's content at the schema
+node its entry names. Requests run at once, up to
+``advanced.projection.concurrent_requests``.
 
-A window's answer fingerprint covers the schema node it fills, its heading path, the
-window's text as sent (printed text only, without the line naming the window), the
-answer form's hash, projection's model, settings and instructions, and the prompt
-version. So new translations or plain versions reuse every answer, while a changed
-unit, schema or setting asks again only for the windows it touches. Each answer is
-saved in ``projection/`` as soon as it is accepted, with each answer sent back for
-failing a check. An interrupted run keeps the answers it got, and the next run asks
-only for the rest.
+A window's answer fingerprint covers the window's text as sent (printed text and each
+unit's schema node, without the line naming the window), the answer form's hash,
+projection's model, settings and instructions, and the prompt version. So new
+translations or plain versions reuse every answer, while a changed unit, schema or
+setting asks again only for the windows it touches. Each answer is saved in
+``projection/`` as soon as it is accepted, with each answer sent back for failing a
+check. An interrupted run keeps the answers it got, and the next run asks only for
+the rest.
 
 While the verifier is on, it reviews each window's answer that no verifier has
 reviewed, the saved ones included, and the answer file is written again with the
@@ -122,8 +124,8 @@ from pydelity.verifying.prompts import json_line
 _TYPICAL_FORM_CHARS = 8_000
 
 # The printed characters of a typical window, for counting windows before the notes
-# exist. It is not measured yet. A window holds the units of one section, or of one
-# part placed on its own.
+# exist. It is not measured yet. A window holds the units of one top-level section of
+# the outline.
 _TYPICAL_WINDOW_CHARS = 4_000
 
 # A window answer's kind, the start of its answer file's name.
@@ -603,7 +605,7 @@ def _window_uncited(
     """
 
     units = set(window.units)
-    walk = walk_answer(value, path=window.path, schema=schema)
+    walk = walk_answer(value, schema=schema)
     for found in walk.cited.values():
         for reference in found.places:
             place = places.get(reference)
@@ -989,17 +991,18 @@ def plan_projection(
     units = {unit.id: unit for unit in [*document.units, *document.furniture]}
     windows: list[PlannedWindow] = []
     for window in make_windows(
-        document, furniture=furniture, notes=notes, placements=placements
+        document,
+        furniture=furniture,
+        limit=config.advanced.projection.max_output_tokens // 2,
+        placements=placements,
     ):
         prompts = window_request(window, system_message=system_message, units=units)
         window_inputs = WindowInputs(
             answer_form_sha256=form_sha256,
-            heading_path=list(window.heading_path),
             instructions=instructions,
             model=config.projection_model.setting,
             prompt_version=PROMPT_VERSION,
             settings=settings,
-            target=window.path,
             text_sha256=_text_sha256(prompts),
         )
         request = WindowRequest(

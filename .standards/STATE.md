@@ -14,7 +14,8 @@
 `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
 `Development`:
 `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Stepwise pause after DEV-027: the user to review it and say whether to continue with DEV-028, the estimate for whole-record windows.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

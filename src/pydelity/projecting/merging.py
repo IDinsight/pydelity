@@ -26,21 +26,16 @@ Code merges the answers in window order and decides no content:
   values compare as JSON.
 - The records of any other array, and the records of an array told apart by key
   fields that lack a key field, are told apart by places. An item's own places are
-  its citations and its verbatim strings'. For an item at or below its answer's
-  target, the places that can identify it are those in the units of its window's
-  entry, every chunk of it. For an item above the target, they are the window's
-  record headings for its array that it cites, when the window has any for that
-  array, and otherwise those in the units of the window's entry and in the heading
-  units of the window's context. A place of page furniture never identifies an item.
-  Its identifying places are those of its own places that can identify it and that no
-  other item of the array in its answer has among its own. So a record at its
-  window's target is told apart by its own heading and content, not by a chapter
-  heading it cites from the context, and a record above the target joins its record
-  by that record's heading, not by another heading it also cites. Items of one answer
-  never merge. Going through the items in order, the kept ones first, an
-  item joins the first group whose identifying places overlap its own and that holds
-  no item from a window it came from, else it starts a group. An item with no
-  identifying place merges with nothing.
+  its citations and its verbatim strings'. The places that can identify it are those
+  in its window's units and in the heading units of its window's context. A place of
+  page furniture never identifies an item. Its identifying places are those of its
+  own places that can identify it and that no other item of the array in its answer
+  has among its own. So a record continued in a later window joins the earlier
+  window's record through the heading both cite, a unit of the earlier window and
+  context of the later one. Items of one answer never merge. Going through the items
+  in order, the kept ones first, an item joins the first group whose identifying
+  places overlap its own and that holds no item from a window it came from, else it
+  starts a group. An item with no identifying place merges with nothing.
 - ``null`` and another value at one location are one value. The other value is
   kept, and no conflict is listed.
 - Any other two values at one location are one value when they are equal as JSON.
@@ -52,16 +47,15 @@ Code merges the answers in window order and decides no content:
 - An array's merge order is the order its items first appear: answers in window
   order, each answer's items in the order it gives them, and an item merged into an
   earlier one at that one's place. An item's ordering places are, for each answer
-  that gave it or an item merged into it, its own places there that can identify it
-  (by the rule above, for records and verbatim strings alike), and the places of page
-  furniture among that window entry's units that it cites. Its ordering unit is the
-  earliest unit, in reading order, that holds one of them, or with none, the earliest
-  unit that holds one of its citations. Each array is sorted, stably from its merge
-  order, by its items' ordering units. Items with no citation go last, in merge
-  order. So items that start in one unit, such as the entries of a table of contents
-  printed in two columns or the rows of one table, keep the order the model gave, and
-  an item never moves for a heading it copies from the context or for a page tab its
-  window does not hold.
+  that gave it or an item merged into it, its own places there that lie in that
+  window's units, page furniture included, for records and verbatim strings alike.
+  Its ordering unit is the earliest unit, in reading order, that holds one of them,
+  or with none, the earliest unit that holds one of its citations. Each array is
+  sorted, stably from its merge order, by its items' ordering units. Items with no
+  citation go last, in merge order. So items that start in one unit, such as the
+  entries of a table of contents printed in two columns or the rows of one table,
+  keep the order the model gave, and an item never moves for a heading it copies from
+  the context or for a page tab its window does not hold.
 
 Each object's ID is its key path as JSON with sorted keys and no spaces: each
 property name from the root, and for an array item, its key fields in key form,
@@ -109,7 +103,6 @@ from pydelity.projecting.validators import (
     AnswerWalk,
     ArrayItems,
     Cited,
-    array_record_headings,
     comparison_form,
     empty_values,
     validate_value,
@@ -160,19 +153,15 @@ class _Context:
     ----------
     cite
         The citation property's name.
-    furniture
-        The units of page furniture among the units of the window's entry.
-    headings
-        The heading units of the window's context, page furniture left out.
+    identifying
+        The units whose places can identify an item: the window's units and the
+        heading units of its context, page furniture left out.
     markers
         The list markers ``document.json`` records, longest first.
-    own_units
-        The units of the window's entry, every chunk of it, page furniture left out.
     places
         Every place of ``document.json``, by reference.
-    record_headings
-        The window's record headings for each array of the answer that has any, by
-        the array's JSON Pointer in the answer.
+    units
+        The window's units, page furniture included.
     walk
         What walking the answer with the schema found.
     window
@@ -180,12 +169,10 @@ class _Context:
     """
 
     cite: str
-    furniture: frozenset[str]
-    headings: frozenset[str]
+    identifying: frozenset[str]
     markers: Sequence[str]
-    own_units: frozenset[str]
     places: Mapping[str, Place]
-    record_headings: Mapping[str, frozenset[str]]
+    units: frozenset[str]
     walk: AnswerWalk
     window: str
 
@@ -789,10 +776,9 @@ def _holds_records(value: _Array) -> bool:
 def _identify(items: list[_Value], *, at: str, context: _Context) -> None:
     """Find the identifying and ordering places of the items of an array of one answer.
 
-    A place of an item at or below the answer's target can identify it when it is in
-    a unit of the window's entry. Above the target, only the window's record headings
-    for the array can, when it has any, and otherwise the units of the window's entry
-    and the heading units of its context. A place of page furniture never does.
+    A place of an item can identify it when it is in one of the window's units or a
+    heading unit of the window's context, and is not page furniture. Its ordering
+    places are those of its places in the window's units, page furniture included.
 
     Parameters
     ----------
@@ -808,20 +794,15 @@ def _identify(items: list[_Value], *, at: str, context: _Context) -> None:
     owned = [_item_places(item) for item in items]
     counts = Counter(place for places in owned for place in places)
     for index, (item, places) in enumerate(zip(items, owned, strict=True)):
-        found = context.walk.cited.get(f"{at}/{index}")
-        units = context.own_units
-        if found is None or not found.target:
-            units = context.record_headings.get(at) or units | context.headings
         able = {
             place: None
             for place in places
-            if _place_unit(place, places=context.places) in units
+            if _place_unit(place, places=context.places) in context.identifying
         }
         ordering = {
             place: None
             for place in places
-            if place in able
-            or _place_unit(place, places=context.places) in context.furniture
+            if _place_unit(place, places=context.places) in context.units
         }
         if isinstance(item, _Object):
             item.identifying = {place: None for place in able if counts[place] == 1}
@@ -1741,24 +1722,13 @@ def merge_answers(
     for window, value in answers:
         if value is None:
             continue
-        walk = walk_answer(value, path=window.path, schema=schema)
         context = _Context(
             cite=cite,
-            furniture=frozenset(
-                unit
-                for unit in window.entry_units
-                if unit in places and places[unit].furniture
-            ),
-            headings=_unit_ids(window.context, places=places),
+            identifying=_unit_ids([*window.units, *window.context], places=places),
             markers=markers,
-            own_units=_unit_ids(window.entry_units, places=places),
             places=places,
-            record_headings={
-                array: frozenset(headings)
-                for array in walk.arrays
-                if (headings := array_record_headings(array, walk=walk, window=window))
-            },
-            walk=walk,
+            units=frozenset(window.units),
+            walk=walk_answer(value, schema=schema),
             window=window.id,
         )
         given = _read(value, at="", context=context, holder=())

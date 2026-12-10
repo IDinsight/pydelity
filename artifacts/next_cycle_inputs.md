@@ -1276,3 +1276,12 @@ whenever work is moved out of the current step.
   copies the whole text. A value that copies part of a text, such as a key taken
   from a longer heading, gets neither (the user's choice, 2026-12-07). Giving
   those parts their own would need model requests.
+- **What the record-window test runs showed outside projection (not yet
+  scheduled).** Filling the schema from the root in one window per top-level
+  section (the user's choice, 2026-12-10) leaves these four as they were, since
+  none comes from projection's windows:
+  - The Pulaar guide's lesson on PDF page 47 has no printed session title.
+  - CAPS repeats its page headers, and page extraction marks them as headings.
+  - The Wolof schema requires `planning_heading`.
+  - gpf_reading's "Contributors" and "ACRONYMS" headings have no field in the
+    schema.

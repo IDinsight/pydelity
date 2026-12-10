@@ -1,10 +1,11 @@
 """Projection's answers and answer files, ``domain.json`` and the coverage report.
 
-Projection groups the units of ``document.json``'s reading flow into windows, one for
-each entry of ``schema_notes.json`` that places units, and asks one request to fill
-each window. The answer (`WindowAnswer`) holds the domain schema's root object with the
-window's content at the schema node the entry names. Each object in it cites the places
-in ``document.json`` its content came from, and each verbatim string names the place
+Projection groups the units of ``document.json``'s reading flow that
+``schema_notes.json`` places into windows, one for each top-level section of the
+outline, and asks one request to fill each window. The answer (`WindowAnswer`) holds
+the domain schema's root object filled with the window's content, each unit's content
+at the schema node its entry names. Each object in it cites the places in
+``document.json`` its content came from, and each verbatim string names the place
 whose printed text it copies, or quotes part of a text and cites where. A place is a
 unit, or a list entry, table row or table cell within one.
 
@@ -342,10 +343,9 @@ class WindowAnswer(_Output):
     """The domain schema's root object, filled with one window's content."""
 
     value: JsonValue
-    """The root object in the answer form, holding the window's content at the target
-    node, and above it each enclosing record's key fields, its citations and the
-    property that leads down; null when nothing in the window fills the target
-    node."""
+    """The root object in the answer form, filled from the window, each unit's content
+    at the schema node its line gives, inside the records it belongs to; null when
+    nothing in the window fills the schema."""
 
 
 class WindowInputs(_Output):
@@ -354,10 +354,6 @@ class WindowInputs(_Output):
     answer_form_sha256: str
     """``sha256:`` and the hex digest of the answer form's JSON with its keys sorted,
     no spaces, and characters outside ASCII kept."""
-
-    heading_path: list[str]
-    """The printed headings of the window's section, from the top level of the
-    outline down; empty before the first heading."""
 
     instructions: str | None
     """``advanced.projection.instructions``."""
@@ -370,9 +366,6 @@ class WindowInputs(_Output):
 
     settings: ProjectionSettings
     """The projection settings the answer depends on."""
-
-    target: str
-    """The JSON Pointer of the schema node the window fills, ``""`` for the root."""
 
     text_sha256: str
     """``sha256:`` and the hex digest of the window's text as sent, its context

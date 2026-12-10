@@ -27,38 +27,21 @@ domain schema in use in one way:
   are told apart by places. So when a record fits several ``anyOf`` choices that key
   one of its arrays differently, or only one of which keys it, the array's items are
   told apart by places.
-- An answer holds the domain's root object. Its target is the outermost value one of
-  whose nodes is the schema node the window's path names, and a value is at or below
-  the target when it, or a value that holds it, is that value.
-- Keyword values outside the accepted subset, such as an unknown type name, are
-  ignored, so walking never raises.
+- An answer holds the domain's root object, filled from one window. Keyword values
+  outside the accepted subset, such as an unknown type name, are ignored, so walking
+  never raises.
 
 Every answer and every verifier correction gets four checks, in this order:
 
 - ``shape``: every value fits its nodes in the answer form (types, ``enum``,
   ``properties`` with ``additionalProperties: false``, ``items``, ``anyOf``,
-  ``$ref``, and the copy and quote forms). ``required`` does not hold in an answer in
-  general, since a window gives only what it holds and the merge completes each
-  record. Every record that is an item of an array told apart by key fields gives
-  those fields, above, at or below the target. Above the target the answer gives no
-  content: a string, number, boolean, copy or quote there fails, unless it is in a
-  record's citations or a key field. The record that holds the target, the nearest
-  record above it, such as the record that holds the list the window fills, may
-  also take a copy or a quote of the window's heading units in another of its
-  properties. A record further up may not. When the answer gives no value at the
-  target, as for a window that holds only a heading, each record with a property
-  leading to the node the window fills holds it. In a window not cut into chunks, a
-  record only the window gives (an item at or below the target of an array told
-  apart by places, or a record inside one) has each property its nodes require that
-  has no empty value. Under ``anyOf``, it needs only what one kind it fits requires,
-  found by a walk of its own that leaves the answer's kinds as they are.
+  ``$ref``, and the copy and quote forms). ``required`` does not hold in an answer,
+  since a window gives only what it holds and the merge completes each record, except
+  that every record that is an item of an array told apart by key fields gives those
+  fields.
 - ``places``: every place the answer names, in a citation, a copy or a quote's
   ``from``, is in ``document.json`` and in the window or its context.
-- ``citations``: every record at or below the target, and every record that is an
-  item of an array told apart by places, cites at least one place. A record above
-  every target that is an item of an array told apart by places also cites one of the
-  window's record headings for that array, when the window has any: the heading of
-  the record the window's content belongs to.
+- ``citations``: every record other than the root cites at least one place.
 - ``verbatim``: a copy names a place with exactly one printed text. A quote is not
   empty in the whitespace-free form, and it is part of the printed lines of the
   places it comes from, joined by line breaks in reading order, in that form or in
@@ -109,10 +92,6 @@ from pydelity.verifying.prompts import json_line
 
 # A schema node: a JSON object of a domain schema.
 type _Node = Mapping[str, JsonValue]
-
-# A record only the window gives: its value, its schema nodes with their JSON
-# Pointers, and what its array asks of it.
-type _OwnItem = tuple[JsonValue, tuple[tuple[str, _Node], ...], ArrayItems]
 
 # The two forms of a string copied word for word, for messages.
 _FORMS = '{"copy": "<place>"} or {"quote": "<text>", "from": ["<place>", ...]}'
@@ -195,9 +174,6 @@ class _Walk:
         The citation property's name in an answer, or ``None`` for the value of
         ``domain.json``, which holds no citations and gives each verbatim string as
         its text.
-    path
-        The JSON Pointer of the schema node the window fills, ``""`` for the value of
-        ``domain.json``.
     schema
         The domain schema in use.
     active
@@ -211,65 +187,35 @@ class _Walk:
         copy nor a quote.
     cited
         Each value that names places, by its JSON Pointer, in the order reached.
-    complete
-        In an answer, whether a record also needs each property its nodes require
-        that has no empty value, as a record only the window gives does.
-    empty
-        Whether a property's schema nodes allow an empty value by the fill's rule,
-        by their JSON Pointers. Shared with the walks of single choices.
-    holders
-        In an answer, the JSON Pointer of each record above the target that has a
-        property leading to the node the window fills, in the order found.
     item_nodes
         The JSON Pointer of the ``items`` node of each of an array's schema nodes
         that has one, by the array's JSON Pointer.
-    key_fields
-        In an answer, the JSON Pointer of each key field of an item above the target,
-        which may hold any value.
     missing
         For each property a record needs and does not have, by the record's JSON
         Pointer and the property's name, the property's schema nodes with their JSON
         Pointers, in the order found.
-    outside
-        In an answer, the JSON Pointer of each string, number, boolean, copy or quote
-        above the target that is not in a key field, in the order found.
-    own_items
-        In an answer, each outermost record at or below the target that is an item of
-        an array told apart by places, with its schema nodes and what its array asks
-        of it, by its JSON Pointer.
     problems
         For each value that does not fit, by its JSON Pointer and what is wrong, the
         JSON Pointer of the schema node that found it, in the order found.
-    targets
-        In an answer, the JSON Pointer of each target, in the order found.
     trials
         What walking a value with one ``anyOf`` choice alone found wrong, by the
-        value's JSON Pointer, the choice's, whether the value is at or below the
-        target, and what its array asks of it. Shared with the walks of single
-        choices, so each is walked once.
+        value's JSON Pointer, the choice's, and what its array asks of it. Shared
+        with the walks of single choices, so each is walked once.
     """
 
     cite: str | None
-    path: str
     schema: _Node
     active: set[tuple[str, str]] = field(default_factory=set)
     arrays: "dict[str, ArrayItems]" = field(default_factory=dict)
     bad_forms: set[str] = field(default_factory=set)
     cited: "dict[str, Cited]" = field(default_factory=dict)
-    complete: bool = False
-    empty: dict[tuple[str, ...], bool] = field(default_factory=dict)
-    holders: dict[str, None] = field(default_factory=dict)
     item_nodes: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    key_fields: set[str] = field(default_factory=set)
     missing: dict[tuple[str, str], list[tuple[str, _Node]]] = field(
         default_factory=dict
     )
-    outside: dict[str, None] = field(default_factory=dict)
-    own_items: dict[str, _OwnItem] = field(default_factory=dict)
     problems: dict[tuple[str, str], str] = field(default_factory=dict)
-    targets: dict[str, None] = field(default_factory=dict)
-    trials: "dict[tuple[str, str, bool, ArrayItems], tuple[tuple[str, str], ...]]" = (
-        field(default_factory=dict)
+    trials: "dict[tuple[str, str, ArrayItems], tuple[tuple[str, str], ...]]" = field(
+        default_factory=dict
     )
 
     def fail(self, pointer: str, text: str, *, schema: str) -> None:
@@ -294,18 +240,14 @@ class _Walk:
         -------
         AnswerWalk
             The arrays and their ``items`` nodes, malformed copies and quotes, cited
-            values, the records that hold the target, content above it, records only
-            the window gives and problems found.
+            values and problems found.
         """
 
         return AnswerWalk(
             arrays=dict(self.arrays),
             bad_forms=frozenset(self.bad_forms),
             cited=dict(self.cited),
-            holders=_holding_records(self),
             item_nodes=dict(self.item_nodes),
-            outside=tuple(self.outside),
-            own_items=dict(self.own_items),
             problems=[
                 Problem(pointer=pointer, schema_path=schema, text=text)
                 for (pointer, text), schema in self.problems.items()
@@ -318,17 +260,13 @@ class _Walk:
         Returns
         -------
         _Walk
-            A walk with the same citation property, path, schema and needs, which
-            shares the choices being applied, the empty values found and the walks
-            of single choices.
+            A walk with the same citation property and schema, which shares the
+            choices being applied and the walks of single choices.
         """
 
         return _Walk(
             active=self.active,
             cite=self.cite,
-            complete=self.complete,
-            empty=self.empty,
-            path=self.path,
             schema=self.schema,
             trials=self.trials,
         )
@@ -348,21 +286,9 @@ class AnswerWalk:
     cited
         Each record, copy and quote, by its JSON Pointer in the value, in the order
         reached.
-    holders
-        The JSON Pointer of each record that holds the target, such as the record
-        that holds the list the window fills, from `_holding_records`.
     item_nodes
         The JSON Pointer of the ``items`` node of each of an array's schema nodes
         that has one, by the array's JSON Pointer in the value.
-    outside
-        In an answer, the JSON Pointer of each string, number, boolean, copy or quote
-        above the target, other than in a record's citations or a key field of an
-        item told apart by key fields, in the order found. ``null``, arrays and
-        records give no content there.
-    own_items
-        In an answer, each outermost record at or below the target that is an item of
-        an array told apart by places, with its schema nodes and what its array asks
-        of it, by its JSON Pointer.
     problems
         Each value that does not fit, in the order found.
     """
@@ -370,10 +296,7 @@ class AnswerWalk:
     arrays: "dict[str, ArrayItems]"
     bad_forms: frozenset[str]
     cited: "dict[str, Cited]"
-    holders: tuple[str, ...]
     item_nodes: dict[str, tuple[str, ...]]
-    outside: tuple[str, ...]
-    own_items: dict[str, _OwnItem]
     problems: "list[Problem]"
 
 
@@ -414,8 +337,6 @@ class Cited:
     schema_path
         For a record, the JSON Pointer of its schema node, after following ``$ref``.
         ``None`` for a copy, a quote, or a record that no object node describes.
-    target
-        Whether it is at or below the target.
     """
 
     by_places: bool
@@ -424,7 +345,6 @@ class Cited:
     pointer: str
     quote: str | None
     schema_path: str | None
-    target: bool
 
 
 @dataclass(frozen=True)
@@ -495,76 +415,6 @@ def _admits(walk: _Walk, value: JsonValue, *, node: _Node, pointer: str) -> bool
         if not any(_fits(value, name=name) for name in types):
             return False
     return True
-
-
-def _allows_empty(walk: _Walk, nodes: Sequence[tuple[str, _Node]], *, at: str) -> bool:
-    """Tell whether a property's schema nodes allow an empty value by the fill's rule.
-
-    Parameters
-    ----------
-    walk
-        The walk, which keeps each answer found.
-    nodes
-        The property's schema nodes, with their JSON Pointers.
-    at
-        The property's JSON Pointer.
-
-    Returns
-    -------
-    bool
-        Whether `_empty_value` finds an empty value for the nodes.
-    """
-
-    pointers = tuple(pointer for pointer, _ in nodes)
-    if pointers not in walk.empty:
-        found = _empty_value(nodes, at=at, schema=walk.schema, seen=frozenset())
-        walk.empty[pointers] = found is not None
-    return walk.empty[pointers]
-
-
-def _answer_value(  # noqa: PLR0913 - each fact a value is walked with
-    walk: _Walk,
-    value: JsonValue,
-    *,
-    at: str,
-    copies: bool,
-    item: ArrayItems,
-    nodes: Sequence[tuple[str, _Node]],
-    target: bool,
-) -> None:
-    """Record content above the target, or a record only the window gives.
-
-    Parameters
-    ----------
-    walk
-        The walk of an answer.
-    value
-        The value.
-    at
-        Its JSON Pointer in the answer.
-    copies
-        Whether a JSON object there is a copy or a quote.
-    item
-        What its array asks of it, when it is an item of an array.
-    nodes
-        The schema nodes it sits at, with their JSON Pointers.
-    target
-        Whether the value is at or below the target.
-    """
-
-    record = isinstance(value, dict) and not copies
-    if not target:
-        content = value is not None and not record and not isinstance(value, list)
-        free = any(at == key or at.startswith(f"{key}/") for key in walk.key_fields)
-        if content and not free:
-            walk.outside[at] = None
-    elif (
-        record
-        and item.by_places
-        and not walk.complete
-        and not any(at.startswith(f"{found}/") for found in walk.own_items)
-    ):
-        walk.own_items[at] = (value, tuple(nodes), item)
 
 
 def _array_items(nodes: Sequence[tuple[str, _Node]]) -> ArrayItems:
@@ -715,7 +565,6 @@ def _choose(  # noqa: PLR0913 - each fact a value is walked with
     item: ArrayItems,
     node: _Node,
     pointer: str,
-    target: bool,
 ) -> list[tuple[str, _Node]]:
     """Choose the choices of a node's ``anyOf`` that a value takes.
 
@@ -733,8 +582,6 @@ def _choose(  # noqa: PLR0913 - each fact a value is walked with
         The schema node, which may hold an ``anyOf``.
     pointer
         The node's JSON Pointer in the schema.
-    target
-        Whether the value is at or below the target.
 
     Returns
     -------
@@ -757,9 +604,7 @@ def _choose(  # noqa: PLR0913 - each fact a value is walked with
         (
             link,
             choice,
-            _trial(
-                walk, value, at=at, item=item, node=choice, pointer=link, target=target
-            ),
+            _trial(walk, value, at=at, item=item, node=choice, pointer=link),
         )
         for link, choice in options
     ]
@@ -823,7 +668,7 @@ def _closed_problems(
 
 
 def _copy_or_quote(
-    walk: _Walk, value: Mapping[str, JsonValue], *, at: str, pointer: str, target: bool
+    walk: _Walk, value: Mapping[str, JsonValue], *, at: str, pointer: str
 ) -> None:
     """Check a copy or a quote, and record the places it names.
 
@@ -837,8 +682,6 @@ def _copy_or_quote(
         Its JSON Pointer in the answer.
     pointer
         The JSON Pointer of its schema node.
-    target
-        Whether it is at or below the target.
     """
 
     place = value.get("copy")
@@ -852,7 +695,6 @@ def _copy_or_quote(
             pointer=at,
             quote=None,
             schema_path=None,
-            target=target,
         )
     elif (
         set(value) == {"from", "quote"}
@@ -868,7 +710,6 @@ def _copy_or_quote(
             pointer=at,
             quote=quote,
             schema_path=None,
-            target=target,
         )
     else:
         walk.bad_forms.add(at)
@@ -1095,134 +936,6 @@ def _fits(value: JsonValue, *, name: str) -> bool:
     return value is None if name == "null" else isinstance(value, kinds.get(name, ()))
 
 
-def _heading_failures(
-    walk: AnswerWalk, *, cite: str, places: Mapping[str, Place], window: Window
-) -> list[CheckFailure]:
-    """Check that each record above the target cites its record's heading.
-
-    Parameters
-    ----------
-    walk
-        What walking the answer found.
-    cite
-        The citation property's name.
-    places
-        Every place of ``document.json``, by reference.
-    window
-        The window the answer fills.
-
-    Returns
-    -------
-    list[CheckFailure]
-        One ``citations`` failure for each record above every target that is an item
-        of an array told apart by places, when the window has record headings for
-        that array and the record cites none of them. The failure lists them with
-        their text.
-    """
-
-    failures = []
-    for found in walk.cited.values():
-        if found.kind != "object" or found.target or not found.by_places:
-            continue
-        array, _, _ = found.pointer.rpartition("/")
-        headings = array_record_headings(array, walk=walk, window=window)
-        if not headings or not set(found.places).isdisjoint(headings):
-            continue
-        named = [
-            f"{heading} {json_line(places[heading].text if heading in places else '')}"
-            for heading in headings
-        ]
-        failures.append(
-            _failure(
-                "citations",
-                "the object is above the schema node the window fills and cites no "
-                "heading of its list's records in the context. In "
-                f"{json_line(cite)}, cite the heading of the record the window's "
-                f"content belongs to, one of {_listed(named)}",
-                places=headings,
-                pointer=found.pointer,
-                window=window.id,
-            )
-        )
-    return failures
-
-
-def _holder_headings(
-    walk: AnswerWalk, *, places: Mapping[str, Place], window: Window
-) -> set[str]:
-    """Find the window's headings that the records holding its node take.
-
-    Parameters
-    ----------
-    walk
-        What walking the answer found.
-    places
-        Every place of ``document.json``, by reference.
-    window
-        The window the answer fills.
-
-    Returns
-    -------
-    set[str]
-        The JSON Pointer of each value above the target that is a property of a
-        record holding the target and a copy or a quote whose places all lie in the
-        window's heading units. The way-down rule lets these pass.
-    """
-
-    holders = set(walk.holders)
-    headings = set(window.headings)
-    passing: set[str] = set()
-    for pointer in walk.outside:
-        holder, _, _ = pointer.rpartition("/")
-        found = walk.cited.get(pointer)
-        if (
-            holder in holders
-            and found is not None
-            and found.kind != "object"
-            and found.places
-            and all(
-                reference in places
-                and (places[reference].within or (reference,))[0] in headings
-                for reference in found.places
-            )
-        ):
-            passing.add(pointer)
-    return passing
-
-
-def _holding_records(walk: _Walk) -> tuple[str, ...]:
-    """Find the records that hold the target in an answer.
-
-    Parameters
-    ----------
-    walk
-        The walk of an answer.
-
-    Returns
-    -------
-    tuple[str, ...]
-        The JSON Pointer of the nearest record above each target, in the order the
-        targets were found. When the answer gives no target, such as for a window
-        that holds only a heading, each record above the target that has a property
-        leading to the node the window fills.
-    """
-
-    if not walk.targets:
-        return tuple(walk.holders)
-    records = {
-        pointer for pointer, found in walk.cited.items() if found.kind == "object"
-    }
-    holding: dict[str, None] = {}
-    for target in walk.targets:
-        above = target
-        while above:
-            above, _, _ = above.rpartition("/")
-            if above in records:
-                holding[above] = None
-                break
-    return tuple(holding)
-
-
 def _kind(value: JsonValue) -> str:
     """Name a value's JSON type, for a message.
 
@@ -1241,62 +954,6 @@ def _kind(value: JsonValue) -> str:
         if _fits(value, name=name):
             return _TYPE_NAMES[name]
     return "a value of no JSON type"
-
-
-def _leads_to(path: str, *, node: _Node, pointer: str, schema: _Node) -> bool:
-    """Tell whether a property's node is a given node, or its items are.
-
-    Parameters
-    ----------
-    path
-        The given node's JSON Pointer in the schema.
-    node
-        The property's node.
-    pointer
-        The property node's JSON Pointer in the schema.
-    schema
-        The whole schema.
-
-    Returns
-    -------
-    bool
-        Whether the given node is the property's node, one its ``$ref`` or
-        ``anyOf`` lead to, or the ``items`` of one of those, or one their ``$ref``
-        or ``anyOf`` lead to.
-
-    Examples
-    --------
-    >>> schema = {"$defs": {"step": {"type": "object"}}}
-    >>> steps = {"type": "array", "items": {"$ref": "#/$defs/step"}}
-    >>> _leads_to("/$defs/step", node=steps, pointer="/steps", schema=schema)
-    True
-    >>> _leads_to("/$defs/lesson", node=steps, pointer="/steps", schema=schema)
-    False
-    """
-
-    stack = [(pointer, node, True)]
-    seen: set[tuple[str, bool]] = set()
-    while stack:
-        at, found, items = stack.pop()
-        if at == path:
-            return True
-        if (at, items) in seen:
-            continue
-        seen.add((at, items))
-        stack.extend(
-            (link, linked, items)
-            for link, linked in _chain(at, node=found, schema=schema)[1:]
-        )
-        choices = found.get("anyOf")
-        stack.extend(
-            (f"{at}/anyOf/{index}", choice, items)
-            for index, choice in enumerate(choices if isinstance(choices, list) else [])
-            if isinstance(choice, Mapping)
-        )
-        child = found.get("items")
-        if items and isinstance(child, Mapping):
-            stack.append((f"{at}/items", child, False))
-    return False
 
 
 def _listed(names: Sequence[str]) -> str:
@@ -1476,11 +1133,9 @@ def _required_problems(  # noqa: PLR0913 - each fact a record is checked with
 ) -> None:
     """Check that a record has the properties it needs.
 
-    In an answer, a record needs the key fields of its array, and in a walk of a
-    record only the window gives, also each property its nodes require that has no
-    empty value. In the value of ``domain.json``, it needs every property its nodes'
-    ``required`` names. Each such property it lacks, other than a key field, is
-    recorded with its schema nodes, for the fill or for the check.
+    In an answer, a record needs only the key fields of its array. In the value of
+    ``domain.json``, it needs every property its nodes' ``required`` names, and each
+    one it lacks is recorded with its schema nodes, for the fill.
 
     Parameters
     ----------
@@ -1504,29 +1159,23 @@ def _required_problems(  # noqa: PLR0913 - each fact a record is checked with
         for name in item.keys:
             if name not in value:
                 walk.fail(at, f"the object has no {json_line(name)}", schema=home)
-        if not walk.complete:
-            return
+        return
     for pointer, node in nodes:
         required = node.get("required")
         for name in required if isinstance(required, list) else []:
             if not isinstance(name, str) or name in value:
                 continue
-            children = named.get(name, [])
-            child_at = f"{at}/{escape(name)}"
-            if walk.cite is not None and _allows_empty(walk, children, at=child_at):
-                continue
             walk.fail(at, f"the object has no {json_line(name)}", schema=pointer)
-            walk.missing.setdefault((at, name), children)
+            walk.missing.setdefault((at, name), named.get(name, []))
 
 
-def _tree(  # noqa: PLR0913 - each fact a value is walked with
+def _tree(
     walk: _Walk,
     value: JsonValue,
     *,
     at: str,
     chain: Sequence[tuple[str, _Node]],
     item: ArrayItems,
-    target: bool,
 ) -> _Nodes:
     """Find the schema nodes a value takes from one node it sits at.
 
@@ -1542,8 +1191,6 @@ def _tree(  # noqa: PLR0913 - each fact a value is walked with
         The node and each node its ``$ref`` leads to, from `_chain`.
     item
         What its array asks of it, when it is an item of an array.
-    target
-        Whether the value is at or below the target.
 
     Returns
     -------
@@ -1554,7 +1201,7 @@ def _tree(  # noqa: PLR0913 - each fact a value is walked with
     choices = []
     for link, linked in chain:
         for pointer, choice in _choose(
-            walk, value, at=at, item=item, node=linked, pointer=link, target=target
+            walk, value, at=at, item=item, node=linked, pointer=link
         ):
             if (at, pointer) in walk.active:
                 continue
@@ -1566,7 +1213,6 @@ def _tree(  # noqa: PLR0913 - each fact a value is walked with
                     at=at,
                     chain=_chain(pointer, node=choice, schema=walk.schema),
                     item=item,
-                    target=target,
                 )
             )
             walk.active.discard((at, pointer))
@@ -1581,7 +1227,6 @@ def _trial(  # noqa: PLR0913 - each fact a value is walked with
     item: ArrayItems,
     node: _Node,
     pointer: str,
-    target: bool,
 ) -> tuple[tuple[str, str], ...]:
     """Walk a value with one ``anyOf`` choice alone, and give what is wrong.
 
@@ -1599,8 +1244,6 @@ def _trial(  # noqa: PLR0913 - each fact a value is walked with
         The choice.
     pointer
         The choice's JSON Pointer in the schema.
-    target
-        Whether the value is at or below the target.
 
     Returns
     -------
@@ -1610,7 +1253,7 @@ def _trial(  # noqa: PLR0913 - each fact a value is walked with
         a choice that leads back to itself adds nothing.
     """
 
-    key = (at, pointer, target, item)
+    key = (at, pointer, item)
     found = walk.trials.get(key)
     if found is not None:
         return found
@@ -1618,7 +1261,7 @@ def _trial(  # noqa: PLR0913 - each fact a value is walked with
         return ()
     trial = walk.trial()
     walk.active.add((at, pointer))
-    _walk(trial, value, at=at, item=item, nodes=[(pointer, node)], target=target)
+    _walk(trial, value, at=at, item=item, nodes=[(pointer, node)])
     walk.active.discard((at, pointer))
     found = tuple(trial.problems)
     walk.trials[key] = found
@@ -1672,57 +1315,6 @@ def _types_problem(value: JsonValue, *, names: Sequence[str]) -> str | None:
     return f"expected {_listed(expected)}, got {_kind(value)}"
 
 
-def _unfilled_failures(
-    walk: AnswerWalk, *, schema: _Node, window: Window
-) -> list[CheckFailure]:
-    """Check that each record only the window gives has what cannot be left empty.
-
-    A record only the window gives is an item at or below the target of an array told
-    apart by places, or a record inside one. No other answer gives its properties.
-    Each outermost such item is walked again with each property its nodes require
-    that has no empty value by the fill's rule counted as required, so an ``anyOf``
-    choice fits only when it has them too. A record that fits several kinds needs
-    only what one of them requires. The answer's own walk keeps its kinds.
-
-    Parameters
-    ----------
-    walk
-        What walking the answer found.
-    schema
-        The domain schema in use.
-    window
-        The window the answer fills, not cut into chunks.
-
-    Returns
-    -------
-    list[CheckFailure]
-        One ``shape`` failure for each property missing in that walk, naming the
-        record and the property. The walk's other problems are not failures here.
-    """
-
-    cite = citation_property(schema)
-    # Whether a property's nodes allow an empty value, shared by the items' walks.
-    empty: dict[tuple[str, ...], bool] = {}
-    failures = []
-    for at, (value, nodes, item) in walk.own_items.items():
-        complete = _Walk(
-            cite=cite, complete=True, empty=empty, path=window.path, schema=schema
-        )
-        _walk(complete, value, at=at, item=item, nodes=nodes, target=True)
-        failures.extend(
-            _failure(
-                "shape",
-                f"the object has no {json_line(name)}, which the answer form requires "
-                "and which cannot be left empty. No other window gives this object, "
-                f"so give {json_line(name)} from the window's text",
-                pointer=holder,
-                window=window.id,
-            )
-            for holder, name in complete.missing
-        )
-    return failures
-
-
 def _validated(
     value: JsonValue, *, at: str, nodes: Sequence[tuple[str, _Node]], schema: _Node
 ) -> bool:
@@ -1745,8 +1337,8 @@ def _validated(
         Whether walking it with its nodes finds nothing wrong.
     """
 
-    walk = _Walk(cite=None, path="", schema=schema)
-    _walk(walk, value, at=at, item=ArrayItems(), nodes=nodes, target=True)
+    walk = _Walk(cite=None, schema=schema)
+    _walk(walk, value, at=at, item=ArrayItems(), nodes=nodes)
     return not walk.problems
 
 
@@ -1800,14 +1392,13 @@ def _verbatim_problem(
     )
 
 
-def _walk(  # noqa: PLR0913 - each fact a value is walked with
+def _walk(
     walk: _Walk,
     value: JsonValue,
     *,
     at: str,
     item: ArrayItems,
     nodes: Sequence[tuple[str, _Node]],
-    target: bool,
 ) -> None:
     """Walk a value with every schema node that applies to it.
 
@@ -1824,57 +1415,39 @@ def _walk(  # noqa: PLR0913 - each fact a value is walked with
     nodes
         The schema nodes it sits at, with their JSON Pointers. The list is empty for
         a value that no node describes.
-    target
-        Whether the value that holds it is at or below the target.
     """
 
-    above = not target
-    chains = [_chain(pointer, node=node, schema=walk.schema) for pointer, node in nodes]
-    target = target or any(link == walk.path for chain in chains for link, _ in chain)
     trees = [
-        _tree(walk, value, at=at, chain=chain, item=item, target=target)
-        for chain in chains
+        _tree(
+            walk,
+            value,
+            at=at,
+            chain=_chain(pointer, node=node, schema=walk.schema),
+            item=item,
+        )
+        for pointer, node in nodes
     ]
     # Each node once, in the order first reached.
     every = list(
         {pointer: node for tree in trees for pointer, node in tree.every()}.items()
     )
-    target = target or any(pointer == walk.path for pointer, _ in every)
-    if walk.cite is not None and above and target:
-        walk.targets[at] = None
     verbatim = [pointer for pointer, node in every if _verbatim_node(node)]
     copies = walk.cite is not None and bool(verbatim)
-    if walk.cite is not None:
-        _answer_value(
-            walk,
-            value,
-            at=at,
-            copies=copies,
-            item=item,
-            nodes=nodes,
-            target=target,
-        )
     for pointer, node in every:
         _check_node(walk, value, at=at, copies=copies, node=node, pointer=pointer)
 
     if isinstance(value, dict) and copies:
-        _copy_or_quote(walk, value, at=at, pointer=verbatim[0], target=target)
+        _copy_or_quote(walk, value, at=at, pointer=verbatim[0])
     elif isinstance(value, dict):
         schema_path = next(
             (found for tree in trees if (found := tree.object_path()) is not None),
             None,
         )
         _walk_record(
-            walk,
-            value,
-            at=at,
-            item=item,
-            nodes=every,
-            schema_path=schema_path,
-            target=target,
+            walk, value, at=at, item=item, nodes=every, schema_path=schema_path
         )
     elif isinstance(value, list):
-        _walk_array(walk, value, at=at, nodes=every, target=target)
+        _walk_array(walk, value, at=at, nodes=every)
 
 
 def _walk_array(
@@ -1883,7 +1456,6 @@ def _walk_array(
     *,
     at: str,
     nodes: Sequence[tuple[str, _Node]],
-    target: bool,
 ) -> None:
     """Walk each item of an array with its nodes' ``items``, and record what it asks.
 
@@ -1897,8 +1469,6 @@ def _walk_array(
         Its JSON Pointer in the answer.
     nodes
         Its schema nodes, with their JSON Pointers.
-    target
-        Whether the array is at or below the target.
     """
 
     item = _array_items(nodes)
@@ -1910,7 +1480,7 @@ def _walk_array(
     ]
     walk.item_nodes[at] = tuple(pointer for pointer, _ in items)
     for index, child in enumerate(value):
-        _walk(walk, child, at=f"{at}/{index}", item=item, nodes=items, target=target)
+        _walk(walk, child, at=f"{at}/{index}", item=item, nodes=items)
 
 
 def _walk_citations(walk: _Walk, value: JsonValue, *, at: str, pointer: str) -> None:
@@ -1950,7 +1520,6 @@ def _walk_record(  # noqa: PLR0913 - each fact a value is walked with
     item: ArrayItems,
     nodes: Sequence[tuple[str, _Node]],
     schema_path: str | None,
-    target: bool,
 ) -> None:
     """Walk each property of a record, check the ones it needs and record it.
 
@@ -1969,8 +1538,6 @@ def _walk_record(  # noqa: PLR0913 - each fact a value is walked with
     schema_path
         The JSON Pointer of its schema node, or ``None`` when no object node
         describes it.
-    target
-        Whether the record is at or below the target.
     """
 
     named: dict[str, list[tuple[str, _Node]]] = {}
@@ -1984,26 +1551,13 @@ def _walk_record(  # noqa: PLR0913 - each fact a value is walked with
                     (f"{pointer}/properties/{escape(name)}", child)
                 )
     home = schema_path if schema_path is not None else (nodes[0][0] if nodes else "")
-    if walk.cite is not None and not target:
-        walk.key_fields.update(f"{at}/{escape(name)}" for name in item.keys)
-        if any(
-            _leads_to(walk.path, node=child, pointer=pointer, schema=walk.schema)
-            for children in named.values()
-            for pointer, child in children
-        ):
-            walk.holders[at] = None
     for name, child in value.items():
         child_at = f"{at}/{escape(name)}"
         if walk.cite is not None and name == walk.cite:
             _walk_citations(walk, child, at=child_at, pointer=home)
         else:
             _walk(
-                walk,
-                child,
-                at=child_at,
-                item=ArrayItems(),
-                nodes=named.get(name, []),
-                target=target,
+                walk, child, at=child_at, item=ArrayItems(), nodes=named.get(name, [])
             )
 
     _closed_problems(walk, value, at=at, nodes=nodes)
@@ -2022,7 +1576,6 @@ def _walk_record(  # noqa: PLR0913 - each fact a value is walked with
         pointer=at,
         quote=None,
         schema_path=schema_path,
-        target=target,
     )
 
 
@@ -2041,36 +1594,6 @@ def _where(pointer: str) -> str:
     """
 
     return pointer or "the root"
-
-
-def array_record_headings(
-    array: str, *, walk: AnswerWalk, window: Window
-) -> tuple[str, ...]:
-    """Give the window's record headings for an array of an answer.
-
-    Parameters
-    ----------
-    array
-        The array's JSON Pointer in the answer.
-    walk
-        What walking the answer found.
-    window
-        The window the answer fills.
-
-    Returns
-    -------
-    tuple[str, ...]
-        The window's record headings for each ``items`` node of the array's schema
-        nodes, each once, in the order of the window's context. Empty when the window
-        has none for them.
-    """
-
-    found = {
-        heading
-        for items in walk.item_nodes.get(array, ())
-        for heading in window.record_headings.get(items, ())
-    }
-    return tuple(heading for heading in window.context if heading in found)
 
 
 def check_results(
@@ -2172,8 +1695,8 @@ def empty_values(value: JsonValue, *, schema: _Node) -> list[EmptyValue]:
         if found is None or found[0] is None:
             return []
         return [EmptyValue(holder=None, name=None, value=found[0])]
-    walk = _Walk(cite=None, path="", schema=schema)
-    _walk(walk, value, at="", item=ArrayItems(), nodes=[("", schema)], target=False)
+    walk = _Walk(cite=None, schema=schema)
+    _walk(walk, value, at="", item=ArrayItems(), nodes=[("", schema)])
     filled = []
     for (holder, name), nodes in walk.missing.items():
         found = _empty_value(
@@ -2245,7 +1768,7 @@ def run_projection_checks(
     ----------
     value
         The answer's ``value``: the domain's root object, or ``None`` when nothing
-        in the window fills the target, which passes every check.
+        in the window fills the schema, which passes every check.
     markers
         The list markers ``document.json`` records, from `entry_markers`.
     places
@@ -2263,48 +1786,17 @@ def run_projection_checks(
     """
 
     cite = citation_property(schema)
-    walk = walk_answer(value, path=window.path, schema=schema)
+    walk = walk_answer(value, schema=schema)
     cited = list(walk.cited.values())
-    uncited = [
-        found
-        for found in cited
-        if found.kind == "object"
-        and (found.target or found.by_places)
-        and not found.places
-    ]
     verbatim = [
         (found, _verbatim_problem(found, markers=markers, places=places))
         for found in cited
         if found.kind != "object"
     ]
-    way_down = (
-        f"this is above the schema node the window fills, {json_line(window.path)}. "
-        "Put the window's content at that node or inside it. Above it, give only the "
-        "way down: each object's citations, the property that leads down, and the key "
-        "fields of an item of an array told apart by key fields. There, cite the "
-        "context heading of the record the window's content belongs to. The object "
-        "that holds that node takes a heading of the window, copied or quoted, in a "
-        "field it has for that heading"
-    )
-    headings = _holder_headings(walk, places=places, window=window)
     return {
         "shape": [
-            *(
-                _failure(
-                    "shape", problem.text, pointer=problem.pointer, window=window.id
-                )
-                for problem in walk.problems
-            ),
-            *(
-                _failure("shape", way_down, pointer=pointer, window=window.id)
-                for pointer in walk.outside
-                if pointer not in headings
-            ),
-            *(
-                _unfilled_failures(walk, schema=schema, window=window)
-                if window.chunks == 1
-                else []
-            ),
+            _failure("shape", problem.text, pointer=problem.pointer, window=window.id)
+            for problem in walk.problems
         ],
         "places": [
             failure
@@ -2312,17 +1804,15 @@ def run_projection_checks(
             for failure in _place_failures(found, places=places, window=window)
         ],
         "citations": [
-            *(
-                _failure(
-                    "citations",
-                    "the object cites no place. List the places its values come from "
-                    f"in {json_line(cite)}",
-                    pointer=found.pointer,
-                    window=window.id,
-                )
-                for found in uncited
-            ),
-            *_heading_failures(walk, cite=cite, places=places, window=window),
+            _failure(
+                "citations",
+                "the object cites no place. List the places its values come from in "
+                f"{json_line(cite)}",
+                pointer=found.pointer,
+                window=window.id,
+            )
+            for found in cited
+            if found.kind == "object" and found.pointer and not found.places
         ],
         "verbatim": [
             _failure(
@@ -2379,21 +1869,19 @@ def validate_value(value: JsonValue, *, schema: _Node) -> AnswerWalk:
     ('/items/anyOf/1', [])
     """
 
-    walk = _Walk(cite=None, path="", schema=schema)
-    _walk(walk, value, at="", item=ArrayItems(), nodes=[("", schema)], target=False)
+    walk = _Walk(cite=None, schema=schema)
+    _walk(walk, value, at="", item=ArrayItems(), nodes=[("", schema)])
     return walk.result()
 
 
-def walk_answer(value: JsonValue, *, path: str, schema: _Node) -> AnswerWalk:
+def walk_answer(value: JsonValue, *, schema: _Node) -> AnswerWalk:
     """Walk a window's answer with the domain schema in use, as the checks see it.
 
     Parameters
     ----------
     value
         The answer's ``value`` in the answer form; ``None`` when nothing in the
-        window fills the target, which finds nothing.
-    path
-        The JSON Pointer of the schema node the window fills.
+        window fills the schema, which finds nothing.
     schema
         The domain schema in use.
 
@@ -2404,7 +1892,7 @@ def walk_answer(value: JsonValue, *, path: str, schema: _Node) -> AnswerWalk:
         value that does not fit the answer form.
     """
 
-    walk = _Walk(cite=citation_property(schema), path=path, schema=schema)
+    walk = _Walk(cite=citation_property(schema), schema=schema)
     if value is not None:
-        _walk(walk, value, at="", item=ArrayItems(), nodes=[("", schema)], target=False)
+        _walk(walk, value, at="", item=ArrayItems(), nodes=[("", schema)])
     return walk.result()

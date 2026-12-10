@@ -7,8 +7,8 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 `Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
-`NONE`
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -2946,6 +2946,267 @@ Evidence (2026-12-10, working tree on `d56c87e` with this step uncommitted):
 
 ---
 
+### DEV-027 — Whole-record windows that fill the schema from the root
+
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`:
+`AC-001, AC-002, AC-003, AC-004, AC-008, AC-011, AC-012, AC-016, AC-017, AC-026, AC-056`
+
+**Goal**
+
+Replace per-section windows with one window per top-level outline section, cut
+by the size limit, each filling the schema from its root, and remove every rule
+that served only the small windows (design **Placement and windows**,
+**Requests**, **Checks**, **Merge**, decisions 1, 5, 6 and 12; Build Plan step
+11). The files change together so that the package keeps working.
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/projecting/places.py`:
+  - `make_windows` groups the sent units, of the reading flow and of page
+    furniture, by top-level section (the first ID of `section_path`, a top-level
+    heading's own ID, or none before the first heading), wherever the reading
+    order puts them. A group within `max_output_tokens // 2` printed characters
+    is one window. A larger group is cut into runs that start at its first unit
+    and at each section's heading unit (an outline node's unit), runs fill
+    windows in order, and a run over the limit on its own is cut between units,
+    a unit over the limit being a piece by itself. It takes the limit as a
+    parameter and no longer reads the notes.
+  - Window IDs: `section:<top-level heading unit id>` or `before_first_heading`,
+    with `#<n>` when the group is cut. Windows are ordered by their first unit.
+  - Context: the reading flow's heading units named in the `section_path` of the
+    window's first unit of the reading flow that the window does not hold, in
+    reading order, then the page furniture on its units' pages that it does not
+    hold.
+  - `Window` keeps `chars`, `chunk`, `chunks`, `context`, `id`, `nodes` (each
+    unit's node, left out for the root) and `units`.
+  - Removed: `_window_entries`, `_own_entry`, `_holds`, `_record_headings`,
+    `_record_nodes`, `_window_records`, `_nearest_records`, `_keyed_items`,
+    `_holding_items`, `_items_paths`, `_defs_items`, `_defs_entry`,
+    `_ref_entries`, `_ref_links`, `_Layout` (or its `keyed` and `records`),
+    `_chunks`, `WINDOW_CHARS`, `_Entry.heading_path`, the `Window` fields
+    `entry`, `entry_units`, `heading_path`, `headings`, `path` and
+    `record_headings`, and the module docstring's paragraphs on them.
+- `MODIFY` `src/pydelity/projecting/prompts.py`: the window text loses the node
+  and heading path lines; the piece line names the top-level section's windows;
+  `_ANSWER`, `_CITING`, `_EVIDENCE` and `_FILLING` say what design **Requests**
+  lists and drop the way down, neighboring records' headings, record headings
+  above the node and the required fields of records only the window gives; the
+  module docstring follows.
+- `MODIFY` `src/pydelity/projecting/validators.py`: one walk from the root with
+  no target. `shape` reports the walk's problems and the missing key fields of
+  items of arrays told apart by key fields. `citations` covers every record but
+  the root. Removed: `_answer_value`, `_leads_to`, the `target` parameter of
+  `_walk`, `_tree`, `_trial`, `_choose`, `_walk_record`, `_walk_array` and
+  `_copy_or_quote`, `Cited.target`, `_Walk`'s `path`, `targets`, `outside`,
+  `key_fields`, `holders`, `complete` and `own_items`, `AnswerWalk`'s `outside`,
+  `holders` and `own_items`, `_holding_records`, `_holder_headings`,
+  `_heading_failures`, `array_record_headings`, `_unfilled_failures`,
+  `_OwnItem`, and the docstring passages on them. `walk_answer` loses `path`.
+  The fill keeps `EmptyValue`, `empty_values`, `_empty_value`, `_empty_objects`,
+  `_required_object` and `_Walk.missing`. `_allows_empty` and `_Walk.empty` go
+  too if the required send-back was their only use.
+- `MODIFY` `src/pydelity/projecting/merging.py`: an item's identifying places
+  are its own places in the window's units or the heading units of its context,
+  never page furniture. Its ordering places are those in the window's units and
+  the page furniture among them that it cites. `_Context`'s `own_units`,
+  `headings` and `record_headings` become one set of identifying units; the
+  `array_record_headings` import and the docstring's passages on the target go.
+- `MODIFY` `src/pydelity/projecting/schemas.py`: `WindowInputs` without
+  `heading_path` and `target`; `WindowAnswer.value` described as the root filled
+  from the window.
+- `MODIFY` `src/pydelity/projecting/projection.py`, `agents.py` and `llm.py` as
+  these need: `make_windows` with the limit, `walk_answer` without `path`,
+  `WindowInputs` without the removed fields, the `WINDOW_CHARS` import gone.
+  `window_request_sizes_before_notes` keeps its current rule until DEV-028.
+- `MODIFY` `artifacts/next_cycle_inputs.md`: the user's four items this rework
+  does not fix (design **Context**) under **Pushed to later steps**.
+
+**Expected Outcome**
+
+Projection plans whole-record windows from a run's saved `document.json` and
+`schema_notes.json`, sends each with the instructions for filling the schema
+from the root, checks and merges the answers by the new rules, and nothing in
+`src/` names a removed function, field or constant. On the 11 runs of the
+record-window test (`pydelity-output/real-0.6.0e/records/`), with no model
+request:
+
+- every window holds units of one top-level section, at most 64,000 printed
+  characters unless it is one unit, and is cut only before a heading unit except
+  inside a run over the limit;
+- the windows match the test's, except where the test grouped only consecutive
+  windows (design **Risks**: Afrikaans, Pulaar, W-9);
+- for each window whose units equal a test window's, the test's saved answer
+  passes or fails the new checks as listed, and re-merging those answers gives
+  the test's `domain.json` objects and issues, with the two Pulaar sessions of
+  PDF pages 54 and 55 joined (338 to 336).
+
+The step's effect shows on a real run, which the user makes (`AC-038`,
+`AC-055`). The estimate's projection line still uses the old pricing until
+DEV-028, with the new window count.
+
+**Self-Check**
+
+From the repository root: `uv run ruff check src`,
+`uv run ruff format --check src`, `uv run ty check`, `uv run interrogate src`,
+`uv run pytest tests/pydelity/projecting --doctest-modules src/pydelity/projecting -q`
+(Tester's tests of the removed rules and per-section windows are expected to
+fail and are listed), a search of `src/` for every removed name and for private
+names with no caller, and a scratch script (outside the repository) that plans
+the windows of the 11 test runs, compares them with the test's windows (rebuilt
+with the test script on the committed code), and runs the new checks and merge
+on the test's saved answers for the windows that match.
+
+Evidence (2026-12-10, working tree on `3f17d9f` with this step uncommitted; the
+tools run from `.venv/bin`, since the sandbox blocks uv's cache):
+
+- `ruff check src tests`, `ruff format --check src` (92 files), `ty check` and
+  `interrogate src` (100%): passed.
+- `pytest tests/pydelity/projecting --doctest-modules src/pydelity/projecting -q`:
+  39 passed, 16 failed. `pytest --doctest-modules src`: 83 passed, 1 skipped.
+  The whole suite: 522 passed, 26 failed. Each failure asserts a removed rule or
+  the per-section windows:
+  - Removed rules (10, `test_projection.py`): the way down
+    (`test_a_value_above_the_window_s_node_is_sent_back_with_the_way_down`), the
+    holding record's heading
+    (`test_the_record_holding_a_list_takes_its_heading_and_a_record_above_it_does_not`),
+    the record-heading citation and the nearest records' headings in context
+    (`test_a_page_tab_fills_a_week_but_a_lesson_above_a_window_must_cite_its_heading`,
+    `test_a_record_above_a_nested_window_joins_its_record_through_the_heading_it_cites`,
+    `test_contents_before_a_lesson_s_heading_must_cite_a_lesson_heading_from_ref`,
+    `test_a_lesson_above_a_window_joins_by_its_own_heading_not_a_parent_heading_cited`,
+    `test_a_section_before_its_keyed_record_s_heading_gets_it_as_context_and_joins_it`,
+    `test_a_window_inside_keyed_records_sees_the_records_around_it_and_gives_their_key`),
+    the required send-back
+    (`test_an_illustration_only_its_window_gives_is_sent_back_for_its_description`)
+    and chunk windows
+    (`test_records_of_a_window_cut_into_chunks_are_not_sent_back_and_join_by_its_heading`,
+    which also patches the removed `WINDOW_CHARS`).
+  - Per-section or `part:` windows and answers keyed by their IDs (6,
+    `test_projection.py`):
+    `test_each_unit_goes_to_its_most_specific_entry_and_the_report_says_why_it_is_left`,
+    `test_lists_of_values_from_several_windows_are_combined_in_reading_order`,
+    `test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answer_has`,
+    `test_items_follow_the_units_they_start_in_and_not_a_heading_cited_from_context`,
+    `test_a_unit_placed_inside_its_section_s_record_joins_the_section_s_window`
+    and
+    `test_furniture_placed_by_its_own_entry_is_sent_once_and_is_context_on_its_pages`
+    (the masthead's window is now `before_first_heading`, as the furniture's
+    `section_path` is empty).
+  - Request or window counts that fall as sections share a window (10):
+    `test_cli.py`
+    (`test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment`,
+    `test_overwrite_with_no_pause_replaces_a_proposed_schema_that_is_not_json`,
+    both cases of
+    `test_no_plain_text_makes_no_plain_versions_and_leaves_them_out_of_the_estimate`
+    and of
+    `test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate`),
+    `pipeline/test_runner.py`
+    (`test_run_json_records_each_step_its_pages_cost_and_review_issues`,
+    `test_a_rerun_with_unchanged_inputs_reuses_everything`) and
+    `report/test_html.py`
+    (`test_report_shows_projection_s_domain_coverage_and_review_issues`,
+    `test_a_page_no_verifier_reviewed_says_so_in_the_report`).
+- A search of `src/` finds no removed function, field or constant
+  (`heading_path` remains only on `CoverageSection` and in `proposing/`), and no
+  private name in `projecting/` without a caller.
+- The scratch scripts (outside the repository) rebuilt the test's windows with
+  `pydelity-output/experiments/record_windows.py` on `git archive HEAD src`,
+  then planned the 11 runs with this step's code (limit 64,000):
+  - Every run: each placed unit, of the reading flow and of page furniture, is
+    in one window; window IDs are unique; no context holds a window's unit; no
+    window of more than one unit passes the limit; CAPS's and gpf_reading's cuts
+    start at heading units (`u-p0059-006`, `u-p0131-005`).
+  - New windows equal to a test window in units, context and nodes, of the new
+    count (the test's count): BLS 16 of 16 (16), IMNCI 16 of 16 (16), Arabic 2
+    of 2 (2), Chinese 2 of 2 (2), gazette 3 of 3 (3), Afrikaans 24 of 26 (32),
+    CAPS 7 of 9 (9), gpf_reading 14 of 16 (16), Pulaar 388 of 400 (397), W-9 3
+    of 4 (5), Wolof 4 of 7 (6). The others differ for four reasons, each the
+    design's rule against a shortcut of the test: the reading order returns to
+    an earlier top-level section (Afrikaans; Pulaar, PDF pages 53 to 55); the
+    test grouped neighboring top-level sections whose headings print the same
+    text (Pulaar's "Lecture L1" on PDF pages 145 and 159, Wolof's three
+    "PLANIFICATION DES APPRENTISSAGES"); the limit is 64,000 where the test used
+    60,000 (CAPS, gpf_reading); and W-9's form furniture with its own entry
+    joins its top-level section's window in place of a `part:` window.
+  - The new checks on the test's saved answer for each of the 479 equal windows:
+    no failure.
+  - Merging every run's saved answers with this step's merge over the test's
+    windows: 10 runs give the test's `domain.json` value with the same conflicts
+    (none) and `domain_invalid` issues (Wolof's one, none elsewhere). The five
+    runs whose windows all equal the test's give the same value over the new
+    windows too. Pulaar's sessions go from 338 to 336 and its activities from
+    488 to 487: "Séance 3" of "Lecture L1 : Compréhension à l'audition (L1)"
+    takes its activity's continuation from the next window, and "Séance 1" of
+    "Lecture L2" joins its other part, each through the heading both cite.
+
+**Implementation Notes**
+
+- `_allows_empty` and `_Walk.empty` went with the required send-back, their only
+  use. `Placement.entry`, `_Entry.id` and `_Entry.heading_path` went too, as
+  they served only the window entries.
+- The window's text and `WindowInputs` change, so every saved answer of an
+  earlier run is asked again. `PROMPT_VERSION` stays 1, as the design says.
+- For Tester: the 26 tests above assert the replaced behavior. A unit's
+  top-level section comes from its own `section_path`, so a furniture unit with
+  an empty one goes to `before_first_heading`.
+- For Documenter: the projection guide's description of windows, the answer and
+  the merge's identifying and ordering places changes with this step.
+
+---
+
+### DEV-028 — Projection's estimate for whole-record windows
+
+`Status`: `PENDING` `Depends On`: `DEV-027` `Acceptance`: `AC-024`
+
+**Goal**
+
+Price projection's windows the way their requests are sent: each answer from its
+window's printed characters, and the part every window sends alike as a cache
+read after the first wave of concurrent requests (design **Pipeline** estimate,
+decision 14; Build Plan step 12).
+
+**Affected Area**
+
+- `MODIFY` `src/pydelity/costs/pricing.py`: `price_usage` takes
+  `cache_read_tokens` and prices them as `genai-prices` does, or at
+  `advanced.models`' `cache_read_usd_per_mtok` (the input price when unset).
+- `MODIFY` `src/pydelity/costs/budget.py`: `WindowRequestSize` gives a window's
+  shared characters and its own characters apart, with its printed characters
+  and whether its answer is saved. `estimate_projection` prices the shared part
+  at the input price for the first `concurrent_requests` windows asked and as a
+  cache read for the others, the window's own text at the input price, and the
+  output at one token per printed character plus `TYPICAL_WINDOW_OUTPUT_TOKENS`
+  (1,000), up to `max_output_tokens`. The verifier, when on, is priced the same
+  way with the answer added to its input and an answer as long. The request
+  count is unchanged. `TEXT_CHARS_PER_OUTPUT_TOKEN` stays for extraction.
+- `MODIFY` `src/pydelity/projecting/projection.py`: `window_request_sizes` gives
+  the shared and own parts. `window_request_sizes_before_notes` counts windows
+  from `document.json` by the window rules, with every unit of the reading flow
+  placed and no page furniture sent, and before `document.json` exists cuts the
+  text layer's printed characters into windows of `_TYPICAL_WINDOW_CHARS`
+  (6,400, from the test's runs). `_TYPICAL_FORM_CHARS` and
+  `_WINDOW_TEXT_CHARS_PER_PRINTED_CHAR` stay only if this rule still uses them.
+- `MODIFY` `src/pydelity/pipeline/runner.py` only as the new signatures need.
+
+**Expected Outcome**
+
+`pydelity.estimate` gives a projection line priced by the new rule. On the 11
+test runs, with no model request, each run's estimate is compared with its
+projection spend in its `cost.jsonl` (54.70 USD in all); the design expects
+about 58 USD in all, between 0.69 and 1.69 of each run's spend. The estimates
+before the notes and before `document.json` exist give a plausible window count
+for each run.
+
+**Self-Check**
+
+The DEV-027 checks, `uv run pytest tests/pydelity/costs -q` and the pipeline
+tests that read the estimate (failures that assert the old pricing listed), the
+doctests of `costs/`, and a scratch script that runs the estimate on copies of
+the 11 test runs (whole, without `schema_notes.json`, and without
+`document.json`) and prints each estimate beside the run's projection spend.
+
+---
+
 ## Plan Notes
 
 - Names to approve with this plan (scope **Constraints**, design **Decision**):
@@ -3187,6 +3448,30 @@ Evidence (2026-12-10, working tree on `d56c87e` with this step uncommitted):
   needed before `TESTING`: no state lies between `DEVELOPING` and the frame's
   `ResumeAt`, so frame 3 is popped and Tester resumes its suspended full
   assessment. Frames 1 and 2 stay below it.
+
+- Recovery frame 2 (user rework from `DOCUMENTING`, owner `ARCHITECTING`, rerun
+  through `REVIEWING_IMPLEMENTATION`), 2026-12-10: Developer reruns against the
+  design revised in `3f17d9f` (its Build Plan steps 11 and 12), which replaces
+  per-section windows with whole-record windows and removes the way down,
+  neighboring records' headings, the record-heading citation rule, the holding
+  record's heading and the required send-back. DEV-027 (step 11) and DEV-028
+  (step 12) are added and the plan is `PROPOSED` again. DEV-001 to DEV-026 keep
+  their status and evidence. The window, context and identifying rules of
+  DEV-002, DEV-009, DEV-020 and DEV-022, the way down and required send-back of
+  DEV-021, DEV-023's record headings, DEV-024's holding record's heading and
+  DEV-025's ordering places from context headings are replaced by DEV-027;
+  DEV-006's and DEV-017's estimate rules for projection by DEV-028. The design
+  adds no setting, option, file, output field or issue name. Stepwise pauses
+  apply: DEV-027, then DEV-028. Every `PROMPT_VERSION` and output
+  `schema_version` stays 1.
+- No step of this revision sends a model request. Self-checks read the
+  record-window test's saved runs under `pydelity-output/real-0.6.0e/records/`
+  (gitignored), whose answers were made by the test's windows and request text,
+  so they show the new windows, checks and merge on those answers only. The real
+  runs for `AC-038`, `AC-046` and `AC-055` ask every projection window again
+  (design **Risks**).
+- Approval (2026-12-10): the user approved DEV-027 and DEV-028 and asked to
+  start DEV-027.
 
 ### Suspended Assignment 1
 
