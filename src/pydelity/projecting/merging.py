@@ -49,8 +49,19 @@ Code merges the answers in window order and decides no content:
 - After the merge, each property a record needs and no answer gave gets the empty
   value its schema allows (`empty_values`), which cites nothing. When no answer
   fills anything, the value is the root's empty value, or ``null``.
-- Each array whose items carry citations is sorted by each item's earliest citation
-  in reading order. Items with none keep their order, after the others.
+- An array's merge order is the order its items first appear: answers in window
+  order, each answer's items in the order it gives them, and an item merged into an
+  earlier one at that one's place. An item's ordering places are, for each answer
+  that gave it or an item merged into it, its own places there that can identify it
+  (by the rule above, for records and verbatim strings alike), and the places of page
+  furniture among that window entry's units that it cites. Its ordering unit is the
+  earliest unit, in reading order, that holds one of them, or with none, the earliest
+  unit that holds one of its citations. Each array is sorted, stably from its merge
+  order, by its items' ordering units. Items with no citation go last, in merge
+  order. So items that start in one unit, such as the entries of a table of contents
+  printed in two columns or the rows of one table, keep the order the model gave, and
+  an item never moves for a heading it copies from the context or for a page tab its
+  window does not hold.
 
 Each object's ID is its key path as JSON with sorted keys and no spaces: each
 property name from the root, and for an array item, its key fields in key form,
@@ -74,7 +85,7 @@ import unicodedata
 
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 # Third Party Library
 from pydantic import JsonValue
@@ -149,6 +160,8 @@ class _Context:
     ----------
     cite
         The citation property's name.
+    furniture
+        The units of page furniture among the units of the window's entry.
     headings
         The heading units of the window's context, page furniture left out.
     markers
@@ -167,6 +180,7 @@ class _Context:
     """
 
     cite: str
+    furniture: frozenset[str]
     headings: frozenset[str]
     markers: Sequence[str]
     own_units: frozenset[str]
@@ -240,6 +254,9 @@ class _Object:
         that can identify it and that no other item of the array in its answer has
         among its own, in the order first given. Those of the items merged into it
         are added.
+    ordering
+        For an item of an array, its ordering places, in the order first given.
+        Those of the items merged into it are added.
     properties
         Its properties, the citation property left out.
     window
@@ -251,6 +268,7 @@ class _Object:
     citations: dict[str, None]
     conflicts: dict[str, list[_Value]]
     identifying: dict[str, None]
+    ordering: dict[str, None]
     properties: dict[str, _Value]
     window: str
     windows: set[str]
@@ -283,6 +301,8 @@ class _String:
     ----------
     citations
         The places it copies or quotes that are in ``document.json``.
+    ordering
+        For an item of an array, its ordering places, in the order first given.
     text
         The text, or ``None`` for a copy of a place that is not in
         ``document.json`` or an object that is neither a copy nor a quote.
@@ -293,6 +313,7 @@ class _String:
     """
 
     citations: tuple[str, ...]
+    ordering: tuple[str, ...]
     text: str | None
     whole: Text | None
     window: str
@@ -393,13 +414,23 @@ def _combined(kept: Sequence[_Value], given: Sequence[_Value]) -> list[_Value]:
     -------
     list[_Value]
         The kept items, then each given item that equals no item already kept: as
-        JSON, and for a verbatim string, by the places it cites.
+        JSON, and for a verbatim string, by the places it cites. A verbatim string
+        that equals a kept one adds its ordering places to that one's.
     """
 
     combined = list(kept)
     for item in given:
-        if not any(_same_item(item, other) for other in combined):
+        index = next(
+            (index for index, other in enumerate(combined) if _same_item(item, other)),
+            None,
+        )
+        if index is None:
             combined.append(item)
+            continue
+        other = combined[index]
+        if isinstance(item, _String) and isinstance(other, _String):
+            ordering = dict.fromkeys([*other.ordering, *item.ordering])
+            combined[index] = replace(other, ordering=tuple(ordering))
     return combined
 
 
@@ -580,30 +611,6 @@ def _domain_objects(emit: _Emit, *, walk: AnswerWalk) -> list[DomainObject]:
     return found
 
 
-def _earliest(item: _Value, *, emit: _Emit) -> tuple[int, tuple[int, ...]]:
-    """Give the sort key of an array item: its earliest citation in reading order.
-
-    Parameters
-    ----------
-    item
-        The item.
-    emit
-        What writing the value out has collected.
-
-    Returns
-    -------
-    tuple[int, tuple[int, ...]]
-        The reading-order position of the item's earliest citation after a ``0``, or
-        ``(1, ())`` for an item that is neither an object nor a verbatim string, or
-        cites nothing.
-    """
-
-    cited = (
-        _value_citations(item, emit=emit) if isinstance(item, _Object | _String) else []
-    )
-    return (0, emit.places[cited[0]].position) if cited else (1, ())
-
-
 def _emit(
     emit: _Emit, value: _Value, *, at: str, key_path: list[str | dict[str, JsonValue]]
 ) -> JsonValue:
@@ -704,6 +711,7 @@ def _from_json(value: JsonValue) -> _Value:
             citations={},
             conflicts={},
             identifying={},
+            ordering={},
             properties={name: _from_json(child) for name, child in value.items()},
             window=_NO_WINDOW,
             windows=set(),
@@ -778,10 +786,10 @@ def _holds_records(value: _Array) -> bool:
     return any(isinstance(item, _Object) for item in value.items)
 
 
-def _identify(items: Sequence[_Value], *, at: str, context: _Context) -> None:
-    """Find the identifying places of the records of an array of one answer.
+def _identify(items: list[_Value], *, at: str, context: _Context) -> None:
+    """Find the identifying and ordering places of the items of an array of one answer.
 
-    A place of a record at or below the answer's target can identify it when it is in
+    A place of an item at or below the answer's target can identify it when it is in
     a unit of the window's entry. Above the target, only the window's record headings
     for the array can, when it has any, and otherwise the units of the window's entry
     and the heading units of its context. A place of page furniture never does.
@@ -789,7 +797,8 @@ def _identify(items: Sequence[_Value], *, at: str, context: _Context) -> None:
     Parameters
     ----------
     items
-        The array's items, each record changed in place.
+        The array's items. Each record is changed in place, and each verbatim string
+        is replaced by one with its ordering places.
     at
         The array's JSON Pointer in the answer.
     context
@@ -799,17 +808,26 @@ def _identify(items: Sequence[_Value], *, at: str, context: _Context) -> None:
     owned = [_item_places(item) for item in items]
     counts = Counter(place for places in owned for place in places)
     for index, (item, places) in enumerate(zip(items, owned, strict=True)):
-        if not isinstance(item, _Object):
-            continue
         found = context.walk.cited.get(f"{at}/{index}")
         units = context.own_units
         if found is None or not found.target:
             units = context.record_headings.get(at) or units | context.headings
-        item.identifying = {
+        able = {
             place: None
             for place in places
-            if counts[place] == 1 and _place_unit(place, places=context.places) in units
+            if _place_unit(place, places=context.places) in units
         }
+        ordering = {
+            place: None
+            for place in places
+            if place in able
+            or _place_unit(place, places=context.places) in context.furniture
+        }
+        if isinstance(item, _Object):
+            item.identifying = {place: None for place in able if counts[place] == 1}
+            item.ordering = ordering
+        elif isinstance(item, _String):
+            items[index] = replace(item, ordering=tuple(ordering))
 
 
 def _in_order(references: Collection[str], *, places: Mapping[str, Place]) -> list[str]:
@@ -976,6 +994,7 @@ def _merge_objects(kept: _Object, given: _Object) -> None:
 
     kept.citations.update(given.citations)
     kept.identifying.update(given.identifying)
+    kept.ordering.update(given.ordering)
     kept.windows.update(given.windows)
     for name, value in given.properties.items():
         if name not in kept.properties:
@@ -1097,6 +1116,40 @@ def _object_citations(value: _Object, *, emit: _Emit) -> list[str]:
     return found
 
 
+def _ordering_unit(item: _Value, *, emit: _Emit) -> tuple[int, tuple[int, ...]]:
+    """Give the sort key of an array item: the position of its ordering unit.
+
+    Parameters
+    ----------
+    item
+        The item.
+    emit
+        What writing the value out has collected.
+
+    Returns
+    -------
+    tuple[int, tuple[int, ...]]
+        ``0`` and the reading-order position of the earliest unit that holds one of
+        the item's ordering places, or with none, one of its citations. ``(1, ())``
+        for an item that is neither an object nor a verbatim string, or cites
+        nothing.
+    """
+
+    if not isinstance(item, _Object | _String):
+        return (1, ())
+    references = list(item.ordering) or _value_citations(item, emit=emit)
+    if not references:
+        return (1, ())
+    places = emit.places
+    return (
+        0,
+        min(
+            places[_place_unit(reference, places=places)].position
+            for reference in references
+        ),
+    )
+
+
 def _own_places(value: _Object) -> dict[str, None]:
     """Give an object's own places: its citations and its verbatim strings'.
 
@@ -1200,7 +1253,9 @@ def _read(
     if found is not None and found.kind != "object":
         return _resolve(found, context=context)
     if at in context.walk.bad_forms:
-        return _String(citations=(), text=None, whole=None, window=context.window)
+        return _String(
+            citations=(), ordering=(), text=None, whole=None, window=context.window
+        )
     if isinstance(value, dict):
         own = tuple(
             reference
@@ -1211,6 +1266,7 @@ def _read(
             citations=dict.fromkeys(own),
             conflicts={},
             identifying={},
+            ordering={},
             properties={
                 name: _read(
                     child, at=f"{at}/{escape(name)}", context=context, holder=own
@@ -1305,7 +1361,13 @@ def _resolve(cited: Cited, *, context: _Context) -> _String:
             == comparison_form(single.text, markers=context.markers)
             else None
         )
-    return _String(citations=references, text=text, whole=whole, window=context.window)
+    return _String(
+        citations=references,
+        ordering=(),
+        text=text,
+        whole=whole,
+        window=context.window,
+    )
 
 
 def _same(value: JsonValue, other: JsonValue) -> bool:
@@ -1409,23 +1471,23 @@ def _settle(value: _Value) -> None:
 
 
 def _sorted(items: Sequence[_Value], *, emit: _Emit) -> list[_Value]:
-    """Sort an array's items by their earliest citation in reading order.
+    """Sort an array's items by their ordering units in reading order.
 
     Parameters
     ----------
     items
-        The items.
+        The items, in merge order.
     emit
         What writing the value out has collected.
 
     Returns
     -------
     list[_Value]
-        The items with citations, by their earliest one, then the others, each in
-        their order.
+        The items with citations by their ordering units, then the others. Items
+        with one ordering unit, and the others, keep their merge order.
     """
 
-    return sorted(items, key=lambda item: _earliest(item, emit=emit))
+    return sorted(items, key=lambda item: _ordering_unit(item, emit=emit))
 
 
 def _string_record(
@@ -1682,6 +1744,11 @@ def merge_answers(
         walk = walk_answer(value, path=window.path, schema=schema)
         context = _Context(
             cite=cite,
+            furniture=frozenset(
+                unit
+                for unit in window.entry_units
+                if unit in places and places[unit].furniture
+            ),
             headings=_unit_ids(window.context, places=places),
             markers=markers,
             own_units=_unit_ids(window.entry_units, places=places),

@@ -2700,7 +2700,7 @@ uncommitted):
 
 ### DEV-025 — Array order from the units each item gives, then the model's order
 
-`Status`: `PENDING` `Depends On`: `DEV-023` `Acceptance`: `AC-012`
+`Status`: `DONE` `Depends On`: `DEV-023` `Acceptance`: `AC-012`
 
 **Goal**
 
@@ -2739,6 +2739,71 @@ Re-merging the saved kept answers of the real runs, with no model request:
 As DEV-023's, with a scratch script that re-merges every run's saved answers and
 counts, for each array of records, the items out of their headings' or first
 units' reading order, before and after.
+
+Evidence (2026-12-09, working tree on `0c46867` with DEV-023 to this step
+uncommitted):
+
+- `uv run ruff check src`, `uv run ruff format --check src`, `uv run ty check`,
+  `uv run interrogate src` (100%): passed, run outside the sandbox.
+- `uv run pytest tests/pydelity/projecting --doctest-modules src/pydelity/projecting -q`:
+  55 passed, 7 failed. One is DEV-023's. The six others assert the order this
+  step replaces, all on the grades fixture: its table answer lists Grade 4's row
+  before Grade 3's, and both rows are in the one table `u-p0000-002`, so they
+  now keep the model's order (design **Merge** order, and its risk that a model
+  listing one table's rows out of order is kept). The same holds for the
+  "Reading", "Maths", "Gra" and "de" items of
+  `test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answer_has`,
+  which all cite cells of that table. The six:
+  `test_project_fills_the_schema_without_pausing_and_load_drops_a_stale_domain`,
+  `test_the_verifier_s_correction_is_kept_only_when_it_passes_every_check`,
+  `test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answer_has`,
+  `test_a_value_above_the_window_s_node_is_sent_back_with_the_way_down`,
+  `test_a_unit_placed_inside_its_section_s_record_joins_the_section_s_window`
+  and `test_answers_for_one_grade_merge_into_one_object_in_reading_order`.
+- Scratch scripts `dev025_merge.py` and `dev025_compare.py` in
+  `/private/tmp/claude-501/s/601625266135/scratchpad/` re-merge every run's
+  saved kept answers on `pydelity-output/real-0.6.0d/default/` with the
+  committed code (`git archive HEAD src` on `PYTHONPATH`; DEV-023 and DEV-024
+  leave these merges unchanged) and with this step, no model request
+  (`dev025_compare.txt` beside them). An item's start is the earliest unit cited
+  by its first verbatim string, such as its heading. Items not at their place
+  when sorted by start:
+  - IMNCI chart sections: 121 of 182 before, 0 after.
+  - Pulaar lesson blocks: 4 of 337 before, 0 after.
+  - IRS W-9 instructions: 8 of 21 before, 0 after.
+  - Wolof domains: 2 of 4 before and after, the same order. The first verbatim
+    string is `part_heading`, which copies a part heading printed once for two
+    domains, and the domains follow their `name` headings.
+- IMNCI table of contents, both groups: the model's order, the left column then
+  the right. In the first, the entries for pages 4 to 20 (left), then 20 to 69
+  (right), then the Annex entries (pages 84 to 89). Before, the Annex entries
+  came between the pages 14 and 15 entries.
+- Other arrays reordered, each holding items of one table, now in the model's
+  order: CAPS `skills_overview` (one array, row by row in place of the first row
+  then the first column) and gpf_reading `descriptors` (two arrays, each code's
+  P, M and E together in place of every P first). No array's order changes in
+  the other runs.
+- Objects, `domain_invalid` and `values_differ` are the same before and after in
+  every run.
+
+**Implementation Notes**
+
+- `_identify` gives every item of an array of one answer its ordering places,
+  records and verbatim strings alike: its own places that can identify it, and
+  the places in page furniture among the window entry's units
+  (`_Context.furniture`) that it cites. `_Object.ordering` and
+  `_String.ordering` hold them. Merging objects adds them, and a verbatim string
+  equal to a kept one in an array of strings adds its own.
+- `_ordering_unit` replaces `_earliest`. `_sorted` sorts stably by it, so items
+  in one unit keep their merge order. Items with neither ordering places nor
+  citations go last.
+- For Tester: the six tests above need their expected order changed, or a
+  fixture whose answer lists the rows in order. No test covers items of
+  different units out of the model's order, items of one unit kept in the
+  model's order, page furniture of the window ordering an item and of the
+  context not, a record above the target sorting at its record heading, or items
+  with no citation last.
+- For Documenter: the projection guide's array order changes.
 
 ---
 
@@ -3020,7 +3085,8 @@ before the handoff to Tester.
 - Approval (2026-12-09): the user approved DEV-023 to DEV-026, DEV-026's wording
   included, and asked to start DEV-023.
 - DEV-023 is `DONE` (2026-12-09). The user asked to start DEV-024.
-- DEV-024 is `DONE` (2026-12-09). DEV-025 waits for the user under stepwise
+- DEV-024 is `DONE` (2026-12-09). The user asked to start DEV-025.
+- DEV-025 is `DONE` (2026-12-09). DEV-026 waits for the user under stepwise
   pauses.
 
 ### Suspended Assignment 1
