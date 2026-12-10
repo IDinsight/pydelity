@@ -1,8 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
-`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
-`PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -28,8 +27,9 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
-`Frame 2 rerun: full verification COMPLETE on b06ee86 with two new projection tests (one answer's keyed records stay apart; windows follow their first unit of the reading flow). Implementation review next, the last rerun state before DOCUMENTING resumes.`
+`Kind`: `RESUME` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`: `NONE`
+`Reason`:
+`Frame 2 closed: the eighth implementation review pass found no material findings on 817557b (implementation review report). Documenter reruns for AC-031 (the generator leaves the window context lead-in and list off projection-checks.md), AC-032 (projection and costs guides: whole-record windows, the estimate, keyed records merging only across answers, windows in reading order), AC-044 and AC-054. AC-038, AC-046 and AC-055 stay with the user's real runs in final review. Frame 1 continues to its RerunThrough DOCUMENTING.`
 
 ## Recovery
 
@@ -41,13 +41,6 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `Reason`:
 `Final review's real runs show four architecture defects in projection: F-005 (records split when a window cannot give or join its record: the Japanese gazette's promulgation keyed by a heading, two Pulaar lesson blocks), F-006 (page furniture is never sent, so content the schema asks for is lost: the gazette's issue, IRS labels, Pulaar week/day/lesson, Afrikaans week labels), F-007 (shape never sends back an answer missing a required property with no empty value, so domain.json fails its schema with no retry), F-008 (records from different windows citing the same context heading merge: IMNCI's 182 chart sections become 11). See the final-deliverable review.`
 `ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
-
-### Frame 2
-
-`From`: `DOCUMENTING` `Owner`: `ARCHITECTING` `FailureType`: `ARCHITECTURE`
-`Reason`:
-`User rework: records one answer gives apart are merged by equal key fields, so the Afrikaans run loses video cards 1.13 and 1.16; and windows holding page furniture of an earlier page sort out of reading order, so the gazette merges 告示 before 政令. See the request's last two additions.`
-`ResumeAt`: `DOCUMENTING` `RerunThrough`: `REVIEWING_IMPLEMENTATION`
 
 ## Outstanding Obligations
 
