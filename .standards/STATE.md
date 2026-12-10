@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `SCOPING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `USER_REWORK` `From`: `ARCHITECTING` `FailureType`: `SCOPING` `Reason`:
-`User rework during final review: the domain schema step's default instructions also give each printed heading of a list or table a field (gpf_reading, gpf_math and Wolof math runs; see Active Work.Request).`
+`Kind`: `RESUME` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
+`Frame 4 closed: the scope adds AC-051 (projection fills a heading's field on the object that holds its list or table), AC-052 (the bilingual and two-place rule, which frame 2 also asks for), AC-053 (the list and table heading rule), AC-054 (domain schema guide) and AC-055 (the user's real runs). No rerun before ARCHITECTING; every downstream record must now account for AC-051 to AC-055.`
 
 ## Recovery
 
@@ -53,12 +53,6 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `Reason`:
 `User rework: the Pulaar rerun still splits two lessons (F-005: a contents table printed above its lesson's first heading, and a step window keying its lesson by the activity heading), and arrays sorted by earliest citation are out of reading order (IMNCI 121 of 182 chart sections, Pulaar 4 of 337 lessons).`
 `ResumeAt`: `SCOPING` `RerunThrough`: `NONE`
-
-### Frame 4
-
-`From`: `ARCHITECTING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
-`User rework: the domain schema step's default instructions give each printed heading of a list or table a field. The gpf_reading run has 4 window_uncited headings and one table heading kept as Grade 1's title in place of its own; gpf_math has 4 and Wolof math 8 such headings.`
-`ResumeAt`: `ARCHITECTING` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 

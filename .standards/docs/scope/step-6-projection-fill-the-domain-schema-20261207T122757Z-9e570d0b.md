@@ -27,6 +27,13 @@ chain request sends an image of each page it spans. On a long PDF such a request
 passes the model's context window and stops the run, as the domain schema did on
 a 204-page teacher's guide.
 
+Real runs also show proposed schemas that give some printed text no field of its
+own. Text printed in two languages, or a value printed in two places, shares one
+field, so the answers that fill it disagree. A heading printed above a list or
+table has no field, so projection leaves it uncited or puts it in another field.
+The proposal's default instructions give such text its own field, and projection
+fills a heading's field on the object that holds the list or table.
+
 Last, every step's `prompts.py` module hands over its requests' messages as the
 shared `PromptPair` where a request fits that shape.
 
@@ -91,10 +98,14 @@ shared `PromptPair` where a request fits that shape.
 
 ## Non-goals
 
-- Changes to the domain schema step: its proposals, checks, accepted keyword
-  subset, the notes' format, or the rule that places each unit. Projection reads
-  them as they are. Work item 10 changes only how the domain schema's requests
-  carry a PDF too long for one request.
+- Changes to the domain schema step other than two: work item 10 changes how its
+  requests carry a PDF too long for one request, and work item 12 adds rules to
+  the proposal's default instructions. Its checks, accepted keyword subset, the
+  notes' format, the mapping's instructions and the rule that places each unit
+  stay as they are, and projection reads them as they are.
+- Changing records that follow what the PDF prints: a card printed on each
+  language's page stays two records, and a QR code printed with no text stays a
+  record whose fields are all `null` (the user's choice, 2026-12-09).
 - Plain versions or translations of a value that copies only part of a text,
   such as a key taken from a longer heading (moved to **Pushed to later steps**
   in `artifacts/next_cycle_inputs.md`).
@@ -163,6 +174,10 @@ a program can use `domain.json` on its own.
 - `AC-008`: When only the plain versions or translations in `document.json`
   change, a run updates their copies in `domain.json` and makes no projection
   request.
+- `AC-051`: When the notes place a heading's unit at a node inside an object,
+  such as a list or table the object holds, and the schema gives that object a
+  field for the heading, `domain.json` fills that field with the heading's text
+  and cites the heading.
 
 **Depends on:** None.
 
@@ -348,7 +363,7 @@ outputs hold.
 - `AC-036`: Shipped code, config, docstrings and docs that this work adds or
   changes do not mention the development process.
 
-**Depends on:** 1 to 7, 10, 11.
+**Depends on:** 1 to 7, 10 to 12.
 
 ### 9. Accept projection on real runs
 
@@ -426,6 +441,45 @@ fits it, so the steps read alike (the user's choice, 2026-12-08).
 
 **Depends on:** None.
 
+### 12. Give text printed twice, and headings of lists and tables, their own fields
+
+**Intent:** Real runs show proposals that leave some printed text no field of
+its own. The Afrikaans teacher's guide prints its content in two languages and
+some values in two places, which share fields, so the answers that fill them had
+47 `values_differ` conflicts. The gpf_reading guide prints headings above lists
+and tables that have no field: four are uncited and "TABLE 5…" became Grade 1's
+title; gpf_math has four such headings and the Wolof math guide eight. The user
+chose both rules on 2026-12-09, after a test of the first as
+`advanced.schema.instructions` took the Afrikaans guide's conflicts to 0.
+
+**Done when:**
+
+- `AC-052`: The domain schema proposal's default instructions, which its
+  verifier also follows, tell the model to give each language its own field for
+  every text the PDF prints in more than one language, for every field, list and
+  record and not only titles, and, for a value printed in more than one place,
+  to say in the field's description which place fills it and whether a printed
+  label is part of the value. These instructions name no language, document type
+  or writing direction.
+- `AC-053`: The domain schema proposal's default instructions, which its
+  verifier also follows, tell the model to give each heading printed above a
+  list or table a field of its own outside the list's or table's items, so that
+  no item has to hold the heading. These instructions name no language, document
+  type or writing direction.
+- `AC-054`: The domain schema guide says how a proposal treats text printed in
+  more than one language or place and a heading printed above a list or table.
+- `AC-055`: The user reviews real runs on Anthropic models with the default
+  instructions and no `advanced.schema.instructions`, on the Afrikaans teacher's
+  guide and on a PDF of their choice that prints headings above lists or tables,
+  such as the gpf_reading, gpf_math or Wolof math guide, and accepts them. On
+  the Afrikaans guide no `values_differ` conflict comes from text printed in two
+  languages or in two places, the English resources and back-cover values are
+  kept, and `domain.json` quotes each week's printed label, the WEEK 1 to WEEK
+  10 page tabs. On the other PDF each heading printed above a list or table
+  fills its own field. Each run's spend, from its `cost.jsonl`, is reported.
+
+**Depends on:** 1, 2.
+
 ## Retired Acceptance Identifiers
 
 - `AC-037`: Replaced by `AC-038`, which drops each real run's estimate. The user
@@ -467,3 +521,12 @@ fits it, so the steps read alike (the user's choice, 2026-12-08).
   `PlainPrompts`, `TranslationPrompts`). Assembly's chain and decision requests,
   page-break verification's requests and the verifiers' requests send their user
   text in several parts, around page images or as separate texts.
+- Where the rules of `AC-052` and `AC-053` go in the proposal's instructions,
+  and their words, are Architect's and Developer's choices. The user's tested
+  text in `pydelity-output/real-0.6.0d/schema-rule-test.yaml` is a starting
+  point, but its examples name languages and one guide's content.
+- Why the test's proposal dropped the week label is not known. `AC-055` asks
+  only that a default run's `domain.json` quotes it.
+- A heading's field on the object that holds a list or table (`AC-053`) is
+  filled only when projection keeps an answer that fills a field on that object
+  (`AC-051`).
