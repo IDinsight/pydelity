@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `SCOPING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `RESUME` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
-`Frame 4 closed: the scope adds AC-051 (projection fills a heading's field on the object that holds its list or table), AC-052 (the bilingual and two-place rule, which frame 2 also asks for), AC-053 (the list and table heading rule), AC-054 (domain schema guide) and AC-055 (the user's real runs). No rerun before ARCHITECTING; every downstream record must now account for AC-051 to AC-055.`
+`Kind`: `RESUME` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
+`Frame 3 closed: the design has a record above a window's node cite its array's record heading in the window's context and be identified by it, orders each array by the units its items give (keeping the model's order within a unit), lets the record holding the node take a heading of the window, adds the two domain schema proposal rules, and accounts for AC-051 to AC-055. Build steps 9 and 10 are new. No rerun before SCOPING.`
 
 ## Recovery
 
@@ -46,13 +46,6 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `DOCUMENTING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
 `User rework: the domain schema step's default instructions give each language its own field for text printed in more than one language, and name in the description which printed place fills a value printed in more than one place. The Afrikaans test run (schema-rule-test) took values_differ from 47 to 0 but its proposal dropped the week label.`
 `ResumeAt`: `DOCUMENTING` `RerunThrough`: `NONE`
-
-### Frame 3
-
-`From`: `SCOPING` `Owner`: `ARCHITECTING` `FailureType`: `ARCHITECTURE`
-`Reason`:
-`User rework: the Pulaar rerun still splits two lessons (F-005: a contents table printed above its lesson's first heading, and a step window keying its lesson by the activity heading), and arrays sorted by earliest citation are out of reading order (IMNCI 121 of 182 chart sections, Pulaar 4 of 337 lessons).`
-`ResumeAt`: `SCOPING` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 
