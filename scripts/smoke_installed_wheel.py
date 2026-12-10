@@ -141,8 +141,8 @@ BREAK_ANSWERS_PATH = (
 # request for each of the PDF's 2 pages, a judge request for its 1 page break,
 # assembly's outline request and 1 batch of plain versions, translation's 1 batch and
 # 1 batch of the translations' plain versions, the domain schema's proposal, then
-# projection's request for each of its 2 windows.
-EXPECTED_REQUESTS = [("upload", 200)] + [("model", 200)] * 11
+# projection's request for its 1 window.
+EXPECTED_REQUESTS = [("upload", 200)] + [("model", 200)] * 10
 
 # The most seconds the wheel's installation may take, downloads included.
 INSTALL_TIMEOUT_SECONDS = 1800
