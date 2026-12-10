@@ -497,10 +497,10 @@ def test_each_unit_goes_to_its_most_specific_entry_and_the_report_says_why_it_is
     The mapping gives the box on page 2 a node, and one unit in it the node of its
     section. It leaves out one section with a reason, gives another a path the
     schema lacks, gives the first section twice and has no entry for the cover
-    before the first heading. The unit whose node is its section's joins the
-    section's window, so only two windows are sent, and the run still writes both
-    files. The coverage report lists each uncited unit by section, with why it is
-    uncited.
+    before the first heading. Every placed unit sits under the first section, so
+    one window is sent, each line giving its unit's node, and the run still writes
+    both files. The coverage report lists each uncited unit by section, with why it
+    is uncited.
     """
 
     Path("schema.json").write_text(json.dumps(_TEXTS_SCHEMA), encoding="utf-8")
@@ -550,27 +550,16 @@ def test_each_unit_goes_to_its_most_specific_entry_and_the_report_says_why_it_is
         run={"schema": "schema.json"},
     )
 
-    sent = {
-        str(request.target): {
-            unit
-            for unit in (
-                "u-p0000-001",
-                "u-p0000-002",
-                "u-p0000-003",
-                "u-p0001-001",
-                "u-p0001-002",
-                "u-p0001-004",
-                "u-p0002-002",
-            )
-            if any(f'"unit": "{unit}", "kind"' in text for text in request.texts)
-        }
-        for request in mock.requests
-        if request.agent == "projector"
-    }
-    assert sent == {
-        "section:u-p0000-002": {"u-p0000-002", "u-p0000-003", "u-p0001-002"},
-        "part:c-p0001-c01": {"u-p0000-002", "u-p0001-001"},
-    }
+    (request,) = (request for request in mock.requests if request.agent == "projector")
+    assert request.target == "section:u-p0000-002"
+    context, units = _window_lines(request)
+    assert context == []
+    assert [(line["unit"], line.get("node")) for line in units] == [
+        ("u-p0000-002", "/properties/grades"),
+        ("u-p0000-003", "/properties/grades"),
+        ("u-p0001-001", "/properties/other_text"),
+        ("u-p0001-002", "/properties/grades"),
+    ]
     _, coverage = _loaded()
     assert [
         (
@@ -611,7 +600,7 @@ def test_each_unit_goes_to_its_most_specific_entry_and_the_report_says_why_it_is
         place.place: place for section in coverage.sections for place in section.places
     }
     assert (places["u-p0001-001"].window, places["u-p0001-001"].path) == (
-        "part:c-p0001-c01",
+        "section:u-p0000-002",
         "/properties/other_text",
     )
     assert (places["u-p0001-002"].window, places["u-p0001-002"].path) == (
@@ -825,8 +814,10 @@ def test_lists_of_values_from_several_windows_are_combined_in_reading_order(
     """Every window's strings for one list are kept once each, in reading order.
 
     Four sections, each a heading and a line, fill one list of copied strings. The
-    first section's answer gives an empty list, and the other three each give their
-    own line. Two of them also copy the first heading, which is in their context.
+    first is the parent of the others, and half of ``max_output_tokens`` holds one
+    section's printed characters, so each section is a window of its own. The first
+    window's answer gives an empty list, and the other three each give their own
+    line. Two of them also copy the first heading, which is in their context.
     The list holds the heading once and the three lines, ordered as printed, with no
     conflict. Only the first window is listed, as citing none of its units.
     """
@@ -875,16 +866,19 @@ def test_lists_of_values_from_several_windows_are_combined_in_reading_order(
             }
         ],
         projection_answers={
-            "section:u-p0000-001": {"value": {"lines": []}},
-            "section:u-p0001-001": {
+            "section:u-p0000-001#1": {"value": {"lines": []}},
+            "section:u-p0000-001#2": {
                 "value": {"lines": [{"copy": "u-p0001-002"}, {"copy": "u-p0000-001"}]}
             },
-            "section:u-p0002-001": {"value": {"lines": [{"copy": "u-p0002-002"}]}},
-            "section:u-p0003-001": {
+            "section:u-p0000-001#3": {"value": {"lines": [{"copy": "u-p0002-002"}]}},
+            "section:u-p0000-001#4": {
                 "value": {"lines": [{"copy": "u-p0000-001"}, {"copy": "u-p0003-002"}]}
             },
         },
-        run={"schema": "schema.json"},
+        run={
+            "advanced": {"projection": {"max_output_tokens": 26}},
+            "schema": "schema.json",
+        },
     )
 
     domain, coverage = _loaded()
@@ -897,25 +891,25 @@ def test_lists_of_values_from_several_windows_are_combined_in_reading_order(
     ]
     assert coverage.conflicts == []
     assert [(issue.check, issue.details["window"]) for issue in domain.issues] == [
-        ("window_uncited", "section:u-p0000-001")
+        ("window_uncited", "section:u-p0000-001#1")
     ]
 
 
 def test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answer_has(
     grades_pdf: Callable[..., MockProviders],
 ) -> None:
-    """Items told apart by places join only by places of their own window's units.
+    """Items told apart by places join only by places no other item of theirs has.
 
-    The notes are a subsection of the grades, so their window may cite the "Grades"
-    heading above it. Both windows give an item for that heading at the node they
-    fill. The heading is not one of the notes window's units, so it does not identify
-    the notes' item, and the two items stay apart with numbered IDs. The table's two
-    rows each cite the "Subject" cell as their label as well as their own row, so
-    they stay apart. Two items cite only the "Grade" cell, so neither has a place of
-    its own: they stay apart and their IDs are numbered. The items follow the reading
-    order of the units they start in. The table's items all start in the table, so
-    they keep the order the answer gives, though the "Grade" cell is printed before
-    the rows. The domain validates.
+    The notes are a subsection of the grades, and half of ``max_output_tokens`` is
+    below the section's printed characters, so the notes are a window of their own
+    with the "Grades" heading as context. Both windows give an item for that heading
+    at the node they fill. A heading of the context identifies an item, so the two
+    items are one. The table's two rows each cite the "Subject" cell as their label
+    as well as their own row, so they stay apart. Two items cite only the "Grade"
+    cell, so neither has a place of its own: they stay apart and their IDs are
+    numbered. The items follow the reading order of the units they start in. The
+    table's items all start in the table, so they keep the order the answer gives,
+    though the "Grade" cell is printed before the rows. The domain validates.
     """
 
     def item(cites: list[str], text: dict[str, object]) -> dict[str, object]:
@@ -925,7 +919,7 @@ def test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answ
 
     heading = item(["u-p0000-001"], {"copy": "u-p0000-001"})
     label = "u-p0000-002/r0/c0"
-    grades_pdf(
+    mock = grades_pdf(
         mapping_answers=[
             {
                 "before_first_heading": None,
@@ -947,7 +941,7 @@ def test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answ
             }
         ],
         projection_answers={
-            _FIRST: {
+            f"{_FIRST}#1": {
                 "value": {
                     "other_text": [
                         item(
@@ -964,7 +958,7 @@ def test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answ
                     ]
                 }
             },
-            _SECOND: {
+            f"{_FIRST}#2": {
                 "value": {
                     "other_text": [
                         item(["u-p0001-002"], {"copy": "u-p0001-002"}),
@@ -973,14 +967,26 @@ def test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answ
                 }
             },
         },
+        run={"advanced": {"projection": {"max_output_tokens": 100}}},
         schema=_TEXTS_SCHEMA,
     )
 
+    (request,) = (
+        request
+        for request in mock.requests
+        if request.agent == "projector" and request.target == f"{_FIRST}#2"
+    )
+    context, units = _window_lines(request)
+    assert [line["unit"] for line in context] == ["u-p0000-001"]
+    assert [line["unit"] for line in units] == [
+        "u-p0001-001",
+        "u-p0001-002",
+        "u-p0001-003",
+    ]
     domain, _ = _loaded()
     assert domain.value == {
         "grades": [],
         "other_text": [
-            {"text": "Grades"},
             {"text": "Grades"},
             {"text": "Reading"},
             {"text": "Maths"},
@@ -990,14 +996,14 @@ def test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answ
         ],
     }
     assert [item.id for item in domain.objects[1:]] == [
-        '["other_text",{"$n":1,"$place":"u-p0000-001"}]',
-        '["other_text",{"$n":2,"$place":"u-p0000-001"}]',
+        '["other_text",{"$place":"u-p0000-001"}]',
         '["other_text",{"$place":"u-p0000-002/r1"}]',
         '["other_text",{"$place":"u-p0000-002/r2"}]',
         '["other_text",{"$n":1,"$place":"u-p0000-002/r0/c0"}]',
         '["other_text",{"$n":2,"$place":"u-p0000-002/r0/c0"}]',
         '["other_text",{"$place":"u-p0001-002"}]',
     ]
+    assert _citations(domain.objects[1]) == [("u-p0000-001", [0])]
     assert domain.issues == []
 
 
@@ -1008,13 +1014,15 @@ def test_items_follow_the_units_they_start_in_and_not_a_heading_cited_from_conte
 
     The table's answer gives a row before the "Grades" heading printed above it, so
     the heading's item comes first in ``domain.json``. The notes are a subsection of
-    the grades, and the notes' item cites the "Grades" heading from its context as
-    well as its own line. A heading from the context does not set an item's place,
-    so the notes' item comes after the table's row, at its own line.
+    the grades, and half of ``max_output_tokens`` is below the section's printed
+    characters, so the notes are a window of their own with the "Grades" heading as
+    context. The notes' item of the other text cites that heading as well as its own
+    line. A heading from the context does not set an item's place, so the notes'
+    item comes after the table's other row, at its own line.
     """
 
     def item(cites: list[str], copied: str) -> dict[str, object]:
-        """Write an item of the other text that cites these places."""
+        """Write an item that cites these places and copies one."""
 
         return {"$cites": cites, "text": {"copy": copied}}
 
@@ -1040,37 +1048,30 @@ def test_items_follow_the_units_they_start_in_and_not_a_heading_cited_from_conte
             }
         ],
         projection_answers={
-            _FIRST: {
+            f"{_FIRST}#1": {
                 "value": {
-                    "other_text": [
+                    "grades": [
                         item(["u-p0000-002/r2"], "u-p0000-002/r2/c1"),
                         item(["u-p0000-001"], "u-p0000-001"),
-                    ]
+                    ],
+                    "other_text": [item(["u-p0000-002/r1"], "u-p0000-002/r1/c1")],
                 }
             },
-            _SECOND: {
+            f"{_FIRST}#2": {
                 "value": {
                     "other_text": [item(["u-p0000-001", "u-p0001-002"], "u-p0001-002")]
                 }
             },
         },
+        run={"advanced": {"projection": {"max_output_tokens": 100}}},
         schema=_TEXTS_SCHEMA,
     )
 
     domain, _ = _loaded()
     assert domain.value == {
-        "grades": [],
-        "other_text": [
-            {"text": "Grades"},
-            {"text": "Maths"},
-            {"text": "Grade 4 starts in May."},
-        ],
+        "grades": [{"text": "Grades"}, {"text": "Maths"}],
+        "other_text": [{"text": "Reading"}, {"text": "Grade 4 starts in May."}],
     }
-    assert [item.id for item in domain.objects[1:]] == [
-        '["other_text",{"$place":"u-p0000-001"}]',
-        '["other_text",{"$place":"u-p0000-002/r2"}]',
-        '["other_text",{"$place":"u-p0001-002"}]',
-    ]
     assert domain.issues == []
 
 
@@ -1989,8 +1990,8 @@ def test_a_unit_placed_inside_its_section_s_record_joins_the_section_s_window(
 
     The notes' section fills the grades, and its second note has its own entry for
     a grade's note. The note joins the notes' window, so only the two section windows
-    are asked. Its line gives its node, and the other lines give none. Both windows'
-    answers merge into the two grades.
+    are asked. Its line gives its node, and the other lines give the section's node.
+    Both windows' answers merge into the two grades.
     """
 
     note = "/properties/grades/items/properties/note"
@@ -2024,7 +2025,11 @@ def test_a_unit_placed_inside_its_section_s_record_joins_the_section_s_window(
         if line.startswith('{"unit": "u-p0001-')
     ]
     nodes = {line["unit"]: line.get("node") for line in lines}
-    assert nodes == {"u-p0001-001": None, "u-p0001-002": None, "u-p0001-003": note}
+    assert nodes == {
+        "u-p0001-001": "/properties/grades",
+        "u-p0001-002": "/properties/grades",
+        "u-p0001-003": note,
+    }
     domain, _ = _loaded()
     assert domain.value == {
         "grades": [
@@ -2034,7 +2039,7 @@ def test_a_unit_placed_inside_its_section_s_record_joins_the_section_s_window(
     }
 
 
-def test_a_window_inside_keyed_records_sees_the_records_around_it_and_gives_their_key(
+def test_a_window_inside_keyed_records_gives_their_key_and_not_their_required_fields(
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     page_answer: Callable[..., dict[str, object]],
     page_item: Callable[..., dict[str, object]],
@@ -2042,11 +2047,11 @@ def test_a_window_inside_keyed_records_sees_the_records_around_it_and_gives_thei
     """A window that fills a field of keyed records names its record by its key.
 
     Two sections are each one grade, keyed by its name, and the note printed between
-    them fills a grade's note. The note's window holds the headings of both grades
-    as context. Its first answer leaves out the grade's name, so it is sent back
-    naming the key field. Its second answer gives the name from the "Grade 4"
-    heading and no subject, which the schema requires but a window need not give.
-    The note joins Grade 4, and the domain validates.
+    them fills a grade's note. The note's window holds its own section and no
+    context. Its first answer leaves out the grade's name, so it is sent back
+    naming the key field. Its second answer quotes the name from the note and gives
+    no subject, which the schema requires but a window need not give. The note joins
+    Grade 4, and the domain validates.
     """
 
     Path("schema.json").write_text(
@@ -2093,6 +2098,7 @@ def test_a_window_inside_keyed_records_sees_the_records_around_it_and_gives_thei
         }
 
     note: dict[str, Any] = {"$cites": ["u-p0001-002"], "note": {"copy": "u-p0001-002"}}
+    named = note | {"grade": {"from": ["u-p0001-002"], "quote": "Grade 4"}}
     mock, _ = assemble_pdf(
         [
             page_answer(
@@ -2101,7 +2107,7 @@ def test_a_window_inside_keyed_records_sees_the_records_around_it_and_gives_thei
             )
             for heading, text in (
                 ("Grade 3", "Reading"),
-                ("Note", "Starts in May."),
+                ("Note", "Grade 4 starts in May."),
                 ("Grade 4", "Maths"),
             )
         ],
@@ -2132,7 +2138,7 @@ def test_a_window_inside_keyed_records_sees_the_records_around_it_and_gives_thei
             "section:u-p0000-001": record("u-p0000-001", "u-p0000-002"),
             "section:u-p0001-001": [
                 {"value": {"grades": [note]}},
-                {"value": {"grades": [note | {"grade": {"copy": "u-p0002-001"}}]}},
+                {"value": {"grades": [named]}},
             ],
             "section:u-p0002-001": record("u-p0002-001", "u-p0002-002"),
         },
@@ -2150,21 +2156,18 @@ def test_a_window_inside_keyed_records_sees_the_records_around_it_and_gives_thei
         for request in mock.requests
         if request.agent == "projector" and request.target == "section:u-p0001-001"
     )
-    window = next(text for text in first.texts if text.startswith("Projection window"))
-    context = window.split("one per line:\n")[1].split("\nThe window's units")[0]
-    assert [json.loads(line)["unit"] for line in context.splitlines()] == [
-        "u-p0000-001",
-        "u-p0002-001",
-    ]
-    assert any(
-        'shape: at /grades/0, the object has no "grade"' in text
-        for text in second.texts
-    )
+    context, units = _window_lines(first)
+    assert context == []
+    assert [line["unit"] for line in units] == ["u-p0001-001", "u-p0001-002"]
+    sent_back = [text for text in second.texts if "shape: at" in text]
+    assert len(sent_back) == 1
+    assert 'shape: at /grades/0, the object has no "grade"' in sent_back[0]
+    assert '"subject"' not in sent_back[0]
     domain, _ = _loaded()
     assert domain.value == {
         "grades": [
             {"grade": "Grade 3", "subject": "Reading"},
-            {"grade": "Grade 4", "note": "Starts in May.", "subject": "Maths"},
+            {"grade": "Grade 4", "note": "Grade 4 starts in May.", "subject": "Maths"},
         ]
     }
     assert domain.issues == []
@@ -2436,11 +2439,11 @@ def test_furniture_placed_by_its_own_entry_is_sent_once_and_is_context_on_its_pa
 
     The header is printed on both pages and the masthead on the first. Each has its
     own entry at the issue, so the first header and the masthead are sent in one
-    window as page furniture. The second header has the first one's text, so it is
-    not sent. The footers have no entry of their own and are not sent. Each
-    window's context gives the page furniture on its pages that is not one of its
-    units. The furniture's window comes first, as furniture sorts at the start of
-    its page. No page furniture is in the coverage report.
+    window as page furniture, which sits under no heading. The second header has the
+    first one's text, so it is not sent. The footers have no entry of their own and
+    are not sent. Each window's context gives the page furniture on its pages that
+    is not one of its units. The furniture's window comes first, as furniture sorts
+    at the start of its page. No page furniture is in the coverage report.
     """
 
     Path("schema.json").write_text(
@@ -2506,7 +2509,7 @@ def test_furniture_placed_by_its_own_entry_is_sent_once_and_is_context_on_its_pa
             }
         ],
         projection_answers={
-            "part:u-p0000-001": {
+            "before_first_heading": {
                 "value": {
                     "issue": {
                         "$cites": ["u-p0000-001", "u-p0000-002"],
@@ -2523,7 +2526,7 @@ def test_furniture_placed_by_its_own_entry_is_sent_once_and_is_context_on_its_pa
     )
 
     assert sorted(_projection_requests(mock)) == [
-        "projector part:u-p0000-001",
+        "projector before_first_heading",
         "projector section:u-p0000-003",
     ]
     lines = {
@@ -2531,7 +2534,7 @@ def test_furniture_placed_by_its_own_entry_is_sent_once_and_is_context_on_its_pa
         for request in mock.requests
         if request.agent == "projector"
     }
-    context, units = lines["part:u-p0000-001"]
+    context, units = lines["before_first_heading"]
     assert [(line["unit"], line["role"]) for line in units] == [
         ("u-p0000-001", "artifact"),
         ("u-p0000-002", "artifact"),
@@ -2552,7 +2555,7 @@ def test_furniture_placed_by_its_own_entry_is_sent_once_and_is_context_on_its_pa
     ]
     domain, coverage = _loaded()
     assert [answer.target for answer in domain.answers] == [
-        "part:u-p0000-001",
+        "before_first_heading",
         "section:u-p0000-003",
     ]
     assert domain.value == {
@@ -2567,116 +2570,63 @@ def test_furniture_placed_by_its_own_entry_is_sent_once_and_is_context_on_its_pa
     ] == ["u-p0000-003"]
 
 
-def test_a_page_tab_fills_a_week_but_a_lesson_above_a_window_must_cite_its_heading(
+def test_a_value_copied_from_a_page_tab_cites_it_and_records_citing_a_tab_stay_apart(
     lessons_pdf: Callable[..., MockProviders],
 ) -> None:
-    """A lesson's week comes from its page tab, but a tab alone cites no lesson.
+    """A lesson's week comes from its page tab, and a tab joins no two lessons.
 
     The first lesson's window copies the week from the page tab in its context. The
-    copy passes every check and cites the tab with its page. The windows of the
-    second lesson's two activities each first give their lesson citing only the
-    page tab of their page. The lessons are told apart by the places they cite, and
-    "Lesson 2" is in each window's context, so each answer is sent back to cite that
-    heading. The second answers cite it and the tab, and both activities join the
-    second lesson.
+    copy passes every check and cites the tab with its page. The contents' window
+    and the second lesson's window are both on the second page, and each gives a
+    lesson citing that page's tab and copying the week from it. Page furniture never
+    identifies a record, so the two lessons stay apart, in reading order, and the
+    review list names the title the contents' lesson lacks.
     """
+
+    def lesson(cites: list[str], week: str, **fields: object) -> dict[str, Any]:
+        """Write an answer that gives one lesson with its week."""
+
+        return {
+            "value": {"lessons": [{"$cites": cites, "week": {"copy": week}} | fields]}
+        }
+
+    def activity(heading: str, text: str) -> dict[str, object]:
+        """Write an activity that cites its heading and its text."""
+
+        return {"$cites": [heading, text], "name": {"copy": heading}}
 
     mock = lessons_pdf(
         projection_answers={
-            "part:u-p0001-003": {
-                "value": {
-                    "lessons": [
-                        {
-                            "$cites": ["u-p0001-004"],
-                            "contents": [{"copy": "u-p0001-003"}],
-                        }
-                    ]
-                }
-            },
-            "section:u-p0000-002": {
-                "value": {
-                    "lessons": [
-                        {
-                            "$cites": ["u-p0000-002", "u-p0000-001"],
-                            "title": {"copy": "u-p0000-002"},
-                            "week": {"copy": "u-p0000-001"},
-                        }
-                    ]
-                }
-            },
-            "section:u-p0000-003": {
-                "value": {
-                    "lessons": [
-                        {
-                            "$cites": ["u-p0000-002"],
-                            "activities": [
-                                {
-                                    "$cites": ["u-p0000-003", "u-p0000-004"],
-                                    "name": {"copy": "u-p0000-003"},
-                                }
-                            ],
-                        }
-                    ]
-                }
-            },
-            "section:u-p0001-004": {
-                "value": {
-                    "lessons": [
-                        {"$cites": ["u-p0001-004"], "title": {"copy": "u-p0001-004"}}
-                    ]
-                }
-            },
-            **{
-                f"section:{heading}": [
-                    {
-                        "value": {
-                            "lessons": [
-                                {
-                                    "$cites": cites,
-                                    "activities": [
-                                        {
-                                            "$cites": [heading, text],
-                                            "name": {"copy": heading},
-                                        }
-                                    ],
-                                }
-                            ]
-                        }
-                    }
-                    for cites in (["u-p0001-001"], ["u-p0001-004", "u-p0001-001"])
-                ]
-                for heading, text in (
-                    ("u-p0001-005", "u-p0001-006"),
-                    ("u-p0001-007", "u-p0001-008"),
-                )
-            },
+            "section:u-p0000-002": lesson(
+                ["u-p0000-002", "u-p0000-001"],
+                "u-p0000-001",
+                activities=[activity("u-p0000-003", "u-p0000-004")],
+                title={"copy": "u-p0000-002"},
+            ),
+            "section:u-p0001-002": lesson(
+                ["u-p0001-001"], "u-p0001-001", contents=[{"copy": "u-p0001-003"}]
+            ),
+            "section:u-p0001-004": lesson(
+                ["u-p0001-004", "u-p0001-001"],
+                "u-p0001-001",
+                activities=[
+                    activity("u-p0001-005", "u-p0001-006"),
+                    activity("u-p0001-007", "u-p0001-008"),
+                ],
+                title={"copy": "u-p0001-004"},
+            ),
         }
     )
 
     assert sorted(_projection_requests(mock)) == [
-        "projector part:u-p0001-003",
         "projector section:u-p0000-002",
-        "projector section:u-p0000-003",
+        "projector section:u-p0001-002",
         "projector section:u-p0001-004",
-        "projector section:u-p0001-005",
-        "projector section:u-p0001-005",
-        "projector section:u-p0001-007",
-        "projector section:u-p0001-007",
     ]
-    for target in ("section:u-p0001-005", "section:u-p0001-007"):
-        _, second = (
-            request
-            for request in mock.requests
-            if request.agent == "projector" and request.target == target
-        )
-        sent_back = [text for text in second.texts if "citations: at" in text]
-        assert len(sent_back) == 1
-        assert (
-            "citations: at /lessons/0, the object is above the schema node the window "
-            "fills and cites no heading of its list's records in the context."
-        ) in sent_back[0]
-        assert 'one of u-p0001-004 "Lesson 2"' in sent_back[0]
     domain, _ = _loaded()
+    assert all(
+        all(check.passed for check in answer.checks) for answer in domain.answers
+    )
     assert domain.value == {
         "lessons": [
             {
@@ -2684,295 +2634,33 @@ def test_a_page_tab_fills_a_week_but_a_lesson_above_a_window_must_cite_its_headi
                 "title": "Lesson 1",
                 "week": "Week 1",
             },
+            {"contents": ["Contents: reading and writing."], "week": "Week 2"},
             {
                 "activities": [{"name": "Activity B"}, {"name": "Activity C"}],
-                "contents": ["Contents: reading and writing."],
                 "title": "Lesson 2",
+                "week": "Week 2",
             },
         ]
     }
     strings = {string.pointer: string for string in domain.strings}
     assert _citations(strings["/lessons/0/week"]) == [("u-p0000-001", [0])]
-    assert domain.issues == []
-
-
-def test_a_record_above_a_nested_window_joins_its_record_through_the_heading_it_cites(
-    lessons_pdf: Callable[..., MockProviders],
-) -> None:
-    """Activities and contents join their lessons through the lesson headings they cite.
-
-    The contents are printed under the teacher notes, before the second lesson's
-    heading, and fill a lesson's contents inside ``$defs``. The lessons array leads
-    to that record through ``$ref``, so the contents' window has the nearest lesson
-    headings before and after it as context, after the teacher notes' heading and
-    before the page tab. Each activity's window and the contents' window give their
-    lesson above their node citing only its heading from their context, and each
-    joins that lesson.
-    """
-
-    def lesson(heading: str, **fields: object) -> dict[str, Any]:
-        """Write an answer that gives one lesson citing its heading."""
-
-        return {"value": {"lessons": [{"$cites": [heading]} | fields]}}
-
-    def activity(heading: str, text: str) -> dict[str, object]:
-        """Write an activity that cites its heading and its text."""
-
-        return {"$cites": [heading, text], "name": {"copy": heading}}
-
-    mock = lessons_pdf(
-        projection_answers={
-            "part:u-p0001-003": lesson(
-                "u-p0001-004", contents=[{"copy": "u-p0001-003"}]
-            ),
-            "section:u-p0000-002": lesson("u-p0000-002", title={"copy": "u-p0000-002"}),
-            "section:u-p0000-003": lesson(
-                "u-p0000-002", activities=[activity("u-p0000-003", "u-p0000-004")]
-            ),
-            "section:u-p0001-004": lesson("u-p0001-004", title={"copy": "u-p0001-004"}),
-            "section:u-p0001-005": lesson(
-                "u-p0001-004", activities=[activity("u-p0001-005", "u-p0001-006")]
-            ),
-            "section:u-p0001-007": lesson(
-                "u-p0001-004", activities=[activity("u-p0001-007", "u-p0001-008")]
-            ),
-        }
-    )
-
-    (request,) = (
-        request
-        for request in mock.requests
-        if request.agent == "projector" and request.target == "part:u-p0001-003"
-    )
-    context, units = _window_lines(request)
-    assert [line["unit"] for line in context] == [
-        "u-p0000-002",
-        "u-p0001-002",
-        "u-p0001-004",
-        "u-p0001-001",
+    assert _citations(strings["/lessons/1/week"]) == [("u-p0001-001", [1])]
+    assert [issue.message for issue in domain.issues] == [
+        'domain_invalid: at /lessons/1, the object has no "title"'
     ]
-    assert [line["unit"] for line in units] == ["u-p0001-003"]
-    domain, _ = _loaded()
-    assert all(
-        all(check.passed for check in answer.checks) for answer in domain.answers
-    )
-    assert domain.value == {
-        "lessons": [
-            {"activities": [{"name": "Activity A"}], "title": "Lesson 1"},
-            {
-                "activities": [{"name": "Activity B"}, {"name": "Activity C"}],
-                "contents": ["Contents: reading and writing."],
-                "title": "Lesson 2",
-            },
-        ]
-    }
-    assert domain.issues == []
 
 
-def test_contents_before_a_lesson_s_heading_must_cite_a_lesson_heading_from_ref(
-    lessons_pdf: Callable[..., MockProviders],
-) -> None:
-    """Lessons placed in ``$defs`` give their headings to contents printed before one.
-
-    The lessons' sections fill ``/$defs/lesson``, which the lessons array reaches
-    through ``$ref``, so their headings are the headings of the array's records. The
-    contents, printed under the teacher notes before the second lesson's heading,
-    get the nearest lesson headings before and after them as context. Their first
-    answer gives their lesson citing only the contents, so it is sent back naming
-    both lesson headings with their text. The second answer cites "Lesson 2", and the
-    contents join that lesson.
-    """
-
-    def lesson(cites: list[str], **fields: object) -> dict[str, Any]:
-        """Write an answer that gives one lesson citing these places."""
-
-        return {"value": {"lessons": [{"$cites": cites} | fields]}}
-
-    def activity(heading: str, text: str) -> dict[str, object]:
-        """Write an activity that cites its heading and its text."""
-
-        return {"$cites": [heading, text], "name": {"copy": heading}}
-
-    contents = [{"copy": "u-p0001-003"}]
-    mock = lessons_pdf(
-        mapping_answers=[
-            {
-                "before_first_heading": None,
-                "parts": [
-                    {"id": "u-p0001-003", "path": "/$defs/lesson/properties/contents"}
-                ],
-                "sections": [
-                    {
-                        "path": path,
-                        "reason": None if path else "Not needed.",
-                        "unit": unit,
-                    }
-                    for unit, path in (
-                        ("u-p0000-002", "/$defs/lesson"),
-                        ("u-p0000-003", "/$defs/activity"),
-                        ("u-p0001-002", None),
-                        ("u-p0001-004", "/$defs/lesson"),
-                        ("u-p0001-005", "/$defs/activity"),
-                        ("u-p0001-007", "/$defs/activity"),
-                    )
-                ],
-            }
-        ],
-        projection_answers={
-            "part:u-p0001-003": [
-                lesson(["u-p0001-003"], contents=contents),
-                lesson(["u-p0001-004"], contents=contents),
-            ],
-            "section:u-p0000-002": lesson(
-                ["u-p0000-002"], title={"copy": "u-p0000-002"}
-            ),
-            "section:u-p0000-003": lesson(
-                ["u-p0000-002"], activities=[activity("u-p0000-003", "u-p0000-004")]
-            ),
-            "section:u-p0001-004": lesson(
-                ["u-p0001-004"], title={"copy": "u-p0001-004"}
-            ),
-            "section:u-p0001-005": lesson(
-                ["u-p0001-004"], activities=[activity("u-p0001-005", "u-p0001-006")]
-            ),
-            "section:u-p0001-007": lesson(
-                ["u-p0001-004"], activities=[activity("u-p0001-007", "u-p0001-008")]
-            ),
-        },
-    )
-
-    first, second = (
-        request
-        for request in mock.requests
-        if request.agent == "projector" and request.target == "part:u-p0001-003"
-    )
-    context, _ = _window_lines(first)
-    assert [line["unit"] for line in context] == [
-        "u-p0000-002",
-        "u-p0001-002",
-        "u-p0001-004",
-        "u-p0001-001",
-    ]
-    sent_back = [text for text in second.texts if "citations: at" in text]
-    assert len(sent_back) == 1
-    assert (
-        "citations: at /lessons/0, the object is above the schema node the window "
-        "fills and cites no heading of its list's records in the context."
-    ) in sent_back[0]
-    assert 'one of u-p0000-002 "Lesson 1" or u-p0001-004 "Lesson 2"' in sent_back[0]
-    domain, _ = _loaded()
-    assert domain.value == {
-        "lessons": [
-            {"activities": [{"name": "Activity A"}], "title": "Lesson 1"},
-            {
-                "activities": [{"name": "Activity B"}, {"name": "Activity C"}],
-                "contents": ["Contents: reading and writing."],
-                "title": "Lesson 2",
-            },
-        ]
-    }
-    assert domain.issues == []
-
-
-def test_a_lesson_above_a_window_joins_by_its_own_heading_not_a_parent_heading_cited(
-    lessons_pdf: Callable[..., MockProviders],
-) -> None:
-    """A heading above two lessons that both cite it joins neither to the other.
-
-    Here the teacher notes' heading is the parent of the second lesson, so the
-    windows of its activities have it as context, and the contents under it have it
-    and both lesson headings. The contents' answer gives their lesson citing the
-    teacher notes and "Lesson 1", and each activity's answer gives its lesson citing
-    the teacher notes and "Lesson 2". Only the lesson heading a record cites joins
-    it, so the contents join the first lesson and both activities the second.
-    """
-
-    def lesson(cites: list[str], **fields: object) -> dict[str, Any]:
-        """Write an answer that gives one lesson citing these places."""
-
-        return {"value": {"lessons": [{"$cites": cites} | fields]}}
-
-    def activity(heading: str, text: str) -> dict[str, object]:
-        """Write an activity that cites its heading and its text."""
-
-        return {"$cites": [heading, text], "name": {"copy": heading}}
-
-    notes = "u-p0001-002"
-    lessons_pdf(
-        outline_answers=[
-            {
-                "left_out": [],
-                "nodes": [
-                    {"parent": parent, "unit": unit}
-                    for unit, parent in (
-                        ("u-p0000-002", None),
-                        ("u-p0000-003", "u-p0000-002"),
-                        (notes, None),
-                        ("u-p0001-004", notes),
-                        ("u-p0001-005", "u-p0001-004"),
-                        ("u-p0001-007", "u-p0001-004"),
-                    )
-                ],
-                "unmatched": [],
-            }
-        ],
-        projection_answers={
-            "part:u-p0001-003": lesson(
-                [notes, "u-p0000-002"], contents=[{"copy": "u-p0001-003"}]
-            ),
-            "section:u-p0000-002": lesson(
-                ["u-p0000-002"], title={"copy": "u-p0000-002"}
-            ),
-            "section:u-p0000-003": lesson(
-                ["u-p0000-002"], activities=[activity("u-p0000-003", "u-p0000-004")]
-            ),
-            "section:u-p0001-004": lesson(
-                ["u-p0001-004"], title={"copy": "u-p0001-004"}
-            ),
-            "section:u-p0001-005": lesson(
-                [notes, "u-p0001-004"],
-                activities=[activity("u-p0001-005", "u-p0001-006")],
-            ),
-            "section:u-p0001-007": lesson(
-                [notes, "u-p0001-004"],
-                activities=[activity("u-p0001-007", "u-p0001-008")],
-            ),
-        },
-    )
-
-    domain, _ = _loaded()
-    assert all(
-        all(check.passed for check in answer.checks) for answer in domain.answers
-    )
-    assert domain.value == {
-        "lessons": [
-            {
-                "activities": [{"name": "Activity A"}],
-                "contents": ["Contents: reading and writing."],
-                "title": "Lesson 1",
-            },
-            {
-                "activities": [{"name": "Activity B"}, {"name": "Activity C"}],
-                "title": "Lesson 2",
-            },
-        ]
-    }
-    assert domain.issues == []
-
-
-def test_an_illustration_only_its_window_gives_is_sent_back_for_its_description(
+def test_a_figure_s_line_gives_its_description_and_an_answer_may_leave_it_out(
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     page_answer: Callable[..., dict[str, object]],
     page_item: Callable[..., dict[str, object]],
 ) -> None:
-    """An illustration that leaves out its description is sent back for it.
+    """A figure's line gives its description, and an answer need not copy it.
 
-    An activity's illustrations are told apart by places, so no other window gives
-    an illustration of this window. The figure's line gives its description. The
-    first answer gives the illustration with only its citation, so it is sent back
-    naming the description, which must be a string. It does not name the caption,
-    which may be null. The second answer gives the description and passes, and the
-    caption is filled with null.
+    The figure's line gives its description. The answer gives the activity's
+    illustration with only its citation. A window need not give a property the
+    schema requires, so the answer is not sent back. The caption, which may be null,
+    is filled with null, and the review list names the description no answer gave.
     """
 
     Path("schema.json").write_text(
@@ -3065,57 +2753,49 @@ def test_an_illustration_only_its_window_gives_is_sent_back_for_its_description(
                 "unmatched": [],
             }
         ],
-        projection_answers={window: [answer({}), answer({"description": description})]},
+        projection_answers={window: answer({})},
         run={"schema": "schema.json"},
     )
 
-    first, second = (
+    (request,) = (
         request
         for request in mock.requests
         if request.agent == "projector" and request.target == window
     )
-    _, units = _window_lines(first)
+    _, units = _window_lines(request)
     assert [(line["unit"], line.get("description")) for line in units] == [
         ("u-p0000-001", None),
         ("u-p0000-002", description),
     ]
-    sent_back = [text for text in second.texts if "shape: at" in text]
-    assert len(sent_back) == 1
-    assert (
-        'shape: at /activities/0/illustrations/0, the object has no "description"'
-        in sent_back[0]
-    )
-    assert '"caption"' not in sent_back[0]
     domain, _ = _loaded()
+    (kept,) = domain.answers
+    assert all(check.passed for check in kept.checks)
     assert domain.value == {
-        "activities": [
-            {
-                "illustrations": [{"caption": None, "description": description}],
-                "name": "Activity A",
-            }
-        ]
+        "activities": [{"illustrations": [{"caption": None}], "name": "Activity A"}]
     }
-    assert domain.issues == []
+    assert [issue.message for issue in domain.issues] == [
+        "domain_invalid: at /activities/0/illustrations/0, the object has no "
+        '"description"'
+    ]
 
 
-def test_a_value_above_the_window_s_node_is_sent_back_with_the_way_down(
+def test_a_value_at_another_node_than_its_unit_s_is_kept_where_the_answer_puts_it(
     grades_pdf: Callable[..., MockProviders],
 ) -> None:
-    """A subject the notes' window gives above its node is sent back.
+    """The notes' window may give a grade's subject, though it fills a grade's note.
 
-    The notes' section fills a grade's note, so above the note an answer gives only
-    the way down, the grade's citations and its name, which keys the grades. The
-    grade holds the note, so it may take a heading of the window. The first answer
-    also gives the grade's subject, quoted from a line of the notes and not from
-    their heading, so it is sent back at the subject alone, saying the window fills
-    the note and that the record holding it takes a heading of the window. The
-    second answer leaves the subject out and passes, and the note joins its grade.
+    The notes' section fills a grade's note, and the answer also gives the grade's
+    subject, quoted from a line of the notes. Content at another node than its
+    unit's is not sent back, so the notes' window is asked once. The subject joins
+    Grade 3, whose table row gives another, so the table's is kept and the review
+    list names both.
     """
 
     grade: dict[str, Any] = {
         "$cites": ["u-p0001-003"],
         "grade": {"from": ["u-p0001-003"], "quote": "Grade 3"},
         "note": {"copy": "u-p0001-003"},
+        "subject": {"from": ["u-p0001-003"], "quote": "reads"},
     }
     mock = grades_pdf(
         mapping_answers=[
@@ -3123,57 +2803,41 @@ def test_a_value_above_the_window_s_node_is_sent_back_with_the_way_down(
         ],
         projection_answers={
             _FIRST: _FIRST_ANSWER,
-            _SECOND: [
-                {
-                    "value": {
-                        "grades": [
-                            grade
-                            | {"subject": {"from": ["u-p0001-003"], "quote": "reads"}}
-                        ]
-                    }
-                },
-                {"value": {"grades": [grade]}},
-            ],
+            _SECOND: {"value": {"grades": [grade]}},
         },
     )
 
-    _, second = (
-        request
-        for request in mock.requests
-        if request.agent == "projector" and request.target == _SECOND
-    )
-    sent_back = [text for text in second.texts if "shape: at" in text]
-    assert len(sent_back) == 1
-    assert (
-        "shape: at /grades/0/subject, this is above the schema node the window "
-        'fills, "/properties/grades/items/properties/note".'
-    ) in sent_back[0]
-    assert (
-        "The object that holds that node takes a heading of the window, copied or "
-        "quoted, in a field it has for that heading"
-    ) in sent_back[0]
-    assert "at /grades/0/grade" not in sent_back[0]
-    domain, _ = _loaded()
+    assert sorted(_projection_requests(mock)) == [
+        f"projector {_FIRST}",
+        f"projector {_SECOND}",
+    ]
+    domain, coverage = _loaded()
     assert domain.value == {
         "grades": [
             {"grade": "Grade 4", "subject": "Maths"},
             {"grade": "Grade 3", "note": "Grade 3 reads aloud.", "subject": "Reading"},
         ]
     }
-    assert domain.issues == []
+    (conflict,) = coverage.conflicts
+    assert conflict.pointer == "/grades/1/subject"
+    assert [(value.value, value.window) for value in conflict.values] == [
+        ("Reading", _FIRST),
+        ("reads", _SECOND),
+    ]
+    assert [issue.check for issue in domain.issues] == ["values_differ"]
 
 
-def test_the_record_holding_a_list_takes_its_heading_and_a_record_above_it_does_not(
+def test_a_heading_copied_into_each_record_holding_its_list_passes_and_cites_it(
     grades_pdf: Callable[..., MockProviders],
 ) -> None:
-    """A grade takes the notes' heading in its own field, and the root does not.
+    """Each grade takes the notes' heading in its own field, and the root's title too.
 
     The notes' section fills a note, and the schema gives each grade a list of notes
-    and a field for the heading printed above them. The root has a list of notes too.
-    The first answer gives each grade its note, and also copies the heading into the
-    root's title. The grade is the nearest record above the notes, so the root's
-    title is sent back alone. The second answer copies the heading only into each
-    grade's field, which passes, so each grade holds the heading, cited on its page.
+    and a field for the heading printed above them. The root has a list of notes and
+    a title too. The answer gives each grade its note and copies the heading into
+    each grade's field and into the root's title. Every check passes, so the answer
+    is not sent back, and each grade and the root hold the heading, cited on its
+    page.
     """
 
     notes = {"items": {"$ref": "#/$defs/note"}, "type": "array"}
@@ -3204,6 +2868,7 @@ def test_the_record_holding_a_list_takes_its_heading_and_a_record_above_it_does_
     }
     grades = [
         {
+            "$cites": [place],
             "grade": {"from": [place], "quote": name},
             "notes": [{"copy": place}],
             "notes_heading": {"copy": "u-p0001-001"},
@@ -3214,27 +2879,19 @@ def test_the_record_holding_a_list_takes_its_heading_and_a_record_above_it_does_
         mapping_answers=[_mapping("/properties/grades", "/$defs/note")],
         projection_answers={
             _FIRST: _FIRST_ANSWER,
-            _SECOND: [
-                {"value": {"grades": grades, "title": {"copy": "u-p0001-001"}}},
-                {"value": {"grades": grades}},
-            ],
+            _SECOND: {"value": {"grades": grades, "title": {"copy": "u-p0001-001"}}},
         },
         schema=schema,
     )
 
-    _, second = (
-        request
-        for request in mock.requests
-        if request.agent == "projector" and request.target == _SECOND
-    )
-    sent_back = [text for text in second.texts if "shape: at" in text]
-    assert len(sent_back) == 1
-    assert (
-        "shape: at /title, this is above the schema node the window fills, "
-        '"/$defs/note".'
-    ) in sent_back[0]
-    assert "notes_heading" not in sent_back[0]
+    assert sorted(_projection_requests(mock)) == [
+        f"projector {_FIRST}",
+        f"projector {_SECOND}",
+    ]
     domain, _ = _loaded()
+    assert all(
+        all(check.passed for check in answer.checks) for answer in domain.answers
+    )
     assert domain.value == {
         "grades": [
             {
@@ -3249,150 +2906,33 @@ def test_the_record_holding_a_list_takes_its_heading_and_a_record_above_it_does_
                 "notes_heading": "Notes",
                 "subject": "Reading",
             },
-        ]
+        ],
+        "title": "Notes",
     }
     strings = {string.pointer: string for string in domain.strings}
     assert [
-        _citations(strings[f"/grades/{index}/notes_heading"]) for index in (0, 1)
-    ] == [[("u-p0001-001", [1])], [("u-p0001-001", [1])]]
+        _citations(strings[pointer])
+        for pointer in ("/grades/0/notes_heading", "/grades/1/notes_heading", "/title")
+    ] == [[("u-p0001-001", [1])]] * 3
     assert domain.issues == []
 
 
-def test_a_section_before_its_keyed_record_s_heading_gets_it_as_context_and_joins_it(
+def test_a_record_cut_into_two_windows_is_one_record_and_neither_is_sent_back(
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
-    page_answer: Callable[..., dict[str, object]],
-    page_item: Callable[..., dict[str, object]],
-) -> None:
-    """A category heading's text joins the order whose number follows it.
-
-    Cabinet orders are keyed by their number. The category heading and the order's
-    heading under it are both placed at the orders' items. The category's window
-    holds its own section, and its context still gives the next order's heading,
-    because the orders are told apart by key fields. Its answer takes the number
-    from that heading, so both windows' orders are one order.
-    """
-
-    Path("schema.json").write_text(
-        json.dumps(
-            {
-                "additionalProperties": False,
-                "properties": {
-                    "orders": {
-                        "items": {
-                            "additionalProperties": False,
-                            "properties": {
-                                "body": _COPIED,
-                                "number": _COPIED,
-                                "promulgation": _COPIED,
-                            },
-                            "required": ["number"],
-                            "type": "object",
-                        },
-                        "type": "array",
-                        "x-key": ["number"],
-                    }
-                },
-                "required": ["orders"],
-                "type": "object",
-            }
-        ),
-        encoding="utf-8",
-    )
-    number = {"from": ["u-p0000-003"], "quote": "143"}
-    mock, _ = assemble_pdf(
-        [
-            page_answer(
-                page_item(label="Heading", role="heading", text="Cabinet orders"),
-                page_item(text="The cabinet enacts this order."),
-                page_item(label="Heading", role="heading", text="Order No. 143"),
-                page_item(text="Article 1."),
-            )
-        ],
-        mapping_answers=[
-            {
-                "before_first_heading": None,
-                "parts": [],
-                "sections": [
-                    {"path": "/properties/orders/items", "reason": None, "unit": unit}
-                    for unit in ("u-p0000-001", "u-p0000-003")
-                ],
-            }
-        ],
-        outline_answers=[
-            {
-                "left_out": [],
-                "nodes": [
-                    {"parent": None, "unit": "u-p0000-001"},
-                    {"parent": "u-p0000-001", "unit": "u-p0000-003"},
-                ],
-                "unmatched": [],
-            }
-        ],
-        projection_answers={
-            "section:u-p0000-001": {
-                "value": {
-                    "orders": [
-                        {
-                            "$cites": ["u-p0000-002", "u-p0000-003"],
-                            "number": number,
-                            "promulgation": {"copy": "u-p0000-002"},
-                        }
-                    ]
-                }
-            },
-            "section:u-p0000-003": {
-                "value": {
-                    "orders": [
-                        {
-                            "$cites": ["u-p0000-003", "u-p0000-004"],
-                            "body": {"copy": "u-p0000-004"},
-                            "number": number,
-                        }
-                    ]
-                }
-            },
-        },
-        run={"schema": "schema.json"},
-    )
-
-    (request,) = (
-        request
-        for request in mock.requests
-        if request.agent == "projector" and request.target == "section:u-p0000-001"
-    )
-    context, units = _window_lines(request)
-    assert [line["unit"] for line in context] == ["u-p0000-003"]
-    assert [line["unit"] for line in units] == ["u-p0000-001", "u-p0000-002"]
-    domain, _ = _loaded()
-    assert domain.value == {
-        "orders": [
-            {
-                "body": "Article 1.",
-                "number": "143",
-                "promulgation": "The cabinet enacts this order.",
-            }
-        ]
-    }
-    assert domain.issues == []
-
-
-def test_records_of_a_window_cut_into_chunks_are_not_sent_back_and_join_by_its_heading(
-    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
-    monkeypatch: pytest.MonkeyPatch,
     page_answer: Callable[..., dict[str, object]],
     page_item: Callable[..., dict[str, object]],
 ) -> None:
     """An activity cut into two windows is one activity, and no window is sent back.
 
-    With a small window size, the activity's heading and first text are one window
-    and its second text another. Each gives the activity without the minutes the
-    schema requires, and the second also without its name. Another window gives the
-    rest of the record, so neither is sent back. The second window's activity cites
-    the heading from its context, which the first window holds, so the two are one
-    activity. The review list names the minutes no answer gave.
+    With half of ``max_output_tokens`` at 40 printed characters, the activity's
+    heading and first text are one window and its second text another. Each gives
+    the activity without the minutes the schema requires, and the second also
+    without its name. Another window gives the rest of the record, so neither is
+    sent back. The second window's activity cites the heading from its context,
+    which the first window holds, so the two are one activity. The review list names
+    the minutes no answer gave.
     """
 
-    monkeypatch.setattr("pydelity.projecting.places.WINDOW_CHARS", 40)
     Path("schema.json").write_text(
         json.dumps(
             {
@@ -3470,7 +3010,10 @@ def test_records_of_a_window_cut_into_chunks_are_not_sent_back_and_join_by_its_h
                 }
             },
         },
-        run={"schema": "schema.json"},
+        run={
+            "advanced": {"projection": {"max_output_tokens": 80}},
+            "schema": "schema.json",
+        },
     )
 
     assert sorted(_projection_requests(mock)) == [
@@ -3489,3 +3032,197 @@ def test_records_of_a_window_cut_into_chunks_are_not_sent_back_and_join_by_its_h
     assert [issue.message for issue in domain.issues] == [
         'domain_invalid: at /activities/0, the object has no "minutes"'
     ]
+
+
+def test_a_section_is_one_window_wherever_the_reading_order_prints_its_parts(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """A top-level section's units are one window, though another section is between.
+
+    The first page prints unit A, then unit B, each a top-level heading and a line.
+    The second page prints a subsection of unit A and its line. The windows hold
+    each top-level section's units in reading order, unit A's from both pages, and
+    are asked in the order of their first units. Neither has a heading above it, so
+    each context holds only the page tabs of its pages.
+    """
+
+    Path("schema.json").write_text(
+        json.dumps(
+            {
+                "additionalProperties": False,
+                "properties": {"texts": {"items": _COPIED, "type": "array"}},
+                "required": ["texts"],
+                "type": "object",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def heading(text: str) -> dict[str, object]:
+        """Write a heading item."""
+
+        return page_item(label="Heading", role="heading", text=text)
+
+    def tab(text: str) -> dict[str, object]:
+        """Write a page tab, which is page furniture."""
+
+        return page_item(label="Page furniture", role="artifact", text=text)
+
+    mock, _ = assemble_pdf(
+        [
+            page_answer(
+                tab("Term 1"),
+                heading("Unit A"),
+                page_item(text="About A."),
+                heading("Unit B"),
+                page_item(text="About B."),
+            ),
+            page_answer(
+                tab("Term 1, again"),
+                heading("More on A"),
+                page_item(text="Still A."),
+            ),
+        ],
+        mapping_answers=[
+            {
+                "before_first_heading": None,
+                "parts": [],
+                "sections": [
+                    {"path": "/properties/texts", "reason": None, "unit": unit}
+                    for unit in ("u-p0000-002", "u-p0000-004", "u-p0001-002")
+                ],
+            }
+        ],
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [
+                    {"parent": parent, "unit": unit}
+                    for unit, parent in (
+                        ("u-p0000-002", None),
+                        ("u-p0000-004", None),
+                        ("u-p0001-002", "u-p0000-002"),
+                    )
+                ],
+                "unmatched": [],
+            }
+        ],
+        run={
+            "advanced": {"projection": {"concurrent_requests": 1}},
+            "schema": "schema.json",
+        },
+    )
+
+    assert _projection_requests(mock) == [
+        "projector section:u-p0000-002",
+        "projector section:u-p0000-004",
+    ]
+    lines = {
+        request.target: _window_lines(request)
+        for request in mock.requests
+        if request.agent == "projector"
+    }
+    context, units = lines["section:u-p0000-002"]
+    assert [line["unit"] for line in units] == [
+        "u-p0000-002",
+        "u-p0000-003",
+        "u-p0001-002",
+        "u-p0001-003",
+    ]
+    assert [line["unit"] for line in context] == ["u-p0000-001", "u-p0001-001"]
+    context, units = lines["section:u-p0000-004"]
+    assert [line["unit"] for line in units] == ["u-p0000-004", "u-p0000-005"]
+    assert [line["unit"] for line in context] == ["u-p0000-001"]
+
+
+def test_a_section_over_the_size_limit_is_cut_before_its_headings_and_packed_in_order(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """A section over half of ``max_output_tokens`` is cut into windows in order.
+
+    The unit's printed characters are 115 and the limit is 42. The unit's heading
+    and introduction are the first window. Part A fits with Part B's heading and
+    first line in the second window, which is exactly 42 characters. Part B is over
+    the limit, so it is cut between its units, and its last line, 49 characters,
+    is a window alone. Each window's context holds the headings above its first unit
+    that it does not hold, and each request says which of the three windows it is.
+    """
+
+    Path("schema.json").write_text(
+        json.dumps(
+            {
+                "additionalProperties": False,
+                "properties": {"texts": {"items": _COPIED, "type": "array"}},
+                "required": ["texts"],
+                "type": "object",
+            }
+        ),
+        encoding="utf-8",
+    )
+    heading = {"label": "Heading", "role": "heading"}
+    mock, _ = assemble_pdf(
+        [
+            page_answer(
+                page_item(text="Unit one", **heading),
+                page_item(text="Intro text here."),
+                page_item(text="Part A", **heading),
+                page_item(text="Read the word."),
+                page_item(text="Part B", **heading),
+                page_item(text="Write the words."),
+                page_item(text="Copy the words from the board into your notebook."),
+            )
+        ],
+        mapping_answers=[
+            {
+                "before_first_heading": None,
+                "parts": [],
+                "sections": [
+                    {"path": "/properties/texts", "reason": None, "unit": unit}
+                    for unit in ("u-p0000-001", "u-p0000-003", "u-p0000-005")
+                ],
+            }
+        ],
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [
+                    {"parent": parent, "unit": unit}
+                    for unit, parent in (
+                        ("u-p0000-001", None),
+                        ("u-p0000-003", "u-p0000-001"),
+                        ("u-p0000-005", "u-p0000-001"),
+                    )
+                ],
+                "unmatched": [],
+            }
+        ],
+        run={
+            "advanced": {"projection": {"max_output_tokens": 84}},
+            "schema": "schema.json",
+        },
+    )
+
+    requests = {
+        str(request.target): request
+        for request in mock.requests
+        if request.agent == "projector"
+    }
+    assert sorted(requests) == [f"{_FIRST}#1", f"{_FIRST}#2", f"{_FIRST}#3"]
+    windows = [
+        tuple([line["unit"] for line in lines] for lines in _window_lines(request))
+        for _, request in sorted(requests.items())
+    ]
+    assert windows == [
+        ([], ["u-p0000-001", "u-p0000-002"]),
+        (["u-p0000-001"], ["u-p0000-003", "u-p0000-004", "u-p0000-005", "u-p0000-006"]),
+        (["u-p0000-001", "u-p0000-005"], ["u-p0000-007"]),
+    ]
+    assert any(
+        "Its section is cut into 3 windows in reading order, and this is window 2. "
+        "Other requests fill the others." in text
+        for text in requests[f"{_FIRST}#2"].texts
+    )

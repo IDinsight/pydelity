@@ -215,8 +215,8 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     review issue in the summary and pauses after the new document. A fifth run
     reuses all four, proposes the domain schema with its estimate before the request
     and pauses after the new proposal. A sixth run reuses all five, fills the domain
-    schema with its estimate before the requests, and names projection's outputs and
-    its issue in the summary. Each step's estimate line gives its expected cost and
+    schema with its estimate before the request, and names projection's outputs in
+    the summary. Each step's estimate line gives its expected cost and
     its request count, and the next line gives the output folder's spend.
     """
 
@@ -385,7 +385,7 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     projected = run_cli([str(pdf_path(_SCAN)), "--yes"])
 
     assert projected.exit_code == ExitCode.COMPLETED, projected.output
-    assert [request.agent for request in mock.requests[8:]] == ["projector"] * 2
+    assert [request.agent for request in mock.requests[8:]] == ["projector"]
     record = _record(str(folder))
     assert record.status == "completed"
     assert [(step.name, step.status) for step in record.steps][-2:] == [
@@ -394,15 +394,15 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     ]
     assert re.fullmatch(
         r"Projection cost estimate: about \$[\d,]+\.\d{2} "
-        r"\(up to 6 requests to anthropic:claude-opus-5-5\)",
+        r"\(up to 3 requests to anthropic:claude-opus-5-5\)",
         _log_line(projected.stderr, "Projection cost estimate: "),
     )
     assert (
-        "projection completed (2 windows, 2 asked, 0 reused; 14 objects; 18 uncited "
-        "places; 1 issue)" in projected.stderr
+        "projection completed (1 window, 1 asked, 0 reused; 14 objects; 18 uncited "
+        "places; 0 issues)" in projected.stderr
     )
     assert "domain.json, domain_coverage.json" in projected.stderr
-    assert "projection: window_uncited" in projected.stderr
+    assert "projection: window_uncited" not in projected.stderr
     assert "Paused" not in projected.stderr
 
 
@@ -698,7 +698,7 @@ def test_no_plain_text_makes_no_plain_versions_and_leaves_them_out_of_the_estima
 
     assert result.exit_code == ExitCode.COMPLETED, result.output
     agents = [request.agent for request in mock.requests if request.route == "model"]
-    assert agents[-4:] == ["outliner", "proposer", "projector", "projector"]
+    assert agents[-3:] == ["outliner", "proposer", "projector"]
     assert "simplifier" not in agents
     assert "Assembly cost estimate: about $" in result.stderr
     assert "(up to 6 requests to anthropic:claude-opus-5-5)" in result.stderr
@@ -832,10 +832,7 @@ def test_overwrite_with_no_pause_replaces_a_proposed_schema_that_is_not_json(
     agents = [
         request.agent for request in mock.requests[sent:] if request.route == "model"
     ]
-    assert (agents[0], agents[-3:]) == (
-        "surveyor",
-        ["proposer", "projector", "projector"],
-    )
+    assert (agents[0], agents[-2:]) == ("surveyor", ["proposer", "projector"])
     assert json.loads(path.read_text(encoding="utf-8")) == proposal["domain_schema"]
 
 
@@ -1064,26 +1061,21 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
         (1, None, "verifier"),
     ]
     assert agents[6:8] == [(None, 0, None), (None, 0, None)]
-    assert len(agents) == 18
+    assert len(agents) == 16
     # The outline and the plain versions can run at the same time.
-    assert sorted(f"{r.agent} {r.reviews}" for r in mock.requests[-10:-6]) == [
+    assert sorted(f"{r.agent} {r.reviews}" for r in mock.requests[-8:-4]) == [
         "outliner None",
         "simplifier None",
         "verifier outliner",
         "verifier simplifier",
     ]
-    assert [f"{r.agent} {r.reviews}" for r in mock.requests[-6:-4]] == [
+    assert [f"{r.agent} {r.reviews}" for r in mock.requests[-4:-2]] == [
         "proposer None",
         "verifier proposer",
     ]
-    # Both windows are asked at the same time, then both answers are reviewed.
-    assert sorted(f"{r.agent} {r.target}" for r in mock.requests[-4:-2]) == [
-        "projector section:u-p0000-001",
-        "projector section:u-p0001-005",
-    ]
-    assert sorted(f"{r.agent} {r.reviews} {r.target}" for r in mock.requests[-2:]) == [
+    assert [f"{r.agent} {r.reviews} {r.target}" for r in mock.requests[-2:]] == [
+        "projector None section:u-p0000-001",
         "verifier projector section:u-p0000-001",
-        "verifier projector section:u-p0001-005",
     ]
     assert "Extraction with its verifier cost estimate: about $" in result.stderr
     assert "(2 pages, up to 12 requests to anthropic:claude-opus-5-5)" in result.stderr
@@ -1097,6 +1089,7 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
     assert "Domain schema with its verifier cost estimate: about $" in result.stderr
     assert "Projection with its verifier cost estimate: about $" in result.stderr
     assert "2 answers reviewed by the verifier" in result.stderr
+    assert "(1 window, 1 asked, 0 reused, 1 reviewed by the verifier" in result.stderr
     loaded = pydelity.load("out")
     assert [(line.step, line.agent) for line in loaded.ledger[:2]] == [
         ("survey", "surveyor"),
@@ -1114,8 +1107,6 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
         ("assembly", "verifier"),
         ("assembly", "verifier"),
         ("projection", "projector"),
-        ("projection", "projector"),
-        ("projection", "verifier"),
         ("projection", "verifier"),
         ("schema", "proposer"),
         ("schema", "verifier"),
@@ -1139,7 +1130,7 @@ def test_verify_adds_a_verifier_request_for_each_step_and_to_the_estimate(  # no
     assert [
         (answer.target, answer.verification is not None)
         for answer in loaded.domain.answers
-    ] == [("section:u-p0000-001", True), ("section:u-p0001-005", True)]
+    ] == [("section:u-p0000-001", True)]
 
 
 def test_verify_counts_the_survey_s_verifier_in_the_estimate_and_the_question(

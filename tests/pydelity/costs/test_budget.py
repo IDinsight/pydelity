@@ -30,7 +30,9 @@ from pydelity.costs.budget import (
     AssemblyRequestSize,
     SpendDeclinedError,
     SpendGuard,
+    WindowRequestSize,
     estimate_assembly,
+    estimate_projection,
 )
 from pydelity.costs.pricing import price_response
 from pydelity.costs.schemas import CostEstimate, MaxCostWarning, StepEstimate
@@ -991,6 +993,60 @@ def test_the_extraction_estimate_prices_every_page_image_its_requests_carry(  # 
     assert without.expected_usd is not None
     assert with_images.expected_usd is not None
     assert with_images.expected_usd - without.expected_usd == 2 * images
+
+
+@pytest.mark.parametrize(
+    ("verify", "expected", "requests"),
+    [(False, Decimal("0.143"), 9), (True, Decimal("0.404"), 21)],
+)
+def test_the_projection_estimate_reads_the_shared_part_from_the_cache_after_the_first(
+    expected: Decimal, pdf_path: Callable[[str], Path], requests: int, verify: bool
+) -> None:
+    """Projection's estimate prices the shared part as a cache read after the first.
+
+    With two requests at once, 10 dollars per million input tokens, 1 per million
+    read from the cache and 20 per million output tokens, four windows each share
+    1,000 tokens of instructions and answer form. The second window's answer is
+    saved. Each answer is its window's printed characters plus 1,000 tokens, up to
+    ``max_output_tokens``, which caps the third window's. The first two windows
+    asked pay the full input price, and the third asked reads the shared part from
+    the cache. With the verifier on, each window's review adds the answer to its own
+    text, and the third and fourth reviews read the shared part from the cache.
+    """
+
+    prices = ModelPrices(
+        cache_read_usd_per_mtok=Decimal(1),
+        input_usd_per_mtok=Decimal(10),
+        output_usd_per_mtok=Decimal(20),
+    )
+    config = Config(
+        advanced={
+            "models": {"anthropic:claude-opus-5-5": prices},
+            "projection": {"concurrent_requests": 2, "max_output_tokens": 3_000},
+        },
+        pdf=pdf_path(_SCAN),
+        verify=verify,
+    )
+    windows = [
+        WindowRequestSize(
+            answered=answered,
+            own_chars=own_chars,
+            printed_chars=printed_chars,
+            shared_chars=4_000,
+        )
+        for answered, own_chars, printed_chars in (
+            (False, 2_000, 500),
+            (True, 400, 1_000),
+            (False, 800, 2_500),
+            (False, 1_200, 100),
+        )
+    ]
+
+    estimate = estimate_projection(config=config, windows=windows)
+
+    assert estimate.expected_usd == expected
+    assert (estimate.requests_max, estimate.verifier) == (requests, verify)
+    assert not estimate.reused
 
 
 def test_the_survey_estimate_prices_its_verifier_only_when_it_runs(

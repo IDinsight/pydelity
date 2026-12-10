@@ -186,8 +186,8 @@ def test_a_rerun_with_unchanged_inputs_reuses_everything(
     )
 
     # The survey, two pages, one break, the outline, plain versions, the proposal and
-    # one projection request for each of the two windows.
-    assert requests_after_first == 9
+    # one projection request for the form's one window.
+    assert requests_after_first == 8
     assert _model_requests(mock) == requests_after_first
     assert first.facts is not None
     assert second.facts is not None
@@ -377,11 +377,14 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
     page-break request is a ledger line with its page and agent (a break's earlier
     page), each of assembly's requests a line with its agent, each projection request
     a line with its agent and window, and a warning issued during page extraction
-    names that step. Projection lists its outputs and its issue, a required property
-    no window fills, after the domain schema's.
+    names that step. Projection lists its outputs and its issue, an answer that cites
+    none of its window's units, after the domain schema's.
     """
 
     answers = canned_answers(_SCAN)
+    answers["projection_answers"] = {
+        "section:u-p0000-001": {"value": {"dependents": []}}
+    }
     page_answers = answers["page_answers"]
     assert isinstance(page_answers, dict)
     problem = {
@@ -409,11 +412,11 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
     )
     # The canned outline leaves the form's tax year out, which assembly reports.
     assert (left_out.step, left_out.check) == ("assembly", "heading_left_out")
-    # The canned answer for the dependents' section cites none of its units.
+    # The answer gives only the dependents' empty table and cites no unit.
     assert (uncited.step, uncited.check, uncited.details["window"]) == (
         "projection",
         "window_uncited",
-        "section:u-p0001-005",
+        "section:u-p0000-001",
     )
     assert issue.message == "verifier: The first box is ticked on the page."
     # Pages run at the same time, so their ledger lines can come in any order.
@@ -434,7 +437,6 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
         ("assembly", "outliner", None),
         ("assembly", "simplifier", "batch 1"),
         ("projection", "projector", "section:u-p0000-001"),
-        ("projection", "projector", "section:u-p0001-005"),
         ("schema", "proposer", None),
     ]
     cost = first.record.cost

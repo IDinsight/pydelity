@@ -788,7 +788,7 @@ def test_a_page_no_verifier_reviewed_says_so_in_the_report(
     The scan has two pages and one break, so with the survey and assembly five cards
     say no verifier ran, and so do the domain schema's and projection's sections. The
     rows for assembly's outline and plain versions answers, the domain schema's
-    proposal and projection's two window answers say the same.
+    proposal and projection's one window answer say the same.
     """
 
     answers = canned_answers("irs_form_1040a_1965_scan.pdf")
@@ -812,7 +812,7 @@ def test_a_page_no_verifier_reviewed_says_so_in_the_report(
 
     html = Path("out/report.html").read_text(encoding="utf-8")
     assert html.count("<dt>Verifier</dt><dd>no verifier ran</dd>") == 7
-    assert html.count("<td>no verifier ran</td>") == 5
+    assert html.count("<td>no verifier ran</td>") == 4
 
 
 def test_item_boxes_take_only_the_box_styles_and_the_item_list_keeps_its_own(
@@ -1234,15 +1234,34 @@ def test_report_shows_projection_s_domain_coverage_and_review_issues(
 ) -> None:
     """The report shows projection's counts, the filled domain and the uncited places.
 
-    The scan's two windows fill 14 objects and leave 18 places uncited, each listed
-    under its section with why. The answer for the dependents' section cites none of
-    its units, so the review section lists that window under projection. The fill
-    gives every required property no answer gave, so the domain is valid.
+    With half of ``max_output_tokens`` below the form's printed characters, its
+    section is cut at the dependents' heading into two windows. They fill 14 objects
+    and leave 18 places uncited, each listed under its section with why. The answer
+    for the dependents' window cites none of its units, so the review section lists
+    that window under projection. The fill gives every required property no answer
+    gave, so the domain is valid.
     """
 
-    mock_providers(**canned_answers(_SCAN))
+    answers = canned_answers(_SCAN)
+    projection = answers["projection_answers"]
+    assert isinstance(projection, dict)
+    filled = projection["section:u-p0000-001"]["value"]
+    mock_providers(
+        **answers
+        | {
+            "projection_answers": {
+                "section:u-p0000-001#1": {"value": {"lines": filled["lines"]}},
+                "section:u-p0000-001#2": {"value": {"dependents": []}},
+            }
+        }
+    )
 
-    pydelity.run(pdf_path(_SCAN), output_dir="out", pause=False)
+    pydelity.run(
+        pdf_path(_SCAN),
+        advanced={"projection": {"max_output_tokens": 4000}},
+        output_dir="out",
+        pause=False,
+    )
 
     html = Path("out/report.html").read_text(encoding="utf-8")
     start = html.index('id="projection-title"')
@@ -1262,7 +1281,7 @@ def test_report_shows_projection_s_domain_coverage_and_review_issues(
     assert (
         '<tr><td><a class="ref" href="#unit-u-p0000-002">u-p0000-002</a></td>'
         '<td>1</td><td><span dir="auto">1965</span></td><td>sent in window '
-        "section:u-p0000-001 to fill /properties/lines/items, and nothing cites "
+        "section:u-p0000-001#1 to fill /properties/lines/items, and nothing cites "
         "it</td></tr>"
     ) in section
     start = html.index('id="review-title"')
@@ -1272,7 +1291,7 @@ def test_report_shows_projection_s_domain_coverage_and_review_issues(
     assert "domain_invalid" not in review
     assert (
         html_text.escape(
-            "window_uncited: the answer for section:u-p0001-005 cites no place in "
+            "window_uncited: the answer for section:u-p0000-001#2 cites no place in "
             "the window's 7 units"
         )
         in projection

@@ -1,7 +1,8 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
+`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
+`PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +28,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
-`Frame 2 rerun: DEV-027 (whole-record windows filling the schema from the root, small-window rules removed) and DEV-028 (estimate with cache reads and output by printed characters) are done and the plan is COMPLETE. Full verification next; 26 tests assert the replaced behavior (development plan, DEV-027 evidence). Rerun through REVIEWING_IMPLEMENTATION, then resume DOCUMENTING.`
+`Kind`: `FORWARD` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
+`Full verification complete on 8f01c90 with uncommitted Tester test changes for frame 2's rerun of DEV-027 and DEV-028 (verification report). Implementation review is the last rerun state before DOCUMENTING.`
 
 ## Recovery
 

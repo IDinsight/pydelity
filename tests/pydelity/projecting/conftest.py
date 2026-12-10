@@ -237,8 +237,9 @@ def lessons_pdf(
     ``u-p0001-003`` under it, the lesson heading ``u-p0001-004`` ("Lesson 2"), and
     the activity headings ``u-p0001-005`` ("Activity B") and ``u-p0001-007``
     ("Activity C"), each followed by its text. The page tabs are page furniture. The
-    windows are ``section:<heading>`` for each lesson and activity, and
-    ``part:u-p0001-003`` for the contents.
+    windows are ``section:u-p0000-002`` and ``section:u-p0001-004``, each a lesson
+    with its activities, and ``section:u-p0001-002`` for the contents under the
+    teacher notes.
 
     Returns
     -------

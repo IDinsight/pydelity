@@ -5,65 +5,57 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 # Verification Report
 
-`Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b` `Mode`: `REVERIFY` `Status`:
-`COMPLETE` `User Style`: `tony`
+`Cycle`: `step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b`
+`Mode`: `REVERIFY` `Status`: `COMPLETE` `User Style`: `tony`
 `Assessment Purpose`: `FULL` `Assessment Target`: `NONE`
 
 ## Assessed Inputs
 
-- Reason: REVERIFY as a rerun through `TESTING` on recovery frame 2 (user
-  rework from `DOCUMENTING`, owner `SCOPING`, `RerunThrough`
+- Reason: REVERIFY as the rerun through `TESTING` on recovery frame 2 (user
+  rework from `DOCUMENTING`, owner `ARCHITECTING`, `RerunThrough`
   `REVIEWING_IMPLEMENTATION`, `ResumeAt` `DOCUMENTING`), above frame 1 (final
-  review `../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-005` to `#F-008`, `ResumeAt` `REVIEWING_FINAL`). The next
-  state is a Reviewer state, so the purpose is `FULL`. This conversation began
-  with the Tester invocation and holds no Developer history; the assessment is
+  review `../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-005`
+  to `#F-008`, `ResumeAt` `REVIEWING_FINAL`). The rework replaced the
+  per-section windows with whole-record windows that fill the schema from the
+  root (DEV-027) and reworked projection's estimate (DEV-028). The next state is
+  a Reviewer state, so the purpose is `FULL`. This conversation began with the
+  Tester invocation and holds no Developer history; the assessment is
   reconstructed from persisted files and the repository.
-- Resumed on 2026-12-10 after Developer's `RESUME` for recovery frame 3 (the
-  V2 defect below), which Developer popped with no rerun. Suspended Assignment 2
-  is restored: purpose `FULL`, target `NONE`. Changed inputs since that
-  assignment: `src/pydelity/projecting/validators.py` `4de0be36bdb8` to
-  `7f6fdcce0d5d` (commit `0822570`) and the plan `d08751f1ebff` to
-  `2e9481dbee4d` (frame 3 notes under DEV-024). The Tester test changes are now
-  committed in `b97964d`: `test_projection.py` `f3b1f1d5efe0` differs from the
-  recorded working blob `f9ade6fd83f1` only by one string literal split in V2's
-  assertion (same value); `conftest.py` `d7c935989775` and
-  `test_domain_schema.py` `797bb8b09005` as recorded. Scope, spec, context and
-  user style are unchanged (blobs below).
 - Scope `.standards/docs/scope/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-  (blob `45b1d59fc25c`): AC-001 to AC-036, AC-038, AC-041 to AC-050, AC-052 to
-  AC-056; AC-037, AC-039, AC-040 and AC-051 retired. New since the last pass:
-  AC-052 to AC-056 (work item 12 and the heading's field).
+  (blob `45b1d59fc25c`, unchanged): AC-001 to AC-036, AC-038, AC-041 to AC-050,
+  AC-052 to AC-056; AC-037, AC-039, AC-040 and AC-051 retired.
 - Architecture `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-  (blob `e16afcc1f8c2`; revised in `b640c37` to `0c46867`): decision 6 (the
-  holding record takes a heading of the window; above the node an item is
-  identified by its record's heading), decision 12 (array order from the units
-  each item gives, then the model's order), decision 13 (two proposal rules);
-  record sections and record headings under **Placement and windows**; the
-  heading exception of `shape` and the record-heading rule of `citations`
-  under **Checks**; identifying places above the target and **Order** under
-  **Merge**; **Proposal rules**. New technical acceptance criteria under
-  AC-001, AC-011, AC-012, AC-056, AC-052 and AC-053.
+  (blob `fbeacfdc6819`, revised in `3f17d9f`): **Placement and windows** (groups
+  by top-level section, size limit of half of `max_output_tokens`, cuts before
+  section headings, context), **Requests**, **Checks** (`shape` sends back only a
+  missing key field among missing properties; every record but the root cites a
+  place), **Merge** (a context heading identifies, page furniture never; ordering
+  only from the window's units), estimate rules under **Pipeline**, and the
+  technical acceptance criteria under AC-001, AC-002, AC-003, AC-011, AC-012,
+  AC-016, AC-017, AC-024 and AC-056.
 - Development plan `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-  (blob `2e9481dbee4d`), `COMPLETE`, cadence `AFTER_IMPLEMENTATION`,
-  `Current Increment` `NONE`, DEV-001 to DEV-026 `DONE`. This pass assesses
-  DEV-023 to DEV-026, with DEV-024's frame 3 correction.
+  (blob `4868e18ee32e`), `COMPLETE`, cadence `AFTER_IMPLEMENTATION`,
+  `Current Increment` `NONE`, DEV-001 to DEV-028 `DONE`. This pass assesses
+  DEV-027 and DEV-028.
 - Context `.standards/CONTEXT.md` (blob `f1ed59cd42a7`), reviews and
   documentation record: inputs only. User style
   `.standards/user-styles/tester/tony.md` (blob `445769c80e26`).
-- Source: branch `tz6/step6` at HEAD `0822570`, working tree clean. Since the
-  last Tester pass (`1a3570b`, tests in `fc7ad25`), `src` changed in
-  `projecting/places.py` `00a5125a572f`, `projecting/validators.py`
-  `7f6fdcce0d5d`, `projecting/merging.py` `7db1862995c0`,
-  `projecting/prompts.py` `418acb774f21` (DEV-023 in `80d42da`, DEV-024 in
-  `376501e` and its frame 3 correction in `0822570`, DEV-025 in `d56c87e`) and
-  `proposing/prompts.py` `c66dad5e08c4` (DEV-026 in `27ddc55`).
-  `projecting/projection.py` is unchanged (`4dea03d26a97`).
-- Tests: committed in `b97964d`: `tests/pydelity/projecting/test_projection.py`
-  (`5ab1eed14968` to `f3b1f1d5efe0`), `tests/pydelity/projecting/conftest.py`
-  (`c639dd936314` to `d7c935989775`: the lessons fixture takes a mapping or an
-  outline in place of its own) and
-  `tests/pydelity/proposing/test_domain_schema.py` (`7c1e35888d68` to
-  `797bb8b09005`); every other test file as committed in `fc7ad25`.
+- Source: branch `tz6/step6` at HEAD `8f01c90`. Since the last Tester pass
+  (`0822570`), `src` changed in `projecting/merging.py` `89a1ba14f312`,
+  `projecting/places.py` `857ed76ca895`, `projecting/projection.py`
+  `4c1b6a44e21f`, `projecting/prompts.py` `c82b0f24fe31`,
+  `projecting/schemas.py` `79d1326e8ad9`, `projecting/validators.py`
+  `b9159c0aa6e6` (DEV-027 in `8a91c3d`), `costs/budget.py` `a6201d09e128` and
+  `costs/pricing.py` `b64506397fa9` (DEV-028 in `8f01c90`).
+- Tests, uncommitted Tester changes on `8f01c90`: `tests/pydelity/projecting/test_projection.py`
+  (`f3b1f1d5efe0` to `718386aeda08`), `tests/pydelity/projecting/conftest.py`
+  (`d7c935989775` to `2e9f8a3166a3`, docstring only),
+  `tests/pydelity/costs/test_budget.py` (`f1c0e8b4df11` to `b40eb49e4ae0`),
+  `tests/pydelity/test_cli.py` (`70042bc3d4d8` to `3e6671b6cabe`),
+  `tests/pydelity/pipeline/test_runner.py` (`8ae6edc536b8` to `58d015ff0746`),
+  `tests/pydelity/report/test_html.py` (`06d6e4a888c6` to `27b4d86ba32d`) and
+  `tests/fixtures/projection_answers/irs_form_1040a_1965_scan.json`
+  (`7ae7987821a5` to `c921448b948c`). Every other test file as committed.
 - Environment: macOS (Darwin 27.2.0), Python 3.13.9 from `.venv`, Node v23.10.0,
   uv with the locked environment. Every model request goes to the local stand-in
   server; no provider call.
@@ -73,99 +65,112 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 Test paths are under `tests/pydelity/`. "Projection tests" means
 `projecting/test_projection.py`; "long-PDF tests" means
-`test_context_window.py`. Scenario names in quotes or with an ID are listed
-under **Scenario Budget**. Rows marked "reused" rely on the pass on `1a3570b`
-and on code this rerun does not change; every listed test passes on `0822570`.
+`test_context_window.py`. Scenario names are listed under **Scenario Budget**.
+Rows marked "reused" rely on earlier passes and on code this rerun does not
+change; every listed test passes on `8f01c90` with the working tree above.
 
 | AC / technical criterion | Tests or checks | Disposition and evidence |
 | --- | --- | --- |
-| AC-001 each placed unit fills its node; page furniture; way down | Placement test; "record window"; "keyed-record context"; N1; N2; N4 | Verified (reused) for the rules this rerun keeps. |
-| AC-001, AC-011 record-heading rule of `citations` (design criterion) | T1; V3 | Verified. T1: a lesson above an activity's window citing only the page tab is sent back naming "Lesson 2" with its text, and the retry joins Lesson 2. V3: the same for contents printed before a lesson's heading, naming both lesson headings. Both fail on `0c46867` (before DEV-023). |
-| AC-001, AC-016 record sections through `$ref` and keyed-record context on them (design criterion) | V3; `_record_nodes` doctest (`anyOf`, run by `just test`) | Verified: with lessons placed at `/$defs/lesson`, the contents' window has both lesson headings as context. `anyOf` choices are covered only by the doctest. |
-| AC-011 above the node, only the record headings it cites identify a record (design criterion) | M1 | Verified: lessons citing a shared parent heading each join their own lesson. Fails on `0c46867` (the activities join Lesson 1 through the shared heading). |
-| AC-056, AC-001 the holding record takes a heading of the window (design criterion) | V1; N4 (a quote of a body line on the holding record is sent back with the new sentence) | Verified for the copy that passes, fills `domain.json` and cites the heading (V1), and the body-line boundary (N4). |
-| AC-056, AC-001 a heading on a record further up fails `shape` (design criterion) | V2; scratch probes of `walk_answer` | Verified on `0822570`: the root's title, a record further up whose own list of notes also leads to the note's node, is sent back alone with the way-down message, and each grade keeps the heading. V2 fails on `b97964d` (before the correction). Probes: the root holding the target is the holding record (the design's `contributors` example); an answer that gives no target admits only a record whose own property holds the node (the domain, not the root over `domains`). See **Open Findings and Dependencies** for the case with no target where two records on one path both hold the node. |
-| AC-056 projector instructions (design criterion) | Inspection of `projecting/prompts.py` `418acb774f21` | Verified by inspection: the instructions say that a heading of the window goes, copied or quoted, in the field the holding object has for it and in no item of the list, that no item is made only to hold it, that the window's other content still fills its item with key fields from a context heading when printed there, and that above the node an item of an array told apart by places cites one of that array's record headings in the context. |
-| AC-002, AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-010 | Tests as in the last pass | Verified (reused); the suite passes. |
-| AC-012 order: ordering unit, then merge order (design criterion) | Grades merge test and "identifying places" (items starting in one table keep the answer's order); M2; M3 | Verified. M2: one answer's items of two units are sorted by unit. M3: an item citing a context heading sorts at its own line. The changed tests fail on `376501e` (before DEV-025), M3 with the old order. |
-| AC-013, AC-014, AC-015, AC-016, AC-017, AC-018, AC-019, AC-020, AC-021, AC-022, AC-023, AC-024, AC-025, AC-026, AC-027, AC-028, AC-029, AC-030 | Tests as in the last pass | Verified (reused). |
-| AC-031 reference pages | `just lint` | Pending Documenter's rerun, then final review: `just lint` regenerates `docs/src/content/docs/reference/projection-checks.md` with changes from the new docstrings, including the frame 3 `shape` paragraph (restored to HEAD, not Tester's file). |
+| AC-001 one outcome per unit; each placed unit in one window, its line giving its node (left out only for the root) | Placement test; "unit inside its section's record" | Verified: the placement test's one window gives every unit's node (`/properties/grades` for section units, `/properties/other_text` for the box's unit) and the coverage report gives each uncited unit's window and path; the other test gives the section's node on the notes' lines and the part's node on its own. Both fail on `3f17d9f`. |
+| AC-001 page furniture among a window's units only by its own entry, sent once; other furniture on its pages is context | N1 | Verified: the header and masthead are the `before_first_heading` window's units, the repeated header is not sent, and each window's context lists the other furniture on its pages. Fails on `3f17d9f` (window `part:u-p0000-001`). |
+| AC-001, AC-016 windows by top-level section wherever the reading order prints them; limit only passed by one unit; cuts only before a section heading, except inside a run over the limit; context: headings above the first unit not held, then furniture on its pages | W1; W2; scenario 3; scenario 1 (context of the notes' window); N9; report test (`max_output_tokens` 4000) | Verified. W1: unit A's subsection on page 2, after unit B, is in unit A's window; windows are asked in the order of their first units; each context holds its pages' tabs. W2: 115 printed characters at limit 42 give windows of 24, 42 and 49 characters, cut before "Part A" and inside Part B; contexts `[]`, `[Unit one]`, `[Unit one, Part B]`; the second request says "cut into 3 windows ... this is window 2". W1 and W2 fail on `3f17d9f`. |
+| AC-001, AC-002 content at another node not sent back; missing required property not sent back; a missing key field fails `shape`; a figure's line gives its description | N4 replacement; N3 replacement; scenario 6 replacement; N9 | Verified: a subject from the notes' window, which fills a note, is kept and conflicts with the table's; a missing required description is not sent back; a missing key `grade` is sent back as `shape: at /grades/0, the object has no "grade"` without naming the missing subject. Each fails on `3f17d9f`. |
+| AC-002 `domain.json` always written; nullable required properties filled; other validation failures listed | N3 replacement (`caption` null, `description` listed); N9 (`minutes`); page-tab test (`title`) | Verified: each lists exactly the expected `domain_invalid` issue. |
+| AC-003, AC-007 the root may cite nothing; any other record must cite | Scenario 17; the heading test (V1) | Verified: roots without citations pass across the projection tests; scenario 17 sends back a grade with no citation. While rewriting V1 its grades, which cited nothing, were sent back by `citations` until they cited their lines (test mistake corrected). |
+| AC-004, AC-005, AC-006, AC-008, AC-009, AC-010 | Tests as in the last pass | Verified: every projection test passes on HEAD; the merge, check and file code they cover is changed only where the rows above say. |
+| AC-011 identifying places: window units and context headings, never furniture | Scenario 1 replacement; page-tab test (N6 setup); N9 | Verified: the table's and the notes' items for the "Grades" heading, a unit of the first window and the context of the second, are one item; two lessons on page 2 citing only the same page tab stay apart; the cut activity joins through its heading. Each fails on `3f17d9f`. |
+| AC-012 order: ordering unit from the window's own units; context headings and furniture outside the window never set it | M2/M3 replacement; page-tab test | Verified: a row given before its heading in one answer sorts after it; the notes' item citing the context heading sorts at its own line after the table's row; the contents' lesson sorts between Lesson 1 and Lesson 2. |
+| AC-013 no furniture in the coverage report | N1 | Verified. |
+| AC-014, AC-015, AC-016, AC-018, AC-019, AC-020, AC-021, AC-022, AC-023, AC-025, AC-026, AC-027, AC-028, AC-029, AC-030 | Tests as in the last pass, with the CLI, runner and report tests updated for one IRS window | Verified: the suite passes; the updated tests assert one projector request, its estimate (3 requests) and summary line, its verifier request and the report's counts. |
+| AC-017 no walk, check, merge, fill or validation raises; default limit 64,000 printed characters | Suite; inspection of `config/schemas.py` (`max_output_tokens` default 128,000) and `projection.py` `_window_limit`; W2 | Verified: no projection test raises; the limit is `max_output_tokens // 2`, which W2 runs at 84 (42 exactly fills its second window), so the default gives 64,000. |
+| AC-024 estimate: projection line exactly when projection runs; answer from printed characters; shared part as a cache read after the first `concurrent_requests` | E1 (2 rows); `costs/test_budget.py::test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_run` | Verified: E1 gives exactly 0.143 USD and 9 requests, and with the verifier 0.404 USD and 21, from prices under `advanced.models`. Pricing the shared part of the third window asked at the input price would give 0.152, and not capping the third window's answer at `max_output_tokens` 0.153. |
+| AC-031 reference pages | `just lint` | Pending Documenter's rerun, then final review: `just lint` regenerates `docs/src/content/docs/reference/projection-checks.md` and `reference/cost-jsonl.md` (the new `TYPICAL_WINDOW_OUTPUT_TOKENS` of 1,000) from the changed docstrings; both were restored to HEAD (Documenter's files). |
 | AC-032 docs guide; package description | `just build` | Guide pending Documenter; description passes the length check. |
 | AC-033 mocked providers | All projection, proposal and long-PDF tests | Verified. |
-| AC-034 quality gates | `just lint`, `just test`, `just build`, `prek` | Verified on `0822570`: each exits 0. |
-| AC-035 neutrality | Added lines of `git diff 1a3570b HEAD -- src` and the test diff | Verified: no language, document type or writing direction is named (rechecked on the 49 added lines of `0822570`). |
-| AC-036 no process terms | The same lines | Verified: no plan, acceptance or finding IDs, role or cycle terms, step numbers or decision notes. |
+| AC-034 quality gates | `just lint`, `just test`, `just build`, `prek` | Verified on `8f01c90` with the working tree above: each exits 0. |
+| AC-035 neutrality | 1,033 added lines of `git diff 2dfadf7 HEAD -- src` and `git diff HEAD -- tests` | Verified: no language, document type or writing direction is named. |
+| AC-036 no process terms | The same lines | Verified: no plan, acceptance or finding IDs, role or cycle terms, step numbers, dates or decision notes. |
 | AC-038, AC-046 real runs | None in this phase | Pending the user. |
-| AC-041, AC-042, AC-043, AC-045, AC-047, AC-048, AC-049, AC-050 | Long-PDF tests; earlier inspection | Verified (reused: their code is unchanged since the last pass). AC-044 is the docs row below. |
+| AC-041, AC-042, AC-043, AC-045, AC-047, AC-048, AC-049, AC-050 | Long-PDF tests; earlier inspection | Verified (reused: their code is unchanged since the last pass). |
 | AC-044 docs for requests too long | None in this phase | Pending Documenter and final review. |
-| AC-052 field per language; value printed in two places | P1; P2; P3 | Verified. P1 and P2 fail on `d56c87e` (before DEV-026). The paragraphs name no language, document type or writing direction (inspection). |
-| AC-053 heading of a list or table gets its own field | P1; P2; P3 | As AC-052. |
-| AC-054 domain schema guide | None in this phase | Pending Documenter (design **Docs**), then final review. |
+| AC-052, AC-053 proposal rules | P1; P2; P3 | Verified (reused: `proposing/` unchanged). |
+| AC-054 domain schema guide | None in this phase | Pending Documenter, then final review. |
 | AC-055 real runs with the default instructions | None in this phase | Pending the user's real runs and acceptance, with spend from `cost.jsonl`. |
+| AC-056 a heading copied into the holding record's `x-verbatim` field passes and cites the heading | V1 (heading test) | Verified: each grade's `notes_heading` and the root's `title`, copied from the notes' heading, pass every check with no request sent back, and each `strings` entry cites the heading on page 2. Fails on `3f17d9f` (the root's title is sent back). |
+| AC-056 projector instructions | Inspection of `projecting/prompts.py` `c82b0f24fe31` (`_ANSWER`) | Verified by inspection: the heading goes, copied or quoted, in the field the holding object has for it and in no item of the list, and no item is made only to hold it. |
 
 ## Scenario Budget
 
-Allocations from earlier passes stand (scenarios 1 to 19, N1 to N9 and the
-earlier ones in the table). The resume after frame 3 adds no scenario: it
-reruns V1/V2 and N4 within their allocations, and its probes of `walk_answer`
-are scratch inspections, not tests.
+Allocations from earlier passes stand (scenarios 1 to 19, N1 to N9, T1, V1 to
+V3, M1 to M3, P1 to P3 and the earlier ones in the table), including the
+scenarios this pass removes.
 
-Replaced within their allocations on this pass, because DEV-025 replaced the
-sort by earliest citation (old evidence asserted the old order):
+Replaced within their allocations, because DEV-027 replaced the behavior their
+old evidence asserted:
 
-- Grades merge (an earlier `merging.py` allocation): the table's answer gives
-  Grade 4 before Grade 3, both in one table, so `domain.json` keeps that order.
-  Renamed `test_answers_for_one_grade_merge_and_rows_of_one_table_keep_the_answer_s_order`.
-- 1, "identifying places": the table's items keep the answer's order (Reading,
-  Maths, then the two "Grade" cell quotes).
-- `test_project_fills_the_schema_without_pausing_and_load_drops_a_stale_domain`,
-  `test_the_verifier_s_correction_is_kept_only_when_it_passes_every_check`,
-  `test_a_unit_placed_inside_its_section_s_record_joins_the_section_s_window`
-  and N4 (`test_a_value_above_the_window_s_node_is_sent_back_with_the_way_down`):
-  the same order change only; N4 also asserts the way-down message's new
-  sentence on the holding record's heading.
+- Placement test: one window now holds the box's units, and every line gives
+  its node (the old test asserted a separate `part:` window).
+- "unit inside its section's record": section units' lines now give the
+  section's node (the old test asserted none).
+- N1: the furniture window is `before_first_heading` (was `part:u-p0000-001`).
+- 3 "combined lists": the nested sections are now one group, so the test cuts
+  it into one window per section with `max_output_tokens` 26.
+- 1 "identifying places" and M2/M3: the nested notes are cut into their own
+  window with `max_output_tokens` 100. A context heading now identifies, so the
+  two "Grades" items are one (the old test asserted two). M3's notes item moved
+  to `other_text`, so the array it sorts in has no heading item to join.
+- 6 "keyed-record context": neighboring records' headings are no longer
+  context, and a missing required field is no longer sent back; the note quotes
+  its key from its own line, and only the missing key is sent back.
+- N6's setup (T1 replaced it): the record-heading `citations` rule is removed.
+  The test now shows that two lessons citing only the same page tab stay apart,
+  with N2's week copied from a tab kept. It uses N6's `merging.py` allocation;
+  T1's `validators.py` allocation stays spent.
+- N3: a missing required description is no longer sent back; it is listed as
+  `domain_invalid`.
+- N4: the way-down rule is removed; content at another node than its unit's is
+  kept and merged.
+- V1/V2: V2's send-back of a heading on the root is removed; the root's title is
+  now kept beside the grades' heading fields.
+- N9: `WINDOW_CHARS` is removed; the cut comes from `max_output_tokens` 80.
+- CLI, runner and report tests (earlier allocations of `pipeline/runner.py`,
+  `report/html.py` and the CLI): the IRS form's dependents are a subsection, so
+  the canned answers are one window. The run.json test answers it with only the
+  dependents' empty table, so a projection issue is still recorded. The report
+  test cuts the form with `max_output_tokens` 4000 into the two windows it had.
 
-New on this pass, within the default limit of `proposing/prompts.py` (no
-earlier allocation):
+Removed, as their rules no longer exist (allocations stay spent): V3
+(`$ref` record headings as context), M1 (a parent heading cited by two
+lessons), N5/N7 (a record above a nested window joins through the heading it
+cites) and N8 (a keyed record's next heading as context).
+
+New on this pass, within the default limit (no earlier allocation):
 
 | # | Scenario | Criterion | Files charged |
 | --- | --- | --- | --- |
-| P1 | The proposer's and its verifier's requests hold both rules, in order, between "Text to copy." and "Other text." | AC-052, AC-053 | `proposing/prompts.py` |
-| P2 | The text form of the proposer's instructions holds both rules in order | AC-052, AC-053 | `proposing/prompts.py` |
-| P3 | Neither form of the mapper's instructions holds either rule | AC-052, AC-053 | `proposing/prompts.py` |
-
-P1 is `proposing/test_domain_schema.py::test_the_proposal_and_its_verifier_ask_for_a_field_per_language_and_per_heading`;
-P2 and P3 are `test_the_proposer_s_text_form_holds_both_rules_and_the_mapper_s_holds_neither`.
+| E1 (2 rows) | Four windows, one answer saved, two requests at once, prices under `advanced.models`: exact expected cost and request count without and with the verifier | AC-024 | `costs/budget.py` (2), `costs/pricing.py` (2) |
 
 Targeted increase the user approved on 2026-12-10 for these scenarios:
 
 | # | Scenario | Criterion | Files charged |
 | --- | --- | --- | --- |
-| T1 | Replaces N6 on its setup: the windows of Activity B and C give their lesson citing only the page tab; `citations` sends each back naming "Lesson 2" with its text; the retries cite it and both join Lesson 2 | AC-001, AC-011 | `validators.py` (+1); `merging.py` (N6's allocation) |
-| V3 | Lessons placed at `/$defs/lesson`: the contents printed before Lesson 2's heading get both lessons' headings as context through `$ref`; their lesson citing only the contents is sent back naming both; the retry cites Lesson 2 and joins it | AC-001, AC-011, AC-016 | `places.py` (+1) |
-| M1 | With the teacher notes as Lesson 2's parent heading, the contents' lesson cites the notes' heading and Lesson 1, and the activities' lessons cite it and Lesson 2; each joins its own lesson | AC-011 | `merging.py` (+1), `places.py` (+1) |
-| M2 | One answer gives a table row before the heading above it; they are sorted by unit | AC-012 | `merging.py` (+1) |
-| M3 | The notes' item cites the "Grades" heading from its context and its own line; it sorts at its own line, after the table's row | AC-012 | `merging.py` (+1) |
-| V1 | Each grade, the nearest record above the notes, takes a copy of the notes' heading in its `x-verbatim` field: it passes, fills `domain.json` and cites the heading | AC-056, AC-001 | `validators.py` (+1) |
-| V2 | The same heading copied into the root's title, a record further up whose own list of notes also leads to the note's node, is sent back with the way-down message | AC-056, AC-001 | `validators.py` (+1) |
+| W1 | A top-level section whose subsection is printed after another top-level section is one window; windows in order of their first units; context is the furniture of its pages | AC-001, AC-016 | `places.py` (+1) |
+| W2 | A section of 115 printed characters at limit 42: cut before a section heading, packed in order, a run over the limit cut between units, contexts of the headings above, and the piece line | AC-001, AC-016, AC-017 | `places.py` (+1), `projection.py` (+1), `projecting/prompts.py` (+1) |
 
-Tests: T1 is `test_a_page_tab_fills_a_week_but_a_lesson_above_a_window_must_cite_its_heading`
-(N2 kept in it); V3 `test_contents_before_a_lesson_s_heading_must_cite_a_lesson_heading_from_ref`;
-M1 `test_a_lesson_above_a_window_joins_by_its_own_heading_not_a_parent_heading_cited`;
-M2 and M3 `test_items_follow_the_units_they_start_in_and_not_a_heading_cited_from_context`;
-V1 and V2 `test_the_record_holding_a_list_takes_its_heading_and_a_record_above_it_does_not`.
-V2 first used a root with no list of notes, which passed on HEAD. Its setup was
-changed within its allocation so that the root also leads to the note's node,
-which tells the nearest record above the target from any record whose property
-leads to the node; with that setup it fails on HEAD (the reproducer).
+Tests: E1 is `costs/test_budget.py::test_the_projection_estimate_reads_the_shared_part_from_the_cache_after_the_first`;
+W1 `test_a_section_is_one_window_wherever_the_reading_order_prints_its_parts`;
+W2 `test_a_section_over_the_size_limit_is_cut_before_its_headings_and_packed_in_order`.
 
 | Source file | Reused coverage | Active-change allocations | User additions |
 | --- | --- | --- | --- |
-| `projecting/merging.py` | none | 22: the 19 of the last pass (N6 replaced by T1); M1; M2; M3 | +17 (to 22): +14 approved 2026-12-08 and 2026-12-09; +3 approved 2026-12-10 for M1, M2, M3 |
-| `projecting/validators.py` | none | 21: the 18 of the last pass; T1; V1; V2 | +16 (to 21): +13 approved earlier; +3 approved 2026-12-10 for T1, V1, V2 |
-| `projecting/places.py` | none | 13: the 11 of the last pass; V3; M1 | +8 (to 13): +6 approved earlier; +2 approved 2026-12-10 for V3, M1 |
-| `projecting/projection.py` | none | 7 (unchanged code) | +2 (to 7) approved earlier |
-| `projecting/prompts.py` | none | 7; this rerun's instruction sentences by inspection, no new scenario | +2 (to 7) approved earlier |
+| `projecting/merging.py` | none | 22 (unchanged count; replacements above) | +17 (to 22) approved earlier |
+| `projecting/validators.py` | none | 21 (unchanged count; replacements above) | +16 (to 21) approved earlier |
+| `projecting/places.py` | none | 15: the 13 of the last pass; W1; W2 | +10 (to 15): +8 approved earlier; +2 approved 2026-12-10 for W1, W2 |
+| `projecting/projection.py` | none | 8: the 7 of the last pass; W2 | +3 (to 8): +2 approved earlier; +1 approved 2026-12-10 for W2 |
+| `projecting/prompts.py` | none | 8: the 7 of the last pass; W2; the instruction sentences by inspection | +3 (to 8): +2 approved earlier; +1 approved 2026-12-10 for W2 |
+| `projecting/schemas.py` | existing projection tests | none | NONE |
+| `costs/budget.py` | existing estimate tests | 2: E1 | NONE |
+| `costs/pricing.py` | existing pricing tests and doctest | 2: E1 | NONE |
 | `proposing/prompts.py` | existing instruction tests | 3: P1, P2, P3 | NONE |
 | `assembling/llm.py` | existing assembly tests | 7 | +2 (to 7) approved earlier |
 | `surveying/survey.py` | existing survey tests | 6 | +1 (to 6) approved earlier |
@@ -178,181 +183,95 @@ leads to the node; with that setup it fails on HEAD (the reproducer).
 | `pyproject.toml` (description) | `just build` checks | none | NONE |
 
 Earlier allocations in detail are as recorded in the pass on `1a3570b`
-(scenarios 1 to 19 and N1 to N9; see that pass's report in `fc7ad25`).
-Scenario names 1 to 19: 1 "identifying places"
-(`test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answer_has`),
-2 "fill", 3 "combined lists", 4 "markers", 5 "record window", 6 "keyed-record
-context", 7 "nothing filled", 8 "long run", 9 "mapping as text", 10 "text too
-long", 11 "one-page range", 12 "survey verifier ranges", 13 "range max_cost",
-14 "kind by required", 15 "kinds key an array differently", 16 "keys differ
-across answers", 17 "citations without `x-key`"
-(`test_a_record_above_the_window_in_an_array_with_no_x_key_must_cite_a_place`),
-18 "range answer off its pages", 19 "two-page window". N1 to N9 are as named in
-that report (N2 and N6:
-`test_a_value_copied_from_a_page_tab_cites_it_and_records_citing_a_tab_stay_apart`;
-N4: `test_a_value_above_the_window_s_node_is_sent_back_with_the_way_down`).
+(scenarios 1 to 19 and N1 to N9; that pass's report is in `fc7ad25`) and the
+pass on `0822570` (T1, V1 to V3, M1 to M3, P1 to P3; that report is in
+`2dfadf7`).
 
 ## Execution Evidence
 
-### Resume after frame 3, on `0822570` (current)
+### Rerun on `8f01c90` (current)
 
-All commands from `/Users/tzz/Projects/private/idi/pydelity` on `0822570`,
-working tree clean, 2026-12-10. Scratch files under
-`/private/tmp/claude-501/s/434558556576/scratchpad/`.
+All commands from `/Users/tzz/Projects/private/idi/pydelity` on `8f01c90` with
+the working tree above, 2026-12-10. Scratch files under
+`/private/tmp/claude-501/s/347870652056/scratchpad/`.
 
 - `node .standards/bin/check.mjs` on entry: passed.
-- `.venv/bin/pytest -q -p no:randomly -p no:cacheprovider --basetemp=<scratch>/bt tests/pydelity/projecting/test_projection.py -k "holding_a_list_takes or above_the_window_s_node_is_sent_back or heading"`:
-  9 passed (V1/V2, N4, T1, V3 and the other heading tests).
-- Validity of V2: the same test file with `src` from `b97964d` (`git archive
-  b97964d src` into the scratchpad, `PYTHONPATH`), `-k "holding_a_list_takes or
-  above_the_window_s_node_is_sent_back"`: V2 fails (one projector request for
-  the notes' window, where two are expected), N4 passes.
+- Baseline before any Tester change: `.venv/bin/pytest --numprocesses auto -q -p
+  no:randomly -p no:cacheprovider tests`: 522 passed, 26 failed, the 26 tests
+  the development plan's DEV-027 evidence lists (16 projection tests, 6 CLI
+  cases, 2 runner and 2 report tests), each asserting replaced behavior.
+- Test mistakes corrected while writing: the lessons' requests run at once, so
+  their order is compared sorted; V1's grades cited nothing and were sent back
+  by `citations` until they cited their lines; the CLI summary counts reviewed
+  windows as "1 reviewed by the verifier".
+- Test validity, each run with `src` from an earlier commit (`git archive
+  <commit> src` into the scratchpad, `PYTHONPATH`):
+  - `3f17d9f` (before DEV-027), the projection, CLI, runner and report tests:
+    22 failed, 72 passed. Every replaced or new projection test fails (W1 gets
+    a third window for unit A's subsection, W2 one window with no cut, N4 and
+    N3 are sent back, the heading test sends back the root's title, the furniture
+    window is `part:u-p0000-001`), and so do the 10 CLI, runner and report cases.
+  - `8a91c3d` (before DEV-028), E1: fails on the old `WindowRequestSize` fields.
+    The amounts pin each rule, as the AC-024 row shows.
 - Full suite: `.venv/bin/pytest --numprocesses auto -q -p no:randomly -p
   no:cacheprovider tests`: 548 passed.
-- Probes, no model request (`notarget.py`, `root.py`), `walk_answer` on
-  synthetic schemas:
-  - root with `title` and `domains`, each domain holding `punctual_learning`
-    and `punctual_learning_heading`, window at
-    `/properties/domains/items/properties/punctual_learning`: an answer with no
-    target copying the heading on the root's title and the domain's field has
-    `holders` `('/domains/0',)`, so the root's title stays a way-down failure;
-    the root's title alone has no holder; with a target in the domain,
-    `('/domains/0',)`.
-  - root holding `contributors`, window at `/properties/contributors/items`: a
-    target in the root's list gives `holders` `('',)`, so the root takes the
-    heading.
-  - Developer's scratch output for lessons and activities that both hold steps
-    of one `$defs` type (plan, DEV-024 frame 3 evidence) read as a claim; it
-    matches the code read: with no target, both records hold.
+- `.venv/bin/ruff check tests`, `.venv/bin/ruff format --check tests` and
+  `.venv/bin/ty check tests`: passed.
 - Quality gates, outside the session's command sandbox (the sandbox denies
-  uv's cache, `~/.cache/uv`, "Operation not permitted"):
-  - `just lint`: exit 0 (ruff, ty, interrogate 100%, markdownlint, zizmor;
-    three STANDARDS records left unformatted by Prettier, as before). It
-    regenerated `docs/src/content/docs/reference/projection-checks.md` (45
-    insertions, 22 deletions, from the docstrings of DEV-023 and the frame 3
-    correction); that Documenter file was restored to HEAD.
-  - `just test`: exit 0. 548 passed; the docstring examples 94 passed, 1
+  uv's cache, `~/.cache/uv`):
+  - `just lint`: exit 0 (ruff, ty, interrogate 100%, markdownlint, zizmor; four
+    STANDARDS records left unformatted by Prettier, this report among them). It
+    regenerated `docs/src/content/docs/reference/projection-checks.md` (112
+    lines changed) and `reference/cost-jsonl.md` (12); both Documenter files
+    were restored to HEAD.
+  - `just test`: exit 0. 548 passed; the docstring examples 83 passed, 1
     skipped; coverage 95%.
   - `just build`: exit 0. `twine check --strict` passed for the wheel and the
     sdist, and the description length check passed.
   - `uv run --locked prek run --all-files --show-diff-on-failure`: exit 0.
-- Searches on the 49 added lines of `git diff b97964d HEAD -- src` for process
-  terms and named languages, document types or writing directions: none.
+- Searches on the 1,033 added lines of `git diff 2dfadf7 HEAD -- src` and
+  `git diff HEAD -- tests` for process terms, and named languages, document
+  types or writing directions: none.
 - `node .standards/bin/check.mjs` after this report and the handoff in
-  `STATE.md`: no problem in this report (its first run here flagged AC ranges
-  such as "AC-013 to AC-030", now listed one by one). It reports 5 problems in
-  Reviewer's
-  `../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/implementation.md`,
-  `COMPLETE` from an earlier pass without AC-052 to AC-056; Reviewer reopens it
-  in this rerun.
+  `STATE.md`: see **Resume or Handoff**.
+- Developer's claims: the plan's DEV-027 list of 26 failing tests matches the
+  baseline; its self-checks and scratch runs were read as claims only.
 
-Superseded by this resume: the full-suite, `just test` and gate results on
-`27ddc55` below (the source changed in `validators.py`), and the V2 failure on
-HEAD, which was the reproducer. The validity results on earlier commits below
-still stand: the tests they ran are unchanged apart from V2's string split.
-
-### Rerun on `27ddc55` (earlier this pass)
-
-All commands from `/Users/tzz/Projects/private/idi/pydelity` on `27ddc55`,
-2026-12-10.
-
-- `node .standards/bin/check.mjs` before any change: 5 problems, all in this
-  report (it was `COMPLETE` without AC-052 to AC-056). Fixed by reopening it.
-- Baseline before any Tester change: `.venv/bin/pytest --numprocesses auto -q -p
-  no:randomly tests`: 535 passed, 7 failed, the seven tests the development
-  plan's DEV-023 and DEV-025 evidence lists, each asserting a replaced rule
-  (six on the grades table's order, one on records citing only a page tab).
-- Test mistakes corrected while writing: the mapper's instructions have no
-  "Text to copy." paragraph (P3); a list of two headings in the `citations`
-  message is joined by "or" (V3).
-- Test validity, each test run with `src` from an earlier commit
-  (`git archive <commit> src` into the scratchpad, `PYTHONPATH`), command
-  `.venv/bin/pytest -q -p no:randomly -p no:cacheprovider <file> -k ...`:
-  - `0c46867` (before DEV-023): T1, V3 and M1 fail (no record-heading
-    `citations` failure; no lesson headings in the contents' context; the
-    activities join Lesson 1 through the shared heading). So do the order tests
-    and V1/V2.
-  - `80d42da` (DEV-023 only): T1, V3 and M1 pass. N4 fails on the way-down
-    message's new sentence, and V1/V2 on the grade's heading copy being sent
-    back too (more requests than expected).
-  - `376501e` (before DEV-025): the six order tests and M2/M3 fail on order
-    only (M2/M3 give the old order Grades, notes' item, table row); V1/V2 fail
-    on order only, so the heading rule holds there.
-  - `d56c87e` (before DEV-026): P1 and P2/P3 fail.
-- Full suite before the V2 reproducer: `.venv/bin/pytest --numprocesses auto -q
-  -p no:randomly tests`: 548 passed.
-- Quality gates before the V2 reproducer, outside the session's command sandbox
-  (uv's cache):
-  - `just lint`: exit 0 (ruff, ty, interrogate 100%, markdownlint, zizmor; three
-    STANDARDS records left unformatted by Prettier, as before). It regenerated
-    `docs/src/content/docs/reference/projection-checks.md` from the changed
-    docstrings; that Documenter file was restored to HEAD.
-  - `just test`: exit 0. 548 passed; the docstring examples 94 passed, 1
-    skipped; coverage 95%.
-  - `just build`: exit 0. `twine check --strict` passed for the wheel and the
-    sdist, and the description length check passed.
-  - `uv run --locked prek run --all-files --show-diff-on-failure`: exit 0.
-- Searches on the 1195 added lines of `git diff 1a3570b HEAD -- src` and
-  `git diff HEAD -- tests`: process terms, and named languages, document types
-  or writing directions: none.
-- V2 reproducer on HEAD: `.venv/bin/pytest -q -p no:randomly -p no:cacheprovider
-  --basetemp=<scratchpad>/bt tests/pydelity/projecting/test_projection.py -k
-  holding_a_list_takes`: 1 failed (one projector request for the notes' window,
-  where two are expected). The run's `domain.json` has `"title": "Notes"` on the
-  root, cited from the notes' heading, and every check of both answers passed.
-  `walk_answer` on a lesson, activity and step schema (scratch script, no
-  request) gives `holders` `('/lessons/0', '/lessons/0/activities/0')` for a
-  step window under an activity, so the lesson's title passes there too.
-- `node .standards/bin/check.mjs` after this report and the routing in `STATE.md`: passed, exit 0.
-- Still-valid evidence reused: the earlier passes' results for every AC marked
-  "reused" (`1a3570b..27ddc55` changes `src` only in the five files above, and
-  every other module's tests pass on HEAD). Developer's self-checks and scratch
-  runs on the real runs' saved outputs were read as claims only.
+Superseded by this rerun: the full-suite, gate and validity results on
+`0822570` and earlier, which ran the replaced tests on the replaced code.
 
 ## Open Findings and Dependencies
 
-- Resolved: the frame 3 implementation defect (a heading on a record further
-  up passed `shape`). V2 passes on `0822570` and fails on `b97964d`.
-- Assessed, not a defect (for Reviewer, answering the plan's open point under
-  DEV-024): in an answer that gives no target, as for a window that holds only a
-  heading, every record whose own property holds the window's node (the node,
-  or the `items` of an array property, through `$ref` or `anyOf`) may take the
-  heading. A record that only leads there through another record (the root
-  over `domains`) still fails, as the probes show. Where two records on one path
-  both hold the node's type (a lesson and its activity, both with steps of one
-  `$defs` type), both may take it. The design's **Checks** define the holding
-  record from a target ("the nearest record above it in the answer") and name
-  the domain record holding `punctual_learning` for the Wolof answer, which
-  gives no target. Each of the two records holds the node there, and no record
-  is nearer, so neither is "further up" by the design's terms. This is not
-  routed to Architect: without a target the answer has nothing that tells the
-  two lists apart, and the design's **Risks** already accept a heading of the
-  window on a record holding its node in a field that is not that heading's.
-- AC-031 (the regenerated reference page, which now also carries the frame 3
-  `shape` paragraph), AC-032 (guide), AC-044, AC-054: pending Documenter's
-  rerun, then final review. AC-038, AC-046, AC-055: pending the user's real
-  runs, owner the user during final review, evidence the runs' outputs and
-  `cost.jsonl`.
+- No implementation, upstream or verification defect is open.
+- The open point of the last pass (which records may take a heading when an
+  answer gives no target) no longer applies: DEV-027 removed the holding
+  record's heading exception, and `shape` no longer sends back content above the
+  unit's node.
+- AC-031 (the two regenerated reference pages), AC-032 (guide), AC-044, AC-054:
+  pending Documenter's rerun, then final review. AC-038, AC-046, AC-055:
+  pending the user's real runs, owner the user during final review, evidence the
+  runs' outputs and `cost.jsonl`.
 
 ## Resume or Handoff
 
-Conclusion: full verification `COMPLETE` on `0822570` (purpose `FULL`, target
-`NONE`). Every current AC and design criterion is verified or pending a later
-role as listed above; no implementation, upstream or verification defect is
-open, and no Tester-owned obligation or user question remains.
+Conclusion: full verification `COMPLETE` on `8f01c90` with the Tester changes
+above (purpose `FULL`, target `NONE`). Every current AC and design criterion is
+verified or pending a later role as listed above; no implementation, upstream
+or verification defect is open, and no Tester-owned obligation or user question
+remains (the targeted increase was asked in `Active Work.BlockedOn`, approved
+and cleared).
 
 Handoff: forward to implementation Reviewer (`TESTING` to
 `REVIEWING_IMPLEMENTATION`, review kind `IMPLEMENTATION`), the last rerun state
 of recovery frame 2, whose `ResumeAt` is `DOCUMENTING`; frame 1 stays below it
-with `ResumeAt` `REVIEWING_FINAL`. For Reviewer: DEV-023 to DEV-026 and DEV-024's
-frame 3 correction (`0822570`) are the changed implementation; the tests are in
-`b97964d`; the evidence is under **Execution Evidence**; the no-target holding
-case above is assessed but open to Reviewer's own judgment. Documenter's rerun
-must regenerate `docs/src/content/docs/reference/projection-checks.md` with
+with `ResumeAt` `REVIEWING_FINAL`. For Reviewer: DEV-027 (`8a91c3d`) and DEV-028
+(`8f01c90`) are the changed implementation; the test changes are uncommitted on
+`8f01c90` until the user commits them; the evidence is under **Execution
+Evidence**. Documenter's rerun must regenerate the two reference pages with
 `just lint` (AC-031).
 
-History: the passes on `1a3570b`, `f2e9f39`, `55354b7`, `53d0b91` and `7dde2b1`
-completed earlier.
+History: the passes on `1a3570b`, `f2e9f39`, `55354b7`, `53d0b91`, `7dde2b1` and
+`0822570` completed earlier.
 
 ### Suspended Assignment 2
 
