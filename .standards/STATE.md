@@ -1,8 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
-`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
-`PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -28,8 +27,9 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
-`Full verification complete on 0822570 for frame 2's rerun (verification report). Implementation review is the last rerun state before DOCUMENTING.`
+`Kind`: `RESUME` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`: `NONE`
+`Reason`:
+`Frame 2 closed: implementation review passed (sixth pass, 5412135) with no material findings. AC-031, AC-032, AC-044 and AC-054 wait for Documenter (see the review's later dependencies); AC-038, AC-046 and AC-055 for the user's real runs in final review. Frame 1 continues to its RerunThrough, DOCUMENTING.`
 
 ## Recovery
 
@@ -41,12 +41,6 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `Reason`:
 `Final review's real runs show four architecture defects in projection: F-005 (records split when a window cannot give or join its record: the Japanese gazette's promulgation keyed by a heading, two Pulaar lesson blocks), F-006 (page furniture is never sent, so content the schema asks for is lost: the gazette's issue, IRS labels, Pulaar week/day/lesson, Afrikaans week labels), F-007 (shape never sends back an answer missing a required property with no empty value, so domain.json fails its schema with no retry), F-008 (records from different windows citing the same context heading merge: IMNCI's 182 chart sections become 11). See the final-deliverable review.`
 `ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
-
-### Frame 2
-
-`From`: `DOCUMENTING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
-`User rework: the domain schema step's default instructions give each language its own field for text printed in more than one language, and name in the description which printed place fills a value printed in more than one place. The Afrikaans test run (schema-rule-test) took values_differ from 47 to 0 but its proposal dropped the week label.`
-`ResumeAt`: `DOCUMENTING` `RerunThrough`: `REVIEWING_IMPLEMENTATION`
 
 ## Outstanding Obligations
 

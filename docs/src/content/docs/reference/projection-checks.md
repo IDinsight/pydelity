@@ -62,8 +62,8 @@ content is printed:
 
 - the headings above its units that it does not hold; - the headings of the
   nearest records before and after it in each array whose items hold its node,
-  when none of its units sits in a section placed at those items, and always for
-  an array whose items are told apart by key fields; - the page furniture
+  when none of its units belongs to a record section of that array, and always
+  for an array whose items are told apart by key fields; - the page furniture
   printed on its units' pages.
 
 - `WINDOW_CHARS` = `60000`: The most printed characters a window holds before it
@@ -140,11 +140,16 @@ only what it holds and the merge completes each record. Every record that is an
 item of an array told apart by key fields gives those fields, above, at or below
 the target. Above the target the answer gives no content: a string, number,
 boolean, copy or quote there fails, unless it is in a record's citations or a
-key field. In a window not cut into chunks, a record only the window gives (an
-item at or below the target of an array told apart by places, or a record inside
-one) has each property its nodes require that has no empty value. Under `anyOf`,
-it needs only what one kind it fits requires, found by a walk of its own that
-leaves the answer's kinds as they are.
+key field. The record that holds the target, the nearest record above it, such
+as the record that holds the list the window fills, may also take a copy or a
+quote of the window's heading units in another of its properties. A record
+further up may not. When the answer gives no value at the target, as for a
+window that holds only a heading, each record with a property leading to the
+node the window fills holds it. In a window not cut into chunks, a record only
+the window gives (an item at or below the target of an array told apart by
+places, or a record inside one) has each property its nodes require that has no
+empty value. Under `anyOf`, it needs only what one kind it fits requires, found
+by a walk of its own that leaves the answer's kinds as they are.
 
 ### `places`
 
@@ -154,7 +159,10 @@ Every place the answer names, in a citation, a copy or a quote's `from`, is in
 ### `citations`
 
 Every record at or below the target, and every record that is an item of an
-array told apart by places, cites at least one place.
+array told apart by places, cites at least one place. A record above every
+target that is an item of an array told apart by places also cites one of the
+window's record headings for that array, when the window has any: the heading of
+the record the window's content belongs to.
 
 ### `verbatim`
 
@@ -206,18 +214,21 @@ Code merges the answers in window order and decides no content:
   Other values compare as JSON.
 - The records of any other array, and the records of an array told apart by key
   fields that lack a key field, are told apart by places. An item's own places
-  are its citations and its verbatim strings'. The places that can identify it
-  are those in the units of its window's entry, every chunk of it, and, for an
-  item above its answer's target, also those in the heading units of the
-  window's context. A place of page furniture never identifies an item. Its
-  identifying places are those of its own places that can identify it and that
-  no other item of the array in its answer has among its own. So a record at its
-  window's target is told apart by its own heading and content, not by a chapter
-  heading it cites from the context, and a record above the target joins its
-  record by the context heading it cites. Items of one answer never merge. Going
-  through the items in order, the kept ones first, an item joins the first group
-  whose identifying places overlap its own and that holds no item from a window
-  it came from, else it starts a group. An item with no identifying place merges
+  are its citations and its verbatim strings'. For an item at or below its
+  answer's target, the places that can identify it are those in the units of its
+  window's entry, every chunk of it. For an item above the target, they are the
+  window's record headings for its array that it cites, when the window has any
+  for that array, and otherwise those in the units of the window's entry and in
+  the heading units of the window's context. A place of page furniture never
+  identifies an item. Its identifying places are those of its own places that
+  can identify it and that no other item of the array in its answer has among
+  its own. So a record at its window's target is told apart by its own heading
+  and content, not by a chapter heading it cites from the context, and a record
+  above the target joins its record by that record's heading, not by another
+  heading it also cites. Items of one answer never merge. Going through the
+  items in order, the kept ones first, an item joins the first group whose
+  identifying places overlap its own and that holds no item from a window it
+  came from, else it starts a group. An item with no identifying place merges
   with nothing.
 - `null` and another value at one location are one value. The other value is
   kept, and no conflict is listed.
@@ -228,8 +239,20 @@ Code merges the answers in window order and decides no content:
 - After the merge, each property a record needs and no answer gave gets the
   empty value its schema allows, which cites nothing. When no answer fills
   anything, the value is the root's empty value, or `null`.
-- Each array whose items carry citations is sorted by each item's earliest
-  citation in reading order. Items with none keep their order, after the others.
+- An array's merge order is the order its items first appear: answers in window
+  order, each answer's items in the order it gives them, and an item merged into
+  an earlier one at that one's place. An item's ordering places are, for each
+  answer that gave it or an item merged into it, its own places there that can
+  identify it (by the rule above, for records and verbatim strings alike), and
+  the places of page furniture among that window entry's units that it cites.
+  Its ordering unit is the earliest unit, in reading order, that holds one of
+  them, or with none, the earliest unit that holds one of its citations. Each
+  array is sorted, stably from its merge order, by its items' ordering units.
+  Items with no citation go last, in merge order. So items that start in one
+  unit, such as the entries of a table of contents printed in two columns or the
+  rows of one table, keep the order the model gave, and an item never moves for
+  a heading it copies from the context or for a page tab its window does not
+  hold.
 
 Each object's ID is its key path as JSON with sorted keys and no spaces: each
 property name from the root, and for an array item, its key fields in key form,
