@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `SYNCHRONIZING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `RESUME` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
-`Documenter rerun complete (documentation record, pass 4): whole-record windows, the estimate with cache reads, the merge rules and the proposal's field rules are documented for AC-031, AC-032, AC-044, AC-054 and AC-056; lint, tests and the docs build pass. Frame 1 reached its RerunThrough DOCUMENTING and is closed. Resume the final review, ReviewKind FINAL_DELIVERABLE, reconciling the changes since its last pass. AC-038, AC-046 and AC-055 stay with the user's real runs.`
+`Kind`: `FORWARD` `From`: `REVIEWING_FINAL` `FailureType`: `NONE` `Reason`:
+`Final review passed (final-deliverable report, pass 4, on 3879d62): no open finding, F-005 to F-008 resolved, the docs match the code, and the user accepted the 12 real-0.6.0f runs for AC-038, AC-046 and AC-055 on 2026-12-10.`
 
 ## Recovery
 
