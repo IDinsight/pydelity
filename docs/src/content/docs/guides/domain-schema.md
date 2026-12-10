@@ -137,6 +137,34 @@ With the pause on, a run in which the domain schema wrote a new proposal or
 mapping then stops before projection, so you can check the schema first. See
 [Check the domain schema first](../projection/#check-the-domain-schema-first).
 
+## Text printed more than once, and headings of lists and tables
+
+When the model proposes a schema, pydelity's instructions ask it to give some
+printed text a field of its own, so that projection's answers don't have to fill
+one field with different texts:
+
+- When the PDF prints the same content in more than one language, each language
+  gets its own field for every text printed in it, such as one field per
+  language named for its language. This holds for every field, list and record,
+  not only for titles, so no field holds the text of two languages.
+- When the PDF prints one value in more than one place, the field's description
+  says which printed place fills it and whether a printed label before or around
+  the value is part of it. The value still has a field in each record type it
+  belongs to, such as a label printed on each page of a record and again in an
+  overview table.
+- A heading printed above a list or table gets a string field marked
+  `"x-verbatim": true` on the object that holds the list or table, outside its
+  items, so no item has to hold the heading. A heading that already fills a
+  field outside the items, such as the title of the record that holds the list,
+  gets no second field. A heading whose section prints text of its own before
+  its list, table or subsections, such as an introduction, stays the title of a
+  record of its own.
+
+The proposal's verifier follows the same rules. The model decides the schema, so
+no check tests them. Projection fills a heading's field with the heading's text.
+See [What is sent](../projection/#what-is-sent). These rules apply only to a
+proposal, since a mapping never changes your own schema.
+
 ## Check the document first
 
 With the pause on, a run in which assembly asked the model for a decision, a

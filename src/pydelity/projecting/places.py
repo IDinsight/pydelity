@@ -20,9 +20,10 @@ where its page broke, not what it labels, so its section's entry does not place 
 One request fills each window (`make_windows`). A window holds the units sent of one
 top-level section of the outline, wherever the reading order puts them, or the units
 sent before the first heading. When they hold more printed characters than the size
-limit, they are cut before a section's heading, and a section over the limit on its
-own is cut between units. Every window's answer fills the domain schema from its
-root, and each unit goes at the schema node its own entry gives.
+limit, half of ``advanced.projection.max_output_tokens``, they are cut before a
+section's heading, and a section over the limit on its own is cut between units. A
+unit is never cut. Every window's answer fills the domain schema from its root, and
+each unit goes at the schema node its own entry gives.
 
 Windows are sent, and their answers merged, in the reading order of their first unit
 of the reading flow. A window that holds only page furniture goes by its first unit.
@@ -31,9 +32,9 @@ footer would otherwise go before the windows whose text that page prints first.
 
 A window's context is what its request gives besides its units:
 
-- the headings above its first unit of the reading flow that it does not hold, so
-  that a window that continues a record has the record's heading;
-- the page furniture printed on its units' pages, which a value may come from.
+- The headings above its first unit of the reading flow that it does not hold, so
+  that a window that continues a record has the record's heading.
+- The page furniture printed on its units' pages, which a value may come from.
 """
 
 # Standard Library

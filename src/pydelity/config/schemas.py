@@ -407,7 +407,9 @@ class ProjectionConfig(BaseModel):
     default is the most that projection's default model gives in one answer. A model
     that allows fewer needs this lowered to that model's maximum. The spend held
     against ``max_cost`` counts this many output tokens for each of projection's
-    requests."""
+    requests. A window of the document holds at most half this many printed
+    characters, unless one unit alone holds more, so a lower value sends more,
+    smaller windows."""
 
     model: Annotated[str, AfterValidator(_check_model_setting)] | None = None
     """The model for projection, as ``<provider>:<model-id>``; ``model``, or else

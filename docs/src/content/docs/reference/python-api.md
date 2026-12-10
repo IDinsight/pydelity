@@ -481,17 +481,18 @@ async def aproject(
 Fill the domain schema with a PDF's content, running earlier steps first.
 
 The steps up to the domain schema run or are reused as `apropose_schema` runs
-them. Then projection fills the domain schema from `document.json`. Each section
-of the outline, and each unit or box the notes place on its own, is filled in
-its own request, a window, cut into chunks when it is long. The model copies or
-quotes the printed text and cites the places each value comes from. Each
-window's answer is saved in `projection/`, the answers merged in `domain.json`,
-and the content nothing cites in `domain_coverage.json`. A window's answer is
-reused when its printed text, the schema, the notes and projection's settings
-are unchanged, so a run after an interruption asks only for the windows with no
-saved answer. `document_only` and `schema_only` are ignored. With `pages` set,
-nothing is filled unless the document is assembled, as in `aassemble`. It never
-pauses, writes no `run.json` and no report, and does not prompt for input.
+them. Then projection fills the domain schema from `document.json`. The text of
+each top-level section of the outline, and the text before the first heading, is
+filled in its own request, a window, cut in parts when it is long. The model
+copies or quotes the printed text and cites the places each value comes from.
+Each window's answer is saved in `projection/`, the answers merged in
+`domain.json`, and the content nothing cites in `domain_coverage.json`. A
+window's answer is reused when its printed text, the schema, the notes and
+projection's settings are unchanged, so a run after an interruption asks only
+for the windows with no saved answer. `document_only` and `schema_only` are
+ignored. With `pages` set, nothing is filled unless the document is assembled,
+as in `aassemble`. It never pauses, writes no `run.json` and no report, and does
+not prompt for input.
 
 **Parameters**
 

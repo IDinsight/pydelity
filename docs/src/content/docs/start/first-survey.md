@@ -243,15 +243,15 @@ pydelity document.pdf
 pydelity reuses the schema, estimates projection and asks again:
 
 ```text
-16:04:53 | INFO     | Projection cost estimate: about $0.21 (up to 6 requests to anthropic:claude-opus-5-5)
+16:04:53 | INFO     | Projection cost estimate: about $0.09 (up to 3 requests to anthropic:claude-opus-5-5)
 ```
 
-Projection sends the document's text, one section at a time, and the model fills
-the schema with it. It copies or quotes the printed text and cites the places
-each value comes from. pydelity writes the result to `domain.json`, with the
-places and pages each object came from, and lists the content that nothing cites
-in `domain_coverage.json`. To stop once the domain schema is made, add
-`--schema-only`. See [Fill the domain schema](../../guides/projection/).
+Projection sends the document's text, one top-level section at a time, and the
+model fills the schema with it. It copies or quotes the printed text and cites
+the places each value comes from. pydelity writes the result to `domain.json`,
+with the places and pages each object came from, and lists the content that
+nothing cites in `domain_coverage.json`. To stop once the domain schema is made,
+add `--schema-only`. See [Fill the domain schema](../../guides/projection/).
 
 ## Find the results
 

@@ -165,7 +165,9 @@ Lowering `effort` or `check_retries` makes a run cheaper and faster, and can
 make the answer less reliable. Assembly, the domain schema and projection allow
 longer answers than the other steps, since assembly's outline answer lists every
 heading in the PDF, the domain schema's answer holds a whole schema and each of
-projection's answers fills that schema with one window of the document.
+projection's answers fills that schema with one window of the document. A window
+holds at most half as many printed characters as projection's
+`max_output_tokens`, so a lower value sends more, smaller windows.
 [Choose the model](../assembly/#choose-the-model) says when to lower
 `advanced.assembly.max_output_tokens`. [Extract pages](../page-extraction/)
 covers page extraction's settings and instructions,

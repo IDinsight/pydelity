@@ -13,399 +13,335 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 
 ## Assessed Inputs and Boundary
 
-### Current pass: user rework during final review
+### Pass 4 (current): rerun of frame 1 after the whole-record window rework
 
 - Workflow: `STANDARD`, `FULL_DELIVERABLE`, Brownfield. Recovery frame 1 (from
-  `REVIEWING_FINAL`, owner `DOCUMENTING`, `FailureType` `DOCUMENTATION`,
-  `ResumeAt` `REVIEWING_FINAL`, `RerunThrough` `NONE`), entered with
-  `USER_REWORK`. No outstanding obligation. The request: update the docs,
-  including the FAQ answer "What if my PDF is too long for the model?", which
-  must list every case that stops the run (AC-044), and the chain-window target
-  example in `guides/costs.md`, which must use page indexes the target can hold
-  (AC-032). Source: the final review's two limitations,
-  `.standards/docs/reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md`
-  ("FAQ only" and "Chain-window example").
-- Inputs at HEAD `24035ed`, clean tree before this pass, as git blob IDs (first
-  12 hex digits), unchanged from the start of this pass to the gate check:
-  - scope `482815d293b4`, design `f3ab1cedc2d2`, context `f1ed59cd42a7`,
-    implementation review `321e0fb45eb2`: unchanged since the previous pass.
-  - plan `3c8ba2684f7d` and verification `9ef211d4e164`: changed since the
-    previous pass by the user's earlier rework (stop messages and package
-    description), reconciled below.
-  - final review `afb2b4b7d294` (`BLOCKED` on AC-038 and AC-046, no open
-    finding, the two limitations above routed here).
-  - user style `.standards/user-styles/documenter/tony.md` `fe0837c6a97b`.
-  - code read for this pass: `assembling/llm.py` `07c089e8a6a5` (`_cannot_cut`,
-    `_cut_in_two`, `_InWindows.ask`, `run_with_pdf_or_text`, the window
-    `target`), `surveying/survey.py` `21df36abfcdb` (`_cannot_cut` for the
-    survey and its verifier's one-page ranges), `config/schemas.py`
-    `ecfbfe4c9b47` (`AdvancedConfig` steps with `model`, `SurveyConfig` without
-    one, `survey_model` reads `model`), `pyproject.toml` `5335b4999496`,
-    `tests/pydelity/test_context_window.py` (the three asserted stop messages).
-- Code changes since the previous pass (`34428ce..24035ed` outside
-  `.standards/`): `bcf4aa9` changes the three stop messages to name `model` and
-  `advanced.<step>.model`, `f2e9f39` names projection in the package description
-  (269 characters), `b9d5751` asserts the messages in tests. The docs quoted the
-  old messages only up to the setting, so they stayed correct, and this pass now
-  quotes the full outline message and says which setting each message names. The
-  package description is Developer's configuration and needs no docs change.
-- Editing boundary: prose in `docs/`. Not changed: `src`, `tests`, `scripts`,
-  `pyproject.toml`, generated reference pages.
-
-### Previous pass (rerun of the architecture frame, on `34428ce`)
-
-- Workflow: `STANDARD`, `FULL_DELIVERABLE`, Brownfield. That pass was a rerun in
-  recovery frame 1 (from `REVIEWING_FINAL`, owner `ARCHITECTING`, `ResumeAt`
-  `REVIEWING_FINAL`, `RerunThrough` `DOCUMENTING`), entered with a FORWARD
-  handoff from `REVIEWING_IMPLEMENTATION`. No outstanding obligation.
-- The first pass (committed as `e7ac1c3`) documented projection for the scope
-  and design of that time. Its conclusion no longer held: the scope added AC-038
-  and AC-041 to AC-050 and retired AC-037, AC-039 and AC-040, the design changed
-  projection's rules
-  (`.standards/docs/reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-001`
-  to `#F-005`), and the code changed in `e7ac1c3..34428ce`. Every page that pass
-  touched was checked again against the current code.
-- Inputs at HEAD `34428ce`, as git blob IDs (first 12 hex digits), unchanged
-  from the start of this pass to the gate check:
-  - scope `.standards/docs/scope/<cycle>.md` `482815d293b4`
-  - design `.standards/docs/specs/<cycle>.md` `f3ab1cedc2d2`
-  - plan `.standards/docs/development/<cycle>.md` `09308c5c9549`
-  - verification `.standards/docs/verification/<cycle>.md` `07ef9563bc34`
+  `REVIEWING_FINAL`, owner `ARCHITECTING`, `FailureType` `ARCHITECTURE`,
+  `ResumeAt` `REVIEWING_FINAL`, `RerunThrough` `DOCUMENTING`), entered with a
+  `RESUME` handoff from `REVIEWING_IMPLEMENTATION`. No outstanding obligation,
+  `BlockedOn` `NONE`. The handoff asks this role for AC-031 (the generator left
+  the window context lead-in and list off `projection-checks.md`), AC-032 (the
+  projection and costs guides: whole-record windows, the estimate, keyed records
+  merging only across answers, windows in reading order), AC-044 and AC-054.
+- Reopened: pass 3's `COMPLETE` no longer held. `check.mjs` reported that the
+  record did not account for AC-052 to AC-056. The scope added AC-052 to AC-056
+  and retired AC-051 (replaced by AC-056). The design replaced windows per
+  section, unit or box with one window per top-level section of the outline that
+  fills the schema from its root. The code changed in `0a7ac34..e847c27`.
+- Code changes reconciled (`0a7ac34..e847c27` outside `.standards/`): `98ef642`
+  (placed page furniture sent, context, figure descriptions), `eab2622`,
+  `1a3570b` (identifying places, never page furniture), `80d42da`, `376501e`,
+  `0822570` (record headings, later replaced), `d56c87e` (array order by first
+  unit, then the model's order), `27ddc55` (the proposal's field rules),
+  `8a91c3d` (one window per top-level section, filled from the root, cut at half
+  of `max_output_tokens`), `8f01c90` (the estimate with cache reads and output
+  by printed characters), `b06ee86` (one answer's records kept apart, windows in
+  reading order), and their tests (`fc7ad25`, `b97964d`, `b57c550`, `817557b`).
+  Every page that describes projection's windows, merge, estimate or reuse was
+  checked again against the code at `e847c27`.
+- Inputs at HEAD `e847c27`, as git blob IDs (first 12 hex digits), rechecked
+  unchanged at the gate check:
+  - scope `.standards/docs/scope/<cycle>.md` `45b1d59fc25c`
+  - design `.standards/docs/specs/<cycle>.md` `70548bf48cac`
+  - plan `.standards/docs/development/<cycle>.md` `cc6842e44ad8`
+  - verification `.standards/docs/verification/<cycle>.md` `65cc97399134`
   - implementation review `.standards/docs/reviews/<cycle>/implementation.md`
-    `321e0fb45eb2` (permitted later dependencies for Documenter: fix the
-    generator for the `places.py` docstring, regenerate the pages, update the
-    guide for the corrected rules, describe requests too long for the context
-    window, including a range's off-range failures)
+    `24803688c7f7` (passed, with the docs dependencies named in the handoff)
   - final review `.standards/docs/reviews/<cycle>/final-deliverable.md`
-    `8a8aa1a5cbca`
-    (`.standards/docs/reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-001`
-    to `#F-005`, and its limitations on `outputs.md` and the list-marker
-    wording)
-  - `.standards/CONTEXT.md` `f1ed59cd42a7`
+    `e1396726d262`
+  - `.standards/CONTEXT.md` `f1ed59cd42a7`, `.standards/STATE.md` `9ca61d95170d`
+    (before this pass's handoff update)
   - user style `.standards/user-styles/documenter/tony.md` `fe0837c6a97b`
-- Code inspected for behavior: `projecting/` (`places.py`, `prompts.py`,
-  `validators.py`, `merging.py`, `projection.py`, `schemas.py`),
-  `surveying/survey.py` (ranges, range issues, stop), `assembling/llm.py` (chain
-  windows, `run_with_pdf_or_text`, stops), `proposing/` (text form),
-  `providers/` (`ModelContextWindowExceededError`,
-  `ProviderError.context_window_exceeded`), `costs/` (ledger targets, holds,
-  estimate), `report/html.py` (range and chain window rows), `config/schemas.py`
-  (the `*_model` properties).
+  - code read for behavior: `projecting/places.py` `bcf5daa723e6`,
+    `projecting/merging.py` `4d081492b2c5`, `projecting/prompts.py`
+    `c82b0f24fe31`, `projecting/validators.py` `b9159c0aa6e6`,
+    `projecting/projection.py` `4c1b6a44e21f`, `projecting/schemas.py`
+    `79d1326e8ad9`, `costs/budget.py` `a6201d09e128`, `costs/pricing.py`
+    `b64506397fa9`, `proposing/prompts.py` `c66dad5e08c4`, `api.py`
+    `ad753624041b`, `config/schemas.py` `ecfbfe4c9b47`,
+    `scripts/generate_reference_docs.py` `e9e2ddafaed7` (the last four as at
+    HEAD, before this pass's prose edits).
 - Baseline: `main` merge-base `477d215`. This pass's changes are the uncommitted
-  working tree on top of `34428ce`.
-- Editing boundary: prose, guides, docstrings and the generated-docs source.
-  Changed in `src/`: one docstring. Not changed: behavior, tests,
-  `pyproject.toml`, `examples/`, error messages.
+  working tree on top of `e847c27`.
+- Editing boundary: prose in `docs/`, docstrings, and the generated-docs source
+  `scripts/generate_reference_docs.py`. Changed in `src/`: three docstrings,
+  prose only. Not changed: behavior, tests, `pyproject.toml`, `examples/`, error
+  and log messages.
 - Styles: `.claude/skills/documenter/styles/universal.md`, `styles/python.md`,
   user style `tony`. Project references: `NONE`.
-- Examples come from no-cost stand-in runs with the committed canned answers and
-  `tests/fixtures/mock_providers.py`, run by scratch tests outside the
-  repository:
-  - the CLI with `--no-pause --verbose` on
-    `tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf`: the projection request
-    text, `domain.json` (`value` with `"other_text": []`, objects, strings), the
-    `window_uncited` issue, the coverage entries and the summary line, which
-    still reads "2 windows, 2 asked, 0 reused; 14 objects; 18 uncited places; 1
-    issue";
-  - `pydelity.estimate` on that output folder with the saved answers removed:
-    projection about $0.21, up to 6 requests, as the docs already said;
-  - `validate_value` on the proposed schema with a line missing its `prompt`:
-    `domain_invalid: at /lines/0, the object has no "prompt"`;
-  - the verbatim example checked against the message built in
-    `validators.py:1079` and `comparison_form`;
-  - the `long_pdf` fixture with mocked context-window rejections: the log lines,
-    `pages_as_text` review lines, ledger targets, the report's "Page ranges" and
-    "chain window" rows, the range failure message and the AC-042 stop message.
+- Examples come from no-cost stand-in runs of the CLI (`.venv/bin/pydelity`)
+  through `tests/fixtures/mock_providers.py` with the committed canned answers,
+  driven by scratch scripts outside the repository, on
+  `tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf`:
+  - `--no-pause --verbose`: exit 0. The first estimates (projection about $0.07,
+    up to 3 requests), the log lines, one window `section:u-p0000-001` with 31
+    units, 14 objects, 26 strings, 18 uncited places, 0 issues, the summary
+    part, `domain.json` (`value` with `"dependents": []` and `"other_text": []`,
+    the root object with no citations of its own, the `/lines/0` object), and
+    the coverage entry for `u-p0001-007`.
+  - the same with a `null` projection answer: the `window_uncited` line ("cites
+    no place in the window's 31 units") and its summary.
+  - a second run on the first output folder: "projection reused (1 window, 0
+    asked, 1 reused; …)", cost $0.00 this run.
+  - `pydelity.estimate` on an output folder with the notes and no saved answers:
+    projection 0.086808 (about $0.09), 3 requests; with
+    `advanced.projection.verify` on, 0.187032 (about $0.19), 6 requests.
+  - the projector's user message built with `plan_projection`, quoted shortened
+    in the guide.
+
+### Earlier passes (history)
+
+- Pass 3 (on `24035ed`, user rework during final review): the FAQ answer "What
+  if my PDF is too long for the model?" listed every case that stops the run
+  (AC-044), the chain-window target example in `guides/costs.md` used page
+  indexes the target can hold (AC-032), and "Large PDFs" in
+  `guides/models-and-providers.md` matched the FAQ. Those pages were checked
+  again in this pass. Their stop lists still hold, apart from the "Other
+  requests are not split" item, which this pass updates.
+- Pass 2 (on `34428ce`, rerun of the earlier architecture frame): the generator
+  read `places.py`'s docstring again, `window_uncited` got its section, the
+  `LedgerEntry.target` docstring named the targets, the projection guide
+  described the rules of that time, and the pages for requests too long for the
+  context window were written (AC-041 to AC-044, AC-047 to AC-049). The long-PDF
+  pages are unaffected by the window rework and keep that evidence.
+- Pass 1 (committed as `e7ac1c3`) documented projection as first designed. Its
+  content is superseded where later passes changed the pages.
 
 ## Documentation Work and Evidence
 
-### Current pass work
+Saved identities are git blob IDs (first 12 hex digits) after this pass's last
+`just lint-markdown` and `just lint-python` runs, which left them unchanged.
 
-Saved identities are git blob IDs after this pass's `just lint`, which left them
-unchanged.
+**Generated reference pages (AC-031).** Audience: users looking up exact checks
+and settings.
 
-- `faq.md` `f72514c311cc`, "What if my PDF is too long for the model?" (AC-044).
-  The answer no longer says "only". It lists every case that stops the run, each
-  checked against the code:
-  - the text alone too long for the outline, the domain schema or the verifier
-    of either (`run_with_pdf_or_text` raises `AssemblyError` or `SchemaError`,
-    used by the outliner, proposer, mapper and their verifiers);
-  - one page of the survey or its verifier still too long (`survey.py`
-    `_cannot_cut`, raised for a one-page range of both);
-  - a window of two pages of a chain still too long (`llm.py` `_cut_in_two` and
-    `_cannot_cut`);
-  - a request from assembly's verifier about a chain or window too long
-    (`_review_chain` errors are not caught, so the provider's error stops the
-    run);
-  - a request pydelity doesn't split: page extraction, page-break verification,
-    assembly's decisions and plain versions, translation, projection and their
-    verifiers (no `context_window_exceeded` handling in those paths; projection
-    cuts windows of more than 60,000 characters before sending);
-  - a PDF the provider rejects for its file size or page count. It says to set
-    `model` for the survey and the step's own setting for the other steps, which
-    matches `Config.survey_model` and the `model` field of each `advanced` step,
-    and to check the provider's limits for a PDF rejected for its size or page
-    count.
-- `guides/costs.md` `d3a8c47c9a0a` (AC-032): the chain-window target example is
-  now `u-p0003-007, page indexes 3 to 5`. The target is
-  `f"{unit_id}, page indexes {first} to {last}"` (`llm.py:784-785`) with PDF
-  page indexes, and a unit `u-p0003-...` starts on page index 3, so the first
-  window can start there. `reference/cost-jsonl.md` keeps its consistent
-  `u-p0000-002, page indexes 0 to 2`.
-- `guides/models-and-providers.md` `70ece1edad21`, "Large PDFs" (AC-044,
-  AC-042), so that the page the FAQ links matches it:
-  - the text-too-long case names the verifier of either, and its example now
-    quotes the full message, ending "Set advanced.assembly.model to a model with
-    a larger context window.", which is the string `test_context_window.py`
-    asserts with `where` "Outline, outliner"; the domain schema's message names
-    `advanced.schema.model`;
-  - the survey and chain case adds the survey verifier's one-page request and
-    says which setting each message names (`model`, `advanced.assembly.model`);
-  - the chain verifier case is its own item;
-  - "Other requests are not split" now lists every such step, not only page
-    extraction, page-break verification and projection, and says to choose a
-    model with a larger context window with the step's own setting.
-- Checked, no change needed: `guides/domain-schema.md:387-395`,
-  `guides/assembly.md:419-425` and `guides/python.md:489-494` (they describe the
-  stops they cover correctly and link "Large PDFs");
-  `start/first-survey.md:54-59`; the per-step "A request fails, and the run
-  stops, only when no usable answer comes back" passages in `assembly.md`,
-  `translation.md`, `projection.md`, `page-extraction.md`, `page-breaks.md` and
-  `domain-schema.md`, which list "the provider keeps returning errors" among the
-  causes and link the failure sections. No page names `survey_model`,
-  `assembly_model` or `schema_model`.
+- `scripts/generate_reference_docs.py` `42a1a995c2a0`: `projection_checks_page`
+  now reads six paragraphs of `places.py`'s docstring after the summary (place
+  names, placement, windows, order, the context lead-in and its list) and writes
+  the list with `_bullets`. `" (`place_furniture`)"` is added to
+  `_CHECK_REFERENCES`, so no code name reaches the page.
+- `src/pydelity/projecting/places.py` `b022c4cc1c79` (module docstring, prose):
+  the size limit is named as half of `advanced.projection.max_output_tokens`,
+  with the cuts before a section's heading and between units, and the context
+  list items are capitalized sentences, as in the project's other docstring
+  lists.
+- `src/pydelity/api.py` `4bd04a5f0b99` (`aproject` docstring, prose): each
+  top-level section, and the text before the first heading, is one window, cut
+  in parts when long.
+- `src/pydelity/config/schemas.py` `312dcc83d8ff`
+  (`ProjectionConfig.max_output_tokens` docstring, prose): a window holds at
+  most half this many printed characters, unless one unit alone holds more. The
+  field's description is read only by the generator, for
+  `reference/configuration.md` (no code in `src/` reads `model_fields`).
+- Regenerated with `just docs-reference` and formatted by `just lint`:
+  `reference/projection-checks.md` `4de698d6af83` (the windows, size limit,
+  order, context lead-in and list, no code names), `reference/python-api.md`
+  `65f31d2a353f`, `reference/configuration.md` `796fb4eb23bd`. The other 18
+  pages came out unchanged.
 
-### Previous pass work
+**Projection guide (AC-032, AC-056).** `guides/projection.md` `8c123bf06597`,
+audience: users running projection and reading `domain.json`. Checked against
+the code, the regenerated reference page and the stand-in runs:
 
-Saved identities are git blob IDs after that pass's `just lint`. Later changes
-to `faq.md`, `guides/costs.md` and `guides/models-and-providers.md` are listed
-under the current pass.
+- What you get: the answer gave no dependent and no other text, and the fill
+  gives `[]`. The root object, ID `[]`, need not cite a place, and in the tax
+  form its citations are those of the objects inside it. `$n` is explained with
+  two records one answer gives with the same key fields, linking the merge
+  section. A place includes page furniture.
+- Coverage: the example's window is `section:u-p0000-001`, and page furniture is
+  left out of the report.
+- What is sent: one window per top-level section, or the text before the first
+  heading, wherever the reading order puts the units. Page furniture is sent
+  only when its own `parts` entry or a box's entry places it, once per printed
+  text per node. The size limit is half of `max_output_tokens`, 64,000 printed
+  characters by default, cut before section headings, then between units, never
+  inside a unit. Windows run concurrently, sent and merged in the reading order
+  of their first unit of the reading flow. The window ID, the piece line of a
+  cut window, the context (headings above the first unit that the window doesn't
+  hold, then page furniture on its pages) and the real request text, shortened
+  to three unit lines with `node`. Unit line fields, `artifact` as the role of
+  page furniture, figure descriptions sent but never copied, and what is not
+  sent.
+- Each answer fills the schema from its root, and a window that goes on with a
+  record gives it again with its key fields and cites its heading from the
+  context.
+- AC-056: a heading placed inside a list or table, with an `x-verbatim` string
+  field on the object holding it, fills that field, is cited there and goes in
+  no item. A heading field of another type isn't filled this way. Matches
+  `prompts.py`'s heading-field instruction and the verification report's AC-056
+  evidence.
+- Checks: `places` includes page furniture; `citations` covers every object
+  other than the root; `window_uncited` quotes the real 31-unit line.
+- Merge: window order follows the reading order; two items one answer gives are
+  never one item; keyed records join only across answers, and a record from a
+  later answer joins the first of the equal-key records that holds no record of
+  its own answer (`merging.py` "holds no item from a window it came from");
+  identifying places come from the window's units and its context's headings,
+  never page furniture; a continued record joins through the heading; array
+  order follows the first of an item's own window's units it cites, then the
+  model's order, or window order across answers.
+- New "What it costs": the shared part priced at the input price for the first
+  `concurrent_requests` windows and at the cache-read price for the others, the
+  window's text at the input price, output of one token per printed character
+  plus 1,000 up to `max_output_tokens` (`costs/budget.py` `estimate_projection`,
+  `TYPICAL_WINDOW_OUTPUT_TOKENS`); the tax form's $0.09 for up to 3 requests and
+  $0.19 for 6 with the verifier, from `pydelity.estimate`.
+- Answers are saved: the reuse inputs as a list (the window's text as sent apart
+  from its ID, the answer form, the model and settings, the built-in
+  instructions), and a new `max_output_tokens` cuts the windows again.
 
-**Generated reference pages (AC-031).** Audience: users looking up exact fields,
-settings and checks.
+**Domain schema guide (AC-054).** `guides/domain-schema.md` `0f0dbd81fe99`, new
+section "Text printed more than once, and headings of lists and tables": a field
+per language for every field, list and record; a description saying which
+printed place fills a value printed in more than one place and whether a label
+is part of it; a heading printed above a list or table gets an `x-verbatim`
+string field outside the items, with the no-second-field and own-record cases.
+The verifier follows the rules, no check tests them, and a mapping never changes
+the user's schema. Checked against `proposing/prompts.py::proposer_instructions`
+and the verification report's AC-052 and AC-053 evidence.
 
-- `scripts/generate_reference_docs.py` `e9e2ddafaed7`: reads the four paragraphs
-  of `places.py`'s docstring after the place names (window rule, context,
-  holding), so the page builds again. Adds a `window_uncited` section and maps
-  the `(empty_values)` code name away.
-- `src/pydelity/costs/schemas.py` `4d7dda493af4`: the `LedgerEntry.target`
-  docstring names the survey's range targets, a chain window's target and
-  projection's window ID (prose only, checked against the ledger lines of the
-  stand-in runs).
-- Regenerated: `projection-checks.md` `83f532e186de` (windows by record, `node`,
-  context, `required` not held in answers, the fill, identifying places and
-  `$n`, combined lists, the key-field rule, quotes with markers, `schema_path`
-  from validation, `window_uncited`), `domain-json.md` `3c81f8161c8e`,
-  `pdf-survey-json.md` `eaca74dd241c` (`ranges`), `schema-notes-json.md`
-  `06d1aea12a48` (nullable `pdf_sha256`, text form), `cost-jsonl.md`
-  `f35002ef78e6`, `run-json.md` `8f4c7d20e282`, `document-json.md`
-  `0596ad4b784d`, `page-json.md` `3485bf374bd7`, `page-break-json.md`
-  `52c999350ff1` (the review check lists).
+**Other pages for whole-record windows and the estimate (AC-032, AC-044).**
 
-**Projection guide (AC-032).** `guides/projection.md` `7b6d6ebfcce8`, checked
-against the regenerated reference page and the code:
+- `guides/costs.md` `2ef88a2b75d4`: the projection estimate line ($0.09, up to
+  3), and the estimate paragraph (output by printed characters plus 1,000, cache
+  reads after the first `concurrent_requests` windows, $0.07 on the first
+  `--no-pause` run and $0.09 after the domain schema, a cache write the first
+  time).
+- `guides/command-line.md` `7c70c7902ca3`: the projection log lines and summary
+  part as the stand-in run printed them, and the `window_uncited` example.
+- `guides/reruns.md` `9364bfd30c10`: the reuse inputs (each unit's node, which
+  window of a cut section, the context) and the reused summary.
+- `guides/verifiers.md` `fb47ae7e370b`: projection about $0.09, and $0.19 for up
+  to 6 requests with its verifier.
+- `guides/models-and-providers.md` `f388333024c5` (AC-044): what projection
+  sends, and "Other requests are not split" now says projection cuts a top-level
+  section over half of `max_output_tokens` into several windows, in place of the
+  old 60,000-character chunks.
+- `guides/configuration.md` `5d030a829d45`: a lower projection
+  `max_output_tokens` sends more, smaller windows.
+- `faq.md` `4e3310308436`: what projection sends, and its estimate for the tax
+  form is now about $0.09, not $0.21.
+- `start/first-survey.md` `c7a3c9c588cf`: the projection estimate line and "one
+  top-level section at a time".
+- Checked, no change needed: `README.md` and `index.md` (pipeline text without
+  window details); `guides/outputs.md` and `guides/python.md` (no window size,
+  estimate or merge rule); `guides/translation.md:45` (figure descriptions in
+  translation's own context). A search of `docs/src/content/docs` and
+  `README.md` for "heading path", "around it", "nearest", "60,000" and "chunk"
+  finds no stale projection text. In `src/`, "chunk" remains only as field names
+  of `Window`, and `projection.py:594` ("the structure around it") is about the
+  answer, which is still accurate.
 
-- What you get: `value` with `"other_text": []` and the fill rule; IDs by
-  earliest identifying place, with `"$n"` for ties
-  (`.standards/docs/reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-001`,
-  `.standards/docs/reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-003`).
-- What is sent: windows by record, so a record split over entries is one window;
-  the context with the headings of the records around a window; `node` on unit
-  lines; the real request text
-  (`.standards/docs/reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-005`).
-- Checks: `shape` doesn't hold `required` but keyed items give their key fields;
-  `places` accepts the context; `citations` covers every item told apart by
-  places; `verbatim` with markers and leading numbers, and a list marker as a
-  dash, punctuation mark or symbol, not brackets or currency signs
-  (`.standards/docs/reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-002`,
-  and the final review's limitation); the real verbatim message;
-  `window_uncited` with the real issue line.
-- Merge: the key-field rule when every node agrees on `x-key`, identifying
-  places, items of one answer kept apart, combined lists of plain values
-  (`.standards/docs/reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-004`),
-  the fill, and a real `domain_invalid` example in place of the `other_text` one
-  the fill removed.
-- Reuse: the window's text, its units' nodes and its context.
+**AC dispositions.** Current ACs: AC-001 to AC-036, AC-038, AC-041 to AC-050,
+AC-052 to AC-056. Retired: AC-037 (by AC-038), AC-039 (by AC-047 and AC-048),
+AC-040 (by AC-049), AC-051 (by AC-056). Behavior and test evidence is in the
+verification report and the implementation review.
 
-**Other pages for the corrected rules (AC-032).**
-
-- `guides/command-line.md` `8112eef53aae`: the example projection issue is now
-  the real `window_uncited` line, since the `domain_invalid` one no longer
-  occurs.
-- `guides/reruns.md` `dde4a7260dff`: projection's reuse inputs.
-- `guides/outputs.md` `15405cd4038f`: projection issue details per issue (final
-  review limitation), `window_uncited`.
-- `faq.md` `08cbdad7c5a9`: projection sends one window at a time, such as a
-  section, with the headings around it.
-- Checked, no change needed: `README.md`, `index.md` and `start/first-survey.md`
-  describe projection without the changed rules; the summary lines in
-  `command-line.md` and `reruns.md` and the $0.09 and $0.21 estimates match the
-  stand-in runs.
-
-**Requests too long for the context window (AC-044, for AC-041 to AC-043 and
-AC-047 to AC-049).** Audience: users with long PDFs.
-
-- `guides/models-and-providers.md` `33aeaca05ea0`: "Large PDFs" is the main
-  explanation: survey ranges, chain windows, the text form for the outline and
-  the domain schema, verifiers, the real `--verbose` lines and `pages_as_text`
-  review lines, a range's off-range failure, `ranges` and `windows`, the report,
-  the cases that still stop (the AC-042 message), costs, `max_cost`, the
-  estimate and reuse. "What is sent to the provider" and the upload section
-  mention ranges, windows and the text form.
-- `guides/assembly.md` `18a2062630f0`: chain windows, the outline's text form;
-  the old sentence that a long chain could be rejected is gone.
-- `guides/domain-schema.md` `6b70584058ba`: the text form in place of "the run
-  stops", and reuse of text-form answers.
-- `guides/verifiers.md` `0185a621fc66`: the survey verifier in ranges, chain
-  window reviews, the outline and domain schema verifiers' text form.
-- `guides/outputs.md`: the report's range and chain window rows, range failures
-  and `pages_as_text` on the review list, `pdf_survey.json`'s `ranges` and
-  `verification`.
-- `guides/costs.md` `4ace8dec0a40`: range and window targets, `projection` in
-  `by_step`, `max_cost` holds, the estimate not knowing about splits.
-- `guides/python.md` `7d008983ee7e`: `AssemblyError` and `SchemaError` when the
-  text is too long, `ProviderError.context_window_exceeded`.
-- `guides/reruns.md`: ranges and windows are not saved one by one.
-- `start/first-survey.md` `48317e6423ca`: one sentence on page ranges.
-- `faq.md`: range uploads, what is sent for a long PDF, and "What if my PDF is
-  too long for the model?".
-- No page still says a request too long for the model stops the run when the
-  text fits: every "too long" and "context window" line in the guides, FAQ and
-  README was read.
-
-**AC dispositions.** Current ACs: AC-001 to AC-036, AC-038, AC-041 to AC-050.
-Retired: AC-037 (replaced by AC-038), AC-039 (by AC-047 and AC-048), AC-040 (by
-AC-049). Owner evidence for behavior and tests is in the verification report and
-the implementation review.
-
-- AC-031, AC-032, AC-044: this role's, evidence above and under Checks.
-- AC-001 (record windows, nothing outside the reading flow sent), AC-002
-  (`domain.json`'s value, the fill), AC-003 (citations and pages), AC-004 (no
-  PDF sent), AC-005 (verbatim strings), AC-006 (`strings`' plain versions and
-  translations), AC-007 (the answer form): the guide's "What is sent", "What you
-  get" and checks, `reference/domain-json.md`, `reference/projection-checks.md`.
+- AC-031, AC-032, AC-044, AC-054: this role's, evidence above and under Checks.
+- AC-001 (what each unit fills, what is sent), AC-002 (`domain.json`'s value,
+  the fill), AC-003 (citations and pages), AC-004 (no PDF sent), AC-005
+  (verbatim strings), AC-006 (`strings`' plain versions and translations),
+  AC-007 (pages in citations): the projection guide's "What is sent", "What you
+  get" and checks, `reference/domain-json.md`, `reference/projection-checks.md`,
+  updated for whole-record windows and page furniture.
+- AC-056 (a heading's `x-verbatim` field): the projection guide, linked from the
+  domain schema guide.
 - AC-008, AC-026 (reuse): the guide's "Answers are saved", `guides/reruns.md`.
 - AC-009 (IDs), AC-010 (merge, combined lists, `null`), AC-011 (items told apart
   by places), AC-012 (order): the guide's merge section and
-  `reference/projection-checks.md`, now with the corrected rules.
+  `reference/projection-checks.md`, with this pass's rules.
 - AC-013, AC-014 (coverage): the guide's coverage section and
-  `reference/domain-coverage-json.md`, with `window_uncited`'s units.
-- AC-015 (Anthropic and OpenAI providers), AC-019 (model and effort), AC-021
-  (instructions): the guide's model and instructions sections and
-  `guides/models-and-providers.md`.
+  `reference/domain-coverage-json.md`, with the current window ID.
+- AC-015 (providers), AC-019 (model and effort), AC-021 (instructions): the
+  guide's model and instructions sections and `guides/models-and-providers.md`,
+  unchanged by the rework apart from what is sent.
 - AC-016, AC-017 (when a run stops, saved answers kept): the guide's last
-  section and `guides/models-and-providers.md`.
-- AC-018 (which notes are filled from): the guide's "Run it".
-- AC-020 (verifier): the guide and `guides/verifiers.md`.
+  section, unchanged; the output-token stop message was checked unchanged.
+- AC-018 (which notes are filled from): the guide's "Run it", unchanged.
+- AC-020 (verifier): the guide and `guides/verifiers.md`, with the new estimate.
 - AC-022 (pause), AC-023 (`schema_only`): the guide, `guides/command-line.md`,
-  `guides/domain-schema.md` and the walkthrough.
-- AC-024 (estimate), AC-025 (`max_cost`): `guides/costs.md`; the $0.09 and $0.21
-  estimates rechecked.
+  `guides/domain-schema.md` and the walkthrough, unchanged.
+- AC-024 (estimate), AC-025 (`max_cost`): the guide's "What it costs",
+  `guides/costs.md`, with this pass's estimates.
 - AC-027 (Python), AC-028 (CLI), AC-029 (`run.json` and `cost.jsonl`), AC-030
   (report): `guides/python.md`, `guides/command-line.md`, `guides/outputs.md`,
-  `guides/costs.md` and the regenerated reference pages, rechecked where this
-  pass's changes touch them.
-- AC-041 (`pages_as_text` on the review list), AC-042 (the stop when the text is
-  too long), AC-043 (`max_cost` and reuse), AC-047 (survey ranges), AC-048 (text
-  form), AC-049 (chain windows): described under AC-044 above.
-- AC-033, AC-035, AC-045, AC-050: tests, neutrality and prompt classes; no
-  documentation impact. AC-050 changes no text a request sends.
-- AC-034: owner evidence in the verification report; this role's `just lint`,
+  `guides/costs.md`, the `aproject` docstring and the regenerated reference
+  pages.
+- AC-041, AC-042, AC-043, AC-047, AC-048, AC-049 (requests too long for the
+  context window): `guides/models-and-providers.md` "Large PDFs" and the FAQ,
+  kept from passes 2 and 3; this pass updates only projection's item.
+- AC-052, AC-053 (the proposal's instructions): no page quotes the instructions.
+  The domain schema guide describes their effect under AC-054.
+- AC-033, AC-035, AC-045, AC-050: tests, neutrality and prompt classes, no
+  documentation impact.
+- AC-034: owner evidence in the verification report. This role's `just lint`,
   `just test` and `just docs-build` runs are under Checks.
-- AC-036: the added lines were searched for process terms (see Checks).
-- AC-038, AC-046: the user's real runs, which the user makes during final review
-  after this docs update; no documentation impact.
-- Current pass: AC-044 (the FAQ answer and "Large PDFs") and AC-032 (the
-  `costs.md` example) have new evidence above. AC-042's docs now quote the full
-  outline message and name each stop message's setting. Every other disposition
-  above still holds: only three prose pages changed, the code changes since the
-  previous pass are the three stop messages, the package description and their
-  tests, and the regenerated reference pages did not change.
+- AC-036: every added line was searched for process terms (see Checks).
+- AC-038, AC-046, AC-055: the user's real runs, made during final review after
+  this docs update. No documentation impact.
 
 ## Checks and Applicability
 
-### Current pass checks
+Run on 2026-12-10 in the repository root on macOS with `.venv` (Python 3.13), on
+HEAD `e847c27` plus this pass's working tree. Commands using `uv` or `pnpm` ran
+unsandboxed: the sandboxed `just lint` failed at once ("Could not create
+temporary file … ~/.cache/uv", "Operation not permitted").
 
-Run on 2026-12-09 in the repository root on macOS with `.venv` (Python 3.13), on
-HEAD `24035ed` plus this pass's three changed docs pages.
-
-- `node .standards/bin/check.mjs` before the work: "STANDARDS check passed".
-- `just lint`: the sandboxed run failed at once (`uv` could not create a
-  temporary file in `~/.cache/uv`, "Operation not permitted"), so it ran
-  unsandboxed: exit 0. Reference pages regenerated, prettier and markdownlint
-  passed, STANDARDS check passed, ruff, ty, interrogate (100%) and zizmor (no
-  findings) passed. Afterward `git status --short` listed only `faq.md`,
-  `guides/costs.md` and `guides/models-and-providers.md`, so the generated pages
-  still match the code and CI's stale-page check holds.
-- `just docs-build` (unsandboxed, for `pnpm`): exit 0, "Checked local links and
-  fragments in 44 HTML pages", which covers the FAQ's link to `#large-pdfs`. The
-  only warning is the existing `i18n` content-config one.
-- Quoted message: `test_context_window.py:350-355` builds the expected message
-  from `where`, the step and `anthropic:claude-opus-5-5` and asserts
-  `str(raised.value) == message`; with `OUTLINE_LABEL` "Outline" and `OUTLINER`
-  "outliner" this is the docs' example line.
-- Style and process search of every added line (`git diff -U0`): no `AC-`,
-  `DEV-`, `DOC-`, `F-0`, STANDARDS, recovery, role names, semicolons, em dashes,
-  "wins over", "trip", "simply", "exactly", "ever" or British spellings.
-- Not run: `just test`. No file in `src`, `tests` or `scripts` changed since
-  `b9d5751`, where the final review ran the full suite (535 passed) and the
-  doctests (87 passed, 1 skipped). The docs pages hold no executed examples.
-
-### Previous pass checks
-
-All commands ran in the repository root on macOS with `.venv` (Python 3.13), on
-the working tree described above. `just lint`, `just test` and `just docs-build`
-ran unsandboxed, since `uv` and `pnpm` write caches outside the repository.
-
-- `just lint` (docs-reference, prettier and markdownlint, STANDARDS check, ruff
-  check, ruff format, ty, interrogate, zizmor): exit 0. It regenerated
-  `cost-jsonl.md` for the `target` docstring. STANDARDS check passed,
-  interrogate 100%, zizmor no findings.
-- Stale-page check, as CI runs it: hashes of `git diff` and `git status` saved,
-  `just lint` run again (exit 0), hashes compared: unchanged. The generated
-  pages match the code; they must be committed with the code they come from.
-- `just docs-build` (pnpm install, build, check-links): exit 0, 44 pages built,
-  "Checked local links and fragments in 44 HTML pages", which covers the
-  `#large-pdfs`, `#pdf_surveyjson` and projection guide anchors.
-- `just test`: exit 0. 534 tests passed, then the docstring examples in `src/`
-  (87 passed, 1 skipped), total coverage 95%. `coverage_badge.svg` and
-  `interrogate_badge.svg` unchanged.
-- `git diff -- src/`: one docstring, prose only.
-- Process and style search of every added line in `README.md`, `docs/src`,
-  `scripts` and `src`: no `AC-`, `DEV-`, `DOC-`, STANDARDS, recovery, role
-  names, "wins over", semicolon contrasts, em dashes or British spellings. Hits
-  for lowercase after a colon are real program output in `text` blocks.
+- `node .standards/bin/check.mjs` before the work: exit 1, five problems, all in
+  this record (`COMPLETE` without AC-052 to AC-056). Fixed by this rewrite.
+- `just lint`: exit 0. It regenerated 21 reference pages, prettier formatted
+  them, markdownlint passed, the STANDARDS check passed, ruff, ruff format, ty,
+  interrogate (100%) and zizmor (no findings) passed. The only warnings are four
+  STANDARDS files prettier leaves unformatted by design.
+- Stale-page check, as CI runs it: hashes of the reference pages taken,
+  `just docs-reference` and the prettier step run again, hashes compared:
+  "STABLE". After the last docstring edit, `just docs-reference`,
+  `just lint-markdown` and `just lint-python` passed, and only
+  `projection-checks.md`, `python-api.md` and `configuration.md` differ from
+  HEAD among the reference pages.
+- `just docs-build` after the last edit: exit 0, 44 pages built, "Checked local
+  links and fragments in 44 HTML pages", which covers the new anchors
+  `#text-printed-more-than-once-and-headings-of-lists-and-tables`,
+  `#how-the-answers-are-merged`, `#what-is-sent` and `../costs/#the-estimate`.
+- `just test`: exit 0. 550 tests passed, then the docstring examples in `src/`
+  (84 passed, 1 skipped), total coverage 95%. `coverage_badge.svg` and
+  `interrogate_badge.svg` unchanged. It ran before the last `places.py` edit,
+  which only capitalizes two docstring list items and holds no example, so the
+  result still applies.
+- `git diff -- src/`: three docstrings, prose only.
+- Style and process search of every added line in `docs/`, `src/` and `scripts/`
+  (`git diff -U0`): no `AC-`, `DEV-`, `DOC-`, `F-0`, STANDARDS, role names, em
+  dashes, "wins over", "trip", "simply", "exactly", "ever", "chunk" or British
+  spellings. The only semicolons are in program output quoted in `text` blocks
+  (the run summary).
+- Messages quoted unchanged from the code: the verbatim failure,
+  `domain_invalid: at /lines/0, the object has no "prompt"`, the output-token
+  stop, and the cut window's piece line in `prompts.py`.
 
 ## Discrepancies, Dependencies, and Remaining Work
 
-- Discrepancies: `NONE`. The final review's two docs limitations (the FAQ's
-  "only" and the `costs.md` example) are corrected in the current pass.
-- The previous pass's two observations for Developer are resolved by the user's
-  earlier rework: the stop messages now name `model` and `advanced.<step>.model`
-  (`bcf4aa9`), and the package description names projection (`f2e9f39`).
-- The implementation review's limitations (verifier cut hiding off-PDF failures,
-  chain windows stopping after a failing window, bridging records, and the
-  others) are behavior as built. The guides describe what the code does and do
-  not promise more. The final review's "Other too-long stops" limitation (a
-  chain verifier's request and the steps never split stop with the provider's
-  error and name no setting) is behavior. The docs now list those stops and say
-  which setting to change.
-- Reassessment dependency: Reviewer reconciles this pass's three pages in the
-  resumed final review. AC-038 and AC-046 stay with the user's real runs, which
-  the user makes during final review after this docs update.
+- Discrepancies: `NONE`.
+- Observation for Developer, not blocking: `projection.py`'s `_log_plan` prints
+  "Projection: 1 windows" for one window. The docs quote the real output. It is
+  a log message, not a docs defect, and doesn't prevent this gate.
+- The implementation review's limitations are behavior as built. The guides
+  describe what the code does and promise no more. The estimate's limits (cache
+  writes priced as plain input, answers that differ from the typical length) are
+  stated in `guides/costs.md`.
+- Reassessment dependency: Reviewer reconciles this pass's pages in the resumed
+  final review. AC-038, AC-046 and AC-055 stay with the user's real runs.
 
 ## Resume and Conclusion
 
-- Gate: inputs rechecked unchanged at HEAD `24035ed` after the edits, the three
-  changed pages saved and read back in `git diff`, every check above passed, and
-  no discrepancy, Documenter obligation or blocking question is open. Every
-  other surface keeps its evidenced disposition from the previous pass. The full
-  Documenter gate is complete for the active change. This is not cycle
-  completion or sign-off.
-- The changes are uncommitted: `faq.md`, `guides/costs.md`,
-  `guides/models-and-providers.md` and this record.
-- Handoff: this pass owns recovery frame 1 (`RerunThrough` `NONE`). Nothing
-  already produced between `DOCUMENTING` and `REVIEWING_FINAL` needs a rerun, so
-  the frame is popped and the workflow resumes at `REVIEWING_FINAL` (final
+- Gate: inputs rechecked unchanged at HEAD `e847c27` after the edits; every
+  changed page and docstring saved and read back in `git diff`; every check
+  above passed; every current AC has a disposition; no discrepancy, Documenter
+  obligation or blocking question is open. The full Documenter gate is complete
+  for the active change. This is not cycle completion or sign-off.
+- The changes are uncommitted: the 10 guide, FAQ and walkthrough pages and 3
+  reference pages listed above, `scripts/generate_reference_docs.py`, three
+  docstrings in `src/`, and this record.
+- Handoff: this pass is the `RerunThrough` boundary of recovery frame 1. The
+  frame is popped, and the workflow resumes at `REVIEWING_FINAL` (final
   deliverable review) with `RESUME`. Recovery is then inactive.
 - Blocking question: `NONE`.

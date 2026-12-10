@@ -135,10 +135,10 @@ which needs the pause off. See
 **Projection** saves each window's answer in `projection/`. The next run reuses
 it as long as everything the window's request was made from is unchanged:
 
-- the window's printed text, with the schema node of each unit whose content
-  goes elsewhere than the window's
-- its context: the headings above its units, and those of the records around it
-- the schema node it fills and its section's heading path
+- the window's printed text, with each unit's schema node, and which window of
+  its section it is when the section is cut
+- its context: the headings above its first unit, and the page furniture printed
+  on its pages
 - the answer form, which pydelity makes from the domain schema
 - projection's model: `advanced.projection.model`, else `model`, else the
   default
@@ -182,7 +182,7 @@ for the domain schema where the schema came from and where the sections, units
 and boxes go, and for projection how many windows were asked for and reused:
 
 ```text
-Run completed: survey reused, extraction reused (2 pages selected: 0 extracted, 2 reused), page_breaks reused (1 break: 0 judged, 1 reused), assembly reused (31 units in the reading flow, 0 outside it; outline of 2 headings, reused; 0 plain versions made), schema reused (proposed schema; 2 sections mapped, 0 left out; 0 units and boxes placed on their own; 0 issues), projection reused (2 windows, 0 asked, 2 reused; 14 objects; 18 uncited places; 1 issue); cost $0.00 this run, ...
+Run completed: survey reused, extraction reused (2 pages selected: 0 extracted, 2 reused), page_breaks reused (1 break: 0 judged, 1 reused), assembly reused (31 units in the reading flow, 0 outside it; outline of 2 headings, reused; 0 plain versions made), schema reused (proposed schema; 2 sections mapped, 0 left out; 0 units and boxes placed on their own; 0 issues), projection reused (1 window, 0 asked, 1 reused; 14 objects; 18 uncited places; 0 issues); cost $0.00 this run, ...
 ```
 
 ## Change the pages you select

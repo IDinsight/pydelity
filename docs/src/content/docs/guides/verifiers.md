@@ -293,13 +293,13 @@ Page-break verification with its verifier cost estimate: about $0.29 (1 break, u
 ```
 
 Assembly's estimate was about $0.10, translation's into French about $0.20, the
-domain schema's about $0.36 and projection's about $0.21. With their verifiers:
+domain schema's about $0.36 and projection's about $0.09. With their verifiers:
 
 ```text
 Assembly with its verifier cost estimate: about $0.20 (up to 12 requests to anthropic:claude-opus-5-5)
 Translation with its verifier cost estimate: about $0.44 (up to 12 requests to anthropic:claude-opus-5-5)
 Domain schema with its verifier cost estimate: about $0.78 (up to 6 requests to anthropic:claude-opus-5-5)
-Projection with its verifier cost estimate: about $0.46 (up to 12 requests to anthropic:claude-opus-5-5)
+Projection with its verifier cost estimate: about $0.19 (up to 6 requests to anthropic:claude-opus-5-5)
 ```
 
 `pydelity.aestimate` gives the same figures without an API key, and each step's

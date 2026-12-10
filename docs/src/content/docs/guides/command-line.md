@@ -122,11 +122,9 @@ Projection's lines say how many windows it sends, whether each answer passed the
 checks and what it writes:
 
 ```text
-Projection: 2 windows, 0 with saved answers, 2 to ask for
-Projection window section:u-p0001-005, projector: answer 1 passed the checks
-Projection: wrote projection/window-7c5cad6571ea90e1.json
+Projection: 1 windows, 0 with saved answers, 1 to ask for
 Projection window section:u-p0000-001, projector: answer 1 passed the checks
-Projection: wrote projection/window-2e2c40e68649b039.json
+Projection: wrote projection/window-9b1df20cfb72d0f4.json
 Projection: wrote domain.json
 Projection: wrote domain_coverage.json
 ```
@@ -152,7 +150,7 @@ how many objects `domain.json` holds, how many places nothing in it cites, and
 its review issues:
 
 ```text
-projection completed (2 windows, 2 asked, 0 reused; 14 objects; 18 uncited places; 1 issue)
+projection completed (1 window, 1 asked, 0 reused; 14 objects; 18 uncited places; 0 issues)
 ```
 
 An issue of assembly reads like this:
@@ -170,7 +168,7 @@ And an issue of the domain schema like this:
 And an issue of projection like this:
 
 ```text
-  projection: window_uncited: the answer for section:u-p0001-005 cites no place in the window's 7 units
+  projection: window_uncited: the answer for section:u-p0000-001 cites no place in the window's 31 units
 ```
 
 Everything goes to standard error, the cost question included. To save it to a

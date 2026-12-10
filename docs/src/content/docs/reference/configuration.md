@@ -217,7 +217,9 @@ Settings for projection, which fills the domain schema in `domain.json`.
   one of projection's answers may contain, thinking included. The default is the
   most that projection's default model gives in one answer. A model that allows
   fewer needs this lowered to that model's maximum. The spend held against
-  `max_cost` counts this many output tokens for each of projection's requests.
+  `max_cost` counts this many output tokens for each of projection's requests. A
+  window of the document holds at most half this many printed characters, unless
+  one unit alone holds more, so a lower value sends more, smaller windows.
 - `model` (string or null; default `null`): The model for projection, as
   `<provider>:<model-id>`; `model`, or else projection's default, if unset.
 - `request_timeout_seconds` (number; more than 0; default `3600`): How long to

@@ -85,6 +85,7 @@ _CHECK_REFERENCES = {
     ),
     "passes `check_labels`": "passes the ``labels`` check",
     " (`make_windows`)": "",
+    " (`place_furniture`)": "",
     " (`place_units`)": "",
     " (`empty_values`)": "",
     " (`walk_answer`)": "",
@@ -1470,9 +1471,9 @@ def projection_checks_page() -> _Page:
         The page.
     """
 
-    place_names, window_rule, context, holding = _docstring_parts(
+    place_names, placement, windows, order, context, context_rules = _docstring_parts(
         projection_places.__doc__
-    )[0].split("\n\n")[1:5]
+    )[0].split("\n\n")[1:7]
     form_intro, form_rules = _docstring_parts(projection_prompts.__doc__)[0].split(
         "\n\n"
     )[2:4]
@@ -1521,9 +1522,11 @@ def projection_checks_page() -> _Page:
             ),
             "## Places and windows",
             _prose(place_names),
-            _prose(_check_text(window_rule)),
+            _prose(_check_text(placement)),
+            _prose(_check_text(windows)),
+            _prose(order),
             _prose(context),
-            _prose(holding),
+            "\n".join(_bullets(context_rules)),
             "\n".join(_constants(projection_places)),
             "## The answer form",
             _prose(form_intro),

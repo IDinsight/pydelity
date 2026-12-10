@@ -299,11 +299,12 @@ For the domain schema: the whole PDF, the document's outline, units and page
 furniture with their text as printed, your schema when you give one, and your
 `advanced.schema.instructions` if you set them. For projection: the domain
 schema, one window of the document's text as printed at a time, such as a
-section, with the headings around it, and your
-`advanced.projection.instructions` if you set them. When a request with the
-whole PDF is too long for the model, the survey sends the PDF in page ranges,
-and the outline and the domain schema send the document's text in its place.
-Only send a PDF that you're allowed to share with your provider. See
+top-level section of the outline, with the headings above it and the page
+furniture printed on its pages, and your `advanced.projection.instructions` if
+you set them. When a request with the whole PDF is too long for the model, the
+survey sends the PDF in page ranges, and the outline and the domain schema send
+the document's text in its place. Only send a PDF that you're allowed to share
+with your provider. See
 [What is sent to the provider](../guides/models-and-providers/#what-is-sent-to-the-provider).
 
 ### What if my PDF is too long for the model?
@@ -369,9 +370,9 @@ one for the outline and one per batch of texts for plain versions. Translation
 makes one request per batch of texts and, while `plain_text` is on, one per
 batch of translations for their plain versions. The domain schema makes one
 request with the whole PDF. For a 2-page form, its estimate was about $0.36.
-Projection makes one request per window, such as a section, with its text only,
-and its estimate for the same form was about $0.21. Turning on the verifiers
-adds a request for the survey, each page, each page break and each of
+Projection makes one request per window, such as a top-level section of the
+outline, and its estimate for the same form was about $0.09. Turning on the
+verifiers adds a request for the survey, each page, each page break and each of
 assembly's, translation's, the domain schema's and projection's answers, which
 about doubles the cost. On the command line pydelity then asks whether to go
 ahead. In Python, `pydelity.aestimate` shows the estimate without an API key.

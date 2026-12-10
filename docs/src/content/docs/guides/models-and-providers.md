@@ -144,10 +144,11 @@ and no PDF. See [What is sent](../domain-schema/#what-is-sent) and
 For projection, each request carries pydelity's instructions, your
 `advanced.projection.instructions`, if you set them, the answer form that
 pydelity makes from the domain schema, and the text of one window of
-`document.json`: a section, the text before the first heading, or a unit or box
-the notes place on their own, with the text as printed. Projection sends no
-image and no PDF. With projection's verifier on, a second request sends the same
-text again, with the answer and the checks it still fails. See
+`document.json`, with the text as printed. A window is a top-level section of
+the outline, or the text before the first heading, with the headings above it
+and the page furniture printed on its pages. Projection sends no image and no
+PDF. With projection's verifier on, a second request sends the same text again,
+with the answer and the checks it still fails. See
 [What is sent](../projection/#what-is-sent).
 
 No request asks a model to change its answer to match a hint. Run with
@@ -290,11 +291,11 @@ Some runs still stop with an error, and the command exits with code 1:
   images in each request, or up to five with
   `advanced.extraction.neighbor_pages` set to 2, and page-break verification
   sends two. Each image is sized to fit both providers' image limits. Projection
-  sends text only, and cuts a window of more than 60,000 printed characters into
-  chunks at unit boundaries, one request each. If a provider rejects one of
-  these requests as too long, the run stops with a `ProviderError`. Choose a
-  model with a larger context window for that step, with its own setting, such
-  as `advanced.translation.model`.
+  sends text only, and cuts a top-level section with more printed characters
+  than half of `advanced.projection.max_output_tokens` into several windows, one
+  request each. If a provider rejects one of these requests as too long, the run
+  stops with a `ProviderError`. Choose a model with a larger context window for
+  that step, with its own setting, such as `advanced.translation.model`.
 - pydelity sends a request in parts or as text only when the provider says that
   it is longer than the model's context window. A PDF the provider rejects for
   its file size or its page count stops the run with a `ProviderError`, with the

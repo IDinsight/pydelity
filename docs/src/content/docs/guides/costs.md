@@ -52,7 +52,7 @@ Domain schema cost estimate: about $0.36 (up to 3 requests to anthropic:claude-o
 and last, on the run after that, projection's:
 
 ```text
-Projection cost estimate: about $0.21 (up to 6 requests to anthropic:claude-opus-5-5)
+Projection cost estimate: about $0.09 (up to 3 requests to anthropic:claude-opus-5-5)
 ```
 
 - **About** is the likely cost. For the survey, that is one request with an
@@ -129,16 +129,21 @@ more or fewer tokens than the estimate counts, and a check retry or a longer
 answer adds to the cost.
 
 Projection's estimate counts each window with no saved answer: its text, the
-answer form and pydelity's instructions, with an answer that grows with the
-window's printed text. Before `schema_notes.json` exists, it can't tell which
-windows the notes will make, so it splits the document's printed text, or every
-page's stored text before `document.json` exists, into windows of a typical
-size, and counts an answer form of typical size when the domain schema will
-propose one. For the form above, the first run with `--no-pause` estimated
-projection at about $0.09, and the run after the domain schema at about $0.21.
-Like the domain schema's, projection's estimate prices its input as plain input,
-so it can come out lower or higher than what the step pays when the provider
-bills part of the input as a cache read or write.
+answer form and pydelity's instructions, with an answer of one output token for
+each printed character of the window, plus 1,000. Every window sends the
+instructions and the answer form alike, so the provider serves them from its
+prompt cache once the first requests have run. The estimate prices them as plain
+input for the first `advanced.projection.concurrent_requests` windows, and at
+the model's cache-read price for the others. Before `schema_notes.json` exists,
+it can't tell which windows the notes will make, so it splits the document's
+printed text, or every page's stored text before `document.json` exists, into
+windows of a typical size, and counts an answer form of typical size when the
+domain schema will propose one. For the form above, the first run with
+`--no-pause` estimated projection at about $0.07, and the run after the domain
+schema at about $0.09. Anthropic bills the shared part as a cache write the
+first time, which costs more than the plain input the estimate prices, and an
+answer can take more or fewer tokens than the estimate counts. So the estimate
+can come out lower or higher than what the step pays.
 
 Where an estimate counts a page's stored text, a scanned page with little stored
 text gets only a small allowance, so the estimate can be low. Each estimate is a
