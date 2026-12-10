@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`The design accounts for AC-056 in place of the retired AC-051 with the heading rule as it stands: a copy or quote exists only at an x-verbatim string node, so no technical decision changes. Frame 2 continues its rerun through REVIEWING_IMPLEMENTATION: build steps 9 and 10, then testing and implementation review.`
+`Kind`: `RESUME` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
+`Frame 3 closed: the design's proposal rules now keep a field in each record type for a value printed in more than one place, give no second field to a heading that already has one, and the docs say a heading's field is filled from below only when it is an x-verbatim string. No built work depends on them, so no rerun; Frame 2 continues: build steps 9 and 10, then testing and implementation review.`
 
 ## Recovery
 

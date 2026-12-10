@@ -67,6 +67,18 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
     (`AC-056`, replacing `AC-051`): a heading field that is not an `x-verbatim`
     string, which a user's or edited schema may give, is a non-goal and is
     filled only as before.
+- The user's rework before steps 9 and 10 were built (`STATE.md` frame 3)
+  clarifies the proposal rules. The Afrikaans test's proposal
+  (`pydelity-output/real-0.6.0d/schema-rule-test/afrikaans_math_grade_1_term_1`)
+  has no field for a week's label: the default proposal's `weeks[].week_label`
+  was filled from the WEEK N page tabs (24 citations), while the test cites a
+  tab once. Its descriptions send values printed twice to one record (the term
+  plan's week topic "fills weeks[].title_* instead"), and "WEEK 2" is also
+  printed in the term plan and in each day's header, so the two-place clause
+  likely took the week record's field away. A heading printed above a list is
+  often also the title of the record that holds it (the Wolof guide's domain
+  heading above its table is the domain's `name`), so the heading clause adds a
+  field only for a heading that has none.
 - What the runs show: the gazette's notes place a category heading section
   ("政令") at the cabinet orders' items, before the subsection that prints the
   order's number, and place the running header and masthead (page furniture) at
@@ -1034,13 +1046,18 @@ what **Walking an answer** finds.
   titles, so that no field holds two languages' text; when the same value is
   printed in more than one place, the field's description says which printed
   place fills it and whether a printed label before or around the value is part
-  of it.
+  of it. That clause says which place fills a field, never whether a record type
+  has one: a value printed in more than one place keeps a field in each record
+  type it belongs to, such as a label printed on each page of a record and again
+  in an overview table.
 - Headings of lists and tables (`AC-053`): each heading printed above a list or
   table gets a field of its own on the object that holds the list or table,
   outside the list's or table's items, a string with `"x-verbatim": true`, so
-  that no item has to hold the heading. The section such a heading starts is
-  still mapped to the node its content fills, by the entry rules as they are;
-  projection fills the heading's field by the heading rule of **Checks**.
+  that no item has to hold the heading. A heading that already fills a field
+  outside the items, such as the title of the record that holds the list or
+  table, gets no second field. The section such a heading starts is still mapped
+  to the node its content fills, by the entry rules as they are; projection
+  fills the heading's field by the heading rule of **Checks**.
 - The words are Developer's. They name no language, document type, writing
   direction or one document's content; an example names only the shape of a
   field, such as one field per language named for its language. The user's
@@ -1066,12 +1083,16 @@ what **Walking an answer** finds.
   `pages_as_text`, and the stop when the text alone is too long. Generated pages
   come from `scripts/generate_reference_docs.py`.
 - This design's latest corrections change what the projection guide says about
-  the way down (a heading of the window on the record holding its node),
+  the way down (a heading of the window, copied or quoted into an `x-verbatim`
+  string field of the record holding its node; a heading field of another type,
+  as a user's schema may have, is not filled from a window below it),
   identifying places above the window's node (the heading of the record it
   belongs to, which the answer must cite), and array order (the first unit each
   item's windows gave it, then the model's order). The domain schema guide says
   how a proposal treats text printed in more than one language or place and a
-  heading printed above a list or table (`AC-054`).
+  heading printed above a list or table, including that a value printed in more
+  than one place keeps a field in each record type it belongs to and that a
+  heading that already has a field gets no second one (`AC-054`).
 
 ### Test seams
 
@@ -1184,7 +1205,10 @@ what **Walking an answer** finds.
   `domain.json`'s `strings` entry for that field cites `u-p0016-001`.
 - `AC-052`, `AC-053`: `proposer_instructions(None)`, its text form, and so the
   verifier's rules hold both rules; `mapper_instructions` is unchanged; neither
-  rule names a language, document type or writing direction.
+  rule names a language, document type or writing direction. The two-place
+  clause says that a value printed in more than one place keeps a field in each
+  record type it belongs to, and the heading clause gives no second field to a
+  heading that already fills one outside the items.
 - `AC-010`, `AC-011`, `AC-015`: records of an array merge by key fields only
   when every array node of that array, in every answer that gives it records,
   gives the same `x-key` naming fields. Under `anyOf` record kinds that key the
@@ -1415,6 +1439,9 @@ Tests, the stand-in's too-long rejection and canned answers are Tester's
   - The model may not follow them, and no check tells. A proposal for a document
     printed in two languages has a field per language for each text, so more
     fields to fill and more output; a document printed once is unaffected.
+  - That the two-place clause took the week label away in the Afrikaans test is
+    likely, not proven. The clause that keeps a field in each record type is the
+    fix this design makes; `AC-055`'s run on the Afrikaans guide checks it.
   - A heading's own field is filled only when the notes place its section at a
     node inside the object that holds the field, and the window keeps the copy
     (`AC-056`). Placed elsewhere, such as at the heading's field, the window
