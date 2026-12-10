@@ -15,10 +15,36 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
   (`DocumentFile`) and `schema_notes.json` (`SchemaNotesFile`) from the output
   folder, fills the schema in use, and writes `domain.json` and a coverage
   report.
-- This revision is the user's rework (`STATE.md` frame 2): projection's
-  per-section windows become whole-record windows, and every rule that exists
-  only to rebuild records from small windows goes, with no legacy code or
-  compatibility kept. It replaces the window, way-down, record-heading and
+- This revision corrects two merge defects the user found in real runs after the
+  implementation review of whole-record windows (`STATE.md` frame 2), before
+  documentation:
+  - Records one answer gives apart merge when their key fields are equal. The
+    Afrikaans run
+    (`pydelity-output/real-0.6.0f/default/afrikaans_math_grade_1_term_1`) keys
+    `video_card` by title, and weeks 4 and 5 each print two cards with the
+    week's title (`u-p0083-007` and `u-p0083-014`, `u-p0105-012` and
+    `u-p0105-018`). Each pair, given as two items by one answer, became one
+    card, and cards 1.13 and 1.16 were kept only in four `values_differ` issues.
+  - Windows are not always in reading order. A window sorts by its first unit,
+    and page furniture sorts at the start of its page, so the gazette's window
+    `section:u-p0000-016`, which holds the layout marks `u-p0000-022` to
+    `u-p0000-024` of page 0, sorts before `section:u-p0000-004`, which page 0
+    prints first, and `domain.json` merges 告示 before 政令. The merge order
+    also decides which value a `values_differ` issue keeps and the order of
+    array items that start in one unit.
+  - Re-merging the saved answers of the 11 real runs in
+    `pydelity-output/real-0.6.0f/default/` offline with this revision's rules,
+    with no request: keeping apart the records one answer gives apart changes
+    only the Afrikaans run, which keeps both cards of each pair (893 objects to
+    895, 4 conflicts to 0). Ordering windows by their first unit of the reading
+    flow puts the gazette's 政令 before 告示 and changes the W-9's window order,
+    whose `domain.json` stays the same. Nothing else changes in any run. Also
+    ordering array items by the reading flow before page furniture changes no
+    array in any run, so items keep their rule.
+- The whole-record windows came from the user's earlier rework: projection's
+  per-section windows became whole-record windows, and every rule that existed
+  only to rebuild records from small windows went, with no legacy code or
+  compatibility kept. It replaced the window, way-down, record-heading and
   identifying rules that the corrections for the final review's findings
   (`.standards/docs/reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md`,
   `F-005` to `F-008`) and for the Pulaar, IMNCI and Wolof reruns added. The
@@ -26,18 +52,19 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
   `required` and the fill, the keys of arrays under `anyOf`, combined lists,
   markers in quotes, `window_uncited` and array order stand, as do work items 10
   to 12.
-- Evidence: a throwaway test (`pydelity-output/experiments/record_windows.py`
-  and `compare_runs.py`; run folders `pydelity-output/real-0.6.0e/records/<run>`
-  against `pydelity-output/real-0.6.0e/default/<run>`, same schemas and notes)
-  grouped the usual section windows by top-level outline section, up to 60,000
-  printed characters, gave each the headings above its first unit and the page
-  furniture of its pages as context, and had each fill the schema from the root.
-  Over the 11 real runs it made 515 model requests against 2,370, sent back 2
-  answers against 200, left 1 issue against 43 and spent 54.70 USD against 81.73
-  on projection, and the records the usual windows split rejoined. Re-merging
-  its saved answers with context headings allowed to identify records joined the
-  two Pulaar sessions the reading order splits on PDF pages 54 and 55 (338
-  sessions to 336) and changed nothing in the other 10 runs.
+- Evidence for whole-record windows: a throwaway test
+  (`pydelity-output/experiments/record_windows.py` and `compare_runs.py`; run
+  folders `pydelity-output/real-0.6.0e/records/<run>` against
+  `pydelity-output/real-0.6.0e/default/<run>`, same schemas and notes) grouped
+  the usual section windows by top-level outline section, up to 60,000 printed
+  characters, gave each the headings above its first unit and the page furniture
+  of its pages as context, and had each fill the schema from the root. Over the
+  11 real runs it made 515 model requests against 2,370, sent back 2 answers
+  against 200, left 1 issue against 43 and spent 54.70 USD against 81.73 on
+  projection, and the records the usual windows split rejoined. Re-merging its
+  saved answers with context headings allowed to identify records joined the two
+  Pulaar sessions the reading order splits on PDF pages 54 and 55 (338 sessions
+  to 336) and changed nothing in the other 10 runs.
 - What the test leaves open, measured on its runs:
   - Answer size. On windows over 10,000 printed characters, an answer took from
     0.33 (IRS Publication 1 in Arabic) to 1.79 (the Afrikaans guide) output
@@ -121,7 +148,9 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
    of `max_output_tokens` is cut before a section's heading, and a section that
    passes it on its own is cut between units. One projector request fills each
    window. Windows are independent, so they run concurrently and resume one by
-   one.
+   one. They go, and their answers merge, in the order of their first unit of
+   the reading flow; page furniture orders only a window that holds no unit of
+   the reading flow.
 2. **Text only.** A projector request carries `document.json`'s printed text,
    with a place reference on every unit, list entry, table row and cell, and
    each figure's description, which is not printed and is never copied or
@@ -144,11 +173,14 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
    only what its window and context hold, and may leave out any property,
    `required` or not, except the key fields of an item of an array told apart by
    key fields. After the merge, a required property nothing gave gets the empty
-   value its schema allows, and `domain.json` is validated. Items told apart by
-   places are identified by the places they cite among the window's units and
-   its context's headings, never page furniture. Every record but the root cites
-   a place. Lists from several windows are combined, and a quote may hold or
-   leave out a list marker.
+   value its schema allows, and `domain.json` is validated. Only records from
+   different answers are one item: records one answer gives apart stay apart,
+   whether key fields or places tell them apart, since only the model can tell
+   two records with equal key values from one record given twice. Items told
+   apart by places are identified by the places they cite among the window's
+   units and its context's headings, never page furniture. Every record but the
+   root cites a place. Lists from several windows are combined, and a quote may
+   hold or leave out a list marker.
 7. **Provenance beside the value.** `domain.json` holds the filled instance in
    `value` and side tables of IDs, key paths, schema nodes and citations, with
    pages. The coverage report is a separate file.
@@ -173,7 +205,8 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
     Items follow the first of their window's units that they cite, never a
     heading of the context or a page tab the window does not hold. Items that
     start in the same unit keep the merge order, which within one answer is the
-    model's: only the model can read the columns of a table in order.
+    model's: only the model can read the columns of a table in order. Across
+    answers it is the windows' order, which follows the reading flow.
 13. **Two proposal rules, written once.** The proposal's default instructions
     give text printed in more than one language a field per language, say in a
     description which printed place fills a value printed twice, and give a
@@ -225,17 +258,21 @@ section only, and `part:` IDs go.
 - `AC-007`: `Citation.pages` from the place's sources.
 - `AC-008`: window fingerprints cover printed text only; `domain.json` is merged
   again from saved answers when `document.json` changes, with no request.
-- `AC-009`: key paths and IDs under **Merge**, unique within each array.
+- `AC-009`: key paths and IDs under **Merge**, unique within each array: records
+  one answer gives with equal key values are told apart by `$n`.
 - `AC-010`: keyed array merge, by key fields only where every array merged at a
-  location gives the same `x-key`, records merged item by item, lists of other
-  values combined, `null` giving way to a value, `values_differ` issues for the
-  rest, under **Walking an answer** and **Merge**.
+  location gives the same `x-key`, records with equal key values from different
+  answers merged item by item and those one answer gives kept apart, lists of
+  other values combined, `null` giving way to a value, `values_differ` issues
+  for the rest, under **Walking an answer** and **Merge**.
 - `AC-011`: identifying places under **Merge**: the places an item cites among
   its window's units and its context's headings that no other item of its array
   in its answer cites; page furniture never.
-- `AC-012`: array order under **Merge**: the first of its window's units each
-  item cites, then the merge order, which keeps the model's order within an
-  answer.
+- `AC-012`: window order under **Placement and windows**, by each window's first
+  unit of the reading flow, so answers merge in reading order; array order under
+  **Merge**: the first of its window's units each item cites, then the merge
+  order, which keeps the model's order within an answer and the windows' order
+  across answers.
 - `AC-013`: `domain_coverage.json` under **Coverage report**, on places of the
   reading flow only; page furniture, sent or context, is never in it.
 - `AC-014`: `domain_coverage.json` under **Coverage report**, with `sent_back`
@@ -421,7 +458,13 @@ section only, and `part:` IDs go.
   limit is a piece by itself. No unit is split.
 - A window's ID is `section:<heading unit id>` of its top-level section, or
   `before_first_heading`, followed by `#<n>`, from 1, when its group is cut.
-  Windows are ordered by their first unit's reading-order position.
+- Windows are ordered by the reading-order position of their first unit of the
+  reading flow, and a window that holds none by its first unit's. Window order
+  is the merge order, so it decides which value a `values_differ` issue keeps
+  and the order of array items that start in one unit. Page furniture sorts at
+  the start of its page, so ordering by a window's first unit, furniture
+  included, would put a window holding a page's footer or marks before the
+  windows that page prints first.
 - A window's context, in this order, with no unit that is in the window:
   - the heading units of the reading flow named in the `section_path` of the
     window's first unit of the reading flow, in reading order (none when the
@@ -586,11 +629,11 @@ what **Walking an answer** finds.
 
 ### Merge
 
-- Kept answers (the verifier's correction where kept) are merged in window
-  order. Each value is read as **Walking an answer** finds it: a record as an
-  object, its citation property removed and recorded as its own citations; a
-  copy or quote resolved to its string with its citations; an array item by
-  item; any other value as given. A copy of a place that is not in
+- Kept answers (the verifier's correction where kept) are merged in window order
+  (**Placement and windows**). Each value is read as **Walking an answer** finds
+  it: a record as an object, its citation property removed and recorded as its
+  own citations; a copy or quote resolved to its string with its citations; an
+  array item by item; any other value as given. A copy of a place that is not in
   `document.json`, and a JSON object at a verbatim string node that is neither a
   copy nor a quote, resolve to `null`. Every value remembers the windows whose
   answers gave it.
@@ -604,10 +647,20 @@ what **Walking an answer** finds.
   one of them that holds a record is told apart by the same key fields in its
   answer's walk. Otherwise their items, the kept ones included, are told apart
   by places from then on. An array that holds no record does not change this.
-- Items told apart by key fields: records whose key values are equal are one
-  item, within and across answers. String keys compare by key form (NFC,
-  whitespace runs as one space, trimmed); other values by canonical JSON. A
-  record missing a key field is told apart by places.
+- Items from the same answer are never one item, whatever tells them apart: the
+  model gave them apart. So an answer's arrays are merged with nothing until
+  another answer gives the same array, and every group below holds at most one
+  item from each window.
+- Items told apart by key fields: going through the items in order (the kept
+  items first, then the given answer's), a record joins the first group whose
+  key values equal its own and which holds no item from a window the record came
+  from; else it starts a group. A group's windows are its items'. So records
+  with equal key values from different answers are one item, two records one
+  answer gives with equal key values stay two, and a later answer's record whose
+  key values several groups share joins the first of them in merge order. String
+  keys compare by key form (NFC, whitespace runs as one space, trimmed); other
+  values by canonical JSON. A record missing a key field is told apart by
+  places.
 - Items told apart by places (an array not told apart by key fields by the rules
   above, or a record missing a key field):
   - An item's own places are its citations plus its own verbatim strings'. The
@@ -619,8 +672,6 @@ what **Walking an answer** finds.
   - So a record continued in a later window joins the earlier window's record
     through the heading both cite, a unit of the earlier window and context of
     the later one, and a page tab two records on one page cite joins nothing.
-  - Items from the same answer never merge with each other: the model gave them
-    apart.
   - Going through the items in order (the kept items first, then the given
     answer's), an item joins the first group whose identifying places overlap
     its own and which holds no item from a window the item came from; else it
@@ -1119,6 +1170,11 @@ what **Walking an answer** finds.
 - `AC-010`: arrays holding no record from several answers keep every distinct
   item; a `null` or `[]` never displaces content; no `values_differ` issue is
   raised for an array.
+- `AC-009`, `AC-010`: two records of one array that one answer gives with equal
+  key values are two objects in `domain.json`, each keeping its own values and
+  citations, with IDs told apart by `$n`, and no `values_differ` issue compares
+  them; a record of another answer with those key values merges into the first
+  of them in merge order. Merging one answer alone gives every record it holds.
 - `AC-011`: two items of one array from one answer are never one item; items
   from different answers are one only when their identifying places overlap;
   every identifying place lies in its window's units or is a heading unit of its
@@ -1130,6 +1186,12 @@ what **Walking an answer** finds.
   items with the same ordering unit in merge order; a heading of a window's
   context, and page furniture outside the window's units, never set an item's
   ordering unit.
+- `AC-012`: windows, the answer records and fingerprints in `domain.json`, and
+  the merge follow the reading-order positions of the windows' first units of
+  the reading flow; a window holding page furniture of a page before its first
+  unit of the reading flow never sorts before a window whose first unit of the
+  reading flow comes earlier; a window that holds only page furniture sorts by
+  its first unit.
 - `AC-056`: an answer that copies or quotes a heading unit of its window into
   the `x-verbatim` field of the record holding the list or table that the
   heading's node lies in passes every check, and `domain.json`'s `strings` entry
@@ -1146,9 +1208,7 @@ what **Walking an answer** finds.
   its list, table or subsections, which stays its record's title.
 - `AC-010`, `AC-011`, `AC-015`: records of an array merge by key fields only
   when every array node of that array, in every answer that gives it records,
-  gives the same `x-key` naming fields. Under `anyOf` record kinds that key the
-  array differently, two records one answer gives with equal key values stay two
-  items.
+  gives the same `x-key` naming fields.
 - `AC-013`: no place of page furniture is listed in `domain_coverage.json`.
 - `AC-015`: the provider output type is `WindowAnswer` for every schema; the
   schema dict in the notes is unchanged after projection.
@@ -1180,95 +1240,65 @@ what **Walking an answer** finds.
 
 ## Build Plan
 
-Developer works `STEPWISE`. Steps 1 to 10 are built (development plan, DEV-001
-to DEV-026). Steps 11 and 12 are this revision's; 12 builds on 11. Neither adds
-a name that needs the user's approval. Step 11 replaces the window, way-down,
-record-heading and identifying rules that steps 1, 8 and 9 built, keeping no
-code for them.
+Developer works `STEPWISE`. Steps 1 to 12 are built (development plan, DEV-001
+to DEV-028): step 11 made whole-record windows that fill the schema from the
+root and removed the rules that rebuilt records from small windows, and step 12
+priced them with cache reads and output by printed characters. Step 13 is this
+revision's. It adds no name that needs the user's approval and changes no
+prompt, answer form, fingerprint, answer file or estimate, so `PROMPT_VERSION`
+stays 1 and no saved answer is asked again.
 
-No code is kept that the new design does not use. Each function, class, type,
-field, parameter, constant, import, branch and docstring passage that served
-only per-section windows or a removed rule goes in the step that removes its
-last use. Nothing is left unused, renamed to keep it, or kept for older answer
-files. The lists below name what the current code holds for those rules; a name
-the build finds that serves only them goes too. Before a step ends, Developer
-searches `src/` for each name the step removes and for each private name left
-with no caller, and the step's report lists what was removed.
+No code is kept that the design does not use: each function, branch, parameter
+and docstring passage that served only the rules step 13 replaces goes in that
+step, and nothing is kept for older outputs. Before the step ends, Developer
+searches `src/` for each name it removes and for each private name left with no
+caller, and the step's report lists what was removed.
 
-- Step 11, whole-record windows. These files change together to keep the package
-  working:
-  - `MODIFY` `projecting/places.py`: groups by top-level section, the size limit
-    from `max_output_tokens`, runs and cuts, each unit's node, the context of
-    headings above the first unit and page furniture. Remove:
-    - window entries and holding paths: `_window_entries`, `_own_entry`,
-      `_holds`;
-    - record headings and the keyed-record context: `_record_headings`,
-      `_record_nodes`, `_window_records`, `_nearest_records`, `_keyed_items`,
-      `_holding_items`, `_items_paths`, `_defs_items`, `_defs_entry`,
-      `_ref_entries`, `_ref_links`, and `_Layout`'s `keyed` and `records`;
-    - the old cut: `_chunks` and `WINDOW_CHARS`, replaced by the runs and cuts;
-    - `_Entry.heading_path`, and the `Window` fields `entry`, `entry_units`,
-      `heading_path`, `headings`, `path` and `record_headings`;
-    - the module docstring's paragraphs on window entries, neighboring records'
-      headings, record sections and holding paths.
-  - `MODIFY` `projecting/prompts.py`: request text without the node and heading
-    path lines; instructions as **Requests** gives them, with the paragraphs for
-    the removed rules gone.
-  - `MODIFY` `projecting/validators.py`: `shape` checks types, forms and the key
-    fields of keyed items only (`_required_problems`); `citations` covers every
-    record but the root. Remove:
-    - the way down and the target: `_answer_value`, `_leads_to`, the `target`
-      parameter of `_walk`, `_tree`, `_trial`, `_choose`, `_walk_record`,
-      `_walk_array` and `_copy_or_quote`, `Cited.target`, and `_Walk`'s `path`,
-      `targets`, `outside` and `key_fields` with `AnswerWalk.outside`;
-    - the holding record's heading: `_holding_records`, `_holder_headings`,
-      `_Walk.holders` and `AnswerWalk.holders`;
-    - the record-heading rule: `_heading_failures` and `array_record_headings`;
-    - the required send-back: `_unfilled_failures`, `_Walk.complete`,
-      `own_items` on `_Walk` and `AnswerWalk`, and the `_OwnItem` type;
-    - the docstring passages on all of these. The fill keeps `EmptyValue`,
-      `empty_values`, `_empty_value`, `_empty_objects`, `_allows_empty`,
-      `_required_object` and `_Walk.missing`.
-  - `MODIFY` `projecting/merging.py`: identifying places from the window's units
-    and its context's headings, in place of the rules above and below the
-    target; ordering places in the window's units. `_Context`'s `own_units`,
-    `headings` and `record_headings` become one set of identifying units, and
-    the `array_record_headings` import and the module docstring's passage on the
-    target go.
-  - `MODIFY` `projecting/schemas.py`: `WindowInputs` without `heading_path` and
-    `target`; `WindowAnswer.value` described as the root filled from the window,
-    with no way down.
-  - `MODIFY` `projecting/projection.py`, `projecting/agents.py` and
-    `projecting/llm.py` as these need, with the `WINDOW_CHARS` import gone.
-  - `MODIFY` `artifacts/next_cycle_inputs.md`: the user's items not fixed by
-    this rework (**Context**) under **Pushed to later steps**.
-- Step 12, the estimate, after step 11: `MODIFY` `costs/pricing.py`
-  (`price_usage` with cache-read tokens), `costs/budget.py`
-  (`estimate_projection`, `WindowRequestSize`), `projecting/projection.py`
-  (`window_request_sizes`, `window_request_sizes_before_notes`,
-  `_TYPICAL_WINDOW_CHARS`), and `pipeline/runner.py` as needed.
-  `TYPICAL_WINDOW_OUTPUT_TOKENS` gives the 1,000 per window or goes, and
-  `_TYPICAL_FORM_CHARS` and `_WINDOW_TEXT_CHARS_PER_PRINTED_CHAR` stay only if
-  the new estimate uses them. `TEXT_CHARS_PER_OUTPUT_TOKEN` stays for
-  extraction's estimate.
+- Step 13, records one answer gives apart and window order. These files change
+  together:
+  - `MODIFY` `projecting/merging.py`: `_groups` puts a record told apart by key
+    fields in the first group with equal key values that holds no item from a
+    window the record came from, and tracks each group's windows for keyed and
+    place groups alike. `_settle` and its call in `merge_answers` go, since
+    merging one answer alone joins nothing. The module docstring and the
+    docstrings of `_Group`, `_groups` and `_merge_items` say that items one
+    answer gives apart are never one item, for every array, and drop "within and
+    across answers".
+  - `MODIFY` `projecting/places.py`: `make_windows` orders windows by the
+    reading-order position of their first unit of the reading flow, or their
+    first unit when they hold none; its docstring and the module docstring say
+    so.
+  - `MODIFY` `docs/src/content/docs/reference/projection-checks.md`, generated
+    from these docstrings by `just docs-reference`, so CI's check for stale
+    generated pages passes.
 
-Tests, the stand-in's too-long rejection and canned answers are Tester's
-(`CANDIDATE` `tests/fixtures/mock_providers.py`, `tests/pydelity/surveying/`,
-`tests/pydelity/assembling/`, `tests/pydelity/proposing/`,
-`tests/pydelity/projecting/`, `tests/pydelity/costs/`,
-`tests/fixtures/projection_answers/`). The tests, doctests and fixtures of
-per-section windows and of the removed rules go with them, none kept skipped.
-Docs are Documenter's: `docs/src/content/docs/guides/projection.md` and
-`docs/src/content/docs/reference/projection-checks.md` lose their passages on
-the removed rules.
+Tests are Tester's (`CANDIDATE` `tests/pydelity/projecting/test_projection.py`):
+the Afrikaans case of two records with equal key values in one answer, a later
+answer's record joining the first of them, and a window whose page furniture
+lies on a page before its first unit of the reading flow. Docs are Documenter's:
+`docs/src/content/docs/guides/projection.md` says that items whose key fields
+are equal merge only across answers, and that windows merge in reading order.
 
 ## Risks and Follow-up
 
 - What stops working (no backwards compatibility):
-  - Every window's text and fingerprint change, so every saved projection answer
-    is asked again (paid) and every `domain.json` is merged again from new
-    answers. Answer files made earlier match no window, and `WindowInputs` loses
-    the node and heading path they record; `overwrite` empties `projection/`.
+  - Step 13 changes how saved answers merge but no fingerprint of an answer or
+    of `domain.json`'s inputs, so a folder whose window order it does not change
+    keeps its earlier `domain.json`, with records one answer gave apart merged,
+    until `domain.json` and `domain_coverage.json` are deleted; the next run
+    then merges the saved answers again with no request. Where step 13 moves a
+    window (the gazette and the W-9 among the 11 real runs), `domain.json`'s
+    fingerprint changes and it is merged again on the next run.
+  - Records one answer gives with equal key values get IDs with `$n`, so the IDs
+    of the Afrikaans run's video cards in weeks 4 and 5 change, and the
+    `values_differ` issues that compared them go. Where a window moves, the
+    order of `domain.json`'s `answers` and `inputs.windows`, the root's
+    properties and the value a conflict keeps can change.
+  - Whole-record windows (step 11): every window's text and fingerprint changed,
+    so every saved projection answer made before them is asked again (paid) and
+    every `domain.json` is merged again from new answers. Answer files made
+    earlier match no window, and `WindowInputs` loses the node and heading path
+    they record; `overwrite` empties `projection/`.
   - Window IDs change: `part:` IDs go, and `section:` IDs name top-level
     sections only, so `cost.jsonl` targets, answer records and review issue
     details name other windows than before, and `domain.json` IDs and `$n`
@@ -1280,10 +1310,10 @@ the removed rules.
     that matches them exhaustively needs updating.
   - The projector's and the proposer's instructions are not in any fingerprint
     (`PROMPT_VERSION` stays 1), so a folder made before an instruction change
-    reuses answers made under the old instructions. The accepted real runs and
-    the record-window test no longer show the delivered code; the user's real
-    runs for `AC-038`, `AC-046` and `AC-055` use fresh output folders or
-    `overwrite` (paid).
+    reuses answers made under the old instructions. The accepted real runs, the
+    record-window test and the runs in `pydelity-output/real-0.6.0f/default/` no
+    longer show the delivered code; the user's real runs for `AC-038`, `AC-046`
+    and `AC-055` use fresh output folders or `overwrite` (paid).
 - Projection:
   - Nothing sends back content an answer puts at another node than its unit's,
     such as a parent's field filled from a child's unit: the merge keeps it
@@ -1344,7 +1374,18 @@ the removed rules.
   - Items whose ordering units coincide keep the model's order, so a model that
     lists one table's rows out of order is kept as it gave them.
   - A later answer whose item cites places that earlier items held apart joins
-    the first of them only.
+    the first of them only. Likewise a later answer's record whose key values
+    several records share, which one answer gave apart, joins the first of them
+    in merge order, which may not be the record it continues; such a record has
+    only its key fields to say which it is.
+  - A model that gives one record as two items with equal key values in one
+    answer gets two records with `$n` IDs, each with part of its content. No
+    answer of the 11 real runs did so: keeping such records apart changed only
+    the Afrikaans run's two pairs of distinct cards.
+  - An item that cites page furniture among its window's units, such as its
+    page's tab, still sorts at the start of that page, so it can sort before an
+    earlier item on the page that cites no furniture. Ordering items by their
+    units of the reading flow first changed no array in the 11 real runs.
   - An array that a record's `anyOf` kinds key differently, in any answer, is
     told apart by places, so its records that are split over windows merge only
     when they share identifying places. A schema that tells its kinds apart,
@@ -1453,6 +1494,22 @@ the removed rules.
 - Taking an array's keys from its record's schema node (the earliest chosen
   kind) or from the first `x-key` found: when several kinds fit, that is a
   guess, and a wrong guess merges distinct items and loses one.
+- Merging records with equal key values within one answer too (the rule this
+  revision replaces): it joins records the model gave apart, as the Afrikaans
+  run's two cards that each print the week's title, and keeps one of them only
+  in `values_differ` issues.
+- Having the proposal's default instructions ask for key fields whose values
+  differ between every two items the document prints, else `"position"`: a third
+  proposal rule is a change to the domain schema step beyond the two the scope
+  allows, the model may not follow it, and it does nothing for a user's or an
+  edited schema, which the merge must also take as it is.
+- Ordering a window by its first unit, page furniture included (the rule this
+  revision replaces): furniture sorts at the start of its page, so a window
+  holding a page's marks or footer goes before the windows that page prints
+  first, as the gazette's 告示 before 政令.
+- Ordering array items by their units of the reading flow before page furniture,
+  as windows are: it changed no array in the 11 real runs, so items keep their
+  rule.
 - Keeping the merge order with no sort: the model's order within a window can
   differ from the units' order (Afrikaans week 8's `other_text`). Sorting by the
   earliest identifying place, a place within a unit: the row-major order of

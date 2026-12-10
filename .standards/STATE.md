@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,9 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `USER_REWORK` `From`: `DOCUMENTING` `FailureType`: `ARCHITECTURE`
-`Reason`:
-`User rework before documentation: two records one answer gives apart merge when their key fields are equal, losing two Afrikaans video cards (1.13, 1.16); and a window holding page furniture of an earlier page sorts before windows the page prints first, so the gazette merges 告示 before 政令. See the request's last two additions.`
+`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
+`Frame 2 design done: records one answer gives apart are never one item, keyed or not (a keyed record joins the first group with equal key values holding no item from its window; _settle goes); windows are ordered by their first unit of the reading flow, page furniture only for a window with none. Offline re-merge of the 11 real runs changes only the Afrikaans cards (893 to 895 objects, 4 conflicts to 0) and the gazette's root order. Build step 13 is new. Rerun through REVIEWING_IMPLEMENTATION, then resume DOCUMENTING.`
 
 ## Recovery
 
@@ -47,7 +46,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `DOCUMENTING` `Owner`: `ARCHITECTING` `FailureType`: `ARCHITECTURE`
 `Reason`:
 `User rework: records one answer gives apart are merged by equal key fields, so the Afrikaans run loses video cards 1.13 and 1.16; and windows holding page furniture of an earlier page sort out of reading order, so the gazette merges 告示 before 政令. See the request's last two additions.`
-`ResumeAt`: `DOCUMENTING` `RerunThrough`: `NONE`
+`ResumeAt`: `DOCUMENTING` `RerunThrough`: `REVIEWING_IMPLEMENTATION`
 
 ## Outstanding Obligations
 
