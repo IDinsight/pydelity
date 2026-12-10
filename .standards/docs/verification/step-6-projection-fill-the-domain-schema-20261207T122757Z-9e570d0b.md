@@ -15,47 +15,42 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
   rework from `DOCUMENTING`, owner `ARCHITECTING`, `RerunThrough`
   `REVIEWING_IMPLEMENTATION`, `ResumeAt` `DOCUMENTING`), above frame 1 (final
   review `../reviews/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b/final-deliverable.md#F-005`
-  to `#F-008`, `ResumeAt` `REVIEWING_FINAL`). The rework replaced the
-  per-section windows with whole-record windows that fill the schema from the
-  root (DEV-027) and reworked projection's estimate (DEV-028). The next state is
-  a Reviewer state, so the purpose is `FULL`. This conversation began with the
-  Tester invocation and holds no Developer history; the assessment is
-  reconstructed from persisted files and the repository.
+  to `#F-008`, `ResumeAt` `REVIEWING_FINAL`). After the implementation review
+  passed on the whole-record windows, the user's rework added two merge defects:
+  records one answer gives apart merged by equal key fields (the Afrikaans video
+  cards), and windows holding page furniture of an earlier page sorted out of
+  reading order (the gazette). Architect revised the design and Developer built
+  DEV-029. The next state is a Reviewer state, so the purpose is `FULL`. This
+  conversation began with the Tester invocation and holds no Developer history;
+  the assessment is reconstructed from persisted files and the repository.
 - Scope `.standards/docs/scope/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
   (blob `45b1d59fc25c`, unchanged): AC-001 to AC-036, AC-038, AC-041 to AC-050,
   AC-052 to AC-056; AC-037, AC-039, AC-040 and AC-051 retired.
 - Architecture `.standards/docs/specs/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-  (blob `fbeacfdc6819`, revised in `3f17d9f`): **Placement and windows** (groups
-  by top-level section, size limit of half of `max_output_tokens`, cuts before
-  section headings, context), **Requests**, **Checks** (`shape` sends back only a
-  missing key field among missing properties; every record but the root cites a
-  place), **Merge** (a context heading identifies, page furniture never; ordering
-  only from the window's units), estimate rules under **Pipeline**, and the
-  technical acceptance criteria under AC-001, AC-002, AC-003, AC-011, AC-012,
-  AC-016, AC-017, AC-024 and AC-056.
+  (blob `70548bf48cac`, revised in `9f13966`): **Placement and windows**
+  (windows ordered by their first unit of the reading flow, a window of furniture
+  only by its first unit), **Merge** (items one answer gives are never one item;
+  keyed records join the first group with equal key values holding no item from
+  their windows), decisions 1, 6 and 12, and the technical acceptance criteria
+  under AC-009, AC-010, AC-011 and AC-012. The criterion that kept apart records
+  of `anyOf` kinds keying an array differently was folded into the general rule.
 - Development plan `.standards/docs/development/step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b.md`
-  (blob `4868e18ee32e`), `COMPLETE`, cadence `AFTER_IMPLEMENTATION`,
-  `Current Increment` `NONE`, DEV-001 to DEV-028 `DONE`. This pass assesses
-  DEV-027 and DEV-028.
+  (blob `cc6842e44ad8`), `COMPLETE`, cadence `AFTER_IMPLEMENTATION`,
+  `Current Increment` `NONE`, DEV-001 to DEV-029 `DONE`. This pass assesses
+  DEV-029.
 - Context `.standards/CONTEXT.md` (blob `f1ed59cd42a7`), reviews and
   documentation record: inputs only. User style
   `.standards/user-styles/tester/tony.md` (blob `445769c80e26`).
-- Source: branch `tz6/step6` at HEAD `8f01c90`. Since the last Tester pass
-  (`0822570`), `src` changed in `projecting/merging.py` `89a1ba14f312`,
-  `projecting/places.py` `857ed76ca895`, `projecting/projection.py`
-  `4c1b6a44e21f`, `projecting/prompts.py` `c82b0f24fe31`,
-  `projecting/schemas.py` `79d1326e8ad9`, `projecting/validators.py`
-  `b9159c0aa6e6` (DEV-027 in `8a91c3d`), `costs/budget.py` `a6201d09e128` and
-  `costs/pricing.py` `b64506397fa9` (DEV-028 in `8f01c90`).
-- Tests, uncommitted Tester changes on `8f01c90`: `tests/pydelity/projecting/test_projection.py`
-  (`f3b1f1d5efe0` to `718386aeda08`), `tests/pydelity/projecting/conftest.py`
-  (`d7c935989775` to `2e9f8a3166a3`, docstring only),
-  `tests/pydelity/costs/test_budget.py` (`f1c0e8b4df11` to `b40eb49e4ae0`),
-  `tests/pydelity/test_cli.py` (`70042bc3d4d8` to `3e6671b6cabe`),
-  `tests/pydelity/pipeline/test_runner.py` (`8ae6edc536b8` to `58d015ff0746`),
-  `tests/pydelity/report/test_html.py` (`06d6e4a888c6` to `27b4d86ba32d`) and
-  `tests/fixtures/projection_answers/irs_form_1040a_1965_scan.json`
-  (`7ae7987821a5` to `c921448b948c`). Every other test file as committed.
+- Source: branch `tz6/step6` at HEAD `b06ee86`. Since the last Tester pass
+  (`8f01c90`, tests committed in `b57c550`), `src` changed only in
+  `projecting/merging.py` `4d081492b2c5` (`_groups` keeps one answer's keyed
+  records apart; `_settle` removed) and `projecting/places.py` `bcf5daa723e6`
+  (`_window_position`, the window sort), both in `b06ee86`. The generated
+  reference pages `docs/src/content/docs/reference/projection-checks.md` and
+  `reference/cost-jsonl.md` were committed in `4894f4f` and `b06ee86`.
+- Tests: every test file as committed in `b57c550`, except
+  `tests/pydelity/projecting/test_projection.py` (`718386aeda08` to
+  `3eeaf34a12ff`, uncommitted: the two new scenarios below).
 - Environment: macOS (Darwin 27.2.0), Python 3.13.9 from `.venv`, Node v23.10.0,
   uv with the locked environment. Every model request goes to the local stand-in
   server; no provider call.
@@ -66,47 +61,66 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
 Test paths are under `tests/pydelity/`. "Projection tests" means
 `projecting/test_projection.py`; "long-PDF tests" means
 `test_context_window.py`. Scenario names are listed under **Scenario Budget**.
-Rows marked "reused" rely on earlier passes and on code this rerun does not
-change; every listed test passes on `8f01c90` with the working tree above.
+DEV-029 changes only how `_groups` groups keyed records and the order of
+windows, so rows not marked as new on this pass reuse the evidence of the pass on
+`8f01c90`: their tests pass unchanged on `b06ee86`, and the full suite passes.
+"Fails on" notes give the commit each test was shown to detect a defect on.
 
 | AC / technical criterion | Tests or checks | Disposition and evidence |
 | --- | --- | --- |
-| AC-001 one outcome per unit; each placed unit in one window, its line giving its node (left out only for the root) | Placement test; "unit inside its section's record" | Verified: the placement test's one window gives every unit's node (`/properties/grades` for section units, `/properties/other_text` for the box's unit) and the coverage report gives each uncited unit's window and path; the other test gives the section's node on the notes' lines and the part's node on its own. Both fail on `3f17d9f`. |
-| AC-001 page furniture among a window's units only by its own entry, sent once; other furniture on its pages is context | N1 | Verified: the header and masthead are the `before_first_heading` window's units, the repeated header is not sent, and each window's context lists the other furniture on its pages. Fails on `3f17d9f` (window `part:u-p0000-001`). |
-| AC-001, AC-016 windows by top-level section wherever the reading order prints them; limit only passed by one unit; cuts only before a section heading, except inside a run over the limit; context: headings above the first unit not held, then furniture on its pages | W1; W2; scenario 3; scenario 1 (context of the notes' window); N9; report test (`max_output_tokens` 4000) | Verified. W1: unit A's subsection on page 2, after unit B, is in unit A's window; windows are asked in the order of their first units; each context holds its pages' tabs. W2: 115 printed characters at limit 42 give windows of 24, 42 and 49 characters, cut before "Part A" and inside Part B; contexts `[]`, `[Unit one]`, `[Unit one, Part B]`; the second request says "cut into 3 windows ... this is window 2". W1 and W2 fail on `3f17d9f`. |
-| AC-001, AC-002 content at another node not sent back; missing required property not sent back; a missing key field fails `shape`; a figure's line gives its description | N4 replacement; N3 replacement; scenario 6 replacement; N9 | Verified: a subject from the notes' window, which fills a note, is kept and conflicts with the table's; a missing required description is not sent back; a missing key `grade` is sent back as `shape: at /grades/0, the object has no "grade"` without naming the missing subject. Each fails on `3f17d9f`. |
-| AC-002 `domain.json` always written; nullable required properties filled; other validation failures listed | N3 replacement (`caption` null, `description` listed); N9 (`minutes`); page-tab test (`title`) | Verified: each lists exactly the expected `domain_invalid` issue. |
-| AC-003, AC-007 the root may cite nothing; any other record must cite | Scenario 17; the heading test (V1) | Verified: roots without citations pass across the projection tests; scenario 17 sends back a grade with no citation. While rewriting V1 its grades, which cited nothing, were sent back by `citations` until they cited their lines (test mistake corrected). |
-| AC-004, AC-005, AC-006, AC-008, AC-009, AC-010 | Tests as in the last pass | Verified: every projection test passes on HEAD; the merge, check and file code they cover is changed only where the rows above say. |
-| AC-011 identifying places: window units and context headings, never furniture | Scenario 1 replacement; page-tab test (N6 setup); N9 | Verified: the table's and the notes' items for the "Grades" heading, a unit of the first window and the context of the second, are one item; two lessons on page 2 citing only the same page tab stay apart; the cut activity joins through its heading. Each fails on `3f17d9f`. |
-| AC-012 order: ordering unit from the window's own units; context headings and furniture outside the window never set it | M2/M3 replacement; page-tab test | Verified: a row given before its heading in one answer sorts after it; the notes' item citing the context heading sorts at its own line after the table's row; the contents' lesson sorts between Lesson 1 and Lesson 2. |
-| AC-013 no furniture in the coverage report | N1 | Verified. |
-| AC-014, AC-015, AC-016, AC-018, AC-019, AC-020, AC-021, AC-022, AC-023, AC-025, AC-026, AC-027, AC-028, AC-029, AC-030 | Tests as in the last pass, with the CLI, runner and report tests updated for one IRS window | Verified: the suite passes; the updated tests assert one projector request, its estimate (3 requests) and summary line, its verifier request and the report's counts. |
-| AC-017 no walk, check, merge, fill or validation raises; default limit 64,000 printed characters | Suite; inspection of `config/schemas.py` (`max_output_tokens` default 128,000) and `projection.py` `_window_limit`; W2 | Verified: no projection test raises; the limit is `max_output_tokens // 2`, which W2 runs at 84 (42 exactly fills its second window), so the default gives 64,000. |
-| AC-024 estimate: projection line exactly when projection runs; answer from printed characters; shared part as a cache read after the first `concurrent_requests` | E1 (2 rows); `costs/test_budget.py::test_the_estimate_covers_the_later_steps_and_their_verifiers_only_when_they_run` | Verified: E1 gives exactly 0.143 USD and 9 requests, and with the verifier 0.404 USD and 21, from prices under `advanced.models`. Pricing the shared part of the third window asked at the input price would give 0.152, and not capping the third window's answer at `max_output_tokens` 0.153. |
-| AC-031 reference pages | `just lint` | Pending Documenter's rerun, then final review: `just lint` regenerates `docs/src/content/docs/reference/projection-checks.md` and `reference/cost-jsonl.md` (the new `TYPICAL_WINDOW_OUTPUT_TOKENS` of 1,000) from the changed docstrings; both were restored to HEAD (Documenter's files). |
-| AC-032 docs guide; package description | `just build` | Guide pending Documenter; description passes the length check. |
-| AC-033 mocked providers | All projection, proposal and long-PDF tests | Verified. |
-| AC-034 quality gates | `just lint`, `just test`, `just build`, `prek` | Verified on `8f01c90` with the working tree above: each exits 0. |
-| AC-035 neutrality | 1,033 added lines of `git diff 2dfadf7 HEAD -- src` and `git diff HEAD -- tests` | Verified: no language, document type or writing direction is named. |
+| AC-001 one outcome per unit; each placed unit in one window, its line giving its node (left out only for the root) | Placement test; "unit inside its section's record" | Verified (reused): the placement test's one window gives every unit's node and the coverage report gives each uncited unit's window and path; the other test gives the section's node on the notes' lines and the part's node on its own. Both fail on `3f17d9f`. |
+| AC-001 page furniture among a window's units only by its own entry, sent once; other furniture on its pages is context | N1 | Verified (reused): the header and masthead are the `before_first_heading` window's units, the repeated header is not sent, and each window's context lists the other furniture on its pages. Fails on `3f17d9f`. |
+| AC-001, AC-016 windows by top-level section wherever the reading order prints them; limit only passed by one unit; cuts only before a section heading, except inside a run over the limit; context: headings above the first unit not held, then furniture on its pages | W1; W2; scenario 3; scenario 1; N9; report test (`max_output_tokens` 4000) | Verified (reused): W1 puts unit A's later subsection in unit A's window; W2 cuts 115 printed characters at limit 42 into windows of 24, 42 and 49 characters with the expected contexts and piece line. W1 and W2 fail on `3f17d9f`. |
+| AC-001, AC-002 content at another node not sent back; missing required property not sent back; a missing key field fails `shape`; a figure's line gives its description | N4; N3; scenario 6; N9 | Verified (reused). Each fails on `3f17d9f`. |
+| AC-002 `domain.json` always written; nullable required properties filled; other validation failures listed | N3; N9; page-tab test | Verified (reused): each lists exactly the expected `domain_invalid` issue. |
+| AC-003, AC-007 the root may cite nothing; any other record must cite | Scenario 17; V1 | Verified (reused). |
+| AC-004, AC-005, AC-006, AC-008 | Tests as in earlier passes | Verified (reused): every projection test passes on `b06ee86`. |
+| AC-009, AC-010 two records of one array that one answer gives with equal key values are two objects with IDs told apart by `$n`, each with its own values and citations, and no `values_differ` compares them; another answer's record with those key values merges into the first of them; merging one answer alone gives every record it holds | K1 (new) | Verified: the table's answer gives two grades keyed "Grade" (rows 1 and 2), the notes' answer one more. `domain.json` holds two grades, `["grades",{"$n":1,"grade":"Grade"}]` with "Reading" and the note, and `$n` 2 with "Maths", each citing its own row's places (the first also the note's line), with no issue and no conflict. Fails on `9f13966` (before DEV-029): one grade, the first answer's two records already merged. |
+| AC-009, AC-010 key paths and IDs unique within each array; keyed merge across answers, `null` giving way, lists combined, `values_differ` for the rest | Scenario 2 and the merge tests of earlier passes | Verified (reused): records with equal keys from different answers still merge (scenario 2's Grade 3 object, with its `values_differ` issue). |
+| AC-010, AC-011, AC-015 records merge by key fields only where every array node gives the same `x-key`; items of one answer are never one item | The two `anyOf` steps tests; K1; the position-keyed tests | Verified: the steps of one answer stay two (reused); K1 extends the rule to keyed records of one answer. |
+| AC-011 identifying places: window units and context headings, never furniture | Scenario 1; page-tab test; N9 | Verified (reused). Each fails on `3f17d9f`. |
+| AC-012 windows, the answer records in `domain.json` and the merge follow each window's first unit of the reading flow; a window holding furniture of a page before its first unit of the reading flow never sorts before an earlier section; a window of furniture only sorts by its first unit | W3 (new); N1 | Verified. W3: one page prints "Orders", "Notices" and layout marks, which their own entry sends and whose section is the notices. The notices' window lists the marks before its heading, yet with `concurrent_requests` 1 the orders' window is asked first, `domain.json`'s answers follow it, and the root's properties are `orders`, `marks`, `notices`. Fails on `9f13966`: the notices' window is asked first. N1 (reused): the furniture-only `before_first_heading` window still comes first. |
+| AC-012 array order: ordering unit from the window's own units; context headings and furniture outside the window never set it; ties keep the merge order | M2/M3; page-tab test; scenario 2; K1 | Verified: K1's two grades start in the table's unit and keep the answer's order (reused rows pass unchanged). |
+| AC-013 no furniture in the coverage report | N1 | Verified (reused). |
+| AC-014, AC-015, AC-016, AC-018, AC-019, AC-020, AC-021, AC-022, AC-023, AC-025, AC-026, AC-027, AC-028, AC-029, AC-030 | Tests as in the last pass | Verified (reused): the suite passes on `b06ee86`. |
+| AC-017 no walk, check, merge, fill or validation raises; default limit 64,000 printed characters | Suite; W2 | Verified (reused): no projection test raises, K1 and W3 included. |
+| AC-024 estimate | E1; `costs/test_budget.py` | Verified (reused): `costs/` and the estimate are unchanged by DEV-029. |
+| AC-031 reference pages; CI's check for stale generated pages | `just lint` | Generated pages current: `just lint` regenerates `reference/projection-checks.md` and `reference/cost-jsonl.md` with no change from `b06ee86`. Their content stays pending Documenter's rerun, then final review. |
+| AC-032 docs guide; package description | `just build` | Guide pending Documenter; the description passes the length check. |
+| AC-033 mocked providers | All projection, proposal and long-PDF tests | Verified: K1 and W3 use the stand-in only. |
+| AC-034 quality gates | `just lint`, `just test`, `just build`, `prek` | Verified on `b06ee86` with the working tree above: each exits 0. |
+| AC-035 neutrality | 275 added lines of `git diff b57c550 HEAD -- src` and `git diff -- tests` | Verified: no language, document type or writing direction is named. |
 | AC-036 no process terms | The same lines | Verified: no plan, acceptance or finding IDs, role or cycle terms, step numbers, dates or decision notes. |
 | AC-038, AC-046 real runs | None in this phase | Pending the user. |
-| AC-041, AC-042, AC-043, AC-045, AC-047, AC-048, AC-049, AC-050 | Long-PDF tests; earlier inspection | Verified (reused: their code is unchanged since the last pass). |
+| AC-041, AC-042, AC-043, AC-045, AC-047, AC-048, AC-049, AC-050 | Long-PDF tests; earlier inspection | Verified (reused: their code is unchanged). |
 | AC-044 docs for requests too long | None in this phase | Pending Documenter and final review. |
 | AC-052, AC-053 proposal rules | P1; P2; P3 | Verified (reused: `proposing/` unchanged). |
 | AC-054 domain schema guide | None in this phase | Pending Documenter, then final review. |
 | AC-055 real runs with the default instructions | None in this phase | Pending the user's real runs and acceptance, with spend from `cost.jsonl`. |
-| AC-056 a heading copied into the holding record's `x-verbatim` field passes and cites the heading | V1 (heading test) | Verified: each grade's `notes_heading` and the root's `title`, copied from the notes' heading, pass every check with no request sent back, and each `strings` entry cites the heading on page 2. Fails on `3f17d9f` (the root's title is sent back). |
-| AC-056 projector instructions | Inspection of `projecting/prompts.py` `c82b0f24fe31` (`_ANSWER`) | Verified by inspection: the heading goes, copied or quoted, in the field the holding object has for it and in no item of the list, and no item is made only to hold it. |
+| AC-056 a heading copied into the holding record's `x-verbatim` field passes and cites the heading; projector instructions | V1; inspection of `projecting/prompts.py` (unchanged) | Verified (reused). |
 
 ## Scenario Budget
 
 Allocations from earlier passes stand (scenarios 1 to 19, N1 to N9, T1, V1 to
-V3, M1 to M3, P1 to P3 and the earlier ones in the table), including the
-scenarios this pass removes.
+V3, M1 to M3, P1 to P3, E1, W1, W2 and the earlier ones in the table), including
+removed scenarios.
 
-Replaced within their allocations, because DEV-027 replaced the behavior their
-old evidence asserted:
+New on the pass on `b06ee86` (DEV-029), by a targeted increase the user approved
+on 2026-12-10 after `projecting/merging.py` and `projecting/places.py` reached
+their earlier limits. No existing scenario was replaced: DEV-029 invalidated no
+earlier evidence.
+
+| # | Scenario | Criterion | Files charged |
+| --- | --- | --- | --- |
+| K1 | One answer gives two records with equal key values: two objects with `$n` IDs, own values and citations, no conflict; a later answer's record with that key joins the first | AC-009, AC-010, AC-011 | `merging.py` (+1) |
+| W3 | A window holding page furniture that sorts before its first unit of the reading flow is asked and merged after the section the page prints first | AC-012 | `places.py` (+1) |
+
+Tests: K1 is
+`test_records_one_answer_gives_with_one_key_stay_two_and_a_later_one_joins_the_first`;
+W3 `test_a_window_holding_marks_printed_at_its_page_s_end_follows_the_earlier_section`.
+
+On the pass on `8f01c90`, these were replaced within their allocations, because
+DEV-027 replaced the behavior their old evidence asserted:
 
 - Placement test: one window now holds the box's units, and every line gives
   its node (the old test asserted a separate `part:` window).
@@ -144,7 +158,7 @@ Removed, as their rules no longer exist (allocations stay spent): V3
 lessons), N5/N7 (a record above a nested window joins through the heading it
 cites) and N8 (a keyed record's next heading as context).
 
-New on this pass, within the default limit (no earlier allocation):
+New on the pass on `8f01c90`, within the default limit (no earlier allocation):
 
 | # | Scenario | Criterion | Files charged |
 | --- | --- | --- | --- |
@@ -163,9 +177,9 @@ W2 `test_a_section_over_the_size_limit_is_cut_before_its_headings_and_packed_in_
 
 | Source file | Reused coverage | Active-change allocations | User additions |
 | --- | --- | --- | --- |
-| `projecting/merging.py` | none | 22 (unchanged count; replacements above) | +17 (to 22) approved earlier |
+| `projecting/merging.py` | none | 23: the 22 of earlier passes; K1 | +18 (to 23): +17 approved earlier; +1 approved 2026-12-10 for K1 |
 | `projecting/validators.py` | none | 21 (unchanged count; replacements above) | +16 (to 21) approved earlier |
-| `projecting/places.py` | none | 15: the 13 of the last pass; W1; W2 | +10 (to 15): +8 approved earlier; +2 approved 2026-12-10 for W1, W2 |
+| `projecting/places.py` | none | 16: the 13 of earlier passes; W1; W2; W3 | +11 (to 16): +8 approved earlier; +2 approved 2026-12-10 for W1, W2; +1 approved 2026-12-10 for W3 |
 | `projecting/projection.py` | none | 8: the 7 of the last pass; W2 | +3 (to 8): +2 approved earlier; +1 approved 2026-12-10 for W2 |
 | `projecting/prompts.py` | none | 8: the 7 of the last pass; W2; the instruction sentences by inspection | +3 (to 8): +2 approved earlier; +1 approved 2026-12-10 for W2 |
 | `projecting/schemas.py` | existing projection tests | none | NONE |
@@ -189,89 +203,80 @@ pass on `0822570` (T1, V1 to V3, M1 to M3, P1 to P3; that report is in
 
 ## Execution Evidence
 
-### Rerun on `8f01c90` (current)
+### Rerun on `b06ee86` (current)
 
-All commands from `/Users/tzz/Projects/private/idi/pydelity` on `8f01c90` with
+All commands from `/Users/tzz/Projects/private/idi/pydelity` on `b06ee86` with
 the working tree above, 2026-12-10. Scratch files under
-`/private/tmp/claude-501/s/347870652056/scratchpad/`.
+`/private/tmp/claude-501/s/954677280028/scratchpad/`.
 
 - `node .standards/bin/check.mjs` on entry: passed.
 - Baseline before any Tester change: `.venv/bin/pytest --numprocesses auto -q -p
-  no:randomly -p no:cacheprovider tests`: 522 passed, 26 failed, the 26 tests
-  the development plan's DEV-027 evidence lists (16 projection tests, 6 CLI
-  cases, 2 runner and 2 report tests), each asserting replaced behavior.
-- Test mistakes corrected while writing: the lessons' requests run at once, so
-  their order is compared sorted; V1's grades cited nothing and were sent back
-  by `citations` until they cited their lines; the CLI summary counts reviewed
-  windows as "1 reviewed by the verifier".
-- Test validity, each run with `src` from an earlier commit (`git archive
-  <commit> src` into the scratchpad, `PYTHONPATH`):
-  - `3f17d9f` (before DEV-027), the projection, CLI, runner and report tests:
-    22 failed, 72 passed. Every replaced or new projection test fails (W1 gets
-    a third window for unit A's subsection, W2 one window with no cut, N4 and
-    N3 are sent back, the heading test sends back the root's title, the furniture
-    window is `part:u-p0000-001`), and so do the 10 CLI, runner and report cases.
-  - `8a91c3d` (before DEV-028), E1: fails on the old `WindowRequestSize` fields.
-    The amounts pin each rule, as the AC-024 row shows.
-- Full suite: `.venv/bin/pytest --numprocesses auto -q -p no:randomly -p
-  no:cacheprovider tests`: 548 passed.
+  no:randomly -p no:cacheprovider tests`: 548 passed. No existing test asserted
+  the merge of equal keys within one answer or the old window order, matching
+  the plan's DEV-029 evidence.
+- Test mistakes corrected while writing: W3's `list(domain.value)` failed `ty`
+  until the value was asserted to be a dict, and `ruff format` rewrapped one
+  line.
+- Test validity: `git archive 9f13966 src` into the scratchpad, run with
+  `PYTHONPATH` (`pydelity.__file__` checked to be the archived copy):
+  - K1 and W3: both fail. K1 gets one grade (the first answer's two records
+    merged); W3 gets `section:u-p0000-003` asked first.
+  - Full suite on that code: 2 failed (K1, W3), 548 passed.
+- Full suite on `b06ee86`: 550 passed.
 - `.venv/bin/ruff check tests`, `.venv/bin/ruff format --check tests` and
   `.venv/bin/ty check tests`: passed.
 - Quality gates, outside the session's command sandbox (the sandbox denies
-  uv's cache, `~/.cache/uv`):
-  - `just lint`: exit 0 (ruff, ty, interrogate 100%, markdownlint, zizmor; four
-    STANDARDS records left unformatted by Prettier, this report among them). It
-    regenerated `docs/src/content/docs/reference/projection-checks.md` (112
-    lines changed) and `reference/cost-jsonl.md` (12); both Documenter files
-    were restored to HEAD.
-  - `just test`: exit 0. 548 passed; the docstring examples 83 passed, 1
-    skipped; coverage 95%.
+  uv's cache, `~/.cache/uv`; `just lint` inside it failed with "Could not
+  acquire lock"):
+  - `just lint`: exit 0 (ruff, ty, interrogate 100%, markdownlint, zizmor with
+    no findings; four STANDARDS records left unformatted by Prettier, this
+    report among them). It left the generated reference pages unchanged.
+  - `just test`: exit 0. 550 passed; the docstring examples 84 passed, 1
+    skipped (the new `_groups` example included); coverage 95%.
   - `just build`: exit 0. `twine check --strict` passed for the wheel and the
     sdist, and the description length check passed.
   - `uv run --locked prek run --all-files --show-diff-on-failure`: exit 0.
-- Searches on the 1,033 added lines of `git diff 2dfadf7 HEAD -- src` and
-  `git diff HEAD -- tests` for process terms, and named languages, document
-  types or writing directions: none.
+- Searches of the 275 added lines of `git diff b57c550 HEAD -- src` and
+  `git diff -- tests` for process terms, and named languages, document types or
+  writing directions: none.
+- Developer's claims: the plan's DEV-029 evidence (548 passed, no test asserting
+  the old behavior, the offline re-merge of the 12 real runs) was read as claims
+  only. The real-run re-merge was not repeated; K1 and W3 reproduce the
+  Afrikaans and gazette defects on the grades-sized documents.
 - `node .standards/bin/check.mjs` after this report and the handoff in
   `STATE.md`: see **Resume or Handoff**.
-- Developer's claims: the plan's DEV-027 list of 26 failing tests matches the
-  baseline; its self-checks and scratch runs were read as claims only.
 
-Superseded by this rerun: the full-suite, gate and validity results on
-`0822570` and earlier, which ran the replaced tests on the replaced code.
+Superseded by this rerun: the full-suite and gate results on `8f01c90` (548
+passed), which ran before DEV-029. Their test-validity results on `3f17d9f` and
+`8a91c3d` still stand for the tests they covered, which DEV-029 does not change.
 
 ## Open Findings and Dependencies
 
 - No implementation, upstream or verification defect is open.
-- The open point of the last pass (which records may take a heading when an
-  answer gives no target) no longer applies: DEV-027 removed the holding
-  record's heading exception, and `shape` no longer sends back content above the
-  unit's node.
-- AC-031 (the two regenerated reference pages), AC-032 (guide), AC-044, AC-054:
-  pending Documenter's rerun, then final review. AC-038, AC-046, AC-055:
-  pending the user's real runs, owner the user during final review, evidence the
-  runs' outputs and `cost.jsonl`.
+- The targeted increase for K1 and W3 was asked in `Active Work.BlockedOn`,
+  approved by the user on 2026-12-10 and cleared.
+- AC-031 (content of the reference pages), AC-032 (guide), AC-044, AC-054:
+  pending Documenter's rerun, then final review. AC-038, AC-046, AC-055: pending
+  the user's real runs, owner the user during final review, evidence the runs'
+  outputs and `cost.jsonl`.
 
 ## Resume or Handoff
 
-Conclusion: full verification `COMPLETE` on `8f01c90` with the Tester changes
+Conclusion: full verification `COMPLETE` on `b06ee86` with the Tester change
 above (purpose `FULL`, target `NONE`). Every current AC and design criterion is
 verified or pending a later role as listed above; no implementation, upstream
 or verification defect is open, and no Tester-owned obligation or user question
-remains (the targeted increase was asked in `Active Work.BlockedOn`, approved
-and cleared).
+remains.
 
 Handoff: forward to implementation Reviewer (`TESTING` to
 `REVIEWING_IMPLEMENTATION`, review kind `IMPLEMENTATION`), the last rerun state
 of recovery frame 2, whose `ResumeAt` is `DOCUMENTING`; frame 1 stays below it
-with `ResumeAt` `REVIEWING_FINAL`. For Reviewer: DEV-027 (`8a91c3d`) and DEV-028
-(`8f01c90`) are the changed implementation; the test changes are uncommitted on
-`8f01c90` until the user commits them; the evidence is under **Execution
-Evidence**. Documenter's rerun must regenerate the two reference pages with
-`just lint` (AC-031).
+with `ResumeAt` `REVIEWING_FINAL`. For Reviewer: DEV-029 (`b06ee86`) is the
+changed implementation; the two new tests are uncommitted on `b06ee86` until the
+user commits them; the evidence is under **Execution Evidence**.
 
-History: the passes on `1a3570b`, `f2e9f39`, `55354b7`, `53d0b91`, `7dde2b1` and
-`0822570` completed earlier.
+History: the passes on `1a3570b`, `f2e9f39`, `55354b7`, `53d0b91`, `7dde2b1`,
+`0822570` and `8f01c90` completed earlier.
 
 ### Suspended Assignment 2
 

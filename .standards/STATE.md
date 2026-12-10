@@ -1,7 +1,8 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
+`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
+`PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +28,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
-`Frame 2 rerun: DEV-029 done and the plan COMPLETE. Records one answer gives apart stay apart, keyed or not (_settle removed), and windows follow their first unit of the reading flow. Full verification next, then implementation review, before DOCUMENTING resumes.`
+`Kind`: `FORWARD` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
+`Frame 2 rerun: full verification COMPLETE on b06ee86 with two new projection tests (one answer's keyed records stay apart; windows follow their first unit of the reading flow). Implementation review next, the last rerun state before DOCUMENTING resumes.`
 
 ## Recovery
 

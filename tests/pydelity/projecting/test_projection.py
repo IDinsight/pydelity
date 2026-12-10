@@ -2353,6 +2353,72 @@ def test_steps_keyed_by_name_in_one_window_and_by_position_in_another_are_kept_a
     assert coverage.conflicts == []
 
 
+def test_records_one_answer_gives_with_one_key_stay_two_and_a_later_one_joins_the_first(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """Two grades the table's answer gives with one key are two objects.
+
+    The table's answer gives each row as a grade whose key quotes "Grade" from the
+    row's first cell. The model gave them apart, so they stay two objects, each with
+    its own subject and citations, told apart in their IDs by ``$n``, and no
+    conflict compares their subjects. The notes' answer gives a grade with the same
+    key and a note, which joins the first of the two.
+    """
+
+    def grade(row: str) -> dict[str, object]:
+        """Write a grade from a table row, its key quoted from the row's first cell."""
+
+        return {
+            "$cites": [f"u-p0000-002/{row}"],
+            "grade": {"from": [f"u-p0000-002/{row}/c0"], "quote": "Grade"},
+            "subject": {"copy": f"u-p0000-002/{row}/c1"},
+        }
+
+    grades_pdf(
+        projection_answers={
+            _FIRST: {"value": {"grades": [grade("r1"), grade("r2")]}},
+            _SECOND: {
+                "value": {
+                    "grades": [
+                        {
+                            "$cites": ["u-p0001-003"],
+                            "grade": {"from": ["u-p0001-003"], "quote": "Grade"},
+                            "note": {"copy": "u-p0001-003"},
+                        }
+                    ]
+                }
+            },
+        }
+    )
+
+    domain, coverage = _loaded()
+    assert domain.value == {
+        "grades": [
+            {"grade": "Grade", "note": "Grade 3 reads aloud.", "subject": "Reading"},
+            {"grade": "Grade", "subject": "Maths"},
+        ]
+    }
+    assert [item.id for item in domain.objects[1:]] == [
+        '["grades",{"$n":1,"grade":"Grade"}]',
+        '["grades",{"$n":2,"grade":"Grade"}]',
+    ]
+    assert [_citations(item) for item in domain.objects[1:]] == [
+        [
+            ("u-p0000-002/r1", [0]),
+            ("u-p0000-002/r1/c0", [0]),
+            ("u-p0000-002/r1/c1", [0]),
+            ("u-p0001-003", [1]),
+        ],
+        [
+            ("u-p0000-002/r2", [0]),
+            ("u-p0000-002/r2/c0", [0]),
+            ("u-p0000-002/r2/c1", [0]),
+        ],
+    ]
+    assert domain.issues == []
+    assert coverage.conflicts == []
+
+
 def test_a_record_above_the_window_in_an_array_with_no_x_key_must_cite_a_place(
     grades_pdf: Callable[..., MockProviders],
 ) -> None:
@@ -3226,3 +3292,115 @@ def test_a_section_over_the_size_limit_is_cut_before_its_headings_and_packed_in_
         "Other requests fill the others." in text
         for text in requests[f"{_FIRST}#2"].texts
     )
+
+
+def test_a_window_holding_marks_printed_at_its_page_s_end_follows_the_earlier_section(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+) -> None:
+    """A section's window is asked and merged by its first unit of the reading flow.
+
+    The page prints the orders section, then the notices section, then layout marks,
+    which are page furniture. The marks' own entry sends them, and their section is
+    the notices, where the page ended. Page furniture sorts at the start of its
+    page, so the notices' window holds the marks before its heading. It still goes
+    after the orders' window, which the page prints first, so the requests, the
+    answers in ``domain.json`` and the root's properties follow the orders first.
+    """
+
+    Path("schema.json").write_text(
+        json.dumps(
+            {
+                "additionalProperties": False,
+                "properties": {
+                    "marks": _COPIED,
+                    "notices": {"items": _COPIED, "type": "array"},
+                    "orders": {"items": _COPIED, "type": "array"},
+                },
+                "required": ["marks", "notices", "orders"],
+                "type": "object",
+            }
+        ),
+        encoding="utf-8",
+    )
+    heading = {"label": "Heading", "role": "heading"}
+    mock, _ = assemble_pdf(
+        [
+            page_answer(
+                page_item(text="Orders", **heading),
+                page_item(text="Order one."),
+                page_item(text="Notices", **heading),
+                page_item(text="Notice one."),
+                page_item(label="Page furniture", role="artifact", text="o > o"),
+            )
+        ],
+        mapping_answers=[
+            {
+                "before_first_heading": None,
+                "parts": [{"id": "u-p0000-005", "path": "/properties/marks"}],
+                "sections": [
+                    {
+                        "path": "/properties/orders",
+                        "reason": None,
+                        "unit": "u-p0000-001",
+                    },
+                    {
+                        "path": "/properties/notices",
+                        "reason": None,
+                        "unit": "u-p0000-003",
+                    },
+                ],
+            }
+        ],
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [
+                    {"parent": None, "unit": "u-p0000-001"},
+                    {"parent": None, "unit": "u-p0000-003"},
+                ],
+                "unmatched": [],
+            }
+        ],
+        projection_answers={
+            "section:u-p0000-001": {"value": {"orders": [{"copy": "u-p0000-002"}]}},
+            "section:u-p0000-003": {
+                "value": {
+                    "marks": {"copy": "u-p0000-005"},
+                    "notices": [{"copy": "u-p0000-004"}],
+                }
+            },
+        },
+        run={
+            "advanced": {"projection": {"concurrent_requests": 1}},
+            "schema": "schema.json",
+        },
+    )
+
+    assert _projection_requests(mock) == [
+        "projector section:u-p0000-001",
+        "projector section:u-p0000-003",
+    ]
+    (request,) = (
+        request for request in mock.requests if request.target == "section:u-p0000-003"
+    )
+    _, units = _window_lines(request)
+    assert [line["unit"] for line in units] == [
+        "u-p0000-005",
+        "u-p0000-003",
+        "u-p0000-004",
+    ]
+    domain, _ = _loaded()
+    assert [answer.target for answer in domain.answers] == [
+        "section:u-p0000-001",
+        "section:u-p0000-003",
+    ]
+    assert isinstance(domain.value, dict)
+    assert list(domain.value) == ["orders", "marks", "notices"]
+    assert domain.value == {
+        "marks": "o > o",
+        "notices": ["Notice one."],
+        "orders": ["Order one."],
+    }
+    assert domain.issues == []
