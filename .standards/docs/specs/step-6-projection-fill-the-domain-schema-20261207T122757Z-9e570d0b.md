@@ -99,6 +99,17 @@ Cycle: step-6-projection-fill-the-domain-schema-20261207T122757Z-9e570d0b
   and only the coverage report would show it. List headings followed by text of
   their own are common (26 in the Afrikaans run, 14 in IMNCI, 6 in CAPS, 4 in
   gpf_reading, 2 in the W-9).
+- A fourth rework keeps such headings as their records' titles. Each of those
+  sections is a record of its own: the W-9's "General Instructions", in
+  `instructions` keyed by `heading`, holds two paragraphs of introduction, and
+  its subsections name it as their `parent_heading`. Read literally, the heading
+  clause would give the root a field for it, since it is printed above its
+  subsections, and projection would then keep it out of its record and key the
+  introduction from the next heading in the context ("What's New"), as gpf's
+  "TABLE 5…" took Grade 1's title. The sections the clause is for print no text
+  of their own: gpf_reading's "Contributors", "TABLE 3…", "TABLE 4…", "TABLE 5…"
+  and "APPENDIX C…" and the Wolof guide's "Apprentissages ponctuels — …" are
+  followed directly by their subsections' headings.
 - What the runs show: the gazette's notes place a category heading section
   ("政令") at the cabinet orders' items, before the subsection that prints the
   order's number, and place the running header and masthead (page furniture) at
@@ -1083,9 +1094,12 @@ what **Walking an answer** finds.
   outside the list's or table's items, a string with `"x-verbatim": true`, so
   that no item has to hold the heading. A heading that already fills a field
   outside the items, such as the title of the record that holds the list or
-  table, gets no second field. The section such a heading starts is still mapped
-  to the node its content fills, by the entry rules as they are; projection
-  fills the heading's field by the heading rule of **Checks**.
+  table, gets no second field. A heading whose section prints text of its own
+  before its list or table or before its subsections, such as an introduction,
+  titles a record of its own: it stays that record's title and gets no field on
+  the object that holds the list or table. The section such a heading starts is
+  still mapped to the node its content fills, by the entry rules as they are;
+  projection fills the heading's field by the heading rule of **Checks**.
 - The words are Developer's. They name no language, document type, writing
   direction or one document's content; an example names only the shape of a
   field, such as one field per language named for its language. The user's
@@ -1119,8 +1133,9 @@ what **Walking an answer** finds.
   item's windows gave it, then the model's order). The domain schema guide says
   how a proposal treats text printed in more than one language or place and a
   heading printed above a list or table, including that a value printed in more
-  than one place keeps a field in each record type it belongs to and that a
-  heading that already has a field gets no second one (`AC-054`).
+  than one place keeps a field in each record type it belongs to, that a heading
+  that already has a field gets no second one, and that a heading whose section
+  prints text of its own stays its record's title (`AC-054`).
 
 ### Test seams
 
@@ -1243,7 +1258,9 @@ what **Walking an answer** finds.
   rule names a language, document type or writing direction. The two-place
   clause says that a value printed in more than one place keeps a field in each
   record type it belongs to, and the heading clause gives no second field to a
-  heading that already fills one outside the items.
+  heading that already fills one outside the items, and no field on the object
+  that holds the list to a heading whose section prints text of its own before
+  its list, table or subsections, which stays its record's title.
 - `AC-010`, `AC-011`, `AC-015`: records of an array merge by key fields only
   when every array node of that array, in every answer that gives it records,
   gives the same `x-key` naming fields. Under `anyOf` record kinds that key the
@@ -1489,6 +1506,11 @@ Tests, the stand-in's too-long rejection and canned answers are Tester's
     whether the instruction holds. A model that reads it too broadly and makes
     no item for the window's other content leaves that content uncited, seen
     only in the coverage report, since the heading's copy cites the window.
+  - A proposal that still gives the holding object a field for a heading whose
+    section prints text of its own takes that heading out of its record in
+    projection: in a list keyed by the heading, as the W-9's `instructions`, the
+    introduction joins the next record by the key in the context. Only the
+    proposal's instructions prevent it.
 - Pushed item kept for later: plain versions and translations of part of a text.
 
 ## Alternatives
