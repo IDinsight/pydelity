@@ -7,8 +7,8 @@ Cycle: add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb
 
 `Cycle`: `add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -105,7 +105,7 @@ SHA-256 `500bf4bf159d436a0d500d86c2c0a3f21e408754676a1fa831c819f7341623bd`):
 
 ### DEV-002 — The walkthrough notebook
 
-`Status`: `PENDING` `Depends On`: `DEV-001` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-001` `Acceptance`:
 `AC-001, AC-002, AC-003, AC-004, AC-005, AC-013`
 
 **Goal**
@@ -163,12 +163,76 @@ committed").
   `python scripts/smoke_installed_wheel.py`. `git status` shows no new files
   outside the planned ones.
 
+Evidence, 2026-12-10, from the repository root on `tz6/examples` at `42ecb6f`
+(DEV-001 committed) plus the uncommitted DEV-002 changes
+(`examples/walkthrough.ipynb` SHA-256
+`34b08e018fcb455c0d47696842e4b1328131120d99821246a66b779ec11d4836`, `.gitignore`
+SHA-256 `e8843ab08ac748812383f73de899a0a8f163b5555bb9486e7512ec9a6563f801`):
+
+- Stand-in run (scratch runner, not committed). It copied the notebook to
+  `<tmp>/examples/` and the PDF to `<tmp>/tests/fixtures/pdfs/`, started
+  `MockProviders` with the IRS PDF's survey, page, break, assembly, schema and
+  projection answers (as the `canned_answers` fixture reads them), put the
+  stand-in's `environment()` in the process environment, pointed `JUPYTER_PATH`,
+  `JUPYTER_DATA_DIR`, `JUPYTER_RUNTIME_DIR` and `IPYTHONDIR` at the temporary
+  folder, and ran the notebook with
+  `nbclient.NotebookClient(allow_errors=False, kernel_name=<a kernelspec whose argv is .venv's python -m ipykernel_launcher>, resources={"metadata": {"path": "<tmp>/examples"}}, startup_timeout=60, timeout=120)`.
+  Every cell ran without an error. The request log was one upload and 10 model
+  requests, each with status 200, equal to `EXPECTED_REQUESTS`. The output
+  folder was `<tmp>/examples/pydelity-output/irs_form_1040a_1965_scan/`, and the
+  temporary folder was removed afterwards.
+- What the cells showed on the stand-in: the estimate's seven steps on
+  `anthropic:claude-opus-5-5` (likely total $1.4036, spent $0.0000); the
+  survey's language `en`, five labels, "no printed numbers" for pages 1 to 2 and
+  one continuation note; 20 items on page 1 and 11 on page 2 (fields with their
+  prompts and `(blank)` values, the dependents table as "a table with 3 rows");
+  the one break, "content continues: False", with its reason; 31 units from 2
+  pages and a two-heading outline; five texts with their `[fr]` translations;
+  `schema_source` `proposed`, the schema's first 30 lines and the two sections'
+  schema paths; the domain's first 30 lines and the first five objects'
+  citations; a cost table of 10 requests by step, total $0.2400 (the stand-in's
+  token counts).
+- Committed file, read with nbformat 5.11.1: `nbformat.validate` passed;
+  nbformat 4.5; 25 cells, 12 of them code; every code cell's `outputs` empty and
+  `execution_count` null; every cell's metadata empty; notebook metadata only
+  `kernelspec` (`python3`, `Python 3`, `python`) and `language_info` (`python`).
+- `rg -i` over the notebook for `step [0-9]`, `AC-[0-9]`, `DEV-[0-9]`, `sk-`,
+  `cycle`, `standards` and `decided`: no matches. The key variables appear only
+  in Markdown as `ANTHROPIC_API_KEY=[API_KEY]`, `"[API_KEY]"` and names.
+- `.venv/bin/ruff check examples/walkthrough.ipynb`: only I001, which asks for
+  the repository's `# Standard Library` and `# Package Library` import-section
+  comments. The notebook leaves them out, as the docs' user-facing snippets do;
+  Ruff is not configured for `examples/`. `ruff format --check`: already
+  formatted. No code line is over 88 characters.
+- `uv run --locked prek run --all-files` (with the notebook marked intent-to-add
+  so the hooks saw it, then unmarked): every hook passed, `detect-secrets`,
+  `detect-private-key`, `check-added-large-files` (16,461 bytes) and the file
+  fixers included.
+- `uv run --locked just lint`: passed (Ruff, ty, interrogate 100%, zizmor no
+  findings; no file changed).
+- `uv run --locked just test`: 550 passed, 84 doctests passed (1 skipped),
+  coverage 95%; `coverage_badge.svg` unchanged.
+- `uv run --locked just build`: wheel and sdist built, `twine check --strict`
+  passed. Neither holds an `.ipynb` file.
+- `.venv/bin/python scripts/smoke_installed_wheel.py`: 13 of 13 checks passed.
+- `git status --short` afterwards: `.gitignore`, `.standards/STATE.md`, this
+  plan and `examples/walkthrough.ipynb` (untracked); nothing else, and no
+  `pydelity-output/` in `examples/`.
+
 **Implementation Notes**
 
-Write the notebook through `nbformat.v4` from a scratch script, so its JSON
-layout is what nbformat writes, then strip outputs. Look up the survey, page,
-break, document, notes and domain fields to print from the result models in
-`src/pydelity/*/schemas.py` and `docs/src/content/docs/guides/python.md`.
+- The notebook was written with `nbformat.v4.new_notebook` from a scratch
+  script, so its JSON layout is nbformat's (one-space indent, cell IDs, a final
+  newline). Edits to it should keep outputs and execution counts empty.
+- Two small helpers in the imports cell, `show_json` (the first 30 lines of a
+  value as JSON) and `usd` (a dollar amount to four places, or "no price"), keep
+  the step cells short. The cost section sums `cost_usd` by step with a
+  `defaultdict(Decimal)` and a `Counter`, counting a request with no price as 0.
+- The closing section reads `Path("pydelity-output") / PDF.stem`, pydelity's
+  default output folder under the working folder, which Jupyter sets to the
+  notebook's folder.
+- Each step cell prints a fixed number of lines (the first items, units, texts
+  or objects, and 30 lines of JSON), so a long PDF's output stays short.
 
 ---
 
@@ -185,3 +249,13 @@ break, document, notes and domain fields to print from the result models in
 - `releases.md`, the README and the docs site (AC-008 to AC-012, AC-014) are
   Documenter's, and the live run (AC-015) is the user's during Documenting.
 - Project references loaded: `NONE` (no `.standards/project-references/`).
+- For Tester: the notebook test the design describes does not exist yet; it is
+  Tester's to write. On the authoring machine's agent sandbox, a kernel needs
+  `JUPYTER_DATA_DIR`, `JUPYTER_RUNTIME_DIR` and `IPYTHONDIR` pointed at writable
+  temporary folders, and `uv`, `prek` and `just` need the user's cache folders;
+  CI has neither limit. The `python3` kernelspec in `.venv` runs `python` from
+  `PATH`. The kernel logs an `IPKernelApp` warning about TCP without encryption
+  to its own standard error, not to a cell output. The notebook's Markdown links
+  to the docs site's `guides/python/`, `reference/python-api/`,
+  `guides/configuration/` and `guides/costs/` pages, which exist in
+  `docs/src/content/docs/`.
