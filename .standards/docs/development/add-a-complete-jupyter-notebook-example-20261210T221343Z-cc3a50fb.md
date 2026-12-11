@@ -7,8 +7,8 @@ Cycle: add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb
 
 `Cycle`: `add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -780,8 +780,7 @@ display code and pydelity calls the typer version keeps unchanged.
 
 ### DEV-006 — `just lint` and the hooks cover `examples/`
 
-`Status`: `PENDING` `Depends On`: `DEV-005` `Acceptance`:
-`AC-013, AC-028, AC-030`
+`Status`: `DONE` `Depends On`: `DEV-005` `Acceptance`: `AC-013, AC-028, AC-030`
 
 **Goal**
 
@@ -824,6 +823,69 @@ format), `examples/walkthrough.py` if Ruff changes it.
 - The stand-in runs of the notebook and the script, and the committed-file read,
   repeated on the final files. How the user sees it: `just lint` now lists
   `examples` in its Ruff, ty and interrogate lines and passes; no model request.
+
+Evidence, 2026-12-11, from the repository root on `tz6/examples` at `74bf2cb`
+(DEV-005 committed) with the DEV-006 changes uncommitted. SHA-256: `justfile`
+`4ecf53a26927807bebd53f92c2882d700fc186fc17e26637004fcacfd3bb939a`,
+`.pre-commit-config.yaml`
+`5a8f9c242ed88385e693bf1557b79bada1d080ee0c6861f7724a09ae422420ba`,
+`pyproject.toml`
+`b83494a2bfe6a7ea7c787852088d83aecbebdb1759ae980269d14e8093e685bc`,
+`examples/walkthrough.ipynb`
+`fda4dfe0e2ded76ab5c844f72d657fcc437bcac53373eb3bc45b9e5a0a352f3d`,
+`examples/walkthrough.py`
+`f04e546591c76ea72f7d159bdb596938ebdc6ae0b7733fc67441cf90ea15f2b7` (unchanged
+from DEV-005).
+
+- What changed: `lint-python` passes `examples scripts src tests` to all four
+  tools; its comment is unchanged and still accurate. In
+  `.pre-commit-config.yaml`, `ruff-check` and `ruff-format` take
+  `types_or: [jupyter, python]` and `files: ^(examples|scripts|src|tests)/`;
+  `ty` and `interrogate` add `examples` to their entries and `files` and keep
+  `types: [python]`; their comment now names `examples/`. `pyproject.toml` has
+  `[tool.ty.src]` with `exclude = ["examples/*.ipynb"]` under the comment
+  `# Ruff lints and formats the walkthrough notebook, but ty does not check it.`,
+  between `[tool.setuptools.packages.find]` and `[tool.uv]`. No Ruff or
+  interrogate setting changed. Ruff's first run added `# Standard Library` and
+  `# Package Library` to the notebook's imports cell
+  (`Found 1 error (1 fixed)`), the notebook's only change.
+- `uv run --locked just lint`: exit 0, with
+  `ruff check --fix examples scripts src tests` (all checks passed),
+  `ruff format ...` (152 files left unchanged), `ty check ...` (all checks
+  passed) and `interrogate ...` (100%). Run three times in all; a hash of
+  `git diff` and `git status --porcelain` was identical before and after the
+  last run. `interrogate_badge.svg` and the generated reference pages unchanged.
+- `.venv/bin/ty check examples -vv`: "Ignoring file `examples/walkthrough.ipynb`
+  because it is excluded by a default or `src.exclude` pattern", then checks
+  `examples/walkthrough.py` only. With `--exclude '!examples/*.ipynb'` ty
+  reports 43 diagnostics in the notebook, so the exclude is what keeps it out.
+- `uv run --locked prek run --all-files`: exit 0, every hook passed,
+  `ruff check`, `ruff format`, `ty`, `interrogate`, `detect-secrets` and
+  `zizmor` included. `prek run --files examples/walkthrough.ipynb` runs both
+  Ruff hooks and skips `ty` and `interrogate` (no files to check);
+  `--files examples/walkthrough.py` runs all four.
+- `KEEP_GOING=1 uv run --locked just test` (seed 2062283408): 552 passed and 1
+  failed,
+  `tests/examples/test_walkthrough.py::test_notebook_estimates_the_cost_then_calls_every_step_in_order`
+  with `At index 8 diff: 'arun' != 'load'`, the expected call-order failure that
+  Tester's update resolves. Doctests: 84 passed, 1 skipped. `coverage_badge.svg`
+  unchanged.
+- `uv run --locked just build`: exit 0, `twine check` passed for the wheel and
+  the sdist. `.venv/bin/python scripts/smoke_installed_wheel.py`: 13 of 13
+  checks passed.
+- Scratch stand-in runs (session scratchpad, not committed), with
+  `JUPYTER_DATA_DIR`, `JUPYTER_RUNTIME_DIR` and `IPYTHONDIR` in `$TMPDIR`: the
+  notebook in an nbclient kernel and the script with and without a PDF argument,
+  3 passed, each one upload and 10 model requests, and the user's ignored
+  `examples/pydelity-output/` untouched. The options check: 7 parts, 55 example
+  calls. The parity check: calls and `SETTINGS` equal.
+- Committed-file read of the notebook: valid nbformat 4.5, 37 cells (14 code),
+  no outputs or execution counts, every cell ID 8 characters, metadata
+  `kernelspec` `Python 3`/`python`/`python3` and `language_info`
+  `{"name": "python"}`.
+- Limitations: `uv`, `prek` and `just` ran outside the agent sandbox, which
+  blocks their cache folders. Python 3.14 and Linux (CI's other targets) were
+  not run. `<details>` rendering in notebook viewers was not checked.
 
 ---
 
@@ -916,6 +978,16 @@ format), `examples/walkthrough.py` if Ruff changes it.
   options, similar to how the codebase does it. continue with DEV-005.", so it
   needed no new approval. DEV-001 to DEV-004 and DEV-006 are unaffected. DEV-005
   is `DONE` again with the evidence above.
+
+- Full completion, 2026-12-11: DEV-001 to DEV-006 are `DONE` and the plan is
+  `COMPLETE`, so recovery frame 1's Developer rerun is finished and the work
+  goes to Tester for full verification, the next rerun before
+  `REVIEWING_IMPLEMENTATION`. Tester's update to
+  `tests/examples/test_walkthrough.py` covers the design's **Test harness**:
+  `arun` twice in the expected calls (the current failure), the options check,
+  the script run against the stand-in and the parity check. The script now uses
+  typer (design decision 14): `--help` and `-h`, one optional `pdf` argument,
+  and errors end with typer's traceback without local variables.
 
 ### Suspended Assignment 1
 

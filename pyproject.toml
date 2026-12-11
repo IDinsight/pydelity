@@ -189,6 +189,10 @@ pydelity = ["report/*.css"]
 include = ["pydelity*"]
 where = ["src"]
 
+# Ruff lints and formats the walkthrough notebook, but ty does not check it.
+[tool.ty.src]
+exclude = ["examples/*.ipynb"]
+
 [tool.uv]
 # Reinstall the project when any packaged file changes, so new modules are picked up
 # by the strict editable install below. Only the package folder is watched: the build

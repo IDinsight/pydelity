@@ -55,10 +55,10 @@ lint-markdown:
 
 # Fix and format the Python code, then type-check it and check docstring coverage
 lint-python:
-    uv run --locked ruff check --fix scripts src tests
-    uv run --locked ruff format scripts src tests
-    uv run --locked ty check scripts src tests
-    uv run --locked interrogate scripts src tests
+    uv run --locked ruff check --fix examples scripts src tests
+    uv run --locked ruff format examples scripts src tests
+    uv run --locked ty check examples scripts src tests
+    uv run --locked interrogate examples scripts src tests
 
 # Audit the GitHub Actions workflows, the hook config and the Dependabot config with zizmor
 lint-workflows:

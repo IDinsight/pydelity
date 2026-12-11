@@ -80,33 +80,33 @@ repos:
         name: ruff check
         entry: uv run --locked ruff check --fix --exit-non-zero-on-fix
         language: system
-        types: [python]
-        files: ^(scripts|src|tests)/
+        types_or: [jupyter, python]
+        files: ^(examples|scripts|src|tests)/
 
       - id: ruff-format
         name: ruff format
         entry: uv run --locked ruff format
         language: system
-        types: [python]
-        files: ^(scripts|src|tests)/
+        types_or: [jupyter, python]
+        files: ^(examples|scripts|src|tests)/
 
-      # ty and interrogate check all of scripts/, src/ and tests/ on any Python change:
-      # ty needs the full import graph, and interrogate's badge must show the full
-      # coverage, not that of the changed files only.
+      # ty and interrogate check all of examples/, scripts/, src/ and tests/ on any
+      # Python change: ty needs the full import graph, and interrogate's badge must
+      # show the full coverage, not that of the changed files only.
       - id: ty
         name: ty
-        entry: uv run --locked ty check scripts src tests
+        entry: uv run --locked ty check examples scripts src tests
         language: system
         types: [python]
-        files: ^(scripts|src|tests)/
+        files: ^(examples|scripts|src|tests)/
         pass_filenames: false
 
       - id: interrogate
         name: interrogate
-        entry: uv run --locked interrogate scripts src tests
+        entry: uv run --locked interrogate examples scripts src tests
         language: system
         types: [python]
-        files: ^(scripts|src|tests)/
+        files: ^(examples|scripts|src|tests)/
         pass_filenames: false
 
       # GitHub Actions: zizmor audits the workflows, any action definitions, this file
