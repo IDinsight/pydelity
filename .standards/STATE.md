@@ -1,8 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
-`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
-`PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -28,18 +27,13 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
-`Full verification complete: options check, script run and parity tests added; implementation review next.`
+`Kind`: `RESUME` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`: `NONE`
+`Reason`:
+`Implementation review passed with no material findings; frame 1 rerun boundary reached, resuming documentation.`
 
 ## Recovery
 
-`Active`: `true`
-
-### Frame 1
-
-`From`: `DOCUMENTING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
-`User added per-step option sections, multi-step and full runs to the notebook, and a command-line script.`
-`ResumeAt`: `DOCUMENTING` `RerunThrough`: `REVIEWING_IMPLEMENTATION`
+`Active`: `false`
 
 ## Outstanding Obligations
 
