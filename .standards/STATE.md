@@ -14,7 +14,8 @@
 `.standards/docs/specs/add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb.md`
 `Development`:
 `.standards/docs/development/add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Continue with DEV-006 (just lint and the hooks cover examples/).`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

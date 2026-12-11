@@ -620,12 +620,21 @@ bytes):
   2 passed and 1 failed, the expected call-order failure from DEV-003.
 - Not checked here: how JupyterLab, VS Code and GitHub draw the `<details>`
   blocks. Nothing in this session renders Markdown.
+- After this evidence, the user reworded the assembly part's
+  `keep_page_furniture` sentence and made other Markdown-only changes; no code
+  cell changed. Saving in Jupyter had added machine-specific notebook metadata
+  (`display_name` `Python 3 (ipykernel)`, `language_info` with `version`
+  `3.13.9` and the IPython lexer fields), which Developer reset at the start of
+  DEV-005 to `kernelspec` (`python3`, `Python 3`, `python`) and `language_info`
+  (`python`) only. Notebook SHA-256 after the reset
+  `71ed36ec39dfdc57d7ad7fc80f57190d4ca38e7f83f5a23cbf9a8bef26589143`; the
+  scratch options check still passed on the edited file (7 parts, 55 calls).
 
 ---
 
 ### DEV-005 — The command-line script
 
-`Status`: `PENDING` `Depends On`: `DEV-003, DEV-004` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-003, DEV-004` `Acceptance`:
 `AC-005, AC-013, AC-022, AC-023, AC-024, AC-026`
 
 **Goal**
@@ -644,20 +653,27 @@ calls in the same order with the same `SETTINGS` and prints each result, run as
   needs `ANTHROPIC_API_KEY` (shown as `[API_KEY]`), how to run it on another
   PDF, and that `walkthrough.ipynb` holds the explanations and each step's
   options.
-- `argparse` with one optional positional PDF path, `--help` showing the usage
-  and the docstring's summary. With no argument, the PDF is
+- A typer command line built as `src/pydelity/cli.py` builds its app (design
+  decision 14): a module-level `typer.Typer` with `add_completion=False`, `-h`
+  and `--help`, and `pretty_exceptions_show_locals=False` under a comment on
+  why. One sync command function, `@app.command(help=...)` with the docstring's
+  summary line, takes one optional positional PDF path declared as
+  `Annotated[Path, typer.Argument(help=..., show_default=False)]`, whose help
+  names the 1965 IRS form in the pydelity repository as the default and shows no
+  path. With no argument, the PDF is
   `../tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` resolved from the
-  script's folder.
-- One async `main` run with `asyncio.run`: `aestimate`, the seven step
-  functions, `arun` twice (the same arguments as the notebook) and `load`, each
-  under a heading line that names it, with a short summary of its result, the
-  estimate's figures and the closing cost table included. The closing cost reads
+  script's folder. The script calls `app()` under `if __name__ == "__main__":`.
+- One async function, run by the command with `asyncio.run`, holding every
+  pydelity call in walk order: `aestimate`, the seven step functions, `arun`
+  twice (the same arguments as the notebook) and `load`, each under a heading
+  line that names it, with a short summary of its result, the estimate's figures
+  and the closing cost table included. The closing cost reads
   `pydelity-output/<PDF stem>` under the current folder.
 - `SETTINGS: dict[str, Any]` with the same literal as the notebook. Results
   typed `X | None` that it displays are checked for `None` with an error that
   names what is missing. No `assert`, `# noqa`, `# type: ignore` or
-  `# ty: ignore`. It imports only pydelity and the standard library, catches no
-  pydelity error, and reads no key.
+  `# ty: ignore`. It imports pydelity, typer and the standard library, catches
+  no pydelity error, and reads no key.
 - NumPy docstrings on its functions (interrogate counts them in DEV-006),
   private helpers before public ones, keyword arguments in alphabetical order.
 
@@ -672,7 +688,8 @@ calls in the same order with the same `SETTINGS` and prints each result, run as
 - A scratch parity check: the script's pydelity calls (function and keyword
   arguments, in order) and its `SETTINGS` literal equal the notebook code
   cells'.
-- `.venv/bin/python examples/walkthrough.py --help` prints the usage.
+- `.venv/bin/python examples/walkthrough.py --help` and `-h` print the usage,
+  the PDF argument and the summary line, with no machine-specific path.
 - `ruff check`, `ruff format --check`, `ty check` and `interrogate` run on
   `examples/walkthrough.py` directly: no finding.
 - `rg -i` for development-process words, step numbers, key-like strings and
@@ -683,6 +700,81 @@ calls in the same order with the same `SETTINGS` and prints each result, run as
 How the user sees it: `python examples/walkthrough.py --help` costs nothing. A
 run with a real `ANTHROPIC_API_KEY` sends real requests, about $1.40 on the IRS
 PDF by the estimate; the user's live run comes after the implementation review.
+
+Evidence, 2026-12-11, from the repository root on `tz6/examples` at `0436cfb`
+(design decision 14 and the typer script contract), with this plan, the
+notebook's metadata reset (described under DEV-004) and the new script
+uncommitted. `examples/walkthrough.py` SHA-256
+`f04e546591c76ea72f7d159bdb596938ebdc6ae0b7733fc67441cf90ea15f2b7` (473 lines,
+14,589 bytes); `examples/walkthrough.ipynb` SHA-256
+`71ed36ec39dfdc57d7ad7fc80f57190d4ca38e7f83f5a23cbf9a8bef26589143`. This
+replaces the evidence for the earlier `argparse` version (SHA-256
+`315a04fa79e39c14574f3fc823e1702bf23816dc34bea893e52ebe66111cc72c`), whose
+display code and pydelity calls the typer version keeps unchanged.
+
+- What the script holds: the module docstring (what it does, the install line,
+  `export ANTHROPIC_API_KEY=[API_KEY]`, `python walkthrough.py`, the default
+  PDF, `python walkthrough.py path/to/document.pdf`, where results go, and that
+  `walkthrough.ipynb` explains each step and shows its other options);
+  `_DEFAULT_PDF`;
+  `SETTINGS: dict[str, Any] = {"pause": False, "translate_to": "fr"}`;
+  `app = typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]}, pretty_exceptions_show_locals=False)`
+  under the comment
+  `# Hide local variables in tracebacks because they can hold API keys.`, as in
+  `src/pydelity/cli.py`; private helpers in alphabetical order (`_heading`, the
+  `_print_*` display functions, `_require`, `_show_json`, `_usd`, `_walk`), each
+  with a NumPy docstring; `async def _walk(pdf)` holding every pydelity call in
+  walk order; the command
+  `@app.command(help="Run every pydelity step on a PDF and print what each step produces.")`
+  `def main(pdf: Annotated[Path, typer.Argument(help=..., show_default=False)] = _DEFAULT_PDF)`,
+  which only runs `asyncio.run(_walk(pdf))`; and `app()` under
+  `if __name__ == "__main__":`. Imports: the standard library, `typer` under
+  `# Third Party Library`, and `pydelity` with its types from the top level.
+  `_require` raises `RuntimeError("pydelity returned no <what>")` for the
+  `X | None` results it displays. It catches no pydelity error and reads no key.
+- Scratch stand-in run (session scratchpad, not committed), a pytest module run
+  as `.venv/bin/python -m pytest -p tests.conftest <module> -p no:randomly`:
+  `mock_providers(**canned_answers("irs_form_1040a_1965_scan.pdf"))`, then
+  `subprocess.run([sys.executable, "examples/walkthrough.py"], cwd=<tmp>, timeout=300)`,
+  once with no argument and once given the fixture PDF's path. 2 passed: exit
+  status 0; the 11 headings in order (`Estimate the cost` through
+  `What the walkthrough cost`), each followed by output; one upload and 10 model
+  requests, each 200; `domain.json` under
+  `<tmp>/pydelity-output/irs_form_1040a_1965_scan/`.
+- Scratch parity check (session scratchpad, not committed): the notebook code
+  cells' and the script's `pydelity.<name>(...)` calls, read with `ast` in file
+  order, are equal in function and keyword arguments (`aestimate`, the seven
+  steps, `arun` twice, `load`), and the two `SETTINGS` literals are equal. It
+  failed on scratch copies with `pause=True` in the first `arun` and with
+  `"translate_to": "de"` when run on the `argparse` version; the check's code is
+  unchanged.
+- `.venv/bin/python examples/walkthrough.py --help`, and `-h` from `examples/`:
+  exit 0, `Usage: walkthrough.py [OPTIONS] [pdf]`, the summary line, the `pdf`
+  argument with
+  `The PDF to run on. By default, the 1965 IRS form in the pydelity repository.`
+  and no path, and `--help -h` as the only option (no completion options).
+  `walkthrough.py a.pdf b.pdf`: exit 2 with typer's usage error
+  `Got unexpected extra argument(s) (b.pdf)`.
+- From `$TMPDIR`, with `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` unset,
+  `walkthrough.py missing.pdf`: exit 1, typer's traceback ending in
+  `ConfigError: 1 invalid setting: - pdf: no such file: missing.pdf`, with no
+  local-variables panel (`grep -c locals` 0), no request and no
+  `pydelity-output/` written.
+- On the script directly: `.venv/bin/ruff check` and `ruff format --check`
+  passed (the repository's Ruff configuration, isort headings included);
+  `.venv/bin/ty check` passed with no suppression; `.venv/bin/interrogate` 100%.
+  `interrogate_badge.svg` unchanged.
+- `rg -i` over the script for `AC-[0-9]`, `DEV-[0-9]`, `cycle`, `KGForEd`,
+  `sk-ant`, `sk-` followed by eight key characters, `step [0-9]`, `standards`,
+  `stand-in`, `mock`, `V-1`, British spellings, `noqa`, `type: ignore`,
+  `ty: ignore`, `assert` and `argparse`: no matches.
+- `uv run --locked prek run --files examples/walkthrough.py examples/walkthrough.ipynb`:
+  every applicable hook passed, `detect-secrets` and `detect-private-key`
+  included. The Ruff, ty and interrogate hooks do not cover `examples/` until
+  DEV-006.
+- Limitations: `uv`, `prek` and `just` ran outside the agent sandbox, which
+  blocks their cache folders. Python 3.14 and Linux were not run. A live run
+  with a real key is the user's, after the implementation review.
 
 ---
 
@@ -802,3 +894,34 @@ format), `examples/walkthrough.py` if Ruff changes it.
   approval. Tester then updates `tests/examples/test_walkthrough.py` (the
   expected calls with `arun`, the options check, the script run and the parity
   check) and Reviewer reassesses the implementation before Documenting resumes.
+- Recovery frame 2
+  (`User asked the script to parse its command line with typer, as pydelity's own CLI does, instead of argparse.`):
+  pushed from `DEVELOPING` to `ARCHITECTING` on 2026-12-11, after DEV-005 was
+  recorded `DONE` and before DEV-006 started. The design names `argparse` for
+  the script and says it imports only pydelity and the standard library, so the
+  change is the Architect's. typer is already one of pydelity's runtime
+  dependencies, so the scope's "an environment where pydelity is installed"
+  still holds. DEV-005 is reopened. Its evidence above is for the `argparse`
+  script and must be rerun once the script uses typer. DEV-001 to DEV-004 are
+  unaffected. DEV-006 has not started.
+
+- Recovery frame 2 resumed on 2026-12-11. Architect revised the design at
+  `0436cfb` (decision 14 and the script contract), popped the frame and resumed
+  `DEVELOPING` with no rerun before it. Suspended Assignment 1 below is
+  restored. Reconciliation: DEV-005's expected outcome now names the typer
+  command line instead of `argparse`, and pydelity, typer and the standard
+  library as its imports. The outcome a user sees is the same (one optional PDF
+  argument, help, the same calls and output), and the change is the one the user
+  asked for in the words "for DEV-005, we should use typer to manage CLI
+  options, similar to how the codebase does it. continue with DEV-005.", so it
+  needed no new approval. DEV-001 to DEV-004 and DEV-006 are unaffected. DEV-005
+  is `DONE` again with the evidence above.
+
+### Suspended Assignment 1
+
+`Recovery Frame`: `2` `Recovery Reason`:
+`User asked the script to parse its command line with typer, as pydelity's own CLI does, instead of argparse.`
+`Purpose`: `DEVELOPMENT` `Target`: `NONE` `Assessed Inputs`:
+`design and scope at c64d765; examples/walkthrough.ipynb SHA-256 71ed36ec39dfdc57d7ad7fc80f57190d4ca38e7f83f5a23cbf9a8bef26589143; examples/walkthrough.py SHA-256 315a04fa79e39c14574f3fc823e1702bf23816dc34bea893e52ebe66111cc72c`
+`Next Action`:
+`Reconcile the revised design, change DEV-005's script to parse its command line with typer as the design says, rerun DEV-005's checks and record them, then pause for the user's go-ahead on DEV-006.`
