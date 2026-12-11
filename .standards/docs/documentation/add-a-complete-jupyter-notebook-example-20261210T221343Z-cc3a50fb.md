@@ -6,7 +6,7 @@ Cycle: add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb
 # Documentation Record
 
 `Cycle`: `add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb`
-`Status`: `BLOCKED` `Collaboration`: `AUTONOMOUS` `Target`: `ACTIVE_CHANGE`
+`Status`: `COMPLETE` `Collaboration`: `AUTONOMOUS` `Target`: `ACTIVE_CHANGE`
 `Target Detail`:
 `active cycle add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb`
 `User Style`: `tony`
@@ -166,12 +166,18 @@ Cycle: add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb
 
 ### Other ACs
 
-- `AC-001` to `AC-007`, `AC-013`, `AC-017` to `AC-020`, `AC-022` to `AC-026`,
-  `AC-028`, `AC-030`: Developer and Tester evidence in the plan and the
-  verification report, assessed by the implementation review. No further
-  documentation need beyond the prose fix and the contributor notes above.
+- `AC-001`, `AC-002`, `AC-003`, `AC-004`, `AC-005`, `AC-006`, `AC-007`,
+  `AC-013`, `AC-017`, `AC-018`, `AC-019`, `AC-020`, `AC-022`, `AC-023`,
+  `AC-024`, `AC-025`, `AC-026`, `AC-028`, `AC-030`: Developer and Tester
+  evidence in the plan and the verification report, assessed by the
+  implementation review. No further documentation need beyond the prose fix and
+  the contributor notes above. The `tests/examples/` runs above (`just test`)
+  passed on the edited notebook and script, so `AC-003`, `AC-004`, `AC-006`,
+  `AC-019`, `AC-020` and `AC-023` still hold after the prose fix. The `rg`
+  search and `detect-secrets` keep `AC-005` and `AC-024` true. The notebook's
+  one-call runs (`AC-017`, `AC-018`) and options parts (`AC-025`) are unchanged.
 - `AC-014`: the checks below.
-- `AC-015`, `AC-027`: the user's live runs. Pending; see Remaining Work.
+- `AC-015`, `AC-027`: the user's live runs, recorded under **Live Runs**.
 
 ## Checks and Applicability
 
@@ -233,35 +239,81 @@ install failure. Affects `AC-002` (what to install) and `AC-022` (how to run the
 script). Failure type `DOCUMENTATION`, owned prose. Corrected in both files to
 "Python 3.13 or 3.14"; verified in the saved files.
 
-- `AC-015`, `AC-027`: the user's live runs of the notebook and the script with a
-  live model on real PDFs. Owner: the user; Documenter keeps the record here.
-  Required evidence: the PDFs, provider and model, each run's outcome and cost,
-  and no outputs committed. Not started. This blocks the Documenter gate; see
-  `Active Work.BlockedOn`.
-- No other remaining item. Every other current AC has a disposition above.
+- `AC-015`, `AC-027`: the user's live runs, recorded under **Live Runs**. No
+  item remains.
+- Later checks for other owners, not Documenter work: final review assesses
+  these docs and the live-run record, and synchronization reconciles them.
 
 ## Live Runs
 
-Not yet made. To be filled from the user's report and the runs' output folders
-(`run.json` and `cost.jsonl` only, read for status, model and cost, not the
-PDFs' content):
+From the user's reports and the runs' output folders (`run.json`, `cost.jsonl`
+and `pdf_facts.json` read for status, provider, model, cost and version, not the
+PDFs' content). Both runs used the files committed at `208f05a`, pydelity 0.7.0
+from `.venv`, and pydelity's default model for every step. Both PDFs are
+repository fixtures with no personal data.
 
-- Notebook (`AC-015`): PDFs, provider and model, each run's outcome and cost.
-- Script (`AC-027`): PDFs, the folder it ran from (with no saved results for
-  those PDFs), provider and model, each run's outcome and cost.
-- Outputs not committed: `git status` after the runs.
+- Notebook (`AC-015`), 2026-12-11.
+  - PDF: `tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf`, the notebook's
+    default. The user changed nothing in the notebook: every cell's source in
+    the run copy equaled the committed file's.
+  - Outcome: the user's words, "i can attest that all cells ran without any
+    issues". The output folder agrees. Every file in
+    `examples/pydelity-output/irs_form_1040a_1965_scan/` was rewritten from
+    11:41 to 11:50 local time, so the run started with no saved results and sent
+    every step's requests. `schema_notes.json`, `domain.json`, `run.json` and
+    `report.html` exist, so the cells after translation ran. `run.json`, from
+    the every-step `arun` cell, has status `completed` with all seven steps
+    `reused` and `run_usd` 0.
+  - Provider and model: `anthropic`, `claude-opus-5-5`, for all 10 requests,
+    from 16:42:00Z to 16:50:15Z.
+  - Cost: survey 1 request $0.0683, extraction 2 $0.3697, page breaks 1 $0.1152,
+    assembly 2 $0.0766, translation 2 $0.1279, schema 1 $0.1622, projection 1
+    $0.1391. Total $1.0591 (`output_folder_usd` 1.05907).
+  - Limit: the user closed the notebook before saving every cell's output. The
+    saved run copy held outputs through the translation cell only (execution
+    counts 1 to 9), none of them an error. The later cells' success rests on the
+    user's statement and the files they wrote.
+- Script (`AC-027`), 2026-12-11.
+  - A first attempt, `uv python examples/walkthrough.py ...`, never started the
+    script: `uv python` manages Python installations, and uv answered
+    `error: unrecognized subcommand 'examples/walkthrough.py'`. Not a defect.
+  - Run:
+    `uv run python examples/walkthrough.py tests/fixtures/pdfs/caps_english_hl_pages_28_35.pdf`
+    from the repository root, where no
+    `pydelity-output/caps_english_hl_pages_28_35/` existed before, so every step
+    sent its requests to the live model.
+  - Outcome: the user's words, "the script run finished without any issues".
+    `pydelity-output/caps_english_hl_pages_28_35/` holds every step's files,
+    written from 11:53 to 11:59 local time. `run.json`, from the every-step
+    `arun` call, has status `completed`, all seven steps `reused`, `run_usd` 0.
+  - Provider and model: `anthropic`, `claude-opus-5-5`, for all 27 requests,
+    from 16:53:55Z to 16:59:30Z.
+  - Cost: survey 1 request $0.1789, extraction 8 $1.0225, page breaks 8 $0.6723,
+    assembly 4 $0.6010, translation 4 $0.3189, schema 1 $0.2143, projection 1
+    $0.5456. Total $3.5534 (`output_folder_usd` 3.553432).
+  - Limit: the script's printed output was not shared. Its success rests on the
+    user's statement and the files the run wrote.
+- Outputs not committed: the run copy of `examples/walkthrough.ipynb`, which
+  held outputs, execution counts and Jupyter's metadata, was restored with
+  `git checkout -- examples/walkthrough.ipynb` after its sources were compared
+  with the committed file. `git status` then showed only this record and
+  `STATE.md`. Both output folders match `.gitignore`'s `pydelity-output/`
+  (`git check-ignore -v`).
+- Each run used one PDF. The scope asks for "real PDFs of their choosing"; the
+  final review judges whether one PDF per run is enough.
 
 ## Resume and Conclusion
 
-- Next action: when the user reports the live runs, read each run's
-  `pydelity-output/<PDF name>/run.json` and `cost.jsonl` for status, models and
-  cost, fill **Live Runs**, confirm `git status` shows no outputs, recheck the
-  deliverable hashes above, clear `Active Work.BlockedOn`, mark this record
-  `COMPLETE` and hand off to `REVIEWING_FINAL`. A failed cell or step routes to
-  its owner as the scope describes (usually `IMPLEMENTATION`).
-- Blocking question (matches `Active Work.BlockedOn`): the user's live runs of
-  the notebook and the script, as committed, with a live model on real PDFs. The
-  documentation changes should be committed first, so the runs use the committed
-  files.
-- Target and full gate: the documentation changes are done and checked. The full
-  gate is not met until the live-run record is complete.
+- Gate recheck, 2026-12-11, after the runs: the deliverables' SHA-256 equal the
+  identities under **Checks and Applicability** (the notebook `0f323743…8578`
+  after the restore), now committed at `208f05a`. The contract and owner records
+  are unchanged since this work began. `node .standards/bin/check.mjs` passes.
+- Every current AC has a disposition: `AC-008` to `AC-012`, `AC-014`, `AC-021`
+  documented and checked here; `AC-015`, `AC-027` recorded under **Live Runs**;
+  the rest carried by Developer and Tester evidence and the implementation
+  review. DOC-001 resolved. No pending edit, blocking question or
+  Documenter-owned obligation remains.
+- Full Documenter gate: passed. Completion policy `FULL_DELIVERABLE`, so the
+  normal handoff goes to `REVIEWING_FINAL`, review kind `FINAL_DELIVERABLE`, in
+  a fresh session. This is not cycle completion or sign-off.
+- Blocking question: `NONE`.
