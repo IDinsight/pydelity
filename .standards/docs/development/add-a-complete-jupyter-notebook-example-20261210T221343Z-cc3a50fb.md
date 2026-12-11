@@ -219,6 +219,56 @@ SHA-256 `e8843ab08ac748812383f73de899a0a8f163b5555bb9486e7512ec9a6563f801`):
   plan and `examples/walkthrough.ipynb` (untracked); nothing else, and no
   `pydelity-output/` in `examples/`.
 
+Evidence after the recovery frame 1 wording edits, 2026-12-10, from the
+repository root on `tz6/examples` at `183aa49` (the first version of the
+notebook committed) plus the uncommitted edits (`examples/walkthrough.ipynb`
+SHA-256 `0fab2ea5da492d38ddf22feeac36a1d7819faa9b0dddb772b2744b7ae11aba38`,
+21,292 bytes; `.gitignore` unchanged at SHA-256
+`e8843ab08ac748812383f73de899a0a8f163b5555bb9486e7512ec9a6563f801`):
+
+- What changed since `183aa49`: the Markdown throughout (an opening paragraph on
+  what pydelity does; the steps as a numbered list whose names link to their
+  sections; clearer text on why the notebook uses the async functions and why
+  the sync ones raise `RuntimeError` in Jupyter; what `pause` does and how it
+  changes the estimate; each step section rewritten to name its function, what
+  it saves and returns, and what its cell prints), a new
+  `### Imports and helpers` Markdown cell before the imports cell, and backticks
+  around `pydelity` in one comment of the cost cell. No other code changed. 26
+  cells, 12 of them code.
+- Before the checks, the outputs, execution counts and metadata Jupyter wrote
+  when the user ran cells were removed: notebook metadata is again only
+  `kernelspec` (`python3`, `Python 3`, `python`) and `language_info` (`python`).
+- Stand-in run, same scratch runner and settings as above: every cell ran
+  without an error; one upload and 10 model requests, each with status 200,
+  equal to `EXPECTED_REQUESTS`. The cells showed the same results as before (20
+  and 11 items, one break with "content continues: False", 31 units and a
+  two-heading outline, five `[fr]` translations, `schema_source` `proposed`, the
+  domain's citations, 10 requests totaling $0.2400).
+- Committed-file read with nbformat 5.11.1: `nbformat.validate` passed; every
+  code cell's `outputs` empty and `execution_count` null; each of the seven
+  intro links (`#The-survey` through `#Projection`) matches a heading in the
+  notebook; the four docs-site links resolve to `guides/configuration.md`,
+  `guides/costs.md`, `guides/python.md` and `reference/python-api.md` under
+  `docs/src/content/docs/`.
+- `rg -i` over the notebook for `AC-[0-9]`, `DEV-[0-9]`, `cycle`, `KGForEd`,
+  `sk-ant`, `sk-` followed by eight key characters, `step [0-9]`, `standards`,
+  `stand-in`, `mock` and British spellings (`behaviour`, `serialis`,
+  `cancelled`, `colour`, `organis`): no matches.
+- `uv run --locked prek run --files examples/walkthrough.ipynb .gitignore pyproject.toml uv.lock`:
+  every applicable hook passed (`check-added-large-files`, `detect-private-key`,
+  `detect-secrets`, the file fixers and `check toml` among them).
+- `uv run --locked just lint`: passed (Ruff, ty, interrogate 100%, zizmor no
+  findings; no file changed).
+- `uv run --locked just test`: the test suite passed and 84 doctests passed (1
+  skipped), coverage 95%; `coverage_badge.svg` unchanged.
+- `uv run --locked just build`: wheel and sdist built, `twine check --strict`
+  passed; neither holds an `.ipynb` file.
+- `.venv/bin/python scripts/smoke_installed_wheel.py`: 13 of 13 checks passed.
+- `git status --short` afterwards: `.standards/STATE.md`, this plan and
+  `examples/walkthrough.ipynb`; nothing else, and no `pydelity-output/` in
+  `examples/`. The prettier line-wrapping in `STATE.md` and this plan, made
+  outside this session, changes no field values.
+
 **Implementation Notes**
 
 - The notebook was written with `nbformat.v4.new_notebook` from a scratch
@@ -233,6 +283,9 @@ SHA-256 `e8843ab08ac748812383f73de899a0a8f163b5555bb9486e7512ec9a6563f801`):
   notebook's folder.
 - Each step cell prints a fixed number of lines (the first items, units, texts
   or objects, and 30 lines of JSON), so a long PDF's output stays short.
+- The introduction's step list links to each section by its heading text
+  (Jupyter's anchors are the heading with spaces turned into hyphens), so
+  renaming a section heading means updating its link too.
 
 ---
 
@@ -259,3 +312,19 @@ SHA-256 `e8843ab08ac748812383f73de899a0a8f163b5555bb9486e7512ec9a6563f801`):
   to the docs site's `guides/python/`, `reference/python-api/`,
   `guides/configuration/` and `guides/costs/` pages, which exist in
   `docs/src/content/docs/`.
+- Recovery frame 1
+  (`User rework: wording changes to examples/walkthrough.ipynb, including clearer async text.`):
+  the user asked, during `TESTING` and before Tester had started (no
+  verification report existed), to make wording changes to the notebook
+  themselves and to have Developer apply clearer text about the async and sync
+  functions. DEV-002 is reopened for that correction; its intent is unchanged,
+  so no new approval is needed. The DEV-002 evidence above is for the notebook
+  at commit `183aa49` and must be rerun on the edited notebook. When the user's
+  edits are done: restore the metadata Jupyter adds on save
+  (`kernelspec.display_name` `Python 3`, `language_info` holding only `name`),
+  keep outputs and execution counts empty, rerun the stand-in run, the
+  committed-file read, the `rg` search and the hooks, record the new evidence,
+  mark DEV-002 `DONE` and the plan `COMPLETE`, pop the frame and resume
+  `TESTING`. Done on 2026-12-10 after the user said their edits were finished:
+  the evidence is under DEV-002. No other work needs a rerun, because Tester had
+  not started and no other role's work depends on the notebook's text.
