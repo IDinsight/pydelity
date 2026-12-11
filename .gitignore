@@ -12,6 +12,9 @@ ENV/
 env.bak/
 venv.bak/
 
+# Jupyter's saved checkpoints of open notebooks
+.ipynb_checkpoints/
+
 # MacOS system files
 .DS_Store
 

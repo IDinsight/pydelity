@@ -424,6 +424,8 @@ and use the exit code to tell how the run ended. See
 Yes. pydelity's Python functions are async, and `await pydelity.arun(...)` works
 directly in a notebook cell. The sync versions, such as `pydelity.run`, raise
 `RuntimeError` there. See [Async and sync](../guides/python/#async-and-sync).
+The [walkthrough notebook](../guides/python/#walk-through-every-step) runs every
+step this way.
 
 ### A run stopped partway. Is my work lost?
 

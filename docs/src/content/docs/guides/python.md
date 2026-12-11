@@ -12,6 +12,30 @@ and `load` takes an output folder. The
 [Python API reference](../../reference/python-api/) lists every argument, result
 and error.
 
+## Walk through every step
+
+The repository's
+[`examples/`](https://github.com/IDinsight/pydelity/tree/main/examples) folder
+holds a notebook and a script that run every step on one PDF:
+
+- [`walkthrough.ipynb`](https://github.com/IDinsight/pydelity/blob/main/examples/walkthrough.ipynb)
+  estimates the cost, then calls each step's function in turn and prints what it
+  returns. It then runs the survey through assembly with one `arun` call, every
+  step with another, and shows what the walkthrough cost. Each step's section
+  says what the step does and saves, and lists the step's other options, such as
+  its model, effort, instructions, verifier, retries, concurrency, timeout and
+  output tokens.
+- [`walkthrough.py`](https://github.com/IDinsight/pydelity/blob/main/examples/walkthrough.py)
+  makes the same calls from the command line and prints each result. Pass it a
+  PDF, such as `python walkthrough.py document.pdf`.
+
+In a copy of the repository, both run on a two-page 1965 tax form by default.
+With pydelity's default models, both need `ANTHROPIC_API_KEY`. To run the
+notebook on another PDF, change its `PDF` variable. The files on `main` follow
+the latest code, which can be ahead of the latest release. For the files that
+match the version you installed, open them at that version's release tag on
+GitHub.
+
 ## The functions
 
 | Function          | What it does                                                                                                                  | Needs an API key | Calls a model |

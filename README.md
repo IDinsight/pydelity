@@ -225,15 +225,24 @@ In Jupyter, `await pydelity.arun(...)` works directly in a cell. Each async
 function also has a sync version, named without the `a`, such as
 `pydelity.run(...)`.
 
+For a longer example, the
+[walkthrough notebook](https://github.com/IDinsight/pydelity/blob/main/examples/walkthrough.ipynb)
+runs every step on a sample PDF, one function at a time and then with `arun`,
+prints what each step returns and lists the other options each step takes.
+[`walkthrough.py`](https://github.com/IDinsight/pydelity/blob/main/examples/walkthrough.py)
+makes the same calls from the command line, such as
+`python walkthrough.py document.pdf`.
+
 ## Settings
 
 You can keep settings in a JSON or YAML file and pass it with
 `pydelity --config config.yaml`. The
 [`examples/`](https://github.com/IDinsight/pydelity/tree/main/examples) folder
-has a file in each format. Each sets `pdf`, which has no default, to
-`document.pdf`, lists every other setting at its default value, and holds a
-placeholder price under `advanced.models` to change or remove. Copy one and
-change what you need.
+has a config file in each format, `config.json` and `config.yaml`, beside the
+walkthrough notebook and script. Each config file sets `pdf`, which has no
+default, to `document.pdf`, lists every other setting at its default value, and
+holds a placeholder price under `advanced.models` to change or remove. Copy one
+and change what you need.
 
 ## Learn more
 
