@@ -7,8 +7,8 @@ Cycle: add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb
 
 `Cycle`: `add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
-`NONE`
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -17,10 +17,13 @@ Cycle: add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb
 - `Architecture`:
   `.standards/docs/specs/add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb.md`
 - `Request`: a runnable Jupyter notebook in `examples/` that walks through every
-  pydelity step from Python, kept runnable by `just test` against the stand-in
-  provider; release docs for the PyPI project moving into the IDinsight
-  organization (Documenter's part); a live run by the user after the
-  implementation review.
+  pydelity step from Python, with a collapsed options part for each step and two
+  one-call runs (the survey through assembly, and every step); a command-line
+  script in `examples/` that makes the same calls; `just lint` and the hooks
+  covering `examples/`, with ty skipping the notebook; all kept runnable by
+  `just test` against the stand-in provider; release docs for the PyPI project
+  moving into the IDinsight organization (Documenter's part); live runs of the
+  notebook and the script by the user after the implementation review.
 
 ## Build Steps
 
@@ -360,6 +363,378 @@ bytes; `.gitignore` unchanged at SHA-256
 
 ---
 
+### DEV-003 — The one-call runs in the notebook
+
+`Status`: `DONE` `Depends On`: `DEV-002` `Acceptance`:
+`AC-001, AC-002, AC-005, AC-013, AC-017, AC-018`
+
+**Goal**
+
+Add two sections after projection that each run several steps with one `arun`
+call in the walk's output folder, and bring the notebook's prose in line with a
+notebook that now calls a function that can pause.
+
+**Affected Area**
+
+`examples/walkthrough.ipynb`: two new Markdown-and-code sections between
+projection and "What the walkthrough cost", the settings Markdown (cell
+`4f4a5e0c`, which says the notebook's functions never pause) and the
+introduction's last paragraphs where they describe what the notebook runs.
+
+**Expected Outcome**
+
+- A "survey through assembly" section: Markdown saying what `arun` does, that
+  `pause=False` and `document_only=True` without `translate_to` end the run
+  after assembly, how to stop after another step (`document_only=True` with
+  `translate_to` for translation, `schema_only=True` for the domain schema, and
+  `asurvey`, `aextract` or `averify_breaks` for their own step), and that here
+  the call reuses what the walk saved, sends no request and adds no cost, while
+  on a new PDF or output folder it runs each step. Its code cell calls
+  `await pydelity.arun(PDF, pause=False, document_only=True)` and prints the
+  run's status, each step's name and status, and a short summary of the
+  document.
+- An "every step" section: Markdown saying the call runs every step from the
+  survey through translation to projection, without pausing and with no
+  `max_cost`, and reuses the walk's results here. Its code cell calls
+  `await pydelity.arun(PDF, **SETTINGS)` and prints the run's status, each
+  step's name and status, a short summary of the document and the domain, and
+  where `run.json` and `report.html` are.
+- The settings Markdown and the introduction no longer say the notebook never
+  calls a function that pauses. `SETTINGS`, the estimate and the step sections
+  stay as they are, so the estimate still covers what the notebook spends.
+- Headings name each run without numbers. Outputs and execution counts stay
+  empty, and the metadata stays `kernelspec` and `language_info` only.
+
+**Self-Check**
+
+- The scratch stand-in runner from DEV-002 (session scratchpad, not committed):
+  every cell finishes without an error; the request log stays one upload and 10
+  model requests (`EXPECTED_REQUESTS`); both `arun` records show `completed`,
+  the first with steps from the survey through assembly and the second through
+  projection, reused and not rerun.
+- A read of the committed file with nbformat: `validate` passes, no outputs, no
+  execution counts, intro links still match their headings.
+- `rg -i` for development-process words, step numbers, key-like strings and
+  British spellings, as in DEV-002: no matches.
+- `uv run --locked prek run --files examples/walkthrough.ipynb`, `just lint` (on
+  the folders it covers today) and `just test`. The existing notebook test's
+  call-order check expects no `arun` call, so it fails until Tester updates it,
+  as the design's Build Plan says. Record that failure and nothing else.
+
+How the user sees it: open `examples/walkthrough.ipynb` in Jupyter and read the
+two new sections. Running them after the walk on the IRS PDF sends no request
+and costs nothing, and on the stand-in the whole notebook costs nothing.
+
+Evidence, 2026-12-11, from the repository root on `tz6/examples` at `c64d765`
+plus the uncommitted DEV-003 changes (`examples/walkthrough.ipynb` SHA-256
+`29a97413c1d102f07422af9d0a8fd1ec59ebb05f26c2621c0e27c20e5101416f`, 26,323
+bytes; `.gitignore` unchanged at SHA-256
+`e8843ab08ac748812383f73de899a0a8f163b5555bb9486e7512ec9a6563f801`):
+
+- What changed since `c64d765`, made with `nbformat.read(..., NO_CONVERT)` and
+  `nbformat.write` from a scratch script (session scratchpad, not committed):
+  - Introduction (`ff95852a`): a paragraph after the step list linking
+    `#The-survey-through-assembly-with-one-call`, `#Every-step-with-one-call`
+    and `#What-the-walkthrough-cost`.
+  - Settings Markdown (`4f4a5e0c`): "The step functions this notebook calls
+    never pause" became "The step functions never pause, because each one runs
+    only up to its own step. The notebook's two `arun` calls near the end set
+    `pause=False`, so the notebook never stops partway."
+  - Four new cells between projection (`71ef61e5`) and "What the walkthrough
+    cost" (`41dde60f`): Markdown `8ef4ecbd` and code `9deb4dca` ("The survey
+    through assembly with one call",
+    `await pydelity.arun(PDF, document_only=True, pause=False)`), Markdown
+    `1f49d660` and code `09bcac36` ("Every step with one call",
+    `await pydelity.arun(PDF, **SETTINGS)`, linking the costs guide). The first
+    section's Markdown names how to stop after translation, the domain schema,
+    or the survey, page extraction or page-break verification.
+  - 30 cells, 14 code. `SETTINGS`, the estimate and every step cell unchanged.
+- Stand-in run, a scratch pytest module (session scratchpad, not committed) run
+  as `.venv/bin/python -m pytest -p tests.conftest <module> -s -p no:randomly`:
+  `mock_providers(**canned_answers("irs_form_1040a_1965_scan.pdf"))`, the
+  notebook copied into `<tmp>/repo/examples/` next to the PDF in
+  `<tmp>/repo/tests/fixtures/pdfs/`, Jupyter and IPython folders in `<tmp>`, a
+  kernelspec running `sys.executable -m ipykernel_launcher`, and
+  `nbclient.NotebookClient(allow_errors=False, startup_timeout=60, timeout=120)`.
+  Passed: every cell ran without an error; the request log was one upload and 10
+  model requests, each 200 (`EXPECTED_REQUESTS`); the repository's own ignored
+  `examples/pydelity-output/` (from the user's run on 2026-12-10) was left
+  unchanged. What the new cells printed:
+  - Survey through assembly: `Run status: completed`; `survey`, `extraction`,
+    `page_breaks` and `assembly` each `reused` and no later step listed;
+    `This run cost: $0.0000`; `Document: 31 units from 2 pages`.
+  - Every step: `Run status: completed`; the seven steps from `survey` to
+    `projection` each `reused`; `This run cost: $0.0000`;
+    `Document: 31 units, translated into fr`;
+    `Domain: 14 objects with citations`; the `run.json` and `report.html` paths
+    under `<tmp>/repo/examples/pydelity-output/irs_form_1040a_1965_scan/`.
+  - The other cells printed what they did before (the estimate's likely total
+    $1.4036; 20 and 11 items; one break; 31 units; five `[fr]` texts; the schema
+    and domain; 10 requests totaling $0.2400).
+- Committed-file read with nbformat 5.11.1: `nbformat.validate` passed; nbformat
+  4.5; no code cell has outputs or an `execution_count`; every cell's metadata
+  empty; notebook metadata only `kernelspec` (`python3`, `Python 3`, `python`)
+  and `language_info` (`python`); all 10 intro links match a heading; longest
+  code line 87 characters.
+- `rg -i` over the notebook for `AC-[0-9]`, `DEV-[0-9]`, `cycle`, `KGForEd`,
+  `sk-ant`, `sk-` followed by eight key characters, `step [0-9]`, `standards`,
+  `stand-in`, `mock`, `V-1` and British spellings (`behaviour`, `serialis`,
+  `cancelled`, `colour`, `organis`): no matches.
+- `uv run --locked prek run --files examples/walkthrough.ipynb`: every
+  applicable hook passed (`check-added-large-files`, `detect-private-key`,
+  `detect-secrets` and the file fixers among them).
+- `uv run --locked just lint`: passed (Ruff, ty, interrogate 100%, zizmor no
+  findings; no file changed). It does not cover `examples/` until DEV-006.
+- `KEEP_GOING=1 uv run --locked just test` (seed 2434685813): 552 passed and 1
+  failed, then 84 doctests passed (1 skipped). The failure is
+  `tests/examples/test_walkthrough.py::test_notebook_estimates_the_cost_then_calls_every_step_in_order`,
+  `At index 8 diff: 'arun' != 'load'`, the expected call-order failure until
+  Tester adds the two `arun` calls. The kernel-run test passed with the new
+  cells. `coverage_badge.svg` unchanged.
+- `git status --short` afterwards: this plan and `examples/walkthrough.ipynb`
+  only.
+- uv, prek and `just` ran outside the agent sandbox, which blocks `~/.cache/uv`.
+  Python 3.14 and Linux were not run here (CI only).
+- After this evidence, the user edited the notebook (SHA-256
+  `2333cb7094db77219fcc01911c52e112d0c12c59b9a1606c4d12f69e3793c751`): the title
+  became "A walkthrough of pydelity", the settings Markdown says the step
+  functions "do not pause", and the settings Markdown and code cells were
+  re-created as `12bea5412feb6f39` and `98331d5eb7a959f3` with the same
+  `SETTINGS` literal. Outputs, execution counts and metadata stayed empty.
+  DEV-004's checks rerun the stand-in run on the edited file.
+
+---
+
+### DEV-004 — An options part for each step
+
+`Status`: `DONE` `Depends On`: `DEV-002` `Acceptance`: `AC-005, AC-013, AC-025`
+
+**Goal**
+
+End each of the seven step sections with a Markdown cell holding a collapsed
+`<details>` block that shows the step's other main options, with what each does
+and an example call.
+
+**Affected Area**
+
+`examples/walkthrough.ipynb`: seven new Markdown cells, one after each step's
+code cell. Content from `Config`, `AdvancedConfig` and the step configs in
+`src/pydelity/config/schemas.py`, read and not changed.
+
+**Expected Outcome**
+
+- Each cell's source starts with `<details>`, has a `<summary>` naming the step,
+  blank lines around the Markdown inside, and ends with `</details>`. No code
+  cell belongs to it.
+- Each covers its step's model (top-level `model` for the survey,
+  `advanced.<step>.model` for the others), `effort`, `instructions`, the
+  verifier (top-level `verify` and `advanced.<step>.verify`), the settings
+  particular to it (`languages` for the survey; `pages` and `neighbor_pages` for
+  page extraction; `keep_page_furniture` and `plain_text` for assembly;
+  `translate_to` for translation; `schema` for the domain schema), and
+  `check_retries`, its concurrency setting, `request_timeout_seconds` and
+  `max_output_tokens` where it has them. Each option gets a sentence or two
+  drawn from the setting's docstring and how to pass it.
+- Examples are fenced `python` blocks of
+  `await pydelity.<the section's function>(PDF, ...)` calls: `PDF` the only
+  positional argument, every keyword value a Python literal, no `**SETTINGS`, a
+  `schema` value a file path such as `my_schema.json`.
+- Plain American English, no development-process references, no outputs or
+  execution counts.
+
+**Self-Check**
+
+- A scratch options check (session scratchpad, not committed) that does what the
+  design's **Test harness** options check describes: for each `<details>` cell,
+  parse its `python` blocks with top-level `await` allowed, check each call
+  names its section's step function, bind the arguments to its signature and
+  pass the remaining keywords to
+  `resolve_config(pdf=<fixture PDF>, settings=...)` in a temporary folder with a
+  placeholder schema file. Every call passes, and a deliberately misspelled
+  setting fails.
+- A scratch coverage read: each part names every setting listed above for its
+  step (compared against the step config's fields).
+- The committed-file read and the `rg` search as in DEV-003; the stand-in run
+  still passes (Markdown only, so no change in requests).
+- `uv run --locked prek run --files examples/walkthrough.ipynb`.
+
+How the user sees it: open the notebook in JupyterLab, VS Code or on GitHub and
+expand each step's options part. Nothing in it runs, so it costs nothing.
+
+Evidence, 2026-12-11, from the repository root on `tz6/examples` at `c64d765`
+with DEV-003 and the user's edits staged, plus the uncommitted DEV-004 changes
+(`examples/walkthrough.ipynb` SHA-256
+`4cffb43e146b2c40f00abd5664991da752b15b1cb1ff1c10b276fb321833ea84`, 56,957
+bytes):
+
+- What changed since the staged notebook (`2333cb70…c751`), made with
+  `nbformat.read(..., NO_CONVERT)` and `nbformat.write` from a scratch script
+  (session scratchpad, not committed):
+  - Seven Markdown cells, one right after each step's code cell: `1eb6ca4f` (the
+    survey), `046c1980` (page extraction), `0d78630f` (page-break verification),
+    `f3aa9048` (assembly), `9e9102d9` (translation), `8ef42b3d` (the domain
+    schema), `a45a061d` (projection). Each starts with
+    `<details>\n<summary>More options for <step></summary>` and ends with
+    `</details>`, with blank lines around the Markdown inside. Each says how to
+    pass the options and links
+    `https://idinsight.github.io/pydelity/guides/reruns/` for what a changed
+    setting makes the step ask again. The text is drawn from the settings'
+    docstrings in `src/pydelity/config/schemas.py` and the reruns, verifiers and
+    translation guides.
+  - The user's two re-created settings cells had 16-hex-digit IDs, which
+    `detect-secrets` flags as `Hex High Entropy String` (lines 178 and 210 of
+    the file). They are now `fd51ac50` (Markdown) and `b00dfd00` (code), like
+    every other cell's 8-character ID, with their content unchanged. nbformat
+    also wrote their keys in its usual order.
+  - 37 cells, 14 code. No code cell changed.
+- Scratch options check (session scratchpad, not committed), the design's **Test
+  harness** options check run by hand: for each `<details>` cell, its `python`
+  blocks parsed with `ast.PyCF_ALLOW_TOP_LEVEL_AWAIT`; each
+  `pydelity.<name>(...)` call checked to name its section's function, to pass
+  `PDF` as its only positional argument and literal keyword values, to bind to
+  `inspect.signature`, and its `**settings` passed to
+  `resolve_config(pdf=<fixture PDF>, settings=...)` in a temporary folder with a
+  placeholder `my_schema.json`. Result: 7 parts in pipeline order, 55 calls, no
+  problem. Coverage: each part has an example for, and names, every setting
+  listed under **Expected Outcome** for its step (survey 8, page extraction 10,
+  page-break verification 8, assembly 10, translation 9, domain schema 8,
+  projection 8). Negative runs on scratch copies: `advanced.<step>.efort`
+  (`not a setting pydelity knows`), `pages="0"` (`pages are numbered from 1`),
+  `effort: "extreme"` (`Input should be 'low', 'medium' or 'high'`),
+  `atranslate_doc` (`pydelity has no atranslate_doc`) and a missing `languages`
+  example each failed it.
+- Stand-in run, the DEV-003 scratch pytest module on the final file: passed;
+  every cell ran without an error; one upload and 10 model requests, each 200.
+- Committed-file read with nbformat 5.11.1: `nbformat.validate` passed; nbformat
+  4.5; no outputs or execution counts; every cell's metadata empty and every
+  cell ID 8 characters; notebook metadata only `kernelspec` and `language_info`;
+  all 10 intro links match a heading; every options part directly follows a code
+  cell; longest code-cell line 87 characters, longest options-part line 80.
+- `rg -i` for `AC-[0-9]`, `DEV-[0-9]`, `cycle`, `KGForEd`, `sk-ant`, `sk-`
+  followed by eight key characters, `step [0-9]`, `standards`, `stand-in`,
+  `mock`, `V-1` and British spellings (`behaviour`, `serialis`, `cancelled`,
+  `colour`, `organis`, `labelled`, `licence`, `neighbour`): no matches.
+- `uv run --locked prek run --files examples/walkthrough.ipynb`: every
+  applicable hook passed, `detect-secrets` included after the ID change.
+- `.venv/bin/python -m pytest tests/examples -p no:randomly -p no:cacheprovider`:
+  2 passed and 1 failed, the expected call-order failure from DEV-003.
+- Not checked here: how JupyterLab, VS Code and GitHub draw the `<details>`
+  blocks. Nothing in this session renders Markdown.
+
+---
+
+### DEV-005 — The command-line script
+
+`Status`: `PENDING` `Depends On`: `DEV-003, DEV-004` `Acceptance`:
+`AC-005, AC-013, AC-022, AC-023, AC-024, AC-026`
+
+**Goal**
+
+Write `examples/walkthrough.py`, which makes the notebook code cells' pydelity
+calls in the same order with the same `SETTINGS` and prints each result, run as
+`python walkthrough.py [PDF]`.
+
+**Affected Area**
+
+`examples/walkthrough.py` (new).
+
+**Expected Outcome**
+
+- A module docstring that says what the script does, how to run it, that it
+  needs `ANTHROPIC_API_KEY` (shown as `[API_KEY]`), how to run it on another
+  PDF, and that `walkthrough.ipynb` holds the explanations and each step's
+  options.
+- `argparse` with one optional positional PDF path, `--help` showing the usage
+  and the docstring's summary. With no argument, the PDF is
+  `../tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` resolved from the
+  script's folder.
+- One async `main` run with `asyncio.run`: `aestimate`, the seven step
+  functions, `arun` twice (the same arguments as the notebook) and `load`, each
+  under a heading line that names it, with a short summary of its result, the
+  estimate's figures and the closing cost table included. The closing cost reads
+  `pydelity-output/<PDF stem>` under the current folder.
+- `SETTINGS: dict[str, Any]` with the same literal as the notebook. Results
+  typed `X | None` that it displays are checked for `None` with an error that
+  names what is missing. No `assert`, `# noqa`, `# type: ignore` or
+  `# ty: ignore`. It imports only pydelity and the standard library, catches no
+  pydelity error, and reads no key.
+- NumPy docstrings on its functions (interrogate counts them in DEV-006),
+  private helpers before public ones, keyword arguments in alphabetical order.
+
+**Self-Check**
+
+- A scratch runner (session scratchpad, not committed) that starts the stand-in
+  with the IRS PDF's canned answers, puts its environment in a subprocess, and
+  runs `.venv/bin/python examples/walkthrough.py` with no arguments from a
+  temporary working folder: exit status 0, output under every heading, a request
+  log of one upload and 10 model requests. A second run given the PDF path
+  explicitly behaves the same.
+- A scratch parity check: the script's pydelity calls (function and keyword
+  arguments, in order) and its `SETTINGS` literal equal the notebook code
+  cells'.
+- `.venv/bin/python examples/walkthrough.py --help` prints the usage.
+- `ruff check`, `ruff format --check`, `ty check` and `interrogate` run on
+  `examples/walkthrough.py` directly: no finding.
+- `rg -i` for development-process words, step numbers, key-like strings and
+  British spellings: no matches.
+  `uv run --locked prek run --files examples/walkthrough.py` passes,
+  `detect-secrets` included.
+
+How the user sees it: `python examples/walkthrough.py --help` costs nothing. A
+run with a real `ANTHROPIC_API_KEY` sends real requests, about $1.40 on the IRS
+PDF by the estimate; the user's live run comes after the implementation review.
+
+---
+
+### DEV-006 — `just lint` and the hooks cover `examples/`
+
+`Status`: `PENDING` `Depends On`: `DEV-005` `Acceptance`:
+`AC-013, AC-028, AC-030`
+
+**Goal**
+
+Make `just lint` and the four Python hooks run Ruff, ty and interrogate on
+`examples/`, with ty skipping the notebook, and commit the notebook and the
+script as Ruff leaves them.
+
+**Affected Area**
+
+`justfile` (`lint-python`), `.pre-commit-config.yaml` (`ruff-check`,
+`ruff-format`, `ty`, `interrogate`), `pyproject.toml` (new `[tool.ty.src]`
+between `[tool.setuptools.packages.find]` and `[tool.uv]`),
+`examples/walkthrough.ipynb` (import-block headings and any other Ruff fix or
+format), `examples/walkthrough.py` if Ruff changes it.
+
+**Expected Outcome**
+
+- `lint-python` runs `ruff check --fix`, `ruff format`, `ty check` and
+  `interrogate` on `examples scripts src tests`, and its comment stays accurate.
+- `ruff-check` and `ruff-format` take `files: ^(examples|scripts|src|tests)/`
+  and `types_or: [jupyter, python]`. `ty` and `interrogate` add `examples` to
+  their entries and `files`, keep `types: [python]`, and their comment names
+  `examples/`.
+- `[tool.ty.src]` with `exclude = ["examples/*.ipynb"]` and a comment that Ruff
+  lints and formats the walkthrough notebook but ty does not check it. No Ruff
+  or interrogate setting changes.
+- The notebook's imports cell has the project's isort headings, and Ruff's check
+  and format leave both files unchanged. The notebook keeps no outputs or
+  execution counts.
+
+**Self-Check**
+
+- `uv run --locked just lint`, then `git status --short` and `git diff --stat`:
+  a second `just lint` changes nothing, and ty reports the script checked and
+  the notebook skipped.
+- `uv run --locked prek run --all-files`: every hook passes.
+- `uv run --locked just test`, `uv run --locked just build` and
+  `.venv/bin/python scripts/smoke_installed_wheel.py`. The call-order failure
+  from DEV-003 is the only expected test failure; any other failure is a defect.
+- The stand-in runs of the notebook and the script, and the committed-file read,
+  repeated on the final files. How the user sees it: `just lint` now lists
+  `examples` in its Ruff, ty and interrogate lines and passes; no model request.
+
+---
+
 ## Plan Notes
 
 - `tests/examples/__init__.py` and `tests/examples/test_walkthrough.py` are
@@ -414,3 +789,16 @@ bytes; `.gitignore` unchanged at SHA-256
   `TESTING`, because no state lies between `DEVELOPING` and `TESTING` and
   Tester's suspended full assessment reconciles the corrected notebook on
   resume. The frame is popped and `TESTING` resumed.
+- Recovery frame 1
+  (`User added per-step option sections, multi-step and full runs to the notebook, and a command-line script.`):
+  a third frame with number 1, pushed from `DOCUMENTING` to `SCOPING` after the
+  implementation review passed. Scoper added AC-017 to AC-028 and AC-030
+  (retiring AC-016 and AC-029), Architect revised the design, and Developer is
+  the first rerun, with `RerunThrough` `REVIEWING_IMPLEMENTATION`. No Developer
+  assignment was interrupted, since the plan was `COMPLETE`, so there is no
+  suspended assignment. DEV-001 and DEV-002 stay `DONE`: the pins, the step
+  sections and their evidence still hold, and the new work adds to them. DEV-003
+  to DEV-006 follow the design's Build Plan steps 1 to 5 and need the user's
+  approval. Tester then updates `tests/examples/test_walkthrough.py` (the
+  expected calls with `arun`, the options check, the script run and the parity
+  check) and Reviewer reassesses the implementation before Documenting resumes.

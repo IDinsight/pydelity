@@ -64,7 +64,17 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
   against one walk's 11 requests, a call-order check and a committed-file
   check). They passed full verification and the implementation review. The user
   then added the options parts, the one-call runs, the script and lint coverage
-  for `examples/`. This revision extends that work.
+  for `examples/`. This revision extends that work. While Developer wrote the
+  script, the user asked that it parse its command line with typer, as
+  pydelity's own command does, instead of `argparse`.
+- typer is one of pydelity's runtime dependencies (`typer>=0.29.1`, locked at
+  0.29.2, which brings rich), so every environment with pydelity installed has
+  it. `src/pydelity/cli.py` builds its command as a module-level
+  `typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]}, pretty_exceptions_show_locals=False)`,
+  with a comment that tracebacks hide locals because they can hold API keys. Its
+  command function carries `@app.command(help=...)`, declares the PDF as
+  `Annotated[..., typer.Argument(help=..., show_default=False)]`, and is run by
+  calling the app. typer 0.29.2 runs sync command functions only.
 - `just test` runs `pytest` over `tests/` in parallel. CI runs `just test` on
   Python 3.13 and 3.14, on Linux only.
 - The `lint-python` recipe and the `ruff-check`, `ruff-format`, `ty` and
@@ -162,15 +172,15 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
    the test fails when a function, a parameter or a setting is renamed or
    removed, or when a setting stops accepting the value shown, without running a
    step or sending a request.
-10. **A script, `examples/walkthrough.py`**, runs one async `main` with
-    `asyncio.run`. It makes the notebook code cells' pydelity calls in the same
-    order, with the same `SETTINGS` mapping, and prints each result. It uses the
-    async functions, not the sync ones, so its calls are the notebook's calls
-    and a test can compare the two. Its one command-line argument is an optional
-    PDF path, which defaults to the fixture PDF found relative to the script
-    file, so it runs from any folder. Its output folder is pydelity's default
-    under the current folder, as in the notebook. It imports only pydelity and
-    the standard library.
+10. **A script, `examples/walkthrough.py`**, makes the notebook code cells'
+    pydelity calls in one async function, in the same order, with the same
+    `SETTINGS` mapping, and prints each result. It uses the async functions, not
+    the sync ones, so its calls are the notebook's calls and a test can compare
+    the two. Its one command-line argument is an optional PDF path, which
+    defaults to the fixture PDF found relative to the script file, so it runs
+    from any folder. Its output folder is pydelity's default under the current
+    folder, as in the notebook. It imports pydelity, typer and the standard
+    library.
 11. **The same test module checks the script.** One test runs the committed
     script in a subprocess on the test interpreter against the stand-in. Another
     compares its calls and settings with the notebook's.
@@ -194,6 +204,16 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
     `assert`, which Ruff's S101 rejects outside `tests/`, and no `# noqa`,
     `# type: ignore` or `# ty: ignore` comment. The notebook needs neither
     change, since ty does not check it.
+14. **The script's command line is a typer app built the way pydelity's own
+    command builds its app** (the user's choice). A module-level `typer.Typer`
+    takes the same three settings as `src/pydelity/cli.py`: no shell-completion
+    options, `-h` as well as `--help`, and tracebacks without local variables,
+    since a traceback from inside pydelity can pass through frames that hold a
+    provider client and its key. One sync command function, decorated with
+    `@app.command(help=...)`, takes the PDF argument and runs the async function
+    with `asyncio.run`, since typer 0.29.2 does not run async commands. The
+    script calls the app under `if __name__ == "__main__":`. typer adds no
+    dependency, since pydelity already requires it.
 
 ## Acceptance Coverage
 
@@ -256,13 +276,14 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
   off real providers.
 - `AC-021`: No architectural impact. Documenter updates the same README and docs
   site places as for AC-012 to list and link `examples/walkthrough.py`.
-- `AC-022`: Decision 10 and the script contract under **Interfaces and
+- `AC-022`: Decisions 10 and 14 and the script contract under **Interfaces and
   Contracts**. The parity check keeps the script's calls and settings equal to
   the notebook's.
 - `AC-023`: The script test, which runs the committed script with no arguments
   and only the stand-in's environment variables.
 - `AC-024`: The script's content rules, plus `detect-secrets` and
-  `detect-private-key`, which scan `.py` files anywhere in the tree.
+  `detect-private-key`, which scan `.py` files anywhere in the tree. Decision
+  14's traceback setting keeps an error from printing local variables.
 - `AC-025`: Decision 7 and the options part contract under **Interfaces and
   Contracts**.
 - `AC-026`: The script's module docstring (script contract).
@@ -363,14 +384,27 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
 **Script.**
 
 - `examples/walkthrough.py`, run as `python walkthrough.py [PDF]` in an
-  environment where pydelity is installed. It imports only pydelity and the
+  environment where pydelity is installed. It imports pydelity, typer and the
   standard library.
-- Command line: one optional positional argument, the PDF's path, parsed with
-  `argparse`, whose `--help` shows the usage and the docstring's summary. With
-  no argument, the PDF is `../tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf`
-  resolved from the script's own folder (`__file__`). It reads no other
-  argument, and no environment variable apart from the API keys and the provider
-  SDKs' base URLs.
+- Command line: one optional positional argument, the PDF's path, declared as
+  `Annotated[Path, typer.Argument(help=..., show_default=False)]` on the command
+  function. With no argument, the PDF is
+  `../tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` resolved from the
+  script's own folder (`__file__`). The argument's help says the default is the
+  1965 IRS form in the pydelity repository, and the help shows no
+  machine-specific path. `-h` and `--help` print the usage, the argument and the
+  docstring's summary line, which the command's `help=` gives, so typer does not
+  show the command function's own docstring. typer checks nothing about the
+  path; pydelity's own check reports a missing or unreadable PDF. The script
+  reads no other argument or option, and no environment variable apart from the
+  API keys and the provider SDKs' base URLs.
+- typer app:
+  `typer.Typer(add_completion=False, context_settings={"help_option_names": ["-h", "--help"]}, pretty_exceptions_show_locals=False)`
+  at module level, with a comment on why locals stay hidden, and the app called
+  under `if __name__ == "__main__":` (decision 14).
+- Structure: every pydelity call sits in one async function, in walk order. The
+  sync command function only runs it with `asyncio.run` on the parsed path.
+  Function names are Developer's choice.
 - Calls: the notebook code cells' pydelity calls, in the same order, with the
   same keyword arguments and an identical `SETTINGS` literal. The PDF passed is
   the parsed path. The closing cost reads `pydelity-output/<PDF stem>` under the
@@ -378,8 +412,9 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
 - Output: for each call, a heading line that names the step or run, then its
   summary on standard output, the estimate's figures and the closing cost table
   included. Its display code may differ from the notebook's.
-- Errors: the script catches none, so a pydelity error ends it with a traceback
-  and a non-zero exit status.
+- Errors: the script catches none, so a pydelity error ends it with typer's
+  traceback, without local variables, and a non-zero exit status. A command line
+  typer rejects, such as two arguments, ends with typer's usage error.
 - Module docstring: what the script does, how to run it, that it needs
   `ANTHROPIC_API_KEY` (shown as `[API_KEY]`), how to run it on another PDF, and
   that `walkthrough.ipynb` holds the explanations and each step's options. Plain
@@ -564,7 +599,7 @@ change to the tree.
 2. `MODIFY` `examples/walkthrough.ipynb`: add an options part to each step
    section.
 3. `CREATE` `examples/walkthrough.py` from the notebook's final calls, with
-   decision 13's types.
+   decision 13's types and decision 14's typer command line.
 4. `MODIFY` `justfile` (`lint-python`), `.pre-commit-config.yaml` (the four
    Python hooks) and `pyproject.toml` (`[tool.ty.src]`), then
    `examples/walkthrough.ipynb` and `examples/walkthrough.py` until `just lint`
@@ -620,6 +655,9 @@ so its call-order check fails until Tester updates it in step 6.
 - `just lint` and the hooks now fail on a Python file in `examples/` that breaks
   a Ruff rule or a type check, as AC-028 and AC-030 intend. Nothing outside
   `examples/` is checked differently.
+- The script relies on typer staying one of pydelity's runtime dependencies. A
+  change that drops it from pydelity would also drop it from `uv.lock`, so ty's
+  check of the script and the script test fail in that change.
 - Whether the trusted publisher survives the move is unknown. AC-009 covers it
   with a check-and-re-add instruction instead of a claim.
 
@@ -641,6 +679,14 @@ so its call-order check fails until Tester updates it in step 6.
   would need a valid schema. Rejected for `resolve_config`.
 - **Sync functions in the script**: simpler for script users, but they are
   different calls from the notebook's, and AC-022 asks for the same calls.
+- **`argparse` for the script's command line** (the earlier design): standard
+  library only, but a second way of parsing a command line beside pydelity's
+  own. The user chose typer.
+- **`typer.run(function)`**: shorter, but it builds a default app that cannot
+  take the three settings pydelity's command sets, so tracebacks would depend on
+  typer's default for local variables. Rejected for a `typer.Typer` app.
+- **An async command function**: typer 0.29.2 does not await one, so the command
+  stays sync and calls `asyncio.run`.
 - **A separate test module for the script**: the parity check reads both files,
   so one module keeps the walkthrough's checks together.
 - **Execute the code cells in-process with `exec`** and top-level await compiled
