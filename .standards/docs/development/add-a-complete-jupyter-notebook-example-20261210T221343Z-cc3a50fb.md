@@ -269,6 +269,77 @@ SHA-256 `0fab2ea5da492d38ddf22feeac36a1d7819faa9b0dddb772b2744b7ae11aba38`,
   `examples/`. The prettier line-wrapping in `STATE.md` and this plan, made
   outside this session, changes no field values.
 
+Evidence after the recovery frame 1 correction of
+`.standards/docs/verification/add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb.md`
+finding V-1, 2026-12-10, from the repository root on `tz6/examples` at `a3e6b64`
+(the edited notebook and Tester's notebook test committed) plus the uncommitted
+correction (`examples/walkthrough.ipynb` SHA-256
+`ba45158da32de36224799f70788f62966cfd40e8ccf2ff300ec8db507c1506c1`, 22,109
+bytes; `.gitignore` unchanged at SHA-256
+`e8843ab08ac748812383f73de899a0a8f163b5555bb9486e7512ec9a6563f801`):
+
+- What changed since `a3e6b64`, in three cells and nothing else:
+  - Assembly cell (`f31b582e`): the outline's unit lookup holds `document.units`
+    and `document.furniture`; a node whose unit is in neither prints
+    `<unit ID>: names no unit` at the top level and the loop goes on; a
+    heading's line shows its text, or its label when the unit has no text or
+    only blank text (`textwrap.shorten(title, 70) or heading.label`), the same
+    fallback `assembling/chains.py` `_heading_text` uses for section paths. The
+    indent is unchanged (`len(heading.section_path_text) + 1`; a heading's own
+    `section_path_text` holds only the headings above it).
+  - Domain schema cell (`184ac76a`): a section's shown heading is the last entry
+    of `heading_path`, or the section's `unit` ID when the path is empty or its
+    last entry is blank.
+  - Estimate Markdown (`ca87908d`): "This step does not call a model, require an
+    API key, or writes anything." became "It does not call a model, require an
+    API key, or write anything.", with the user's approval in this session.
+    Tester raised it as a non-blocking observation.
+  - Edits made with `nbformat.read(..., as_version=NO_CONVERT)` and
+    `nbformat.write`, which round-trips the committed file byte for byte.
+- V-1 reproduction, a scratch script in the Developer session's scratchpad (not
+  committed, no paid request): `MockProviders` with the IRS scan's canned
+  answers, `aassemble` and `apropose_schema` with `pause=False` in a temporary
+  folder, then each display cell's lines after its `await` line run on the
+  result and on altered copies validated with `DocumentFile` or
+  `SchemaNotesFile`. On the committed cells at `a3e6b64`: (a) first outline
+  node's unit set to the field unit `u-p0000-003`
+  `AttributeError: 'NoneType' object has no attribute 'text'`, (b) set to
+  `u-p0009-999` `KeyError: 'u-p0009-999'`, (c) `sections[0].heading_path` set to
+  `[]` `IndexError: list index out of range`, and also the first heading unit
+  moved from `units` to `furniture` `KeyError: 'u-p0000-001'`. On the corrected
+  cells all eight cases ran without an error: (a) prints `Form item`, (b)
+  `u-p0009-999: names no unit`, (c) `u-p0000-001: /properties/lines/items`, the
+  furniture heading prints its text, a blank heading text prints `Heading`, a
+  heading path of `[""]` prints the unit ID, and the unchanged document and
+  notes print the same lines as before.
+- `.venv/bin/python -m pytest tests/examples -p no:randomly -p no:cacheprovider -q`
+  (sandboxed): 3 passed. This runs Tester's committed S1 (valid file, no
+  outputs), S2 (call order) and S3 (the notebook in a kernel against the
+  stand-in, one upload and 10 model requests, every pydelity cell printing).
+- Committed-file read with nbformat 5.11.1: `nbformat.validate` passed; nbformat
+  4.5; 26 cells, 12 code; no code cell has outputs or an `execution_count`;
+  every cell's metadata empty; notebook metadata only `kernelspec` (`python3`,
+  `Python 3`, `python`) and `language_info` (`python`); longest code line 87
+  characters.
+- `rg -i` over the notebook for `AC-[0-9]`, `DEV-[0-9]`, `cycle`, `KGForEd`,
+  `sk-ant`, `sk-` followed by eight key characters, `step [0-9]`, `standards`,
+  `stand-in`, `mock`, `V-1` and British spellings (`behaviour`, `serialis`,
+  `cancelled`, `colour`, `organis`): no matches.
+- `uv run --locked prek run --files examples/walkthrough.ipynb`: every
+  applicable hook passed (`check-added-large-files`, `detect-private-key`,
+  `detect-secrets` and the file fixers among them).
+- `uv run --locked just lint`: passed (Ruff, ty, interrogate 100%, zizmor no
+  findings).
+- `uv run --locked just test`: 553 passed (seed 148431744), 84 doctests passed
+  (1 skipped), coverage 95%.
+- `uv run --locked just build`: wheel and sdist built, `twine check --strict`
+  passed; neither holds an `.ipynb` file.
+- `.venv/bin/python scripts/smoke_installed_wheel.py`: 13 of 13 checks passed.
+- `git status --short` afterwards: this plan and `examples/walkthrough.ipynb`;
+  no badge change and no `pydelity-output/` in `examples/`.
+- uv, prek and `just` ran outside the agent sandbox, which blocks `~/.cache/uv`.
+  Python 3.14 and Linux were not run here (CI only).
+
 **Implementation Notes**
 
 - The notebook was written with `nbformat.v4.new_notebook` from a scratch
@@ -302,16 +373,16 @@ SHA-256 `0fab2ea5da492d38ddf22feeac36a1d7819faa9b0dddb772b2744b7ae11aba38`,
 - `releases.md`, the README and the docs site (AC-008 to AC-012, AC-014) are
   Documenter's, and the live run (AC-015) is the user's during Documenting.
 - Project references loaded: `NONE` (no `.standards/project-references/`).
-- For Tester: the notebook test the design describes does not exist yet; it is
-  Tester's to write. On the authoring machine's agent sandbox, a kernel needs
-  `JUPYTER_DATA_DIR`, `JUPYTER_RUNTIME_DIR` and `IPYTHONDIR` pointed at writable
-  temporary folders, and `uv`, `prek` and `just` need the user's cache folders;
-  CI has neither limit. The `python3` kernelspec in `.venv` runs `python` from
-  `PATH`. The kernel logs an `IPKernelApp` warning about TCP without encryption
-  to its own standard error, not to a cell output. The notebook's Markdown links
-  to the docs site's `guides/python/`, `reference/python-api/`,
-  `guides/configuration/` and `guides/costs/` pages, which exist in
-  `docs/src/content/docs/`.
+- For Tester: the notebook test is Tester's
+  `tests/examples/test_walkthrough.py`. On the authoring machine's agent
+  sandbox, a kernel needs `JUPYTER_DATA_DIR`, `JUPYTER_RUNTIME_DIR` and
+  `IPYTHONDIR` pointed at writable temporary folders, and `uv`, `prek` and
+  `just` need the user's cache folders; CI has neither limit. The `python3`
+  kernelspec in `.venv` runs `python` from `PATH`. The kernel logs an
+  `IPKernelApp` warning about TCP without encryption to its own standard error,
+  not to a cell output. The notebook's Markdown links to the docs site's
+  `guides/python/`, `reference/python-api/`, `guides/configuration/` and
+  `guides/costs/` pages, which exist in `docs/src/content/docs/`.
 - Recovery frame 1
   (`User rework: wording changes to examples/walkthrough.ipynb, including clearer async text.`):
   the user asked, during `TESTING` and before Tester had started (no
@@ -328,3 +399,18 @@ SHA-256 `0fab2ea5da492d38ddf22feeac36a1d7819faa9b0dddb772b2744b7ae11aba38`,
   `TESTING`. Done on 2026-12-10 after the user said their edits were finished:
   the evidence is under DEV-002. No other work needs a rerun, because Tester had
   not started and no other role's work depends on the notebook's text.
+- Recovery frame 1
+  (`Notebook display cells crash on valid pydelity output: an outline heading with no text or no unit, and an empty section heading path.`):
+  Tester's finding V-1 in
+  `.standards/docs/verification/add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb.md`.
+  This is a new frame that reuses number 1 after the earlier one was popped. No
+  Developer assignment was interrupted, since the plan was `COMPLETE` when
+  Tester routed it. DEV-002 was reopened for the correction; its intent is
+  unchanged, so no new approval was needed. Done on 2026-12-10: the display
+  cells now handle an outline node that names no unit, a heading with no text, a
+  heading in page furniture and an empty section heading path, and the evidence
+  is under DEV-002. Tester's notebook test is now committed at `a3e6b64` as
+  `tests/examples/test_walkthrough.py`. No rerun of other work is needed before
+  `TESTING`, because no state lies between `DEVELOPING` and `TESTING` and
+  Tester's suspended full assessment reconciles the corrected notebook on
+  resume. The frame is popped and `TESTING` resumed.
