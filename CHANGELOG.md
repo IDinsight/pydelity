@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/IDinsight/pydelity/compare/v0.7.0...v0.7.1) (2026-12-11)
+
+
+### Documentation
+
+* add a walkthrough notebook and script, and describe publishing from the IDinsight PyPI organization ([#44](https://github.com/IDinsight/pydelity/issues/44)) ([4b4cf58](https://github.com/IDinsight/pydelity/commit/4b4cf58128b6277fc20385c39c0d10d0adb6dde2))
+
 ## [0.7.0](https://github.com/IDinsight/pydelity/compare/v0.6.0...v0.7.0) (2026-12-10)
 
 
