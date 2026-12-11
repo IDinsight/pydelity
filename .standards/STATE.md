@@ -14,7 +14,8 @@
 `.standards/docs/specs/add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb.md`
 `Development`:
 `.standards/docs/development/add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Documentation changes are done and checked. Waiting for the user's live runs of examples/walkthrough.ipynb and examples/walkthrough.py, as committed, with a live model on real PDFs (AC-015, AC-027), and the user's report of the PDFs, whether every cell and step finished without an error, and the folder the script ran from.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

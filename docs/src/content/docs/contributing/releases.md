@@ -72,12 +72,23 @@ PyPI. That placeholder is now yanked.
 Publishing needs these settings outside the repository. Set them up before the
 first release.
 
+### The PyPI project
+
+The [`pydelity` project](https://pypi.org/project/pydelity/) on PyPI belongs to
+the [IDinsight organization](https://pypi.org/org/IDinsight/). An owner of the
+organization can manage its projects. Teams and users can also hold a role on
+the project itself. A maintainer can upload releases. An owner can manage the
+project and its collaborators. See PyPI's
+[organization and project roles](https://docs.pypi.org/organization-accounts/roles-entities/).
+
 ### PyPI Trusted Publishing
 
 The `Release` workflow publishes with
 [Trusted Publishing](https://docs.pypi.org/trusted-publishers/), so no PyPI
-token is stored anywhere. On PyPI, an owner of the `pydelity` project adds a
-trusted publisher under the project's **Publishing** settings:
+token is stored anywhere. To add the trusted publisher, open
+[Your projects](https://pypi.org/manage/projects/) on PyPI, choose **Manage**
+next to `pydelity`, then **Publishing**, and add a GitHub publisher with these
+values:
 
 | Field            | Value         |
 | ---------------- | ------------- |
@@ -85,6 +96,25 @@ trusted publisher under the project's **Publishing** settings:
 | Repository name  | `pydelity`    |
 | Workflow name    | `release.yml` |
 | Environment name | `pypi`        |
+
+The owner is the GitHub organization that holds the repository, not the PyPI
+organization. PyPI calls the environment optional but strongly recommends it.
+Set it to `pypi`, the environment the workflow's publish job runs in. See
+[Adding a trusted publisher](https://docs.pypi.org/trusted-publishers/adding-a-publisher/).
+
+### After moving the project into the organization
+
+PyPI's documentation doesn't say whether a project keeps its trusted publishers
+and collaborators when it moves into an organization. After the move, check the
+project on PyPI:
+
+1. Under **Publishing**, the GitHub publisher with owner `IDinsight`, repository
+   `pydelity`, workflow `release.yml` and environment `pypi` is still listed. If
+   it isn't, add it again with the values above. Without it, the
+   `Publish to PyPI` job can't upload, since no PyPI token is stored.
+2. The project's collaborators, the teams and users with the Owner or Maintainer
+   role on it, are the ones who should manage it. Remove any role that shouldn't
+   be there.
 
 ### The `pypi` environment on GitHub
 

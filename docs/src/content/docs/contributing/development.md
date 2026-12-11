@@ -90,6 +90,14 @@ just test
   `tests/fixtures/mock_providers.py`.
 - The tests import the installed package, not `src/`, so they test what users
   get.
+- The tests in `tests/examples/` run `examples/walkthrough.ipynb` in a Jupyter
+  kernel and `examples/walkthrough.py` in a child process, both against the
+  stand-in server. They also check that pydelity still accepts every option the
+  notebook shows, that the script makes the notebook's calls with the same
+  settings, and that the committed notebook holds no outputs or execution
+  counts. A change to the Python API that breaks the notebook or the script
+  fails `just test`, so update them in the same change. Clear the notebook's
+  outputs before committing it.
 
 CI runs the tests on Python 3.13 and 3.14. It also builds the wheel and, on
 Linux, macOS and Windows, installs it in a fresh environment and runs every
@@ -129,10 +137,14 @@ in one step, and keep the lists in alphabetical order.
 With the git hook installed, prek runs the checks when you commit. Most hooks
 check only the files in the commit. A few check the whole tree whenever the
 commit touches a file they cover: Prettier and markdownlint check every Markdown
-file, ty and interrogate check all of `scripts/`, `src/` and `tests/`, and
-zizmor checks the workflows and the hook and Dependabot configs. The check that
-`.template.env` and `.env` match runs on every commit. To run every hook on
-every file, use `uv run prek run --all-files`.
+file, ty and interrogate check all of `examples/`, `scripts/`, `src/` and
+`tests/`, and zizmor checks the workflows and the hook and Dependabot configs.
+The check that `.template.env` and `.env` match runs on every commit. To run
+every hook on every file, use `uv run prek run --all-files`.
+
+Ruff lints and formats the code cells of the notebook in `examples/` as well as
+the Python files, in the hooks and in `just lint-python`. ty and interrogate
+skip the notebook.
 
 ## Commit messages
 

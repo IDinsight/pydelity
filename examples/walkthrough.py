@@ -6,7 +6,7 @@ the survey to projection, runs the survey through assembly and then every step w
 one call each, and prints what the walkthrough cost. ``walkthrough.ipynb`` explains
 each step and shows the other options each step takes.
 
-pydelity needs Python 3.13 or later. Install it, set your Anthropic API key in the
+pydelity needs Python 3.13 or 3.14. Install it, set your Anthropic API key in the
 ``ANTHROPIC_API_KEY`` environment variable, then run the script::
 
     pip install pydelity
