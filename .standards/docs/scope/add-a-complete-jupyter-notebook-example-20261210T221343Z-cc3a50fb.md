@@ -16,9 +16,11 @@ line, does what the notebook does, for users who work outside Jupyter. pydelity
 keeps no backwards compatibility, so the API changes between releases;
 `just test` and CI run the notebook and the script, and check the options the
 notebook shows, so a change that breaks them fails the build instead of reaching
-users. Once the implementation review has passed the code and tests, the user
-also runs the notebook and the script with a live model on real PDFs, and the
-final review verifies those runs.
+users. `just lint` lints and formats the script and the notebook like the rest
+of the Python code, and type-checks the script but not the notebook. Once the
+implementation review has passed the code and tests, the user also runs the
+notebook and the script with a live model on real PDFs, and the final review
+verifies those runs.
 
 Separately, bring the repository's release setup and docs in line with the
 `pydelity` project on PyPI belonging to the IDinsight organization
@@ -65,6 +67,11 @@ moves the project there and the docs describe the setup as it will be.
 - Showing every setting, the command line or the config files in the notebook;
   the docs and `examples/config.*` already cover them.
 - Repeating the notebook's explanations or its option sections in the script.
+- Adding a kind of check that `just lint` does not run today, such as one for
+  JSON or YAML files, so `examples/config.json` and `examples/config.yaml` stay
+  as `just lint` treats them now.
+- Type-checking the notebook (the user's choice) or checking its docstring
+  coverage.
 - Moving the project, or changing its roles, trusted publishers or other
   settings, on pypi.org, and changing GitHub settings such as the `pypi`
   environment.
@@ -196,7 +203,7 @@ leave the repository's checks and CI passing.
 - `AC-014`: With this work's changes to the README and the docs site, every git
   hook, `just lint` and `just docs-build` with its link check pass.
 
-**Depends on:** 1, 2, 3, 4 and 7.
+**Depends on:** 1, 2, 3, 4, 7 and 8.
 
 ### 6. A live run by the user
 
@@ -252,10 +259,33 @@ command line.
 
 **Depends on:** 1.
 
+### 8. `just lint` covers the examples
+
+**Intent:** The script is held to every check the rest of the Python code gets,
+and the notebook to the same lint and format checks, so style drift in either
+and type errors in the script, including those a later API change causes, fail
+CI instead of reaching users.
+
+**Done when:**
+
+- `AC-028`: `just lint`, and so CI's "Lint and test" check, runs on every
+  committed Python file in `examples/`, the script included, each Python check
+  it runs on `scripts/`, `src/` and `tests/`: the lint rules with their fixes,
+  formatting, type checks and docstring coverage. On the committed files it
+  reports no problem and changes nothing.
+- `AC-030`: `just lint`, and so CI's "Lint and test" check, runs on the code
+  cells of the notebook in `examples/` the lint rules with their fixes and the
+  formatting it runs on the Python in `scripts/`, `src/` and `tests/`. On the
+  committed notebook it reports no problem and changes nothing.
+
+**Depends on:** 1 and 7.
+
 ## Retired Acceptance Identifiers
 
 - `AC-016`: Retired because each step's option section now also shows its
   retries, concurrency, timeouts and output tokens; replaced by `AC-025`.
+- `AC-029`: Retired because the notebook is no longer type-checked; replaced by
+  `AC-030`.
 
 ## Assumptions
 

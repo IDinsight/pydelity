@@ -3,7 +3,7 @@ Artifact: ARCHITECTURE
 Cycle: add-a-complete-jupyter-notebook-example-20261210T221343Z-cc3a50fb
 -->
 
-# Technical Design: notebook walkthrough and PyPI organization publishing
+# Technical Design: notebook walkthrough, matching script and PyPI organization publishing
 
 ## Context
 
@@ -19,10 +19,35 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
   writes ledger lines to `cost.jsonl`. Every step's default model is
   `anthropic:claude-opus-5-5` (`src/pydelity/providers/profiles.py`), so a run
   with default settings needs only `ANTHROPIC_API_KEY`.
+- `arun` runs the steps with one call. `document_only=True` ends the run after
+  assembly, or after translation when `translate_to` is set. `schema_only=True`
+  ends it after the domain schema. `pause=False` runs without pausing. It writes
+  `run.json` and `report.html` and returns a `RunResult`, whose `record.status`
+  (`completed`, `paused` and others) and `record.steps[].status` (`completed`,
+  `reused`, `skipped` and others) show what ran. `max_cost` is unset by default,
+  so a call that does not set it has no spending limit.
+- Every function except `load` takes `pdf`, `config` and `**settings`, and the
+  step functions also take `allow_over_max_cost`. Before any work, each checks
+  its settings with `resolve_config` in `src/pydelity/config/loading.py`
+  (through `_resolve`), which rejects unknown names and invalid values. The
+  settings are `Config` and `AdvancedConfig` in
+  `src/pydelity/config/schemas.py`. Each step's own settings sit under
+  `advanced.<step>` (`survey`, `extraction`, `page_breaks`, `assembly`,
+  `translation`, `schema`, `projection`): `model` (all but the survey, which
+  takes the top-level `model`), `effort`, `instructions`, `verify`,
+  `check_retries`, a concurrency setting (`concurrent_pages`,
+  `concurrent_breaks` or `concurrent_requests`, which the survey and the domain
+  schema lack), `request_timeout_seconds` and `max_output_tokens`. Settings
+  particular to one step include `pages` and
+  `advanced.extraction.neighbor_pages` for page extraction,
+  `advanced.assembly.keep_page_furniture` and `plain_text` for assembly,
+  `translate_to` for translation, `schema` for the domain schema and `languages`
+  for the survey. `schema` must name an existing file when the settings are
+  checked.
 - pydelity reads no settings from environment variables apart from the two API
   keys, and the provider SDKs read `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL`.
   The output folder defaults to `pydelity-output/<PDF stem>/` under the current
-  folder.
+  folder, and `.gitignore` ignores `pydelity-output/` anywhere in the tree.
 - `tests/fixtures/mock_providers.py` is the stand-in server. The
   `mock_providers` fixture in `tests/conftest.py` starts it and sets both base
   URLs and a placeholder for both keys with `monkeypatch`. The `canned_answers`
@@ -30,31 +55,41 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
   breaks, assembly, schema proposal, projection) for
   `tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf`, the only PDF that has
   them. The stand-in writes translations itself.
-- `scripts/smoke_installed_wheel.py` is the nearest analogue: one walk through
-  every step against the stand-in, checked by its request log
-  (`EXPECTED_REQUESTS`: one upload and 10 model requests with `translate_to`
-  set).
+- `scripts/smoke_installed_wheel.py` is the nearest analogue for a script: one
+  walk through every step against the stand-in, checked by its request log.
+- Earlier in this cycle, Developer added `examples/walkthrough.ipynb` (one
+  section per step, the cost estimate and the cost from the ledger),
+  `tests/examples/test_walkthrough.py` (a kernel run with `nbclient` checked
+  against one walk's 11 requests, a call-order check and a committed-file check)
+  and the `ipykernel`, `nbclient` and `nbformat` dev pins. They passed full
+  verification and the implementation review. The user then added the options
+  parts, the one-call runs and the script. This revision extends that work.
 - `just test` runs `pytest` over `tests/` in parallel. CI runs `just test` on
-  Python 3.13 and 3.14, on Linux only. Nothing executes a notebook today and
-  `uv.lock` has no Jupyter package.
+  Python 3.13 and 3.14, on Linux only. Ruff, ty and interrogate check only
+  `scripts/`, `src/` and `tests/`, so nothing lints Python in `examples/`.
 - `release.yml` publishes with `pypa/gh-action-pypi-publish` in the `pypi`
   environment and names no PyPI account. PyPI identifies a GitHub trusted
   publisher by repository owner, repository name, workflow file name and
   environment. PyPI's docs do not say what happens to a project's publishers or
   collaborators when it moves into an organization (project context, **Known
   Unknowns**).
+- The user chose, during this design, that the notebook's and the script's
+  one-call runs reuse the results the step-by-step walk saved, so they add no
+  cost.
 - No project reference exists under `.standards/project-references/`.
 
 ## Decision
 
 1. **One notebook, `examples/walkthrough.ipynb`**, in nbformat 4. It calls the
    async step functions in pipeline order with top-level `await`, one section
-   per step, and displays a short, readable summary of each result. All calls
-   use pydelity's default models and one shared settings mapping that sets
+   per step, and displays a short, readable summary of each result. All step
+   calls use pydelity's default models and one shared settings mapping that sets
    `translate_to` and nothing that would stop a step from producing output. It
    reads its PDF from one path variable that is relative to `examples/` and
    points at `../tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf`. Before the
-   first model call it shows `aestimate` for the whole walkthrough.
+   first model call it shows `aestimate` for the whole walkthrough. Each step
+   section ends with a collapsed options part (decision 7), and two sections
+   after projection show the one-call runs (decision 8).
 2. **A pytest test runs the notebook in a real Jupyter kernel** with `nbclient`.
    It lives in `tests/examples/test_walkthrough.py`, so `just test`, and so CI's
    "Lint and test", runs it with no change to the `justfile` or the workflows.
@@ -67,18 +102,59 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
    counts, and a valid nbformat 4 notebook. This keeps AC-004 true after someone
    runs the notebook and commits it by mistake, with no new git hook.
 4. **Dev dependencies**: `ipykernel`, `nbclient` and `nbformat`, as exact pins
-   in the `dev` group, in alphabetical order. `jupyter-client` and the rest come
-   in through `uv.lock`. Runtime dependencies do not change.
+   in the `dev` group, in alphabetical order. This revision adds none, since the
+   new checks need only the standard library (`ast`, `inspect`, `subprocess`).
+   Runtime dependencies do not change.
 5. **The PyPI move needs no change to `release.yml`, `pyproject.toml` or the
    README.** Moving the project changes none of the four values that identify
    the trusted publisher, the upload goes to the project by name, and the
    environment URL `https://pypi.org/project/pydelity/` stays valid. Package
    metadata cannot name a PyPI organization. All the organization work is in
    `releases.md`, which Documenter owns.
-6. **Ownership**: Developer builds the notebook, the test and the dependencies
-   (AC-001 to AC-007, AC-013). Documenter changes `releases.md`, the README and
-   the docs site (AC-008 to AC-012, AC-014). The user's live run (AC-015) takes
-   place during Documenting, and the documentation record holds its record.
+6. **Ownership**: Developer builds the notebook, the script, the tests and the
+   dependencies (AC-001 to AC-007, AC-013, AC-017 to AC-020 and AC-022 to
+   AC-026). Documenter changes `releases.md`, the README and the docs site
+   (AC-008 to AC-012, AC-014 and AC-021). The user's live runs of the notebook
+   and the script (AC-015, AC-027) take place during Documenting, and the
+   documentation record holds their records.
+7. **Each options part is an HTML `<details>` block in a Markdown cell**, the
+   last cell of its step section. JupyterLab, Notebook 7, VS Code, GitHub and
+   nbviewer show it collapsed until the reader opens it, and Markdown never
+   runs, so its examples are shown and not run (AC-025). It describes each
+   option and shows how to pass it in fenced `python` blocks that call the
+   step's async function.
+8. **The one-call runs call `arun` in the walk's output folder** (the user's
+   choice). The first, for the survey through assembly, is
+   `arun(PDF, pause=False, document_only=True)` with no `translate_to`, so it
+   ends after assembly. Its section says how to stop after another step:
+   `document_only=True` with `translate_to` ends after translation,
+   `schema_only=True` ends after the domain schema, and `asurvey`, `aextract` or
+   `averify_breaks` stop after their own step, since each step function runs the
+   steps before it. The second, for every step, is `arun(PDF, **SETTINGS)`,
+   which has `pause=False` and sets no `max_cost`. Both find every result the
+   walk saved, reuse it, send no request and add no cost. Their sections say so
+   and say that on a new PDF or output folder the same call runs each step. The
+   cost estimate therefore still covers what the notebook spends.
+9. **The options check runs each shown call's arguments through pydelity's own
+   settings check.** The test reads the options parts, parses each example call,
+   binds its arguments to the named function's signature, and passes the keyword
+   arguments that are not named parameters to `resolve_config` with the
+   walkthrough's PDF. That is the check every function runs before any work, so
+   the test fails when a function, a parameter or a setting is renamed or
+   removed, or when a setting stops accepting the value shown, without running a
+   step or sending a request.
+10. **A script, `examples/walkthrough.py`**, runs one async `main` with
+    `asyncio.run`. It makes the notebook code cells' pydelity calls in the same
+    order, with the same `SETTINGS` mapping, and prints each result. It uses the
+    async functions, not the sync ones, so its calls are the notebook's calls
+    and a test can compare the two. Its one command-line argument is an optional
+    PDF path, which defaults to the fixture PDF found relative to the script
+    file, so it runs from any folder. Its output folder is pydelity's default
+    under the current folder, as in the notebook. It imports only pydelity and
+    the standard library.
+11. **The same test module checks the script.** One test runs the committed
+    script in a subprocess on the test interpreter against the stand-in. Another
+    compares its calls and settings with the notebook's.
 
 ## Acceptance Coverage
 
@@ -88,18 +164,19 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
 - `AC-002`: The notebook's opening Markdown and cells, before the survey
   section: what to install, `ANTHROPIC_API_KEY` set as `[API_KEY]`, the
   committed PDF and how to change the path variable, and `aestimate` covering
-  every step the notebook runs.
+  every step the notebook runs. The one-call runs reuse the walk's results
+  (decision 8), so the estimate covers them too.
 - `AC-003`: The kernel-based test in `tests/examples/test_walkthrough.py`. It
   runs the committed notebook unchanged in a temporary layout, with only the
-  stand-in's environment variables.
+  stand-in's environment variables, the one-call sections included.
 - `AC-004`: The committed-file check in the same test module.
 - `AC-005`: The notebook's content rules (**Interfaces and Contracts**), plus
   the existing `detect-secrets` and `detect-private-key` hooks, which scan
   `.ipynb` files.
 - `AC-006`: The same test, collected by `just test` from `tests/`. The stand-in
   environment and the request-log check keep requests off real providers.
-- `AC-007`: The `dev` group pins and the lock file. `[project] dependencies` is
-  unchanged.
+- `AC-007`: The `dev` group pins and the lock file. This revision adds no
+  package. `[project] dependencies` is unchanged.
 - `AC-008`, `AC-009`: No architectural impact. Documenter writes them in
   `docs/src/content/docs/contributing/releases.md` from the publisher values
   under **Interfaces and Contracts**.
@@ -115,8 +192,8 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
   and "From Python") and the docs site (`guides/configuration.md`,
   `guides/python.md`) to name and link `examples/walkthrough.ipynb`.
 - `AC-013`: Developer's changes keep every hook, `just lint`, `just test`,
-  `just build` and the wheel smoke test passing. The notebook is outside `src/`,
-  so the wheel and the smoke test do not change.
+  `just build` and the wheel smoke test passing. The notebook and the script are
+  outside `src/`, so the wheel and the smoke test do not change.
 - `AC-014`: No architectural impact. Documenter's changes keep the hooks,
   `just lint` and `just docs-build` passing.
 - `AC-015`: No architectural impact on the run itself, which the user performs
@@ -126,17 +203,51 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
   and cost) in `.standards/docs/documentation/<Active Work.Id>.md`, where the
   final-deliverable review reads it. A failed cell routes to its owner as the
   scope describes.
+- `AC-017`: Decision 8: the "survey through assembly" section's `arun` call with
+  `pause=False` and `document_only=True`, its displayed result, and its Markdown
+  on stopping after another step.
+- `AC-018`: Decision 8: the "every step" section's `arun(PDF, **SETTINGS)` call,
+  with `pause=False`, `translate_to` and no spending limit, and its displayed
+  result.
+- `AC-019`: Decision 9: the options check in
+  `tests/examples/test_walkthrough.py`, which `just test` collects.
+- `AC-020`: Decision 11: the script test in the same module, collected by
+  `just test`. The stand-in environment and the request-log check keep requests
+  off real providers.
+- `AC-021`: No architectural impact. Documenter updates the same README and docs
+  site places as for AC-012 to list and link `examples/walkthrough.py`.
+- `AC-022`: Decision 10 and the script contract under **Interfaces and
+  Contracts**. The parity check keeps the script's calls and settings equal to
+  the notebook's.
+- `AC-023`: The script test, which runs the committed script with no arguments
+  and only the stand-in's environment variables.
+- `AC-024`: The script's content rules, plus `detect-secrets` and
+  `detect-private-key`, which scan `.py` files anywhere in the tree.
+- `AC-025`: Decision 7 and the options part contract under **Interfaces and
+  Contracts**.
+- `AC-026`: The script's module docstring (script contract).
+- `AC-027`: No architectural impact on the run itself, which the user performs
+  during Documenting after the implementation review passes. The script writes
+  to `pydelity-output/<PDF stem>/` under the folder it runs in, so a run from a
+  folder with no saved results for those PDFs sends every step's requests. A run
+  from `examples/` after the notebook ran there on the same PDF would reuse the
+  notebook's results. Documenter keeps the record next to AC-015's. A failure
+  routes to its owner as the scope describes.
 
 ## Components
 
-- `examples/walkthrough.ipynb` (new): the user-facing walkthrough. It sits
-  outside `src/`, so the wheel does not include it.
-- `tests/examples/test_walkthrough.py` and `tests/examples/__init__.py` (new):
-  the notebook's execution test and committed-file check. The folder mirrors
-  `examples/`, as `tests/pydelity/` mirrors `src/pydelity/`.
+- `examples/walkthrough.ipynb` (existing, modified): the user-facing
+  walkthrough. It sits outside `src/`, so the wheel does not include it.
+- `examples/walkthrough.py` (new): the command-line version of the walkthrough,
+  also outside the wheel.
+- `tests/examples/test_walkthrough.py` (existing, modified): the notebook's
+  kernel run, committed-file check and call-order check, plus the options check,
+  the script run and the parity check. `tests/examples/__init__.py` stays as it
+  is.
 - `tests/conftest.py` (existing): `mock_providers`, `canned_answers` and
   `pdf_path` fixtures, used as they are.
-- `pyproject.toml` `[dependency-groups] dev` and `uv.lock`: the three new pins.
+- `pyproject.toml` `[dependency-groups] dev` and `uv.lock`: the three pins
+  already added. This revision does not change them.
 - `coverage_badge.svg`: rewritten by `just test` if coverage moves, and
   committed with the change, as CI requires.
 
@@ -146,50 +257,114 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
 
 - Order: an introduction; setup (install, API key, PDF, settings); the cost
   estimate; the survey; page extraction; page-break verification; assembly;
-  translation; the domain schema; projection; what the walkthrough cost.
-  Headings name each step and do not number it.
+  translation; the domain schema; projection; the survey through assembly with
+  one call; every step with one call; what the walkthrough cost. Each step
+  section holds its explanation, its code cell and its options part, in that
+  order. Headings name each step or run and do not number it.
 - Installation and the key are described in Markdown only. No code cell installs
   packages, prompts for input, or reads, prints or stores a key. Markdown shows
   a key only as `[API_KEY]`.
 - The PDF path is one variable in one cell. Changing that cell is the only edit
   needed to run another PDF (AC-015).
-- One settings mapping is passed unchanged to `aestimate` and to every step
-  call. It sets `translate_to` (a BCP-47 tag) and `pause=False`, so the estimate
-  covers every step. It sets nothing that keeps a step from producing output: no
-  `pages`, `document_only` or `schema_only`, and no `model`, so the defaults
-  apply and only `ANTHROPIC_API_KEY` is needed. Markdown may say how to pass
-  `model=` for OpenAI, without a code cell that changes it.
-- Each step section ends by displaying a short summary of that step's return
-  value, not the full JSON. Calls use the async functions only, since the sync
-  versions raise `RuntimeError` in Jupyter.
+- One settings mapping, `SETTINGS`, is passed unchanged to `aestimate`, to every
+  step call and to the every-step `arun` call. It sets `translate_to` (a BCP-47
+  tag) and `pause=False`, so the estimate covers every step. It sets nothing
+  that keeps a step from producing output: no `pages`, `document_only` or
+  `schema_only`, and no `model`, so the defaults apply and only
+  `ANTHROPIC_API_KEY` is needed. The survey-through-assembly call passes
+  `pause=False` and `document_only=True` itself, without `SETTINGS`, since
+  `translate_to` would carry it on through translation.
+- Each step section's code cell ends by displaying a short summary of that
+  step's return value, not the full JSON. Calls use the async functions only,
+  since the sync versions raise `RuntimeError` in Jupyter.
+- Each one-call section's code cell displays the run's status, each step's name
+  and status, and a short summary of what the run produced: the document for the
+  survey through assembly, and the document, the domain and where `run.json` and
+  `report.html` are for every step.
 - The closing section shows the walkthrough's total cost from the output
-  folder's ledger, through `pydelity.load(...).ledger` or a second `aestimate`
-  (`spent_usd`).
+  folder's ledger, through `pydelity.load(...).ledger`.
 - Metadata: `kernelspec` name `python3` and `language_info` name `python`, with
   no machine-specific values. No cell outputs and every `execution_count`
   `null`.
 - Plain American English, with no development-process references (scope
   constraints).
 
+**Options parts.**
+
+- One Markdown cell per step section, the section's last cell. Its source starts
+  with `<details>` and ends with `</details>`, with a `<summary>` that names the
+  step, and blank lines around the Markdown inside so viewers render it. No code
+  cell belongs to an options part.
+- Content comes from `Config` and `AdvancedConfig` in
+  `src/pydelity/config/schemas.py`. For each step: its model (the top-level
+  `model` for the survey, `advanced.<step>.model` for the others), `effort`,
+  `instructions` and its verifier (the top-level `verify`, which applies to
+  every step, and `advanced.<step>.verify`); the settings particular to the step
+  (see **Context**); and `check_retries`, its concurrency setting,
+  `request_timeout_seconds` and `max_output_tokens` where the step has them.
+  Each option gets a sentence or two on what it does, drawn from the setting's
+  docstring, and how to pass it, as a top-level keyword or under
+  `advanced={"<step>": {...}}`.
+- Examples are fenced blocks tagged `python`. Each block holds one or more calls
+  `await pydelity.<the section's step function>(PDF, ...)`. `PDF` is the only
+  positional argument, and every keyword value is a Python literal, with no
+  variable and no `**SETTINGS`, so the check can read each value as shown. A
+  `schema` value names a file path, such as `my_schema.json`.
+
+**Script.**
+
+- `examples/walkthrough.py`, run as `python walkthrough.py [PDF]` in an
+  environment where pydelity is installed. It imports only pydelity and the
+  standard library.
+- Command line: one optional positional argument, the PDF's path, parsed with
+  `argparse`, whose `--help` shows the usage and the docstring's summary. With
+  no argument, the PDF is `../tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf`
+  resolved from the script's own folder (`__file__`). It reads no other
+  argument, and no environment variable apart from the API keys and the provider
+  SDKs' base URLs.
+- Calls: the notebook code cells' pydelity calls, in the same order, with the
+  same keyword arguments and an identical `SETTINGS` literal. The PDF passed is
+  the parsed path. The closing cost reads `pydelity-output/<PDF stem>` under the
+  current folder, as the notebook's does.
+- Output: for each call, a heading line that names the step or run, then its
+  summary on standard output, the estimate's figures and the closing cost table
+  included. Its display code may differ from the notebook's.
+- Errors: the script catches none, so a pydelity error ends it with a traceback
+  and a non-zero exit status.
+- Module docstring: what the script does, how to run it, that it needs
+  `ANTHROPIC_API_KEY` (shown as `[API_KEY]`), how to run it on another PDF, and
+  that `walkthrough.ipynb` holds the explanations and each step's options. Plain
+  American English, with no development-process references.
+
 **Test harness.**
 
 - Stand-in: `mock_providers(**canned_answers("irs_form_1040a_1965_scan.pdf"))`.
   The test process's environment then holds only the stand-in's base URLs and
-  the placeholder keys, which overwrite any real ones.
-- Layout: a temporary folder holding `examples/` (the kernel's working folder)
-  and `tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` copied from the
-  repository. The notebook is read from `examples/walkthrough.ipynb` and run as
-  read, with no edits, parameters or injected cells.
-- Kernel: an ipykernel kernel on the test session's own interpreter
-  (`sys.executable`, the locked `.venv`), so a `python3` kernelspec elsewhere on
-  the machine cannot replace it. Its environment is the test process's
-  environment.
-- Execution: `nbclient` with errors not allowed, and bounded per-cell and
-  kernel-startup timeouts. The run's outputs stay in memory and are never
-  written back to the committed file.
-- Pass condition: every cell runs without an error, and the stand-in's request
-  log shows one walk through every step: one upload and each step's model
-  requests once, as in `scripts/smoke_installed_wheel.py`.
+  the placeholder keys, which overwrite any real ones. Kernels and subprocesses
+  inherit it.
+- Notebook run, as before. The layout is a temporary folder holding `examples/`
+  (the kernel's working folder) and
+  `tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` copied from the repository.
+  The notebook is read from `examples/walkthrough.ipynb` and run as read, with
+  no edits, parameters or injected cells, on an ipykernel kernel that uses the
+  test session's own interpreter (`sys.executable`). `nbclient` runs it with
+  errors not allowed and bounded per-cell and kernel-startup timeouts, and the
+  outputs are never written back. The expected calls are `aestimate`, the seven
+  step functions in order, `arun` twice and `load`.
+- Options check: reads the committed notebook, takes each Markdown cell that
+  holds `<details>`, extracts its `python` blocks and parses them with top-level
+  `await` allowed. For each `pydelity.<name>(...)` call, the name must be a
+  pydelity function, the arguments must bind to its signature, and the keyword
+  arguments other than its named parameters must pass
+  `resolve_config(pdf=<fixture PDF>, settings=...)`. It runs in a temporary
+  working folder where each `schema` value shown exists as a placeholder file.
+  It sends no request.
+- Script run: runs `examples/walkthrough.py` from the repository with
+  `sys.executable`, no arguments, a temporary working folder and a bounded
+  timeout.
+- Parity check: reads both files without running them and compares their
+  pydelity calls, by function and keyword arguments in order, and their
+  `SETTINGS` literals.
 
 **Release values** (for Documenter, from `release.yml` and `git remote -v`):
 owner `IDinsight`, repository `pydelity`, workflow `release.yml`, environment
@@ -198,19 +373,28 @@ organization URL is `https://pypi.org/org/IDinsight/`.
 
 ## Data and Control Flow
 
-Test run: the fixtures start the stand-in and set the environment, then the test
-builds the temporary layout and starts the kernel. The kernel runs the cells top
-to bottom. `aestimate` reads the PDF and calls no model. `asurvey` uploads the
-PDF and asks the stand-in. Each later step call finds the earlier results in
-`examples/pydelity-output/irs_form_1040a_1965_scan/` under the temporary folder,
-reuses them, and sends only its own step's requests. The closing cell reads the
-ledger. The test then checks the request log, shuts the kernel down, and the
-fixtures stop the stand-in.
+Notebook test run: the fixtures start the stand-in and set the environment, then
+the test builds the temporary layout and starts the kernel. The kernel runs the
+cells top to bottom. `aestimate` reads the PDF and calls no model. `asurvey`
+uploads the PDF and asks the stand-in. Each later step call finds the earlier
+results in `examples/pydelity-output/irs_form_1040a_1965_scan/` under the
+temporary folder, reuses them, and sends only its own step's requests. The two
+`arun` calls then find every result saved, reuse it, write `run.json` and
+`report.html` and send nothing. The closing cell reads the ledger. The test then
+checks the request log, shuts the kernel down, and the fixtures stop the
+stand-in.
 
-User run: the same cells, with the user's environment (a real
-`ANTHROPIC_API_KEY`, no base URLs) and the user's PDF path. Outputs go to
-`examples/pydelity-output/<stem>/`, which git ignores. Cell outputs stay in the
-user's working copy and are not committed.
+Script test run: the same fixtures, then the script runs in a subprocess from a
+temporary working folder, on the repository's fixture PDF. It makes the same
+calls in the same order, so the stand-in sees the same single walk, and its
+results land in `pydelity-output/irs_form_1040a_1965_scan/` under the temporary
+folder.
+
+User runs: the same cells and calls, with the user's environment (a real
+`ANTHROPIC_API_KEY`, no base URLs) and the user's PDF path or argument. The
+notebook's outputs go to `examples/pydelity-output/<stem>/`, and the script's to
+`pydelity-output/<stem>/` under the folder it runs in. git ignores both. Cell
+outputs stay in the user's working copy and are not committed.
 
 ## Technical Acceptance Criteria
 
@@ -223,8 +407,7 @@ user's working copy and are not committed.
 - `AC-003`, `AC-006`: Running the committed notebook in an ipykernel kernel on
   the test interpreter, in the temporary layout and with the stand-in's
   environment, finishes every cell without an error. The stand-in receives one
-  walk's requests: each step's requests once, none repeated by a later step's
-  call.
+  walk's requests: each step's requests once, none repeated by a later call.
 - `AC-003`, `AC-006`: The test fails when any cell raises, when a cell runs past
   its timeout, or when the request log differs from one walk.
 - `AC-004`: A test reads the committed file and fails when any code cell has
@@ -236,46 +419,119 @@ user's working copy and are not committed.
   placeholder keys only, and no real key.
 - `AC-007`: `ipykernel`, `nbclient` and `nbformat` appear as `==` pins in the
   `dev` group only. `[project] dependencies` is byte-for-byte unchanged.
-- `AC-013`: The notebook test adds no just recipe, workflow step, pytest marker
-  or setting. It passes under `pytest-xdist` and `pytest-randomly`, and leaves
-  nothing behind in the working tree.
+- `AC-013`: The notebook and script tests add no just recipe, workflow step,
+  pytest marker or setting. They pass under `pytest-xdist` and
+  `pytest-randomly`, and leave nothing behind in the working tree.
+- `AC-017`: After projection, the notebook's code calls `arun` with
+  `pause=False` and `document_only=True` and without `translate_to`. Against the
+  stand-in, its record's status is `completed`, its steps run from the survey
+  through assembly and no further, and the cell prints that. The section's
+  Markdown names how to stop after each other step.
+- `AC-018`: The next code cell calls `arun` with `SETTINGS` and with no
+  `max_cost`, `allow_over_max_cost` or `config`. Against the stand-in, its
+  record's status is `completed`, its steps run from the survey through
+  translation to projection, and the cell prints that.
+- `AC-017`, `AC-018`: Both `arun` calls send no request, so the notebook run's
+  request log stays one walk.
+- `AC-019`: The options check fails when an example call names a function that
+  pydelity no longer has, passes an argument the function's signature rejects,
+  or passes a setting or value that `resolve_config` rejects. It runs under
+  `just test` and sends no request.
+- `AC-020`, `AC-023`: Running the committed script with no arguments, on the
+  test interpreter, from a temporary working folder and with the stand-in's
+  environment, exits with status 0, prints output under every call's heading,
+  and sends the stand-in one walk's requests.
+- `AC-020`, `AC-023`: The test fails when the script exits with a non-zero
+  status, runs past its timeout, or sends a request log that differs from one
+  walk.
+- `AC-022`: The parity check fails when the script's pydelity calls differ from
+  the notebook code cells' calls in function, order or keyword arguments, or
+  when the two `SETTINGS` literals differ. Given a PDF path, the script runs on
+  that PDF, and given none, on the fixture PDF.
+- `AC-024`: The script reads, prints and stores no key. `detect-secrets` passes
+  with the script added and without a new baseline entry for it.
+- `AC-025`: Each of the seven step sections ends with exactly one options part,
+  which opens with `<details>`, holds no code cell, and calls only its section's
+  step function. Each part covers the step's model, `effort`, `instructions` and
+  verifier, the settings particular to the step, and `check_retries`, its
+  concurrency setting, `request_timeout_seconds` and `max_output_tokens` where
+  the step's settings have them.
+- `AC-026`: The script's module docstring names `walkthrough.ipynb` as the place
+  for the explanations and each step's options.
 
 ## Build Plan
 
-1. `MODIFY` `pyproject.toml` and `uv.lock`: add the three `dev` pins in
-   alphabetical order and lock them.
-2. `CREATE` `examples/walkthrough.ipynb`: write and run it against the stand-in
-   until every cell passes, then strip its outputs and execution counts.
-3. `CREATE` `tests/examples/__init__.py` and
-   `tests/examples/test_walkthrough.py`: the execution test and the
-   committed-file check, built on the existing fixtures.
-4. Run every hook, `just lint`, `just test`, `just build` and the smoke test.
-   `MODIFY` `coverage_badge.svg` if `just test` rewrites it.
+1. `MODIFY` `examples/walkthrough.ipynb`: add the two one-call sections after
+   projection and update the prose that says the notebook never calls a function
+   that pauses. `MODIFY` `tests/examples/test_walkthrough.py`: add `arun` twice
+   to the expected calls.
+2. `MODIFY` `examples/walkthrough.ipynb`: add an options part to each step
+   section. `MODIFY` `tests/examples/test_walkthrough.py`: add the options
+   check.
+3. `CREATE` `examples/walkthrough.py` from the notebook's final calls. `MODIFY`
+   `tests/examples/test_walkthrough.py`: add the script run and the parity
+   check.
+4. Strip the notebook's outputs and execution counts after each run. Run every
+   hook, `just lint`, `just test`, `just build` and the smoke test. `MODIFY`
+   `coverage_badge.svg` if `just test` rewrites it.
 5. Documenting (Documenter, not Developer): `releases.md`, the README and the
-   docs site. The user's live run takes place in this phase.
+   docs site, for the notebook and the script. The user's live runs of both take
+   place in this phase.
 
-Steps 1 to 3 form one change, since the test needs both the notebook and the
-dependencies.
+Each of steps 1 to 3 changes the notebook or script together with its test, so
+the tests pass after each. Step 3 depends on steps 1 and 2, since the script
+copies the notebook's final calls.
 
 ## Risks and Follow-up
 
-- Nothing stops working. No setting, function, output or file format changes.
-- The kernel adds a few seconds to `just test`. If CI time becomes a problem,
-  the test can move to a recipe of its own later. That needs no change now.
-- Coverage's `patch = ["subprocess"]` setting may measure the kernel process,
-  which can move the coverage figure and so `coverage_badge.svg`. Developer
-  commits whatever badge `just test` writes.
-- Links to the notebook on `main` can point at code newer than the latest PyPI
-  release. Documenter decides how the README and docs link to it, as they do for
-  `examples/config.*` today.
+- Nothing stops working. No pydelity setting, function, output or file format
+  changes.
+- The kernel and the script's subprocess add a few seconds to `just test`. If CI
+  time becomes a problem, the tests can move to a recipe of their own later.
+- Coverage's `patch = ["subprocess"]` setting may measure the kernel and the
+  script's process, which can move the coverage figure and so
+  `coverage_badge.svg`. Developer commits whatever badge `just test` writes.
+- Links to the notebook and the script on `main` can point at code newer than
+  the latest PyPI release. Documenter decides how the README and docs link to
+  them, as they do for `examples/config.*` today.
 - The stand-in has answers for one PDF only, so `just test` proves the notebook
-  runs on that PDF and its canned answers. The user's live run (AC-015) covers
-  real PDFs and real models.
+  and the script run on that PDF and its canned answers. The user's live runs
+  (AC-015, AC-027) cover real PDFs and real models.
+- The one-call runs reuse the walk's results, in the tests and in the live runs
+  alike. Neither shows `arun` sending requests. If pydelity's reuse rules change
+  so that `arun` redoes a step, the request-log checks fail, which is the
+  intended signal.
+- The options check proves that pydelity still accepts each option and value,
+  not that the option still does what the notebook says.
+- The notebook and the script each hold their own display code. The parity check
+  covers calls and settings only, so a display change in one is not caught in
+  the other.
+- Nothing lints `examples/walkthrough.py`. The script test catches only errors
+  on the path it runs. Adding `examples` to Ruff, ty and interrogate is possible
+  later.
 - Whether the trusted publisher survives the move is unknown. AC-009 covers it
   with a check-and-re-add instruction instead of a claim.
 
 ## Alternatives
 
+- **Run the one-call calls in new output folders**, so they send every step's
+  requests: it shows `arun` doing the work, but a live run then costs about 2.5
+  times one walk, and the estimate no longer covers it. The user chose reuse.
+- **`aassemble` for the survey through assembly**: it is also one call that runs
+  the steps before its own, but in the walk's folder it repeats the assembly
+  section's call and returns no run record. `arun` shows the record and pairs
+  with the every-step call.
+- **Collapsed headings or hidden code cells for the options parts**: JupyterLab
+  keeps heading collapse in its own metadata, which other viewers ignore, and
+  code cells would run under "Run all". Rejected for `<details>`.
+- **Check the options with `pydelity.estimate`**: it is public and sends no
+  request, but it checks `pages` against the PDF and reads the `schema` file's
+  content, so every example would have to fit the two-page fixture and the test
+  would need a valid schema. Rejected for `resolve_config`.
+- **Sync functions in the script**: simpler for script users, but they are
+  different calls from the notebook's, and AC-022 asks for the same calls.
+- **A separate test module for the script**: the parity check reads both files,
+  so one module keeps the walkthrough's checks together.
 - **Execute the code cells in-process with `exec`** and top-level await compiled
   in: lighter, but not a real Jupyter kernel, so IPython's `await`, display and
   running event loop would not be exercised. Rejected.
@@ -285,9 +541,9 @@ dependencies.
   for `nbclient` in a plain test.
 - **Strip outputs with an `nbstripout` git hook**: it adds a hook dependency and
   rewrites files on commit. A read-only test of the committed file is enough.
-- **Lint the notebook with Ruff**: Ruff can check `.ipynb` files, but the lint
-  recipe, the hooks and the test paths cover only `scripts`, `src` and `tests`.
-  The scope does not ask for it. It can be added later.
-- **Read the PDF path from an environment variable**: it would let the test
-  avoid the temporary layout, but it adds code users must read past. Copying the
-  PDF into a temporary layout keeps the notebook plain.
+- **Lint the notebook and the script with Ruff**: the lint recipe, the hooks and
+  the test paths cover only `scripts`, `src` and `tests`, and the scope does not
+  ask for it. It can be added later.
+- **Read the PDF path from an environment variable**: it would let the notebook
+  test avoid the temporary layout, but it adds code users must read past.
+  Copying the PDF into a temporary layout keeps the notebook plain.
