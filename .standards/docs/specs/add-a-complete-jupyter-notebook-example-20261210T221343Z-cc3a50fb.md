@@ -58,15 +58,31 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
 - `scripts/smoke_installed_wheel.py` is the nearest analogue for a script: one
   walk through every step against the stand-in, checked by its request log.
 - Earlier in this cycle, Developer added `examples/walkthrough.ipynb` (one
-  section per step, the cost estimate and the cost from the ledger),
+  section per step, the cost estimate and the cost from the ledger) and the
+  `ipykernel`, `nbclient` and `nbformat` dev pins, and Tester added
   `tests/examples/test_walkthrough.py` (a kernel run with `nbclient` checked
-  against one walk's 11 requests, a call-order check and a committed-file check)
-  and the `ipykernel`, `nbclient` and `nbformat` dev pins. They passed full
-  verification and the implementation review. The user then added the options
-  parts, the one-call runs and the script. This revision extends that work.
+  against one walk's 11 requests, a call-order check and a committed-file
+  check). They passed full verification and the implementation review. The user
+  then added the options parts, the one-call runs, the script and lint coverage
+  for `examples/`. This revision extends that work.
 - `just test` runs `pytest` over `tests/` in parallel. CI runs `just test` on
-  Python 3.13 and 3.14, on Linux only. Ruff, ty and interrogate check only
-  `scripts/`, `src/` and `tests/`, so nothing lints Python in `examples/`.
+  Python 3.13 and 3.14, on Linux only.
+- The `lint-python` recipe and the `ruff-check`, `ruff-format`, `ty` and
+  `interrogate` hooks run Ruff (check with fixes, then format), ty and
+  interrogate on `scripts src tests` only. The hooks fire only for files of type
+  `python`, which a notebook is not. CI's "Lint and test" job runs every hook,
+  then `just lint`, then `git diff --exit-code`, so a fix or reformat of a
+  committed file fails it.
+- Given a folder, Ruff 0.17.6 reads `.py` files and the code cells of `.ipynb`
+  files, ty 0.0.109 type-checks both, and interrogate 1.7.0 reads `.py` files
+  only and exits 1 when a folder holds none. On `examples/` today, Ruff reports
+  one unsorted import block in the notebook, and ty reports 29 errors in it of
+  two kinds: `**SETTINGS`, inferred as `dict[str, bool | str]`, does not fit the
+  functions' `config` and `allow_over_max_cost` parameters, and results typed
+  `X | None` are used without a `None` check. In a scratch run, annotating the
+  mapping as `dict[str, Any]` cleared the first kind, and a `[tool.ty.src]`
+  `exclude` kept a notebook out of `ty check <folder>` while ty still checked
+  the `.py` file beside it.
 - `release.yml` publishes with `pypa/gh-action-pypi-publish` in the `pypi`
   environment and names no PyPI account. PyPI identifies a GitHub trusted
   publisher by repository owner, repository name, workflow file name and
@@ -111,12 +127,15 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
    environment URL `https://pypi.org/project/pydelity/` stays valid. Package
    metadata cannot name a PyPI organization. All the organization work is in
    `releases.md`, which Documenter owns.
-6. **Ownership**: Developer builds the notebook, the script, the tests and the
-   dependencies (AC-001 to AC-007, AC-013, AC-017 to AC-020 and AC-022 to
-   AC-026). Documenter changes `releases.md`, the README and the docs site
-   (AC-008 to AC-012, AC-014 and AC-021). The user's live runs of the notebook
-   and the script (AC-015, AC-027) take place during Documenting, and the
-   documentation record holds their records.
+6. **Ownership**: Developer builds the notebook, the script, the dev
+   dependencies and the lint changes (AC-001, AC-002, AC-005, AC-007, AC-013,
+   AC-017, AC-018, AC-022, AC-024 to AC-026, AC-028 and AC-030). Tester owns
+   `tests/examples/test_walkthrough.py` and builds its checks from the **Test
+   harness** contract (AC-003, AC-004, AC-006, AC-019, AC-020, AC-023 and the
+   parity check for AC-022). Documenter changes `releases.md`, the README and
+   the docs site (AC-008 to AC-012, AC-014 and AC-021). The user's live runs of
+   the notebook and the script (AC-015, AC-027) take place during Documenting,
+   and the documentation record holds their records.
 7. **Each options part is an HTML `<details>` block in a Markdown cell**, the
    last cell of its step section. JupyterLab, Notebook 7, VS Code, GitHub and
    nbviewer show it collapsed until the reader opens it, and Markdown never
@@ -155,6 +174,26 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
 11. **The same test module checks the script.** One test runs the committed
     script in a subprocess on the test interpreter against the stand-in. Another
     compares its calls and settings with the notebook's.
+12. **`just lint` and the hooks check `examples/` with the tools and rules the
+    rest of the Python gets.** `lint-python` and the four Python hooks add
+    `examples` to the folders they pass to Ruff, ty and interrogate. Naming the
+    folder, not the files, also covers any later Python file there. Ruff then
+    lints, fixes and formats the script and the notebook's code cells under the
+    project's one Ruff configuration, unchanged. A new `[tool.ty.src]` table in
+    `pyproject.toml` excludes `examples/*.ipynb`, so ty checks the script and
+    skips the notebook (the user's choice) wherever ty runs: the recipe, the
+    hook or an editor. interrogate reads `.py` files only, so it checks the
+    script's docstrings and never the notebook. The workflows do not change,
+    since "Lint and test" already runs the hooks and `just lint` and fails on
+    any change they make.
+13. **The script passes its type checks without suppressions.** Its `SETTINGS`
+    is annotated `dict[str, Any]`, because ty rejects unpacking the bare
+    literal's inferred `dict[str, bool | str]` into the functions' typed
+    parameters. Where a result it displays is typed `X | None`, the script
+    checks for `None` and raises an error that names what is missing. It uses no
+    `assert`, which Ruff's S101 rejects outside `tests/`, and no `# noqa`,
+    `# type: ignore` or `# ty: ignore` comment. The notebook needs neither
+    change, since ty does not check it.
 
 ## Acceptance Coverage
 
@@ -191,9 +230,10 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
 - `AC-012`: No architectural impact. Documenter updates the README ("Settings"
   and "From Python") and the docs site (`guides/configuration.md`,
   `guides/python.md`) to name and link `examples/walkthrough.ipynb`.
-- `AC-013`: Developer's changes keep every hook, `just lint`, `just test`,
-  `just build` and the wheel smoke test passing. The notebook and the script are
-  outside `src/`, so the wheel and the smoke test do not change.
+- `AC-013`: Developer's and Tester's changes keep every hook, `just lint`,
+  `just test`, `just build` and the wheel smoke test passing, with the hooks and
+  `just lint` now covering `examples/` (decision 12). The notebook and the
+  script are outside `src/`, so the wheel and the smoke test do not change.
 - `AC-014`: No architectural impact. Documenter's changes keep the hooks,
   `just lint` and `just docs-build` passing.
 - `AC-015`: No architectural impact on the run itself, which the user performs
@@ -233,6 +273,12 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
   from `examples/` after the notebook ran there on the same PDF would reuse the
   notebook's results. Documenter keeps the record next to AC-015's. A failure
   routes to its owner as the scope describes.
+- `AC-028`: Decisions 12 and 13 and the lint contract under **Interfaces and
+  Contracts**. CI's `git diff --exit-code` step after `just lint` already fails
+  when a fix or reformat changes a committed file.
+- `AC-030`: Decision 12. Ruff's check with fixes and its format run on the
+  notebook's code cells. The `[tool.ty.src]` exclude, and interrogate reading
+  `.py` files only, keep type and docstring checks off it.
 
 ## Components
 
@@ -240,10 +286,13 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
   walkthrough. It sits outside `src/`, so the wheel does not include it.
 - `examples/walkthrough.py` (new): the command-line version of the walkthrough,
   also outside the wheel.
-- `tests/examples/test_walkthrough.py` (existing, modified): the notebook's
-  kernel run, committed-file check and call-order check, plus the options check,
-  the script run and the parity check. `tests/examples/__init__.py` stays as it
-  is.
+- `tests/examples/test_walkthrough.py` (existing, Tester's, modified by Tester):
+  the notebook's kernel run, committed-file check and call-order check, plus the
+  options check, the script run and the parity check.
+  `tests/examples/__init__.py` stays as it is.
+- `justfile` `lint-python`, the four Python hooks in `.pre-commit-config.yaml`
+  and a new `[tool.ty.src]` table in `pyproject.toml` (existing, modified): lint
+  coverage for `examples/`.
 - `tests/conftest.py` (existing): `mock_providers`, `canned_answers` and
   `pdf_path` fixtures, used as they are.
 - `pyproject.toml` `[dependency-groups] dev` and `uv.lock`: the three pins
@@ -335,6 +384,35 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
   `ANTHROPIC_API_KEY` (shown as `[API_KEY]`), how to run it on another PDF, and
   that `walkthrough.ipynb` holds the explanations and each step's options. Plain
   American English, with no development-process references.
+- Types: `SETTINGS: dict[str, Any]` and explicit `None` checks on results typed
+  `X | None` (decision 13).
+
+**Lint coverage.**
+
+- `justfile` `lint-python`: `ruff check --fix`, `ruff format`, `ty check` and
+  `interrogate`, each on `examples scripts src tests`, in that alphabetical
+  order. The recipe's comment stays accurate.
+- `pyproject.toml`: a `[tool.ty.src]` table with
+  `exclude = ["examples/*.ipynb"]` and a comment saying Ruff lints and formats
+  the walkthrough notebook but ty does not check it. It sits between
+  `[tool.setuptools.packages.find]` and `[tool.uv]`, keeping the tables
+  alphabetical. The Ruff and interrogate settings do not change: no per-file
+  ignore for `examples/`, and the `tests/**` ignores do not reach it.
+- `.pre-commit-config.yaml`: the `ruff-check` and `ruff-format` hooks take
+  `files: ^(examples|scripts|src|tests)/` and `types_or: [jupyter, python]` in
+  place of `types: [python]`. The `ty` and `interrogate` hooks add `examples` to
+  their entries and to `files`, and keep `types: [python]`, since neither checks
+  the notebook. Comments that name `scripts/`, `src/` and `tests/` name
+  `examples/` too.
+- No file in `examples/` carries a `# noqa`, `# type: ignore` or `# ty: ignore`
+  comment.
+- Ruff's notebook checks cover code cells only. Markdown cells, the options
+  parts' `python` blocks included, stay outside them, and the options check
+  covers those blocks.
+- The script and the notebook are committed as Ruff leaves them, so `just lint`
+  on them changes nothing. In the notebook that includes the import-block
+  headings from the project's isort settings (`# Standard Library`,
+  `# Package Library` and so on).
 
 **Test harness.**
 
@@ -363,8 +441,8 @@ Project context: `.standards/CONTEXT.md`. Design mode: feature.
   `sys.executable`, no arguments, a temporary working folder and a bounded
   timeout.
 - Parity check: reads both files without running them and compares their
-  pydelity calls, by function and keyword arguments in order, and their
-  `SETTINGS` literals.
+  pydelity calls, by function and keyword arguments in order, and the dict
+  literals they assign to `SETTINGS`, leaving out the script's annotation.
 
 **Release values** (for Documenter, from `release.yml` and `git remote -v`):
 owner `IDinsight`, repository `pydelity`, workflow `release.yml`, environment
@@ -395,6 +473,13 @@ User runs: the same cells and calls, with the user's environment (a real
 notebook's outputs go to `examples/pydelity-output/<stem>/`, and the script's to
 `pydelity-output/<stem>/` under the folder it runs in. git ignores both. Cell
 outputs stay in the user's working copy and are not committed.
+
+Lint run: Ruff collects `examples/walkthrough.py` and the notebook's code cells
+with the other folders' files, fixes what it can, then formats them. ty collects
+`examples/walkthrough.py` and skips the notebook, which matches the exclude.
+interrogate collects `examples/walkthrough.py` only. The hooks run the same
+commands when a matching file changes, and CI runs both, then fails on any
+change to the tree.
 
 ## Technical Acceptance Criteria
 
@@ -458,29 +543,47 @@ outputs stay in the user's working copy and are not committed.
   the step's settings have them.
 - `AC-026`: The script's module docstring names `walkthrough.ipynb` as the place
   for the explanations and each step's options.
+- `AC-028`: `just lint` runs Ruff's check with fixes, Ruff's format, ty and
+  interrogate on `examples/`, under the configuration `scripts/`, `src/` and
+  `tests/` use, with no exclusion, per-file ignore or suppression comment for
+  any `.py` file there. On the committed tree it exits 0, and
+  `git diff --exit-code` after it shows no change.
+- `AC-030`: The same run checks, fixes and formats the notebook's code cells
+  with Ruff under that configuration, without the `tests/**` ignores. ty and
+  interrogate do not read the notebook. On the committed notebook Ruff reports
+  nothing and rewrites nothing.
+- `AC-028`, `AC-030`: The `ruff-check`, `ruff-format`, `ty` and `interrogate`
+  hooks cover the same folders and file types as `lint-python`, and
+  `uv run prek run --all-files` passes.
 
 ## Build Plan
 
 1. `MODIFY` `examples/walkthrough.ipynb`: add the two one-call sections after
    projection and update the prose that says the notebook never calls a function
-   that pauses. `MODIFY` `tests/examples/test_walkthrough.py`: add `arun` twice
-   to the expected calls.
+   that pauses.
 2. `MODIFY` `examples/walkthrough.ipynb`: add an options part to each step
-   section. `MODIFY` `tests/examples/test_walkthrough.py`: add the options
-   check.
-3. `CREATE` `examples/walkthrough.py` from the notebook's final calls. `MODIFY`
-   `tests/examples/test_walkthrough.py`: add the script run and the parity
-   check.
-4. Strip the notebook's outputs and execution counts after each run. Run every
-   hook, `just lint`, `just test`, `just build` and the smoke test. `MODIFY`
-   `coverage_badge.svg` if `just test` rewrites it.
-5. Documenting (Documenter, not Developer): `releases.md`, the README and the
+   section.
+3. `CREATE` `examples/walkthrough.py` from the notebook's final calls, with
+   decision 13's types.
+4. `MODIFY` `justfile` (`lint-python`), `.pre-commit-config.yaml` (the four
+   Python hooks) and `pyproject.toml` (`[tool.ty.src]`), then
+   `examples/walkthrough.ipynb` and `examples/walkthrough.py` until `just lint`
+   reports nothing and changes nothing.
+5. Strip the notebook's outputs and execution counts after each run. Run every
+   hook, `just lint`, `just build` and the smoke test, and run the notebook and
+   the script against the stand-in as uncommitted self-checks.
+6. Testing (Tester, not Developer): `MODIFY`
+   `tests/examples/test_walkthrough.py` for `arun` in the expected calls, the
+   options check, the script run and the parity check, then run `just test`.
+   `MODIFY` `coverage_badge.svg` if `just test` rewrites it.
+7. Documenting (Documenter, not Developer): `releases.md`, the README and the
    docs site, for the notebook and the script. The user's live runs of both take
    place in this phase.
 
-Each of steps 1 to 3 changes the notebook or script together with its test, so
-the tests pass after each. Step 3 depends on steps 1 and 2, since the script
-copies the notebook's final calls.
+Step 3 depends on steps 1 and 2, since the script copies the notebook's final
+calls. Step 4 depends on step 3, since interrogate exits 1 on a folder with no
+`.py` file. Steps 1 and 2 change the calls the existing notebook test expects,
+so its call-order check fails until Tester updates it in step 6.
 
 ## Risks and Follow-up
 
@@ -506,9 +609,17 @@ copies the notebook's final calls.
 - The notebook and the script each hold their own display code. The parity check
   covers calls and settings only, so a display change in one is not caught in
   the other.
-- Nothing lints `examples/walkthrough.py`. The script test catches only errors
-  on the path it runs. Adding `examples` to Ruff, ty and interrogate is possible
-  later.
+- ty does not check the notebook (the user's choice), so a type error in a cell,
+  such as an unchecked `None`, shows only when the cell runs. The parity check
+  keeps the script's calls and settings equal to the notebook's, so ty's check
+  of the script covers the same calls.
+- Ruff writes a notebook back as JSON when it fixes or formats it. If its JSON
+  layout differed from the committed file's, `just lint` would change the file
+  with no code finding and CI's diff step would fail. Committing the notebook as
+  Ruff leaves it avoids that.
+- `just lint` and the hooks now fail on a Python file in `examples/` that breaks
+  a Ruff rule or a type check, as AC-028 and AC-030 intend. Nothing outside
+  `examples/` is checked differently.
 - Whether the trusted publisher survives the move is unknown. AC-009 covers it
   with a check-and-re-add instruction instead of a claim.
 
@@ -541,9 +652,18 @@ copies the notebook's final calls.
   for `nbclient` in a plain test.
 - **Strip outputs with an `nbstripout` git hook**: it adds a hook dependency and
   rewrites files on commit. A read-only test of the committed file is enough.
-- **Lint the notebook and the script with Ruff**: the lint recipe, the hooks and
-  the test paths cover only `scripts`, `src` and `tests`, and the scope does not
-  ask for it. It can be added later.
+- **Name the script in the ty and interrogate commands** instead of excluding
+  the notebook: a later script in `examples/` would go unchecked, and the hooks
+  run their entries without a shell, so a glob cannot stand in. Rejected for the
+  folder and the exclude.
+- **ty's `--exclude` option** in the recipe and the hook: both would repeat it,
+  and ty in an editor would still check the notebook. Rejected for
+  `[tool.ty.src]`.
+- **`nbqa`**: it runs other tools on notebooks, but Ruff reads notebooks itself
+  and ty is not to check this one, so it would add a dependency for nothing.
+- **Leave the hooks as they are**: CI would still catch every problem through
+  `just lint`, but a commit that breaks a Ruff rule in `examples/` would pass
+  locally and fail only in CI.
 - **Read the PDF path from an environment variable**: it would let the notebook
   test avoid the temporary layout, but it adds code users must read past.
   Copying the PDF into a temporary layout keeps the notebook plain.
