@@ -106,3 +106,119 @@
   confirm page file 0039 has 8² and 0150 has 10⁻². On `gpf_reading.pdf`, page
   files 0010–0013, 0079, 0080 and 0095 write each footnote mark as a
   superscript, and 0128 has m³.
+
+## CAPS English Home Language (`caps_english_hl_grade_3_fs.pdf`)
+
+### 5. Extraction gives the same kind of box two different forms
+
+- **Seen:** each per-term requirement box in Section 3 prints a short header
+  grid (grade, TERM n, strand, SUGGESTED CONTACT TIME) above headings, notes and
+  bullet lists. Without instructions, 35 of the 48 term-start pages came out as
+  a container holding a header table and separate items. The other 13 came out
+  as one table whose full-width last cell holds the whole section as plain text,
+  up to about 2,600 characters: page files 0059, 0072, 0073, 0078, 0084, 0085,
+  0090, 0096, 0097, 0102, 0109, 0115 and 0129. Five of those boxes carry on as a
+  container on the next page, so page-break verification gave five
+  `box_forms_differ` issues, and assembly folded each next page's ASSESSMENT
+  part into the table as one more row.
+- **Cause:** the extraction prompt already says such a box is a container and
+  keeps one form across pages (`extracting/prompts.py:193`), but the model
+  followed the header grid. No extraction check looks at what a table cell holds
+  (`extracting/validators.py:1371`), so nothing asks for a retry.
+  `box_forms_differ` shows the problem only when the box crosses a page break.
+- **Fix (needs a design decision):** an extraction check that fails a table row
+  made of one cell spanning every column that holds a heading line and lines
+  starting with list markers, so the retry follows the existing prompt rule. The
+  overview table (page files 0027–0034) is a real grid with bulleted cells, so
+  the check must not fire there.
+- **Workaround:** with this in `advanced.extraction.instructions`, all 48 boxes
+  came out as containers, each with its ASSESSMENT part as a nested container.
+  Pages needing a retry rose from 2 to 34.
+
+  ```text
+  Section 3 has a boxed requirement table for each grade, term and strand.
+  A box starts with header rows: the grade title (such as GRADE 1 HOME
+  LANGUAGE ENGLISH), REQUIREMENTS PER TERM, TERM n, and a row with the strand
+  (such as READING AND PHONICS) and SUGGESTED CONTACT TIME. Below them come
+  CONTENT/CONCEPTS/SKILLS with its subheadings, notes and bullet lists, then a
+  shaded part that starts with ASSESSMENT.
+
+  Extract every such box the same way on every page. Make the box a container
+  labeled table. Inside it, give only the header rows as a table item. Give
+  CONTENT/CONCEPTS/SKILLS, each subheading, each note and each bullet list as
+  its own heading, body_text or bullet_list item in the container, never as
+  text inside a table cell. Give the shaded ASSESSMENT part as a container
+  labeled table inside the box, with its own heading and bullet_list items. A
+  box that carries on from the page before has no header rows. Extract the
+  rest of it the same way.
+  ```
+
+- **Tests:** a table with a full-width cell holding a heading line and three `•`
+  lines fails the check. A five-column grid whose cells hold `•` lines passes.
+- **Check:** without the instructions, rerun extraction with
+  `--pages 60,73,74,79,85,86,91,97,98,103,110,116,130` and confirm each box
+  comes back as a container. Pages 28–35 keep their tables.
+
+### 6. Projection leaves out a required field, and nothing retries
+
+- **Seen:** 35 `domain_invalid` issues, all assessment groups in Grades 1 and 2
+  with no `assessment_heading`, which the proposed schema requires as a string.
+  Where one assessment heading has several subheadings, such as Shared Reading
+  and Group Guided Reading, those windows made a group for each subheading and
+  left the heading out. The Grade 3 windows repeated it. All 10 windows passed
+  every check on the first try, so `domain.json` was written invalid against its
+  own schema.
+- **Cause:** the `shape` check does not apply `required` to a window answer,
+  since a record can carry on in another window (`projecting/validators.py:38`).
+  After the merge, `empty_values` fills a missing required property only with
+  `null`, `[]` or an object (`projecting/validators.py:1661`). A required string
+  that cannot be null has no empty value, so it stays missing and becomes a
+  `domain_invalid` issue (`projecting/merging.py:1773`), with no retry.
+- **Fix (needs a design decision):** one of these:
+  - In the `shape` check, apply `required` to a record when everything it cites
+    lies in the window's own units, so it cannot carry on elsewhere.
+  - After the merge, send each window holding an invalid record back with the
+    validation failures, as a retry.
+- **Workaround:** with this in `advanced.projection.instructions`, all 35 groups
+  got their heading:
+
+  ```text
+  In assessment_groups, start a new group for each subheading such as Shared
+  Reading or Group Guided Reading, and repeat in it the assessment_heading and
+  area_heading of the heading that the subheading falls under. Every assessment
+  group has an assessment_heading.
+  ```
+
+- **Tests:** a window answer with a record that lacks a required string and
+  cites only the window's own units fails `shape`. A record that carries on into
+  the next window passes.
+- **Check:** rerun projection without the projection instructions and confirm
+  there are no `domain_invalid` issues.
+
+### 7. Projection copies a bulleted table cell as one string
+
+- **Seen:** the proposed schema gives each grade in `skills_overview` an array
+  of strings, but projection filled each array with one string: the whole cell,
+  5 to 28 bullets joined by line breaks.
+- **Cause:** a table cell is one place (`projecting/prompts.py:146`), so
+  `{"copy": <cell>}` is the simplest valid answer. Nothing tells the model to
+  split a cell's marked lines, though a quote may already leave out a line's
+  list marker (`projecting/prompts.py:190`).
+- **Fix:** a projection prompt rule: when an array of strings is filled from a
+  place whose lines start with list markers, give one quote per line, without
+  the marker.
+- **Related:** subheadings without a bullet in those cells, such as "Emergent
+  Reading Skills", land among the skills as plain strings. The schema has no
+  field for them.
+- **Workaround:** with this in `advanced.projection.instructions`, every list
+  held one string per bullet, with the same words as before:
+
+  ```text
+  In skills_overview, give each bullet in a grade's cell as its own string in
+  that grade's list, without the bullet mark.
+  ```
+
+- **Cost:** bumping the projection prompt version asks every window again.
+  Earlier steps are reused.
+- **Check:** rerun projection without the instruction and confirm each grade
+  list in `skills_overview` holds one string per bullet.
