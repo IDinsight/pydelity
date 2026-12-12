@@ -43,3 +43,27 @@
   or two letters.
 - **Cost:** bumping the extraction prompt version means every page is extracted
   again, and projection asks every window again.
+
+## GPF math (`gpf_math.pdf`)
+
+### 3. Extraction writes a circle symbol as the letter O
+
+- **Seen:** the A1 pattern examples print a circle followed by squares, such as
+  ○□□. Page files 0053, 0063, 0070 and 0081 (printed pages 47, 57, 64 and 75)
+  have the letter O for all 65 circles. Page file 0094 (printed page 88) has ○
+  (U+25CB) instead. The text layer stores every circle as U+1F53E in Segoe UI
+  Symbol.
+- **Cause:** the same as issue 2. Extraction sends only the page image, and the
+  text hints miss a difference of one character.
+- **Risk:** the text layer stores each circle twice, as two copies of U+1F53E
+  about 8 points apart (page index 53, x = 225.4 and 233.1). Copying the stored
+  text would turn ○□□ into ○○□□ and change the pattern.
+- **Fix:** issue 2's text-layer guide, with one of these changes:
+  - For a symbol the image shows, use the stored character. The image still
+    decides how many there are.
+  - Before the text layer is sent or compared, drop a character whose box sits
+    inside the box of the same character just before it.
+- **Tests:** page index 53 comes back with 16 circles, each written as U+1F53E,
+  none doubled. All five pages use the same symbol.
+- **Check:** after the fix, rerun extraction with `--pages 54,64,71,82,95` and
+  compare the circle counts with the printed pages.
