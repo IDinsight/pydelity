@@ -63,6 +63,16 @@
     decides how many there are.
   - Before the text layer is sent or compared, drop a character whose box sits
     inside the box of the same character just before it.
+- **Workaround:** a PDF-specific instruction may be the simplest fix. With this
+  in `advanced.extraction.instructions`, a test run on the five pages
+  (`--pages 54,64,71,82,95`) wrote all 69 circles as U+1F53E, none doubled:
+
+  ```text
+  In the algebra pattern examples, the round shapes are circle symbols, not
+  the letter O. Write each one as 🔾 (U+1F53E), one for each circle printed,
+  as in 🔾□□ repeating three times in 🔾□□🔾□□🔾□□.
+  ```
+
 - **Tests:** page index 53 comes back with 16 circles, each written as U+1F53E,
   none doubled. All five pages use the same symbol.
 - **Check:** after the fix, rerun extraction with `--pages 54,64,71,82,95` and
