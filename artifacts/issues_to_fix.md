@@ -77,3 +77,32 @@
   none doubled. All five pages use the same symbol.
 - **Check:** after the fix, rerun extraction with `--pages 54,64,71,82,95` and
   compare the circle counts with the printed pages.
+
+### 4. Extraction sometimes writes a superscript as a plain digit
+
+- **Seen:** two exponents lost their superscript, and both reached
+  `domain.json`. Page file 0039 (printed page 33) has "represent 64 as 82" where
+  the page prints 8². Page file 0150 (printed page 144) has "0.065 is 6.5 x
+  10-2" where the page prints 10⁻², with the superscript wrapped onto the next
+  line. Most exponents come out right, such as 8² in page files 0136 and 0150,
+  and 10⁵ and 10⁻⁵ in the cell next to the 10-2.
+- **Also in GPF reading (`gpf_reading.pdf`):** footnote marks 1, 2, 5 and 6 are
+  plain digits stuck to the word before them, as in "Toolkit1" (page file 0010)
+  and the heading "USING THE FRAMEWORK2" (0011), which `domain.json` keeps in
+  `using_the_framework.heading`. Marks 3 and 4 are superscripts, as in "level.³"
+  (0012) and "(PISA)⁴" (0013). The balloon diagram's m³ is written "m3" (0128).
+- **Cause:** the extraction prompt has no rule for superscripts
+  (`extracting/prompts.py`). The text layer stores them as ordinary digits, so
+  issue 2's text-layer guide would not catch this.
+- **Fix:** add an extraction rule: write a raised digit, sign or letter as its
+  Unicode superscript form, such as 8², 10⁻² and m³, also when it wraps onto the
+  next line. Assembly's plain versions keep exponents (8² stays 8²) and still
+  drop superscript footnote marks. `comparison_form` applies NFKC, which turns ²
+  back into 2, so the text hints still match.
+- **Cost:** bumping the extraction prompt version means every page is extracted
+  again, and the later steps run again. Make this change in the same version
+  bump as issues 2 and 3.
+- **Check:** rerun extraction on `gpf_math.pdf` with `--pages 40,151` and
+  confirm page file 0039 has 8² and 0150 has 10⁻². On `gpf_reading.pdf`, page
+  files 0010–0013, 0079, 0080 and 0095 write each footnote mark as a
+  superscript, and 0128 has m³.
