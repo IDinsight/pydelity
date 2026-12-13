@@ -620,6 +620,11 @@
   reduce your risk:" list follows the first paragraph but comes after all 9,
   including the 5 from page 6. Every unit is cited, so the coverage report and
   `run.json` list nothing.
+- **Also in IRS Arabic (`irs_pub1_arabic.pdf`):** the order survived because
+  that proposal gave each topic `paragraphs`, `bullet_items` and
+  `paragraphs_after_list`. No topic has more than one list, so the three arrays
+  read in page order. The W-9's Purpose of Form has five lists between
+  paragraphs, which that design could not hold.
 - **Scope:** a reader can still rebuild the order from the citations in
   `domain.json` `strings`, which name the units that `document.json` lists in
   reading order. `value` alone cannot.
