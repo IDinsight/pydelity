@@ -45,6 +45,13 @@
   file 0018 prints "Yokk ak waññi", as the text layer has it, and extraction
   wrote "wàññi", the spelling the PDF uses elsewhere (page file 0020 prints
   "Wàññi").
+- **Also in Chinese Publication 1 (`irs_pub1_chinese_simplified.pdf`):** page
+  file 0001 writes an en dash (U+2013) in all 25 places where the text layer
+  stores a hyphen (U+002D), as in "1–800–829–1040", "1–888–REG–FAIR" and "W–2".
+  Page file 0000 keeps its hyphens ("ZH-S", "9-2017"), and so does the Arabic
+  edition. All 25 reach `domain.json`, so a search for "1-800-829-1040" finds
+  nothing. The text hints cannot see it, since `comparison_form` keeps only
+  letters, marks and digits (`extracting/text_layer.py:39`).
 - **Cause:** extraction sends only the page image. Of the stored text it sends
   just the repeated lines and form values (`extracting/prompts.py:361`). The
   text hints flag a line only when fewer than half its three-letter runs match
@@ -53,7 +60,8 @@
 - **Fix (needs a design decision):** when the page's text layer is readable,
   send its lines with the image as a spelling guide.
   - The image decides content, order, layout and symbols.
-  - For a word the image shows, use the stored letters.
+  - For a word or number the image shows, use the stored characters, punctuation
+    included, such as hyphens.
   - Never copy stored text that isn't visible on the page.
   - Make it a config switch: some fonts store wrong letters and still don't look
     garbled.
