@@ -633,6 +633,13 @@
   `paragraphs_after_list`. No topic has more than one list, so the three arrays
   read in page order. The W-9's Purpose of Form has five lists between
   paragraphs, which that design could not hold.
+- **Also in the W-9 instructions (`irs_w9_instructions.pdf`):** that proposal
+  used the first fix below. Each section has one `blocks` array, each block a
+  paragraph, a list or a callout named by its `kind`, and all 25 sections keep
+  page order. Substitute Form W-9 gives 3 paragraphs, a 4-entry list, 2
+  paragraphs, a 2-entry list and 4 paragraphs, as printed. The 1–13 and A–M code
+  lists are the exception: they moved to top-level arrays outside their
+  sections.
 - **Scope:** a reader can still rebuild the order from the citations in
   `domain.json` `strings`, which name the units that `document.json` lists in
   reading order. `value` alone cannot.
