@@ -92,7 +92,7 @@
 - **Check:** after the fix, rerun extraction with `--pages 54,64,71,82,95` and
   compare the circle counts with the printed pages.
 
-### 4. Extraction sometimes writes a superscript as a plain digit
+### 4. Extraction flattens superscripts and other notation
 
 - **Seen:** two exponents lost their superscript, and both reached
   `domain.json`. Page file 0039 (printed page 33) has "represent 64 as 82" where
@@ -105,21 +105,39 @@
   and the heading "USING THE FRAMEWORK2" (0011), which `domain.json` keeps in
   `using_the_framework.heading`. Marks 3 and 4 are superscripts, as in "level.³"
   (0012) and "(PISA)⁴" (0013). The balloon diagram's m³ is written "m3" (0128).
-- **Cause:** the extraction prompt has no rule for superscripts
-  (`extracting/prompts.py`). The text layer stores them as ordinary digits, so
-  issue 2's text-layer guide would not catch this.
-- **Fix:** add an extraction rule: write a raised digit, sign or letter as its
-  Unicode superscript form, such as 8², 10⁻² and m³, also when it wraps onto the
-  next line. Assembly's plain versions keep exponents (8² stays 8²) and still
+- **Subscripts:** the same gap covers subscripts, but no test PDF prints one
+  yet. A scan of the text layers found no lowered text, and IMNCI's "SpO2"
+  prints its 2 on the baseline.
+- **Cause:** the extraction prompt says to transcribe text exactly as printed
+  (`extracting/prompts.py:146`) but has no rule for raised or lowered text or
+  other notation. Only formula items get LaTeX (`extracting/prompts.py:153`).
+  The text layer stores superscripts as ordinary digits, so issue 2's text-layer
+  guide would not catch this.
+- **Fix:** add an extraction rule that writes notation as printed:
+  - A raised or lowered digit, sign or letter takes its Unicode superscript or
+    subscript form, such as 8², 10⁻², m³, CO₂ and aₙ, also when it wraps onto
+    the next line.
+  - A symbol keeps its own character, never a look-alike letter or a spelled-out
+    word, such as ×, ÷, −, ±, √, ≤, ≥, °, ′, π and ½. Issue 3's circle is one
+    case.
+  - A formula set apart from the text stays a formula item, with its text as
+    printed and its LaTeX.
+  - Inline notation with no Unicode form, such as a stacked fraction or a root
+    over an expression, needs a design decision: a formula item of its own, or
+    LaTeX inline in the text.
+
+  Assembly's plain versions keep notation (8² stays 8², CO₂ stays CO₂) and still
   drop superscript footnote marks. `comparison_form` applies NFKC, which turns ²
-  back into 2, so the text hints still match.
+  and ₂ back into 2, so the text hints still match.
+
 - **Cost:** bumping the extraction prompt version means every page is extracted
   again, and the later steps run again. Make this change in the same version
-  bump as issues 2 and 3.
+  bump as issues 2, 3 and 15.
 - **Check:** rerun extraction on `gpf_math.pdf` with `--pages 40,151` and
   confirm page file 0039 has 8² and 0150 has 10⁻². On `gpf_reading.pdf`, page
   files 0010–0013, 0079, 0080 and 0095 write each footnote mark as a
-  superscript, and 0128 has m³.
+  superscript, and 0128 has m³. No test PDF prints a subscript, so checking
+  subscripts needs a new test page.
 
 ## CAPS English Home Language (`caps_english_hl_grade_3_fs.pdf`)
 
@@ -488,3 +506,48 @@
   gets no printed number. Pages that print 5, 6 and 7 at the bottom keep them.
 - **Check:** rerun the survey and confirm the 16 issues are gone and Pulaar's
   cover has no printed number.
+
+## Across the test PDFs
+
+### 15. Extraction keeps no formatting, so meaning carried by color or bold is lost
+
+- **Seen:** IMNCI's classification charts color each row by urgency: pink for
+  urgent referral, yellow for specific treatment, green for home care. The fills
+  are drawn on page indexes 5–13 and 24–37. Twelve chart pages, such as page
+  files 0005–0009, print "(Urgent pre-referral treatments are in bold print)",
+  and page index 7 prints "Give first dose IM Ampicillin and Gentamicin" and
+  "URGENTLY to hospital" in bold. `domain.json` keeps the note but neither the
+  colors nor the bold.
+- **Scope:** every test PDF's text layer has bold text except the 1965 scan, the
+  Japanese gazette and the Chinese Pub 1. Italics are common in GPF math (3,273
+  spans), Pulaar (4,302), GPF reading (1,077) and CAPS English (822). Whether
+  the style carries meaning in those PDFs has not been checked.
+- **Cause:** no step records style. The extraction prompt has no rule for bold,
+  italic, underline or color (`extracting/prompts.py`), and items, entries and
+  cells have no field for them (`extracting/schemas.py`). Projection works from
+  text only, so a schema cannot ask for them either.
+- **Fix (needs a design decision):**
+  - What to keep: bold, italic, underline and strikethrough, text color, and the
+    fill color of table cells and boxes.
+  - How to hold it: style runs with offsets into the text, not Markdown marks,
+    since the PDFs print literal asterisks, such as IMNCI's footnote marks and
+    Afrikaans math's "EAT*".
+  - Where it comes from: on a born-digital page, the text layer gives each
+    span's font flags and color, and the page's drawings give fill colors, so
+    code can fill or check them. A scanned page needs the model to read them
+    from the image.
+  - What follows: text hints, verbatim checks and assembly's comparisons ignore
+    styles. Plain versions and translations keep each run on the matching words.
+    Projection needs a way to carry styles, such as a styled copy or a schema
+    field for a fill color.
+- **Workaround:** none. No setting can keep a style, since no step has a place
+  for it.
+- **Cost:** changing the extraction schema and prompt means every page is
+  extracted again, and every later step runs again. Make this change in the same
+  version bump as issues 2–4.
+- **Tests:** a table cell with a pink fill and a bold line comes back with its
+  fill color and a bold run over that line. A line with a literal asterisk keeps
+  the asterisk as text.
+- **Check:** rerun IMNCI's extraction with `--pages 8,27` and confirm each
+  classification row's fill color and the bold pre-referral treatments come
+  back.
