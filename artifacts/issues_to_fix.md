@@ -415,6 +415,13 @@
   of each cell, as `instruction_afrikaans` and `instruction_english`, and
   dropped the other six. The report lists neither cell. Issue 13 explains why
   the lines went missing.
+- **Also in the 1965 IRS Form 1040A (`irs_form_1040a_1965_scan.pdf`):** the
+  schema makes each checkbox a boolean, so `domain.json` keeps only `false` for
+  each of its 12 checkboxes, not the label printed beside it, such as "c.
+  Married filing separately—If your husband or wife is also filing a return give
+  his or her first name and social security number." and the "Reimbursed
+  Expenses" sentence on page index 1. The `form` and `exemptions` records cite
+  each checkbox unit, so the report lists none of them.
 - **Scope:** in the other test PDFs, the text the report hides reached the
   output some other way. In GPF it's mostly the tables' "x" marks, which other
   values repeat. In Pulaar, it's the lesson tabs and session badges that print
@@ -559,3 +566,34 @@
 - **Check:** rerun IMNCI's extraction with `--pages 8,27` and confirm each
   classification row's fill color and the bold pre-referral treatments come
   back.
+
+## 1965 IRS Form 1040A (`irs_form_1040a_1965_scan.pdf`)
+
+### 16. The schema can keep a form's answers but not its printed prompts
+
+- **Seen:** the proposal models the blank form as a filled-in return. Its 26
+  text-entry fields, such as `name` and `wages_yours`, hold only what a filer
+  writes ("the printed prompt is not part of the value"). The form is blank, so
+  `domain.json` has none of them, and the printed prompts, such as "5. Enter
+  total wages, salaries, tips, etc." and "Sign here ▶", appear nowhere in it.
+  The coverage report lists 27 uncited places, the prompts and the item 14
+  table's header row, but `run.json` lists no issue.
+- **Scope:** it depends on the proposal. The 1950 Form 1040 proposal gave each
+  fill-in line a `field` record with `prompt` and `value`, so all of its prompts
+  reached `domain.json`.
+- **Cause:** the schema prompt says every piece of content needs a place
+  (`proposing/prompts.py:480`), but no check tests that a unit's text has a
+  field. `check_sections` and `check_reach` look only at where sections and
+  record types are mapped (`proposing/validators.py:1600`, `:1514`). After
+  projection, a place no value cites goes only to `domain_coverage.json`.
+  `run.json` gets a `window_uncited` issue only when a window cites nothing
+  (`projecting/projection.py:600`).
+- **Fix (needs a design decision):** one or both of these:
+  - A schema prompt rule: a form field's printed prompt is content, so each
+    fill-in field gets a field for its prompt next to its value.
+  - After projection, add a review issue for each section with uncited places,
+    so a gap like this shows in the run's review list.
+- **Related:** issue 10, where a left-out section also shows only in the
+  coverage report, after projection has been paid for.
+- **Check:** rerun the schema and projection and confirm `domain.json` holds the
+  27 prompts and the coverage report lists none.
