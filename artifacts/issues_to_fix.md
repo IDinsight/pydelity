@@ -15,6 +15,16 @@
   it. Update the "Items with no citation go last" rule in the module docstring.
 - **Related:** `_combined` drops repeated items when two answers give the same
   array of plain values (`[]` + `[a, null, null]` → `[a, null]`).
+- **Also in IMNCI (`imnci.pdf`):** 7 rows in 5 tables have doses under the wrong
+  column: page files 0040 (SAM amoxicillin, 2 rows), 0044 (vitamin A, 1 row, and
+  iron, 2 rows), 0078 (injectable antibiotics, the 1 kg row) and the joined
+  sick-child form in 0086–0087 (1 row). In
+  `projection/window-a83a1830a48bd3fd.json` the 20–35 kg row is
+  `[c0, null, c2, c3]`, and `domain.json` has `["20-35 kg", "2½", "1½", null]`.
+- **Also in:** CAPS English (8 rows, such as
+  `["First Additional", "2/3", "3/4", null]` where the second cell is the empty
+  one), Afrikaans math (7 rows in the weekly timetables) and the 1950 IRS Form
+  1040 (`irs_form_1040_1950.pdf`, 6 rows).
 - **Tests:** a row `[null, copy, null]` keeps its order; an uncited record in
   the middle of a record array keeps its place.
 - **Check:** delete `domain.json` and `domain_coverage.json`, then rerun
@@ -287,6 +297,8 @@
   for the same reason, so its `domain.json` has none. The first of
   `gpf_reading.pdf`'s two proposals did too. Every other left-out section in the
   test PDFs is a blank notes page.
+- **Also in IMNCI:** both proposals left out the table of contents (page
+  index 2) as navigation only.
 - **Cause:** the schema prompt lets any section be left out for any reason
   (`proposing/prompts.py:127`).
 - **Fix (needs a design decision):** one of these:
@@ -296,3 +308,56 @@
     with its pages and reason, so it shows before projection.
 - **Tests:** a proposal that leaves a section out gives one hint that names its
   heading and pages.
+
+## IMNCI chart booklet (`imnci.pdf`)
+
+### 11. The schema can give table cells no empty value, so projection drops them
+
+- **Seen:** the first proposal made each table cell a verbatim string that
+  cannot be null, and described empty cells as empty strings. A verbatim string
+  cannot be empty, so projection had no valid answer for an empty cell. The
+  TREAT CHILD window was sent back twice for copying empty cells, and the
+  annexes window once for quoting `""`. Each time the model then left the cells
+  out. 8 rows in 6 tables had their values moved one column left, so doses sat
+  under the wrong drug or strength: page files 0040 (SAM amoxicillin, cholera),
+  0044 (vitamin A, iron), 0078 (injectable antibiotics) and the joined
+  sick-child form (0086–0087). In the cholera table, a cell spanning four rows
+  was not repeated, so tetracycline's dose sat under AMOXICILLIN. No review
+  issue was raised and the coverage report was clean, since an empty cell has no
+  text to miss.
+- **Also in GPF reading (`gpf_reading.pdf`):** its schema made every table cell
+  a plain `"string"`. 6 rows in 2 tables came out short. The header rows of the
+  market table (page index 117) and the country table (page index 123) dropped
+  their empty corner cell, so each day or country name sits one column left. In
+  the market table, "Morning" and "Afternoon" each span several rows and were
+  not repeated, so four rows have 4 cells instead of 5, such as
+  `["Ice", "-", "Ice", "Milk"]`.
+- **Scope:** it depends on the proposal. The CAPS, Pulaar, Afrikaans and 1950
+  IRS Form 1040 schemas made cells nullable, so their empty cells were kept and
+  issue 1 moved them instead.
+- **Cause:** the schema prompt has no rule for table cells
+  (`proposing/prompts.py`), and no schema check looks at whether a cell can be
+  empty. Projection has no check that a row gives one cell per column of its
+  source row.
+- **Fix (needs a design decision):** one or both of these:
+  - A schema prompt rule: a table row gives one cell per column, left to right.
+    An empty cell is null. A cell covered by a spanning cell repeats that cell's
+    text.
+  - A projection check: a record that cites one table row and fills an array
+    from its cells gives one item per column, with spans spread out.
+- **Workaround:** with this in `advanced.schema.instructions`, the second
+  proposal made cells `["string", "null"]` and said to repeat spanning cells.
+  Projection then matched 77 of 82 tables cell for cell, the cholera table
+  included. The other 5 are issue 1.
+
+  ```text
+  In every table, each row gives one cell per column, left to right, matching
+  the column headers. A cell is text or null: an empty cell is null, never left
+  out. A cell covered by a spanning cell above repeats that cell's text.
+  ```
+
+- **Tests:** a window answer that gives a row 3 cells where its source row has 4
+  fails the check.
+- **Check:** without the instruction, rerun the schema and projection and
+  confirm every table row in `domain.json` has as many cells as its source row,
+  once issue 1 is fixed.
