@@ -640,6 +640,12 @@
   paragraphs, a 2-entry list and 4 paragraphs, as printed. The 1–13 and A–M code
   lists are the exception: they moved to top-level arrays outside their
   sections.
+- **Also in the rotated W-9 instructions (`irs_w9_instructions_rotated.pdf`):**
+  the same pages gave a proposal with the split design. Each topic has
+  `paragraphs`, `lists` and `callouts` arrays, and 10 of the 25 topics mix two
+  or more of them. Substitute Form W-9 gives all 9 paragraphs, then the 4-entry
+  and 2-entry lists. So whether the order survives can change from run to run on
+  the same document.
 - **Scope:** a reader can still rebuild the order from the citations in
   `domain.json` `strings`, which name the units that `document.json` lists in
   reading order. `value` alone cannot.
@@ -654,3 +660,40 @@
 - **Check:** rerun the schema and projection and confirm Purpose of Form gives
   the "By signing the filled-out form, you:" list between the "Caution:" and
   "Note:" paragraphs.
+
+## IRS W-9 instructions (`irs_w9_instructions.pdf`)
+
+### 18. A page break can merge a list's lead-in into its first entry
+
+- **Seen:** page index 0 ends with the Purpose paragraph that leads into a list,
+  "…is subject to the withholding requirements under section 3406 (backup
+  withholding), if:". Page index 1 starts with the list, "1. A payee fails to
+  furnish a taxpayer identification number (TIN);". `page_breaks/0000-0001.json`
+  joins the paragraph to entry 1 with `continue_entry`, so in `document.json`
+  the paragraph starts a list entry that has no marker. Projection moved the
+  paragraph back out on its own, but entry 1 got no marker back, so the Purpose
+  list in `domain.json` gives the markers null, "2.", "3." and "4.". `run.json`
+  lists no issue.
+- **Also in the rotated W-9 instructions (`irs_w9_instructions_rotated.pdf`):**
+  the same join and the same markers. That verdict's reason says "The colon
+  leaves it unfinished."
+- **Scope:** none of the other 16 runs with page breaks has a join that ends on
+  a list entry with its own marker.
+- **Cause:** the page-break prompt lets `continue_entry` run from a text item to
+  the first entry of a list (`verifying/prompts.py:89`). Its rule for text that
+  carries on asks only whether the text is unfinished (`:124`), and a lead-in
+  that ends with a colon reads as unfinished. The rule that a new number starts
+  a new entry covers an entry followed by an entry, not a lead-in followed by
+  one. `_continue_entry_problems` checks which entries a join names, not whether
+  the later one has its own marker (`verifying/validators.py:670`).
+  `_answer_entry` takes the marker only from an entry's first source
+  (`assembling/chains.py:283`), here the lead-in, so "1." is dropped.
+- **Fix:** add a `joins` failure to `_continue_entry_problems` when the later
+  end is a list entry with a marker, since a printed number or bullet starts a
+  new entry. Add the same rule to the prompt, next to its rule for an entry with
+  its own new number.
+- **Tests:** a verdict that joins a text item to a list entry marked "1." fails
+  the check. A join to a first entry with no marker passes.
+- **Check:** rerun the page breaks, assembly and projection, and confirm
+  `page_breaks/0000-0001.json` has no piece and the Purpose list's markers are
+  "1." to "4.".
