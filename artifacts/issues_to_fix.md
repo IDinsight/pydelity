@@ -222,3 +222,77 @@
   Earlier steps are reused.
 - **Check:** rerun projection without the instruction and confirm each grade
   list in `skills_overview` holds one string per bullet.
+
+## Afrikaans Grade 1 math (`afrikaans_math_grade_1_term_1.pdf`)
+
+### 8. The text hints flag lines the PDF stores twice
+
+- **Seen:** 94 `text_dropped` hints on 68 pages, all false. In 93 of them, the
+  text layer stores the line twice in the same box: the lesson headers and the
+  vertical "WEEK n" tabs, set in Quicksand-Bold. Page index 35 stores "WEEK 2"
+  and "WEEK 2 • DAG 1" twice each, with equal boxes. The answer has each once,
+  so the second copy counts as dropped.
+- **Also in Pulaar (`guide_enseignant_lecture_tome1_ci_pulaar.pdf`):** page
+  indexes 64, 99 and 107 store the lesson tab lines ("Semaine 4", "Leçon 11",
+  "Jour 3" and so on) twice in the same box, and each doubled line got a false
+  `text_dropped` hint.
+- **Cause:** `read_lines` keeps every stored line
+  (`extracting/text_layer.py:165`), and `_unmatched` compares counts of
+  three-letter runs (`extracting/validators.py:829`), so a doubled line leaves
+  one copy's runs unmatched.
+- **Fix:** when reading the text layer, drop a line whose text and box equal a
+  line already read on the page.
+- **Related:** issue 3's circles are stored twice about 8 points apart, which
+  this fix would not catch.
+- **Tests:** a page whose text layer stores one line twice in the same box, with
+  the answer holding it once, gives no `text_dropped` hint. A line printed in
+  two different places still needs two copies in the answer.
+- **Check:** rerun extraction with `--pages 36,44` and confirm the
+  `text_dropped` hints are gone.
+
+### 9. The schema pairs two languages that projection fills in separate windows
+
+- **Seen:** the guide prints its introductory chapters twice, as separate
+  top-level sections, first in Afrikaans and then in English. The second
+  proposed schema put both languages in one record (`guide_sections` with
+  `heading_af` and `heading_en`, `support_materials` with `name_af` and
+  `name_en`). Projection fills the two languages in separate windows, and the
+  merge could not join them, so the 6 `guide_sections` records and 14 materials
+  each held only one language.
+- **Scope:** of the seven test PDFs, only this one prints the same content in
+  two languages in separate top-level sections.
+- **Cause:** the schema prompt asks for a field per language in every record
+  (`proposing/prompts.py:507`) and says nothing about windows. Records told
+  apart by position merge across windows only through places both cite
+  (`projecting/merging.py`, module docstring), and an Afrikaans section shares
+  none with its English one.
+- **Fix:** a schema prompt rule: pair two languages in one record only when both
+  are printed inside one top-level section. When each language has its own
+  top-level section, give each its own record or object.
+- **Workaround:** the "Introductory chapters" paragraph in
+  `advanced.schema.instructions` of `afrikaans_config.yaml` gave each language
+  its own object, and projection filled both in full, nesting included.
+- **Check:** without the paragraph, rerun the schema and confirm the intro
+  chapters get one object per language. Days, lesson tables and written
+  assessments, which print both languages inside one section, stay paired.
+
+### 10. The schema can leave out a printed section without being asked
+
+- **Seen:** one of three schema runs mapped the contents (INHOUD | CONTENTS,
+  page indexes 2–4) to null, with the reason "navigation only". The instructions
+  never asked for that. The runs before and after kept it, and projection gave
+  70 entries. The `sections` check passed and the run listed no issue, so it
+  shows only in the coverage report, after projection has been paid for.
+- **Also in GPF:** `gpf_math.pdf`'s only proposal left out its Table of Contents
+  for the same reason, so its `domain.json` has none. The first of
+  `gpf_reading.pdf`'s two proposals did too. Every other left-out section in the
+  test PDFs is a blank notes page.
+- **Cause:** the schema prompt lets any section be left out for any reason
+  (`proposing/prompts.py:127`).
+- **Fix (needs a design decision):** one of these:
+  - Allow leaving out only a section that prints nothing worth keeping beyond
+    its heading, such as a blank notes page.
+  - After the schema step, add a review hint that lists each left-out section
+    with its pages and reason, so it shows before projection.
+- **Tests:** a proposal that leaves a section out gives one hint that names its
+  heading and pages.
