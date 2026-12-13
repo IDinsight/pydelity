@@ -109,6 +109,14 @@
   and the heading "USING THE FRAMEWORK2" (0011), which `domain.json` keeps in
   `using_the_framework.heading`. Marks 3 and 4 are superscripts, as in "level.³"
   (0012) and "(PISA)⁴" (0013). The balloon diagram's m³ is written "m3" (0128).
+- **Also in the W-9 (`irs_form_w9.pdf`):** the PDF prints every footnote mark
+  raised, but one run writes them two ways. Page file 0003 (printed page 4) has
+  superscripts, as in "$5,000¹" and the notes "¹ See Form 1099-MISC" and "²
+  However". Page file 0004 (printed page 5) has plain digits, as in "The
+  minor2", "The owner3" and "Legal entity4" in the name/number table, and note
+  marks "1" to "4". `domain.json` keeps "The minor2" in
+  `what_name_and_number.ssn_table.rows`, and its `notes` have the marks "1" to
+  "4" where `payment_chart_notes` has "¹" and "²".
 - **Subscripts:** the same gap covers subscripts, but no test PDF prints one
   yet. A scan of the text layers found no lowered text, and IMNCI's "SpO2"
   prints its 2 on the baseline.
@@ -140,8 +148,9 @@
 - **Check:** rerun extraction on `gpf_math.pdf` with `--pages 40,151` and
   confirm page file 0039 has 8² and 0150 has 10⁻². On `gpf_reading.pdf`, page
   files 0010–0013, 0079, 0080 and 0095 write each footnote mark as a
-  superscript, and 0128 has m³. No test PDF prints a subscript, so checking
-  subscripts needs a new test page.
+  superscript, and 0128 has m³. On `irs_form_w9.pdf`, page file 0004 writes the
+  marks in the name/number table and its notes as superscripts. No test PDF
+  prints a subscript, so checking subscripts needs a new test page.
 
 ## CAPS English Home Language (`caps_english_hl_grade_3_fs.pdf`)
 
@@ -597,3 +606,31 @@
   coverage report, after projection has been paid for.
 - **Check:** rerun the schema and projection and confirm `domain.json` holds the
   27 prompts and the coverage report lists none.
+
+## IRS Form W-9 (`irs_form_w9.pdf`)
+
+### 17. The schema can split paragraphs and lists, losing their order
+
+- **Seen:** the proposal's `instruction_section` holds a section's `paragraphs`
+  and `lists` in two arrays. Each array keeps its own order, but `domain.json`
+  cannot say where a list sits among the paragraphs. Under Purpose of Form, the
+  page prints the "By signing the filled-out form, you:" list between the
+  "Caution:" and "Note:" paragraphs, but `domain.json` gives all 9 paragraphs,
+  then all 5 lists. Under Secure Your Tax Records From Identity Theft, the "To
+  reduce your risk:" list follows the first paragraph but comes after all 9,
+  including the 5 from page 6. Every unit is cited, so the coverage report and
+  `run.json` list nothing.
+- **Scope:** a reader can still rebuild the order from the citations in
+  `domain.json` `strings`, which name the units that `document.json` lists in
+  reading order. `value` alone cannot.
+- **Cause:** the schema prompt has no rule for a section that mixes kinds of
+  content (`proposing/prompts.py:476`). Merge sorts each array's items in
+  reading order (`projecting/merging.py:1477`), but never across two arrays.
+- **Fix (needs a design decision):** one of these:
+  - A schema prompt rule: a section that mixes paragraphs, lists or tables keeps
+    them in one array, each item a block with a field for its kind, so merge
+    sorts them together.
+  - Keep separate arrays, and document that the order comes from `strings`.
+- **Check:** rerun the schema and projection and confirm Purpose of Form gives
+  the "By signing the filled-out form, you:" list between the "Caution:" and
+  "Note:" paragraphs.
