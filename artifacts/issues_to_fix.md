@@ -37,6 +37,10 @@
   letter. In 33, the text layer is right (ɗaa→daa, jooɗii→joodii,
   Ƴeewtagol→Yeewtagol, Ɂ→ʔ). In the other 10, extraction has a hook the text
   layer lacks; not yet checked which side is right.
+- **Also in Wolof math (`math_wolof_OA_fixed.pdf`):** 1 word in 59 pages. Page
+  file 0018 prints "Yokk ak waññi", as the text layer has it, and extraction
+  wrote "wàññi", the spelling the PDF uses elsewhere (page file 0020 prints
+  "Wàññi").
 - **Cause:** extraction sends only the page image. Of the stored text it sends
   just the repeated lines and form values (`extracting/prompts.py:361`). The
   text hints flag a line only when fewer than half its three-letter runs match
@@ -361,3 +365,126 @@
 - **Check:** without the instruction, rerun the schema and projection and
   confirm every table row in `domain.json` has as many cells as its source row,
   once issue 1 is fixed.
+
+## Wolof math (`math_wolof_OA_fixed.pdf`)
+
+### 12. The coverage report misses text that projection leaves out
+
+- **Seen:** the first projection lost printed text in two ways, and the coverage
+  report listed neither:
+  - In page file 0051 (Tableau 24), the last row's Objectif spécifique cell
+    prints "Xayma njëg Calculer des prix" and then "Njëgu njënd, njëgu ndikk,
+    fere". `domain.json` kept the first two parts and dropped the second line.
+  - The Contenus and Durée cells of the 12 integration rows in Tableaux 16–27
+    were left null, though each prints text (24 cells).
+
+  The second projection lists the header rows of the 12 numeric and
+  problem-solving palier tables as uncited, but not those of the 12 geometry and
+  measurement tables, which no value cites either.
+
+- **Also in Afrikaans math (`afrikaans_math_grade_1_term_1.pdf`):** in page file
+  0252, two worksheet cells print "Hoeveel is daar" and "How many", then three
+  questions with Afrikaans and English on alternate lines, such as "agter die
+  heining?" and "behind the fence?". `domain.json` kept only the first two lines
+  of each cell, as `instruction_afrikaans` and `instruction_english`, and
+  dropped the other six. The report lists neither cell. Issue 13 explains why
+  the lines went missing.
+- **Scope:** in the other test PDFs, the text the report hides reached the
+  output some other way. In GPF it's mostly the tables' "x" marks, which other
+  values repeat. In Pulaar, it's the lesson tabs and session badges that print
+  again on later pages. The CAPS cells that lose words lose only labels such as
+  "Minimum Time:", which were left out on purpose.
+- **Cause:** `_uncited` treats a place as covered as soon as it is cited
+  (`projecting/merging.py:1558`), and never looks inside it.
+  - A cell cited by a quote counts as covered, however much of its text the
+    quote leaves out.
+  - The geometry and measurement palier records cite their whole table (such as
+    `u-p0036-005`), so every row and cell in it counts as covered. The numeric
+    and problem-solving records cite only rows.
+- **Fix (needs a design decision):** one or both of these:
+  - Decide whether a table's rows and cells are covered from the citations of
+    copies and quotes only, not from a record's own citations.
+  - List a cited place as partly covered when some of its words appear in no
+    value that cites it.
+- **Related:** issue 11's dropped empty cells also left the report clean.
+- **Tests:** a table that a record cites whole, with one cell no value cites,
+  lists that cell. A cell cited by a quote holding half its words is listed as
+  partly covered.
+- **Check:** delete `domain.json` and `domain_coverage.json`, then rerun
+  projection. It should reuse every window answer at no cost. Confirm the report
+  lists the header rows of all 24 palier tables. Do the same for Afrikaans math
+  and confirm the report lists both page file 0252 cells as partly covered.
+
+### 13. A schema split by language has no field for a cell that mixes languages
+
+- **Seen:** the first proposal gave each bilingual cell a `_wolof` and a
+  `_french` field. In 8 of the 12 integration rows in Tableaux 16–27, Wolof and
+  French alternate on each line, as in "Mooñaale/ Intégration" followed by
+  "Mooñaale ay yëngute bi jëkk/Intégration interdisciplinaire". Projection put
+  each whole cell in `specific_objective_french` and left the Wolof field null.
+  The page file 0051 cell in issue 12 lost its last Wolof line the same way. No
+  review issue was raised.
+- **Also in Afrikaans math:** the two page file 0252 cells in issue 12 alternate
+  Afrikaans and English line by line. The schema gave them
+  `instruction_afrikaans` and `instruction_english`. Projection quoted the first
+  line into each field and dropped the other six. So this gap can lose text, as
+  well as put it under the wrong language.
+- **Scope:** Pulaar, IMNCI and the IRS Arabic and Chinese publications print
+  each language of a bilingual cell as one unbroken stretch, and none of them
+  has a case.
+- **Cause:** the schema prompt says no field may hold the text of two languages
+  (`proposing/prompts.py:507`). A quote must be one unbroken stretch of its
+  places' lines (`projecting/validators.py:1046`), so neither language of an
+  alternating cell can be quoted alone. Nothing checks a value's language
+  against its field.
+- **Fix:** a schema prompt rule: where a record gives a cell one field per
+  language, also give it a field for the whole cell as printed, for cells whose
+  languages cannot each be copied as one unbroken stretch.
+- **Related:** issue 9, where the same rule pairs languages that projection
+  fills in separate windows.
+- **Workaround:** with this in `advanced.schema.instructions`, the second
+  proposal added `specific_objective_mixed`, `contents_mixed` and
+  `duration_mixed`. With a projection paragraph saying when to use them (see
+  `wolof_math_config.yaml`), all 12 integration rows and the page file 0051 cell
+  went into the mixed fields. All 1,521 values are exact copies, and no cited
+  cell lost a word.
+
+  ```text
+  Most cells and statements print Wolof, then French, and each language gets
+  its own field. Some cells in the Apprentissages ponctuels tables cannot be
+  split that way. In the integration rows, Wolof and French alternate on each
+  line, as in "Mooñaale/ Intégration" followed by "Mooñaale ay yëngute bi
+  jëkk/Intégration interdisciplinaire". In the last row of Tableau 24, a
+  Wolof line follows the French one. Give each row of these tables two more
+  fields, specific_objective_mixed and contents_mixed, to hold a cell's
+  whole text as printed when its Wolof and French cannot each be copied as
+  one unbroken stretch. Keep the _wolof and _french fields for cells that
+  split cleanly.
+  ```
+
+- **Check:** without the instructions, rerun the schema and projection and
+  confirm the integration rows' text lands in a whole-cell field, not under
+  French. Rerun the Afrikaans math schema and projection and confirm both page
+  file 0252 cells keep all eight lines.
+
+### 14. The survey takes a number in a table at the top of a page for a page number
+
+- **Seen:** 16 `page_number_differs` issues, all false. The PDF prints no page
+  numbers, and the survey says so. Each measured number is the 2 or 3 in the
+  Objectif d'apprentissage column of the first row on a page where a table
+  carries on, such as page file 0020. `pdf_facts.json` gives each one a
+  numbering range of its own, "1 page measured".
+- **Also in Pulaar:** the cover (page index 0) gives the year 2023 as a page
+  number. No other test PDF takes a page number from its page text. The
+  `page_number_differs` issues in Afrikaans math, CAPS English and the 1950 IRS
+  Form 1040 come from page labels, a different path.
+- **Cause:** `_number_candidates` takes any line in the top or bottom band that
+  reads as a single number (`surveying/probe.py:887`). `_choose_text_numbers`
+  keeps a candidate even when its offset matches no other page
+  (`surveying/probe.py:294`).
+- **Fix:** keep a number found in a page's text only when its style and offset
+  match at least one other page.
+- **Tests:** a page whose only top-band number matches no other page's offset
+  gets no printed number. Pages that print 5, 6 and 7 at the bottom keep them.
+- **Check:** rerun the survey and confirm the 16 issues are gone and Pulaar's
+  cover has no printed number.
