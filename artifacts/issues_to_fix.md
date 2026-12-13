@@ -29,6 +29,18 @@
   file 0000) and Schedules A, F, G, H and I (0001). In
   `projection/window-6bff31700a5b308a.json` the wages row is
   `[null, null, c2, c3]`, and `domain.json` has `["$", "$", null, null]`.
+- **Also in the MoBayes paper (`mobayes.pdf`):** 11 rows in 11 tables. In the
+  first header row of Tables 1, 2, 4, 9, 10, 11, 15, 19, 20 and 21 (page indexes
+  6, 7, 23, 29, 33, 38 and 39), the empty corner cell went last, so each group
+  header sits one column left of the columns it covers. In Table 17 (page index
+  34), the empty Fail cell of the last row went last, so each percentage sits
+  one column left: `["%", "19%", "49%", "5%", "14%", "12%", null]`. In
+  `projection/window-9b1c977813e15ca4.json` that row is
+  `[c0, null, c2, c3, c4, c5, c6]`, and in
+  `projection/window-5f4de25cb75f4ffa.json` Table 1's header row starts
+  `[null, c1, c1, c1, c1, c2, …]`. The header rows were projected with the
+  projection workaround under issue 11. The Table 17 row moved the same way
+  without it.
 - **Tests:** a row `[null, copy, null]` keeps its order; an uncited record in
   the middle of a record array keeps its place.
 - **Check:** delete `domain.json` and `domain_coverage.json`, then rerun
@@ -388,6 +400,23 @@
   the market table, "Morning" and "Afternoon" each span several rows and were
   not repeated, so four rows have 4 cells instead of 5, such as
   `["Ice", "-", "Ice", "Milk"]`.
+- **Also in the MoBayes paper (`mobayes.pdf`):** its schema made cells
+  `["string", "null"]` but gave no rule for spanning cells, and projection
+  copied each row as `document.json` stores it, with a spanning cell given once.
+  In Table 16 (page index 34), "Common (n=20)", "Medium (n=17)", "Rare (n=13)"
+  and "All (n=50)" each span two rows and were not repeated. So each group's
+  second row has 6 cells instead of 7, such as
+  `["SA GPT-5.4", "55", "85", "60", "75", "67"]`, with "SA GPT-5.4" under
+  Prevalence and every value one column left. Under a header cell that spans two
+  rows, the second header row also shifts left, in both grids of Table 7 and in
+  Tables 8, 13, 16 and 17 (page indexes 28, 31 and 34). Table 7's
+  `["Top-1", "Top-3", "Sel. Acc", "Cov.", "DHS"]` starts under "System". In 16
+  of the 23 tables, a header cell that spans several columns is given once, so
+  nothing says which columns it covers. Table 1's first header row has 4 cells
+  for 13 columns. `run.json` lists no issue and the coverage report is clean.
+  The schema workaround below repeats only a cell that spans down, so it would
+  fix the shifted rows but not the column groups. The projection workaround
+  fixes both.
 - **Scope:** it depends on the proposal. The CAPS, Pulaar, Afrikaans and 1950
   IRS Form 1040 schemas made cells nullable, so their empty cells were kept and
   issue 1 moved them instead.
@@ -395,10 +424,13 @@
   (`proposing/prompts.py`), and no schema check looks at whether a cell can be
   empty. Projection has no check that a row gives one cell per column of its
   source row.
-- **Fix (needs a design decision):** one or both of these:
+- **Fix (needs a design decision):** one or more of these:
   - A schema prompt rule: a table row gives one cell per column, left to right.
     An empty cell is null. A cell covered by a spanning cell repeats that cell's
     text.
+  - A projection prompt rule with the wording of the projection workaround
+    below. Projection already gets each cell's `col_span` and `row_span`
+    (`projecting/prompts.py:227`) but has no rule for them.
   - A projection check: a record that cites one table row and fills an array
     from its cells gives one item per column, with spans spread out.
 - **Workaround:** with this in `advanced.schema.instructions`, the second
@@ -410,6 +442,22 @@
   In every table, each row gives one cell per column, left to right, matching
   the column headers. A cell is text or null: an empty cell is null, never left
   out. A cell covered by a spanning cell above repeats that cell's text.
+  ```
+
+  With this in `advanced.projection.instructions` instead, and the schema left
+  as it was, every row of the 23 mobayes tables came out full width. Spanning
+  cells were repeated across the columns and rows they cover, and full-width
+  group labels such as "Prompt-based" stayed one cell. The window answers place
+  every cell correctly. In `domain.json`, 11 rows are off because the merge
+  moved their empty cells (issue 1). Only projection reran, at $3.74.
+
+  ```text
+  In every table, give each row one cell for every column of the table,
+  left to right, so each value sits under its own column headers. An empty
+  cell is null, never left out. A cell that spans several columns or rows
+  repeats its text in every column and row it covers, in header rows and
+  body rows alike. A row whose only cell spans the whole table, such as a
+  group label, stays one cell.
   ```
 
 - **Tests:** a window answer that gives a row 3 cells where its source row has 4
@@ -719,11 +767,29 @@
   left of the logo and stops 5pt above the bottom of the publisher line, so
   `figures/p0000-003.png` loses the right edge of the logo's frame and the lower
   part of "独立行政法人国立印刷局". `run.json` lists no issue.
+- **Related, in the survey of `mobayes.pdf`:** the survey's region for the
+  appendix table of contents on page index 14 runs from y 293 to 586, but the
+  contents run from y 139 ("Appendix overview") to y 592 ("D. Extended related
+  work"). The box leaves out the heading, the opening sentence, all of section A
+  and the B heading, and cuts through the last line. The survey model gives each
+  region's box as fractions of the page (`surveying/prompts.py:108`), and
+  `check_regions` tests only that the box is on the page
+  (`surveying/validators.py:713`). Only the report reads survey regions
+  (`report/html.py:1892`), so no later step is affected. With "Give each region
+  a box that holds all of its content, from its heading to its last line." added
+  to the survey instructions under issue 21, the box came out right, from y 119
+  to 610. Four code-block regions in that survey are off at one edge: Algorithm
+  1 (page index 17) runs to y 531, past its closing rule at 484; the Parsing
+  Prompt box (18) stops at y 531, above its last line at 543; the Verbaliser
+  Prompt box (18) starts at y 618, below its title bar at 603; and Algorithm 2
+  (22) stops at y 341, cutting off lines 22 and 23.
 - **Scope:** of the 14 text items whose text the layer holds, 6 have boxes that
   hold under 80% of it. On the W-9, the W-9 instructions, Chinese Pub 1 and the
   BLS slides, at most 4 items per PDF do, under 6%. This is the only test PDF
   set in vertical columns, so vertical text is a likely cause, but one page
-  cannot prove it.
+  cannot prove it. On the mobayes paper, set in horizontal lines, 26 of 260 text
+  items have boxes that hold under 80% of their words, and 8 hold none, such as
+  the C.4 heading on page index 28. So vertical text is not the only cause.
 - **Cause:** the model gives each box on a 1000-unit grid
   (`extracting/prompts.py:209`), and extraction keeps it as given. The only box
   check tests that its values are in order and on the page
@@ -762,3 +828,161 @@
   checked.
 - **Check:** rerun extraction with `--pages 1` and confirm `run.json` has no
   `form_fields` item.
+
+## MoBayes paper (`mobayes.pdf`)
+
+### 21. Continuation notes can name printed page numbers, not page indexes
+
+- **Seen:** 2 of the 13 continuation notes in `pdf_survey.json` name printed
+  page numbers. "Page 4's 'Question selection' paragraph continues at the top of
+  page 5" is the break from page index 3 to 4, which print 4 and 5. "The
+  paragraph ending page 7 ('matches the frontier standalone's') continues on
+  page 8 below Table 2" is the break from index 6 to 7. The other 11 notes use
+  page indexes, such as "page 0". Every check passed and the survey lists no
+  issue.
+- **Also in the IRS Form W-9 (`irs_form_w9.pdf`):** every note that names a page
+  uses printed numbers. "Pages 1-6 use two text columns" names a page 6 in a PDF
+  whose indexes run from 0 to 5, and "The 'Purpose of Form' paragraph at the
+  bottom of page 1 continues at the top of page 2" is the break from index 0
+  to 1.
+- **Scope:** the notes for Pulaar, Afrikaans math, IMNCI, the BLS slides and the
+  W-9 instructions use page indexes. The other runs were not checked. The W-9's
+  page-break verdicts for index 0 to 1, 1 to 2 and 2 to 3 match the pages
+  despite its notes. Mobayes's page breaks ran on the notes from the workaround
+  below, and all 42 verdicts match the pages.
+- **Cause:** the survey prompt says page indexes start at 0 once, beside the
+  page-range fields (`surveying/prompts.py:26`), and the continuation notes rule
+  does not repeat it (`surveying/prompts.py:102`). Notes are free text
+  (`surveying/schemas.py:662`), so no check can catch a printed number. The
+  page-break step lists every note at every break and says "Their page numbers
+  are page indexes, which start at 0" (`verifying/prompts.py:528`), so it would
+  read mobayes's "page 7 … page 8" as the break from index 7 to 8, which does
+  not carry on.
+- **Fix:** in the continuation notes rule, tell the model to name pages by page
+  index and not by the numbers printed on them. Raise `PROMPT_VERSION`
+  (`surveying/prompts.py:164`), which makes every saved survey run again.
+- **Related:** the mobayes survey also leaves out two breaks where a sentence
+  carries on, from index 4 to 5 ("We use three / published patient simulators")
+  and from 23 to 24 ("a single probability for binary / features"). Nothing
+  checks that the notes cover every break, and this fix does not change that.
+  The page-break reasons also name printed pages, in the W-9 ("on page 1" for
+  the break from index 0 to 1) and in mobayes ("page 1 ends … page 2" for the
+  same break).
+- **Tests:** the survey prompt's continuation notes rule says to name pages by
+  page index.
+- **Workaround:** with this in `advanced.survey.instructions`, all 22 notes in
+  the mobayes survey name page indexes and quote the words on each side of the
+  break, and they cover every break where text carries on, including the two
+  that were missing.
+
+  ```text
+  In continuation notes, name every page by its page index, which starts at
+  0, never by the page number printed on it. In this PDF each page's index is
+  one less than its printed number, so the page that prints 5 is page index 4.
+
+  Check every break between two pages. Write a note for each break where a
+  sentence, paragraph, list, table or boxed block carries on from one page to
+  the next. In each note, give both page indexes and quote the last words
+  before the break and the first words after it.
+  ```
+
+- **Check:** rerun the survey on `mobayes.pdf` and `irs_form_w9.pdf` and confirm
+  every note names page indexes. The "Question selection" note should say page 3
+  to 4, and the "Purpose of Form" note page 0 to 1.
+
+### 22. A caption can name only one item, so a table printed in parts loses its link
+
+- **Seen:** Table 7 on page index 28 is printed as two grids under one caption.
+  The top grid's columns are System, Accuracy and Selective Diagnosis, and the
+  bottom grid's are Prevalence, GPT-5.4 ecosystem and Gemini 3.1 ecosystem.
+  Extraction gives them as two table items, `p0028-002` and `p0028-003`, and the
+  caption "Table 7: LLM-generated KB experiments, full results." sets
+  `caption_of` to the top one only. In `document.json` no caption points at
+  `u-p0028-003`. The first extraction run also gave Figure 5 on page index 23 as
+  two figure items, one per panel, with the caption on the left panel and
+  nothing on the right one. Every check passed and `run.json` lists no issue.
+- **Scope:** a scan of the other 16 runs found no table or figure split this
+  way. Its only hits, in Afrikaans math, are separate photos, each with a speech
+  bubble as its caption. Later steps made up for it in mobayes. The schema gave
+  each table a list of grids, naming Table 7 as the example, and projection put
+  both grids into Table 7.
+- **Cause:** `caption_of` holds one ref (`extracting/schemas.py:205`), and the
+  caption rule says to set it to "that item's ref"
+  (`extracting/prompts.py:173`). `check_captions` accepts one item on the page
+  that is not a caption (`extracting/validators.py:1023`). `link_captions` maps
+  that item to one unit (`assembling/chains.py:3151`), and `Unit.caption_of`
+  holds one unit ID (`assembling/schemas.py:1288`). Pointing the caption at a
+  container would not help. A container is a bordered or shaded box
+  (`extracting/prompts.py:193`), and Table 7's grids and Figure 5's panels have
+  no box around them.
+- **Fix:** make `caption_of` a list of the refs of every item the caption
+  labels, in the page answer, the page file and `Unit`. In the caption rule,
+  tell the model to list each part when one caption labels a table or figure
+  printed in parts. Check each ref in `check_captions` and map each one in
+  `link_captions`. Update the readers in `extracting/extraction.py:443`,
+  `verifying/prompts.py:367`, `assembling/prompts.py:1170`,
+  `projecting/prompts.py:412` and `report/html.py:1560` and `:2975`. Raise
+  `PROMPT_VERSION` in `extracting/prompts.py:246` and
+  `assembling/prompts.py:281`, which makes every saved page and assembly answer
+  run again.
+- **Workaround:** with this in `advanced.extraction.instructions`, Figure 5 is
+  one figure item that covers both panels, and its caption points at it. There
+  is no workaround for Table 7. Making it one table item would put the bottom
+  grid's header rows in the middle of its body.
+
+  ```text
+  When one caption describes several pictures side by side, such as panels
+  marked left and right, give them one figure item whose box covers every
+  panel, and describe each panel in its description.
+  ```
+
+- **Tests:** a caption whose `caption_of` lists two tables on the page passes
+  `check_captions`. A list that names a ref not on the page, another caption or
+  the caption itself fails. `link_captions` maps both refs to their units.
+- **Check:** rerun extraction and assembly on `mobayes.pdf` and confirm Table
+  7's caption names both `u-p0028-002` and `u-p0028-003`. Rerun extraction and
+  assembly on `gpf_reading.pdf`, which has 47 captions, and confirm each caption
+  still names its one item.
+
+### 23. Every `new_entry` page break needs a second request
+
+- **Seen:** all 6 `new_entry` breaks in `mobayes.pdf` took two requests: page
+  indexes 10 to 11, 11 to 12, 12 to 13 and 13 to 14 in the references, and 33 to
+  34 and 39 to 40. Every check in their verdict files shows 2 attempts and no
+  failures, and every saved piece has `earlier_entry` and `later_entry` null.
+  `run.json` lists no issue. The rejected first verdicts are not saved. A
+  verdict file keeps only the accepted verdict's failures
+  (`verifying/llm.py:279`), and the log goes to stderr.
+- **Also in:** every other run with a `new_entry` break. CAPS English took two
+  requests on 12 of its 13 such breaks and three on the break from 7 to 8. GPF
+  math (2 breaks), GPF reading (2), IMNCI (1) and the IRS Form W-9 (1) took two
+  requests on each. The older CAPS `_v1` and `_v2` runs and `imnci_v1` show the
+  same.
+- **Scope:** 25 of 25 `new_entry` breaks needed a retry, and none of those
+  breaks has a second join. `continue_entry`, which sets the entry fields, never
+  needed one (0 of 6), and neither did `continue_text` (0 of 38). All six runs
+  are pydelity 0.7.1. The 26 extra requests cost $0.32 in all, $0.07 for
+  mobayes, because the second request mostly reads from the prompt cache. Each
+  one still adds a round trip.
+- **Cause:** inferred, since the first verdicts are not saved. The piece schema
+  tells the model to set `earlier_entry` when a piece ends in a list entry and
+  `later_entry` when it starts in one (`verifying/schemas.py:244` and `:254`). A
+  `new_entry` piece always runs from a list's last entry to a list's first
+  entry, so a model that follows the schema sets both. `_JOIN_FIELDS` gives
+  `new_entry` no fields (`verifying/validators.py:89`), so
+  `_join_field_problems` fails the verdict with "uses new_entry, so
+  earlier_entry must be null" (`verifying/validators.py:1553`). The prompt's
+  `new_entry` line names no fields (`verifying/prompts.py:92`). Only the general
+  rule to set unused fields to null covers it (`:101`).
+- **Fix:** say in both field descriptions that only `continue_entry` sets them
+  and that they are null for every other join. Add to the prompt's `new_entry`
+  line that it leaves `earlier_entry` and `later_entry` null. The saved verdicts
+  are already correct, so they do not need to run again.
+- **Tests:** the descriptions of `earlier_entry` and `later_entry` name
+  `continue_entry` as the only join that sets them, and the prompt's `new_entry`
+  line says to leave them null.
+- **Check:** before the fix, rerun the page breaks on `gpf_math.pdf` with
+  `--overwrite --verbose`. Confirm that the first verdict at 3 to 4 and at 12 to
+  13 fails `joins` on `earlier_entry` or `later_entry`. After the fix, rerun the
+  page breaks on `mobayes.pdf` and confirm that `cost.jsonl` has one request for
+  each of the 6 `new_entry` breaks and that their joins are unchanged.
