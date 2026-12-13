@@ -125,6 +125,11 @@
   marks "1" to "4". `domain.json` keeps "The minor2" in
   `what_name_and_number.ssn_table.rows`, and its `notes` have the marks "1" to
   "4" where `payment_chart_notes` has "¹" and "²".
+- **Also in the Japanese gazette (`japan_official_gazette_2019_extra_9.pdf`):**
+  the page prints the reading れいわ in small kana beside 令和, as ruby.
+  Extraction gives page file 0000 the text "れいわ" and "令和" on two lines, the
+  reading first, and the plain version drops the reading. `domain.json` keeps it
+  only because the schema gave it a field of its own, `era_name_reading`.
 - **Subscripts:** the same gap covers subscripts, but no test PDF prints one
   yet. A scan of the text layers found no lowered text, and IMNCI's "SpO2"
   prints its 2 on the baseline.
@@ -145,6 +150,8 @@
   - Inline notation with no Unicode form, such as a stacked fraction or a root
     over an expression, needs a design decision: a formula item of its own, or
     LaTeX inline in the text.
+  - Ruby needs a design decision: the reading after its word, such as
+    令和（れいわ）, or a field of its own, but not a line of its own.
 
   Assembly's plain versions keep notation (8² stays 8², CO₂ stays CO₂) and still
   drop superscript footnote marks. `comparison_form` applies NFKC, which turns ²
@@ -157,8 +164,10 @@
   confirm page file 0039 has 8² and 0150 has 10⁻². On `gpf_reading.pdf`, page
   files 0010–0013, 0079, 0080 and 0095 write each footnote mark as a
   superscript, and 0128 has m³. On `irs_form_w9.pdf`, page file 0004 writes the
-  marks in the name/number table and its notes as superscripts. No test PDF
-  prints a subscript, so checking subscripts needs a new test page.
+  marks in the name/number table and its notes as superscripts. On
+  `japan_official_gazette_2019_extra_9.pdf`, page file 0000 gives れいわ with
+  令和 in the form chosen. No test PDF prints a subscript, so checking
+  subscripts needs a new test page.
 
 ## CAPS English Home Language (`caps_english_hl_grade_3_fs.pdf`)
 
@@ -697,3 +706,59 @@
 - **Check:** rerun the page breaks, assembly and projection, and confirm
   `page_breaks/0000-0001.json` has no piece and the Purpose list's markers are
   "1." to "4.".
+
+## Japanese Official Gazette (`japan_official_gazette_2019_extra_9.pdf`)
+
+### 19. Boxes on vertical text miss their text, and a figure crop is cut
+
+- **Seen:** the page is set in vertical columns about 8pt wide. For 8 vertical
+  items whose characters the text layer places, the box starts 6–11pt left of
+  the characters, and 6 of the boxes hold none of their characters' centers. The
+  box of "元号を改める政令をここに公布する。" runs from x 389.7 to 400.4, but
+  its column runs from 397.4 to 405.4. The masthead figure's box starts 10pt
+  left of the logo and stops 5pt above the bottom of the publisher line, so
+  `figures/p0000-003.png` loses the right edge of the logo's frame and the lower
+  part of "独立行政法人国立印刷局". `run.json` lists no issue.
+- **Scope:** of the 14 text items whose text the layer holds, 6 have boxes that
+  hold under 80% of it. On the W-9, the W-9 instructions, Chinese Pub 1 and the
+  BLS slides, at most 4 items per PDF do, under 6%. This is the only test PDF
+  set in vertical columns, so vertical text is a likely cause, but one page
+  cannot prove it.
+- **Cause:** the model gives each box on a 1000-unit grid
+  (`extracting/prompts.py:209`), and extraction keeps it as given. The only box
+  check tests that its values are in order and on the page
+  (`extracting/validators.py:232`). A figure is cut from its box with no margin
+  (`extracting/extraction.py:217`).
+- **Fix (needs a design decision):** one or more of these:
+  - On a page with a text layer, move each text item's box onto the layer
+    characters of its text, near where the model put it.
+  - A hint that compares the layer's text inside each text item's box with the
+    item's text, so a page like this one shows in the review list.
+  - Cut figure crops with a margin, so a box a few points off still holds the
+    whole figure.
+- **Tests:** a text item whose box holds none of its layer characters is moved
+  onto them or flagged, as decided. A box that holds them all is left as it is.
+- **Check:** rerun extraction with `--pages 1` and confirm each vertical item's
+  box holds its own column and `figures/p0000-003.png` shows the whole logo and
+  publisher line.
+
+### 20. A hidden signature field becomes a form-field review item
+
+- **Seen:** `run.json` lists a `form_fields` item: "the form field 'Signature1'
+  is on the page 1 time(s), but 0 field item(s) name it in fillable_name". The
+  PDF's only form field is a signature field whose box in `pdf_facts.json` is
+  [0.0, 842.0, 0.0, 842.0], a point at the page's bottom-left corner, so nothing
+  of it shows. The survey's notes say it "has no visible content to extract."
+- **Scope:** no other test PDF has a form field with a box of no width or
+  height. The W-9's 23 fields all show and all match.
+- **Cause:** `check_form_fields` leaves out only buttons
+  (`extracting/validators.py:1190`). The prompt lists the same fields to the
+  model (`extracting/prompts.py:396`), so this one goes in with a box of no
+  size.
+- **Fix:** leave out a field whose box has no width or height, both from the
+  prompt's field list and from `check_form_fields`.
+- **Tests:** a page whose only field has a box of no size gets no `form_fields`
+  hint, and its prompt lists no field. A visible field is still listed and
+  checked.
+- **Check:** rerun extraction with `--pages 1` and confirm `run.json` has no
+  `form_fields` item.
