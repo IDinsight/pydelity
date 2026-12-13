@@ -23,8 +23,12 @@
   `[c0, null, c2, c3]`, and `domain.json` has `["20-35 kg", "2½", "1½", null]`.
 - **Also in:** CAPS English (8 rows, such as
   `["First Additional", "2/3", "3/4", null]` where the second cell is the empty
-  one), Afrikaans math (7 rows in the weekly timetables) and the 1950 IRS Form
-  1040 (`irs_form_1040_1950.pdf`, 6 rows).
+  one) and Afrikaans math (7 rows in the weekly timetables).
+- **Also in the 1950 IRS Form 1040 (`irs_form_1040_1950.pdf`):** 6 rows in 6
+  tables have their `$` markers under the wrong column: the wages table (page
+  file 0000) and Schedules A, F, G, H and I (0001). In
+  `projection/window-6bff31700a5b308a.json` the wages row is
+  `[null, null, c2, c3]`, and `domain.json` has `["$", "$", null, null]`.
 - **Tests:** a row `[null, copy, null]` keeps its order; an uncited record in
   the middle of a record array keeps its place.
 - **Check:** delete `domain.json` and `domain_coverage.json`, then rerun
@@ -268,6 +272,10 @@
   indexes 64, 99 and 107 store the lesson tab lines ("Semaine 4", "Leçon 11",
   "Jour 3" and so on) twice in the same box, and each doubled line got a false
   `text_dropped` hint.
+- **Also in BLS slides (`bls_navigating_slides.pdf`):** page indexes 2, 3, 7 and
+  9 store the slide footer ("3 — U.S. BUREAU OF LABOR STATISTICS • bls.gov" and
+  so on) twice in the same box, and each got a false `text_dropped` hint. The
+  answer has the footer once, as page furniture.
 - **Cause:** `read_lines` keeps every stored line
   (`extracting/text_layer.py:165`), and `_unmatched` compares counts of
   three-letter runs (`extracting/validators.py:829`), so a doubled line leaves
