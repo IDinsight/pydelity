@@ -171,8 +171,9 @@ One item on the page, in the page file.
 
 - `bbox` (list of numbers; required): The item's `[x0, y0, x1, y1]` in points on
   the displayed page.
-- `caption_of` (string or null; required): For a caption, the ID of the item it
-  captions; `None` for other items.
+- `caption_of` (list of strings or null; required): For a caption, the IDs of
+  the items it captions on the page, in reading order; `None` for other items,
+  and for a caption whose answer named none of the page's items.
 - `container` (string or null; required): The ID of the container the item sits
   inside, or `None`.
 - `entries` (list of objects ([`items[].entries[]`](#itemsentries)) or null;
@@ -488,8 +489,9 @@ One item on the page, such as a paragraph, a heading, a list or a table.
 
 - `box` (list of integers; required): The item's `[x0, y0, x1, y1]` on the
   0-1000 grid of the page image.
-- `caption_of` (string or null; required): For a caption, the ref of the item it
-  captions; null for every other item.
+- `caption_of` (list of strings or null; required): For a caption, the refs of
+  the items it captions, in reading order, such as each part of a table printed
+  in parts; null for every other item.
 - `container` (string or null; required): The ref of the container the item sits
   inside, or null.
 - `entries` (list of objects

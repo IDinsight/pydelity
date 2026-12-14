@@ -202,8 +202,9 @@ class AnswerItem(_Output):
     box: list[int]
     """The item's ``[x0, y0, x1, y1]`` on the 0-1000 grid of the page image."""
 
-    caption_of: str | None
-    """For a caption, the ref of the item it captions; null for every other item."""
+    caption_of: list[str] | None
+    """For a caption, the refs of the items it captions, in reading order, such as
+    each part of a table printed in parts; null for every other item."""
 
     container: str | None
     """The ref of the container the item sits inside, or null."""
@@ -363,8 +364,10 @@ class Item(_Output):
     bbox: list[float]
     """The item's ``[x0, y0, x1, y1]`` in points on the displayed page."""
 
-    caption_of: str | None
-    """For a caption, the ID of the item it captions; ``None`` for other items."""
+    caption_of: list[str] | None
+    """For a caption, the IDs of the items it captions on the page, in reading order;
+    ``None`` for other items, and for a caption whose answer named none of the
+    page's items."""
 
     container: str | None
     """The ID of the container the item sits inside, or ``None``."""

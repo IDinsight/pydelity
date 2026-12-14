@@ -1558,7 +1558,7 @@ def _item_entry(item: Item, *, issues: list[ReviewIssue]) -> str:
     if item.container is not None:
         meta += f", in container {_item_link(item.container)}"
     if item.caption_of is not None:
-        meta += f", caption of {_item_link(item.caption_of)}"
+        meta += ", caption of " + ", ".join(map(_item_link, item.caption_of))
     flags = (
         '<div class="item-issues"><p>Review issues:</p>'
         + _list([issue.message for issue in issues])
@@ -2973,7 +2973,7 @@ def _unit_card(
     if unit.container is not None:
         meta += f", in container {_container_link(unit.container)}"
     if unit.caption_of is not None:
-        meta += f", caption of {_unit_link(unit.caption_of)}"
+        meta += ", caption of " + ", ".join(map(_unit_link, unit.caption_of))
     if unit.section_path:
         meta += ", in section " + " / ".join(map(_unit_link, unit.section_path))
     pieces = ", ".join(

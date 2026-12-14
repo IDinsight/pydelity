@@ -1285,9 +1285,10 @@ class UnitTable(_Output):
 class Unit(_Output):
     """One unit of the document: an item, or items joined across pages."""
 
-    caption_of: str | None
-    """For a caption, the ID of the unit that holds the item it captions; ``None``
-    for other units, and when that item is left out or does not exist."""
+    caption_of: list[str] | None
+    """For a caption, the IDs of the units that hold the items it captions, each
+    once, in the order the caption lists the items; ``None`` for other units, and
+    when no unit holds any of those items."""
 
     container: str | None
     """The ID of the document container its first piece sits inside, or ``None``."""

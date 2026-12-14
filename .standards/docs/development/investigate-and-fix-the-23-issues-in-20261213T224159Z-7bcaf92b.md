@@ -550,10 +550,11 @@ regenerated reference pages:
   (unchanged), W-9 6, W-9 instructions 2, Chinese Pub 1 and BLS 0. This changes
   the design's matching rule, so it is the Architect's decision; the code
   follows the design.
+- The user chose to keep the designed rule and continue with DEV-008.
 
 ### DEV-008 — `caption_of` lists refs
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-016, AC-017, AC-018`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-016, AC-017, AC-018`
 
 **Goal**
 
@@ -586,6 +587,57 @@ and `report.html` show every item a caption names. `schema_version` stays
 `uv run --locked pytest tests/pydelity/extracting tests/pydelity/assembling tests/pydelity/verifying tests/pydelity/projecting tests/pydelity/report`;
 `just lint-python`; `just docs-reference`; the caption check on built answers;
 `link_captions` on a built two-part caption.
+
+Run from the repository root on `e30b1ae` plus the uncommitted changes to
+`src/pydelity/extracting/schemas.py`, `extracting/prompts.py`,
+`extracting/validators.py`, `extracting/extraction.py`, `assembling/schemas.py`,
+`assembling/chains.py`, `assembling/prompts.py`, `projecting/prompts.py`,
+`verifying/prompts.py`, `report/html.py` and the regenerated reference pages:
+
+- `just lint-python`: ruff and interrogate pass; `ty` reports the same 14
+  diagnostics as after DEV-005, all in tests.
+- `uv run --locked pytest --doctest-modules src/pydelity/extracting src/pydelity/assembling/chains.py src/pydelity/report/html.py`:
+  29 passed, the `_caption_problems` examples included.
+- The step's test command: 200 passed, 75 failed. On the scratch copy of
+  `tests/` patched as in DEV-005 (the only files that differ from the
+  repository's): 224 passed, 51 failed. Those are the 15 extraction failures
+  after DEV-007, the 34 page-break failures from DEV-003's `crop_margin_pt`, and
+  two new ones, for Tester, that give `caption_of` as a string:
+  `test_extraction.py::test_an_answer_becomes_a_page_file_with_ids_points_and_links`
+  and
+  `test_validators.py::test_captions_check_needs_each_caption_to_name_a_non_caption_item`
+  (it also expects the old messages). `verifying/test_validators.py` line 1119
+  also gives a string and fails for that reason too. Assembly, projection and
+  report tests pass.
+- `check_captions` on built answers: a caption naming one item or two items on
+  the page passes. A null or empty list, a repeated ref, the caption itself,
+  another caption and a ref not on the page each give one `captions` failure; a
+  list with a repeated ref not on the page gives two. A body item with
+  `caption_of` still fails.
+- `_item`: `["t1", "t2"]` becomes both IDs; `["t2", "t9", "t2"]` becomes
+  `["p0000-002"]`; `["t9"]` and null become null.
+- `link_captions` on built pages and units: a caption of two items in two units
+  gets both unit IDs; a caption naming one item that exists and one that does
+  not gets the one unit; a caption naming only a missing item gets null; with
+  the two parts joined into one unit, the caption names that unit once.
+- The page-break, assembly and projection request lines send the list as it is
+  (for example `"caption_of": ["u-p0008-002", "u-p0008-003"]`, from `gpf_math`'s
+  saved caption unit given a second target), and `report.html`'s item list and
+  unit card link every ID.
+- A saved 0.7.1 page file with a caption (`gpf_math` page 8) no longer loads:
+  `items.0.caption_of` fails besides the new `spelling_guide` and
+  `crop_margin_pt` fields, as the design's risks say.
+- `just docs-reference` then `just lint-markdown`: `page-json.md`,
+  `document-json.md` and `extraction-checks.md` change. markdownlint passes.
+- `git diff -U0 src` grepped for process words: none.
+
+**Implementation Notes**
+
+- `check_captions` gives up to three failures per caption: no items named, refs
+  named more than once, and refs that are not non-caption items on the page.
+  Kept apart, so DEV-018 can make the first not strict and the others strict.
+- `_item` and `link_captions` keep each ID once, in the order the caption lists
+  its items.
 
 ### DEV-009 — Page breaks: a marked entry starts a new entry
 

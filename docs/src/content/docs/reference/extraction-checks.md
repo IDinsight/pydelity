@@ -62,7 +62,11 @@ Check that containers exist, do not nest in a loop, and hold what names them.
 
 ### `captions`
 
-Check that each caption names the item it captions, and only captions do.
+Check that each caption names the items it captions, and only captions do.
+
+A caption's `caption_of` lists at least one ref and each ref once, and names
+only items on the page that are not captions, so not the caption itself. A table
+or figure printed in parts can have each part named by one caption.
 
 ## Hints
 

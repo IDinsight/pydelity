@@ -394,7 +394,7 @@ def _unit_line(unit: Unit, *, node: str | None) -> str:
     -------
     str
         The unit's ID, kind, role, label and pages, then the box it sits in, the
-        section it sits under, the unit it captions and its node when it has them,
+        section it sits under, the units it captions and its node when it has them,
         then its content: its printed text, and a figure's description.
     """
 

@@ -194,10 +194,12 @@ what is filled in, written or marked on it: value, or checked for a checkbox or 
 button. A choice field lists its options.
 
 Captions. A caption labels or titles a specific table, figure or other item next to \
-it: set its caption_of to that item's ref. Tell a caption from a heading by what it \
-does, not by how it looks. A line that names a specific nearby item is a caption even \
-when it is bold, centered or numbered; a line that organizes the page's content is a \
-heading.
+it: set its caption_of to a list holding that item's ref. When one caption labels a \
+table or figure printed in parts, such as a table split into two blocks or a figure \
+made of several pictures, list the ref of each part, in reading order. Tell a caption \
+from a heading by what it does, not by how it looks. A line that names a specific \
+nearby item is a caption even when it is bold, centered or numbered; a line that \
+organizes the page's content is a heading.
 
 Page furniture. Running headers and footers, page numbers and other content that \
 repeats from page to page to frame the content are items with role \

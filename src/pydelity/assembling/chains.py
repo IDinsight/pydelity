@@ -3128,7 +3128,7 @@ def item_units(
 
 
 def link_captions(units: Sequence[Unit], *, pages: Sequence[PageFile]) -> list[Unit]:
-    """Point each caption unit at the unit that holds the item it captions.
+    """Point each caption unit at the units that hold the items it captions.
 
     Parameters
     ----------
@@ -3141,16 +3141,18 @@ def link_captions(units: Sequence[Unit], *, pages: Sequence[PageFile]) -> list[U
     -------
     list[Unit]
         The units, each with ``caption_of`` set from its first item's
-        ``caption_of``, or ``None`` when no unit holds the captioned item.
+        ``caption_of``: the units holding those items, each once, in the order the
+        caption lists them, or ``None`` when no unit holds any of them.
     """
 
     items = {item.id: item for page in pages for item in page.items}
     unit_of = {piece.item: unit.id for unit in units for piece in unit.pieces}
     linked = []
     for unit in units:
-        captioned = items[unit.pieces[0].item].caption_of
-        caption_of = None if captioned is None else unit_of.get(captioned)
-        linked.append(unit.model_copy(update={"caption_of": caption_of}))
+        captioned = items[unit.pieces[0].item].caption_of or []
+        # Two parts that assembly joined into one unit name that unit once.
+        holders = dict.fromkeys(unit_of[item] for item in captioned if item in unit_of)
+        linked.append(unit.model_copy(update={"caption_of": list(holders) or None}))
     return linked
 
 

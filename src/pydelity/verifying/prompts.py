@@ -352,7 +352,7 @@ def item_line(item: Item, page: PageFile) -> str:
     Returns
     -------
     str
-        Its ID, kind, role, label, container, caption target and box on the grid,
+        Its ID, kind, role, label, container, caption targets and box on the grid,
         then the content fields its kind fills, and any other content field that is
         set, as the page file has them. A figure gives its description, its text
         and the table cell it is shown in.

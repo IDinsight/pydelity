@@ -482,9 +482,13 @@ def _item(
         )
     )
     language = None if item.language is None else _standard_form(item.language)
+    # A caption keeps only the refs of items on the page, each once.
+    captioned = [
+        item_ids[ref] for ref in dict.fromkeys(item.caption_of or []) if ref in item_ids
+    ]
     return Item(
         bbox=_points_box(item.box, context=context),
-        caption_of=None if item.caption_of is None else item_ids.get(item.caption_of),
+        caption_of=captioned or None,
         container=None if item.container is None else container_ids.get(item.container),
         entries=entries,
         field=item.field,

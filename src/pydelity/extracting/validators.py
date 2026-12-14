@@ -281,6 +281,60 @@ def _box_problem(box: Sequence[int]) -> str | None:
     return None
 
 
+def _caption_problems(item: AnswerItem, *, roles: Mapping[str, ItemRole]) -> list[str]:
+    """List what is wrong with the items a caption names.
+
+    Parameters
+    ----------
+    item
+        The caption.
+    roles
+        Each item's role by ref, for the items on the page.
+
+    Returns
+    -------
+    list[str]
+        What is wrong: no items named, a ref named more than once, or refs that are
+        not items on the page, are captions or are the caption itself.
+
+    Examples
+    --------
+    >>> roles = {"c1": ItemRole.CAPTION, "t1": ItemRole.BODY, "t2": ItemRole.BODY}
+    >>> caption = AnswerItem.model_construct(caption_of=["t1", "t2"], ref="c1")
+    >>> _caption_problems(caption, roles=roles)
+    []
+    >>> caption = AnswerItem.model_construct(caption_of=["t1", "t1", "c1"], ref="c1")
+    >>> len(_caption_problems(caption, roles=roles))
+    2
+    """
+
+    if not item.caption_of:
+        return [
+            f"has caption_of {item.caption_of!r}, but it needs a list of the refs of "
+            "the items on this page it captions"
+        ]
+    problems = []
+    counts = Counter(item.caption_of)
+    repeated = [ref for ref, count in counts.items() if count > 1]
+    if repeated:
+        problems.append(
+            f"names {', '.join(map(repr, repeated))} more than once in caption_of. "
+            "Name each item once"
+        )
+    wrong = [
+        ref
+        for ref in counts
+        if ref == item.ref or roles.get(ref) in {None, ItemRole.CAPTION}
+    ]
+    if wrong:
+        problems.append(
+            f"names {', '.join(map(repr, wrong))} in caption_of, but caption_of may "
+            "name only items on this page that are not captions, and not the caption "
+            "itself"
+        )
+    return problems
+
+
 def _center(box: Sequence[int]) -> tuple[float, float]:
     """Find the middle of a box.
 
@@ -1234,7 +1288,11 @@ def check_boxes(
 def check_captions(
     answer: PageAnswer, context: PageContext, page_text: PageText
 ) -> list[CheckFailure]:
-    """Check that each caption names the item it captions, and only captions do.
+    """Check that each caption names the items it captions, and only captions do.
+
+    A caption's ``caption_of`` lists at least one ref and each ref once, and names
+    only items on the page that are not captions, so not the caption itself. A table
+    or figure printed in parts can have each part named by one caption.
 
     Parameters
     ----------
@@ -1248,16 +1306,17 @@ def check_captions(
     Returns
     -------
     list[CheckFailure]
-        One failure per caption without a captioned item on the page, and per other
-        item that sets ``caption_of``.
+        For each caption, one failure when it names no item, one when it names a
+        ref more than once, and one when it names refs that are not items on the
+        page, are captions or are itself. One failure per other item that sets
+        ``caption_of``.
     """
 
     roles = {item.ref: item.role for item in answer.items}
     failures = []
     for item in answer.items:
-        target = item.caption_of
         if item.role != ItemRole.CAPTION:
-            if target is not None:
+            if item.caption_of is not None:
                 failures.append(
                     _failure(
                         "captions",
@@ -1268,20 +1327,15 @@ def check_captions(
                     )
                 )
             continue
-        if (
-            target is None
-            or target == item.ref
-            or roles.get(target) in {None, ItemRole.CAPTION}
-        ):
-            failures.append(
-                _failure(
-                    "captions",
-                    f"caption {item.ref!r} has caption_of {target!r}; it needs the ref "
-                    "of the item on this page it captions, which is not a caption",
-                    context=context,
-                    item_ref=item.ref,
-                )
+        failures += [
+            _failure(
+                "captions",
+                f"caption {item.ref!r} {problem}",
+                context=context,
+                item_ref=item.ref,
             )
+            for problem in _caption_problems(item, roles=roles)
+        ]
     return failures
 
 

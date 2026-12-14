@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`DEV-007 is done as designed; continue with DEV-008 (caption_of lists refs), or first send the text_outside_box line-owner change to the Architect?`
+`DEV-008 is done; continue with DEV-009 (page breaks: a marked entry starts a new entry)?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
