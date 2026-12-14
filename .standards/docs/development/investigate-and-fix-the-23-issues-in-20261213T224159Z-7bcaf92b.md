@@ -993,19 +993,24 @@ Run from the repository root on `040f953` plus the uncommitted changes to
 
 **Goal**
 
-`walk_answer` takes the places in the window's own units, and the `shape` check
-fails a record whose citations all lie in them and which lacks a `required`
-property with no empty value. The `_FILLING` paragraph says so.
+`make_windows` sets `Window.shared_headings`, `walk_answer` takes the window's
+own places (its units' places other than shared headings), and the `shape` check
+fails an item of an array told apart by places that cites at least one place,
+all of them own, and lacks a `required` property with no empty value. The
+`_FILLING` paragraph asks such an item for every required field.
 
 **Affected Area**
 
+`projecting/places.py` (`Window.shared_headings`, `make_windows`),
 `projecting/validators.py` (`walk_answer`, `run_projection_checks`),
 `projecting/prompts.py` (`_FILLING`).
 
 **Expected Outcome**
 
-A window answer with such a record missing a required string is sent back under
-`shape`; a record that carries on into another window still passes; a missing
+A window answer with such an item missing a required string gets one non-strict
+`shape` failure for it. A record that carries on into another window still
+passes without it: an item that cites a shared heading, the root, an object at a
+fixed location and an item of an array told apart by key fields. A missing
 property that `null`, `[]` or an empty object completes never fails. The merge's
 walks and `domain_invalid` are unchanged.
 
@@ -1069,16 +1074,46 @@ Run from the repository root on `ddd879c` plus the uncommitted changes to
   the new `shape` rule. markdownlint passes.
 - `git diff -U0 src scripts docs` grepped for process words: none.
 
+Rechecked during recovery frame 1 against the corrected `AC-030` (scope commit
+`82412a7`) and design (commit `0096800`), on `0096800` with no change to `src`
+since `f719a2c`:
+
+- `walk_answer`, `_required_problems`, `_held_in_window`,
+  `run_projection_checks`, `Window.shared_headings`, `make_windows` and
+  `_FILLING` read against the design's "Projection `shape` and `required`"
+  section and Interfaces: they match, including the signature
+  `walk_answer(value, *, own_places=None, schema)`, the non-strict failure and
+  its message, and the prompt that does not name shared headings.
+- Scratch script (outside the repository, not kept)
+  `/private/tmp/claude-501/s/499475874289/scratchpad/ac030_rerun.py`, run with
+  `.venv/bin/python -I`, calling `walk_answer` over a schema whose root, a
+  fixed-location object `meta` and each array item lack a required string, and
+  whose items also lack a nullable `note`, with own places `["p1"]`:
+  - item of an array with `x-key: "position"` citing only `p1`: one problem at
+    `/entries/0` for `label`, `strict=False`; none for `note`, the root's
+    `title` or `meta`'s `name`;
+  - the same item also citing `h1` (a shared heading, so not an own place): no
+    problem;
+  - the same item in an array with `x-key: ["code"]`: no problem;
+  - `own_places=None` (the merge's walks): no problem.
+- `uv run --locked --offline pytest --numprocesses auto`: 580 passed. Doctests
+  (`pytest --doctest-modules src`): 100 passed, 1 skipped.
+- `just lint`: exit 0 (21 reference pages regenerated and formatted with no
+  change, STANDARDS check, markdownlint, ruff check and format, `ty`,
+  interrogate 100.0%, zizmor no findings). `git status` clean afterward.
+
 **Implementation Notes**
 
-- The rule as designed applied to every record whose citations all lie in the
-  window's units. On the saved answers it also failed the root and objects at a
-  fixed location, which merge with every window's object at the same place (105
-  failures in the Afrikaans run alone), and the first window of a record cut
-  into two windows, which the second window joins through the heading it holds
-  in its context. The user chose to apply the rule only to items of arrays told
-  apart by places, and to leave out of the window's own places the heading units
-  another window holds in its context, through a new field
+- The scope's `AC-030` and the design now state the narrowed rule below; when
+  this step was built they still described the broader rule.
+- The rule as first designed applied to every record whose citations all lie in
+  the window's units. On the saved answers it also failed the root and objects
+  at a fixed location, which merge with every window's object at the same place
+  (105 failures in the Afrikaans run alone), and the first window of a record
+  cut into two windows, which the second window joins through the heading it
+  holds in its context. The user chose to apply the rule only to items of arrays
+  told apart by places, and to leave out of the window's own places the heading
+  units another window holds in its context, through a new field
   `Window.shared_headings` that `make_windows` sets. Arrays keyed by fields are
   left out because their records join across windows by key.
 - `run_projection_checks` passes as own places every place whose unit is one of
@@ -1306,8 +1341,14 @@ Run from the repository root on `e194b13` plus the uncommitted changes to
 
 **Implementation Notes**
 
+- The design (commit `0096800`) now records the two choices below, the
+  `MergedAnswers` fields and the letters-marks-and-numbers word rule; when this
+  step was built it still described keeping `cited` and comparing in
+  `comparison_form`. During recovery frame 1, `MergedAnswers`,
+  `coverage_sections` and `comparison_words` were read against its Coverage
+  section and Interfaces and match, with no change to `src` since `f719a2c`.
 - `MergedAnswers.cited` is replaced by `covering` and `texts`, not kept beside
-  them as the design's Interfaces section says. Nothing read `cited` once
+  them as the first design's Interfaces section said. Nothing read `cited` once
   `coverage_sections` took `covering`, so keeping it would leave a field no code
   reads.
 - `texts` holds each string and number of `value` as text, in pre-order, with
@@ -1318,10 +1359,11 @@ Run from the repository root on `e194b13` plus the uncommitted changes to
   its letters, marks and numbers, words with none left out. It sits beside
   `comparison_form`. Marks are kept with letters so scripts whose vowel signs
   are marks keep them.
-- The design compares each word in `comparison_form`, punctuation included. The
-  user chose letters and numbers only after the saved-run counts above, so
-  `_Coverage.forms` holds each text's words joined, and the module docstring,
-  `DomainCoverageFile` and the projection guide say how words are compared.
+- The first design compared each word in `comparison_form`, punctuation
+  included. The user chose letters and numbers only after the saved-run counts
+  above, so `_Coverage.forms` holds each text's words joined, and the module
+  docstring, `DomainCoverageFile` and the projection guide say how words are
+  compared.
 - `coverage_sections` takes `covering`, `markers` and `texts` in place of
   `cited`, so it has seven inputs; its `noqa: PLR0913` names why.
 - `report/html.py` adds `partly_cited` to `_UNCITED_REASONS` beside
@@ -2077,3 +2119,16 @@ docstring and badge:
   DEV-001 to DEV-016 are unchanged. DEV-018 to DEV-021 are new, and DEV-017 now
   depends on them. The plan was never approved and no code has changed, so it is
   `PROPOSED` again with the user style still unlocked.
+- Reconciled during recovery frame 1 (from implementation review, findings
+  `.standards/docs/reviews/investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b/implementation.md#F-001`
+  and `#F-002`), as a downstream rerun after Scoper corrected `AC-030` (commit
+  `82412a7`) and Architect recorded the window-own rule, the coverage word rule
+  and the `MergedAnswers` fields (commit `0096800`). Both corrections describe
+  what DEV-013 and DEV-015 already built at the user's choice, so no step's
+  outcome became unsatisfied: no step is reopened, no code changed, and the plan
+  stays `COMPLETE` with its approved intent and locked style `tony`. DEV-013's
+  Goal, Affected Area and Expected Outcome now use the corrected wording, and
+  DEV-013 and DEV-015 hold the recheck evidence. Every other current `AC-NNN` is
+  unchanged by the corrections, and no identifier was added or retired. Tester
+  reruns for `AC-030` (and the coverage design wording for `AC-033` and
+  `AC-034`) before Reviewer resumes.

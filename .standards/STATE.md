@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Design now records the narrowed window-own rule with Window.shared_headings, the letters-marks-and-numbers word rule and MergedAnswers covering and texts (review F-002); no code change implied; rerun Developer and Tester for AC-030.`
+`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`Code already matches the corrected AC-030 and design (no src change since f719a2c); plan stays COMPLETE with the recheck recorded in DEV-013 and DEV-015; rerun Tester for AC-030 (and AC-033, AC-034 design wording), then resume implementation review.`
 
 ## Recovery
 
