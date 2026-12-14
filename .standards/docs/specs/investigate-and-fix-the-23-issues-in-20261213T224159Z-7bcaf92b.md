@@ -9,24 +9,29 @@ Cycle: investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b
 
 - Scope:
   `.standards/docs/scope/investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b.md`
-  (22 issues, `AC-001` to `AC-037`; issue 15 deferred). Project context:
-  `.standards/CONTEXT.md`, which confirms every cited cause against the code,
-  unchanged since 0.7.1. Paths below are under `src/pydelity/` unless they start
-  with another top folder.
-- Design mode: feature. Every fix extends an existing step in place; no new
-  step, module boundary or dependency.
+  (22 issues, `AC-001` to `AC-037`; issue 15 deferred; and the rule that the
+  model has the final say after a check retry, `AC-038` to `AC-043`). Project
+  context: `.standards/CONTEXT.md`, which confirms every cited cause against the
+  code, unchanged since 0.7.1. Paths below are under `src/pydelity/` unless they
+  start with another top folder.
+- Design mode: cross-cutting. The retry rule must work the same way in every
+  agent whose answers the checks run on, across all seven steps. Every issue fix
+  extends an existing step in place. The only new module is the shared retry
+  rule; no new step or dependency.
 - Binding constraints from the scope: every `PROMPT_VERSION`, `PROBE_VERSION`
   and `schema_version` stays at its current value and its comment stays as it
   is; no backwards compatibility; acceptance needs no provider request; rules
-  stay document-type agnostic; hints never send an answer back; names of new
-  settings, fields, hints, review issues and files need the user's approval
-  before the build step that creates them; shipped text never mentions the
-  development process; tooling works without `.standards/`.
+  stay document-type agnostic; hints never send an answer back; a check may send
+  an answer back within `check_retries`, but an answer that only repeats
+  failures the model was told about is kept unless one of them is strict; names
+  of new settings, fields, hints, review issues and files need the user's
+  approval before the build step that creates them; shipped text never mentions
+  the development process; tooling works without `.standards/`.
 - Established patterns reused: a check lives in `<step>/validators.py` and may
   send an answer back; a hint compares an answer with what code measured and
   never does; review names are `Literal` types in `review.py`; generated
-  reference pages come from model and field docstrings, check docstrings and
-  the hand-written entries in `scripts/generate_reference_docs.py`; a run-wide
+  reference pages come from model and field docstrings, check docstrings and the
+  hand-written entries in `scripts/generate_reference_docs.py`; a run-wide
   extraction setting that changes requests is copied into `PageContext`, like
   `neighbor_pages`, so the page fingerprint covers it.
 - No project references exist (`.standards/project-references/` is absent).
@@ -38,26 +43,29 @@ Cycle: investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b
 These names are proposed. The user approves each before the build step that
 creates it; a renamed one replaces the proposal everywhere below.
 
-| What                             | Proposed name                                      | Where it shows                                  |
-| -------------------------------- | -------------------------------------------------- | ----------------------------------------------- |
-| Setting for the spelling guide   | `advanced.extraction.spelling_guide` (bool, true)  | config file, `configuration.md`                 |
-| Page context field               | `spelling_guide`                                   | page file `inputs.context`                      |
-| Crop margin field                | `crop_margin_pt` (12)                              | page file `inputs.rendering`                    |
-| Extraction hint (`AC-014`)       | `text_outside_box`                                 | page file `hints`, review list                  |
-| Domain schema issue (`AC-023`)   | `section_left_out`                                 | `schema_notes.json` `issues`, review list       |
-| Coverage reason (`AC-034`)       | `partly_cited`                                     | `domain_coverage.json` `reason`, `report.html`  |
-| Projection issue (`AC-035`)      | `section_uncited`                                  | `domain.json` `issues`, review list             |
+| What                              | Proposed name                                     | Where it shows                                 |
+| --------------------------------- | ------------------------------------------------- | ---------------------------------------------- |
+| Setting for the spelling guide    | `advanced.extraction.spelling_guide` (bool, true) | config file, `configuration.md`                |
+| Page context field                | `spelling_guide`                                  | page file `inputs.context`                     |
+| Crop margin field                 | `crop_margin_pt` (12)                             | page file `inputs.rendering`                   |
+| Extraction hint (`AC-014`)        | `text_outside_box`                                | page file `hints`, review list                 |
+| Domain schema issue (`AC-023`)    | `section_left_out`                                | `schema_notes.json` `issues`, review list      |
+| Coverage reason (`AC-034`)        | `partly_cited`                                    | `domain_coverage.json` `reason`, `report.html` |
+| Projection issue (`AC-035`)       | `section_uncited`                                 | `domain.json` `issues`, review list            |
+| Strict failure field (`AC-039`)   | `CheckFailure.strict` (bool)                      | every saved check failure                      |
+| Mark on a kept failure (`AC-041`) | `left_because`: `model_kept`, `retries_ran_out`   | `CheckFailure`, `ReviewIssue`, `report.html`   |
+| Module for the retry rule         | `src/pydelity/utils/check_retries.py`             | source only                                    |
 
 No CLI option is added. `caption_of` keeps its name; its new type is settled.
 
 ### Stored text carries boxes and is read once per page
 
 `extracting/text_layer.py` reads each page's stored lines with their boxes. A
-stored line is its joined text and its box on the upright image's grid (the
-grid the model's boxes use). Reading drops a line whose text and grid box equal
-a line already read on the page (`AC-012`). These lines feed the text hints,
-the new box hint and the spelling guide, so all three see the same lines. The
-probe and its `line_boxes` are unchanged.
+stored line is its joined text and its box on the upright image's grid (the grid
+the model's boxes use). Reading drops a line whose text and grid box equal a
+line already read on the page (`AC-012`). These lines feed the text hints, the
+new box hint and the spelling guide, so all three see the same lines. The probe
+and its `line_boxes` are unchanged.
 
 ### Spelling guide
 
@@ -66,40 +74,39 @@ probe and its `line_boxes` are unchanged.
 true and `PageContext.text_quality` is `good`.
 
 - System message (extractor and verifier, the same for every page of a run):
-  with the setting on, the rules gain a spelling-guide paragraph and the
-  "Hints" and "Text from the image" paragraphs say the guide may come with the
-  page. With it off, the rules are today's.
-- User message: on a page the guide applies to, a section after the form
-  fields lists the stored lines in stored order, one JSON string per line. On
-  every other page no stored line is sent beyond the repeated lines and form
-  field values (`AC-006`).
+  with the setting on, the rules gain a spelling-guide paragraph and the "Hints"
+  and "Text from the image" paragraphs say the guide may come with the page.
+  With it off, the rules are today's.
+- User message: on a page the guide applies to, a section after the form fields
+  lists the stored lines in stored order, one JSON string per line. On every
+  other page no stored line is sent beyond the repeated lines and form field
+  values (`AC-006`).
 - Lines sent leave out control, private-use, unassigned and replacement
   characters (the probe's "unreadable" set) and write characters of the
-  presentation-form blocks (U+FB00–U+FDFF, U+FE70–U+FEFF) in their NFKC form,
-  so a copied ligature or shaped Arabic form never reaches the answer.
+  presentation-form blocks (U+FB00–U+FDFF, U+FE70–U+FEFF) in their NFKC form, so
+  a copied ligature or shaped Arabic form never reaches the answer.
 - Rule precedence the prompt states: the image decides content, order, layout,
   how many symbols there are and which text is raised or lowered; the guide
   decides the letters, digits, punctuation and symbol characters of what the
-  image shows; the notation rule decides the form of raised and lowered text,
-  so a stored `82` for a printed 8² is still written 8²; stored text that the
-  image does not show is never copied.
+  image shows; the notation rule decides the form of raised and lowered text, so
+  a stored `82` for a printed 8² is still written 8²; stored text that the image
+  does not show is never copied.
 - The cost estimate counts the guide: for a page it applies to, the page's
-  measured `text.chars` is added to the extractor's and verifier's request
-  size, before the survey as after it (`facts.pages[i].text.quality` is known
-  before the survey).
+  measured `text.chars` is added to the extractor's and verifier's request size,
+  before the survey as after it (`facts.pages[i].text.quality` is known before
+  the survey).
 
 ### Notation and ruby in the text hints
 
 The extraction prompt's notation rule (`AC-007` to `AC-009`) is prompt text.
 NFKC already maps superscripts and subscripts to plain digits and letters for
-comparison. For ruby, the text hints read each answer piece in one of two
-forms, chosen like the existing reversed-line rule: the whole piece, or the
-piece split at parentheses (ASCII `( )` and full-width `（ ）`, one level, on
-one line) into the text outside them joined and each parenthesized part on its
-own. The form that shares more runs with the stored lines is used, for each
-piece, in `text_added`, `text_dropped`, `comparison_status` and
-`text_outside_box`. A piece with no parentheses has one form, so no run is
-counted twice (`AC-010`).
+comparison. For ruby, the text hints read each answer piece in one of two forms,
+chosen like the existing reversed-line rule: the whole piece, or the piece split
+at parentheses (ASCII `( )` and full-width `（ ）`, one level, on one line) into
+the text outside them joined and each parenthesized part on its own. The form
+that shares more runs with the stored lines is used, for each piece, in
+`text_added`, `text_dropped`, `comparison_status` and `text_outside_box`. A
+piece with no parentheses has one form, so no run is counted twice (`AC-010`).
 
 ### Box hint `text_outside_box`
 
@@ -107,28 +114,28 @@ A new extraction hint, registered in `HINTS` after `text_added`, runs only when
 `comparison_status` is `compared`.
 
 1. Candidates are items of kind `text`, with their runs in the chosen form.
-2. Each stored line with at least `_MIN_TRIGRAMS` runs, read forward or
-   reversed as `_layer_trigrams` decides, matches the text items whose runs
-   hold at least `_FOUND_SHARE` of its runs. It belongs to the matching item
-   whose box is nearest its box's center (distance 0 inside the box; ties to
-   the earlier item).
-3. For each item with lines, its share is the runs of its lines whose box
-   center lies inside its box, with no tolerance, over the runs of all its
-   lines. The item is listed when the share is below `_FOUND_SHARE`.
+2. Each stored line with at least `_MIN_TRIGRAMS` runs, read forward or reversed
+   as `_layer_trigrams` decides, matches the text items whose runs hold at least
+   `_FOUND_SHARE` of its runs. It belongs to the matching item whose box is
+   nearest its box's center (distance 0 inside the box; ties to the earlier
+   item).
+3. For each item with lines, its share is the runs of its lines whose box center
+   lies inside its box, with no tolerance, over the runs of all its lines. The
+   item is listed when the share is below `_FOUND_SHARE`.
 
 Details give `item_ref` and the share. Items and lines with no match are never
 listed.
 
 ### Table that holds a box (`AC-011`)
 
-`_table_problems` gains one rule, reported under the existing `content` check:
-a table of two or more columns fails when a row is one cell spanning every
-column whose text has a line that does not start with a list marker followed
-directly by at least two lines that do. A list marker is a one-character mark
-of Unicode category `Pd`, `Po`, `Sm` or `So` followed by whitespace, or up to
-three digits or one letter followed by `.` or `)`, optionally opened by `(`,
-then whitespace. The one-character rule is the one `projecting/validators.py`
-`_drop_marker` uses; Developer may share it from one module.
+`_table_problems` gains one rule, reported under the existing `content` check: a
+table of two or more columns fails when a row is one cell spanning every column
+whose text has a line that does not start with a list marker followed directly
+by at least two lines that do. A list marker is a one-character mark of Unicode
+category `Pd`, `Po`, `Sm` or `So` followed by whitespace, or up to three digits
+or one letter followed by `.` or `)`, optionally opened by `(`, then whitespace.
+The one-character rule is the one `projecting/validators.py` `_drop_marker`
+uses; Developer may share it from one module.
 
 ### Figure crops and hidden form fields
 
@@ -140,15 +147,15 @@ then whitespace. The one-character rule is the one `projecting/validators.py`
 
 ### `caption_of` becomes a list
 
-| Model                                  | Type                | Holds                                                                       |
-| -------------------------------------- | ------------------- | --------------------------------------------------------------------------- |
-| `AnswerItem` (verifier's `corrected`)  | `list[str] \| None` | refs of the items a caption labels, in reading order; null for non-captions |
-| `Item` (page file)                     | `list[str] \| None` | their item IDs; refs not on the page are dropped; null when none remain     |
-| `Unit` (`document.json`)               | `list[str] \| None` | IDs of the units holding them, each once; null when no unit holds any       |
+| Model                                 | Type                | Holds                                                                       |
+| ------------------------------------- | ------------------- | --------------------------------------------------------------------------- |
+| `AnswerItem` (verifier's `corrected`) | `list[str] \| None` | refs of the items a caption labels, in reading order; null for non-captions |
+| `Item` (page file)                    | `list[str] \| None` | their item IDs; refs not on the page are dropped; null when none remain     |
+| `Unit` (`document.json`)              | `list[str] \| None` | IDs of the units holding them, each once; null when no unit holds any       |
 
 - `check_captions` fails a caption whose list is null or empty, names a ref
-  twice, or names a ref not on the page, another caption or itself
-  (`AC-017`). A non-caption that sets `caption_of` still fails.
+  twice, or names a ref not on the page, another caption or itself (`AC-017`). A
+  non-caption that sets `caption_of` still fails.
 - `link_captions` maps every item ID to its unit. The two writers that set
   `caption_of=None` (`assembling/chains.py`) are unchanged.
 - The page-break, assembly and projection requests send the list as it is.
@@ -158,8 +165,8 @@ then whitespace. The one-character rule is the one `projecting/validators.py`
 ### Page breaks (`AC-019`, `AC-020`)
 
 `_continue_entry_problems` adds a `joins` failure when the later end is a list
-entry whose `marker` is not blank, whatever the earlier end: a printed number
-or bullet starts a new entry, so `continue_entry` would drop it. The prompt's
+entry whose `marker` is not blank, whatever the earlier end: a printed number or
+bullet starts a new entry, so `continue_entry` would drop it. The prompt's
 "Pieces" paragraph and the `earlier_entry` and `later_entry` descriptions say
 only `continue_entry` names entries; the `new_entry` line says both stay null.
 Assembly's `verdict_joins` reruns these checks, so it follows.
@@ -172,8 +179,8 @@ review list that never sends an answer back. In `_write_notes`
 (`proposing/domain_schema.py`), each kept section with a null `path`, from a
 proposal or a mapping, adds one issue after the existing ones.
 
-- `details`: `unit`, `heading_path`, `pages` (sorted page indexes of the
-  heading unit and of every unit whose innermost section it is, the rule
+- `details`: `unit`, `heading_path`, `pages` (sorted page indexes of the heading
+  unit and of every unit whose innermost section it is, the rule
   `projecting/places.py` `Placement.section` uses) and `reason`.
 - `page_index`: the first of `pages`. Message names the heading, the pages and
   the reason.
@@ -182,39 +189,39 @@ proposal or a mapping, adds one issue after the existing ones.
 ### Projection merge (`AC-028`, `AC-029`)
 
 - `_sorted`: each item's key is computed in merge order. An item with no
-  ordering unit (today's `(1, ())`: a plain value, a nested array, or an
-  object or string that cites nothing) takes the key of the nearest item
-  before it that has one, else of the first item after it that has one. The
-  stable sort then keeps uncited items beside their neighbors. When no item
-  has a key, merge order stays.
-- `_combined`: a given item is matched only against the kept array's items,
-  each kept item at most once. So items one answer gives never merge with each
-  other, matching the rule for records.
+  ordering unit (today's `(1, ())`: a plain value, a nested array, or an object
+  or string that cites nothing) takes the key of the nearest item before it that
+  has one, else of the first item after it that has one. The stable sort then
+  keeps uncited items beside their neighbors. When no item has a key, merge
+  order stays.
+- `_combined`: a given item is matched only against the kept array's items, each
+  kept item at most once. So items one answer gives never merge with each other,
+  matching the rule for records.
 - The module docstring's ordering and combining rules state the new behavior.
 
 ### Projection `shape` and `required` (`AC-030`)
 
 `walk_answer` takes which places lie in the window's own units (`None` for the
-merge's walks). In an answer, a record whose own citations are non-empty and
-all in those places is checked for each `required` property it lacks whose
-schema nodes have no empty value (`_empty_value` finds none). Each such
-property is a `shape` failure. Properties the fill can complete with `null`,
-`[]` or an empty object are never sent back. `run_projection_checks` passes
-the places of `window.units`. The `_FILLING` prompt paragraph says that a
-record whose places all lie in the window's own units cannot be completed by
-another window, so it gives every field it requires.
+merge's walks). In an answer, a record whose own citations are non-empty and all
+in those places is checked for each `required` property it lacks whose schema
+nodes have no empty value (`_empty_value` finds none). Each such property is a
+`shape` failure. Properties the fill can complete with `null`, `[]` or an empty
+object are never sent back. `run_projection_checks` passes the places of
+`window.units`. The `_FILLING` prompt paragraph says that a record whose places
+all lie in the window's own units cannot be completed by another window, so it
+gives every field it requires.
 
 ### Coverage (`AC-033` to `AC-035`)
 
 `merge_answers` returns, beside `cited`, what coverage needs:
 
 - `covering`: the places that count toward coverage. Every verbatim string's
-  citations, and every record citation that is not a table unit, row or cell.
-  A table unit is a unit with `table` in `document.json`; rows and cells are
+  citations, and every record citation that is not a table unit, row or cell. A
+  table unit is a unit with `table` in `document.json`; rows and cells are
   places whose ID has `/r`.
-- the texts that cite each place: each string and number in `value`, a
-  verbatim string by its own citations, any other value by its holding
-  record's own citations (`_value_citations`).
+- the texts that cite each place: each string and number in `value`, a verbatim
+  string by its own citations, any other value by its holding record's own
+  citations (`_value_citations`).
 
 `coverage_sections` uses `covering` in place of `cited` for `_uncited` and
 `touched`. A place in `covering` is listed with reason `partly_cited` when one
@@ -223,13 +230,13 @@ line start dropped (`_drop_marker`), split at whitespace, each word in
 projection's `comparison_form`, empty words left out. A word is missing when it
 is not a substring of the joined comparison forms, in pre-order, of the texts
 that cite the place, a place inside it or a place holding it. Joining lets two
-quotes that split one unspaced run cover it. A `partly_cited` place gets
-`path` and `window` as an `uncited` one does; its parts are not listed.
+quotes that split one unspaced run cover it. A `partly_cited` place gets `path`
+and `window` as an `uncited` one does; its parts are not listed.
 
 `_write_outputs` (`projecting/projection.py`) builds the coverage sections
 before `domain.json`, then adds one `section_uncited` issue per section that
-lists a place whose reason is not `left_out` (`AC-035`). Left-out content is
-the schema's decision and already on the review list.
+lists a place whose reason is not `left_out` (`AC-035`). Left-out content is the
+schema's decision and already on the review list.
 
 - `details`: `unit` (null before the first heading), `heading_path`, `places`
   (the listed place IDs) and `pages`.
@@ -237,6 +244,144 @@ the schema's decision and already on the review list.
   section by its heading path, or the text before the first heading.
 
 `report.html` `_coverage_reason` gains the `partly_cited` wording.
+
+### The model's final say after a check retry (`AC-038` to `AC-042`)
+
+One rule decides whether a failing answer goes back. It lives in
+`utils/check_retries.py`, and every output validator that runs checks calls it
+in place of its own `last_attempt` test:
+
+- survey: the survey agent and its verifier (`surveying/agents.py`);
+- page extraction: the extractor and its verifier (`extracting/agents.py`);
+- page breaks: the break agent, used by the judge, the verifier and assembly's
+  arbiter (`verifying/agents.py`);
+- assembly: the chain, window, outline and plain-version agents, and the shared
+  verifier agent that assembly, translation and the schema use
+  (`assembling/agents.py`);
+- translation: the translation agent (`translating/agents.py`);
+- domain schema: the proposer and the mapper (`proposing/agents.py`);
+- projection: the projector and its verifier (`projecting/agents.py`).
+
+The caller (each step's `llm.py`) creates one rule object per agent run, passes
+it to the agent factory, and after the run reads the kept answer's failures,
+with their marks, from it. A new run (another page, break, chain, batch or
+window, or the text form of an outline or schema request after a context-window
+error) starts with a new object.
+
+**The same failure.** Two failures are the same when the same check found them,
+on the same `page_index`, with equal `details` (compared as canonical JSON).
+`details` already names what a failure is about: the answer's item ref on a
+page, the IDs of a break's item, entry, row and cell, a survey's proposed value,
+a schema's path, section and part, an assembly unit or slot, a projection
+window's pointer and places. `page_index` tells apart survey failures whose
+`details` are equal on different pages. Two different problems with equal
+`details` count as one, as the scope's "same check on the same item" allows.
+
+**The answer before.** The most recent answer of the same run that the checks
+ran on. A response that does not match the answer format, and a projector or
+proposer answer holding NaN or an infinity (`_NOT_JSON`), are sent back as today
+and never compared, so the next answer is compared with the last one the checks
+ran on. The first answer of a run has none before it.
+
+**The rule**, for each answer the checks run on:
+
+1. It fails no check: accepted, as today.
+2. It is the last allowed attempt: kept, as today.
+3. Each of its failures is the same as a failure on the answer before, and none
+   is strict: kept, with no further request, whatever retries remain.
+4. Otherwise it goes back, and its failures become the ones the next answer is
+   compared with.
+
+`check_retries` still caps the requests, and the format and NaN retries share
+that cap as today.
+
+**Marks (`AC-041`).** When an answer is kept, each of its failures gets
+`left_because`: `model_kept` when it is not strict and the same failure was on
+the answer before, and `retries_ran_out` otherwise. A failure on the answer
+before was always told to the model: a message lists every new failure, and a
+repeated one was listed on an earlier answer. The caller records the marked
+failures wherever it records the kept answer's failures today; a caller that
+runs the checks again on the kept answer takes the marks from the rule object.
+
+**The message (`AC-040`).** The message that sends an answer back lists the
+answer's strict failures, new or repeated, and its failures that are not on the
+answer before. A non-strict failure the model repeats is not listed again. Two
+groups, each in check order and left out when empty:
+
+1. The strict failures, which the model must fix whatever the document shows.
+2. The other listed failures, each to check against what the model sees (the
+   page, the two pages, the PDF, the window's text): fix it where it is a
+   mistake, and where that shows the answer is right, give that part of the
+   answer again as it was.
+
+Each step's `retry_message` keeps its opening line and asks for the whole answer
+again; the group wording comes from one helper in `utils/check_retries.py`,
+given the step's word for what the model sees. Verifier messages keep their
+opening ("Your correction does not pass every check. Give the whole verdict
+again") and use the same groups. Projection's `_CHECKED` sentence in the system
+prompt says the model will be told what the checks found, not only what to fix.
+
+**Verifiers (`AC-042`).** The rule runs on a verdict's correction as on an
+answer, comparing corrections within one verifier run. A verdict with no
+correction is accepted as today. A kept correction that still fails a check is
+not applied: the step keeps its answer and records the correction's failures,
+now marked, where it records them today (such as
+`PageVerification.correction_failures`). Page-break verification's verifier
+gives a second verdict, not a correction, so the rule runs on it as on the
+judge's.
+
+**Strict failures (`AC-039`).** A failure is strict when the answer breaks its
+own form or what its request gave it: refs, IDs and places it names, the
+profile, the outline, the verdicts, the schema, the texts sent, the page's area
+and the PDF's pages. Some answer that passes always exists, whatever the
+document shows. A failure is not strict when the check holds the answer to a
+rule about what documents usually print or how they lay it out, and what the
+model sees can show the rule does not fit. Only these failures are not strict;
+every other failure is strict:
+
+| Step          | Check         | Failure that is not strict                                                                   |
+| ------------- | ------------- | -------------------------------------------------------------------------------------------- |
+| Extraction    | `content`     | A table with no text in any cell                                                             |
+| Extraction    | `content`     | A row of one cell spanning every column that holds a heading line and list lines (`AC-011`)  |
+| Extraction    | `boxes`       | Two items with the same box                                                                  |
+| Extraction    | `containers`  | An item or container outside its container                                                   |
+| Extraction    | `captions`    | A caption whose `caption_of` is null or empty                                                |
+| Page breaks   | `joins`       | A `continue_entry` piece whose later end is an entry with a marker (`AC-019`)                |
+| Page breaks   | `header_rows` | A repeated header row that matches none of the earlier table's rows                          |
+| Page breaks   | `repeats`     | A repeated item's text, or a `repeat` cell's text, that matches no text on the earlier page  |
+| Page breaks   | `markers`     | A continuation marker that is not in the text that carries it                                |
+| Domain schema | `enums`       | An enum value not printed in the document                                                    |
+| Domain schema | `reach`       | A record type that no entry reaches                                                          |
+| Projection    | `shape`       | A record that lacks a key field, or a required property under the window-own rule (`AC-030`) |
+
+Two consequences follow:
+
+- Every survey, translation, outline and plain-version failure is strict: each
+  checks the answer's form against its request.
+- Every failure of a chain or window answer is strict too. A chain answer that
+  fails a check is not used and the chain stays split, so keeping it early would
+  only end its retries.
+
+Projection's `verbatim` and `places` failures stay strict because the projector
+sees only the window's text, which is what they compare against. The page-break
+failures that rest on the kinds, roles or rows page extraction gave stay strict,
+since assembly can apply a verdict only when it fits them.
+
+**Fields and readers.**
+
+- `CheckFailure.strict` is set where each failure is made, through each step's
+  `_failure` helper. Helpers that return problems as strings (such as
+  `_table_problems`) or `Problem` objects (projection) carry strictness with
+  them. A hint difference is never strict.
+- `CheckFailure.left_because` and `ReviewIssue.left_because` are null except on
+  the failures of a kept answer or correction and the review issues made from
+  them. Every place that turns a check failure into a review issue copies it.
+- `report.html` shows the mark beside each review issue that has one.
+- Log lines say which of the four outcomes each answer had.
+- Each check whose failures are not all strict names its non-strict failures in
+  its docstring, so the generated check pages show them. Each check page's intro
+  in the generator, the agents' module docstrings and each step's
+  `check_retries` docstring state the rule.
 
 ## Acceptance Coverage
 
@@ -246,8 +391,8 @@ the schema's decision and already on the review list.
 - `AC-002`, `AC-003`: survey prompt text in the rules both survey prompts use.
 - `AC-004`, `AC-005`, `AC-006`: spelling guide (setting, context field, system
   rules, user-message section, sanitized lines, estimate).
-- `AC-007`, `AC-008`, `AC-009`: a notation paragraph in `_RULES_LAST`, which
-  the extractor and verifier both get.
+- `AC-007`, `AC-008`, `AC-009`: a notation paragraph in `_RULES_LAST`, which the
+  extractor and verifier both get.
 - `AC-010`: NFKC for raised and lowered forms; the parenthesis-split form for
   ruby.
 - `AC-011`: the `_table_problems` rule under `content`.
@@ -260,8 +405,8 @@ the schema's decision and already on the review list.
 - `AC-019`, `AC-020`: the `joins` rule and the page-break prompt and schema
   descriptions.
 - `AC-021`, `AC-022`, `AC-024`, `AC-025`, `AC-026`, `AC-027`: schema prompt
-  text. `AC-022` goes in the "Sections" entry rule, which proposals and
-  mappings share; the others go in the proposal's design rules.
+  text. `AC-022` goes in the "Sections" entry rule, which proposals and mappings
+  share; the others go in the proposal's design rules.
 - `AC-023`: issue `section_left_out` in `schema_notes.json`.
 - `AC-028`, `AC-029`: `_sorted` and `_combined`, and the module docstring.
 - `AC-030`: the window-own `required` rule in the answer walk, and `_FILLING`.
@@ -272,8 +417,21 @@ the schema's decision and already on the review list.
 - `AC-036`: no architectural impact. Satisfied by Developer and Tester work;
   generated reference pages are regenerated with `just docs-reference`, and the
   generator's hand-written entries cover the new issues.
-- `AC-037`: no architectural impact. Documenter's phase; the generated
-  reference pages give it the docstrings this design asks for.
+- `AC-037`: no architectural impact. Documenter's phase; the generated reference
+  pages give it the docstrings this design asks for.
+- `AC-038`: the rule in `utils/check_retries.py` (the same failure, the answer
+  before, rule 3), called from every output validator that runs checks.
+- `AC-039`: `CheckFailure.strict`, the table of failures that are not strict,
+  and rule 3's "none is strict".
+- `AC-040`: the two message groups in each step's `retry_message` and in the
+  verifier messages; projection's `_CHECKED`.
+- `AC-041`: `left_because` on `CheckFailure` and `ReviewIssue`, set on a kept
+  answer's failures and copied to its review issues; `report.html` shows it.
+- `AC-042`: the rule in every verifier's output validator; the rule that a
+  failing correction is not applied stays.
+- `AC-043`: no architectural impact. Documenter's phase; the check docstrings,
+  generated check pages and `check_retries` docstrings this design asks for give
+  it the rule and the failures that are not strict.
 
 ## Components
 
@@ -295,12 +453,21 @@ the schema's decision and already on the review list.
 - `proposing/prompts.py`, `proposing/domain_schema.py`: schema rules and
   `section_left_out`.
 - `projecting/merging.py`, `projecting/validators.py`,
-  `projecting/projection.py`, `projecting/prompts.py`,
-  `projecting/schemas.py`: merge, shape, coverage, issue, prompt rules.
-- `review.py`: new names and `ReviewIssue.details` docstring entries.
-- `report/html.py`: caption links and `partly_cited`.
+  `projecting/projection.py`, `projecting/prompts.py`, `projecting/schemas.py`:
+  merge, shape, coverage, issue, prompt rules.
+- `review.py`: new names and `ReviewIssue.details` docstring entries;
+  `CheckFailure.strict`, `CheckFailure.left_because`,
+  `ReviewIssue.left_because`.
+- `utils/check_retries.py` (new): the retry rule, its marks and the message
+  groups.
+- Every step's `agents.py` (output validators) and `llm.py` (one rule object per
+  run, the kept answer's marked failures); every `validators.py` (strictness at
+  each failure, `retry_message`); every place that turns a check failure into a
+  review issue.
+- `config/schemas.py`: each `check_retries` docstring.
+- `report/html.py`: caption links, `partly_cited` and the `left_because` mark.
 - `scripts/generate_reference_docs.py`: entries for `section_left_out` and
-  `section_uncited`.
+  `section_uncited`; each check page's intro states the retry rule.
 
 ## Interfaces and Contracts
 
@@ -325,8 +492,25 @@ the schema's decision and already on the review list.
   Developer's.
 - `MergedAnswers` keeps `cited` and adds the covering places and citing texts;
   `coverage_sections` takes them.
-- Review issue shapes as given under Decision. Messages start with the name,
-  as every review message does.
+- Review issue shapes as given under Decision. Messages start with the name, as
+  every review message does.
+- `CheckFailure.strict: bool`, required. Docstring: whether the failure goes
+  back to the model while retries remain even when the model gives it again,
+  because no document makes it right; false for a hint difference.
+- `CheckFailure.left_because` and `ReviewIssue.left_because`:
+  `Literal["model_kept", "retries_ran_out"] | None`, required, no default.
+  `model_kept`: the model gave this failure again after being told about it, so
+  its answer was kept. `retries_ran_out`: the answer was kept because no retries
+  were left. Null for a hint difference, a failure on an answer that was sent
+  back (projection's `sent_back`), and a review issue that does not come from a
+  check.
+- `utils/check_retries.py`: one object per agent run. Given an answer's failures
+  by check and whether this is the last attempt, it returns the failures to send
+  back, or none when the answer is accepted or kept; it holds the kept answer's
+  marked failures. It also writes the two message groups. Its names are
+  Developer's.
+- Each step's `retry_message` takes the failures to send back, not every
+  failure.
 
 ## Data and Control Flow
 
@@ -338,11 +522,16 @@ the schema's decision and already on the review list.
 - Domain schema: kept answer → checks → `schema_notes.json` with check issues,
   verifier issues, `pages_as_text`, then `section_left_out` → the run's review
   list, shown when the run pauses before projection.
-- Projection: window answers checked (`shape` with the window-own rule) →
-  merge (ordering inheritance, per-answer combine) → coverage sections
-  (`covering`, `partly_cited`) → `section_uncited` issues → `domain.json` →
+- Projection: window answers checked (`shape` with the window-own rule) → merge
+  (ordering inheritance, per-answer combine) → coverage sections (`covering`,
+  `partly_cited`) → `section_uncited` issues → `domain.json` →
   `domain_coverage.json`. A re-merge from saved answers (outputs deleted) runs
   the same path with no request.
+- Every agent run with checks: answer → format check (sent back as today on
+  failure, not compared) → NaN test where the agent has one (the same) → checks
+  → rule: accepted, kept (last attempt), kept (every failure repeated, none
+  strict), or sent back with the strict and new failures → the caller records
+  the kept answer's marked failures → review issues copy the marks.
 
 ## Technical Acceptance Criteria
 
@@ -355,8 +544,7 @@ the schema's decision and already on the review list.
   neither text hint lists a difference.
 - `AC-012`: dedupe compares text exactly and grid boxes exactly, per page.
 - `AC-014`: a text item whose box holds the centers of all its lines is never
-  listed; the hint returns nothing when `comparison_status` is not
-  `compared`.
+  listed; the hint returns nothing when `comparison_status` is not `compared`.
 - `AC-016`: refs a caption lists that are not on the page never reach the page
   file; `Unit.caption_of` holds no duplicate.
 - `AC-019`: a `continue_entry` piece whose later entry has a blank or null
@@ -368,22 +556,38 @@ the schema's decision and already on the review list.
   required property with an empty value never fails `shape`.
 - `AC-033`: a table row or cell cited only by a record's citations counts as
   uncited.
-- `AC-034`: a place listed `partly_cited` is not also listed `uncited`, and
-  none of its parts are listed.
+- `AC-034`: a place listed `partly_cited` is not also listed `uncited`, and none
+  of its parts are listed.
+- `AC-038`: with retries left, an answer whose failures are all non-strict and
+  each equal (check, `page_index`, `details`) to one on the answer before is
+  returned with no further request; one more failure not on the answer before
+  sends it back. A format failure between two answers does not change which
+  answer the next is compared with.
+- `AC-039`: an answer whose repeated failures include a strict one is sent back
+  on every attempt but the last; on the last it is kept.
+- `AC-040`: the message holds exactly the answer's strict failures and its
+  failures not on the answer before, strict ones first, each group in check
+  order; a repeated non-strict failure is not in it.
+- `AC-041`: on a kept answer, `left_because` is `model_kept` exactly for the
+  non-strict failures that were on the answer before, and `retries_ran_out` for
+  every other failure; hint differences and other issues keep null.
+- `AC-042`: a verifier run whose second correction repeats only the first's
+  non-strict failures ends there, and the step keeps its answer.
 
 ## Build Plan
 
 Each step leaves `just lint` and `just test` passing for the code it touches,
 regenerated reference pages included. Steps 1 to 9 are independent apart from
-step 2 before steps 3 and 4.
+step 2 before steps 3 and 4. Steps 10 and 11 come last, so the rule marks every
+failure, those steps 3 to 9 add included.
 
-1. Survey: probe agreement rule and docstring; continuation and region
-   prompt text (`MODIFY surveying/probe.py`, `surveying/prompts.py`).
+1. Survey: probe agreement rule and docstring; continuation and region prompt
+   text (`MODIFY surveying/probe.py`, `surveying/prompts.py`).
 2. Stored lines: grid-boxed lines, dedupe, every reader of the new shape;
    form-field filter; crop margin (`MODIFY extracting/text_layer.py`,
    `extracting/validators.py`, `extracting/extraction.py`,
-   `extracting/schemas.py`, `extracting/rendering.py`). Approve
-   `crop_margin_pt` first.
+   `extracting/schemas.py`, `extracting/rendering.py`). Approve `crop_margin_pt`
+   first.
 3. Spelling guide and notation: setting, context field, prompts, sanitizing,
    estimate, parenthesis-split form (`MODIFY config/schemas.py`,
    `extracting/prompts.py`, `extracting/llm.py`, `extracting/extraction.py`,
@@ -395,22 +599,42 @@ step 2 before steps 3 and 4.
 5. Captions: every model, check, link, request and report reader in one step,
    since the type crosses steps (`MODIFY extracting/schemas.py`,
    `extracting/prompts.py`, `extracting/validators.py`,
-   `extracting/extraction.py`, `assembling/schemas.py`,
-   `assembling/chains.py`, `report/html.py`).
-6. Page breaks: `joins` rule, prompt and descriptions (`MODIFY
-   verifying/validators.py`, `verifying/prompts.py`, `verifying/schemas.py`).
-7. Domain schema: prompt rules and `section_left_out` (`MODIFY
-   proposing/prompts.py`, `proposing/domain_schema.py`, `review.py`,
+   `extracting/extraction.py`, `assembling/schemas.py`, `assembling/chains.py`,
+   `report/html.py`).
+6. Page breaks: `joins` rule, prompt and descriptions
+   (`MODIFY verifying/validators.py`, `verifying/prompts.py`,
+   `verifying/schemas.py`).
+7. Domain schema: prompt rules and `section_left_out`
+   (`MODIFY proposing/prompts.py`, `proposing/domain_schema.py`, `review.py`,
    `scripts/generate_reference_docs.py`). Approve `section_left_out` first.
 8. Projection merge and shape: `_sorted`, `_combined`, docstring, window-own
-   `required`, `_FILLING` and the `AC-031`, `AC-032` prompt rules (`MODIFY
-   projecting/merging.py`, `projecting/validators.py`,
+   `required`, `_FILLING` and the `AC-031`, `AC-032` prompt rules
+   (`MODIFY projecting/merging.py`, `projecting/validators.py`,
    `projecting/prompts.py`).
-9. Coverage: `covering`, `partly_cited`, `section_uncited`, output order,
-   report wording (`MODIFY projecting/merging.py`, `projecting/projection.py`,
+9. Coverage: `covering`, `partly_cited`, `section_uncited`, output order, report
+   wording (`MODIFY projecting/merging.py`, `projecting/projection.py`,
    `projecting/schemas.py`, `review.py`, `report/html.py`,
    `scripts/generate_reference_docs.py`). Approve `partly_cited` and
    `section_uncited` first.
+10. The retry rule, in one step because the new required fields reach every
+    failure: `CheckFailure.strict` set at every failure site with the table's
+    exceptions; `left_because` on `CheckFailure` and `ReviewIssue`, copied by
+    every builder that turns a check failure into a review issue and null in
+    every other builder; the rule, marks and message groups; every output
+    validator and its caller; each `retry_message` and verifier message;
+    `_CHECKED`; log lines (`CREATE utils/check_retries.py`; `MODIFY review.py`,
+    every `<step>/agents.py`, `<step>/llm.py` and `<step>/validators.py`, the
+    review-issue builders in `extracting/extraction.py`,
+    `verifying/validators.py`, `assembling/assembly.py`, `assembling/chains.py`,
+    `translating/translation.py`, `proposing/domain_schema.py`,
+    `projecting/projection.py`, `projecting/merging.py` and
+    `surveying/survey.py`; `projecting/prompts.py`). Approve `strict`,
+    `left_because` with its two values, and the module name first.
+11. Readers of the rule: the `left_because` mark in `report.html`; check
+    docstrings naming their non-strict failures; each check page's intro in the
+    generator; each `check_retries` docstring; the agents' module docstrings
+    (`MODIFY report/html.py`, `scripts/generate_reference_docs.py`,
+    `config/schemas.py`, the checks' `validators.py`, every `<step>/agents.py`).
 
 ## Risks and Follow-up
 
@@ -428,8 +652,8 @@ step 2 before steps 3 and 4.
 - The spelling guide on a page that stores right-to-left text in visual order
   shows reversed words. The rule never to copy stored text the image does not
   show covers it; the setting turns the guide off.
-- `text_outside_box` may list a correct box when a stored line is joined
-  wrongly or a short item repeats elsewhere on the page; it is a hint only.
+- `text_outside_box` may list a correct box when a stored line is joined wrongly
+  or a short item repeats elsewhere on the page; it is a hint only.
 - `AC-001` removes the printed number of a PDF whose only numbered page is one
   page.
 - The window-own `required` rule may add retries where a model splits one
@@ -442,18 +666,46 @@ step 2 before steps 3 and 4.
   entry, which the prompt already forbids.
 - A left-out text before the first heading gets no `section_left_out` issue.
 - `artifacts/next_cycle_inputs.md` still lists box snapping, the two box rules,
-  judging each page's stored text, and a stage that fixes review issues as
-  later work; this design builds none of them.
+  judging each page's stored text, and a stage that fixes review issues as later
+  work; this design builds none of them.
+- `CheckFailure` gains two required fields, so every saved output that holds a
+  check failure fails to load from a 0.7.1 folder, `pdf_survey.json` included:
+  on such a folder the whole run is asked again, the survey too.
+- The same-failure test is coarse where `details` names only an item, as in page
+  extraction (`item_ref`) and assembly (`unit`): a new problem on the same item
+  by the same check counts as repeated. Only non-strict failures can be kept
+  this way.
+- It is cautious where `details` holds names or positions the model chooses:
+  extraction refs, projection pointers, assembly unit and slot paths. Renaming
+  or reordering makes a repeated failure look new and costs one more request.
+- Survey, translation, outline, plain-version and chain answers have no
+  non-strict failure, so the rule never keeps them early; only their messages
+  change.
+- A verifier that stands by a non-strict failure ends its retries early, and its
+  correction is not applied.
+- A kept answer can now hold a non-strict failure after one retry where 0.7.1
+  sent it back until retries ran out; the review list marks each such failure
+  `model_kept`.
 
 ## Alternatives
 
-- Store the guide lines in `PageContext`: rejected; it copies each page's
-  stored text into its page file, and the PDF's hash already covers it.
+- Store the guide lines in `PageContext`: rejected; it copies each page's stored
+  text into its page file, and the PDF's hash already covers it.
 - Send windows back after the merge for `domain_invalid` (issue 6's second
   option): a non-goal; the window-own rule catches the same records earlier.
 - Move each text item's box onto its stored characters (issue 19): a non-goal;
   the hint only lists.
 - A `missing` field naming the words a `partly_cited` place lacks: left out to
   keep the coverage file's shape; the place's `text` is listed.
-- Compare words as a set of whole words only: rejected; it marks an unspaced
-  run that two quotes split as partly cited, so the citing texts are joined.
+- Compare words as a set of whole words only: rejected; it marks an unspaced run
+  that two quotes split as partly cited, so the citing texts are joined.
+- Count an answer as repeated only when the whole answer is unchanged: rejected;
+  a model that stands by one decision usually changes others, and the scope
+  defines a repeat by check and item.
+- Add the failure's message to the same-failure test: rejected; messages carry
+  values such as counts and coordinates that change while the decision does not,
+  and the scope matches by check and item.
+- Mark strictness per check: rejected; `content`, `boxes`, `captions`, `joins`
+  and `shape` each have strict and non-strict failures.
+- Let a model keep a chain answer: rejected; a failing chain answer is never
+  used, so keeping it would only leave the chain split sooner.
