@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`DEV-012 is done; continue with DEV-013 (records held in one window give every required field)?`
+`DEV-013 is done; continue with DEV-014 (projection prompt rules for bulleted strings and table rows)?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

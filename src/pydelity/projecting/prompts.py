@@ -136,8 +136,12 @@ _FILLING = """\
 Filling. Take every value from the window's printed text, and fill every field the \
 window gives a value for. When the window does not give a field's value, leave the \
 field out, even when the answer form marks it required. Code completes each record \
-from the other windows' answers. Always give the key fields of each item of an array \
-whose items are told apart by their key fields. Never guess or make up a value. \
+from the other windows' answers. The exception is an item of an array whose items are \
+told apart by the places they cite, when every place it cites is in the window's \
+units and none is in its context. No other window's answer completes such an item, \
+so give it every field the answer form marks required, such as the heading it falls \
+under, copied or quoted as printed. Always give the key fields of each item of an \
+array whose items are told apart by their key fields. Never guess or make up a value. \
 Follow each node's description and enum. Give each piece of the window's content \
 once, in the most specific place the schema has for it."""
 

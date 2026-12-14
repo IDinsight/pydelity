@@ -989,7 +989,7 @@ Run from the repository root on `040f953` plus the uncommitted changes to
 
 ### DEV-013 — Records held in one window give every required field
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-030`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-030`
 
 **Goal**
 
@@ -1013,6 +1013,90 @@ walks and `domain_invalid` are unchanged.
 
 `uv run --locked pytest tests/pydelity/projecting`; `just lint-python`;
 `just docs-reference`; `run_projection_checks` on a built window answer.
+
+Run from the repository root on `ddd879c` plus the uncommitted changes to
+`src/pydelity/projecting/validators.py`, `src/pydelity/projecting/places.py`,
+`src/pydelity/projecting/prompts.py`,
+`docs/src/content/docs/guides/projection.md` and the regenerated
+`projection-checks.md`:
+
+- `just lint-python`: ruff and interrogate pass; `ty` reports the same 14
+  diagnostics as after DEV-005, all in tests.
+- `uv run --locked pytest --doctest-modules` on `projecting/places.py`,
+  `projecting/validators.py` and `projecting/prompts.py`: 15 passed.
+- `tests/pydelity/projecting`, `tests/pydelity/report` and
+  `tests/pydelity/pipeline` on the scratch copy of `tests/` patched as in
+  DEV-005: 64 passed, 2 failed. Against `ddd879c`'s `src`: 66 passed. Both
+  failures are for Tester. Each asserts that a window answer is not sent back
+  for an item of an array told apart by places that cites only the window's own
+  units and lacks a required string, which this step now sends back under
+  `shape` (shown by printing each check failure during the test):
+  - `test_projection.py::test_a_figure_s_line_gives_its_description_and_an_answer_may_leave_it_out`:
+    "shape: at /activities/0/illustrations/0, the object has no "description",
+    which the answer form requires. …"
+  - `test_projection.py::test_a_record_above_the_window_in_an_array_with_no_x_key_must_cite_a_place`:
+    the second answer's grade, "shape: at /grades/0, the object has no "grade",
+    …".
+  - `test_a_record_cut_into_two_windows_is_one_record_and_neither_is_sent_back`
+    passes: the first window's activity cites its heading, which the second
+    window holds in its context.
+- `run_projection_checks` on built window answers over IMNCI's places (an array
+  told apart by places whose items require a copied `heading`, an object `meta`,
+  a nullable `note` and an array `texts`; a keyed array; a fixed-location
+  object):
+  - An item citing only a row of the window's table, with no `heading`: one
+    `shape` failure, for `heading` only. It passed before.
+  - The same item citing also the context's heading: passes. Citing the window's
+    own heading: fails; with that heading in `shared_headings`: passes.
+  - The missing `meta`, `note` and `texts`, which `{}`, `null` and `[]`
+    complete, never fail.
+  - An item citing nothing gets only the `citations` failure. The fixed-location
+    object, the root and the keyed item missing a required non-key string pass;
+    the keyed item missing its key field fails as before.
+  - `walk_answer` with no `own_places` finds nothing for the item with no
+    `heading`.
+- Every saved window answer in `pydelity-output/` (18 run folders, 204 windows)
+  checked with no request, windows rebuilt as in DEV-012: the only change is 35
+  new `shape` failures, all in `caps_english_hl_grade_3_fs_v2` windows
+  `section:u-p0026-002#2` and `#3`, each an assessment group with no
+  `assessment_heading`. Their citations match the 35 records of that run's 35
+  `domain_invalid` issues, one for one. `caps_english_hl_grade_3_fs`, run with
+  the workaround instructions, gets none.
+- Every saved projection merged again as in DEV-012, on `ddd879c`'s `src` and on
+  the new `src`: the 18 values and their issues are the same byte for byte, so
+  the merge's walks and `domain_invalid` are unchanged.
+- `just docs-reference` then `just lint-markdown`: `projection-checks.md` gains
+  the new `shape` rule. markdownlint passes.
+- `git diff -U0 src scripts docs` grepped for process words: none.
+
+**Implementation Notes**
+
+- The rule as designed applied to every record whose citations all lie in the
+  window's units. On the saved answers it also failed the root and objects at a
+  fixed location, which merge with every window's object at the same place (105
+  failures in the Afrikaans run alone), and the first window of a record cut
+  into two windows, which the second window joins through the heading it holds
+  in its context. The user chose to apply the rule only to items of arrays told
+  apart by places, and to leave out of the window's own places the heading units
+  another window holds in its context, through a new field
+  `Window.shared_headings` that `make_windows` sets. Arrays keyed by fields are
+  left out because their records join across windows by key.
+- `run_projection_checks` passes as own places every place whose unit is one of
+  `window.units` and not one of `window.shared_headings`, by the rule
+  `_place_failures` uses for a place's unit. `shared_headings` holds the
+  window's units that some window holds in its context, other than page
+  furniture, which never identifies an item in the merge.
+- `_required_names` lists a record's required properties for both walks.
+  `_held_in_window` tells whether a record's citation property lists at least
+  one place, all of them own. The empty value comes from `_empty_value`, the
+  fill's rule, so a property the fill completes never fails.
+- The `_FILLING` paragraph names the rule in the prompt's terms: an item of an
+  array whose items are told apart by the places they cite, when every place it
+  cites is in the window's units and none is in its context. The failure message
+  says why the value is needed and that it may come from the window or its
+  context.
+- `guides/projection.md` states the `shape` rule for users, so it changes too.
+  `places.py` and the guide were not in the step's affected area.
 
 ### DEV-014 — Projection prompt rules for bulleted strings and table rows
 

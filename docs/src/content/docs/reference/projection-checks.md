@@ -134,8 +134,12 @@ Every answer and every verifier correction gets four checks, in this order:
 Every value fits its nodes in the answer form (types, `enum`, `properties` with
 `additionalProperties: false`, `items`, `anyOf`, `$ref`, and the copy and quote
 forms). `required` does not hold in an answer, since a window gives only what it
-holds and the merge completes each record, except that every record that is an
-item of an array told apart by key fields gives those fields.
+holds and the merge completes each record, with two exceptions. Every record
+that is an item of an array told apart by key fields gives those fields. An item
+of an array told apart by places that cites places, all in the window's own
+units and none in a heading that another window holds in its context, gives each
+property its nodes require that has no empty value (see `empty_values`), since
+no other window's item can join it.
 
 ### `places`
 

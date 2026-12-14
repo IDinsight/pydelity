@@ -347,7 +347,13 @@ Code checks every answer with four checks, in this order:
 - `shape`: every value fits the answer form, with its types, `enum`, properties,
   items, `anyOf` and the copy and quote forms. `required` doesn't hold, since a
   window gives only what it prints and the merge completes each record. Each
-  item of an array keyed by fields still gives those fields.
+  item of an array keyed by fields still gives those fields. An item of any
+  other array whose citations all lie in the window's own units gives each
+  required property that can't be `null`, `[]` or an empty object, such as a
+  required string, since no other window's item can join it. A heading that a
+  later window holds in its context doesn't count as the window's own, so the
+  first part of a record cut across two windows, which cites that heading, isn't
+  sent back.
 - `places`: every place the answer names exists in `document.json` and is in the
   window or its context, page furniture included.
 - `citations`: every object other than the root cites at least one place.
