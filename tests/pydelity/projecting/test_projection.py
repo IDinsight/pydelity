@@ -3382,6 +3382,82 @@ def test_a_record_cut_into_two_windows_is_one_record_and_neither_is_sent_back(
     ]
 
 
+def test_the_root_and_an_object_at_a_fixed_location_are_not_sent_back_for_a_string(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """The root and a fixed-location object may leave out a string they require.
+
+    The table's section fills the root's title and the notes' section fills the
+    notes object, which requires a heading and a text. The notes' answer gives the
+    root and the notes object, each citing only a line of the window, and gives
+    neither the root's title nor the notes' heading. Both merge with the object at
+    the same location in every other window's answer, so the answer is not sent
+    back. The table's answer completes the root's title. No answer gives the notes'
+    heading, so the review list names it.
+    """
+
+    schema = {
+        "additionalProperties": False,
+        "properties": {
+            "notes": {
+                "additionalProperties": False,
+                "properties": {"heading": _COPIED, "text": _COPIED},
+                "required": ["heading", "text"],
+                "type": "object",
+            },
+            "title": _COPIED,
+        },
+        "required": ["notes", "title"],
+        "type": "object",
+    }
+    mock = grades_pdf(
+        mapping_answers=[_mapping("/properties/title", "/properties/notes")],
+        projection_answers={
+            _FIRST: {
+                "value": {"$cites": ["u-p0000-001"], "title": {"copy": "u-p0000-001"}}
+            },
+            _SECOND: {
+                "value": {
+                    "$cites": ["u-p0001-002"],
+                    "notes": {
+                        "$cites": ["u-p0001-002"],
+                        "text": {"copy": "u-p0001-002"},
+                    },
+                }
+            },
+        },
+        run={"advanced": {"projection": {"check_retries": 2}}},
+        schema=schema,
+    )
+
+    assert sorted(_projection_requests(mock)) == [
+        f"projector {_FIRST}",
+        f"projector {_SECOND}",
+    ]
+    domain, coverage = _loaded()
+    assert [
+        (
+            answer.target,
+            answer.checks[0].attempts,
+            [check.passed for check in answer.checks],
+        )
+        for answer in domain.answers
+    ] == [(_FIRST, 1, [True] * 4), (_SECOND, 1, [True] * 4)]
+    assert domain.value == {
+        "notes": {"text": "Grade 4 starts in May."},
+        "title": "Grades",
+    }
+    assert [
+        (issue.check, issue.message)
+        for issue in _issues_before_sections(domain, coverage)
+    ] == [
+        (
+            "domain_invalid",
+            'domain_invalid: at /notes, the object has no "heading"',
+        )
+    ]
+
+
 def test_a_section_is_one_window_wherever_the_reading_order_prints_its_parts(
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     page_answer: Callable[..., dict[str, object]],
