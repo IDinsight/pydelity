@@ -253,7 +253,8 @@ What one page's requests are made from and its answers are checked against.
 - `form_fields` (list of objects
   ([`inputs.context.form_fields[]`](#inputscontextform_fields)); required): The
   PDF's fillable form fields on the page, with boxes in points on the displayed
-  page; empty when there are none or the form could not be read.
+  page; empty when there are none or the form could not be read. A field whose
+  box has no width or height, such as a hidden signature field, is left out.
 - `height_pt` (number; required): The displayed page's height in points.
 - `instructions` (string or null; required): The user's page extraction
   instructions, if any.
@@ -285,6 +286,10 @@ How page images and figure crops are made.
 
 - `crop_dpi` (integer; required): The resolution of figure crops, in dots per
   inch.
+- `crop_margin_pt` (number; required): How far each figure crop reaches beyond
+  the figure's box on every side, in points on the displayed page, so a box a
+  little short of its figure still crops all of it. The crop stops at the page's
+  edges, and the item's box is not changed.
 - `jpeg_quality` (integer; required): The JPEG quality of page images, from 0
   to 100.
 - `max_dpi` (integer; required): The highest resolution of a page image, in dots

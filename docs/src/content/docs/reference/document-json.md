@@ -589,6 +589,10 @@ How page images and figure crops are made.
 
 - `crop_dpi` (integer; required): The resolution of figure crops, in dots per
   inch.
+- `crop_margin_pt` (number; required): How far each figure crop reaches beyond
+  the figure's box on every side, in points on the displayed page, so a box a
+  little short of its figure still crops all of it. The crop stops at the page's
+  edges, and the item's box is not changed.
 - `jpeg_quality` (integer; required): The JPEG quality of page images, from 0
   to 100.
 - `max_dpi` (integer; required): The highest resolution of a page image, in dots

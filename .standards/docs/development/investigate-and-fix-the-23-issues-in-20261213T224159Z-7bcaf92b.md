@@ -153,7 +153,7 @@ page's size and rotation. A joined line's box holds all its pieces.
 
 ### DEV-003 — Hidden form fields left out; figure crops get a margin
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-013, AC-015`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-013, AC-015`
 
 **Goal**
 
@@ -182,6 +182,35 @@ height still crops the whole page. Page files show
 `just docs-reference` (page file reference gains the field); `page_context` on a
 fixture form PDF listing its fields; a crop box computed for a sample figure
 box.
+
+Run from the repository root on `8371cf2` plus the uncommitted changes to
+`src/pydelity/extracting/extraction.py`, `extracting/rendering.py`,
+`extracting/schemas.py` and the regenerated reference pages:
+
+- `just lint-python`: ruff and interrogate pass; `ty` reports only DEV-002's 8
+  known diagnostics in `tests/pydelity/extracting/test_validators.py`.
+- `uv run --locked pytest --doctest-modules src/pydelity/extracting/extraction.py src/pydelity/extracting/rendering.py`:
+  5 passed, the new `_crop_box` example included.
+- `uv run --locked pytest tests/pydelity/extracting -q`: 56 passed, 11 failed.
+  Ten are DEV-002's. The new one, for Tester:
+  `tests/pydelity/extracting/test_extraction.py::test_the_same_answer_gives_the_same_items_and_containers_again`
+  asserts a crop exactly the figure box's width (1190 px); with the margin it is
+  24 points wider (1258 px).
+- `page_context` from each saved survey in `pydelity-output/`:
+  `japan_official_gazette_2019_extra_9.pdf` page 0 has 1 field in the facts
+  (`Signature1`, box `[0, 842, 0, 842]`) and 0 in the context, and its
+  extraction request does not name it. `irs_form_w9.pdf` page 0 keeps all 23
+  fields. `check_form_fields` reads `context.form_fields`, so the hint sees the
+  same list.
+- The gazette's masthead figure `p0000-003`, box
+  `[464.1, 63.99, 539.07, 224.81]`, crops to `[452.1, 51.99, 551.07, 236.81]`.
+  Rendered before and after with `_render_crop`: the old crop cuts the logo
+  frame's right edge and the bottom of the publisher line, and the new one holds
+  both.
+- `just docs-reference` then `just lint-markdown`: `page-json.md`,
+  `document-json.md` and `page-break-json.md` gain `crop_margin_pt`, and
+  `page-json.md` gains the form-field sentence. markdownlint passes.
+- `git diff -U0 src docs` grepped for process words: none.
 
 ### DEV-004 — Notation rule and ruby-aware text hints
 
