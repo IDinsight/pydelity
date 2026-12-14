@@ -61,6 +61,7 @@ from pydelity.review import (
     ReviewIssue,
 )
 from pydelity.surveying.schemas import Direction, FormField, ItemKind, ItemRole, Label
+from pydelity.utils.text import starts_with_bullet
 
 # How far outside the 0-1000 grid a box may reach, in grid units, before it counts as
 # off the page.
@@ -119,6 +120,11 @@ _MARKED_FIELD_TYPES = frozenset({"checkbox", "radio"})
 # The fewest three-character runs a line must have for a text hint to judge it. A line
 # of five letters or digits has three.
 _MIN_TRIGRAMS = 3
+
+# A numbered list marker at the start of a line: up to three digits or one letter,
+# then "." or ")", optionally opened by "(", then whitespace, such as "1.", "12)" and
+# "(b)".
+_NUMBERED_MARKER = re.compile(r"\(?(?:\d{1,3}|[^\W\d_])[.)]\s")
 
 # The profile's catch-all label, which every profile has.
 _OTHER_LABEL = "other"
@@ -512,6 +518,38 @@ def _has_text(item: AnswerItem) -> bool:
     """
 
     return bool(_item_text(item).strip())
+
+
+def _heading_and_list(text: str) -> bool:
+    r"""Tell whether a table cell's text holds a heading line followed by list lines.
+
+    Blank lines are skipped.
+
+    Parameters
+    ----------
+    text
+        The cell's text.
+
+    Returns
+    -------
+    bool
+        Whether a line that does not start with a list marker is followed directly
+        by at least two lines that do.
+
+    Examples
+    --------
+    >>> _heading_and_list("Safety\n- Wear gloves\n\n- Wash hands")
+    True
+    >>> _heading_and_list("Steps\n1. Mix\n(b) Pour"), _heading_and_list("- Mix\n- Pour")
+    (True, False)
+    """
+
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    marked = [_starts_with_marker(line) for line in lines]
+    return any(
+        not first and second and third
+        for first, second, third in zip(marked, marked[1:], marked[2:], strict=False)
+    )
 
 
 def _inside(inner: Sequence[int], outer: Sequence[int]) -> bool:
@@ -913,6 +951,32 @@ def _split_at_parentheses(piece: str) -> list[str]:
     return [outside, *inside] if inside else [piece]
 
 
+def _starts_with_marker(line: str) -> bool:
+    """Tell whether a line starts with a list marker followed by whitespace.
+
+    A list marker is one dash, punctuation mark or symbol
+    (`pydelity.utils.text.starts_with_bullet`), or a number or letter that
+    `_NUMBERED_MARKER` matches.
+
+    Parameters
+    ----------
+    line
+        The line, its leading whitespace already dropped.
+
+    Returns
+    -------
+    bool
+        Whether the line starts with a list marker.
+
+    Examples
+    --------
+    >>> [_starts_with_marker(line) for line in ["a) Mix", "(12) Pour", "Mix 2 cups"]]
+    [True, True, False]
+    """
+
+    return starts_with_bullet(line) or _NUMBERED_MARKER.match(line) is not None
+
+
 def _stored_trigrams(text_lines: Sequence[StoredLine]) -> Counter[str]:
     """Count the runs of a page's text-layer lines, read forward and reversed.
 
@@ -946,7 +1010,9 @@ def _table_problems(table: Table) -> list[str]:
     -------
     list[str]
         What is wrong: no rows, bad spans, rows of different widths, header rows
-        out of range, or no text in any cell.
+        out of range, no text in any cell, or, in a table of two or more columns, a
+        row that is one cell across every column holding a heading line followed by
+        list lines.
     """
 
     if not table.rows:
@@ -960,6 +1026,17 @@ def _table_problems(table: Table) -> list[str]:
         )
     if not any(cell.text and cell.text.strip() for row in table.rows for cell in row):
         problems.append("has no text in any cell")
+    columns = max(widths)
+    problems += [
+        f"has row {index + 1} as one cell across every column, holding a heading "
+        "line followed by list lines. A box whose content runs down the page as "
+        "headings and lists is a container, not a table"
+        for index, row in enumerate(table.rows)
+        if columns > 1
+        and len(row) == 1
+        and row[0].col_span >= columns
+        and _heading_and_list(row[0].text or "")
+    ]
     return problems
 
 
@@ -1238,7 +1315,10 @@ def check_content(
     """Check that refs are unique and each item holds the content its kind needs.
 
     A figure shown in a table cell names a table item on the page and a cell that
-    table has.
+    table has. A table of two or more columns fails when a row is one cell across
+    every column that holds a heading line followed directly by at least two lines
+    that start with list markers, since a box whose content runs down the page as
+    headings and lists is a container.
 
     Parameters
     ----------

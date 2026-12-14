@@ -88,6 +88,7 @@ from pydelity.proposing.validators import (
     ref_target,
 )
 from pydelity.review import CheckFailure, ProjectionCheckName
+from pydelity.utils.text import starts_with_bullet
 from pydelity.verifying.prompts import json_line
 
 # A schema node: a JSON object of a domain schema.
@@ -95,10 +96,6 @@ type _Node = Mapping[str, JsonValue]
 
 # The two forms of a string copied word for word, for messages.
 _FORMS = '{"copy": "<place>"} or {"quote": "<text>", "from": ["<place>", ...]}'
-
-# The Unicode categories of a one-character list marker: dashes, other punctuation,
-# math symbols and other symbols, such as "-", "*", "•", "+" and "■".
-_MARKER_CATEGORIES = frozenset({"Pd", "Po", "Sm", "So"})
 
 # How each JSON type is named in a message.
 _TYPE_NAMES = {
@@ -750,7 +747,7 @@ def _drop_marker(line: str, *, markers: Sequence[str]) -> str:
     for marker in markers:
         if line.startswith(marker) and line[len(marker) : len(marker) + 1].isspace():
             return line[len(marker) :]
-    if line[1:2].isspace() and unicodedata.category(line[0]) in _MARKER_CATEGORIES:
+    if starts_with_bullet(line):
         return line[1:]
     return line
 

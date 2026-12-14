@@ -40,7 +40,10 @@ items are listed for review as `no_matching_label` instead.
 Check that refs are unique and each item holds the content its kind needs.
 
 A figure shown in a table cell names a table item on the page and a cell that
-table has.
+table has. A table of two or more columns fails when a row is one cell across
+every column that holds a heading line followed directly by at least two lines
+that start with list markers, since a box whose content runs down the page as
+headings and lists is a container.
 
 ### `languages`
 

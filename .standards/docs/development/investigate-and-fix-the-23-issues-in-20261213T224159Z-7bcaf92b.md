@@ -399,7 +399,7 @@ Run from the repository root on `79d9e36` plus the uncommitted changes to
 
 ### DEV-006 — A table whose row holds a heading and list fails the content check
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-011`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-011`
 
 **Goal**
 
@@ -424,6 +424,52 @@ passes. Projection's marker dropping behaves as before.
 `uv run --locked pytest tests/pydelity/extracting tests/pydelity/projecting tests/pydelity/utils`;
 `just lint-python`; `just docs-reference` (check docstrings); `run_checks` on a
 built answer with a boxed table and one with a bulleted grid.
+
+Run from the repository root on `d32a9c9` plus the uncommitted changes to
+`src/pydelity/extracting/validators.py`, `utils/text.py`,
+`projecting/validators.py` and the regenerated reference page:
+
+- `just lint-python`: ruff and interrogate pass; `ty` reports the same 14
+  diagnostics as after DEV-005, all in tests (6 in `test_validators.py`, 8 in
+  `test_extraction.py`).
+- `uv run --locked pytest --doctest-modules src/pydelity/extracting/validators.py src/pydelity/utils/text.py src/pydelity/projecting/validators.py`:
+  15 passed, the `_heading_and_list`, `_starts_with_marker`,
+  `starts_with_bullet` and `_drop_marker` examples included.
+- `uv run --locked pytest tests/pydelity/extracting tests/pydelity/projecting tests/pydelity/utils -q`:
+  70 passed, 39 failed, all in `tests/pydelity/extracting` and all the same as
+  after DEV-005 (the fixture's `PageContext` without `spelling_guide`, prompt
+  calls without `guide`, and the earlier known failures). Projection and utils
+  tests pass.
+- The same command on the scratch copy of `tests/` patched as in DEV-005: 96
+  passed, 13 failed, the same 13 as after DEV-005. No new failure.
+- `run_checks` on built one-table answers with a context from
+  `irs_w9_instructions.pdf`'s saved survey:
+  - two columns, row 2 one cell across both holding "Safety first" then three
+    `•` lines: one `content` failure naming row 2.
+  - three columns, row 1 one cell holding "Steps" then `1.`, `2)` and `(c)`
+    lines: one `content` failure naming row 1.
+  - a bulleted grid (a heading and `-` lines in each of two cells), a full-width
+    row holding only a heading, a full-width row with one list line after its
+    heading, a one-column table with a heading and bullets, a full-width row of
+    bullets with no heading, and a full-width row whose lines start with `-5`
+    and `-2`: no failure.
+- `_table_problems` on every table in the saved page files under
+  `pydelity-output/` (1,196 tables): 13 now fail, all in
+  `caps_english_hl_grade_3_fs_v1`, each a box whose row holds
+  "CONTENT/CONCEPTS/SKILLS" and a heading line followed by `•` lines. No other
+  saved table fails.
+- `just docs-reference` then `just lint-markdown`: `extraction-checks.md` gains
+  the rule's sentence in the `content` entry. markdownlint passes.
+- `git diff -U0 src` grepped for process words: none.
+
+**Implementation Notes**
+
+- The one-character rule moved from `projecting/validators.py` to
+  `pydelity.utils.text.starts_with_bullet`, and `_drop_marker` calls it. The
+  numbered markers (`_NUMBERED_MARKER`) live in `extracting/validators.py`,
+  since only the table rule uses them.
+- Blank lines in the cell are skipped before lines are compared, and the column
+  count is the widest row's.
 
 ### DEV-007 — Hint `text_outside_box`
 
