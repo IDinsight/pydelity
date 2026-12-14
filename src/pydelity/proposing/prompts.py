@@ -127,7 +127,10 @@ keywords and names that lead to it from the root: "" for the root, then \
 Sections. In sections, give each section of the outline once, by the ID of its \
 heading unit as the outline lists it. Set path to the node that the section's content \
 fills, and reason to null, or set reason to why the section is left out of the \
-schema, and path to null.
+schema, and path to null. Leave a section out only when it prints nothing worth \
+keeping beyond its heading, such as a blank page for notes, or when the instructions \
+ask to leave it out. Text that helps a reader find their way, such as a table of \
+contents, is worth keeping.
 
 The text before the first heading. The units in reading order that have no section \
 and are not a section's heading are the text before the first heading, such as a \
@@ -508,8 +511,18 @@ def proposer_instructions(instructions: str | None, *, as_text: bool = False) ->
         "more than one language, give each language its own field for every text it "
         "prints in that language, such as one field per language named for the "
         "language. This holds for every field, list and record, not only for titles, "
-        "so that no field holds the text of two languages. When the same value is "
-        "printed in more than one place, say in the field's description which printed "
+        "so that no field holds the text of two languages. Languages share one "
+        "record only when they are printed inside one top-level section. A "
+        "language printed in a top-level section of its own, such as a chapter "
+        "printed once in each language, gets its own record or object, since the "
+        "later step may fill separate sections in separate requests and cannot pair "
+        "their records. Where a record gives a table cell one field per language, "
+        "also give it a field for the whole cell as printed, for a cell whose "
+        "languages cannot each be copied as one unbroken stretch, such as one whose "
+        "lines alternate between its languages. That field alone may hold more than "
+        "one language, and its description says to fill it only when the fields per "
+        "language cannot hold the cell. When the same value is printed in more than "
+        "one place, say in the field's description which printed "
         "place fills it and whether a printed label before or around the value is "
         "part of the value. This does not take a field away. A value printed in more "
         "than one place keeps a field in each record type it belongs to, such as a "
@@ -523,6 +536,21 @@ def proposer_instructions(instructions: str | None, *, as_text: bool = False) ->
         "before its list, table or subsections, such as an introduction, titles a "
         "record of its own. It stays that record's title and gets no field on the "
         "object that holds the list or table.\n\n"
+        "Table rows. A table row gives one cell per column, left to right, so each "
+        "value sits under its column's headers. An empty cell is null and is never "
+        'left out, so the "type" of each cell, or of each field that holds a cell, '
+        'includes "null". A cell covered by a spanning cell repeats that cell\'s '
+        "text. Say this in the description of the rows or their cells, so the later "
+        "step fills them this way.\n\n"
+        "Mixed content. When a section mixes paragraphs, lists or tables, keep them "
+        "in one array in printed order, each item a block with a string field that "
+        "names its kind, such as paragraph, list or table, and fields for its "
+        "content. List the kinds in that field's description, not in an enum. "
+        "Separate arrays for each kind lose where one kind sits among the others.\n\n"
+        "Forms. The printed prompt of a form field, such as a numbered line's label "
+        'or "Sign here", is content. Give each fill-in field a field for its printed '
+        "prompt next to the field for its value, so a blank form keeps its "
+        "prompts.\n\n"
         "Other text. Text that fits none of the record types goes in arrays named "
         '"other_text", each with this schema: '
         f"{json_line(OTHER_TEXT_SCHEMA)}. The root's properties have one, for text "

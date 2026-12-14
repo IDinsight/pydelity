@@ -723,7 +723,7 @@ Run from the repository root on `b25d8b0` plus the uncommitted changes to
 
 ### DEV-010 — Domain schema prompt rules
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`:
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`:
 `AC-021, AC-022, AC-024, AC-025, AC-026, AC-027`
 
 **Goal**
@@ -750,6 +750,62 @@ with a kind field.
 
 `uv run --locked pytest tests/pydelity/proposing`; `just lint-python`; the
 proposal and mapping prompts printed for a fixture document.
+
+Run from the repository root on `f096929` plus the uncommitted change to
+`src/pydelity/proposing/prompts.py`:
+
+- `just lint-python`: ruff and interrogate pass; `ty` reports the same 14
+  diagnostics as after DEV-005, all in tests.
+- `uv run --locked pytest tests/pydelity/proposing`: 46 passed. The same on the
+  scratch copy of `tests/` patched as in DEV-005, and against `f096929`'s `src`:
+  46 passed. `--doctest-modules src/pydelity/proposing`: 9 passed.
+- `proposer_instructions(None)` printed. The instructions name no document, so
+  they were printed with no fixture. New text, in printed order:
+  - "Text printed more than once" adds, for any number of languages: languages
+    share one record only when they are printed inside one top-level section,
+    and a language printed in a top-level section of its own gets its own record
+    or object, since the later step may fill separate sections in separate
+    requests. A cell given one field per language also gets a field for the
+    whole cell as printed, for a cell whose languages cannot each be copied as
+    one unbroken stretch. That field alone may hold more than one language, and
+    its description says when to fill it.
+  - "Table rows": one cell per column, left to right; an empty cell is null and
+    never left out, so each cell's type includes null; a cell covered by a
+    spanning cell repeats its text; the rows' or cells' description says so.
+  - "Mixed content": a section that mixes paragraphs, lists or tables keeps them
+    in one array in printed order, each a block with a string field naming its
+    kind. The kinds go in that field's description, not an enum, since the
+    `enums` check accepts only printed values (the saved W-9 instructions schema
+    does the same with `block.kind`).
+  - "Forms": a form field's printed prompt is content, and each fill-in field
+    gets a field for its prompt next to its value.
+  - The shared "Sections" rule adds: leave a section out only when it prints
+    nothing worth keeping beyond its heading, such as a blank page for notes, or
+    when the instructions ask; text that helps a reader find their way, such as
+    a table of contents, is worth keeping.
+- `mapper_instructions(None)` carries the "Sections" rule and none of the
+  proposal-only rules. The text forms (`as_text=True`) carry the same rules. The
+  proposal verifier gets them through `proposer_instructions` and the mapping
+  verifier through `mapper_instructions` (`proposing/llm.py`). The user's
+  instructions still come after the rules. `PROMPT_VERSION` unchanged at 1.
+- `just docs-reference` then `just lint-markdown`: no reference page changes,
+  since no docstring changed. markdownlint passes.
+- `git diff -U0 src` grepped for process words: none.
+
+**Implementation Notes**
+
+- The issue PDFs' saved schemas are not proposed again here, since that needs a
+  model request.
+- At the user's request, the language rules are worded for any number of
+  languages, not two; `AC-021`'s two-language case is one instance. The existing
+  sentence "so that no field holds the text of two languages" stays as it is. It
+  already covers more languages, and two proposal tests pin its wording.
+  Rechecked after the rewording: `just lint-python` as above, and
+  `uv run --locked pytest tests/pydelity/proposing` 46 passed. Rewording that
+  sentence too made those two tests fail
+  (`test_the_proposal_and_its_verifier_ask_for_a_field_per_language_and_per_heading`
+  and
+  `test_the_proposer_s_text_form_holds_both_rules_and_the_mapper_s_holds_neither`).
 
 ### DEV-011 — Domain schema issue `section_left_out`
 
