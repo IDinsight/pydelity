@@ -1526,8 +1526,7 @@ values `model_kept` and `retries_ran_out`.
     `verdicts_differ`, `strict` false);
   - already failing on `fd792bb` because the `page_file` fixture lacks
     `crop_margin_pt` (recorded in DEV-003), and failing from this step too once
-    that is fixed:
-    `test_a_join_that_breaks_its_rules_fails_the_joins_check`,
+    that is fixed: `test_a_join_that_breaks_its_rules_fails_the_joins_check`,
     `test_a_new_entry_into_text_and_a_repeat_text_join_fail_the_joins_check`,
     `test_a_piece_that_ends_in_page_furniture_fails_the_furniture_check`,
     `test_header_rows_that_do_not_repeat_the_earlier_header_fail_header_rows`,
@@ -1545,24 +1544,24 @@ values `model_kept` and `retries_ran_out`.
 - Built answers, no request, printing each failure's check and `strict`:
   - page extraction (`run_checks` and `compare_with_hints`): not strict for a
     table with no text in any cell, a one-cell row holding a heading and list
-    lines, two items with the same box, an item outside its container, a
-    caption with `caption_of` `[]`, and the `reading_order` hint difference;
-    strict for `header_rows` out of range, a box off the page, an unknown
-    container and a caption naming a ref the page lacks.
+    lines, two items with the same box, an item outside its container, a caption
+    with `caption_of` `[]`, and the `reading_order` hint difference; strict for
+    `header_rows` out of range, a box off the page, an unknown container and a
+    caption naming a ref the page lacks.
   - page breaks (the scenarios of the page-break validator tests, with the
-    fixture given `crop_margin_pt`): not strict for an unmatched repeated
-    header row, a repeated item matching nothing, a `repeat` cell and a
-    continuing cell whose text matches nothing, a marker its cell does not hold,
-    a `continue_entry` into an entry marked `1.`, a `verdicts_differ`
-    difference and a `start_markers` difference; strict for a `repeat` cell or
-    continuing cell with no text, a `repeat` text join on `continue_entry`, and
-    the code and `new_entry` join failures.
+    fixture given `crop_margin_pt`): not strict for an unmatched repeated header
+    row, a repeated item matching nothing, a `repeat` cell and a continuing cell
+    whose text matches nothing, a marker its cell does not hold, a
+    `continue_entry` into an entry marked `1.`, a `verdicts_differ` difference
+    and a `start_markers` difference; strict for a `repeat` cell or continuing
+    cell with no text, a `repeat` text join on `continue_entry`, and the code
+    and `new_entry` join failures.
   - domain schema (the 1040A run's kept proposal, changed): not strict for an
     enum value not printed and two record types no entry reaches; strict for an
     unknown keyword.
   - projection (`walk_answer` on a built answer): not strict for a record
-    lacking its key field and one lacking a window-own required property;
-    strict for a wrong type.
+    lacking its key field and one lacking a window-own required property; strict
+    for a wrong type.
   - The survey, assembly and translation have only strict failures and their
     hints are not strict; their tests pass unchanged on the scratch copy.
 - Saved runs, patched in memory (failures and issues given the new fields,
@@ -1596,14 +1595,14 @@ values `model_kept` and `retries_ran_out`.
   verdicts never goes back to a model, as for a hint. A `repeat` cell or a
   continuing cell with no text stays strict; only text that matches nothing is
   not.
-- Projection: `_Walk.fail` and `Problem` carry `strict`. In `_required_problems`,
-  the key-field and window-own problems are not strict. A record checked only
-  inside an `anyOf` trial adds to the strict "fits none of the anyOf choices"
-  failure.
+- Projection: `_Walk.fail` and `Problem` carry `strict`. In
+  `_required_problems`, the key-field and window-own problems are not strict. A
+  record checked only inside an `anyOf` trial adds to the strict "fits none of
+  the anyOf choices" failure.
 
 ### DEV-019 — The retry rule in page extraction
 
-`Status`: `PENDING` `Depends On`: `DEV-018` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-018` `Acceptance`:
 `AC-038, AC-039, AC-040, AC-041, AC-042`
 
 **Goal**
@@ -1648,6 +1647,72 @@ left, or was sent back.
 with a stand-in model (no provider request) giving a non-strict failure twice,
 then a strict one on every attempt, printing the requests made, each message
 sent back and the kept failures' marks.
+
+Run from the repository root on `1eedb5b` plus the uncommitted DEV-019 changes.
+The user approved the module name `src/pydelity/utils/check_retries.py`.
+
+- `just lint-python`: ruff check and format pass. `ty` reports 32 diagnostics,
+  the same 32 as after DEV-018, all in tests.
+  `uv run --locked interrogate examples scripts src tests`: 100%.
+- `uv run --locked pytest --doctest-modules` on `utils/check_retries.py`,
+  `review.py` and extraction's `agents.py`, `llm.py` and `validators.py`: 9
+  passed.
+- `tests/pydelity/extracting` and `tests/pydelity/utils` on a scratch copy of
+  `tests/` patched as in DEV-005: 54 passed, 17 failed, the same 17 as against
+  `1eedb5b`'s `src` (the failures earlier steps recorded). The whole patched
+  `tests/` gives 461 passed, 96 failed on both, with the same failures; the 7
+  beyond DEV-018's count are `tests/examples/test_walkthrough.py`, which needs
+  the repository's `examples/` folder that the scratch copy lacks. No test fails
+  from this step. The tests that read extraction's retry messages
+  (`test_an_answer_failing_a_check_is_sent_back_then_kept_with_its_failure_listed`,
+  `test_the_verifier_s_verdict_decides_the_kept_answer_and_its_issues` and
+  `test_text_hints_are_skipped_when_the_text_layer_cannot_be_compared`) look for
+  a strict `labels` failure in each message, which still holds.
+- `pydelity.run` on one page of the tests' text PDF against the stand-in
+  provider (`mock_providers`, real providers closed off by the tests' autouse
+  fixture), `check_retries` 2 unless given:
+  - the same answer twice, `t0` and `t1` sharing a box: 2 requests; the message
+    holds the box failure in the second group; the kept failure and its review
+    issue are `model_kept`; log "keeping it as the model gave it".
+  - a label not in the profile on every answer: 3 requests; both messages hold
+    it in the first group; `retries_ran_out`; log "no retries are left".
+  - the box answer, a response that is not an answer, the box answer again: with
+    `check_retries` 3 the third answer is kept as the model gave it, compared
+    with the first; with 2 it is the last attempt and still marked `model_kept`.
+  - the box answer, then the box failure plus a caption with `caption_of` `[]`,
+    twice: the second message lists only the caption failure; both kept failures
+    are `model_kept`.
+  - the label and box failures on every answer: the first message has both
+    groups, the second only the label failure; on the kept answer the label
+    failure is `retries_ran_out` and the box failure `model_kept`.
+  - a passing extraction and a verifier whose correction gives the box failure
+    twice: 2 verifier requests, the message opens "Your corrected extraction
+    does not pass every check. Give the whole verdict again." and holds the
+    second group; the correction is not applied and its recorded failure is
+    `model_kept`. Each answer's log line names one of the four outcomes.
+- `just docs-reference` then `just lint-markdown`: no reference page changes;
+  markdownlint passes.
+- `git diff -U0` grepped for process words: none. Every `PROMPT_VERSION`,
+  `PROBE_VERSION` and `schema_version` stays as it was.
+
+**Implementation Notes**
+
+- `utils/check_retries.py` holds `RetryRule`, generic in the step's check names.
+  `judge(failures, last_attempt=...)` returns a `Ruling`: an `Outcome`
+  (`accepted`, `model_kept`, `retries_ran_out`, `sent_back`) and the failures to
+  send back, by check. `kept` gives the kept answer's failures with their marks.
+  `failure_groups(failures, shown=...)` writes the two groups, so each step's
+  `retry_message` and verifier message add only their opening line.
+- On the last attempt, the outcome is `retries_ran_out` even when every failure
+  repeats; the marks still say `model_kept` for each repeated non-strict one.
+- `ask_extractor` and `ask_verifier` read the kept failures from the rule
+  instead of running the checks again. The extraction `agents.py` module
+  docstring and the line in extraction's `validators.py` module docstring that
+  said a failing answer is sent back already state the rule, so DEV-021 has
+  those two left only for naming the non-strict failures.
+- Messages of non-strict failures still end in their fix, such as "give each
+  item its own box", under the group's opening that asks the model to check each
+  one against the page.
 
 ### DEV-020 — The retry rule in the other six steps
 

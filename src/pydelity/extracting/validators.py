@@ -5,7 +5,8 @@ and the page's profile. Labels fit the profile, each item holds the content its 
 needs and has a language when it holds text, a figure shown in a table cell names a
 cell of a table item on the page, boxes are well formed and on the page, no two items
 share a box, and containers and captions point at real items. While retries remain,
-an answer that fails a check is sent back to the model.
+an answer that fails a check is sent back to the model, unless the retry rule in
+`pydelity.utils.check_retries` keeps it.
 
 The hints compare the answer with what code measured or the survey found about the
 page. They compare the reading order with the writing direction the survey found,
@@ -65,6 +66,7 @@ from pydelity.review import (
     ReviewIssue,
 )
 from pydelity.surveying.schemas import Direction, FormField, ItemKind, ItemRole, Label
+from pydelity.utils.check_retries import failure_groups
 from pydelity.utils.text import starts_with_bullet
 
 # How far outside the 0-1000 grid a box may reach, in grid units, before it counts as
@@ -2126,24 +2128,26 @@ def hint_results(
 
 
 def retry_message(failures: Mapping[ExtractionCheckName, list[CheckFailure]]) -> str:
-    """Write the message that asks the model to fix its answer.
+    """Write the message that sends an answer back to the model.
 
     Parameters
     ----------
     failures
-        Each check's failures, from `run_checks`.
+        Each check's failures to send back, from the retry rule's
+        `pydelity.utils.check_retries.Ruling.send_back`.
 
     Returns
     -------
     str
-        Every check failure, one per line, after a line asking for a corrected
-        answer. Hint differences are never part of it.
+        A line asking for the whole page again, then the strict failures and the
+        others in two groups, one failure per line. Hint differences are never part
+        of it.
     """
 
-    lines = [f"- {failure.message}" for found in failures.values() for failure in found]
     return (
-        "Your answer has problems that can be checked without reading the page. Fix "
-        "each problem below and answer again with the whole page:\n" + "\n".join(lines)
+        "Your answer has problems that can be checked without reading the page. "
+        "Answer again with the whole page.\n"
+        + failure_groups(failures, shown="the page")
     )
 
 
