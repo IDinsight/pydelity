@@ -1172,7 +1172,7 @@ Run from the repository root on `e797ded` plus the uncommitted change to
 
 ### DEV-015 — Coverage counts table cells through copies and quotes; `partly_cited`
 
-`Status`: `PENDING` `Depends On`: `DEV-012` `Acceptance`: `AC-033, AC-034`
+`Status`: `DONE` `Depends On`: `DEV-012` `Acceptance`: `AC-033, AC-034`
 
 **Goal**
 
@@ -1202,9 +1202,137 @@ wording.
 `just lint-python`; `just docs-reference`; coverage built from saved or built
 window answers, showing the new entries.
 
+Run from the repository root on `e194b13` plus the uncommitted changes to
+`src/pydelity/projecting/merging.py`, `validators.py`, `schemas.py`,
+`projection.py`, `src/pydelity/report/html.py` and the projection guide:
+
+- `just lint-python`: ruff passes; `ty` reports the same 14 diagnostics as after
+  DEV-005, all in tests.
+  `uv run --locked interrogate examples scripts src tests`: 100%.
+- `uv run --locked pytest --doctest-modules` on `merging.py`, `validators.py`,
+  `schemas.py` and `report/html.py`: 22 passed.
+- `tests/pydelity/projecting`, `tests/pydelity/report` and
+  `tests/pydelity/pipeline` on the scratch copy of `tests/` patched as in
+  DEV-005: 64 passed, 2 failed, the same as against `e194b13`'s `src`. The two
+  failures are the ones DEV-013 lists for Tester. No test builds a table cited
+  by a record or a place cited in part, so none changed.
+- Built answers over IMNCI's table `u-p0040-013`, with the table as the only
+  placed unit, merged and covered with no request:
+  - Each row record cites the whole table, and every cell with text is copied
+    but `r7/c3`: only `u-p0040-013/r7/c3` is listed, `uncited`.
+  - `r1/c1` ("AMOXICILLIN / Give 2 times daily for 5 days") quoted as
+    "AMOXICILLIN\nGive 2": `r1/c1` is listed `partly_cited` with `path` and
+    `window` `w1`, once, beside `r7/c3`.
+  - `r0/c0` given as two quotes that split "Amoxicillin" ("…Give Amoxi" and
+    "cillin for 5 days"): not listed. With only the first quote it is listed
+    `partly_cited`.
+- Coverage built from the saved window answers of all 18 saved runs (windows
+  rebuilt as in DEV-012), `e194b13` against this change. No place the old
+  coverage listed is lost or changes reason. New entries:
+
+  | Run                             | Before | After | `uncited` table places | `partly_cited` |
+  | ------------------------------- | -----: | ----: | ---------------------: | -------------: |
+  | `afrikaans_math_grade_1_term_1` |     77 |   552 |                     91 |            413 |
+  | `caps_english_hl_grade_3_fs`    |      0 |   136 |                     49 |             87 |
+  | `caps_english_hl_grade_3_fs_v2` |      0 |   136 |                     49 |             87 |
+  | `gpf_math`                      |      2 |   800 |                    707 |             91 |
+  | `gpf_reading`                   |      0 |   680 |                    422 |            258 |
+  | Pulaar teacher's guide          |      3 |   447 |                      0 |            444 |
+  | `imnci`                         |      4 |     5 |                      0 |              1 |
+  | `irs_form_1040a_1965_scan`      |     27 |    39 |                      0 |             12 |
+  | `irs_pub1_arabic`               |      0 |    10 |                      0 |             10 |
+  | `irs_pub1_chinese_simplified`   |      0 |    10 |                      0 |             10 |
+  | `math_wolof_OA_fixed`           |     12 |    88 |                     24 |             64 |
+  | `mobayes`                       |      0 |    53 |                      0 |             53 |
+
+  The other six runs list nothing before or after.
+
+- The issue report's checks on those saved answers:
+  - Wolof: the header rows of all 24 palier tables are listed `uncited`, the 12
+    geometry and measurement ones included.
+  - 1040A: the checkbox labels the `form` and `exemptions` records cite, such as
+    "c. Married filing separately…" and "Yourself 65 or over", are listed
+    `partly_cited`; the "Reimbursed Expenses" sentence is among them.
+  - Afrikaans page 252: the two worksheet cells are not listed. Each question
+    record cites its row, and its `printed_content` string restates every prompt
+    ("agter die heining? / behind the fence?", …), so each of the cells' words
+    is in a value that cites them. The words rule is met; a page heading and the
+    "Naam | Name" and "Datum | Date" labels on that page are listed
+    `partly_cited`.
+- The table places newly `uncited` are header rows, grade-number rows, "x" and
+  "✓" marks and spanning "TERM 1" rows that the answers turned into keys,
+  booleans or nothing.
+- Most `partly_cited` entries miss only punctuation, not words. Counted again
+  with words that hold no letter or number left out (`|`, `:`, `•`, `>`, dot
+  leaders), then also comparing only letters and numbers (so "Rhodes," matches
+  an answer's "Rhodes" and "1:" a "1"):
+
+  | Run                             | As designed | No-letter words left out | Letters and numbers only |
+  | ------------------------------- | ----------: | -----------------------: | -----------------------: |
+  | `afrikaans_math_grade_1_term_1` |         413 |                      320 |                      308 |
+  | `caps_english_hl_grade_3_fs_v2` |          87 |                       43 |                       43 |
+  | `gpf_math`                      |          91 |                        1 |                        1 |
+  | `gpf_reading`                   |         258 |                      238 |                        1 |
+  | Pulaar teacher's guide          |         444 |                      149 |                      131 |
+  | `irs_pub1_arabic`               |          10 |                       10 |                        0 |
+  | `math_wolof_OA_fixed`           |          64 |                       44 |                        0 |
+  | `mobayes`                       |          53 |                       53 |                       16 |
+
+  What stays under the narrowest count is printed labels the answers drop or
+  turn into numbers: "Semaine", "Jour", "Leçon" in the Pulaar running heads,
+  "WEEK", "DAG", "DAY" in Afrikaans, "Time:" and "Minimum" in CAPS, "Dr:" and
+  "Pt:" in MoBayes, and the 1040A checkbox labels.
+
+- The user chose to compare letters and numbers only. `comparison_words` now
+  keeps only each word's letters, marks and numbers (Unicode categories `L`,
+  `M`, `N`) and leaves out a word with none, and coverage joins the citing
+  texts' words the same way. Rerun on the same change:
+  - The built cases above give the same lists.
+  - Coverage from the 18 saved runs: each run lists exactly the "Letters and
+    numbers only" count above beside its unchanged `uncited` and `left_out`
+    places, and still no place the old coverage listed is lost. Wolof lists its
+    24 header rows and nothing cited in part; `imnci`, `irs_pub1_arabic` and
+    `irs_pub1_chinese_simplified` list nothing new; 1040A still lists its 12
+    checkbox labels.
+  - `tests/pydelity/projecting`, `tests/pydelity/report` and
+    `tests/pydelity/pipeline` on the patched copy: 64 passed, 2 failed, as
+    before. `merging.py` and `validators.py` doctests: 13 passed.
+
+- `just docs-reference` then `just lint-markdown`:
+  `reference/domain-coverage-json.md` changes (the file and `sections[]`
+  docstrings); markdownlint passes.
+- `git diff -U0` grepped for process words: none. `schema_version` stays as it
+  was.
+
+**Implementation Notes**
+
+- `MergedAnswers.cited` is replaced by `covering` and `texts`, not kept beside
+  them as the design's Interfaces section says. Nothing read `cited` once
+  `coverage_sections` took `covering`, so keeping it would leave a field no code
+  reads.
+- `texts` holds each string and number of `value` as text, in pre-order, with
+  the places that cite it (`_value_citations`). Numbers are written as
+  `json.dumps` gives them; booleans and nulls hold no text.
+- `comparison_words` (`projecting/validators.py`) gives a text's words for the
+  rule: each line's list marker dropped, split at whitespace, each word cut to
+  its letters, marks and numbers, words with none left out. It sits beside
+  `comparison_form`. Marks are kept with letters so scripts whose vowel signs
+  are marks keep them.
+- The design compares each word in `comparison_form`, punctuation included. The
+  user chose letters and numbers only after the saved-run counts above, so
+  `_Coverage.forms` holds each text's words joined, and the module docstring,
+  `DomainCoverageFile` and the projection guide say how words are compared.
+- `coverage_sections` takes `covering`, `markers` and `texts` in place of
+  `cited`, so it has seven inputs; its `noqa: PLR0913` names why.
+- `report/html.py` adds `partly_cited` to `_UNCITED_REASONS` beside
+  `_coverage_reason`, since the projection section counts listed places by
+  reason. Without it every report with a place cited in part failed.
+- The projection guide's coverage section now states the table rule, the words
+  rule and the five reasons.
+
 ### DEV-016 — Projection issue `section_uncited`
 
-`Status`: `PENDING` `Depends On`: `DEV-015` `Acceptance`: `AC-035`
+`Status`: `DONE` `Depends On`: `DEV-015` `Acceptance`: `AC-035`
 
 **Goal**
 
@@ -1231,6 +1359,100 @@ window answers writes them with no request.
 `uv run --locked pytest tests/pydelity/projecting tests/pydelity/pipeline`;
 `just lint-python`; `just docs-reference`; a projection re-merge on built
 answers showing the issue in `domain.json`.
+
+Run from the repository root on `e194b13` plus the uncommitted DEV-015 and
+DEV-016 changes. The user approved the name `section_uncited`.
+
+- `just lint-python`: ruff passes; `ty` reports the same 14 diagnostics as after
+  DEV-005, all in tests.
+  `uv run --locked interrogate examples scripts src tests`: 100%.
+- `uv run --locked pytest --doctest-modules` on `utils/text.py`,
+  `projecting/projection.py`, `proposing/domain_schema.py` and `review.py`: 3
+  passed.
+- `tests/pydelity/projecting`, `report`, `pipeline`, `proposing` and `utils` on
+  the scratch copy of `tests/` patched as in DEV-005: 84 passed, 32 failed;
+  against `e194b13`'s `src`, 113 passed, 3 failed (the DEV-013 pair and the
+  DEV-011 test). With only the `_section_uncited` call taken out of a scratch
+  copy of this `src`, the result is the same 3 failures. So the 29 new failures
+  come only from the new issues: each of those tests pins projection's issue
+  list (`domain.issues == []`, an exact list of names or messages, one issue
+  unpacked) or its count in `report.html` or `run.json`. For Tester:
+  - `test_projection.py`:
+    `test_a_failing_answer_is_sent_back_and_kept_with_its_failures_listed`,
+    `test_a_heading_copied_into_each_record_holding_its_list_passes_and_cites_it`,
+    `test_a_kept_proposal_with_an_unknown_type_name_is_filled_without_an_error`,
+    `test_a_null_from_one_window_gives_way_to_a_value_from_the_other`,
+    `test_a_nullable_record_with_a_wrong_value_is_resolved_and_listed_where_it_fails`,
+    `test_a_quote_may_be_a_list_marker_or_a_leading_number_with_or_without_the_rest`,
+    `test_a_record_under_any_of_is_labeled_with_the_kind_whose_required_fields_it_has`,
+    `test_a_schema_with_recursion_and_any_of_is_filled_and_left_unchanged` (both
+    providers),
+    `test_a_value_at_another_node_than_its_unit_s_is_kept_where_the_answer_puts_it`,
+    `test_a_value_copied_from_a_page_tab_cites_it_and_records_citing_a_tab_stay_apart`,
+    `test_a_window_holding_marks_printed_at_its_page_s_end_follows_the_earlier_section`,
+    `test_a_window_inside_keyed_records_gives_their_key_and_not_their_required_fields`,
+    `test_answers_for_one_grade_merge_and_rows_of_one_table_keep_the_answer_s_order`,
+    `test_every_property_of_an_open_record_is_checked_and_resolved`,
+    `test_every_record_gets_the_empty_values_of_the_required_properties_no_answer_gave`,
+    `test_furniture_placed_by_its_own_entry_is_sent_once_and_is_context_on_its_pages`,
+    `test_items_follow_the_units_they_start_in_and_not_a_heading_cited_from_context`,
+    `test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answer_has`,
+    `test_items_of_two_record_kinds_from_both_windows_are_merged_in_reading_order`,
+    `test_lists_of_values_from_several_windows_are_combined_in_reading_order`,
+    `test_records_one_answer_gives_with_one_key_stay_two_and_a_later_one_joins_the_first`,
+    `test_records_without_an_object_type_get_citations_and_their_copies_resolve`,
+    `test_steps_keyed_by_name_in_one_window_and_by_position_in_another_are_kept_apart`,
+    `test_steps_of_a_record_whose_kinds_key_them_differently_are_told_apart_by_places`,
+    `test_the_verifier_s_correction_is_kept_only_when_it_passes_every_check`,
+    `test_windows_that_fill_nothing_are_listed_and_the_domain_is_the_root_s_empty_value`.
+  - `report/test_html.py::test_report_shows_projection_s_domain_coverage_and_review_issues`.
+  - `pipeline/test_runner.py::test_run_json_records_each_step_its_pages_cost_and_review_issues`.
+- A scratch test on the scratch copy, with the `grades_pdf` fixture and the
+  answers of
+  `test_project_fills_the_schema_without_pausing_and_load_drops_a_stale_domain`:
+  `project` writes two `section_uncited` issues in `domain.json`, for "Grades"
+  (`u-p0000-001` and the header row `u-p0000-002/r0`, `uncited`, page index 0)
+  and "Notes" (`u-p0001-001` `uncited`, `u-p0001-002` `partly_cited`, page index
+  1), one for each coverage section with a place not left out. After
+  `domain.json` and `domain_coverage.json` are deleted, `project` again sends no
+  request and writes the same two issues.
+- Built coverage sections passed to `_section_uncited`: a section listing only a
+  `left_out` place gets no issue; a mixed section's issue leaves the `left_out`
+  place out of `places` and `pages` and takes `page_index` from its first listed
+  place; the text before the first heading gets `unit` `None`, an empty
+  `heading_path` and the message "…lists 1 place of the text before the first
+  heading on page 1…".
+- Issues the saved runs would get, from coverage rebuilt as in DEV-015:
+  Afrikaans 151, Pulaar teacher's guide 128, `gpf_math` 31, Wolof 24,
+  `gpf_reading` 13, both CAPS runs 6, 1040A 3, MoBayes 1, `imnci` 0 (its one
+  section lists only `left_out` places). Most Afrikaans and Pulaar sections are
+  listed for running-head labels ("WEEK", "DAG"; "Semaine", "Jour", "Leçon")
+  their records cite but do not give.
+- `just docs-reference` then `just lint-markdown`: `projection-checks.md` gains
+  the `section_uncited` entry, every page that lists `ReviewIssue` gains the
+  name and its `details`, and `domain-json.md` the `issues` docstring;
+  markdownlint passes.
+- `git diff -U0` grepped for process words: none. `schema_version` values stay
+  as they were.
+
+**Implementation Notes**
+
+- `_section_uncited` (`projecting/projection.py`) builds the issues from the
+  coverage sections; `_write_outputs` builds the sections once, before
+  `domain.json`, and writes the same ones to `domain_coverage.json`. The issues
+  follow `merged.issues` in `domain.json`'s `issues`.
+- `details.places` and `details.pages` hold only the places not left out, since
+  those are the ones the issue is about. The message gives their count.
+- The message names the files: "section_uncited: domain_coverage.json lists N
+  places of the section 'A > B' on pages … that domain.json cites in part or not
+  at all". A section whose heading path is empty is named by its unit, as
+  `section_left_out` does.
+- `_page_span` moved from `proposing/domain_schema.py` to `utils/text.py` as
+  `page_span`, so both issues say their pages the same way.
+- `report.html` shows the issue's `places` as links, as for `window_uncited`;
+  only `_projection_place`'s docstring changed.
+- The guides say a `section_uncited` issue has a page (`outputs.md`) and show
+  one for the tax form's dependents' section (`projection.md`).
 
 ### DEV-018 — Every check failure says whether it is strict
 

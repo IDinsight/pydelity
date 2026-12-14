@@ -140,6 +140,7 @@ from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic, write_text_atomic
 from pydelity.utils.fingerprints import fingerprint
 from pydelity.utils.pdf import PdfInfo
+from pydelity.utils.text import page_span
 
 # What the error for an edited ``schema_proposed.json`` that cannot be used adds.
 _EDITED_WAYS_ON = (
@@ -469,7 +470,7 @@ def _left_out_issues(
                 },
                 item_id=None,
                 message=f"section_left_out: the schema leaves out the section "
-                f"{heading!r} {_page_span(found)}, with {reason}",
+                f"{heading!r} {page_span(found)}, with {reason}",
                 page_index=found[0] if found else None,
                 step="schema",
             )
@@ -525,36 +526,6 @@ def _outcome(
         passed=verdict.passed,
         problems=verdict.problems,
     )
-
-
-def _page_span(pages: Sequence[int]) -> str:
-    """Say which pages a message is about, counted from 1.
-
-    Parameters
-    ----------
-    pages
-        Sorted page indexes, from 0.
-
-    Returns
-    -------
-    str
-        The first and last page, the one page, or ``on no page``.
-
-    Examples
-    --------
-    >>> _page_span([2, 3, 4])
-    'on pages 3 to 5'
-    >>> _page_span([7])
-    'on page 8'
-    >>> _page_span([])
-    'on no page'
-    """
-
-    if not pages:
-        return "on no page"
-    if pages[0] == pages[-1]:
-        return f"on page {pages[0] + 1}"
-    return f"on pages {pages[0] + 1} to {pages[-1] + 1}"
 
 
 def _pages_as_text_issues(

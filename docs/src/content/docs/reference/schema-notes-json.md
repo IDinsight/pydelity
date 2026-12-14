@@ -172,10 +172,10 @@ A problem a person should review.
   `form_fields`, `text_dropped`, `text_added`, `text_outside_box`,
   `images_dropped` or `no_matching_label` or one of `shape`, `places`,
   `citations`, `verbatim` or one of `values_differ`, `domain_invalid`,
-  `window_uncited` or one of `keywords`, `keys`, `printed_keys`, `verbatim`,
-  `enums`, `other_text`, `sections`, `parts`, `paths`, `reach` or
-  `section_left_out` or one of `labels`, `regions`, `rotation`,
-  `page_numbering`, `artifacts`, `writing_direction`, `languages`,
+  `window_uncited`, `section_uncited` or one of `keywords`, `keys`,
+  `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`, `parts`,
+  `paths`, `reach` or `section_left_out` or one of `labels`, `regions`,
+  `rotation`, `page_numbering`, `artifacts`, `writing_direction`, `languages`,
   `artifact_label` or one of `rotation_differs`, `page_number_differs` or
   `pages_as_text` or one of `translations`, `plain_versions` or `verifier`;
   required): What found the problem: a check, a hint or another source. `step`
@@ -198,7 +198,10 @@ A problem a person should review.
   the first and last page indexes it covers (`pages`). A `section_left_out`
   issue gives the section's heading `unit`, its `heading_path`, the sorted page
   indexes of its heading and content (`pages`) and the `reason` the answer gives
-  for leaving it out.
+  for leaving it out. A `section_uncited` issue gives the section's heading
+  `unit`, `None` for the text before the first heading, its `heading_path`, and
+  the IDs and sorted page indexes of the places the coverage report lists for
+  it, other than those left out (`places`, `pages`).
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
 - `message` (string; required): What is wrong.

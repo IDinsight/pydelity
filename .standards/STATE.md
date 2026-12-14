@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`DEV-014 is done; continue with DEV-015 (coverage counts table cells through copies and quotes; partly_cited)?`
+`DEV-016 is done; continue with DEV-018 (every check failure says whether it is strict)?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

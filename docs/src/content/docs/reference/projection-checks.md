@@ -282,6 +282,17 @@ this. Its `details` hold the `window`'s ID and the window's units as `places`.
 The coverage report also lists each of these units that no other answer cites,
 as `uncited`.
 
+### `section_uncited`
+
+A section of the outline, or the text before the first heading, for which the
+coverage report lists a place that `domain.json` cites in part or not at all.
+Places the notes leave out are not counted, since the domain schema chose to
+leave them out. Nothing is sent back for this. Its `details` hold the section's
+heading `unit`, `null` for the text before the first heading, its
+`heading_path`, and the IDs and sorted page indexes of the places listed
+(`places`, `pages`). The issue is on the first page of its first listed place. A
+re-merge from the saved answers writes these issues again, with no request.
+
 ### `verifier`
 
 A problem projection's verifier found in a window's answer whose correction is

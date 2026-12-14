@@ -24,7 +24,9 @@ answer when it passes every check, and the problems it found are otherwise revie
 issues.
 
 The kept answers are then merged in window order and written to ``domain.json``,
-then ``domain_coverage.json`` lists what nothing in ``domain.json`` cites. Both are
+then ``domain_coverage.json`` lists what ``domain.json`` cites in part or not at all.
+Each section it lists a place for, other than a place the notes leave out, is a
+``section_uncited`` review issue in ``domain.json``. Both are
 used as they are when ``domain.json``'s fingerprint matches, the coverage report
 describes that ``domain.json``, ``overwrite`` is not set, and while the verifier is on,
 a verifier reviewed every answer. ``domain.json``'s fingerprint covers
@@ -88,6 +90,7 @@ from pydelity.projecting.prompts import (
     window_request,
 )
 from pydelity.projecting.schemas import (
+    CoverageSection,
     DomainCoverageFile,
     DomainFile,
     DomainInputs,
@@ -116,6 +119,7 @@ from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
 from pydelity.utils.fingerprints import fingerprint
 from pydelity.utils.prompts import PromptPair
+from pydelity.utils.text import page_span
 from pydelity.verifying.prompts import json_line
 
 # The characters of the answer form of a schema the domain schema has yet to
@@ -500,6 +504,60 @@ def _saved_output[OutputT: DomainCoverageFile | DomainFile](
     return None
 
 
+def _section_uncited(sections: Sequence[CoverageSection]) -> list[ReviewIssue]:
+    """List each section whose content ``domain.json`` cites in part or not at all.
+
+    Parameters
+    ----------
+    sections
+        The coverage report's sections, from `coverage_sections`.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        One ``section_uncited`` issue for each section that lists a place for a reason
+        other than ``left_out``, in the report's order. Its ``details`` give the
+        section's heading ``unit``, its ``heading_path``, and those places' IDs and
+        sorted pages. It is on the first page of its first such place and names no
+        item. Its message names the section by its heading path, or as the text
+        before the first heading.
+    """
+
+    issues = []
+    for section in sections:
+        # The domain schema chose to leave out a place the notes leave out.
+        listed = [place for place in section.places if place.reason != "left_out"]
+        if not listed:
+            continue
+        pages = sorted({page for place in listed for page in place.pages})
+        if section.unit is None:
+            name = "the text before the first heading"
+        else:
+            heading = " > ".join(section.heading_path) or section.unit
+            name = f"the section {heading!r}"
+        count = len(listed)
+        noun = "1 place" if count == 1 else f"{count} places"
+        issues.append(
+            ReviewIssue(
+                check="section_uncited",
+                details={
+                    "heading_path": section.heading_path,
+                    "pages": pages,
+                    "places": [place.place for place in listed],
+                    "unit": section.unit,
+                },
+                item_id=None,
+                message=(
+                    f"section_uncited: domain_coverage.json lists {noun} of {name} "
+                    f"{page_span(pages)} that domain.json cites in part or not at all"
+                ),
+                page_index=listed[0].pages[0] if listed[0].pages else None,
+                step="projection",
+            )
+        )
+    return issues
+
+
 def _settings(config: Config) -> ProjectionSettings:
     """Collect the projection settings that its answers depend on.
 
@@ -720,13 +778,23 @@ def _write_outputs(
             ),
         ]
 
+    # Coverage is found first, so each section it lists is a review issue.
+    sections = coverage_sections(
+        plan.document,
+        covering=merged.covering,
+        markers=plan.markers,
+        placements=plan.placements,
+        places=plan.places,
+        texts=merged.texts,
+        windows=windows,
+    )
     translation = plan.document.translation
     domain = DomainFile(
         answers=records,
         domain_schema=schema,
         fingerprint=_domain_fingerprint(plan.inputs),
         inputs=plan.inputs,
-        issues=[*issues, *merged.issues],
+        issues=[*issues, *merged.issues, *_section_uncited(sections)],
         objects=merged.objects,
         projected_at=datetime.now(UTC),
         pydelity_version=version("pydelity"),
@@ -746,13 +814,7 @@ def _write_outputs(
         domain_fingerprint=domain.fingerprint,
         pydelity_version=version("pydelity"),
         schema_version=DOMAIN_COVERAGE_SCHEMA_VERSION,
-        sections=coverage_sections(
-            plan.document,
-            cited=merged.cited,
-            placements=plan.placements,
-            places=plan.places,
-            windows=windows,
-        ),
+        sections=sections,
         verbatim_retries=verbatim_retries(
             [
                 (window.id, answer_file)

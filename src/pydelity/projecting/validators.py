@@ -114,6 +114,10 @@ _TYPE_NAMES = {
 # Each run of whitespace, which the whitespace-free and comparison forms leave out.
 _WHITESPACE = re.compile(r"\s+")
 
+# The Unicode category groups of the characters coverage compares: letters, marks
+# and numbers.
+_WORD_CATEGORIES = frozenset("LMN")
+
 
 @dataclass(frozen=True)
 class _Nodes:
@@ -1732,6 +1736,45 @@ def comparison_form(text: str, *, markers: Sequence[str]) -> str:
         _WHITESPACE.sub("", _drop_marker(line.lstrip(), markers=markers))
         for line in lines
     )
+
+
+def comparison_words(text: str, *, markers: Sequence[str]) -> list[str]:
+    r"""Split a text into the words coverage compares.
+
+    Parameters
+    ----------
+    text
+        The text.
+    markers
+        The list markers ``document.json`` records, longest first, from
+        `entry_markers`.
+
+    Returns
+    -------
+    list[str]
+        The words of each line in order, split at whitespace after the text's Unicode
+        NFC normalization and the drop of the list marker that starts the line. Each
+        word keeps only its letters, marks and numbers, and a word with none of them,
+        such as ``|`` or a run of dots, is left out. A line's marker is never a word.
+
+    Examples
+    --------
+    >>> comparison_words("• Wash hands:\n(b) Dry | them...", markers=["(b)"])
+    ['Wash', 'hands', 'Dry', 'them']
+    """
+
+    words = []
+    for line in unicodedata.normalize("NFC", text).splitlines():
+        for word in _drop_marker(line.lstrip(), markers=markers).split():
+            # Punctuation and symbols are left out, so "Rhodes," matches "Rhodes".
+            kept = "".join(
+                character
+                for character in word
+                if unicodedata.category(character)[0] in _WORD_CATEGORIES
+            )
+            if kept:
+                words.append(kept)
+    return words
 
 
 def empty_values(value: JsonValue, *, schema: _Node) -> list[EmptyValue]:

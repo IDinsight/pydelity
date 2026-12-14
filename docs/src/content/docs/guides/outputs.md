@@ -360,15 +360,17 @@ because the request with the PDF was longer than the model's context window. Its
 `pages`. See the [domain schema checks](../../reference/schema-checks/)
 reference.
 
-**What projection found.** Projection's issues have `projection` as their
-`step`, no page and no item. They are the checks a window's answer still fails
-(`shape`, `places`, `citations` and `verbatim`), the fields that two windows'
-answers gave different values (`values_differ`), each part of `domain.json`'s
-value that doesn't fit the domain schema (`domain_invalid`), each window whose
-answer cites none of its units (`window_uncited`), and the problems projection's
-verifier found when its correction wasn't used (`verifier`). A check's issue
-gives the window in `details.window`, the JSON Pointer of the value in the
-answer in `details.pointer`, and the places it is about in `details.places`. A
+**What projection found.** Projection's issues have `projection` as their `step`
+and no item, and only a `section_uncited` issue has a page. They are the checks
+a window's answer still fails (`shape`, `places`, `citations` and `verbatim`),
+the fields that two windows' answers gave different values (`values_differ`),
+each part of `domain.json`'s value that doesn't fit the domain schema
+(`domain_invalid`), each window whose answer cites none of its units
+(`window_uncited`), each section with content that `domain.json` cites in part
+or not at all (`section_uncited`), and the problems projection's verifier found
+when its correction wasn't used (`verifier`). A check's issue gives the window
+in `details.window`, the JSON Pointer of the value in the answer in
+`details.pointer`, and the places it is about in `details.places`. A
 `values_differ` issue gives each value with its window in `details.values`, and
 a `domain_invalid` issue the JSON Pointer of the value in `domain.json`. See the
 [projection checks](../../reference/projection-checks/) reference, which gives

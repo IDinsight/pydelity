@@ -106,9 +106,12 @@ type ProjectionCheckName = Literal["shape", "places", "citations", "verbatim"]
 
 # Projection's other review issues, found once every answer is merged and never sent
 # back: two answers that give one field different values, a part of the filled schema
-# that fails validation against the domain schema, and a kept answer that cites none
-# of its window's units.
-type ProjectionIssueName = Literal["values_differ", "domain_invalid", "window_uncited"]
+# that fails validation against the domain schema, a kept answer that cites none of
+# its window's units, and a section whose content the filled schema cites in part or
+# not at all.
+type ProjectionIssueName = Literal[
+    "values_differ", "domain_invalid", "window_uncited", "section_uncited"
+]
 
 # The domain schema's checks on each answer, in the order they run: on a proposed
 # schema and its mapping of the document, or on a mapping of the document to a schema
@@ -272,7 +275,11 @@ class ReviewIssue(_Output):
     and the first and last page indexes it covers (``pages``). A
     ``section_left_out`` issue gives the section's heading ``unit``, its
     ``heading_path``, the sorted page indexes of its heading and content
-    (``pages``) and the ``reason`` the answer gives for leaving it out."""
+    (``pages``) and the ``reason`` the answer gives for leaving it out. A
+    ``section_uncited`` issue gives the section's heading ``unit``, ``None`` for the
+    text before the first heading, its ``heading_path``, and the IDs and sorted page
+    indexes of the places the coverage report lists for it, other than those left
+    out (``places``, ``pages``)."""
 
     item_id: str | None
     """The item the problem is about, or ``None`` when no single item applies."""

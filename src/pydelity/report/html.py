@@ -140,10 +140,11 @@ _TEXT_COMPARISON = {
     "text_layer_mismatch": "no, the stored text shares too little with the items' text",
 }
 
-# Why nothing in ``domain.json`` cites a place, for projection's counts.
+# Why the coverage report lists a place, for projection's counts.
 _UNCITED_REASONS: dict[UncitedReason, str] = {
     "left_out": "left out by the notes",
     "not_placed": "placed by no entry",
+    "partly_cited": "sent in a window and cited in part",
     "uncited": "sent in a window and not cited",
     "unknown_path": "placed at a path the schema lacks",
 }
@@ -885,19 +886,20 @@ def _cost_section(record: RunRecord) -> str:
 
 
 def _coverage_reason(place: CoveragePlace) -> str:
-    """Say why nothing in ``domain.json`` cites a place.
+    """Say why nothing in ``domain.json`` cites a place, or cites all of it.
 
     Parameters
     ----------
     place
-        The uncited place.
+        The place listed.
 
     Returns
     -------
     str
         Plain text: the reason its entry gives for leaving it out, that no entry
         places it, the path its entry names that is no node of the domain schema, or
-        the window it was sent in and the path it was to fill.
+        the window it was sent in and the path it was to fill, with whether nothing
+        cites it or the values that cite it leave out some of its words.
     """
 
     path = place.path or "the root"
@@ -907,6 +909,11 @@ def _coverage_reason(place: CoveragePlace) -> str:
         return "no entry of the notes places it"
     if place.reason == "unknown_path":
         return f"its entry names {path}, which is no node of the domain schema"
+    if place.reason == "partly_cited":
+        return (
+            f"sent in window {place.window} to fill {path}, and the values that cite "
+            "it leave out some of its words"
+        )
     return f"sent in window {place.window} to fill {path}, and nothing cites it"
 
 
@@ -2290,6 +2297,7 @@ def _projection_place(issue: ReviewIssue) -> str:
 
     A check's issue names them in ``details`` as ``window``, ``pointer`` and
     ``places``, a ``window_uncited`` issue its ``window`` and the window's units as
+    ``places``, a ``section_uncited`` issue the places the coverage report lists as
     ``places``, and a ``values_differ`` or ``domain_invalid`` issue names a
     ``pointer`` into ``domain.json``'s value. A verifier issue names its ``window``
     and, in ``ref``, a JSON Pointer into that window's answer, or a place.

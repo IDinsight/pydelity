@@ -10,8 +10,9 @@ the content of `document.json` and writes `domain.json`, which a program can
 read without `document.json`. Each object in it says which places in the
 document its content came from, with their pages. Projection also writes a
 coverage report, `domain_coverage.json`. It lists the content that nothing in
-`domain.json` cites, the answers sent back because a copied string did not match
-the document, and the fields that two answers gave different values.
+`domain.json` cites, or cites only in part, the answers sent back because a
+copied string did not match the document, and the fields that two answers gave
+different values.
 
 Projection sends the document's text, not the PDF. The model names the places it
 copies, and pydelity copies their text. If you turn on projection's verifier, a
@@ -144,9 +145,18 @@ any conflicts. Cited places link to their unit cards. See the
 ## The coverage report
 
 `domain_coverage.json` lists, section by section, each place of the reading flow
-whose content nothing in `domain.json` cites. A place counts as cited when a
-value cites it or a place that holds it, so a cited table row covers its cells.
-Each listed place gives its text, its pages and one of four reasons:
+whose content nothing in `domain.json` cites, or cites only in part. A place
+counts as cited when a copied or quoted string cites it or a place that holds
+it, so a quoted table row covers its cells. A record's own citations count too,
+except for a table, a table row or a table cell: a record that cites a whole
+table doesn't cover the cells no value copies or quotes. A cited place is cited
+only in part when one of its words is in none of the strings and numbers that
+cite it, a place inside it or a place holding it. Words are compared by their
+letters and numbers only, with the list marker that starts a line left out, so
+"Rhodes," in the PDF matches "Rhodes" in a value, and a "|" or a run of dots is
+never a word. The texts are joined first, so two quotes that split one word
+between them still cover it. Each listed place gives its text, its pages and one
+of five reasons:
 
 - `left_out`: the notes leave its section, unit or box out, and `entry_reason`
   gives their reason
@@ -154,6 +164,8 @@ Each listed place gives its text, its pages and one of four reasons:
 - `unknown_path`: its entry's `path` names no node of the domain schema
 - `uncited`: it was sent to be filled, in the `window` named, and nothing cites
   it
+- `partly_cited`: it was sent to be filled, in the `window` named, and the
+  values that cite it leave out some of its words
 
 In the tax form, nothing cites the total exemptions line in the dependents'
 section:
@@ -172,8 +184,19 @@ section:
 
 The report lists a whole unit when nothing in it is cited. Otherwise it lists
 the unit's uncited list entries, or for a table, its uncited rows and the
-uncited cells of a row that has a cited cell. Places with no printed text are
-left out, and so is page furniture.
+uncited cells of a row that has a cited cell. A place cited only in part is
+listed alone, without its parts. Places with no printed text are left out, and
+so is page furniture.
+
+Each section the report lists a place for, other than a place the notes leave
+out, is also a `section_uncited` issue on the review list, on the first page of
+its first listed place. Nothing is sent back for it. Its `details` give the
+section's heading `unit`, its `heading_path`, and the listed places and their
+pages. In the tax form, the dependents' section would read:
+
+```text
+  projection: section_uncited: domain_coverage.json lists 1 place of the section '1040A U.S. Individual Income Tax Return (Less than $10,000 total income) > 14. DEPENDENTS OTHER THAN THOSE CLAIMED IN ITEM 13.' on page 2 that domain.json cites in part or not at all
+```
 
 The report also lists, in `verbatim_retries`, each answer sent back because a
 copied string differed from the text it cites, and in `conflicts`, each field
