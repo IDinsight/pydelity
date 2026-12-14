@@ -12,11 +12,14 @@ page. They compare the reading order with the writing direction the survey found
 the page furniture the survey found with items of role artifact, and the page's
 fillable form fields with its field items. On a page with a readable text layer, two
 more hints compare the items' text with it, as runs of three characters, to find
-text the answer dropped or added in any script. The last hint lists the images the
-PDF places inside a table that no figure item covers. These measurements can be
-wrong, and the model's reading of the page image decides. A hint difference never
-sends an answer back. The page file records it, and the review list shows it unless a
-verifier passed the page or its correction was kept.
+text the answer dropped or added in any script. A piece of the answer's text with a
+part in parentheses, such as a word followed by its ruby reading, is compared either
+whole or with each part in parentheses on its own, whichever matches the text layer
+better, since a PDF can store a reading as a line of its own. The last hint lists the
+images the PDF places inside a table that no figure item covers. These measurements
+can be wrong, and the model's reading of the page image decides. A hint difference
+never sends an answer back. The page file records it, and the review list shows it
+unless a verifier passed the page or its correction was kept.
 
 The checks and hints use positions, names, Unicode forms and values only, never word
 lists, and assume no writing direction other than the page's own. Each returns every
@@ -26,6 +29,8 @@ message and in ``details["item_ref"]``.
 """
 
 # Standard Library
+import re
+
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from itertools import pairwise
@@ -118,6 +123,9 @@ _MIN_TRIGRAMS = 3
 # The profile's catch-all label, which every profile has.
 _OTHER_LABEL = "other"
 
+# A part of a line in parentheses, ASCII or full-width, with no parentheses inside it.
+_PARENTHESIZED = re.compile(r"\(([^()]*)\)|\uff08([^\uff08\uff09]*)\uff09")
+
 # Checks an answer, or compares it with a hint, using the page's context and its text
 # layer, and returns every failure or difference found.
 type Check = Callable[[PageAnswer, PageContext, PageText], list[CheckFailure]]
@@ -155,25 +163,29 @@ def _answer_lines(answer: PageAnswer) -> list[tuple[str, str]]:
     return lines
 
 
-def _answer_trigrams(answer: PageAnswer) -> Counter[str]:
+def _answer_trigrams(answer: PageAnswer, stored: Counter[str]) -> Counter[str]:
     """Count the three-character runs of all of the answer's text.
 
     Parameters
     ----------
     answer
         The model's answer.
+    stored
+        The runs of the page's text layer, from `_stored_trigrams`, which decide how
+        each piece with a part in parentheses is read.
 
     Returns
     -------
     Counter[str]
         The runs of every item's text, entries, cells, field prompts and values,
-        figure text and formula text, each piece compared on its own.
+        figure text and formula text, each piece compared on its own and read as
+        `_piece_trigrams` decides.
     """
 
     total: Counter[str] = Counter()
     for item in answer.items:
         for piece in _item_text(item).split("\n"):
-            total += trigrams(comparison_form(piece))
+            total += _piece_trigrams(piece, stored=stored)
     return total
 
 
@@ -464,6 +476,26 @@ def _figure_cell_problem(
     return None
 
 
+def _found_share(runs: Counter[str], available: Counter[str]) -> float:
+    """Measure the share of some runs that are available.
+
+    Parameters
+    ----------
+    runs
+        The runs to look for.
+    available
+        The runs on the other side.
+
+    Returns
+    -------
+    float
+        The share of the runs found, from 0 to 1; 0 when there are no runs.
+    """
+
+    total = runs.total()
+    return (runs & available).total() / total if total else 0.0
+
+
 def _has_text(item: AnswerItem) -> bool:
     """Tell whether an item holds any text, and so needs a language.
 
@@ -697,6 +729,50 @@ def _matching_labels(item: AnswerItem, labels: Sequence[Label]) -> list[Label]:
     ]
 
 
+def _piece_trigrams(piece: str, *, stored: Counter[str]) -> Counter[str]:
+    """Count a piece of answer text's runs, read whole or split at its parentheses.
+
+    A piece with a part in parentheses, such as a word followed by its ruby reading,
+    has two forms. One is the whole piece. The other is the text outside the
+    parentheses, joined, and each part in parentheses on its own, so no run spans a
+    parenthesis. The split form is used when a larger share of its runs is in the
+    text layer, such as when the PDF stores the reading as a line of its own.
+    Otherwise, and for a piece with no parentheses, the whole piece is used, so no run
+    is counted twice.
+
+    Parameters
+    ----------
+    piece
+        One line of the answer's text.
+    stored
+        The runs of the page's text layer, from `_stored_trigrams`.
+
+    Returns
+    -------
+    Counter[str]
+        The runs of the form chosen.
+
+    Examples
+    --------
+    >>> stored = _stored_trigrams([StoredLine("Reiwa", (0, 0, 9, 9)),
+    ...     StoredLine("reading", (0, 9, 9, 18))])
+    >>> sorted(_piece_trigrams("Reiwa (reading)", stored=stored))
+    ['adi', 'din', 'ead', 'eiw', 'ing', 'iwa', 'rea', 'rei']
+
+    The whole piece would also have ``war`` and ``are``, which span the parenthesis.
+    The text layer has neither, so the split form is used.
+    """
+
+    whole = trigrams(comparison_form(piece))
+    parts = _split_at_parentheses(piece)
+    if len(parts) == 1:
+        return whole
+    split = sum((trigrams(comparison_form(part)) for part in parts), Counter())
+    if _found_share(split, stored) > _found_share(whole, stored):
+        return split
+    return whole
+
+
 def _place_cells(table: Table) -> tuple[list[int], list[str]]:
     """Lay a table's cells on a grid, as HTML does, and measure each row.
 
@@ -800,6 +876,62 @@ def _shorten(text: str) -> str:
     if len(line) <= _LINE_SHOWN_CHARS:
         return line
     return line[: _LINE_SHOWN_CHARS - 3] + "..."
+
+
+def _split_at_parentheses(piece: str) -> list[str]:
+    """Split a line into its text outside parentheses and each part inside them.
+
+    Only parentheses that hold no other parentheses are split at, ASCII ``( )`` or
+    full-width (U+FF08 and U+FF09).
+
+    Parameters
+    ----------
+    piece
+        One line of text.
+
+    Returns
+    -------
+    list[str]
+        The text outside the parentheses, joined, then each part in parentheses in
+        order; just the piece when it has none.
+
+    Examples
+    --------
+    >>> _split_at_parentheses("Reiwa\uff08reading\uff09 era")
+    ['Reiwa era', 'reading']
+    >>> _split_at_parentheses("no parentheses")
+    ['no parentheses']
+    """
+
+    inside: list[str] = []
+
+    def _keep(match: re.Match[str]) -> str:
+        inside.append(match.group(1) or match.group(2) or "")
+        return ""
+
+    outside = _PARENTHESIZED.sub(_keep, piece)
+    return [outside, *inside] if inside else [piece]
+
+
+def _stored_trigrams(text_lines: Sequence[StoredLine]) -> Counter[str]:
+    """Count the runs of a page's text-layer lines, read forward and reversed.
+
+    Parameters
+    ----------
+    text_lines
+        The page's text-layer lines, with their grid boxes.
+
+    Returns
+    -------
+    Counter[str]
+        For each run, the larger of its counts in the lines read forward and in the
+        lines read reversed, since some PDFs store right-to-left text reversed.
+    """
+
+    forms = [comparison_form(line.text) for line in text_lines]
+    forward = sum((trigrams(form) for form in forms), Counter())
+    backward = sum((trigrams(form[::-1]) for form in forms), Counter())
+    return forward | backward
 
 
 def _table_problems(table: Table) -> list[str]:
@@ -1504,9 +1636,12 @@ def check_text_added(
     text_lines = page_text.lines
     if comparison_status(answer, context, text_lines) != "compared":
         return []
+    stored = _stored_trigrams(text_lines)
     answer_lines = _answer_lines(answer)
-    layer = sum(_layer_trigrams(text_lines, _answer_trigrams(answer)), Counter())
-    counted = [trigrams(comparison_form(line)) for _, line in answer_lines]
+    layer = sum(
+        _layer_trigrams(text_lines, _answer_trigrams(answer, stored)), Counter()
+    )
+    counted = [_piece_trigrams(line, stored=stored) for _, line in answer_lines]
     failures = []
     for index in _unmatched(counted, layer):
         ref, line = answer_lines[index]
@@ -1549,7 +1684,7 @@ def check_text_dropped(
     text_lines = page_text.lines
     if comparison_status(answer, context, text_lines) != "compared":
         return []
-    answer_trigrams = _answer_trigrams(answer)
+    answer_trigrams = _answer_trigrams(answer, _stored_trigrams(text_lines))
     layer = _layer_trigrams(text_lines, answer_trigrams)
     failures = []
     for index in _unmatched(layer, answer_trigrams):
@@ -1630,7 +1765,7 @@ def comparison_status(
         comparison_form(line.text) for line in text_lines
     ):
         return "no_text_layer"
-    answer_trigrams = _answer_trigrams(answer)
+    answer_trigrams = _answer_trigrams(answer, _stored_trigrams(text_lines))
     layer = sum(_layer_trigrams(text_lines, answer_trigrams), Counter())
     found = (answer_trigrams & layer).total()
     if found < _FOUND_SHARE * answer_trigrams.total():

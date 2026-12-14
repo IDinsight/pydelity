@@ -148,6 +148,17 @@ mistakes, punctuation, numbers and dot leaders. Do not translate, correct, sum u
 complete text, including text cut off at the edge of the page, and add no text that \
 is not on the page.
 
+Notation. Write notation as printed. A raised or lowered digit, sign or letter takes \
+its Unicode superscript or subscript form, such as 8², 10⁻², m³, CO₂ and aₙ, also when \
+it wraps onto the next line. A symbol keeps its own character, such as \u00d7, \
+\u2212, ±, √, ≤, °, π and ½, never a look-alike letter or a word spelled out. A \
+formula set apart from the text is a formula item, with its text as printed and its \
+LaTeX. Inline notation that has no Unicode form, such as a stacked fraction or a root \
+over an expression, is a formula item of its own, with its text as printed and its \
+LaTeX, between the text items before and after it. Ruby, a small reading printed \
+beside a word, goes in parentheses right after the word it belongs to, such as \
+令和\uff08れいわ\uff09, never as a line or an item of its own.
+
 Content. Fill only the fields an item's kind uses, and set the others to null:
 - text and code items fill text; code keeps its exact spacing and line breaks.
 - formula items fill text, as printed, and latex.

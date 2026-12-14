@@ -214,7 +214,7 @@ Run from the repository root on `8371cf2` plus the uncommitted changes to
 
 ### DEV-004 — Notation rule and ruby-aware text hints
 
-`Status`: `PENDING` `Depends On`: `DEV-002` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-002` `Acceptance`:
 `AC-007, AC-008, AC-009, AC-010`
 
 **Goal**
@@ -244,6 +244,37 @@ counts once, as today.
 `uv run --locked pytest tests/pydelity/extracting`; `just lint-python`; both
 prompts printed and the notation paragraph read; the text hints run on a small
 built answer and page text with ruby and superscripts, showing no differences.
+
+Run from the repository root on `948887f` plus the uncommitted changes to
+`src/pydelity/extracting/prompts.py` and `extracting/validators.py`:
+
+- `just lint-python`: ruff and interrogate pass; `ty` reports only DEV-002's 8
+  known diagnostics in `tests/pydelity/extracting/test_validators.py`.
+- `uv run --locked pytest --doctest-modules src/pydelity/extracting/validators.py src/pydelity/extracting/prompts.py`:
+  4 passed, the `_piece_trigrams` and `_split_at_parentheses` examples included.
+- `uv run --locked pytest tests/pydelity/extracting -q`: 56 passed, 11 failed,
+  the same 11 as after DEV-003. No new failure.
+- `_rules` printed for the extractor and the verifier: both carry the
+  "Notation." paragraph right after "Text.", with ², ⁻², ³, ₂, ₙ, ×, −, ±, √, ≤,
+  °, π, ½ and the ruby example `令和（れいわ）` printed as characters.
+- `check_text_added` and `check_text_dropped` on built answers and stored lines,
+  before (`validators.py` stashed) and after:
+  - answer `令和（れいわ）` against stored `令和` and `れいわ`: before,
+    `text_added` lists it; after, no difference.
+  - ASCII `(reiwa reading)` with the reading stored on its own line, `8²` and
+    `10⁻²` against stored `82` and `10-2`, `CO₂` against `CO2`, and
+    `(Rev. March 2024)` stored as printed: no difference before or after.
+  - an added line `Photosynthesis (in leaves) needs light` that the page does
+    not hold: `text_added` lists it before and after.
+- `git diff -U0 src` grepped for process words: none.
+
+**Implementation Notes**
+
+The text hints pick the split form only when a larger share of its runs is found
+in the stored lines than of the whole piece's runs, and keep the whole piece on
+a tie. A plain count of found runs ties on `令和（れいわ）` against stored
+`令和` and `れいわ`, because the runs that span the parenthesis are found in
+neither form, so the count could not choose the split form there.
 
 ### DEV-005 — Spelling guide
 
