@@ -6,9 +6,9 @@ Cycle: investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b
 # Development Plan
 
 `Cycle`: `investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b`
-`Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `false` `Status`:
-`PROPOSED` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
-`NONE`
+`Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -26,7 +26,7 @@ Cycle: investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b
 
 ### DEV-001 — Survey: printed page numbers need agreement; note and region rules
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-001, AC-002, AC-003`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-001, AC-002, AC-003`
 
 **Goal**
 
@@ -55,6 +55,32 @@ continuation notes and the whole-content region box rule. `PROBE_VERSION` and
 on fixture PDFs with printed page numbers, printing each page's printed number;
 both survey prompts printed and the new rules read. Grep changed shipped files
 for process words.
+
+Run from the repository root on `ecd02aa` plus the uncommitted changes to
+`src/pydelity/surveying/probe.py` and `src/pydelity/surveying/prompts.py`:
+
+- `uv run --locked pytest tests/pydelity/surveying -q`: 50 passed.
+- `just lint-python`: passed (ruff, ty, interrogate).
+- `probe_pdf` on every PDF in `tests/fixtures/pdfs/`, printing page numbers
+  taken from page text, before (changes stashed) and after: no difference;
+  `irs_w9_instructions.pdf` and its rotated copy keep 2 to 7 on page indexes 1
+  to 6.
+- `probe_pdf` on `data/math_wolof_OA_fixed.pdf` and
+  `data/guide_enseignant_lecture_tome1_ci_pulaar.pdf` (issue 14's PDFs, local
+  only), before and after: Wolof math goes from 16 numbered pages (2 or 3 on
+  page indexes 20 to 58) to none; the Pulaar guide loses the cover's 2023 and
+  keeps the 197 pages numbered 6 to 202.
+- `_SURVEY` read: the continuation-note rule names pages by page index from 0,
+  and the region rule asks for a box holding all of the region's content.
+  `survey_pdf` and `survey_range` send `_SURVEY`, and `verify_survey` sends
+  `_RULES`, so all three carry both rules.
+- `git diff -U0 src` grepped for process words: none.
+- `PROBE_VERSION` and `PROMPT_VERSION` unchanged at 1.
+
+**Implementation Notes**
+
+The agreement threshold is the private constant `_MIN_AGREEING_PAGES = 2` in
+`surveying/probe.py`.
 
 ### DEV-002 — Stored lines carry grid boxes and are read once per page
 
