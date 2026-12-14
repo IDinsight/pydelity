@@ -136,6 +136,7 @@ from pydelity.utils.answers import (
     load_answers,
     save_answer,
 )
+from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic, write_text_atomic
 from pydelity.utils.fingerprints import fingerprint
@@ -981,8 +982,9 @@ def _write_notes(
     if isinstance(answer_file, ProposalAnswerFile):
         kept = answer_file.kept
         schema = kept.domain_schema
-        failures = run_proposal_checks(
-            kept, document=document, printed=plan.pack.printed
+        failures = mark_kept(
+            run_proposal_checks(kept, document=document, printed=plan.pack.printed),
+            saved=answer_file.checks,
         )
         before_first_heading, parts, sections = (
             kept.before_first_heading,
@@ -995,7 +997,10 @@ def _write_notes(
             raise RuntimeError("a mapping needs the schema it maps")
         if answer_file is not None:
             kept = answer_file.kept
-            failures = run_mapping_checks(kept, document=document, schema=schema)
+            failures = mark_kept(
+                run_mapping_checks(kept, document=document, schema=schema),
+                saved=answer_file.checks,
+            )
             before_first_heading, parts, sections = (
                 kept.before_first_heading,
                 kept.parts,

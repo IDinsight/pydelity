@@ -1716,7 +1716,7 @@ The user approved the module name `src/pydelity/utils/check_retries.py`.
 
 ### DEV-020 — The retry rule in the other six steps
 
-`Status`: `PENDING` `Depends On`: `DEV-019` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-019` `Acceptance`:
 `AC-038, AC-039, AC-040, AC-041, AC-042`
 
 **Goal**
@@ -1733,7 +1733,10 @@ agent, the schema proposer and mapper, and the projector and its verifier.
 `assembling`, `translating`, `proposing` and `projecting`; the callers that
 record a kept answer's failures (`surveying/survey.py`,
 `verifying/verification.py`, `assembling/assembly.py`,
-`translating/translation.py`); `projecting/prompts.py` (`_CHECKED`).
+`translating/translation.py`); `projecting/prompts.py` (`_CHECKED`). Approved by
+the user beyond the design: the line in the extraction, page-break and schema
+prompts and in the assembly, schema and projection verifier prompts that says
+the model will be told what to fix.
 
 **Expected Outcome**
 
@@ -1757,12 +1760,90 @@ marks.
 projection window kept by the model, and a survey answer that still goes back
 until retries run out.
 
+Run from the repository root on `f48ef3b` plus the uncommitted DEV-020 changes.
+
+- `just lint-python`: ruff check and format pass. `ty` reports 32 diagnostics,
+  the same 32 as after DEV-019, all in tests.
+  `uv run --locked interrogate examples scripts src tests`: 100%.
+- `uv run --locked pytest --doctest-modules` on every changed module: 40 passed.
+- The whole `tests/` on a scratch copy patched as in DEV-005: 459 passed, 98
+  failed, against 461 passed, 96 failed with `f48ef3b`'s `src`. The two new
+  failures need updating, since each checks text this step changes on purpose:
+  - `tests/pydelity/surveying/test_survey.py::test_the_verifier_s_verdict_decides_the_kept_answer_and_its_issues[correction_kept]`
+    looks for the whole survey `retry_message`, opening line included, in the
+    verifier's message. The verifier message now has its own opening line before
+    the groups, as the design asks.
+  - `tests/pydelity/extracting/test_extraction.py::test_page_prompts_give_what_the_pdf_and_the_survey_say_as_hints`
+    checks that the page prompt ends with "you will be told what to fix if a
+    check fails." It now ends with "you will be told what the checks found if
+    one fails."
+- `pydelity.run` on the tests' text PDF against the stand-in provider
+  (`mock_providers`), with a region label not in the profile on every survey
+  answer and `check_retries` 2: 3 survey requests; both messages open "Your
+  answer is not yet well formed and complete." and hold the label failure in the
+  first group; the kept failure is strict, `retries_ran_out`, after 3 attempts,
+  and so is its review issue.
+- A script that runs agents on a stand-in model (`FunctionModel`, no provider
+  request), printing the requests made, each message sent back and the kept
+  failures' marks:
+  - the page-break judge on the tests' code and list pages, giving a
+    `continue_entry` into `p0006-002.1`, which has its own marker `1.`, twice: 2
+    requests; the message holds the joins failure in the second group; the kept
+    failure is `model_kept`; the log says the verdict was given again after the
+    model was told about it.
+  - the same verdict with `text_join` `repeat`: 3 requests; the first message
+    has both groups, the second only the strict `repeat` failure; on the kept
+    verdict the `repeat` failure is `retries_ran_out` and the marked-entry one
+    `model_kept`.
+  - the projector on window `section:u-p0026-002#2`, rebuilt from the saved
+    outputs patched in memory, giving its saved answer twice, which lacks a
+    required `assessment_heading` in 17 records whose places are all in the
+    window: 2 requests; the message holds the 17 in the second group; each kept
+    failure is `model_kept`; the `sent_back` record of attempt 1 has
+    `left_because` null on each.
+  - the projection verifier giving that answer as its correction twice: 2
+    requests; the message opens "Your correction does not pass every check. Give
+    the whole verdict again." and holds the second group; the log says the
+    correction is not applied.
+  - one page-break agent and its rule run twice for the marked-entry verdict: 2
+    requests in each run, so the second run's first verdict goes back again.
+- `just docs-reference` then `just lint-markdown`: no reference page changes;
+  markdownlint passes.
+- `git diff -U0` grepped for process words: none. Every `PROMPT_VERSION`,
+  `PROBE_VERSION` and `schema_version` stays as it was. Saved answers are
+  matched on the prompt version, so the prompt lines changed here do not stop a
+  run from reusing them.
+
 **Implementation Notes**
 
-A step that runs the checks again on a kept answer loaded from a saved answer
-file, such as assembly's chain and arbiter answers or a translation batch, has
-no rule object. It takes each failure's mark from the answer file's saved
-checks, matched by the same-failure test.
+- `RetryRule.decide(failures, kept=..., run=..., subject=...)` judges an answer
+  and writes its log line, so each step's output validator only raises
+  `ModelRetry` with its own message when the outcome is `sent_back`. It starts
+  the rule again when the run ID changes, so one rule per ask function covers
+  the retry after an uploaded PDF is lost and the text-form request after a
+  context-window error.
+- A step that runs the checks again on a kept answer loaded from a saved answer
+  file has no rule object. `mark_kept(failures, saved=...)` takes each failure's
+  mark from the answer file's saved checks, matched by the same-failure test,
+  else `retries_ran_out`. Assembly's plain, outline, decision and chain answers,
+  translation's batches and plain versions, the schema's proposal and mapping,
+  and projection's window answers use it. The survey and a chain joined from
+  windows pass no saved checks, since every failure there is strict.
+- `verifying/verification.py` needed no change. It records the failures that
+  `ask_model` returns, which now come from the rule, and a `no_content` verdict
+  has no pieces, so its checks pass.
+- A verifier's correction failures are empty when it gives no correction and
+  otherwise the rule's kept failures. Each `create_verifier_agent` takes the
+  step's word for what the model sees.
+- The group openings now say "even where your answer matches {shown}" and "Where
+  your answer matches {shown}, give that part of your answer again as it was",
+  since "whatever the two pages shows" read wrongly. Extraction's messages
+  change with them. No test pins those words.
+- The extraction, page-break and schema prompts and the assembly, schema and
+  projection verifier prompts now say the model will be told what the checks
+  found if one fails, as `_CHECKED` does, since a non-strict failure is not
+  always a mistake to fix. The survey and translation prompts keep "told what to
+  fix", since every failure there is strict.
 
 ### DEV-021 — The rule shows in the report and the reference pages
 

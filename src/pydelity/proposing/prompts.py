@@ -85,8 +85,8 @@ reading flow, such as running headers and page numbers."""
 
 # How the answer's checks are described to the model.
 _CHECKED = (
-    "Your answer is checked by code for consistency, and you will be told what to fix "
-    "if a check fails."
+    "Your answer is checked by code for consistency, and you will be told what the "
+    "checks found if one fails."
 )
 
 # What the mapping request gets.
@@ -170,7 +170,7 @@ of taste. Set corrected to null only when you cannot correct the answer.
 
 The checks the answer still fails come after it. Code runs them to test the answer's \
 form and consistency, and a correction must pass them. Your correction is checked by \
-code too, and you will be told what to fix if a check fails."""
+code too, and you will be told what the checks found if one fails."""
 
 # The version of the domain schema's prompts, which answers' fingerprints cover.
 PROMPT_VERSION = 1

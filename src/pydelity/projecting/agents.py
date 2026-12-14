@@ -1,15 +1,18 @@
 """Projection's agents, which fill a window of the document or review an answer.
 
 The projector's output validator first makes sure the answer is JSON: an answer holding
-``NaN`` or an infinity is sent back, and an answer that still holds one when no retries
-are left is not usable. It then runs every check on the answer. While retries remain,
-an answer that fails a check is sent back with a message listing every failure, and
-recorded as sent back. The answer given at the last allowed attempt is accepted as it
-is, and the caller keeps it with its failures listed.
+``NaN`` or an infinity is sent back, never compared with another answer, and an answer
+that still holds one when no retries are left is not usable. It then runs every check
+on the answer, and the request's `RetryRule` decides whether it goes back. While
+retries remain, an answer that fails a check is sent back with a message listing its
+strict failures and its new ones, and recorded as sent back, unless each of its
+failures is non-strict and was on the answer before. Such an answer, and the answer
+given at the last allowed attempt, are kept as they are, and the caller keeps them
+with their failures listed.
 
 The verifier's output validator runs every check on a verdict's correction, when it
-has one, and sends the verdict back while retries remain, recording the correction as
-sent back. A verdict whose correction still fails a check on the last attempt is
+has one, and the retry rule decides whether the verdict goes back, recording a
+correction sent back. A verdict whose correction is kept with a check failure is
 accepted as it is, and the caller keeps the answer.
 """
 
@@ -33,6 +36,7 @@ from pydelity.projecting.validators import retry_message
 from pydelity.providers.factory import structured_output
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import CheckFailure, ProjectionCheckName
+from pydelity.utils.check_retries import RetryRule, failure_groups
 from pydelity.utils.fingerprints import canonical_json
 
 # What is sent back for an answer that JSON cannot hold.
@@ -90,6 +94,7 @@ def create_projector_agent(  # noqa: PLR0913 - the request's parts and checks
     instructions: str,
     label: str,
     model: LedgerModel,
+    retry_rule: RetryRule[ProjectionCheckName],
     sent_back: list[SentBackAnswer],
 ) -> Agent[None, WindowAnswer]:
     """Create the agent that fills one window.
@@ -108,6 +113,8 @@ def create_projector_agent(  # noqa: PLR0913 - the request's parts and checks
         window section:u-p0003-001, projector``.
     model
         The model, wrapped for the projector and the window.
+    retry_rule
+        The request's retry rule, which decides whether an answer goes back.
     sent_back
         The list each answer sent back for failing a check is added to.
 
@@ -126,7 +133,7 @@ def create_projector_agent(  # noqa: PLR0913 - the request's parts and checks
 
     @created.output_validator
     def check_answer(run: RunContext[None], answer: WindowAnswer) -> WindowAnswer:
-        """Run the checks on an answer and ask for a corrected one if it fails any.
+        """Run the checks on an answer and send it back if the retry rule says so.
 
         Parameters
         ----------
@@ -138,14 +145,14 @@ def create_projector_agent(  # noqa: PLR0913 - the request's parts and checks
         Returns
         -------
         WindowAnswer
-            The answer, when it passes every check or no retries are left.
+            The answer, when it passes every check, gives only non-strict failures
+            that were on the answer before, or no retries are left.
 
         Raises
         ------
         ModelRetry
-            If the value holds ``NaN`` or an infinity, or the answer fails a check
-            and retries remain. On the last attempt, the first makes the answer
-            unusable.
+            If the value holds ``NaN`` or an infinity, or the retry rule sends the
+            answer back. On the last attempt, the first makes the answer unusable.
         """
 
         number = run.retry + 1
@@ -161,33 +168,16 @@ def create_projector_agent(  # noqa: PLR0913 - the request's parts and checks
             raise ModelRetry(_NOT_JSON) from error
 
         failures = checks(answer.value)
-        count = sum(len(found) for found in failures.values())
-        if not count:
-            logger.info(
-                "{label}: answer {number} passed the checks", label=label, number=number
-            )
-            return answer
-        for found in failures.values():
-            for failure in found:
-                logger.debug("  {message}", message=failure.message)
-        if run.last_attempt:
-            logger.info(
-                "{label}: answer {number} has {count} check failures and no retries "
-                "are left; the answer is kept and its failures are listed",
-                count=count,
-                label=label,
-                number=number,
-            )
-            return answer
-        logger.info(
-            "{label}: answer {number} has {count} check failures; asking the model to "
-            "fix them",
-            count=count,
-            label=label,
-            number=number,
+        ruling = retry_rule.decide(
+            failures,
+            kept="the answer is kept and its failures are listed",
+            run=run,
+            subject=f"{label}: answer",
         )
-        sent_back.append(_sent_back(failures, agent=PROJECTOR, run=run))
-        raise ModelRetry(retry_message(failures))
+        if ruling.outcome == "sent_back":
+            sent_back.append(_sent_back(failures, agent=PROJECTOR, run=run))
+            raise ModelRetry(retry_message(ruling.send_back))
+        return answer
 
     return created
 
@@ -199,6 +189,7 @@ def create_verifier_agent(  # noqa: PLR0913 - the request's parts and checks
     instructions: str,
     label: str,
     model: LedgerModel,
+    retry_rule: RetryRule[ProjectionCheckName],
     sent_back: list[SentBackAnswer],
 ) -> Agent[None, WindowVerifierVerdict]:
     """Create the agent that reviews a window's answer.
@@ -218,6 +209,8 @@ def create_verifier_agent(  # noqa: PLR0913 - the request's parts and checks
         window section:u-p0003-001, verifier``.
     model
         The model, wrapped for the verifier and the window.
+    retry_rule
+        The request's retry rule, which decides whether a correction goes back.
     sent_back
         The list each correction sent back for failing a check is added to.
 
@@ -238,7 +231,7 @@ def create_verifier_agent(  # noqa: PLR0913 - the request's parts and checks
     def check_verdict(
         run: RunContext[None], verdict: WindowVerifierVerdict
     ) -> WindowVerifierVerdict:
-        """Run the checks on a verdict's correction and ask again if it fails any.
+        """Check a verdict's correction and send it back if the retry rule says so.
 
         Parameters
         ----------
@@ -256,7 +249,7 @@ def create_verifier_agent(  # noqa: PLR0913 - the request's parts and checks
         Raises
         ------
         ModelRetry
-            If the correction fails a check and retries remain.
+            If the retry rule sends the correction back.
         """
 
         if verdict.corrected is None:
@@ -270,30 +263,19 @@ def create_verifier_agent(  # noqa: PLR0913 - the request's parts and checks
             return verdict
 
         failures = checks(verdict.corrected.value)
-        lines = [
-            f"- {failure.message}" for found in failures.values() for failure in found
-        ]
-        if not lines or run.last_attempt:
-            logger.info(
-                "{label}: found {problems} problems; its correction {outcome}",
-                label=label,
-                outcome="passed the checks"
-                if not lines
-                else f"still has {len(lines)} check failures and no retries are left",
-                problems=len(verdict.problems),
+        ruling = retry_rule.decide(
+            failures,
+            kept="the correction is not applied",
+            run=run,
+            subject=f"{label}: the correction in verdict",
+        )
+        if ruling.outcome == "sent_back":
+            sent_back.append(_sent_back(failures, agent=VERIFIER, run=run))
+            raise ModelRetry(
+                "Your correction does not pass every check. Give the whole verdict "
+                "again.\n" + failure_groups(ruling.send_back, shown="the window's text")
             )
-            return verdict
-        logger.info(
-            "{label}: the correction has {count} check failures; asking the verifier "
-            "to fix them",
-            count=len(lines),
-            label=label,
-        )
-        sent_back.append(_sent_back(failures, agent=VERIFIER, run=run))
-        raise ModelRetry(
-            "Your correction does not pass every check. Give the whole verdict again, "
-            "with the correction fixed:\n" + "\n".join(lines)
-        )
+        return verdict
 
     return created
 

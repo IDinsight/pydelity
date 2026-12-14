@@ -91,6 +91,7 @@ from pydelity.proposing.validators import (
     ref_target,
 )
 from pydelity.review import CheckFailure, ProjectionCheckName
+from pydelity.utils.check_retries import failure_groups
 from pydelity.utils.text import starts_with_bullet
 from pydelity.verifying.prompts import json_line
 
@@ -1872,25 +1873,25 @@ def entry_markers(document: DocumentFile) -> tuple[str, ...]:
 
 
 def retry_message(failures: Mapping[ProjectionCheckName, list[CheckFailure]]) -> str:
-    """Write the message that asks the model to fix its answer.
+    """Write the message that sends an answer back to the model.
 
     Parameters
     ----------
     failures
-        Each check's failures, from `run_projection_checks`.
+        Each check's failures to send back, from the retry rule's
+        `pydelity.utils.check_retries.Ruling.send_back`.
 
     Returns
     -------
     str
-        Every check failure, one per line, after a line asking for a corrected
-        answer.
+        A line asking for the whole answer again, then the failures in groups, one
+        per line.
     """
 
-    lines = [f"- {failure.message}" for found in failures.values() for failure in found]
     return (
         "Code checked your answer against the answer form and the document's text, "
-        "and found problems. Fix each problem below and answer again with the whole "
-        "answer:\n" + "\n".join(lines)
+        "and found problems. Answer again with the whole answer.\n"
+        + failure_groups(failures, shown="the window's text")
     )
 
 

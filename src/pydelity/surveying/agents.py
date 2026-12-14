@@ -1,9 +1,10 @@
 """The survey's agents: the survey model and its verifier.
 
 Each agent's output validator runs checks C1 to C8 on each answer, or on the
-verifier's correction. While retries remain, an answer that fails a check is sent back
-with a message listing every failure. The answer to the last allowed attempt is
-accepted as it is, and the caller records the checks it still fails.
+verifier's correction, and asks the request's `RetryRule` whether it goes back. Every
+survey check failure is strict, so while retries remain an answer that fails a check
+is sent back with a message listing its failures. The answer to the last allowed
+attempt is accepted as it is, and the caller records the checks it still fails.
 """
 
 # Standard Library
@@ -19,20 +20,25 @@ from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import CheckFailure, SurveyCheckName
 from pydelity.surveying.schemas import SurveyAnswer, SurveyVerdict
 from pydelity.surveying.validators import retry_message
+from pydelity.utils.check_retries import RetryRule, failure_groups
 
 # Runs checks C1 to C8 on an answer, and returns each check's failures in order.
 type SurveyChecks = Callable[[SurveyAnswer], dict[SurveyCheckName, list[CheckFailure]]]
 
 
 def create_survey_agent(
-    *, check_retries: int, checks: SurveyChecks, instructions: str, model: LedgerModel
+    *,
+    check_retries: int,
+    checks: SurveyChecks,
+    instructions: str,
+    model: LedgerModel,
+    retry_rule: RetryRule[SurveyCheckName],
 ) -> Agent[None, SurveyAnswer]:
     """Create the agent that surveys one PDF.
 
-    Its output validator runs checks C1 to C8 on each answer. While retries remain, an
-    answer that fails a check is sent back with a message listing every failure. The
-    answer to the last allowed attempt is accepted as it is, and the caller records
-    the checks it still fails as review issues.
+    Its output validator runs checks C1 to C8 on each answer, and the retry rule
+    decides whether it goes back. The caller records the checks the kept answer
+    still fails as review issues.
 
     Parameters
     ----------
@@ -45,6 +51,8 @@ def create_survey_agent(
         The survey's instructions to the model.
     model
         The step's model.
+    retry_rule
+        The request's retry rule, which decides whether an answer goes back.
 
     Returns
     -------
@@ -61,7 +69,7 @@ def create_survey_agent(
 
     @agent.output_validator
     def check_answer(context: RunContext[None], answer: SurveyAnswer) -> SurveyAnswer:
-        """Run the checks on an answer and ask for a corrected one if it fails any.
+        """Run the checks on an answer and send it back if the retry rule says so.
 
         Parameters
         ----------
@@ -78,46 +86,36 @@ def create_survey_agent(
         Raises
         ------
         ModelRetry
-            If the answer fails a check and retries remain.
+            If the retry rule sends the answer back.
         """
 
-        failures = checks(answer)
-        count = sum(len(found) for found in failures.values())
-        number = context.retry + 1
-        if not count:
-            logger.info("Survey answer {number} passed the checks", number=number)
-            return answer
-
-        for found in failures.values():
-            for failure in found:
-                logger.debug("  {message}", message=failure.message)
-        if context.last_attempt:
-            logger.info(
-                "Survey answer {number} has {count} check failures and no retries "
-                "are left; keeping it and recording each failure for review",
-                count=count,
-                number=number,
-            )
-            return answer
-        logger.info(
-            "Survey answer {number} has {count} check failures; asking the model to "
-            "fix them",
-            count=count,
-            number=number,
+        ruling = retry_rule.decide(
+            checks(answer),
+            kept="keeping it and recording each failure for review",
+            run=context,
+            subject="Survey answer",
         )
-        raise ModelRetry(retry_message(failures))
+        if ruling.outcome == "sent_back":
+            raise ModelRetry(retry_message(ruling.send_back))
+        return answer
 
     return agent
 
 
 def create_verifier_agent(
-    *, check_retries: int, checks: SurveyChecks, instructions: str, model: LedgerModel
+    *,
+    check_retries: int,
+    checks: SurveyChecks,
+    instructions: str,
+    model: LedgerModel,
+    retry_rule: RetryRule[SurveyCheckName],
 ) -> Agent[None, SurveyVerdict]:
     """Create the agent that reviews the survey of one PDF.
 
     Its output validator runs checks C1 to C8 on a verdict's correction, when it has
-    one. A verdict whose correction still fails on the last attempt is accepted as it
-    is; the caller then keeps the survey's answer.
+    one, and the retry rule decides whether it goes back. A verdict whose correction
+    is kept with a check failure is accepted as it is, and the caller then keeps the
+    survey's answer.
 
     Parameters
     ----------
@@ -130,6 +128,8 @@ def create_verifier_agent(
         The verifier's instructions.
     model
         The step's model, wrapped for the verifier.
+    retry_rule
+        The request's retry rule, which decides whether a correction goes back.
 
     Returns
     -------
@@ -148,7 +148,7 @@ def create_verifier_agent(
     def check_verdict(
         context: RunContext[None], verdict: SurveyVerdict
     ) -> SurveyVerdict:
-        """Run the checks on a verdict's correction and ask again if it fails any.
+        """Check a verdict's correction and send it back if the retry rule says so.
 
         Parameters
         ----------
@@ -166,7 +166,7 @@ def create_verifier_agent(
         Raises
         ------
         ModelRetry
-            If the correction fails a check and retries remain.
+            If the retry rule sends the correction back.
         """
 
         if verdict.corrected is None:
@@ -178,29 +178,17 @@ def create_verifier_agent(
             )
             return verdict
 
-        failures = checks(verdict.corrected)
-        count = sum(len(found) for found in failures.values())
-        if not count or context.last_attempt:
-            logger.info(
-                "The survey's verifier found {problems} problems; its correction "
-                "{outcome}",
-                outcome="passed the checks"
-                if not count
-                else f"still has {count} check failures and no retries are left",
-                problems=len(verdict.problems),
+        ruling = retry_rule.decide(
+            checks(verdict.corrected),
+            kept="the correction is not applied",
+            run=context,
+            subject="The survey verifier's correction in verdict",
+        )
+        if ruling.outcome == "sent_back":
+            raise ModelRetry(
+                "Your corrected survey does not pass every check. Give the whole "
+                "verdict again.\n" + failure_groups(ruling.send_back, shown="the PDF")
             )
-            return verdict
-        for found in failures.values():
-            for failure in found:
-                logger.debug("  {message}", message=failure.message)
-        logger.info(
-            "The survey verifier's correction has {count} check failures; asking it "
-            "to fix them",
-            count=count,
-        )
-        raise ModelRetry(
-            "Your corrected survey does not pass every check. Give the whole verdict "
-            "again, with the correction fixed.\n" + retry_message(failures)
-        )
+        return verdict
 
     return agent

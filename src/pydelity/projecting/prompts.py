@@ -76,7 +76,7 @@ the places they cite. So give key fields exactly as the document prints them."""
 # How the answer's checks are described to the model.
 _CHECKED = (
     "Code checks your answer against the answer form and the document's text, and "
-    "you will be told what to fix if a check fails."
+    "you will be told what the checks found if one fails."
 )
 
 # The name of the citation property, unless the schema names a property so.
@@ -187,8 +187,8 @@ the answer.
 
 The checks the answer still fails come after it. Code runs them to test the answer \
 against the answer form and the document's text, and a correction must pass them. \
-Your correction is checked by code too, and you will be told what to fix if a check \
-fails."""
+Your correction is checked by code too, and you will be told what the checks found \
+if one fails."""
 
 # How a table's rows are given, cell by cell.
 _TABLE_ROWS = """\

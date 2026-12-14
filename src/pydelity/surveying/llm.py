@@ -39,6 +39,7 @@ from pydelity.surveying.agents import (
 )
 from pydelity.surveying.prompts import verify_survey
 from pydelity.surveying.schemas import PdfFacts, SurveyAnswer, SurveyVerdict
+from pydelity.utils.check_retries import RetryRule
 from pydelity.utils.pdf import PdfInfo, PdfRange
 from pydelity.utils.prompts import PromptPair
 
@@ -217,8 +218,8 @@ class ModelVerdict:
     attempts
         How many verdicts the verifier gave: 1 plus the retries used.
     correction_failures
-        Each check's failures on the verdict's correction, C1 to C8 in order, or
-        ``None`` when it has no correction.
+        Each check's failures on the verdict's correction, C1 to C8 in order, each
+        with its ``left_because``, or ``None`` when it has no correction.
     verdict
         The verdict as the verifier gave it.
     """
@@ -355,6 +356,7 @@ async def ask_model(step: SurveyStep, *, request: SurveyRequest) -> ModelSurvey:
         checks=request.checks,
         instructions=request.prompts.system_message,
         model=request.ledger(step.model, agent=SURVEYOR),
+        retry_rule=RetryRule(),
     )
     pdf = request.pdf(step)
     attachment = await attach(step, pdf=pdf)
@@ -424,11 +426,13 @@ async def ask_verifier(
         instructions=step.config.advanced.survey.instructions,
         survey_message=request.prompts.user_message,
     )
+    retry_rule: RetryRule[SurveyCheckName] = RetryRule()
     agent = create_verifier_agent(
         check_retries=step.config.advanced.survey.check_retries,
         checks=request.checks,
         instructions=prompts.system_message,
         model=request.ledger(step.model, agent=VERIFIER),
+        retry_rule=retry_rule,
     )
     result, attachment = await _run_with_upload(
         agent=agent,
@@ -439,13 +443,10 @@ async def ask_verifier(
         step=step,
     )
     verdict = result.output
-    correction_failures = (
-        None if verdict.corrected is None else request.checks(verdict.corrected)
-    )
     return ModelVerdict(
         attachment=attachment,
         attempts=result.usage.requests,
-        correction_failures=correction_failures,
+        correction_failures=None if verdict.corrected is None else retry_rule.kept,
         verdict=verdict,
     )
 

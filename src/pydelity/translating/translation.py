@@ -107,6 +107,7 @@ from pydelity.utils.answers import (
     load_answers,
     save_answer,
 )
+from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.files import write_model_atomic
 from pydelity.utils.fingerprints import fingerprint
 
@@ -528,7 +529,10 @@ def _build(
         answer_file = translation_answers[name]
         file = _answer_file(fingerprint=name, kind=_TRANSLATION_KIND)
         checks = check_results(
-            run_checks(answer_file.kept, answer_file.inputs.texts),
+            mark_kept(
+                run_checks(answer_file.kept, answer_file.inputs.texts),
+                saved=answer_file.checks,
+            ),
             attempts=answer_file.attempts,
         )
         record = _record(
@@ -556,7 +560,10 @@ def _build(
         answer_file = plain_answers[name]
         file = _answer_file(fingerprint=name, kind=_PLAIN_KIND)
         plain_checks = plain_check_results(
-            run_plain_checks(answer_file.kept, answer_file.inputs.texts),
+            mark_kept(
+                run_plain_checks(answer_file.kept, answer_file.inputs.texts),
+                saved=answer_file.checks,
+            ),
             attempts=answer_file.attempts,
         )
         record = _record(

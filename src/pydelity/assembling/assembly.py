@@ -191,6 +191,7 @@ from pydelity.utils.answers import (
     load_answers,
     save_answer,
 )
+from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
 from pydelity.utils.fingerprints import fingerprint
@@ -410,7 +411,10 @@ def _apply_plain(
         answer_file = plan.plain_answers[name]
         file = _answer_file(fingerprint=name, kind=_PLAIN_KIND)
         checks = check_results(
-            run_plain_checks(answer_file.kept, answer_file.inputs.texts),
+            mark_kept(
+                run_plain_checks(answer_file.kept, answer_file.inputs.texts),
+                saved=answer_file.checks,
+            ),
             attempts=answer_file.attempts,
         )
         record = AnswerRecord(
@@ -827,7 +831,9 @@ def _build(
         kept = answer_file.kept
         file = _answer_file(fingerprint=answer_file.fingerprint, kind=_OUTLINE_KIND)
         checks = check_results(
-            run_outline_checks(kept, outline.context),
+            mark_kept(
+                run_outline_checks(kept, outline.context), saved=answer_file.checks
+            ),
             attempts=answer_file.attempts,
         )
         record = AnswerRecord(
@@ -1122,7 +1128,8 @@ def _decision(
     kept = answer_file.kept
     return BreakDecision(
         checks=break_check_results(
-            run_break_checks(kept, earlier, later), attempts=answer_file.attempts
+            mark_kept(run_break_checks(kept, earlier, later), saved=answer_file.checks),
+            attempts=answer_file.attempts,
         ),
         earlier_page_index=earlier.page_index,
         file=file,
@@ -1410,7 +1417,8 @@ def _join_units(
             continue
         kept = answer_file.kept
         checks = check_results(
-            run_checks(kept, planned.context), attempts=answer_file.attempts
+            mark_kept(run_checks(kept, planned.context), saved=answer_file.checks),
+            attempts=answer_file.attempts,
         )
         file = _answer_file(fingerprint=planned.fingerprint, kind=_CHAIN_KIND)
         chain = planned.context.chain
@@ -1501,7 +1509,9 @@ async def _join_chain(
             planned.context, error=error, images=images, model=model, verify=verify
         )
         answer, attempts, windows = joined.answer, joined.attempts, joined.windows
-        failures = run_checks(answer, planned.context)
+        # Every chain check failure is strict, so the windows' answers were kept
+        # with failures only when no retries were left.
+        failures = mark_kept(run_checks(answer, planned.context), saved=[])
     else:
         answer, attempts, failures = result.answer, result.attempts, result.failures
     answer_file = ChainAnswerFile(

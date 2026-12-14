@@ -39,6 +39,7 @@ from pydelity.projecting.schemas import (
 )
 from pydelity.projecting.validators import check_results, run_projection_checks
 from pydelity.review import CheckFailure, ProjectionCheckName
+from pydelity.utils.check_retries import RetryRule
 from pydelity.utils.fingerprints import canonical_json
 from pydelity.utils.prompts import PromptPair
 
@@ -156,7 +157,8 @@ class WindowResult:
     attempts
         How many answers the model gave: 1 plus the retries used.
     failures
-        Each check's failures on the accepted answer, in the order the checks run.
+        Each check's failures on the accepted answer, in the order the checks run,
+        each with its ``left_because``.
     sent_back
         Each answer sent back for failing a check, in the order given.
     """
@@ -211,6 +213,7 @@ async def ask_projector(request: WindowRequest, *, model: StepModel) -> WindowRe
 
     sent_back: list[SentBackAnswer] = []
     label = f"{window_label(request.window)}, {PROJECTOR}"
+    retry_rule: RetryRule[ProjectionCheckName] = RetryRule()
     created = create_projector_agent(
         check_retries=model.settings.check_retries,
         checks=request.checks,
@@ -219,6 +222,7 @@ async def ask_projector(request: WindowRequest, *, model: StepModel) -> WindowRe
         model=model.model.for_target(
             agent=PROJECTOR, page_index=None, target=request.window.id
         ),
+        retry_rule=retry_rule,
         sent_back=sent_back,
     )
     result = await run_agent(
@@ -230,7 +234,7 @@ async def ask_projector(request: WindowRequest, *, model: StepModel) -> WindowRe
     return WindowResult(
         answer=result.output,
         attempts=result.usage.requests,
-        failures=request.checks(result.output.value),
+        failures=retry_rule.kept,
         sent_back=sent_back,
     )
 
@@ -264,16 +268,9 @@ async def verify_window(
         If a request fails after the provider retries.
     """
 
-    def check_correction(
-        verdict: WindowVerifierVerdict,
-    ) -> dict[ProjectionCheckName, list[CheckFailure]]:
-        """Run the checks on the verdict's correction, if it has one."""
-
-        corrected = verdict.corrected
-        return {} if corrected is None else request.checks(corrected.value)
-
     sent_back: list[SentBackAnswer] = []
     label = f"{window_label(request.window)}, {VERIFIER}"
+    retry_rule: RetryRule[ProjectionCheckName] = RetryRule()
     created = create_verifier_agent(
         check_retries=model.settings.check_retries,
         checks=request.checks,
@@ -282,6 +279,7 @@ async def verify_window(
         model=model.model.for_target(
             agent=VERIFIER, page_index=None, target=request.window.id
         ),
+        retry_rule=retry_rule,
         sent_back=sent_back,
     )
     result = await run_agent(
@@ -294,12 +292,15 @@ async def verify_window(
         model=model,
         where=label,
     )
-    attempts = result.usage.requests
+    verdict, attempts = result.output, result.usage.requests
     return WindowReview(
         sent_back=sent_back,
         verification=_verification(
-            result.output,
+            verdict,
             attempts=attempts,
-            checks=check_results(check_correction(result.output), attempts=attempts),
+            checks=check_results(
+                {} if verdict.corrected is None else retry_rule.kept,
+                attempts=attempts,
+            ),
         ),
     )

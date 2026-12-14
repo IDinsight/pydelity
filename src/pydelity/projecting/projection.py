@@ -115,6 +115,7 @@ from pydelity.utils.answers import (
     load_answers,
     save_answer,
 )
+from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
 from pydelity.utils.fingerprints import fingerprint
@@ -760,7 +761,9 @@ def _write_outputs(
     issues: list[ReviewIssue] = []
     for planned, answer_file in zip(plan.windows, files, strict=True):
         # The checks are run again on the answer kept, which is the one merged.
-        failures = planned.request.checks(answer_file.kept.value)
+        failures = mark_kept(
+            planned.request.checks(answer_file.kept.value), saved=answer_file.checks
+        )
         name = answer_file_name(fingerprint=answer_file.fingerprint, kind=_WINDOW_KIND)
         record = AnswerRecord(
             checks=[*check_results(failures, attempts=answer_file.attempts)],

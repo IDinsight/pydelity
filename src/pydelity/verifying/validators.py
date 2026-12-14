@@ -55,6 +55,7 @@ from pydelity.review import (
     ReviewIssue,
 )
 from pydelity.surveying.schemas import ItemKind, ItemRole
+from pydelity.utils.check_retries import failure_groups
 from pydelity.verifying.schemas import (
     BreakCheckResult,
     BreakContext,
@@ -3352,25 +3353,25 @@ def hint_results(
 
 
 def retry_message(failures: Mapping[BreakCheckName, list[CheckFailure]]) -> str:
-    """Write the message that asks the model to fix its verdict.
+    """Write the message that sends a verdict back to the model.
 
     Parameters
     ----------
     failures
-        Each check's failures, from `run_checks`.
+        Each check's failures to send back, from the retry rule's
+        `pydelity.utils.check_retries.Ruling.send_back`.
 
     Returns
     -------
     str
-        Every check failure, one per line, after a line asking for a corrected
-        verdict. Hint differences are never part of it.
+        A line asking for the whole verdict again, then the failures in groups, one
+        per line. Hint differences are never part of it.
     """
 
-    lines = [f"- {failure.message}" for found in failures.values() for failure in found]
     return (
         "Your verdict has problems that can be checked without reading the pages. "
-        "Fix each problem below and answer again with the whole verdict:\n"
-        + "\n".join(lines)
+        "Answer again with the whole verdict.\n"
+        + failure_groups(failures, shown="the two pages")
     )
 
 

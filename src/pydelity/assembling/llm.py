@@ -130,6 +130,7 @@ from pydelity.providers.uploads import (
     with_upload_error,
 )
 from pydelity.review import AssemblyCheckName, BreakCheckName, CheckFailure
+from pydelity.utils.check_retries import RetryRule
 from pydelity.utils.pdf import PdfInfo
 from pydelity.verifying.agents import create_break_agent
 from pydelity.verifying.llm import BreakAnswer
@@ -364,6 +365,7 @@ async def _ask_chain(request: _ChainRequest, *, model: "StepModel") -> "ChainRes
     """
 
     label = f"{request.about}, {JOINER}"
+    retry_rule: RetryRule[AssemblyCheckName] = RetryRule()
     created = create_chain_agent(
         check_retries=model.settings.check_retries,
         checks=request.checks,
@@ -372,6 +374,7 @@ async def _ask_chain(request: _ChainRequest, *, model: "StepModel") -> "ChainRes
         model=model.model.for_target(
             agent=JOINER, page_index=request.page_index, target=request.target
         ),
+        retry_rule=retry_rule,
     )
     result = await run_agent(
         created,
@@ -387,7 +390,7 @@ async def _ask_chain(request: _ChainRequest, *, model: "StepModel") -> "ChainRes
     return ChainResult(
         answer=result.output,
         attempts=result.usage.requests,
-        failures=request.checks(result.output),
+        failures=retry_rule.kept,
     )
 
 
@@ -609,8 +612,8 @@ async def _review_chain(
 ) -> AnswerVerification[ChainVerifierVerdict]:
     """Ask the verifier to review an answer about a chain or a window of its pages.
 
-    The verifier's correction is checked with the request's checks, and sent back
-    while retries remain when it fails one.
+    The verifier's correction is checked with the request's checks, and the
+    request's retry rule decides whether it goes back.
 
     Parameters
     ----------
@@ -645,6 +648,7 @@ async def _review_chain(
         return {} if corrected is None else request.checks(corrected)
 
     label = f"{request.about}, {VERIFIER}"
+    retry_rule: RetryRule[AssemblyCheckName] = RetryRule()
     created = create_verifier_agent(
         check_retries=model.settings.check_retries,
         correction_failures=check_correction,
@@ -657,6 +661,8 @@ async def _review_chain(
         model=model.model.for_target(
             agent=VERIFIER, page_index=request.page_index, target=request.target
         ),
+        retry_rule=retry_rule,
+        shown="the pages",
         verdict_type=ChainVerifierVerdict,
     )
     result = await run_agent(
@@ -671,11 +677,13 @@ async def _review_chain(
         model=model,
         where=label,
     )
-    attempts = result.usage.requests
+    verdict, attempts = result.output, result.usage.requests
     return _verification(
-        result.output,
+        verdict,
         attempts=attempts,
-        checks=check_results(check_correction(result.output), attempts=attempts),
+        checks=check_results(
+            {} if verdict.corrected is None else retry_rule.kept, attempts=attempts
+        ),
         verification_type=AnswerVerification[ChainVerifierVerdict],
     )
 
@@ -797,7 +805,8 @@ class ChainResult:
     attempts
         How many answers the model gave: 1 plus the retries used.
     failures
-        Each check's failures on the accepted answer, in the order the checks run.
+        Each check's failures on the accepted answer, in the order the checks run,
+        each with its ``left_because``.
     """
 
     answer: ChainAnswer
@@ -818,7 +827,8 @@ class OutlineResult:
     attempts
         How many answers the model gave: 1 plus the retries used.
     failures
-        Each check's failures on the accepted answer, in the order the checks run.
+        Each check's failures on the accepted answer, in the order the checks run,
+        each with its ``left_because``.
     """
 
     answer: OutlineAnswer
@@ -856,7 +866,8 @@ class PlainResult:
     attempts
         How many answers the model gave: 1 plus the retries used.
     failures
-        The check's failures on the accepted answer.
+        The check's failures on the accepted answer, each with its
+        ``left_because``.
     """
 
     answer: PlainAnswer
@@ -943,9 +954,8 @@ async def ask_arbiter(
 ) -> BreakAnswer:
     """Ask the model to decide a break whose two judgments differ, with the checks.
 
-    The decision is checked with page-break verification's checks. A decision that
-    fails one is sent back while retries remain, and the last one is accepted as it
-    is.
+    The decision is checked with page-break verification's checks, and the request's
+    retry rule decides whether it goes back.
 
     Parameters
     ----------
@@ -981,6 +991,7 @@ async def ask_arbiter(
         instructions=model.settings.instructions,
         later=later,
     )
+    retry_rule: RetryRule[BreakCheckName] = RetryRule()
     created = create_break_agent(
         agent=ARBITER,
         check_retries=model.settings.check_retries,
@@ -988,6 +999,7 @@ async def ask_arbiter(
         instructions=prompts.system_message,
         later=later,
         model=model.model.for_page(agent=ARBITER, page_index=earlier.page_index),
+        retry_rule=retry_rule,
     )
     result = await run_agent(
         created,
@@ -1000,7 +1012,7 @@ async def ask_arbiter(
     )
     return BreakAnswer(
         attempts=result.usage.requests,
-        failures=run_break_checks(result.output, earlier, later),
+        failures=retry_rule.kept,
         verdict=result.output,
     )
 
@@ -1088,6 +1100,8 @@ async def ask_outliner(
         or a request fails after the provider retries.
     """
 
+    retry_rule: RetryRule[AssemblyCheckName] = RetryRule()
+
     def request(as_text: bool) -> tuple[Agent[None, OutlineAnswer], list[str]]:
         """Make the outliner's agent and text parts for one form of the request."""
 
@@ -1099,6 +1113,7 @@ async def ask_outliner(
             context=context,
             instructions=prompts.system_message,
             model=model.model.for_agent(agent=OUTLINER),
+            retry_rule=retry_rule,
         )
         return created, [prompts.user_message]
 
@@ -1115,7 +1130,7 @@ async def ask_outliner(
         answer=result.output,
         as_text=sent.as_text,
         attempts=result.usage.requests,
-        failures=run_outline_checks(result.output, context),
+        failures=retry_rule.kept,
     )
 
 
@@ -1149,6 +1164,7 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
     prompts = plain_request(
         batch, instructions=model.settings.instructions, subject=model.step
     )
+    retry_rule: RetryRule[AssemblyCheckName] = RetryRule()
     created = create_plain_agent(
         batch=batch,
         check_retries=model.settings.check_retries,
@@ -1156,6 +1172,7 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
         model=model.model.for_target(
             agent=SIMPLIFIER, page_index=None, target=f"batch {batch.number}"
         ),
+        retry_rule=retry_rule,
     )
     result = await run_agent(
         created,
@@ -1166,7 +1183,7 @@ async def ask_simplifier(batch: PlainBatch, *, model: StepModel) -> PlainResult:
     return PlainResult(
         answer=result.output,
         attempts=result.usage.requests,
-        failures=run_plain_checks(result.output, batch.texts),
+        failures=retry_rule.kept,
     )
 
 
@@ -1498,8 +1515,8 @@ async def verify_chain(
 ) -> AnswerVerification[ChainVerifierVerdict]:
     """Ask the verifier to review a chain's answer, with the checks enforced.
 
-    The verifier's correction is checked, and sent back while retries remain when it
-    fails a check.
+    The verifier's correction is checked, and the request's retry rule decides
+    whether it goes back.
 
     Parameters
     ----------
@@ -1543,7 +1560,7 @@ async def verify_decision(  # noqa: PLR0913 - the break's pages and verdict file
     """Ask the verifier to review a decision on a break, with the checks enforced.
 
     The verifier's correction is checked with page-break verification's checks, and
-    sent back while retries remain when it fails one.
+    the request's retry rule decides whether it goes back.
 
     Parameters
     ----------
@@ -1585,6 +1602,7 @@ async def verify_decision(  # noqa: PLR0913 - the break's pages and verdict file
 
     label = f"{_break_label(earlier)}, {VERIFIER}"
     prompts = decide_break(break_file, earlier=earlier, instructions=None, later=later)
+    retry_rule: RetryRule[BreakCheckName] = RetryRule()
     created = create_verifier_agent(
         check_retries=model.settings.check_retries,
         correction_failures=check_correction,
@@ -1595,6 +1613,8 @@ async def verify_decision(  # noqa: PLR0913 - the break's pages and verdict file
         ),
         label=label,
         model=model.model.for_page(agent=VERIFIER, page_index=earlier.page_index),
+        retry_rule=retry_rule,
+        shown="the two pages",
         verdict_type=DecisionVerifierVerdict,
     )
     result = await run_agent(
@@ -1607,11 +1627,13 @@ async def verify_decision(  # noqa: PLR0913 - the break's pages and verdict file
         model=model,
         where=label,
     )
-    attempts = result.usage.requests
+    verdict, attempts = result.output, result.usage.requests
     return _verification(
-        result.output,
+        verdict,
         attempts=attempts,
-        checks=break_check_results(check_correction(result.output), attempts=attempts),
+        checks=break_check_results(
+            {} if verdict.corrected is None else retry_rule.kept, attempts=attempts
+        ),
         verification_type=AnswerVerification[DecisionVerifierVerdict],
     )
 
@@ -1674,6 +1696,7 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
         return {} if corrected is None else run_outline_checks(corrected, context)
 
     label = f"{OUTLINE_LABEL}, {VERIFIER}"
+    retry_rule: RetryRule[AssemblyCheckName] = RetryRule()
 
     def request(
         as_text: bool,
@@ -1690,6 +1713,8 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
             ),
             label=label,
             model=model.model.for_agent(agent=VERIFIER),
+            retry_rule=retry_rule,
+            shown="the document",
             verdict_type=OutlineVerifierVerdict,
         )
         return created, [
@@ -1705,12 +1730,13 @@ async def verify_outline(  # noqa: PLR0913 - the outline's parts and the PDF
         pdf=pdf,
         where=label,
     )
-    result = sent.result
-    attempts = result.usage.requests
+    verdict, attempts = sent.result.output, sent.result.usage.requests
     review = _verification(
-        result.output,
+        verdict,
         attempts=attempts,
-        checks=check_results(check_correction(result.output), attempts=attempts),
+        checks=check_results(
+            {} if verdict.corrected is None else retry_rule.kept, attempts=attempts
+        ),
         verification_type=AnswerVerification[OutlineVerifierVerdict],
     )
     return PdfAnswerVerification[OutlineVerifierVerdict](
@@ -1758,6 +1784,7 @@ async def verify_plain(
         return {} if corrected is None else run_plain_checks(corrected, batch.texts)
 
     label = f"{plain_label(batch)}, {VERIFIER}"
+    retry_rule: RetryRule[AssemblyCheckName] = RetryRule()
     created = create_verifier_agent(
         check_retries=model.settings.check_retries,
         correction_failures=check_correction,
@@ -1770,6 +1797,8 @@ async def verify_plain(
         model=model.model.for_target(
             agent=VERIFIER, page_index=None, target=f"batch {batch.number}"
         ),
+        retry_rule=retry_rule,
+        shown="the texts",
         verdict_type=PlainVerifierVerdict,
     )
     result = await run_agent(
@@ -1782,10 +1811,12 @@ async def verify_plain(
         model=model,
         where=label,
     )
-    attempts = result.usage.requests
+    verdict, attempts = result.output, result.usage.requests
     return _verification(
-        result.output,
+        verdict,
         attempts=attempts,
-        checks=check_results(check_correction(result.output), attempts=attempts),
+        checks=check_results(
+            {} if verdict.corrected is None else retry_rule.kept, attempts=attempts
+        ),
         verification_type=AnswerVerification[PlainVerifierVerdict],
     )

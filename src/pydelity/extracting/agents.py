@@ -106,44 +106,13 @@ def create_extraction_agent(  # noqa: PLR0913 - the model, its checks and its re
             If the retry rule sends the answer back.
         """
 
-        failures = run_checks(answer, context, page_text)
-        ruling = retry_rule.judge(failures, last_attempt=run.last_attempt)
-        count = sum(len(found) for found in failures.values())
-        label = _page_label(context)
-        number = run.retry + 1
-        for found in failures.values():
-            for failure in found:
-                logger.debug("  {message}", message=failure.message)
-        if ruling.outcome == "accepted":
-            logger.info(
-                "{label}: answer {number} passed the checks", label=label, number=number
-            )
-        elif ruling.outcome == "model_kept":
-            logger.info(
-                "{label}: answer {number} has {count} check failures, each non-strict "
-                "and on the answer before; keeping it as the model gave it and "
-                "recording each failure for review",
-                count=count,
-                label=label,
-                number=number,
-            )
-        elif ruling.outcome == "retries_ran_out":
-            logger.info(
-                "{label}: answer {number} has {count} check failures and no retries "
-                "are left; keeping it and recording each failure for review",
-                count=count,
-                label=label,
-                number=number,
-            )
-        else:
-            logger.info(
-                "{label}: answer {number} has {count} check failures; sending it back "
-                "with the {sent} that are strict or new",
-                count=count,
-                label=label,
-                number=number,
-                sent=sum(len(found) for found in ruling.send_back.values()),
-            )
+        ruling = retry_rule.decide(
+            run_checks(answer, context, page_text),
+            kept="keeping it and recording each failure for review",
+            run=run,
+            subject=f"{_page_label(context)}: answer",
+        )
+        if ruling.outcome == "sent_back":
             raise ModelRetry(retry_message(ruling.send_back))
         return answer
 
@@ -233,35 +202,17 @@ def create_verifier_agent(  # noqa: PLR0913 - the model, its checks and its retr
             )
             return verdict
 
-        failures = run_checks(verdict.corrected, context, page_text)
-        ruling = retry_rule.judge(failures, last_attempt=run.last_attempt)
-        count = sum(len(found) for found in failures.values())
+        ruling = retry_rule.decide(
+            run_checks(verdict.corrected, context, page_text),
+            kept="the correction is not applied",
+            run=run,
+            subject=f"{label}: the correction in verdict",
+        )
         if ruling.outcome == "sent_back":
-            logger.info(
-                "{label}: the verifier's correction has {count} check failures; "
-                "sending it back with the {sent} that are strict or new",
-                count=count,
-                label=label,
-                sent=sum(len(found) for found in ruling.send_back.values()),
-            )
             raise ModelRetry(
                 "Your corrected extraction does not pass every check. Give the whole "
                 "verdict again.\n" + failure_groups(ruling.send_back, shown="the page")
             )
-        outcomes = {
-            "accepted": "passed the checks",
-            "model_kept": f"has {count} check failures, each non-strict and on the "
-            "correction before; keeping the verdict as the verifier gave it, without "
-            "applying the correction",
-            "retries_ran_out": f"still has {count} check failures and no retries are "
-            "left; keeping the verdict without applying the correction",
-        }
-        logger.info(
-            "{label}: the verifier found {problems} problems; its correction {outcome}",
-            label=label,
-            outcome=outcomes[ruling.outcome],
-            problems=len(verdict.problems),
-        )
         return verdict
 
     return agent

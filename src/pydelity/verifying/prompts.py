@@ -473,7 +473,7 @@ def judge_instructions(context: BreakContext) -> str:
         "everything it needs.\n\n"
         f"{VERDICT_RULES}\n\n"
         "Your answer is checked by code for consistency, and you will be told what "
-        "to fix if a check fails.\n\n"
+        "the checks found if one fails.\n\n"
         f"{survey_hints(context)}"
     )
     return with_user_instructions(

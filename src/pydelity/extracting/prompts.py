@@ -595,7 +595,7 @@ def extract_page(context: PageContext, *, guide: Sequence[str]) -> PromptPair:
         "exactly what is on the page.\n\n"
         f"{_rules(context)}\n\n{_labels(context.labels)}\n\n"
         "Your answer is checked by code for form and consistency, and you will be "
-        "told what to fix if a check fails."
+        "told what the checks found if one fails."
     )
     return PromptPair(
         system_message=_with_user_instructions(system_message, context.instructions),

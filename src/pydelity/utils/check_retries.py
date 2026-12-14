@@ -1,7 +1,7 @@
 """The retry rule: whether an answer that fails a check goes back to the model.
 
 Each output validator that runs checks asks a `RetryRule` about every answer the
-checks run on, and the caller makes one rule for each agent run. The rule, for one
+checks run on, and the caller makes one rule for each request. The rule, for one
 answer:
 
 1. It fails no check: accepted.
@@ -21,6 +21,10 @@ it.
 The message that sends an answer back lists its strict failures and its failures
 that were not on the answer before. A non-strict failure the model gives again is not
 listed again.
+
+A kept answer's failures are marked. ``model_kept``: the failure is not strict and
+was on the answer before. ``retries_ran_out``: any other failure, which stays on a
+kept answer only when no retries were left.
 """
 
 # Standard Library
@@ -28,7 +32,11 @@ import json
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Protocol
+
+# Third Party Library
+from loguru import logger
+from pydantic_ai import RunContext
 
 # Package Library
 from pydelity.review import CheckFailure
@@ -42,6 +50,18 @@ type _Key = tuple[str, int | None, str]
 # is kept. ``retries_ran_out``: it fails a check on the last allowed attempt, so it
 # is kept. ``sent_back``: it goes back to the model.
 type Outcome = Literal["accepted", "model_kept", "retries_ran_out", "sent_back"]
+
+
+class _Checked(Protocol):
+    """A check's result as an answer file saves it."""
+
+    @property
+    def failures(self) -> Sequence[CheckFailure]:
+        """The check's failures, each with its mark."""
+
+    @property
+    def name(self) -> str:
+        """The check's name."""
 
 
 def _key(name: str, failure: CheckFailure) -> _Key:
@@ -104,7 +124,7 @@ def failure_groups[NameT: str](
     ...     {"content": [strict], "containers": [other]}, shown="the page"
     ... )
     >>> print(text)  # doctest: +ELLIPSIS
-    Fix each of these problems, whatever the page shows:
+    Fix each of these problems, even where your answer matches the page:
     - t1 has no text.
     Check each of these problems against the page. Fix it where it is a mistake. ...
     - t2 lies outside c1.
@@ -116,15 +136,74 @@ def failure_groups[NameT: str](
     groups: list[str] = []
     if strict:
         groups.append(
-            f"Fix each of these problems, whatever {shown} shows:\n" + "\n".join(strict)
+            f"Fix each of these problems, even where your answer matches {shown}:\n"
+            + "\n".join(strict)
         )
     if other:
         groups.append(
             f"Check each of these problems against {shown}. Fix it where it is a "
-            f"mistake. Where {shown} shows that your answer is right, give that part "
-            "of your answer again as it was:\n" + "\n".join(other)
+            f"mistake. Where your answer matches {shown}, give that part of your "
+            "answer again as it was:\n" + "\n".join(other)
         )
     return "\n".join(groups)
+
+
+def mark_kept[NameT: str](
+    failures: Mapping[NameT, Sequence[CheckFailure]], *, saved: Sequence[_Checked]
+) -> dict[NameT, list[CheckFailure]]:
+    """Mark the failures found again on a kept answer, such as one loaded from a file.
+
+    Each failure takes the mark of the same failure in ``saved``. Any other failure
+    is marked ``retries_ran_out``, as the rule marks a failure that was not on the
+    answer before.
+
+    Parameters
+    ----------
+    failures
+        Each check's failures on the kept answer, from running the checks again.
+    saved
+        Each check's result as the answer's file saved it, with its marks.
+
+    Returns
+    -------
+    dict[NameT, list[CheckFailure]]
+        The failures, each with its mark, in check order.
+
+    Examples
+    --------
+    >>> from types import SimpleNamespace
+    >>> failure = CheckFailure(
+    ...     details={"item_ref": "t2"},
+    ...     left_because=None,
+    ...     message="t2 lies outside c1.",
+    ...     page_index=0,
+    ...     strict=False,
+    ... )
+    >>> kept = failure.model_copy(update={"left_because": "model_kept"})
+    >>> saved = [SimpleNamespace(failures=[kept], name="containers")]
+    >>> marked = mark_kept({"containers": [failure], "boxes": []}, saved=saved)
+    >>> marked["containers"][0].left_because
+    'model_kept'
+    >>> mark_kept({"containers": [failure]}, saved=[])["containers"][0].left_because
+    'retries_ran_out'
+    """
+
+    marks = {
+        _key(check.name, failure): failure.left_because
+        for check in saved
+        for failure in check.failures
+    }
+    return {
+        name: [
+            failure.model_copy(
+                update={
+                    "left_because": marks.get(_key(name, failure)) or "retries_ran_out"
+                }
+            )
+            for failure in listed
+        ]
+        for name, listed in failures.items()
+    }
 
 
 @dataclass(frozen=True)
@@ -146,11 +225,14 @@ class Ruling[NameT: str]:
 
 
 class RetryRule[NameT: str]:
-    """The retry rule for one agent run, which remembers the answer before.
+    """The retry rule for one request, which remembers the answer before.
 
-    Make a new rule for each run, such as each page or window. The output validator
-    passes each answer's failures to `judge`, and once the run ends the caller reads
-    the kept answer's failures, each with its mark, from `kept`.
+    Make a new rule for each request, such as each page or window. The output
+    validator passes each answer's failures to `decide`, and once the run ends the
+    caller reads the kept answer's failures, each with its mark, from `kept`. When
+    the agent runs again for the same request, such as after the provider lost an
+    uploaded PDF or with the request's text form, the rule starts again with no
+    answer before.
 
     Examples
     --------
@@ -175,6 +257,7 @@ class RetryRule[NameT: str]:
 
         self._before: set[_Key] = set()
         self._kept: dict[NameT, list[CheckFailure]] | None = None
+        self._run_id: str | None = None
 
     @property
     def kept(self) -> dict[NameT, list[CheckFailure]]:
@@ -191,15 +274,71 @@ class RetryRule[NameT: str]:
         Raises
         ------
         RuntimeError
-            If `judge` has not yet accepted or kept an answer.
+            If the rule has not yet accepted or kept an answer.
         """
 
         if self._kept is None:
             raise RuntimeError("the retry rule has not kept an answer")
         return self._kept
 
+    def decide(
+        self,
+        failures: Mapping[NameT, Sequence[CheckFailure]],
+        *,
+        kept: str,
+        run: RunContext[None],
+        subject: str,
+    ) -> Ruling[NameT]:
+        """Judge an answer in its run and log the outcome.
+
+        Parameters
+        ----------
+        failures
+            Each check's failures on the answer, in check order.
+        kept
+            What happens to an answer kept with check failures, for the log, such
+            as ``keeping it and recording each failure for review``.
+        run
+            The run's context. An answer from another run than the last answer
+            judged has no answer before.
+        subject
+            What the answer is, for the log, before its number from 1, such as
+            ``Page 4 (index 3): answer``.
+
+        Returns
+        -------
+        Ruling[NameT]
+            The outcome and the failures to send back, which the caller sends back
+            when the outcome is ``sent_back``.
+        """
+
+        if run.run_id != self._run_id:
+            self._before, self._kept, self._run_id = set(), None, run.run_id
+        ruling = self.judge(failures, last_attempt=run.last_attempt)
+        count = sum(len(listed) for listed in failures.values())
+        for listed in failures.values():
+            for failure in listed:
+                logger.debug("  {message}", message=failure.message)
+        sent = sum(len(listed) for listed in ruling.send_back.values())
+        text = {
+            "accepted": "passed the checks",
+            "model_kept": f"has {count} check failures, each non-strict and given "
+            f"again after the model was told about it; {kept}",
+            "retries_ran_out": f"has {count} check failures and no retries are left; "
+            f"{kept}",
+            "sent_back": f"has {count} check failures; sending it back with the "
+            f"{sent} that are strict or new",
+        }[ruling.outcome]
+        logger.info(
+            "{subject} {number} {text}",
+            number=run.retry + 1,
+            subject=subject,
+            text=text,
+        )
+        return ruling
+
     def judge(
-        self, failures: Mapping[NameT, list[CheckFailure]], *, last_attempt: bool
+        self, failures: Mapping[NameT, Sequence[CheckFailure]], *, last_attempt: bool
     ) -> Ruling[NameT]:
         """Decide whether an answer goes back to the model.
 

@@ -153,7 +153,7 @@ matters of taste. Set corrected to null only when you cannot correct the answer.
 
 The checks the answer still fails come after it. Code runs them to test the answer's \
 form and consistency, and a correction must pass them. Your correction is checked by \
-code too, and you will be told what to fix if a check fails."""
+code too, and you will be told what the checks found if one fails."""
 
 # The rules a chain's answer follows.
 _RULES = f"""\

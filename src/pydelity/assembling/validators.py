@@ -57,6 +57,7 @@ from pydelity.assembling.schemas import (
 from pydelity.extracting.schemas import Item, TableCell
 from pydelity.review import AssemblyCheckName, CheckFailure
 from pydelity.surveying.schemas import ItemKind
+from pydelity.utils.check_retries import failure_groups
 from pydelity.verifying.schemas import ContinuingPiece
 
 # The field each kind of unit fills.
@@ -2357,25 +2358,25 @@ def check_verdict_joins(
 
 
 def retry_message(failures: Mapping[AssemblyCheckName, list[CheckFailure]]) -> str:
-    """Write the message that asks the model to fix its answer.
+    """Write the message that sends an answer back to the model.
 
     Parameters
     ----------
     failures
-        Each check's failures, from `run_checks`.
+        Each check's failures to send back, from the retry rule's
+        `pydelity.utils.check_retries.Ruling.send_back`.
 
     Returns
     -------
     str
-        Every check failure, one per line, after a line asking for a corrected
-        answer.
+        A line asking for the whole answer again, then the failures in groups, one
+        per line.
     """
 
-    lines = [f"- {failure.message}" for found in failures.values() for failure in found]
     return (
         "Your answer has problems that can be checked without reading the pages. "
-        "Fix each problem below and answer again with the whole answer:\n"
-        + "\n".join(lines)
+        "Answer again with the whole answer.\n"
+        + failure_groups(failures, shown="the pages")
     )
 
 

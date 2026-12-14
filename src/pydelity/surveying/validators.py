@@ -42,6 +42,7 @@ from pydelity.surveying.schemas import (
     RotationRange,
     SurveyAnswer,
 )
+from pydelity.utils.check_retries import failure_groups
 
 # Checks the answer using the facts, and returns every failure found.
 type Check = Callable[[SurveyAnswer, Facts], list[CheckFailure]]
@@ -935,25 +936,25 @@ def hint_results(
     ]
 
 
-def retry_message(failures: dict[SurveyCheckName, list[CheckFailure]]) -> str:
-    """Write the message that asks the model to fix its answer.
+def retry_message(failures: Mapping[SurveyCheckName, list[CheckFailure]]) -> str:
+    """Write the message that sends an answer back to the model.
 
     Parameters
     ----------
     failures
-        Each check's failures, from `run_checks`.
+        Each check's failures to send back, from the retry rule's
+        `pydelity.utils.check_retries.Ruling.send_back`.
 
     Returns
     -------
     str
-        Every check failure, one per line, after a line asking for a corrected
-        answer. Hint differences are never part of it.
+        A line asking for the whole answer again, then the failures in groups, one
+        per line. Hint differences are never part of it.
     """
 
-    lines = [f"- {failure.message}" for name in CHECKS for failure in failures[name]]
     return (
-        "Your answer is not yet well formed and complete. Fix each problem below and "
-        "answer again:\n" + "\n".join(lines)
+        "Your answer is not yet well formed and complete. Answer again with the whole "
+        "answer.\n" + failure_groups(failures, shown="the PDF")
     )
 
 

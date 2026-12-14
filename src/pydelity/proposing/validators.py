@@ -38,6 +38,7 @@ from pydantic import JsonValue
 from pydelity.assembling.schemas import DocumentFile, SchemaCheckResult
 from pydelity.proposing.schemas import MappingAnswer, ProposalAnswer
 from pydelity.review import CheckFailure, SchemaCheckName
+from pydelity.utils.check_retries import failure_groups
 from pydelity.utils.fingerprints import fingerprint
 from pydelity.verifying.prompts import json_line
 
@@ -1898,25 +1899,25 @@ def ref_target(ref: str, *, schema: _Node) -> _Node | None:
 
 
 def retry_message(failures: Mapping[SchemaCheckName, list[CheckFailure]]) -> str:
-    """Write the message that asks the model to fix its answer.
+    """Write the message that sends an answer back to the model.
 
     Parameters
     ----------
     failures
-        Each check's failures, from `run_proposal_checks` or `run_mapping_checks`.
+        Each check's failures to send back, from the retry rule's
+        `pydelity.utils.check_retries.Ruling.send_back`.
 
     Returns
     -------
     str
-        Every check failure, one per line, after a line asking for a corrected
-        answer.
+        A line asking for the whole answer again, then the failures in groups, one
+        per line.
     """
 
-    lines = [f"- {failure.message}" for found in failures.values() for failure in found]
     return (
         "Your answer has problems that can be checked without reading the document. "
-        "Fix each problem below and answer again with the whole answer:\n"
-        + "\n".join(lines)
+        "Answer again with the whole answer.\n"
+        + failure_groups(failures, shown="the document")
     )
 
 
