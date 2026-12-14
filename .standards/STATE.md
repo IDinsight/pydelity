@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `SCOPING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,9 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FAILURE` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`: `SCOPING`
-`Reason`:
-`AC-030 says a record citing only the window's own units is sent back when it lacks a required string, but the user chose to exempt fixed-location objects and items of keyed arrays (review F-001).`
+`Kind`: `FORWARD` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
+`AC-030 now names the records the required rule covers, matching the user's choice; rerun Architect (also review F-002), Developer and Tester for AC-030.`
 
 ## Recovery
 
@@ -40,7 +39,7 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 `From`: `REVIEWING_IMPLEMENTATION` `Owner`: `SCOPING` `FailureType`: `SCOPING`
 `Reason`:
 `AC-030 says a record citing only the window's own units is sent back when it lacks a required string, but the user chose to exempt fixed-location objects and items of keyed arrays (review F-001).`
-`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `NONE`
+`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `TESTING`
 
 ## Outstanding Obligations
 

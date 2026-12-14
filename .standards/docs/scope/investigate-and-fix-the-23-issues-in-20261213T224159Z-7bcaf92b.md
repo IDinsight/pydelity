@@ -248,10 +248,14 @@ report and review list show the text projection leaves out. Issues 1, 6, 7, 11,
   module's docstring states the new rule.
 - `AC-029`: Merging keeps repeated plain values that one answer gives in an
   array: `[]` and `[a, null, null]` give `[a, null, null]`.
-- `AC-030`: The `shape` check applies `required` to a record whose citations all
-  lie in the window's own units. A window answer with such a record missing a
-  required string is sent back, and a record that carries on into another window
-  still passes without it.
+- `AC-030`: The `shape` check applies `required` to a record that no other
+  window's answer can complete: an item of an array whose items are told apart
+  by the places they cite, when every place it cites is in the window's own
+  units and none is a heading that another window holds in its context. A window
+  answer with such an item missing a required string is sent back. A record that
+  carries on into another window still passes without it: an item that cites
+  such a heading, the root, an object at a fixed location and an item of an
+  array whose items are told apart by their key fields.
 - `AC-031`: The projection prompt says that when an array of strings is filled
   from a place whose lines start with list markers, each line is its own quote,
   without its marker.
