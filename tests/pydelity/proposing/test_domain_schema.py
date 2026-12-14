@@ -946,10 +946,12 @@ def test_a_user_schema_set_or_removed_reruns_only_the_domain_schema(
     The user's schema has an enum value the document does not print, no place for
     text that fits no record type, an annotation pydelity does not use, a key the
     document need not print, a key by position, and record types no entry reaches.
-    It is used as it is, with no issue, and its file is never written. Apart from
-    projection's, only one mapping request goes to OpenAI, with the PDF and the
-    schema, and every earlier step is reused. Without the setting, the saved proposal
-    is used again with no request.
+    It is used as it is, with no check issue, and its file is never written. The
+    mapping leaves out the dependents' section, so the review list gets one issue
+    naming its heading, its page and the mapping's reason. Apart from projection's,
+    only one mapping request goes to OpenAI, with the PDF and the schema, and every
+    earlier step is reused. Without the setting, the saved proposal is used again
+    with no request.
     """
 
     mock = mock_providers(**canned_answers(_SCAN), mapping_answers=[_MAPPING])
@@ -993,7 +995,31 @@ def test_a_user_schema_set_or_removed_reruns_only_the_domain_schema(
         str(user_file.absolute()),
     )
     assert notes.domain_schema == _USER_SCHEMA
-    assert notes.issues == []
+    dependents = [
+        "1040A U.S. Individual Income Tax Return (Less than $10,000 total income)",
+        "14. DEPENDENTS OTHER THAN THOSE CLAIMED IN ITEM 13.",
+    ]
+    assert [
+        (issue.check, issue.step, issue.page_index, issue.details, issue.message)
+        for issue in notes.issues
+    ] == [
+        (
+            "section_left_out",
+            "schema",
+            1,
+            {
+                "heading_path": dependents,
+                "pages": [1],
+                "reason": "No dependents here.",
+                "unit": "u-p0001-005",
+            },
+            f"section_left_out: the schema leaves out the section '{dependents[0]} > "
+            f"{dependents[1]}' on page 2, with reason 'No dependents here.'",
+        )
+    ]
+    assert [issue for issue in mapped.record.review if issue.step == "schema"] == (
+        notes.issues
+    )
     assert [(note.unit, note.path, note.reason) for note in notes.sections] == [
         ("u-p0000-001", "/properties/lines/items", None),
         ("u-p0001-005", None, "No dependents here."),

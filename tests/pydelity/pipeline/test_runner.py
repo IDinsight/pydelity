@@ -377,8 +377,9 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
     page-break request is a ledger line with its page and agent (a break's earlier
     page), each of assembly's requests a line with its agent, each projection request
     a line with its agent and window, and a warning issued during page extraction
-    names that step. Projection lists its outputs and its issue, an answer that cites
-    none of its window's units, after the domain schema's.
+    names that step. Projection lists its outputs and its issues after the domain
+    schema's: an answer that cites none of its window's units, then one issue for
+    each section whose places it does not cite.
     """
 
     answers = canned_answers(_SCAN)
@@ -403,7 +404,7 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
     )
 
     assert first.record is not None
-    issue, left_out, uncited = first.record.review
+    issue, left_out, uncited, *sections = first.record.review
     assert (issue.step, issue.check, issue.page_index, issue.item_id) == (
         "extraction",
         "verifier",
@@ -418,6 +419,18 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
         "window_uncited",
         "section:u-p0000-001",
     )
+    title = "1040A U.S. Individual Income Tax Return (Less than $10,000 total income)"
+    assert [
+        (section.step, section.check, section.details["heading_path"])
+        for section in sections
+    ] == [
+        ("projection", "section_uncited", [title]),
+        (
+            "projection",
+            "section_uncited",
+            [title, "14. DEPENDENTS OTHER THAN THOSE CLAIMED IN ITEM 13."],
+        ),
+    ]
     assert issue.message == "verifier: The first box is ticked on the page."
     # Pages run at the same time, so their ledger lines can come in any order.
     assert sorted(

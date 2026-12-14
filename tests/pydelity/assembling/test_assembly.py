@@ -346,6 +346,46 @@ def test_a_break_whose_judgments_differ_is_decided_by_one_request(  # noqa: PLR0
     assert [answer.kind for answer in document.assembly.answers].count("decision") == 1
 
 
+def test_a_caption_naming_both_parts_of_a_table_links_each_part_s_unit(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """A caption that labels a table printed in two parts names both parts' units.
+
+    The page prints a table in two parts, then one caption whose ``caption_of``
+    lists both. The caption's unit names the units of both parts, in the caption's
+    order, and the report shows the caption as the caption of both items.
+    """
+
+    _, document = assemble_pdf(
+        [
+            page_answer(
+                page_item("table", table=table([["Month", "Rain"], ["May", "10"]])),
+                page_item("table", table=table([["Month", "Rain"], ["June", "12"]])),
+                page_item(
+                    caption_of=["t1", "t2"],
+                    label="other",
+                    role="caption",
+                    text="Table 1. Rainfall by month.",
+                ),
+            )
+        ]
+    )
+
+    (caption,) = [unit for unit in document.units if unit.caption_of is not None]
+    assert (caption.id, caption.caption_of) == (
+        "u-p0000-003",
+        ["u-p0000-001", "u-p0000-002"],
+    )
+    report = Path("out/report.html").read_text(encoding="utf-8")
+    assert (
+        'caption of <a class="ref" href="#box-p0000-001">p0000-001</a>, '
+        '<a class="ref" href="#box-p0000-002">p0000-002</a>'
+    ) in report
+
+
 def test_a_chain_answer_naming_nothing_is_sent_back_with_its_failure(  # noqa: PLR0913, PLR0917 - fixtures
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     continuing: Callable[..., dict[str, object]],

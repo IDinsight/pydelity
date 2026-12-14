@@ -1,9 +1,11 @@
-"""Tests for reading a page's text layer and finding its page furniture and images.
+"""Tests for reading a page's text layer and writing its spelling guide.
 
 Page furniture and images are found on the upright image's grid, so a page the PDF
 shows turned must give the same places as the same page shown upright. The test PDFs
 are the W-9 instructions and a copy whose second page has the rotation attribute 90,
-and a page made in the test that places three images.
+and pages made in the test that place three images or store a line twice. The
+spelling guide is written from stored lines only when the setting is on and the
+survey rated the page's text layer ``good``.
 """
 
 # Standard Library
@@ -16,12 +18,31 @@ import pytest
 
 # Package Library
 from pydelity.extracting.schemas import PageContext, PageRepeatedLine
-from pydelity.extracting.text_layer import read_page_text
+from pydelity.extracting.text_layer import (
+    PageText,
+    StoredLine,
+    guide_lines,
+    read_lines,
+    read_page_text,
+)
 from pydelity.surveying.schemas import Angle, Facts
 
 # The boxes on the upright grid of the images on the page `_images_pdf` writes that
 # are large enough to count as pictures: 200 by 60 points, and 18 by 18 points.
 _PICTURE_BOXES = ((163, 253, 490, 328), (654, 253, 683, 275))
+
+# Stored lines a spelling guide is written from: a line with a ligature, a
+# replacement character and a control character, a line of only spaces, and a plain
+# line. Their boxes play no part in the guide.
+_GUIDE_SOURCE = PageText(
+    furniture={},
+    images=(),
+    lines=(
+        StoredLine(box=(100, 100, 400, 130), text="\ufb01nal cost\ufffd\u0007"),
+        StoredLine(box=(100, 200, 400, 230), text="   "),
+        StoredLine(box=(100, 300, 400, 330), text="Total due"),
+    ),
+)
 
 # The copy of `_UPRIGHT` whose second page the PDF shows a quarter turn clockwise.
 _TURNED = "irs_w9_instructions_rotated.pdf"
@@ -100,6 +121,28 @@ def _images_pdf(*, rotation_attribute: Angle) -> Path:
     return path
 
 
+def test_a_line_stored_twice_in_one_place_is_read_once(
+    page_context: Callable[..., PageContext],
+) -> None:
+    """A line the PDF stores twice in one box counts once, and in two places twice.
+
+    The page stores "Total due" twice at the same point and once lower down, then
+    "Signed". The repeat in the same place is left out, and the copy lower down,
+    which sits in another box, is kept.
+    """
+
+    with pymupdf.open() as document:
+        page = document.new_page(height=792, width=612)
+        for point in [(72, 100), (72, 100), (72, 400)]:
+            page.insert_text(point, "Total due", fontsize=12)
+        page.insert_text((72, 500), "Signed", fontsize=12)
+        lines = read_lines(document, context=page_context())
+
+    assert [line.text for line in lines] == ["Total due", "Total due", "Signed"]
+    assert lines[0].box != lines[1].box
+    assert len(set(lines)) == len(lines)
+
+
 def test_furniture_on_a_turned_page_is_found_at_its_upright_place(
     facts_of: Callable[[str], Facts],
     page_context: Callable[..., PageContext],
@@ -161,3 +204,32 @@ def test_images_are_found_at_their_upright_place_and_narrow_ones_are_left_out(
 
     assert context.rotation_attribute == rotation_attribute
     assert found.images == _PICTURE_BOXES
+
+
+@pytest.mark.parametrize(
+    ("spelling_guide", "text_quality", "expected"),
+    [
+        (True, "good", ["final cost", "Total due"]),
+        (False, "good", []),
+        (True, "garbled", []),
+        (True, "none", []),
+    ],
+    ids=["on", "off", "garbled", "none"],
+)
+def test_the_spelling_guide_is_written_only_for_a_good_text_layer_with_the_setting_on(
+    expected: list[str],
+    page_context: Callable[..., PageContext],
+    spelling_guide: bool,
+    text_quality: str,
+) -> None:
+    """The guide gives the stored lines when it applies, and nothing otherwise.
+
+    With the setting on and a good text layer, the ligature is written as its
+    letters, the replacement and control characters are left out, and the line of
+    only spaces is dropped. With the setting off, or a text layer rated garbled or
+    none, the guide is empty.
+    """
+
+    context = page_context(spelling_guide=spelling_guide, text_quality=text_quality)
+
+    assert guide_lines(_GUIDE_SOURCE, context=context) == expected

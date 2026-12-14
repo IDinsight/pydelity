@@ -104,6 +104,7 @@ def page_file() -> Callable[..., PageFile]:
             "repeated_lines": [],
             "rotation": rotation,
             "rotation_attribute": rotation,
+            "spelling_guide": True,
             "text_quality": "none",
             "width_pt": 612.0,
             "writing_direction": writing_direction,
@@ -130,7 +131,12 @@ def page_file() -> Callable[..., PageFile]:
                 "model": "anthropic:claude-opus-5-5",
                 "pdf_sha256": "0" * 64,
                 "prompt_version": 1,
-                "rendering": {"crop_dpi": 200, "jpeg_quality": 90, "max_dpi": 300},
+                "rendering": {
+                    "crop_dpi": 200,
+                    "crop_margin_pt": 12.0,
+                    "jpeg_quality": 90,
+                    "max_dpi": 300,
+                },
                 "settings": {
                     "check_retries": 2,
                     "effort": "high",

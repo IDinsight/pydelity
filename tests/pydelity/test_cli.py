@@ -216,8 +216,9 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     reuses all four, proposes the domain schema with its estimate before the request
     and pauses after the new proposal. A sixth run reuses all five, fills the domain
     schema with its estimate before the request, and names projection's outputs in
-    the summary. Each step's estimate line gives its expected cost and
-    its request count, and the next line gives the output folder's spend.
+    the summary, with an issue for each section that has places the answer does not
+    cite. Each step's estimate line gives its expected cost and its request count,
+    and the next line gives the output folder's spend.
     """
 
     mock = mock_providers(**canned_answers(_SCAN))
@@ -399,10 +400,11 @@ def test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment(  # noqa: PL
     )
     assert (
         "projection completed (1 window, 1 asked, 0 reused; 14 objects; 18 uncited "
-        "places; 0 issues)" in projected.stderr
+        "places; 2 issues)" in projected.stderr
     )
     assert "domain.json, domain_coverage.json" in projected.stderr
     assert "projection: window_uncited" not in projected.stderr
+    assert projected.stderr.count("section_uncited: domain_coverage.json lists") == 2
     assert "Paused" not in projected.stderr
 
 

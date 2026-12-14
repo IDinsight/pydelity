@@ -494,10 +494,12 @@ def test_a_box_in_two_forms_both_judgments_record_is_listed_once_and_drawn(
     assert [
         issue for issue in result.record.review if issue.step == "page_breaks"
     ] == break_file.issues
-    # The stand-in's projection answer cites nothing, so its window is listed too.
+    # The stand-in's projection answer cites nothing, so its window and the section
+    # whose places nothing cites are listed too.
     assert (
         "INFO",
-        "Review issues by check: box_forms_differ 1, window_uncited 1",
+        "Review issues by check: box_forms_differ 1, window_uncited 1, "
+        "section_uncited 1",
     ) in log_messages
     assert ("INFO", f"  page_breaks, item p0000-001: {message}") in log_messages
     html = Path("out/report.html").read_text(encoding="utf-8")
@@ -597,6 +599,55 @@ def test_a_failed_check_is_sent_back_then_the_last_verdict_is_kept_for_review(
         if issue.step == "page_breaks"
     ] == [("continues", message)]
     assert ("INFO", f"  page_breaks: {message}") in log_messages
+
+
+def test_a_verdict_giving_a_non_strict_failure_again_is_kept_with_a_retry_left(
+    blank_pdf: Callable[..., Path],
+    mock_providers: Callable[..., MockProviders],
+    survey_answer: Callable[..., dict[str, object]],
+) -> None:
+    """A verdict that repeats only a failure a page could cause is kept after one retry.
+
+    With two retries, the judge twice names the continuation marker "(contd)" on the
+    later page's line, which does not hold it. That ``markers`` failure is not
+    strict. The first verdict goes back with it among the problems to check against
+    the pages, and the second gives it again, so it is kept with a retry left and
+    its review issue is marked as kept by the model.
+    """
+
+    marked = _joined(
+        0, markers=[{"cell": None, "item": "p0001-001", "row": None, "text": "(contd)"}]
+    )
+    mock = _start(
+        mock_providers,
+        survey_answer,
+        break_answers={0: marked},
+        chain_answers={"u-p0000-001": _chain("p0000-001", "p0001-001")},
+        pages=_text(2),
+    )
+
+    result = pydelity.run(
+        blank_pdf(2),
+        advanced={"page_breaks": {"check_retries": 2}},
+        output_dir="out",
+        pause=False,
+    )
+
+    judge = _break_requests(mock)
+    assert len(judge) == 2
+    (retry,) = _RETRY_FEEDBACK.findall(json.dumps(judge[1].body, ensure_ascii=False))
+    assert "Check each of these problems against" in retry
+    assert "markers: piece 1 (p0000-001 to p0001-001) has the marker" in retry
+    assert "Fix each of these problems" not in retry
+    (break_file,) = result.breaks
+    checks = {check.name: check for check in break_file.checks}
+    assert (checks["markers"].passed, checks["markers"].attempts) == (False, 2)
+    assert result.record is not None
+    assert [
+        (issue.check, issue.left_because)
+        for issue in result.record.review
+        if issue.step == "page_breaks"
+    ] == [("markers", "model_kept")]
 
 
 def test_a_failed_request_stops_the_run_and_the_next_run_judges_only_the_rest(

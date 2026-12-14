@@ -239,6 +239,37 @@ def test_a_fact_that_cannot_be_read_is_null_with_a_probe_error(
     assert facts.structure is not None
 
 
+def test_a_number_no_other_page_agrees_with_is_not_a_printed_page_number(
+    tmp_path: Path,
+) -> None:
+    """A printed number is kept only when another page has its style and offset.
+
+    The first page prints "12" at the top, which no other page agrees with, such as
+    a section number. The other three pages print 5, 6 and 7 at the bottom, one
+    more than their page index plus three each. The first page gets no printed
+    number, and the others keep theirs.
+    """
+
+    document = pymupdf.open()
+    for top, bottom in [("12", None), (None, "5"), (None, "6"), (None, "7")]:
+        page = document.new_page(height=792, width=612)
+        page.insert_text((72, 300), "Body text in the middle of the page.", fontsize=12)
+        if top is not None:
+            page.insert_text((300, 40), top, fontsize=10)
+        if bottom is not None:
+            page.insert_text((300, 770), bottom, fontsize=10)
+    path = tmp_path / "numbers.pdf"
+    document.save(path)
+    document.close()
+
+    facts = probe_pdf(path)
+
+    assert [
+        None if page.printed_number is None else page.printed_number.value
+        for page in facts.pages
+    ] == [None, 5, 6, 7]
+
+
 @pytest.mark.parametrize(
     "widget", ["/FT/Tx/V(typed)", "/FT/Btn/V/Yes/AS/Yes"], ids=["text", "checkbox"]
 )
