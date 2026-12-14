@@ -91,6 +91,7 @@ type ExtractionHintName = Literal[
     "form_fields",
     "text_dropped",
     "text_added",
+    "text_outside_box",
     "images_dropped",
 ]
 
@@ -204,7 +205,10 @@ class CheckFailure(_Output):
     and the profile's, such as ``{"measured": 90, "profile": 0}``. A page extraction
     check or hint gives the ref that the model's answer gave the item or container,
     or ``None`` when no single one applies, such as ``{"item_ref": "t3"}``. That ref
-    comes from the answer, and the page file's items have IDs instead. A page-break
+    comes from the answer, and the page file's items have IDs instead. The
+    ``text_outside_box`` hint also gives the ``share`` of the item's matched stored
+    text whose center lies inside the item's box, such as
+    ``{"item_ref": "t3", "share": 0.2}``. A page-break
     verification check or hint gives the IDs of the item, list entry or container it
     is about, and the row and cell of a table cell, such as ``{"item": "p0004-002"}``
     or ``{"cell": 1, "item": "p0004-002", "row": 0}``. A difference between two

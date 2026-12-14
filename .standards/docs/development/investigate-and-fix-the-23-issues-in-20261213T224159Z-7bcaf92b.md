@@ -473,7 +473,7 @@ Run from the repository root on `d32a9c9` plus the uncommitted changes to
 
 ### DEV-007 — Hint `text_outside_box`
 
-`Status`: `PENDING` `Depends On`: `DEV-002, DEV-004` `Acceptance`: `AC-014`
+`Status`: `DONE` `Depends On`: `DEV-002, DEV-004` `Acceptance`: `AC-014`
 
 **Goal**
 
@@ -500,6 +500,56 @@ difference goes on the review list and never sends an answer back.
 `uv run --locked pytest tests/pydelity/extracting`; `just lint-python`;
 `just docs-reference`; the hint run on a built answer with one box that misses
 its line and one that holds it.
+
+Run from the repository root on `7eaf132` plus the uncommitted changes to
+`src/pydelity/extracting/validators.py`, `src/pydelity/review.py` and the
+regenerated reference pages:
+
+- `just lint-python`: ruff and interrogate pass; `ty` reports the same 14
+  diagnostics as after DEV-005, all in tests.
+- `uv run --locked pytest --doctest-modules src/pydelity/extracting/validators.py src/pydelity/review.py`:
+  6 passed, the `_distance` example included.
+- `uv run --locked pytest tests/pydelity/extracting -q`: 27 passed, 40 failed.
+  On the scratch copy of `tests/` patched as in DEV-005: 52 passed, 15 failed,
+  the 13 after DEV-006 and two new ones, for Tester. Both list every hint by
+  name, so the new hint changes the list:
+  `test_extraction.py::test_a_page_no_verifier_reviewed_keeps_its_extraction_and_lists_each_difference`
+  and
+  `test_validators.py::test_a_page_answered_as_one_full_page_figure_passes_every_check_and_hint`.
+- The hint on a built page with two stored lines: an item boxed around its line
+  is not listed. An item boxed over empty space is listed with share 0.0 and the
+  message "text_outside_box: item 't2' has a box that holds 0% of the stored
+  text matching its text, so the box may be on other content". With
+  `text_quality` `none` it lists nothing. With the second box moved onto its
+  line, it lists nothing.
+- The hint on answers rebuilt from saved page files (boxes mapped back to the
+  grid from points), with the stored lines read again:
+  `japan_official_gazette_2019_extra_9.pdf` page 0 lists 7 of 22 text items, 6
+  vertical items at share 0.0 (among them "元号を改める政令をここに公布する。")
+  and one at 0.3. `irs_form_w9.pdf` pages 0 to 5 list 11 of 133;
+  `irs_w9_instructions.pdf` pages 0 to 5 list 3 of 133;
+  `irs_pub1_chinese_simplified.pdf` pages 0 to 3 and `bls_navigating_slides.pdf`
+  pages 0 to 9 list none.
+- `just docs-reference` then `just lint-markdown`: `extraction-checks.md` gains
+  the hint's entry, and every reference page that lists the hint names gains
+  `text_outside_box`; `CheckFailure.details` gains the `share` sentence.
+  markdownlint passes.
+- `git diff -U0 src` grepped for process words: none.
+
+**Implementation Notes**
+
+- An item whose box does not have four values is never nearest a line, so it
+  owns a line only when no other item matches it, and its share is then 0.
+- Finding for the user: on the W-9, several listed items get stored lines that
+  belong to list or table items, which cannot own lines under the design (only
+  text items match). For example, list lines such as "1. You do not furnish your
+  TIN to the requester;" go to a nearby paragraph that shares half of their
+  runs. Two others (`Line 4 Exemptions`, `Exempt payee code.`) have boxes half a
+  line below their text. Measured on the same rebuilt answers, letting every
+  item with text own a line while listing only text items gives: gazette 7
+  (unchanged), W-9 6, W-9 instructions 2, Chinese Pub 1 and BLS 0. This changes
+  the design's matching rule, so it is the Architect's decision; the code
+  follows the design.
 
 ### DEV-008 — `caption_of` lists refs
 

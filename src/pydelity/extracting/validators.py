@@ -12,7 +12,9 @@ page. They compare the reading order with the writing direction the survey found
 the page furniture the survey found with items of role artifact, and the page's
 fillable form fields with its field items. On a page with a readable text layer, two
 more hints compare the items' text with it, as runs of three characters, to find
-text the answer dropped or added in any script. A piece of the answer's text with a
+text the answer dropped or added in any script. A third finds text items whose box
+holds little of the stored text that matches them, since each stored line has a box
+on the page. A piece of the answer's text with a
 part in parentheses, such as a word followed by its ruby reading, is compared either
 whole or with each part in parentheses on its own, whichever matches the text layer
 better, since a PDF can store a reading as a line of its own. The last hint lists the
@@ -29,6 +31,7 @@ message and in ``details["item_ref"]``.
 """
 
 # Standard Library
+import math
 import re
 
 from collections import Counter, defaultdict
@@ -366,6 +369,37 @@ def _covers(box: Sequence[int], point: tuple[float, float]) -> bool:
         box[0] - reach <= point[0] <= box[2] + reach
         and box[1] - reach <= point[1] <= box[3] + reach
     )
+
+
+def _distance(box: Sequence[int], point: tuple[float, float]) -> float:
+    """Measure how far a point lies outside a box.
+
+    Parameters
+    ----------
+    box
+        The box, as ``[x0, y0, x1, y1]`` on the grid.
+    point
+        The point on the grid.
+
+    Returns
+    -------
+    float
+        0 when the point is inside the box or on its edge, else the distance to the
+        nearest point of the box; infinite for a box without four values.
+
+    Examples
+    --------
+    >>> box = [100, 100, 300, 200]
+    >>> _distance(box, (200, 150)), _distance(box, (0, 100))
+    (0.0, 100.0)
+    """
+
+    if len(box) != 4:  # noqa: PLR2004 - a box has four values
+        return math.inf
+    x0, y0, x1, y1 = box
+    across = max(x0 - point[0], 0.0, point[0] - x1)
+    down = max(y0 - point[1], 0.0, point[1] - y1)
+    return math.hypot(across, down)
 
 
 def _failure(
@@ -1779,6 +1813,84 @@ def check_text_dropped(
     return failures
 
 
+def check_text_outside_box(
+    answer: PageAnswer, context: PageContext, page_text: PageText
+) -> list[CheckFailure]:
+    """Find text items whose box holds little of the stored text that matches them.
+
+    This is a hint. It runs only when `comparison_status` is ``compared``. Each
+    text-layer line of at least three runs, read forward or reversed as the text
+    hints read it, matches the items of kind text that hold at least half of its
+    runs. It belongs to the matching item whose box is nearest the center of the
+    line's box, and to the earlier item on a tie. An item's share is the runs of
+    its lines whose center lies inside its box, edges included, over the runs of all
+    its lines. Items and lines with no match are never listed.
+
+    Parameters
+    ----------
+    answer
+        The model's answer.
+    context
+        The page's context, for its text quality.
+    page_text
+        The page's text layer, with each line's box on the grid.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One difference per text item whose share is below half, in the answer's
+        order, with the item's ref and its share.
+    """
+
+    text_lines = page_text.lines
+    if comparison_status(answer, context, text_lines) != "compared":
+        return []
+    stored = _stored_trigrams(text_lines)
+    items = [item for item in answer.items if item.kind == ItemKind.TEXT and item.text]
+    held = [
+        sum(
+            (
+                _piece_trigrams(piece, stored=stored)
+                for piece in (item.text or "").split("\n")
+            ),
+            Counter(),
+        )
+        for item in items
+    ]
+    inside: Counter[int] = Counter()
+    total: Counter[int] = Counter()
+    layer = _layer_trigrams(text_lines, _answer_trigrams(answer, stored))
+    for line, runs in zip(text_lines, layer, strict=True):
+        matches = [
+            index
+            for index, item_runs in enumerate(held)
+            if _found_share(runs, item_runs) >= _FOUND_SHARE
+        ]
+        if runs.total() < _MIN_TRIGRAMS or not matches:
+            continue
+        center = _center(line.box)
+        distances = {index: _distance(items[index].box, center) for index in matches}
+        owner = min(matches, key=distances.__getitem__)
+        total[owner] += runs.total()
+        inside[owner] += runs.total() if distances[owner] == 0 else 0
+    failures = []
+    for index in sorted(total):
+        share = inside[index] / total[index]
+        if share >= _FOUND_SHARE:
+            continue
+        ref = items[index].ref
+        failure = _failure(
+            "text_outside_box",
+            f"item {ref!r} has a box that holds {share:.0%} of the stored text "
+            "matching its text, so the box may be on other content",
+            context=context,
+            item_ref=ref,
+        )
+        failure.details["share"] = round(share, 2)
+        failures.append(failure)
+    return failures
+
+
 # The hints an answer is compared with, in the order they run. A difference never
 # sends the answer back.
 HINTS: dict[ExtractionHintName, Check] = {
@@ -1787,6 +1899,7 @@ HINTS: dict[ExtractionHintName, Check] = {
     "form_fields": check_form_fields,
     "text_dropped": check_text_dropped,
     "text_added": check_text_added,
+    "text_outside_box": check_text_outside_box,
     "images_dropped": check_images_dropped,
 }
 

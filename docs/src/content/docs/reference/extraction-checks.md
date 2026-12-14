@@ -110,6 +110,18 @@ Find lines the answer has that the page's text layer does not.
 This is a hint. It runs only when the page file's `text_comparison` is
 `compared`.
 
+### `text_outside_box`
+
+Find text items whose box holds little of the stored text that matches them.
+
+This is a hint. It runs only when the page file's `text_comparison` is
+`compared`. Each text-layer line of at least three runs, read forward or
+reversed as the text hints read it, matches the items of kind text that hold at
+least half of its runs. It belongs to the matching item whose box is nearest the
+center of the line's box, and to the earlier item on a tie. An item's share is
+the runs of its lines whose center lies inside its box, edges included, over the
+runs of all its lines. Items and lines with no match are never listed.
+
 ### `images_dropped`
 
 Find images inside a table that no figure item covers.
