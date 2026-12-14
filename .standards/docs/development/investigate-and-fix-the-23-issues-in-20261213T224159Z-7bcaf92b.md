@@ -17,9 +17,10 @@ Cycle: investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b
 - `Architecture`:
   `.standards/docs/specs/investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b.md`
 - `Request`: fix 22 of the 23 issues in `artifacts/issues_to_fix.md` (all but
-  issue 15), as scoped in `AC-001` to `AC-037` and designed in the technical
-  design. Paths below are under `src/pydelity/` unless they start with another
-  top folder.
+  issue 15), as scoped in `AC-001` to `AC-037`, and keep an answer that a check
+  sent back when the model gives the same non-strict failures again, as scoped
+  in `AC-038` to `AC-043`; both as designed in the technical design. Paths below
+  are under `src/pydelity/` unless they start with another top folder.
 
 ## Build Steps
 
@@ -515,10 +516,190 @@ window answers writes them with no request.
 `just lint-python`; `just docs-reference`; a projection re-merge on built
 answers showing the issue in `domain.json`.
 
+### DEV-018 — Every check failure says whether it is strict
+
+`Status`: `PENDING` `Depends On`:
+`DEV-006, DEV-007, DEV-008, DEV-009, DEV-011, DEV-013, DEV-016` `Acceptance`:
+`AC-039, AC-041`
+
+**Goal**
+
+`CheckFailure` gains the required fields `strict` and `left_because`, and
+`ReviewIssue` gains the required field `left_because`. Each failure gets its
+`strict` value where it is made, and every review issue carries `left_because`.
+No answer is kept or sent back differently yet.
+
+**Affected Area**
+
+`review.py` (the two models and their docstrings); each step's `_failure` helper
+in `surveying`, `extracting`, `verifying`, `assembling`, `translating`,
+`proposing` and `projecting` `validators.py`, with the helpers that return
+problems as strings (such as `_table_problems`) or projection's `Problem`
+carrying strictness; the NaN failures in `projecting/llm.py` and
+`proposing/llm.py`; every review-issue builder (`extracting/extraction.py`,
+`extracting/validators.py`, `verifying/validators.py`, `assembling/assembly.py`,
+`assembling/chains.py`, `translating/translation.py`,
+`proposing/domain_schema.py`, `projecting/projection.py`,
+`projecting/merging.py`, `surveying/survey.py`, `surveying/validators.py`,
+`review.py`).
+
+**Expected Outcome**
+
+`strict` is false for every hint difference and for exactly the failures in the
+design's table: in page extraction a table with no text in any cell, a one-cell
+row holding a heading and list lines, two items with the same box, an item or
+container outside its container, and a caption whose `caption_of` is null or
+empty; in page breaks a `continue_entry` into a marked entry, a repeated header
+row matching no earlier row, repeated text matching nothing on the earlier page,
+and a continuation marker not in its text; in the domain schema an enum value
+not printed and a record type no entry reaches; in projection a record that
+lacks a key field or a window-own required property. Every other check failure,
+the NaN failures included, is strict. `left_because` is null on every failure
+and review issue. A builder that makes a review issue from a check failure
+copies the failure's `left_because`; every other builder sets null.
+
+**Self-Check**
+
+`just lint-python`; `just docs-reference` (the review models' reference
+entries); `uv run --locked pytest tests/pydelity`, where the failures expected
+are tests that build `CheckFailure` or `ReviewIssue` without the new fields,
+listed for Tester; each step's `run_checks` on built answers, printing each
+failure's check and `strict`.
+
+### DEV-019 — The retry rule in page extraction
+
+`Status`: `PENDING` `Depends On`: `DEV-018` `Acceptance`:
+`AC-038, AC-039, AC-040, AC-041, AC-042`
+
+**Goal**
+
+`utils/check_retries.py` holds the retry rule: one object per agent run that,
+given an answer's failures by check and whether this is the last attempt,
+returns the failures to send back, or none when the answer is accepted or kept.
+It remembers the failures of the last answer the checks ran on, marks a kept
+answer's failures, and writes the two message groups. Page extraction's
+extractor and verifier use it.
+
+**Affected Area**
+
+`utils/check_retries.py` (new), `extracting/agents.py` (both output validators
+and their log lines), `extracting/llm.py` (a rule object per run; the kept
+answer's and the correction's failures come from it with their marks),
+`extracting/validators.py` (`retry_message` takes only the failures to send back
+and uses the groups, with "the page" as what the model sees).
+
+**Expected Outcome**
+
+With retries left, an answer whose failures are all non-strict, each with the
+same check, `page_index` and `details` as a failure on the answer before, is
+kept with no further request, its failures marked `model_kept`. A new failure,
+or any strict one, sends the answer back while retries remain. On the last
+attempt the answer is kept: repeated non-strict failures `model_kept`, every
+other failure `retries_ran_out`. A response that fails the answer format between
+two answers changes nothing in the comparison. The message lists the strict
+failures first, then the new ones, each group in check order, telling the model
+to fix what is a mistake and give the same answer again where the page shows it
+is right; a repeated non-strict failure is not listed again. The verifier's
+correction follows the same rule and keeps its opening line; a kept correction
+that fails a check is not applied, and its recorded failures carry the marks.
+The page file's checks and review issues show the marks. Each answer's log line
+says whether it passed, was kept as the model gave it, was kept with no retries
+left, or was sent back.
+
+**Self-Check**
+
+`uv run --locked pytest tests/pydelity/extracting tests/pydelity/utils`;
+`just lint-python`; a script that runs the extraction agent on a fixture page
+with a stand-in model (no provider request) giving a non-strict failure twice,
+then a strict one on every attempt, printing the requests made, each message
+sent back and the kept failures' marks.
+
+### DEV-020 — The retry rule in the other six steps
+
+`Status`: `PENDING` `Depends On`: `DEV-019` `Acceptance`:
+`AC-038, AC-039, AC-040, AC-041, AC-042`
+
+**Goal**
+
+Every other agent whose answers the checks run on uses the rule: the survey
+agent and its verifier, the page-break agent (judge, verifier and assembly's
+arbiter), assembly's chain, window, outline and plain-version agents and the
+shared verifier that assembly, translation and the schema use, the translation
+agent, the schema proposer and mapper, and the projector and its verifier.
+
+**Affected Area**
+
+`agents.py`, `llm.py` and `validators.py` in `surveying`, `verifying`,
+`assembling`, `translating`, `proposing` and `projecting`; the callers that
+record a kept answer's failures (`surveying/survey.py`,
+`verifying/verification.py`, `assembling/assembly.py`,
+`translating/translation.py`); `projecting/prompts.py` (`_CHECKED`).
+
+**Expected Outcome**
+
+Each run starts with a new rule object, including another page, break, chain,
+batch or window and the text-form request after a context-window error. A
+projector or proposer answer holding NaN or an infinity is sent back as today
+and never compared. Survey, translation, outline, plain-version and chain
+answers have only strict failures, so they still go back until retries run out,
+with the new message. A page-break verdict that repeats a join into a marked
+entry, or a projection window that repeats a missing window-own required
+property, is kept and marked `model_kept`. Projection's `sent_back` failures
+keep `left_because` null. Every `retry_message` and verifier message uses the
+groups with the step's word for what the model sees, and `_CHECKED` says the
+model is told what the checks found. Review issues from every step carry the
+marks.
+
+**Self-Check**
+
+`uv run --locked pytest tests/pydelity/surveying tests/pydelity/verifying tests/pydelity/assembling tests/pydelity/translating tests/pydelity/proposing tests/pydelity/projecting`;
+`just lint-python`; the stand-in-model script for a page-break verdict and a
+projection window kept by the model, and a survey answer that still goes back
+until retries run out.
+
+**Implementation Notes**
+
+A step that runs the checks again on a kept answer loaded from a saved answer
+file, such as assembly's chain and arbiter answers or a translation batch, has
+no rule object. It takes each failure's mark from the answer file's saved
+checks, matched by the same-failure test.
+
+### DEV-021 — The rule shows in the report and the reference pages
+
+`Status`: `PENDING` `Depends On`: `DEV-020` `Acceptance`:
+`AC-038, AC-039, AC-041`
+
+**Goal**
+
+`report.html` shows the mark beside each review issue that has one, and the
+generated reference pages state the rule and name the failures that are not
+strict.
+
+**Affected Area**
+
+`report/html.py`; `scripts/generate_reference_docs.py` (each check page's
+intro); `config/schemas.py` (each `check_retries` docstring); the checks with
+non-strict failures in `extracting`, `verifying`, `proposing` and `projecting`
+`validators.py` (their docstrings); every `<step>/agents.py` module docstring.
+
+**Expected Outcome**
+
+A review issue marked `model_kept` or `retries_ran_out` shows a short label for
+the mark in `report.html`; one with no mark shows none. `just docs-reference`
+gives check pages whose intro states when a sent-back answer is kept, check
+entries that name their non-strict failures, and configuration entries for each
+`check_retries` that state the rule.
+
+**Self-Check**
+
+`just lint-python`; `just docs-reference` and `git diff --stat docs/`;
+`uv run --locked pytest tests/pydelity/report`; `report.html` written from a
+built run folder holding a marked review issue, with no request.
+
 ### DEV-017 — Whole-tree lint and test pass
 
 `Status`: `PENDING` `Depends On`:
-`DEV-001, DEV-002, DEV-003, DEV-004, DEV-005, DEV-006, DEV-007, DEV-008, DEV-009, DEV-010, DEV-011, DEV-012, DEV-013, DEV-014, DEV-015, DEV-016`
+`DEV-001, DEV-002, DEV-003, DEV-004, DEV-005, DEV-006, DEV-007, DEV-008, DEV-009, DEV-010, DEV-011, DEV-012, DEV-013, DEV-014, DEV-015, DEV-016, DEV-018, DEV-019, DEV-020, DEV-021`
 `Acceptance`: `AC-036`
 
 **Goal**
@@ -550,22 +731,29 @@ changed shipped files for process words; `git diff --stat`.
   `advanced.extraction.spelling_guide` and `PageContext.spelling_guide`
   (DEV-005), `crop_margin_pt` (DEV-003), `text_outside_box` (DEV-007),
   `section_left_out` (DEV-011), `partly_cited` (DEV-015), `section_uncited`
-  (DEV-016). A renamed one replaces the proposal in its step.
-- `AC-037` (user guides) is Documenter's work; no Developer step. The generated
-  reference pages carry the docstrings the design asks for.
+  (DEV-016), `CheckFailure.strict` and `left_because` with its values
+  `model_kept` and `retries_ran_out` (DEV-018), the module
+  `src/pydelity/utils/check_retries.py` (DEV-019). A renamed one replaces the
+  proposal in its step.
+- `AC-037` and `AC-043` (user guides) are Documenter's work; no Developer step.
+  The generated reference pages carry the docstrings the design asks for,
+  DEV-021's included.
+- Order: DEV-018 to DEV-021 come after the steps that add checks, hints and
+  review issues, so every failure those steps add gets its `strict` value and
+  mark. DEV-017 runs last.
 - Every `PROMPT_VERSION`, `PROBE_VERSION` and `schema_version` stays at its
   current value, with its comment unchanged.
 - Developer does not edit tests. Existing tests that assert replaced behavior
   (the `PageText` shape, `caption_of` as a string, no stored text in page
-  requests, and any others a step finds) fail in self-checks; each step lists
-  them for Tester.
+  requests, `CheckFailure` and `ReviewIssue` built without the new fields, retry
+  messages and retry counts the rule changes, and any others a step finds) fail
+  in self-checks; each step lists them for Tester.
 - No step sends a model request. Real runs on the issue PDFs happen after
   implementation review and only with the user's approval.
 - Project references loaded: `NONE` (`.standards/project-references/` is
   absent).
-- Suspended assignment: before approval, the user asked to add a new requirement
-  (the model keeps its answer when it gives the same decision after a check
-  retry), routed to `SCOPING` as rework. This plan was never approved and no
-  code changed. On return, reconcile it against the revised scope and design,
-  add steps for the new requirement, and present it again as `PROPOSED` with the
-  user style still unlocked.
+- Reconciled after the rework that added the retry rule (`AC-038` to `AC-043`
+  and the design's section on the model's final say after a check retry).
+  DEV-001 to DEV-016 are unchanged. DEV-018 to DEV-021 are new, and DEV-017 now
+  depends on them. The plan was never approved and no code has changed, so it is
+  `PROPOSED` again with the user style still unlocked.
