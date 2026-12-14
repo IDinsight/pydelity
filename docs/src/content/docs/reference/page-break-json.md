@@ -297,14 +297,16 @@ A piece of content that carries on from the earlier page to the later page.
   page, such as a label that spans the rows beside it. Empty when no cell goes
   on. The first row after the break is still a new row, or the split row's
   continuation, as the join says. Null for every other join.
-- `earlier_entry` (string or null; required): When the piece ends in a list
-  entry on the earlier page, that entry's ID; null otherwise.
+- `earlier_entry` (string or null; required): The ID of the list entry the piece
+  ends in on the earlier page. Only `continue_entry` sets it. Null when that
+  piece ends in a text item, and null for every other join.
 - `earlier_item` (string; required): The ID of the item where the piece ends on
   the earlier page.
 - `join` (one of `continue_text`, `continue_entry`, `new_entry`, `append_rows`,
   `merge_split_row`; required): How the piece joins across the break.
-- `later_entry` (string or null; required): When the piece starts in a list
-  entry on the later page, that entry's ID; null otherwise.
+- `later_entry` (string or null; required): The ID of the list entry the piece
+  starts in on the later page. Only `continue_entry` sets it. Null when that
+  piece starts in a text item, and null for every other join.
 - `later_item` (string; required): The ID of the item where the piece starts on
   the later page.
 - `markers` (list of objects

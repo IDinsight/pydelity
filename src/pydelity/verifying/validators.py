@@ -4,7 +4,8 @@ Pydantic checks only the verdict's shape. The checks test the verdict against th
 page files of the two pages. Every item, entry and container it names is on the page
 it names, ``continues`` agrees with the pieces, no item ends or starts two pieces,
 each join fits the kinds of the items it joins and sets only the fields it uses, no
-piece ends or starts in page furniture, and repeated header rows, repeated items and
+text carries on into a list entry with its own marker, no piece ends or starts in
+page furniture, and repeated header rows, repeated items and
 continuation markers match text printed on the pages. While retries remain, a
 verdict that fails a check is sent back to the model.
 
@@ -680,7 +681,8 @@ def _continue_entry_problems(piece: _Piece) -> list[CheckFailure]:
     list[CheckFailure]
         A ``joins`` failure when the text join is ``newline`` or ``repeat``, when no
         entry is named, when an end in a list item is not its last or first entry,
-        and when an end in a text item names an entry.
+        when an end in a text item names an entry, and when the piece starts in an
+        entry with its own marker.
     """
 
     failures = []
@@ -710,6 +712,7 @@ def _continue_entry_problems(piece: _Piece) -> list[CheckFailure]:
     for failure in (
         _entry_end_problem(piece, last=True),
         _entry_end_problem(piece, last=False),
+        _marked_entry_problem(piece),
     ):
         if failure is not None:
             failures.append(failure)
@@ -1687,6 +1690,43 @@ def _later_value(cell: ContinuingCell | None) -> dict[str, object] | None:
     if cell is None:
         return None
     return {"later_cell": cell.later_cell, "text_join": cell.text_join}
+
+
+def _marked_entry_problem(piece: _Piece) -> CheckFailure | None:
+    """Check that ``continue_entry`` does not start in an entry with its own marker.
+
+    A printed number or bullet starts a new entry, after a lead-in as after another
+    entry, so no text carries on into an entry that has one. The entry the piece
+    starts in is the one it names, or else its list's first entry.
+
+    Parameters
+    ----------
+    piece
+        The piece.
+
+    Returns
+    -------
+    CheckFailure | None
+        A ``joins`` failure when the piece starts in a list item and that entry's
+        marker is not blank, and otherwise ``None``.
+    """
+
+    start = piece.start
+    if start is None or start.kind != ItemKind.LIST or not start.entries:
+        return None
+
+    entry_id = piece.piece.later_entry or start.entries[0].id
+    entry = next((entry for entry in start.entries if entry.id == entry_id), None)
+    if entry is None or entry.marker is None or not entry.marker.strip():
+        return None
+    return _failure(
+        "joins",
+        f"{piece.name} uses continue_entry, but {entry.id} has its own marker "
+        f"{entry.marker!r}, and a printed number or bullet starts a new entry, so no "
+        "text carries on into it",
+        details={"entry": entry.id, "item": start.id},
+        page=piece.later,
+    )
 
 
 def _marker_carrier(marker: ContinuationMarker, item: Item | None) -> str | None:
@@ -2920,8 +2960,10 @@ def check_joins(
 
     Each join ends and starts in items of the kinds it joins, sets the fields it
     uses and leaves the others null. ``continue_text`` joins two items of one kind,
-    ``continue_entry`` joins the last or first entry of a list, and the table joins
-    keep ``repeated_header_rows`` and ``cell_joins`` within the later table.
+    ``continue_entry`` joins the last or first entry of a list and never starts in
+    an entry with its own marker, since a printed number or bullet starts a new
+    entry. The table joins keep ``repeated_header_rows`` and ``cell_joins`` within
+    the later table.
     ``new_entry`` starts in a list, and ends in a list or in a text item, for a list
     whose part on the earlier page was extracted as text. ``repeat`` joins only
     cells, and ``newline`` joins code and cells.

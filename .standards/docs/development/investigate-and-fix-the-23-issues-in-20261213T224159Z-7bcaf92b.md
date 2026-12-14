@@ -641,7 +641,7 @@ Run from the repository root on `e30b1ae` plus the uncommitted changes to
 
 ### DEV-009 — Page breaks: a marked entry starts a new entry
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-019, AC-020`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-019, AC-020`
 
 **Goal**
 
@@ -667,6 +667,59 @@ entry, and that `new_entry` leaves both entry fields null. Assembly's
 `uv run --locked pytest tests/pydelity/verifying tests/pydelity/assembling`;
 `just lint-python`; `just docs-reference`; the checks run on a built verdict;
 the prompt printed.
+
+Run from the repository root on `b25d8b0` plus the uncommitted changes to
+`src/pydelity/verifying/validators.py`, `verifying/prompts.py`,
+`verifying/schemas.py` and the regenerated reference pages:
+
+- `just lint-python`: ruff and interrogate pass; `ty` reports the same 14
+  diagnostics as after DEV-005, all in tests (6 in `test_validators.py`, 8 in
+  `test_extraction.py`).
+- `uv run --locked pytest --doctest-modules src/pydelity/verifying`: 8 passed.
+- The extraction, assembly, page-break, projection and report tests on the
+  scratch copy of `tests/` patched as in DEV-005: 224 passed, 51 failed, the
+  same counts as after DEV-008. The same suites run against `b25d8b0`'s `src`
+  (from `git archive`, first on `PYTHONPATH`) fail the same 51 tests by name, so
+  this step adds no failure. No existing test joins a text item to a marked
+  entry, so none changes result.
+- `run_checks` on the saved verdicts, with each 0.7.1 page file patched in
+  memory to the current shape (`spelling_guide`, `crop_margin_pt`, a string
+  `caption_of` as a one-ref list):
+  - `irs_w9_instructions` break 0 to 1, which joins the Purpose lead-in
+    `p0000-026` to `p0001-001.1` (marker `1.`) with `continue_entry`: one new
+    `joins` failure, "piece 1 (p0000-026 to p0001-001) uses continue_entry, but
+    p0001-001.1 has its own marker '1.', and a printed number or bullet starts a
+    new entry, so no text carries on into it", on page index 1 with `entry` and
+    `item` in `details`. The rotated copy's break 0 to 1 gets the same failure.
+  - The same verdict with `later_entry` null also gets it, since the piece then
+    starts in the list's first entry, beside the two existing failures for a
+    missing entry.
+  - The same verdict with that entry's marker set to null, `""` or `"  "`: no
+    `joins` failure. With no piece: none.
+  - Every other saved verdict with an entry join in `pydelity-output/` (54
+    breaks: 4 other `continue_entry` and 50 `new_entry`, every one loaded): no
+    `joins` failure.
+- Assembly's arbiter reruns these checks through `run_checks`
+  (`assembling/llm.py`, `assembling/assembly.py`), so its verdicts get the same
+  failure. `check_verdict_joins` checks the units against the verdicts and is
+  unchanged.
+- `VERDICT_RULES` printed: "Pieces" says only `continue_entry` names list
+  entries and every other join sets both to null; the `new_entry` line says to
+  set `earlier_entry` and `later_entry` to null; "When text carries on" says a
+  printed number or bullet starts a new entry after a lead-in as after another
+  entry, and that a lead-in, even one ending with a colon, does not carry on
+  into a first entry with its own number or bullet. The output schema the model
+  gets gives both fields' new descriptions. `PROMPT_VERSION` unchanged at 1.
+- `just docs-reference` then `just lint-markdown`: `page-break-json.md` and
+  `document-json.md` gain the field descriptions, and `page-break-checks.md` the
+  `joins` sentence. markdownlint passes.
+- `git diff -U0 src docs` grepped for process words: none.
+
+**Implementation Notes**
+
+- The entry a piece starts in is the one `later_entry` names, or else its list's
+  first entry, as assembly reads a piece's ends. A marker that is null or only
+  spaces is blank.
 
 ### DEV-010 — Domain schema prompt rules
 

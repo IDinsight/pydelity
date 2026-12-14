@@ -61,11 +61,12 @@ Check each piece against the rules of its join.
 
 Each join ends and starts in items of the kinds it joins, sets the fields it
 uses and leaves the others null. `continue_text` joins two items of one kind,
-`continue_entry` joins the last or first entry of a list, and the table joins
-keep `repeated_header_rows` and `cell_joins` within the later table. `new_entry`
-starts in a list, and ends in a list or in a text item, for a list whose part on
-the earlier page was extracted as text. `repeat` joins only cells, and `newline`
-joins code and cells.
+`continue_entry` joins the last or first entry of a list and never starts in an
+entry with its own marker, since a printed number or bullet starts a new entry.
+The table joins keep `repeated_header_rows` and `cell_joins` within the later
+table. `new_entry` starts in a list, and ends in a list or in a text item, for a
+list whose part on the earlier page was extracted as text. `repeat` joins only
+cells, and `newline` joins code and cells.
 
 Each continuing cell of a table join names a cell of the earlier table whose
 rows reach that table's last row, and a later cell, if any, in the later table's
