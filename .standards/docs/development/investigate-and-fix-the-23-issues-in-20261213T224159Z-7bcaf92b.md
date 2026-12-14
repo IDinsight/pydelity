@@ -7,8 +7,8 @@ Cycle: investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b
 
 `Cycle`: `investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -1928,7 +1928,7 @@ The user approved the labels "kept as the model gave it" for `model_kept` and
 
 ### DEV-017 — Whole-tree lint and test pass
 
-`Status`: `PENDING` `Depends On`:
+`Status`: `DONE` `Depends On`:
 `DEV-001, DEV-002, DEV-003, DEV-004, DEV-005, DEV-006, DEV-007, DEV-008, DEV-009, DEV-010, DEV-011, DEV-012, DEV-013, DEV-014, DEV-015, DEV-016, DEV-018, DEV-019, DEV-020, DEV-021`
 `Acceptance`: `AC-036`
 
@@ -1954,6 +1954,67 @@ match. No shipped file mentions the development process.
 
 `just lint`; `KEEP_GOING=1 just test` with `.cache/test-errors` read; a grep of
 changed shipped files for process words; `git diff --stat`.
+
+Run from the repository root on `ec9dea8`, the repository's tests unchanged.
+
+- `just lint`: `docs-reference` writes the 21 reference pages and leaves none
+  changed; `lint-markdown` passes; in `lint-python`, ruff check and format pass
+  and `ty` exits 1 with the 32 known diagnostics, all in tests
+  (`extracting/test_extraction.py` 8, `extracting/test_validators.py` 6,
+  `verifying/test_validators.py` 18). The recipes after it, run by themselves:
+  `uv run --locked interrogate examples scripts src tests` 100%, and
+  `just lint-workflows` reports no findings.
+- `KEEP_GOING=1 just test`: 445 passed, 112 failed; the docstring examples, 100
+  passed, 1 skipped. `.cache/test-errors` read for each failure, and the
+  failures behind a test's first error found with the conftests patched as in
+  DEV-005. Each traces to a behavior this cycle replaced, for Tester (paths
+  under `tests/pydelity/`):
+  - DEV-005, 70: the `extracting` and `verifying` conftests build `PageContext`
+    without `spelling_guide`, `extracting/test_extraction.py` calls the prompts
+    without `guide`, and 2 tests there assert a stored line is not in the
+    request. Behind that:
+    - DEV-003, 33 (`verifying/test_validators.py` 32,
+      `verifying/test_prompts.py` 1): the `page_file` fixture lacks
+      `crop_margin_pt`. 12 of them also build `CheckFailure` without DEV-018's
+      fields.
+    - DEV-002, 10 (`extracting/test_validators.py`): the old `PageText` shape.
+    - DEV-007, 1 (`extracting/test_validators.py`): expects no
+      `text_outside_box` difference.
+    - DEV-020, 1 (`extracting/test_extraction.py`): the old page prompt line.
+    - The other 25 (`extracting/test_validators.py` 16,
+      `extracting/test_extraction.py` 6, `extracting/test_text_layer.py` 3) fail
+      only on the missing field or argument.
+  - DEV-016, 31 (`projecting/test_projection.py` 27, `pipeline/test_runner.py`,
+    `report/test_html.py`, `verifying/test_verification.py` and `test_cli.py` 1
+    each): `section_uncited` issues the tests do not expect, or the counts and
+    order they change. Not named in DEV-016's record:
+    `verifying/test_verification.py::test_a_box_in_two_forms_both_judgments_record_is_listed_once_and_drawn`
+    expects "Review issues by check: box_forms_differ 1, window_uncited 1",
+    which now adds "section_uncited 1", and
+    `test_cli.py::test_a_pdf_alone_runs_the_survey_with_keys_from_the_environment`
+    expects projection's "0 issues", now "2 issues".
+  - DEV-008, 3 (`extracting/test_validators.py`,
+    `extracting/test_extraction.py`, `verifying/test_validators.py` 1 each):
+    `caption_of` given as a string.
+  - DEV-013, 2 (`projecting/test_projection.py`); DEV-018, 2
+    (`verifying/test_validators.py`); DEV-003, DEV-007, DEV-011 and DEV-020, 1
+    each (`extracting/test_extraction.py` 2, `proposing/test_domain_schema.py`
+    1, `surveying/test_survey.py` 1), as their records list.
+- `scripts/smoke_installed_wheel.py` run with the repository's `.venv` in place
+  of a new install, so nothing is downloaded (the user did not approve the
+  install from PyPI): for each provider, the command and the Python API run
+  every step against the stand-in, every output file loads, and each run makes
+  one upload and 10 model requests, as `EXPECTED_REQUESTS` says. 10 of 12 checks
+  pass. The 2 others check that `pydelity` comes from the installed wheel, which
+  the editable install cannot satisfy.
+- `git diff` from the branch's merge base with `main`, grepped in `src`,
+  `scripts`, `docs` and `examples` for process words: none. `git diff --stat` of
+  the same: 70 shipped files changed outside `.standards/` and the workflow
+  skill folders. No test file changed.
+
+**Implementation Notes**
+
+- No code changed in this step.
 
 ## Plan Notes
 
