@@ -416,7 +416,9 @@ and decides no content:
   row, are one item. So a record that a later window goes on with joins the
   earlier window's record through the heading both cite.
 - Two lists of plain values, with no objects in them, are combined: the earlier
-  list, then each value of the later one that it doesn't already hold.
+  list, then each value of the later one that it doesn't already hold. Each
+  value of the earlier list matches at most one of the later list's, so an empty
+  list and `["a", null, null]` combine to `["a", null, null]`.
 - `null` and a value for one field are one value, and the value is kept.
 - When two answers give one field different values, the earliest window's value
   is kept. A `values_differ` issue on the review list names the object, the
@@ -427,7 +429,9 @@ and decides no content:
   the window doesn't hold, doesn't move an item. Items that start in the same
   unit, such as the rows of one table or the entries of a table of contents
   printed in two columns, keep the order the model gave them, or window order
-  when they come from different answers.
+  when they come from different answers. An item that cites nothing, such as
+  `null` for an empty table cell, sorts with the nearest item before it that
+  cites something, or with none, with the first item after it that does.
 
 Then each required property that no answer gave gets its empty value, and
 `value` is checked against the domain schema. Each part that doesn't fit is a

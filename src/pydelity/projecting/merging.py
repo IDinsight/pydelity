@@ -13,8 +13,10 @@ Code merges the answers in window order and decides no content:
 - Two arrays at one location merge item by item when either holds a record,
   whatever schema node describes the items. An item that is not a record stays an
   item of its own. Two arrays that hold no record are combined: the kept array's
-  items, then each of the other's items that equals none already kept, as JSON and,
-  for a verbatim string, by the places it cites. ``[]`` adds nothing, and arrays
+  items, then each of the other's items that equals no kept item not yet matched,
+  as JSON and, for a verbatim string, by the places it cites. Each kept item
+  matches at most one of the other's items, and the other's items never match each
+  other, so ``[]`` and ``[a, null, null]`` combine to ``[a, null, null]``. Arrays
   never conflict.
 - The arrays merged at one location are told apart by key fields only when each one
   that holds a record is told apart by the same key fields in its answer's walk.
@@ -57,12 +59,17 @@ Code merges the answers in window order and decides no content:
   that gave it or an item merged into it, its own places there that lie in that
   window's units, page furniture included, for records and verbatim strings alike.
   Its ordering unit is the earliest unit, in reading order, that holds one of them,
-  or with none, the earliest unit that holds one of its citations. Each array is
-  sorted, stably from its merge order, by its items' ordering units. Items with no
-  citation go last, in merge order. So items that start in one unit, such as the
-  entries of a table of contents printed in two columns or the rows of one table,
-  keep the order the model gave, and an item never moves for a heading it copies from
-  the context or for a page tab its window does not hold.
+  or with none, the earliest unit that holds one of its citations. An item's sort
+  key is its ordering unit's position. An item with no ordering unit, such as
+  ``null``, a plain value or a record that cites nothing, takes the key of the
+  nearest item before it in merge order that has one, or with none before it, of
+  the first item after it that has one. Each array is sorted, stably from its merge
+  order, by its items' sort keys, so an item with no ordering unit stays beside its
+  neighbors, and an array in which no item has an ordering unit keeps its merge
+  order. So items that start in one unit, such as the entries of a table of
+  contents printed in two columns or the cells of one table row, keep the order the
+  model gave, and an item never moves for a heading it copies from the context or
+  for a page tab its window does not hold.
 
 Each object's ID is its key path as JSON with sorted keys and no spaces: each
 property name from the root, and for an array item, its key fields in key form,
@@ -410,20 +417,29 @@ def _combined(kept: Sequence[_Value], given: Sequence[_Value]) -> list[_Value]:
     Returns
     -------
     list[_Value]
-        The kept items, then each given item that equals no item already kept: as
-        JSON, and for a verbatim string, by the places it cites. A verbatim string
-        that equals a kept one adds its ordering places to that one's.
+        The kept items, then each given item that equals no kept item not yet
+        matched, as JSON and, for a verbatim string, by the places it cites. Each
+        kept item matches at most one given item, and given items never match each
+        other, so ``[]`` and ``[a, null, null]`` combine to ``[a, null, null]``. A
+        verbatim string that equals a kept one adds its ordering places to that
+        one's.
     """
 
     combined = list(kept)
+    matched: set[int] = set()
     for item in given:
         index = next(
-            (index for index, other in enumerate(combined) if _same_item(item, other)),
+            (
+                index
+                for index, other in enumerate(kept)
+                if index not in matched and _same_item(item, other)
+            ),
             None,
         )
         if index is None:
             combined.append(item)
             continue
+        matched.add(index)
         other = combined[index]
         if isinstance(item, _String) and isinstance(other, _String):
             ordering = dict.fromkeys([*other.ordering, *item.ordering])
@@ -1140,8 +1156,8 @@ def _object_citations(value: _Object, *, emit: _Emit) -> list[str]:
     return found
 
 
-def _ordering_unit(item: _Value, *, emit: _Emit) -> tuple[int, tuple[int, ...]]:
-    """Give the sort key of an array item: the position of its ordering unit.
+def _ordering_unit(item: _Value, *, emit: _Emit) -> tuple[int, ...] | None:
+    """Give the position of an array item's ordering unit.
 
     Parameters
     ----------
@@ -1152,25 +1168,21 @@ def _ordering_unit(item: _Value, *, emit: _Emit) -> tuple[int, tuple[int, ...]]:
 
     Returns
     -------
-    tuple[int, tuple[int, ...]]
-        ``0`` and the reading-order position of the earliest unit that holds one of
-        the item's ordering places, or with none, one of its citations. ``(1, ())``
-        for an item that is neither an object nor a verbatim string, or cites
-        nothing.
+    tuple[int, ...] | None
+        The reading-order position of the earliest unit that holds one of the
+        item's ordering places, or with none, one of its citations. ``None`` for an
+        item that is neither an object nor a verbatim string, or that cites nothing.
     """
 
     if not isinstance(item, _Object | _String):
-        return (1, ())
+        return None
     references = list(item.ordering) or _value_citations(item, emit=emit)
     if not references:
-        return (1, ())
+        return None
     places = emit.places
-    return (
-        0,
-        min(
-            places[_place_unit(reference, places=places)].position
-            for reference in references
-        ),
+    return min(
+        places[_place_unit(reference, places=places)].position
+        for reference in references
     )
 
 
@@ -1487,11 +1499,22 @@ def _sorted(items: Sequence[_Value], *, emit: _Emit) -> list[_Value]:
     Returns
     -------
     list[_Value]
-        The items with citations by their ordering units, then the others. Items
-        with one ordering unit, and the others, keep their merge order.
+        The items by their sort keys. An item's sort key is the position of its
+        ordering unit. An item with no ordering unit, such as ``null``, takes the
+        key of the nearest item before it in merge order that has one, or with none
+        before it, of the first item after it that has one. Items with one key keep
+        their merge order, so a row ``[a, null, c]`` whose cells share a unit keeps
+        its order, and an array in which no item has an ordering unit keeps merge
+        order.
     """
 
-    return sorted(items, key=lambda item: _ordering_unit(item, emit=emit))
+    units = [_ordering_unit(item, emit=emit) for item in items]
+    key = next((unit for unit in units if unit is not None), ())
+    keys: list[tuple[int, ...]] = []
+    for unit in units:
+        key = key if unit is None else unit
+        keys.append(key)
+    return [items[index] for index in sorted(range(len(items)), key=keys.__getitem__)]
 
 
 def _string_record(

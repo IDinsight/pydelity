@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`DEV-011 is done; continue with DEV-012 (projection merge keeps uncited items and repeated values in place)?`
+`DEV-012 is done; continue with DEV-013 (records held in one window give every required field)?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

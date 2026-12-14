@@ -183,9 +183,11 @@ Code merges the answers in window order and decides no content:
 - Two arrays at one location merge item by item when either holds a record,
   whatever schema node describes the items. An item that is not a record stays
   an item of its own. Two arrays that hold no record are combined: the kept
-  array's items, then each of the other's items that equals none already kept,
-  as JSON and, for a verbatim string, by the places it cites. `[]` adds nothing,
-  and arrays never conflict.
+  array's items, then each of the other's items that equals no kept item not yet
+  matched, as JSON and, for a verbatim string, by the places it cites. Each kept
+  item matches at most one of the other's items, and the other's items never
+  match each other, so `[]` and `[a, null, null]` combine to `[a, null, null]`.
+  Arrays never conflict.
 - The arrays merged at one location are told apart by key fields only when each
   one that holds a record is told apart by the same key fields in its answer's
   walk. Otherwise all their items, the kept ones included, are told apart by
@@ -229,12 +231,16 @@ Code merges the answers in window order and decides no content:
   in that window's units, page furniture included, for records and verbatim
   strings alike. Its ordering unit is the earliest unit, in reading order, that
   holds one of them, or with none, the earliest unit that holds one of its
-  citations. Each array is sorted, stably from its merge order, by its items'
-  ordering units. Items with no citation go last, in merge order. So items that
-  start in one unit, such as the entries of a table of contents printed in two
-  columns or the rows of one table, keep the order the model gave, and an item
-  never moves for a heading it copies from the context or for a page tab its
-  window does not hold.
+  citations. An item's sort key is its ordering unit's position. An item with no
+  ordering unit, such as `null`, a plain value or a record that cites nothing,
+  takes the key of the nearest item before it in merge order that has one, or
+  with none before it, of the first item after it that has one. Each array is
+  sorted, stably from its merge order, by its items' sort keys, so an item with
+  no ordering unit stays beside its neighbors, and an array in which no item has
+  an ordering unit keeps its merge order. So items that start in one unit, such
+  as the entries of a table of contents printed in two columns or the cells of
+  one table row, keep the order the model gave, and an item never moves for a
+  heading it copies from the context or for a page tab its window does not hold.
 
 Each object's ID is its key path as JSON with sorted keys and no spaces: each
 property name from the root, and for an array item, its key fields in key form,

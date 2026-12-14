@@ -898,7 +898,7 @@ Run from the repository root on `ff2f1c3` plus the uncommitted changes to
 
 ### DEV-012 — Projection merge keeps uncited items and repeated values in place
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-028, AC-029`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-028, AC-029`
 
 **Goal**
 
@@ -920,6 +920,72 @@ order. `[]` and `[a, null, null]` merge to `[a, null, null]`.
 
 `uv run --locked pytest tests/pydelity/projecting`; `just lint-python`;
 `merge_answers` on built window answers for both cases.
+
+Run from the repository root on `040f953` plus the uncommitted changes to
+`src/pydelity/projecting/merging.py`,
+`docs/src/content/docs/guides/projection.md` and the regenerated
+`projection-checks.md`:
+
+- `just lint-python`: ruff and interrogate pass; `ty` reports the same 14
+  diagnostics as after DEV-005, all in tests.
+- `uv run --locked pytest --doctest-modules src/pydelity/projecting/merging.py`:
+  3 passed.
+- `tests/pydelity/projecting`, `tests/pydelity/report` and
+  `tests/pydelity/pipeline` on the scratch copy of `tests/` patched as in
+  DEV-005: 66 passed, the same as against `040f953`'s `src`.
+- `merge_answers` on built window answers over IMNCI's places (base `src`, then
+  new):
+  - One answer's row `[null, copy, null]`: `["2½", null, null]`, then
+    `[null, "2½", null]`. The 20–35 kg row `[copy, null, copy, copy]`:
+    `["20-35 kg", "2½", "1½", null]`, then `["20-35 kg", null, "2½", "1½"]`.
+  - Records citing `u-p0040-011` (A) and `u-p0040-013` (B) with one record that
+    cites nothing (X): `[A, X, B]` gave `[A, B, X]`, now `[A, X, B]`.
+    `[B, X, A]` gives `[A, B, X]`, X staying after B. `[X, B, A]` gives
+    `[A, X, B]`, X taking the key of B, the first keyed item after it.
+  - Plain values `["b", null, "a", "c"]`, where no item has an ordering unit:
+    merge order, before and after.
+  - Two windows: `[]` and `["a", null, null]` gave `["a", null]`, now
+    `["a", null, null]`. `["a", null]` and `["a", null, null]` give
+    `["a", null, null]`. `["x"]` and `["x", "x"]` gave `["x"]`, now
+    `["x", "x"]`. `["x", "x"]` and `["x"]` give `["x", "x"]`, and `["a", "b"]`
+    and `["b", "c"]` give `["a", "b", "c"]`, before and after.
+- Every saved projection in `pydelity-output/` (18 run folders) merged again
+  from its window answers with no request: the windows cut from the run's
+  `document.json` (patched in memory as in DEV-011) and `schema_notes.json` at
+  half its projection `max_output_tokens`, each given the answer file
+  `domain.json` names for it. On `040f953`'s `src`, all 18 values equal the
+  saved `domain.json`. On the new `src`, 85 arrays change order and nothing else
+  changes (no array gains or loses an item, no value changes). Each of the 85 is
+  now in the order a window answer gives it, and none was before:
+  - `guide_enseignant_lecture_tome1_ci_pulaar` 36 rows, the 36 rows issue 1
+    counts, such as the board rows in lesson day 1.
+  - `imnci` 8: the 7 rows issue 1 names, with the 20–35 kg row now
+    `["20-35 kg", null, "2½", "1½"]`, and the RUTF table's first header row,
+    whose empty corner cell had gone last.
+  - `caps_english_hl_grade_3_fs` and `caps_english_hl_grade_3_fs_v2` 8 each.
+  - `afrikaans_math_grade_1_term_1` 8, 4 in each weekly timetable.
+  - `irs_form_1040_1950` 6, with the wages row now `[null, null, "$", "$"]`.
+  - `mobayes` 11, with Table 17's last row now
+    `["%", null, "19%", "49%", "5%", "14%", "12%"]` and each first header row
+    starting with its empty corner cell.
+  - The other 11 runs: no change.
+- `just docs-reference` then `just lint-markdown`: `projection-checks.md` gains
+  the new combining and ordering rules. markdownlint passes.
+- `git diff -U0 src scripts docs` grepped for process words: none.
+
+**Implementation Notes**
+
+- `_ordering_unit` now gives the unit's position or `None`. `_sorted` fills in
+  each `None` from the nearest keyed item before it, or, before the first keyed
+  item, from that item, then sorts the indexes stably by key. With no keyed item
+  every key is `()`, so merge order stays.
+- `_combined` matches each given item against the kept array's own items, each
+  at most once, so items of one answer never merge with each other.
+- The guide `guides/projection.md` states both merge rules for users, so its
+  "How the answers are merged" list gets the same two changes. This file was not
+  in the step's affected area.
+- No saved run has two answers that give one array of plain values with a
+  repeated item, so the `_combined` change moves nothing in `pydelity-output/`.
 
 ### DEV-013 — Records held in one window give every required field
 
