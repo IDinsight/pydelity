@@ -1100,7 +1100,7 @@ Run from the repository root on `ddd879c` plus the uncommitted changes to
 
 ### DEV-014 — Projection prompt rules for bulleted strings and table rows
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-031, AC-032`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-031, AC-032`
 
 **Goal**
 
@@ -1122,6 +1122,53 @@ one cell.
 
 `uv run --locked pytest tests/pydelity/projecting`; `just lint-python`; the
 projection prompt printed for a fixture window.
+
+Run from the repository root on `e797ded` plus the uncommitted change to
+`src/pydelity/projecting/prompts.py`:
+
+- `just lint-python`: ruff and interrogate pass; `ty` reports the same 14
+  diagnostics as after DEV-005, all in tests.
+- `uv run --locked pytest --doctest-modules src/pydelity/projecting/prompts.py`:
+  4 passed.
+- `tests/pydelity/projecting`, `tests/pydelity/report` and
+  `tests/pydelity/pipeline` on the scratch copy of `tests/` patched as in
+  DEV-005: 64 passed, 2 failed, the same as against `e797ded`'s `src`. The two
+  failures are the ones DEV-013 lists for Tester. No test pins the changed
+  prompt text.
+- The projector's instructions printed for `imnci`'s saved schema and document
+  (`document.json` patched in memory as in DEV-011):
+  - `_VERBATIM` now ends its quote rules with: "When an array of strings is
+    filled from a place whose lines start with list markers, such as a table
+    cell that holds a bulleted list, give each of those lines as its own quote,
+    without its marker, and never the whole place as one string."
+  - A new `Table rows.` paragraph follows it, before the sentence about the
+    checks: one cell for every column, left to right; an empty cell is null,
+    never left out; a cell whose `col_span` or `row_span` is more than 1 is
+    given once on the window's line, in its first row and column, and is
+    repeated in every column and row it covers, in header rows and body rows
+    alike; a row whose only cell spans the whole table stays one cell.
+  - The verifier's instructions hold both rules, since they hold the
+    projector's.
+- A window line printed for `mobayes` (`section:u-p0000-002#2`, Table 7 on page
+  index 28) gives `col_span` and `row_span` on every cell, and its second header
+  row has no cell for "System", which spans two rows from the first. The rule
+  names those fields as the window line gives them.
+- `just docs-reference` then `just lint-markdown`: no page changes. markdownlint
+  passes.
+- `git diff -U0 src scripts docs` grepped for process words: none.
+  `PROMPT_VERSION` stays 1.
+
+**Implementation Notes**
+
+- The bulleted-list rule sits in `_VERBATIM`, after the rule that a quote of a
+  list entry may leave out its marker, since it applies where the answer form
+  offers a copy or a quote.
+- The table-row paragraph is a new constant `_TABLE_ROWS`, worded from the
+  projection instructions that issue 11 shows working on every `mobayes` table.
+  It adds that a spanning cell is given once on the window's line, so the model
+  knows where the repeats come from.
+- The changed text changes every window's request text, so saved window answers
+  are not reused on the next run. DEV-013's prompt change already did so.
 
 ### DEV-015 — Coverage counts table cells through copies and quotes; `partly_cited`
 

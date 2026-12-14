@@ -190,6 +190,16 @@ against the answer form and the document's text, and a correction must pass them
 Your correction is checked by code too, and you will be told what to fix if a check \
 fails."""
 
+# How a table's rows are given, cell by cell.
+_TABLE_ROWS = """\
+Table rows. Where the answer form gives a table row as a list of cells, give one \
+cell for every column of the table, left to right, so that each value sits under its \
+own column headers. An empty cell is null, never left out. A cell whose col_span or \
+row_span is more than 1 is given once on the window's line, in its first row and \
+column. Repeat it in every column and row it covers, in header rows and body rows \
+alike. A row whose only cell spans the whole table, such as a group label, stays one \
+cell."""
+
 # How strings copied word for word are given.
 _VERBATIM = """\
 Text copied word for word. Where the answer form offers a copy or a quote, the value \
@@ -199,8 +209,11 @@ or a unit with one text. Otherwise give {"quote": "<text>", "from": ["<place>", 
 ...]}, with the text exactly as the places print it. A quote may run across places in \
 reading order. Code compares a quote with its places' text leaving out spaces, line \
 breaks and the list markers that start lines, and nothing else. A quote of a list \
-entry may keep the marker that starts it, leave it out, or be the marker alone. Never \
-fix spelling, case or punctuation, and never shorten or summarize. A figure's \
+entry may keep the marker that starts it, leave it out, or be the marker alone. When \
+an array of strings is filled from a place whose lines start with list markers, such \
+as a table cell that holds a bulleted list, give each of those lines as its own \
+quote, without its marker, and never the whole place as one string. Never fix \
+spelling, case or punctuation, and never shorten or summarize. A figure's \
 description says what the figure shows and is not printed text. It may fill a field \
 that describes the figure, but it is never copied or quoted."""
 
@@ -572,8 +585,8 @@ def projector_instructions(
     -------
     str
         The task, what the request holds, the places, how the answer fills the form,
-        cites places and copies text, then the answer form as one line of JSON, and
-        the user's instructions when set.
+        cites places, copies text and gives table rows, then the answer form as one
+        line of JSON, and the user's instructions when set.
     """
 
     system_message = (
@@ -589,6 +602,7 @@ def projector_instructions(
         f"{_FILLING}\n\n"
         f"{_CITING}\n\n"
         f"{_VERBATIM}\n\n"
+        f"{_TABLE_ROWS}\n\n"
         f"{_CHECKED}\n\n"
         "The answer form, as one line of JSON. Its citation property is "
         f"{json_line(citation)}.\n{json_line(form)}"
