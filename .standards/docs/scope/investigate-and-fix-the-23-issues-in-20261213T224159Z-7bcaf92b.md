@@ -1,0 +1,297 @@
+<!-- STANDARDS
+Artifact: SCOPE
+Cycle: investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b
+-->
+
+# Fix the issues found in real runs
+
+## Goal
+
+Real runs of pydelity 0.7.1 turned up 23 issues, recorded in
+`artifacts/issues_to_fix.md`. Each issue gives what was seen, the cause, a
+proposed fix, tests and a check. This cycle fixes 22 of them: every issue except
+15 (formatting), which moves to a later cycle. The fixes stop runs from losing
+or misplacing printed content, stop false review items, and make gaps that do
+remain show on the review list before the next step is paid for.
+
+Issues by step: survey 14 and 21; page extraction 2, 3, 4, 5, 8, 19, 20 and 22;
+page breaks 18 and 23; domain schema 9, 10, 11, 13, 16 and 17; projection 1, 6,
+7, 11, 12 and 16. The design choices settled in scoping are written into the
+acceptance conditions below.
+
+## Constraints
+
+- Every `PROMPT_VERSION`, `PROBE_VERSION` and output `schema_version` stays at
+  its current value (`1` or `"1.0"`), including where a prompt, a measurement
+  rule or a field such as `caption_of` changes. Their code comments stay as they
+  are. A saved run shows a change only after `--overwrite`, a new output folder
+  or deleting that step's outputs.
+- No backwards compatibility is kept. A changed field, setting or output
+  replaces the old form outright, with no aliases, migrations or fallbacks.
+  Output folders written by 0.7.1 may stop loading.
+- Acceptance needs no request to a provider. Tests mock every model call. After
+  implementation review, the user runs each issue's "Check" from
+  `artifacts/issues_to_fix.md` on the real PDFs and looks for regressions; those
+  runs are not acceptance conditions.
+- Rules stay document-type agnostic. No prompt rule, field or default may assume
+  a document type, language or writing direction. The issues' PDF-specific
+  workarounds are evidence, not the fixes.
+- Hints never send an answer back. Checks may send it back within
+  `check_retries`, and a final failing answer is kept and listed.
+- Issue 2 deliberately changes the rule that page extraction sends no stored
+  text beyond the repeated lines and form field values. The page image still
+  decides content, order, layout and symbols.
+- The names of new settings, CLI options, fields, hints, review issues and files
+  need the user's approval before they are built. Every CLI option has a short
+  form.
+- Shipped code, config, docstrings and docs never mention the development
+  process (dates, IDs, cycles, roles).
+- Scripts, `just` recipes, hooks and CI keep working without `.standards/`.
+- Settled before scoping, not to reopen: tables and figures stay under the
+  heading before them in reading order; whether the document title heads the
+  whole outline varies by run and both outlines are fine.
+
+## Non-goals
+
+- Issue 15: keeping bold, italic, color and fill. It moves to a later cycle.
+- Moving each text item's box onto the stored characters of its text (issue 19).
+- A hint for words that differ from the stored text by one or two letters (issue
+  2's optional hint).
+- Code that drops a stored character drawn twice a few points apart (issue 3's
+  second option). The image decides how many symbols there are.
+- A projection check that a row gives one cell per column (issue 11), and
+  sending windows back after the merge (issue 6).
+- A schema field for the unbulleted subheadings inside bulleted cells (issue 7's
+  related note).
+- Checking that continuation notes cover every page break, and page-break
+  reasons that name printed page numbers (issue 21's related notes).
+- Exact edges for the code-block regions in the `mobayes.pdf` survey beyond what
+  the new region rule gives.
+- Bringing `artifacts/design_brief.md` and `artifacts/next_cycle_inputs.md` up
+  to date.
+
+## Work
+
+### 1. Survey
+
+**Intent:** The survey stops taking a lone number for a page number, names pages
+in its notes the way later steps read them, and draws region boxes that hold
+their content. Issues 14, 21 and the survey part of 19.
+
+**Done when:**
+
+- `AC-001`: A number found in a page's text is kept as its printed page number
+  only when its style and offset from the page index match at least one other
+  page. A page whose only top-band number matches no other page gets no printed
+  number, and pages that print 5, 6 and 7 at the bottom keep them.
+- `AC-002`: The survey prompt's rule for continuation notes says to name each
+  page by its page index, which starts at 0, never by the number printed on it.
+- `AC-003`: The survey prompt tells the model to give each region a box that
+  holds all of its content, from its heading to its last line.
+
+**Depends on:** None.
+
+### 2. Page extraction: stored text, symbols and notation
+
+**Intent:** Page extraction writes what the page prints, letter for letter and
+symbol for symbol, using the stored text where it can be trusted. Issues 2, 3
+and 4.
+
+**Done when:**
+
+- `AC-004`: When the survey rates a page's stored text `good`, the page request
+  sends the page's stored lines as a spelling guide. The rules say that the
+  image decides content, order and layout; that a word or number the image shows
+  uses the stored characters, punctuation such as hyphens included; and that
+  stored text not visible on the page is never copied. A page rated `none` or
+  `garbled` gets no guide.
+- `AC-005`: The guide's rules say that a symbol the image shows takes its stored
+  character while the image decides how many there are, so a symbol the stored
+  text holds twice is written once.
+- `AC-006`: A setting turns the spelling guide off. It is on by default, and
+  with it off a page request sends no stored lines beyond the repeated lines and
+  form field values.
+- `AC-007`: The extraction prompt has a notation rule. A raised or lowered
+  digit, sign or letter takes its Unicode superscript or subscript form, such as
+  8², 10⁻², m³, CO₂ and aₙ, also when it wraps onto the next line. A symbol
+  keeps its own character, such as ×, −, ±, √, ≤, °, π and ½, never a look-alike
+  letter or a spelled-out word. A formula set apart from the text stays a
+  formula item, with its text as printed and its LaTeX.
+- `AC-008`: The notation rule says that inline notation with no Unicode form,
+  such as a stacked fraction or a root over an expression, is a formula item of
+  its own, with its text as printed and its LaTeX, between the text items before
+  and after it.
+- `AC-009`: The notation rule says that ruby gives its reading in parentheses
+  right after the word it sits over, such as 令和（れいわ）, never as a line or
+  item of its own.
+- `AC-010`: Text written by these rules raises no text hint where the stored
+  text holds the same characters in plain form, such as 82 for 8², CO2 for CO₂,
+  or the reading on a line of its own.
+
+**Depends on:** None. The survey's text rating exists today.
+
+### 3. Page extraction: checks and hints
+
+**Intent:** A page that breaks the box rule goes back to the model, false hints
+stop, and figure crops and text boxes that miss their content show up or get
+fixed. Issues 5, 8, 19 and 20.
+
+**Done when:**
+
+- `AC-011`: The page check sends back an answer with a table row made of one
+  cell spanning every column whose text holds a heading line followed by lines
+  that start with list markers. A table whose bulleted cells sit in a grid of
+  several columns passes.
+- `AC-012`: When the stored text is read, a line whose text and box equal a line
+  already read on the same page is dropped. A page that stores one line twice in
+  the same box, with the answer holding it once, gets no `text_dropped` hint. A
+  line printed in two places still needs two copies in the answer.
+- `AC-013`: A figure is cropped with a margin around its box, so a box a few
+  points short of the figure still holds all of it.
+- `AC-014`: On a page with stored text, a hint lists each text item whose box
+  holds little of the stored text that matches its text. A text item whose box
+  holds all of it is not listed, and the pages the text hints skip today are
+  skipped.
+- `AC-015`: A form field whose box has no width or height is left out of the
+  page request's list of fields and of the `form_fields` hint. A visible field
+  is still listed and checked.
+
+**Depends on:** None.
+
+### 4. Captions that name several items
+
+**Intent:** A caption can label a table or figure printed in parts, and every
+step after page extraction keeps the link to each part. Issue 22.
+
+**Done when:**
+
+- `AC-016`: A caption's `caption_of` is a list of refs in the page answer, the
+  page file and the units of `document.json`. The caption rule tells the model
+  to list each part when one caption labels a table or figure printed in parts.
+- `AC-017`: The caption check passes a caption that names one item or two items
+  on the page, and fails one whose list names a ref not on the page, another
+  caption or the caption itself.
+- `AC-018`: Assembly links each ref a caption lists to its unit, and the
+  page-break, assembly and projection requests and `report.html` show every item
+  a caption names.
+
+**Depends on:** None.
+
+### 5. Page breaks
+
+**Intent:** A list's lead-in is no longer joined into its first entry, and a
+`new_entry` break no longer needs a second request. Issues 18 and 23.
+
+**Done when:**
+
+- `AC-019`: A verdict that joins a text item to a list entry with its own
+  marker, such as "1.", fails the `joins` check, and a join to a first entry
+  with no marker passes. The page-break prompt says that a printed number or
+  bullet starts a new entry, after a lead-in as after another entry.
+- `AC-020`: The descriptions of `earlier_entry` and `later_entry` say that only
+  `continue_entry` sets them and that they are null for every other join, and
+  the prompt's `new_entry` line says to leave both null.
+
+**Depends on:** None.
+
+### 6. Domain schema
+
+**Intent:** Proposals give projection a place for every kind of printed content
+and keep it in printed order, and a left-out section shows before projection is
+paid for. Issues 9, 10, 11, 13, 16 and 17.
+
+**Done when:**
+
+- `AC-021`: The schema prompt says two languages share one record only when both
+  are printed inside one top-level section. When each language has its own
+  top-level section, each gets its own record or object.
+- `AC-022`: The schema prompt allows leaving out only a section that prints
+  nothing worth keeping beyond its heading, such as a blank notes page, or a
+  section the instructions ask to leave out.
+- `AC-023`: The domain schema step adds one hint to the review list for each
+  section the proposal leaves out, naming its heading, its pages and the reason,
+  so it shows when the run pauses before projection.
+- `AC-024`: The schema prompt says a table row gives one cell per column, left
+  to right; an empty cell is null; and a cell covered by a spanning cell repeats
+  that cell's text.
+- `AC-025`: The schema prompt says that where a record gives a cell one field
+  per language, it also gives a field for the whole cell as printed, for cells
+  whose languages cannot each be copied as one unbroken stretch.
+- `AC-026`: The schema prompt says a form field's printed prompt is content, so
+  each fill-in field gets a field for its prompt next to its value.
+- `AC-027`: The schema prompt says a section that mixes paragraphs, lists or
+  tables keeps them in one array, each item a block with a field for its kind.
+
+**Depends on:** None.
+
+### 7. Projection
+
+**Intent:** Projection keeps each table cell under its own column, splits
+bulleted cells, retries a record that misses a required field, and the coverage
+report and review list show the text projection leaves out. Issues 1, 6, 7, 11,
+12 and 16.
+
+**Done when:**
+
+- `AC-028`: In the merge, an item that cites nothing takes the sort place of the
+  item before it in merge order or, when no cited item comes before it, of the
+  first cited item after it. A row `[null, copy, null]` keeps its order, and an
+  uncited record in the middle of a record array keeps its place. The merging
+  module's docstring states the new rule.
+- `AC-029`: Merging keeps repeated plain values that one answer gives in an
+  array: `[]` and `[a, null, null]` give `[a, null, null]`.
+- `AC-030`: The `shape` check applies `required` to a record whose citations all
+  lie in the window's own units. A window answer with such a record missing a
+  required string is sent back, and a record that carries on into another window
+  still passes without it.
+- `AC-031`: The projection prompt says that when an array of strings is filled
+  from a place whose lines start with list markers, each line is its own quote,
+  without its marker.
+- `AC-032`: The projection prompt says each table row gives one cell for every
+  column, left to right; an empty cell is null, never left out; a cell that
+  spans several columns or rows repeats its text in every column and row it
+  covers, in header rows and body rows alike; and a row whose only cell spans
+  the whole table stays one cell.
+- `AC-033`: Coverage counts a table's rows and cells as covered only when a copy
+  or quote cites them, not from a record's own citations. A table a record cites
+  whole, with one cell no value cites, lists that cell.
+- `AC-034`: Coverage lists a cited place as partly covered when some of its
+  words appear in no value that cites it. A cell cited by a quote that holds
+  half its words is listed as partly covered.
+- `AC-035`: After projection, the review list has one issue for each section
+  that has uncited places, naming the section.
+
+**Depends on:** None.
+
+### 8. No regressions
+
+**Intent:** The fixes keep everything else working.
+
+**Done when:**
+
+- `AC-036`: `just lint` and `just test` pass, generated reference pages
+  included. Existing tests change only where a fix changes the behavior they
+  assert.
+
+**Depends on:** Work items 1–7.
+
+### 9. User documentation
+
+**Intent:** The docs site tells users what changed.
+
+**Done when:**
+
+- `AC-037`: The guides describe the spelling-guide setting, captions that name
+  several items, how notation and ruby are written, partly covered places in the
+  coverage report, and the new hints and review issue.
+
+**Depends on:** Work items 1–7.
+
+## Assumptions
+
+- The causes recorded in `.standards/CONTEXT.md` hold. Issue 23's cause is
+  inferred, since rejected first verdicts are not saved; its fix is in scope
+  either way.
+- The survey's `good` rating is a good enough test that a page's stored text is
+  readable for issue 2. The off setting covers fonts that store wrong letters
+  and still look readable.
