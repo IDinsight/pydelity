@@ -7,8 +7,9 @@ the problems the verifiers of the survey, page extraction, assembly, translation
 domain schema and projection find when their corrections are not kept, the ways
 page-break verification's two judgments of a break differ, what assembly could not do
 or the outline's model reported, where projection's answers disagree or its filled
-schema fails validation, and which answers and reviews of the outline or the domain
-schema saw the document as text in place of the PDF. Each step saves its own issues
+schema fails validation, which sections the domain schema leaves out, and which
+answers and reviews of the outline or the domain schema saw the document as text in
+place of the PDF. Each step saves its own issues
 with its output, and ``run.json`` lists them all. The check and hint names are part
 of the ``run.json`` contract.
 """
@@ -126,6 +127,10 @@ type SchemaCheckName = Literal[
     "reach",
 ]
 
+# The domain schema's other review issue, which never sends an answer back: a section
+# of the outline that the kept proposal or mapping leaves out of the schema.
+type SchemaIssueName = Literal["section_left_out"]
+
 # The name of what found a review issue, in any step.
 type IssueName = (
     AssemblyCheckName
@@ -140,6 +145,7 @@ type IssueName = (
     | ProjectionCheckName
     | ProjectionIssueName
     | SchemaCheckName
+    | SchemaIssueName
     | SurveyCheckName
     | SurveyHintName
     | TextFormIssueName
@@ -263,7 +269,10 @@ class ReviewIssue(_Output):
     page before the break and on the page after it (``earlier``, ``later``), and the
     ``verdict`` that records it, ``kept`` or ``verifier``. A ``pages_as_text`` issue
     gives the ``agent`` whose request carried the document's text in place of the PDF
-    and the first and last page indexes it covers (``pages``)."""
+    and the first and last page indexes it covers (``pages``). A
+    ``section_left_out`` issue gives the section's heading ``unit``, its
+    ``heading_path``, the sorted page indexes of its heading and content
+    (``pages``) and the ``reason`` the answer gives for leaving it out."""
 
     item_id: str | None
     """The item the problem is about, or ``None`` when no single item applies."""

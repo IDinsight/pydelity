@@ -1701,8 +1701,9 @@ def schema_checks_page() -> _Page:
             ),
             _prose(
                 "Every review issue of the domain schema has ``schema`` as its "
-                "``step`` and no page or item. It is listed in ``schema_notes.json``'s "
-                "``issues`` and in ``run.json``'s ``review``."
+                "``step`` and no item, and only a ``section_left_out`` issue has a "
+                "page. Each is listed in ``schema_notes.json``'s ``issues`` and in "
+                "``run.json``'s ``review``."
             ),
             "## Accepted keywords",
             _prose(
@@ -1736,7 +1737,19 @@ def schema_checks_page() -> _Page:
                 # The summary line is left out, since the reading rules follow it.
                 + _check_text(schema_checks.read_schema_file.__doc__).split("\n\n")[1]
             ),
-            "## Other review issue",
+            "## Other review issues",
+            "### `section_left_out`",
+            _prose(
+                "A section of the outline that the proposal or mapping used leaves "
+                "out of the schema, with a null ``path``. It never sends an answer "
+                "back. It is on the review list before projection runs, so it can be "
+                "checked before projection's requests. Its ``details`` hold the "
+                "section's heading "
+                "``unit``, its ``heading_path``, the ``pages`` of its heading and of "
+                "every unit whose innermost section it is, and the ``reason`` the "
+                "answer gives. Its page is the first of those pages. The text before "
+                "the first heading gets no such issue."
+            ),
             "### `verifier`",
             _prose(
                 "A problem the domain schema's verifier found in a proposal or "

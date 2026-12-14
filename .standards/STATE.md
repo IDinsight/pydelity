@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`DEV-010 is done; continue with DEV-011 (domain schema issue section_left_out)?`
+`DEV-011 is done; continue with DEV-012 (projection merge keeps uncited items and repeated values in place)?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

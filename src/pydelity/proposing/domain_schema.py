@@ -37,7 +37,8 @@ Each answer is saved in ``schema/`` as soon as it is accepted. The outputs are t
 written from it: ``schema_proposed.json``, the proposed schema alone, for a proposal
 only, then ``schema_notes.json``, which holds the schema, the answer's entries with the
 heading paths of their sections, the checks on the answer and the step's review
-issues. When the notes have
+issues. Each section the answer leaves out is a ``section_left_out`` issue, so it is
+on the review list before projection runs. When the notes have
 a matching fingerprint and source, ``overwrite`` is not set, and for a proposal
 ``schema_proposed.json`` holds the notes' schema, the outputs are used as they are.
 Otherwise a saved answer with a matching fingerprint is written out again with no
@@ -419,6 +420,63 @@ def _issues(
     ]
 
 
+def _left_out_issues(
+    sections: Sequence[SectionAnswer],
+    *,
+    document: DocumentFile,
+    paths: Mapping[str, list[str]],
+) -> list[ReviewIssue]:
+    """List each section the kept answer leaves out of the schema.
+
+    The text before the first heading is no section, so it gets no issue.
+
+    Parameters
+    ----------
+    sections
+        The kept answer's section entries.
+    document
+        The contents of ``document.json``.
+    paths
+        Each section's printed heading path, by its heading unit's ID.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        One ``section_left_out`` issue for each entry with a null ``path``, in the
+        answer's order. It is on the section's first page and names no item. Its
+        message gives the heading path, the pages counted from 1 and the reason.
+    """
+
+    left_out = [section for section in sections if section.path is None]
+    if not left_out:
+        return []
+
+    pages = _section_pages(document)
+    issues = []
+    for section in left_out:
+        heading_path = paths.get(section.unit, [])
+        found = pages.get(section.unit, [])
+        heading = " > ".join(heading_path) or section.unit
+        reason = "no reason" if section.reason is None else f"reason {section.reason!r}"
+        issues.append(
+            ReviewIssue(
+                check="section_left_out",
+                details={
+                    "heading_path": heading_path,
+                    "pages": found,
+                    "reason": section.reason,
+                    "unit": section.unit,
+                },
+                item_id=None,
+                message=f"section_left_out: the schema leaves out the section "
+                f"{heading!r} {_page_span(found)}, with {reason}",
+                page_index=found[0] if found else None,
+                step="schema",
+            )
+        )
+    return issues
+
+
 def _notes_fingerprint(inputs: MappingInputs | ProposalInputs) -> str:
     """Return the fingerprint of what ``schema_notes.json`` depends on.
 
@@ -467,6 +525,36 @@ def _outcome(
         passed=verdict.passed,
         problems=verdict.problems,
     )
+
+
+def _page_span(pages: Sequence[int]) -> str:
+    """Say which pages a message is about, counted from 1.
+
+    Parameters
+    ----------
+    pages
+        Sorted page indexes, from 0.
+
+    Returns
+    -------
+    str
+        The first and last page, the one page, or ``on no page``.
+
+    Examples
+    --------
+    >>> _page_span([2, 3, 4])
+    'on pages 3 to 5'
+    >>> _page_span([7])
+    'on page 8'
+    >>> _page_span([])
+    'on no page'
+    """
+
+    if not pages:
+        return "on no page"
+    if pages[0] == pages[-1]:
+        return f"on page {pages[0] + 1}"
+    return f"on pages {pages[0] + 1} to {pages[-1] + 1}"
 
 
 def _pages_as_text_issues(
@@ -768,6 +856,39 @@ def _saved_notes(output_folder: Path, *, quiet: bool) -> SchemaNotesFile | None:
     return None
 
 
+def _section_pages(document: DocumentFile) -> dict[str, list[int]]:
+    """Give each section of the outline the pages of its heading and content.
+
+    A section's pages are those of each unit of the reading flow whose innermost
+    section it is. A section's heading unit is in its own section, and every other
+    unit is in the section of the last heading in its ``section_path``. Projection
+    gives each unit its section by the same rule.
+
+    Parameters
+    ----------
+    document
+        The contents of ``document.json``.
+
+    Returns
+    -------
+    dict[str, list[int]]
+        The sorted page indexes of each section that holds a unit, by its heading
+        unit's ID.
+    """
+
+    headings = {node.unit for node in document.outline.nodes}
+    pages: dict[str, set[int]] = {}
+    for unit in document.units:
+        if unit.id in headings:
+            section = unit.id
+        elif unit.section_path:
+            section = unit.section_path[-1]
+        else:
+            continue
+        pages.setdefault(section, set()).update(unit.pages)
+    return {section: sorted(found) for section, found in pages.items()}
+
+
 def _settings(config: Config) -> SchemaSettings:
     """Collect the domain schema settings that its answers depend on.
 
@@ -923,7 +1044,8 @@ def _write_notes(
             verification=_outcome(answer_file.verification),
         )
     # The check failures come first, then the verifier's problems no correction
-    # fixed, then the answer and review that saw the document as text.
+    # fixed, then the answer and review that saw the document as text, then the
+    # sections left out.
     issues = _issues(failures)
     inputs = plan.inputs
     if answer_file is not None and record is not None:
@@ -931,6 +1053,7 @@ def _write_notes(
         issues += _pages_as_text_issues(answer_file, page_count=document.page_count)
         inputs = answer_file.inputs
     paths = heading_paths(document)
+    issues += _left_out_issues(sections, document=document, paths=paths)
     notes = SchemaNotesFile(
         answer=record,
         before_first_heading=before_first_heading,

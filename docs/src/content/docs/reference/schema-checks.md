@@ -42,9 +42,9 @@ While the domain schema's verifier is on (`advanced.schema.verify`, or
 saved ones included. Its correction is used in place of the answer when it
 passes every check of the answer's kind. Otherwise the answer is used.
 
-Every review issue of the domain schema has `schema` as its `step` and no page
-or item. It is listed in `schema_notes.json`'s `issues` and in `run.json`'s
-`review`.
+Every review issue of the domain schema has `schema` as its `step` and no item,
+and only a `section_left_out` issue has a page. Each is listed in
+`schema_notes.json`'s `issues` and in `run.json`'s `review`.
 
 ## Accepted keywords
 
@@ -211,7 +211,17 @@ accepts, are not JSON. A file that is not valid JSON gives one problem with the
 line and column where the JSON breaks. Valid JSON reads cleanly when no name is
 repeated in an object and the top level is an object.
 
-## Other review issue
+## Other review issues
+
+### `section_left_out`
+
+A section of the outline that the proposal or mapping used leaves out of the
+schema, with a null `path`. It never sends an answer back. It is on the review
+list before projection runs, so it can be checked before projection's requests.
+Its `details` hold the section's heading `unit`, its `heading_path`, the `pages`
+of its heading and of every unit whose innermost section it is, and the `reason`
+the answer gives. Its page is the first of those pages. The text before the
+first heading gets no such issue.
 
 ### `verifier`
 

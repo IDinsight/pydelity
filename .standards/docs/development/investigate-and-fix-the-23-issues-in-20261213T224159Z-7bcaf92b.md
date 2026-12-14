@@ -809,7 +809,7 @@ Run from the repository root on `f096929` plus the uncommitted change to
 
 ### DEV-011 — Domain schema issue `section_left_out`
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-023`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-023`
 
 **Goal**
 
@@ -835,6 +835,66 @@ and reason. The text before the first heading gets none. Nothing is sent back.
 `uv run --locked pytest tests/pydelity/proposing`; `just lint-python`;
 `just docs-reference`; `_write_notes` on a built answer with a left-out section,
 showing the issue in `schema_notes.json`.
+
+Run from the repository root on `ff2f1c3` plus the uncommitted changes to
+`src/pydelity/review.py`, `src/pydelity/proposing/domain_schema.py`,
+`scripts/generate_reference_docs.py` and the regenerated reference pages:
+
+- `just lint-python`: ruff and interrogate pass; `ty` reports the same 14
+  diagnostics as after DEV-005, all in tests.
+- `uv run --locked pytest --doctest-modules src/pydelity/proposing/domain_schema.py src/pydelity/review.py`:
+  1 passed, the `_page_span` example.
+- `tests/pydelity/proposing`, `tests/pydelity/pipeline` and
+  `tests/pydelity/report` on the scratch copy of `tests/` patched as in DEV-005:
+  73 passed, 1 failed. Against `ff2f1c3`'s `src`: 74 passed. The new failure is
+  for Tester. It asserts the behavior this step replaces:
+  `test_domain_schema.py::test_a_user_schema_set_or_removed_reruns_only_the_domain_schema`
+  maps a user schema with a canned answer that leaves out the section of the
+  1040A's dependents item with the reason "No dependents here.", and asserts
+  that `schema_notes.json` has no issues. It now gets that section's
+  `section_left_out` issue, on page index 1.
+- `_write_notes` on every saved schema answer in `pydelity-output/` (25
+  proposals in 18 run folders), each `document.json` patched in memory to the
+  current shape (a string `caption_of` as a one-ref list, `crop_margin_pt` added
+  to the rendering settings) and the notes written to a scratch folder:
+  - Every answer writes its notes. The `section_left_out` issues come after the
+    existing ones; no other issue changes.
+  - The table of contents left out "as navigation" gives one issue in each of
+    the answers issue 10 names: Afrikaans math `proposal-707e8e5de629cc4d`
+    (`INHOUD ⁞ CONTENTS`, pages 3 to 5, `pages` `[2, 3, 4]`, `page_index` 2),
+    `gpf_math` (`Table of Contents`, page 6), `gpf_reading`
+    `proposal-c78c67495640ef78` (pages 6 to 7) and both `imnci` proposals (pages
+    3 to 4). For example: "section_left_out: the schema leaves out the section
+    'Table of Contents' on page 6, with reason "Table of contents is navigation
+    that repeats the document's outline and page numbers."", with `details`
+    `unit` `u-p0005-001`, `heading_path` `["Table of Contents"]`, `pages` `[5]`
+    and the reason.
+  - Two other Afrikaans proposals each give two, for the blank teacher-notes
+    pages (`Onderwysersnotas`, page 235; `Onderwysersnotas\nTeacher notes`,
+    pages 256 to 257).
+  - The other 18 answers leave no section out and get none.
+  - `gpf_math` with its table of contents mapped to `""`: no issue. With that
+    and `before_first_heading` given a null path and a reason: no issue.
+  - `gpf_math`'s proposal rebuilt as a mapping of its own schema (an `edited`
+    source, no saved mapping exists): the same one issue.
+- `just docs-reference` then `just lint-markdown`: `schema-checks.md` gains the
+  `section_left_out` entry under "Other review issues" and says only that issue
+  has a page. Every page that lists `ReviewIssue` (`run-json.md`,
+  `schema-notes-json.md`, `document-json.md`, `domain-json.md`, `page-json.md`,
+  `page-break-json.md`, `pdf-survey-json.md`) gains the name and its `details`
+  sentence. markdownlint passes.
+- `git diff -U0 src scripts docs` grepped for process words: none.
+
+**Implementation Notes**
+
+- The user approved the name `section_left_out` before the step started.
+- `_section_pages` takes each section's pages from the units of the reading
+  flow, by the rule projection's `_section` uses (a heading unit is in its own
+  section, every other unit in the last heading of its `section_path`).
+  `_page_span` writes the first and last page, counted from 1, for the message.
+- `report.html`'s `_schema_place` reads `section`, `part`, `path` and `ref`, not
+  `unit`, so a `section_left_out` row shows its message with no place link. The
+  design names the key `unit`, and the report is outside this step.
 
 ### DEV-012 — Projection merge keeps uncited items and repeated values in place
 
