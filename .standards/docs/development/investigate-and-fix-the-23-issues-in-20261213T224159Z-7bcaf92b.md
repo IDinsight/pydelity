@@ -2012,9 +2012,38 @@ Run from the repository root on `ec9dea8`, the repository's tests unchanged.
   the same: 70 shipped files changed outside `.standards/` and the workflow
   skill folders. No test file changed.
 
+Reopened for the testing failure that `just lint` rewrites
+`interrogate_badge.svg` (verification report, F1). The interrogate runs above,
+DEV-004's and every later step's missed it: the nested function `_keep` in
+`_split_at_parentheses` (`extracting/validators.py`, from DEV-004) had no
+docstring, and 1 miss in 2858 still rounds to "100.0%", so interrogate passed
+while writing "100.0%" over the badge's "100%". `git checkout` after each run
+hid the change. Run from the repository root on `45efdf7` plus the uncommitted
+docstring and badge:
+
+- `_keep` has a docstring with its summary, `match` parameter and return value.
+  `interrogate_badge.svg` is restored to its content on `main` ("100%");
+  `45efdf7` had committed the rewritten "100.0%", which interrogate leaves
+  alone, so the defect no longer showed in the badge.
+- `uv run --locked interrogate -vv examples scripts src tests`: 2858 covered, 0
+  missed.
+- Tester's reproducer,
+  `uv run --locked interrogate examples scripts src tests && git diff --exit-code interrogate_badge.svg`,
+  with the badge from `main`: without the docstring (stashed) the badge is
+  rewritten and `git diff` exits 1; with it, exit 0 and the badge matches
+  `main`.
+- `just lint`: exit 0. Reference pages, markdown formatting, the STANDARDS
+  check, markdownlint, ruff check and format (154 files unchanged), `ty` ("All
+  checks passed!" with Tester's test changes), interrogate 100.0% and zizmor (no
+  findings) all pass. Afterward `git status` shows only the docstring and the
+  badge, and the badge is identical to `main`.
+- `uv run --locked pytest --numprocesses auto`: 580 passed. Doctests
+  (`pytest --doctest-modules src`): 100 passed, 1 skipped.
+- The diff holds only the docstring and the badge; no process words.
+
 **Implementation Notes**
 
-- No code changed in this step.
+- The only code change in this step is `_keep`'s docstring.
 
 ## Plan Notes
 

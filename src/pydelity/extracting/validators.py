@@ -1061,6 +1061,20 @@ def _split_at_parentheses(piece: str) -> list[str]:
     inside: list[str] = []
 
     def _keep(match: re.Match[str]) -> str:
+        """Save the text in one pair of parentheses and drop the pair from the line.
+
+        Parameters
+        ----------
+        match
+            One pair of parentheses found by ``_PARENTHESIZED``, ASCII or
+            full-width.
+
+        Returns
+        -------
+        str
+            An empty string, so the pair and the text in it leave the line.
+        """
+
         inside.append(match.group(1) or match.group(2) or "")
         return ""
 
