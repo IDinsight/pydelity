@@ -35,6 +35,10 @@ Cycle: investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b
   extraction setting that changes requests is copied into `PageContext`, like
   `neighbor_pages`, so the page fingerprint covers it.
 - No project references exist (`.standards/project-references/` is absent).
+- Three projection decisions below were made with the user during development
+  and are recorded here as the design: which records the window-own `required`
+  rule covers (`AC-030`, as the scope now states), how coverage compares words,
+  and the fields `MergedAnswers` gives coverage (`AC-033`, `AC-034`).
 
 ## Decision
 
@@ -201,37 +205,81 @@ proposal or a mapping, adds one issue after the existing ones.
 
 ### Projection `shape` and `required` (`AC-030`)
 
-`walk_answer` takes which places lie in the window's own units (`None` for the
-merge's walks). In an answer, a record whose own citations are non-empty and all
-in those places is checked for each `required` property it lacks whose schema
-nodes have no empty value (`_empty_value` finds none). Each such property is a
-`shape` failure. Properties the fill can complete with `null`, `[]` or an empty
-object are never sent back. `run_projection_checks` passes the places of
-`window.units`. The `_FILLING` prompt paragraph says that a record whose places
-all lie in the window's own units cannot be completed by another window, so it
-gives every field it requires.
+The rule covers only records that no other window's answer can complete. Every
+other record carries on into another window and is completed there by the merge:
+
+- the root and every object at a fixed location merge with the object at the
+  same pointer in every window's answer;
+- an item of an array told apart by key fields joins the items of other windows
+  that give the same key;
+- an item that cites a heading another window holds in its context may continue
+  in that window, as a long section cut into two windows does.
+
+**Shared headings.** `Window.shared_headings` (`projecting/places.py`) holds the
+window's units, in reading order, that some window holds in its context, page
+furniture left out, since furniture never tells items apart in the merge.
+`make_windows` sets it once every window's context is known. `Window` is held in
+memory only, so no file changes.
+
+**Own places.** `run_projection_checks` passes to `walk_answer` every place
+whose unit (`place.within[0]`, or the place itself for a unit) is in
+`window.units` and not in `window.shared_headings`, the rule `_place_failures`
+uses for a place's unit. The merge's walks pass `None` and check nothing under
+this rule.
+
+**The check.** In an answer, an item of an array told apart by places (`x-key`
+`"position"`) whose citation property lists at least one place, all of them own
+places, is checked for each `required` property it lacks whose schema nodes have
+no empty value (`_empty_value`, the fill's rule, finds none). Each such property
+is a non-strict `shape` failure whose message says no other window completes the
+item and that the value may come from the window or its context. Properties the
+fill completes with `null`, `[]` or an empty object never fail. The root,
+fixed-location objects and keyed items are checked for their key fields only, as
+before.
+
+**The prompt.** The `_FILLING` paragraph asks an item of an array told apart by
+places for every required field when every place it cites is in the window's
+units and none is in its context. It does not name shared headings, because the
+request does not tell the model which of its headings another window holds.
+Every item the check sends back is one the prompt asks to be complete, so the
+check never sends back an item the prompt left free. The prompt asks a little
+more of an item that cites a shared heading, which the merge completes either
+way.
 
 ### Coverage (`AC-033` to `AC-035`)
 
-`merge_answers` returns, beside `cited`, what coverage needs:
+`MergedAnswers` replaces `cited` with the two things coverage needs. Nothing
+else read `cited`, so it is not kept:
 
 - `covering`: the places that count toward coverage. Every verbatim string's
   citations, and every record citation that is not a table unit, row or cell. A
   table unit is a unit with `table` in `document.json`; rows and cells are
   places whose ID has `/r`.
-- the texts that cite each place: each string and number in `value`, a verbatim
-  string by its own citations, any other value by its holding record's own
-  citations (`_value_citations`).
+- `texts`: each string and number in `value` as text, in pre-order, with the
+  places that cite it: a verbatim string by its own citations, any other value
+  by its holding record's own citations (`_value_citations`). A number is
+  written as `json.dumps` writes it; booleans and nulls hold no text.
 
-`coverage_sections` uses `covering` in place of `cited` for `_uncited` and
-`touched`. A place in `covering` is listed with reason `partly_cited` when one
-of its words is missing. Its words are its printed lines, each list marker at a
-line start dropped (`_drop_marker`), split at whitespace, each word in
-projection's `comparison_form`, empty words left out. A word is missing when it
-is not a substring of the joined comparison forms, in pre-order, of the texts
-that cite the place, a place inside it or a place holding it. Joining lets two
-quotes that split one unspaced run cover it. A `partly_cited` place gets `path`
-and `window` as an `uncited` one does; its parts are not listed.
+`coverage_sections` takes `covering`, `markers` and `texts` in place of `cited`,
+and uses `covering` for `_uncited` and `touched`. A place in `covering` is
+listed with reason `partly_cited` when one of its words is missing.
+
+**Words.** `comparison_words` (`projecting/validators.py`, beside
+`comparison_form`) splits a text into words: NFC, then for each line its leading
+whitespace and one list marker at its start dropped (`_drop_marker`), split at
+whitespace, each word cut to its characters of Unicode categories `L`, `M` and
+`N`, and a word with none left out. Marks stay with letters, so scripts whose
+vowel signs are marks keep them. A place's words come from its printed lines. A
+citing text's form is its words joined. A word is missing when it is not a
+substring of the joined forms, in pre-order, of the texts that cite the place, a
+place inside it or a place holding it. Joining lets two quotes that split one
+unspaced run cover it. Comparing letters, marks and numbers only means a
+punctuation or symbol difference never lists a place: "Rhodes," quoted as
+"Rhodes" and "1:" given as `1` are covered. On the saved runs most entries the
+punctuation-keeping rule listed differed only in punctuation.
+
+A `partly_cited` place gets `path` and `window` as an `uncited` one does; its
+parts are not listed.
 
 `_write_outputs` (`projecting/projection.py`) builds the coverage sections
 before `domain.json`, then adds one `section_uncited` issue per section that
@@ -409,10 +457,13 @@ since assembly can apply a verdict only when it fits them.
   share; the others go in the proposal's design rules.
 - `AC-023`: issue `section_left_out` in `schema_notes.json`.
 - `AC-028`, `AC-029`: `_sorted` and `_combined`, and the module docstring.
-- `AC-030`: the window-own `required` rule in the answer walk, and `_FILLING`.
+- `AC-030`: `Window.shared_headings`, the own places `run_projection_checks`
+  passes, the window-own `required` rule for items of arrays told apart by
+  places in the answer walk, and `_FILLING`.
 - `AC-031`, `AC-032`: projection prompt text (`_VERBATIM` or `_FILLING` for
   `AC-031`; a table-row paragraph for `AC-032`).
-- `AC-033`, `AC-034`: `covering`, the words rule and `partly_cited`.
+- `AC-033`, `AC-034`: `MergedAnswers.covering` and `texts`, the words rule
+  (`comparison_words`) and `partly_cited`.
 - `AC-035`: issue `section_uncited` in `domain.json`.
 - `AC-036`: no architectural impact. Satisfied by Developer and Tester work;
   generated reference pages are regenerated with `just docs-reference`, and the
@@ -452,9 +503,9 @@ since assembly can apply a verdict only when it fits them.
 - `assembling/chains.py`, `assembling/schemas.py`: caption links.
 - `proposing/prompts.py`, `proposing/domain_schema.py`: schema rules and
   `section_left_out`.
-- `projecting/merging.py`, `projecting/validators.py`,
+- `projecting/places.py`, `projecting/merging.py`, `projecting/validators.py`,
   `projecting/projection.py`, `projecting/prompts.py`, `projecting/schemas.py`:
-  merge, shape, coverage, issue, prompt rules.
+  shared headings, merge, shape, coverage words, issue, prompt rules.
 - `review.py`: new names and `ReviewIssue.details` docstring entries;
   `CheckFailure.strict`, `CheckFailure.left_because`,
   `ReviewIssue.left_because`.
@@ -488,10 +539,18 @@ since assembly can apply a verdict only when it fits them.
   `DomainCoverageFile` and the `domain_coverage.json` docstrings saying a table
   row or cell counts as covered only through a copy or quote.
 - `caption_of` types as in the table above, with field docstrings to match.
-- `walk_answer(value, *, schema, own_places=None)`: the parameter name is
-  Developer's.
-- `MergedAnswers` keeps `cited` and adds the covering places and citing texts;
-  `coverage_sections` takes them.
+- `Window.shared_headings: tuple[str, ...]`, set by `make_windows`.
+- `walk_answer(value, *, own_places=None, schema)`: `own_places` is the window's
+  own places, or `None` for the merge's walks.
+- `MergedAnswers.covering: frozenset[str]` and
+  `MergedAnswers.texts: list[tuple[str, tuple[str, ...]]]`; `MergedAnswers` has
+  no `cited`.
+  `coverage_sections(document, *, covering, markers, placements, places, texts, windows)`.
+- `comparison_words(text, *, markers) -> list[str]`, the words rule under
+  Coverage.
+- `shared_headings`, `covering`, `texts` and `comparison_words` are source-only
+  names, shown in no file, so they are outside the names table, as the
+  `walk_answer` parameter is.
 - Review issue shapes as given under Decision. Messages start with the name, as
   every review message does.
 - `CheckFailure.strict: bool`, required. Docstring: whether the failure goes
@@ -552,12 +611,18 @@ since assembly can apply a verdict only when it fits them.
 - `AC-023`, `AC-035`: each issue's `step` is `schema` or `projection`, and
   neither sends an answer back.
 - `AC-028`: an array in which no item has an ordering unit keeps merge order.
-- `AC-030`: the merge's walks and `domain_invalid` are unchanged; a missing
-  required property with an empty value never fails `shape`.
+- `AC-030`: an item of an array told apart by places, citing only own places and
+  lacking a required property with no empty value, gets one non-strict `shape`
+  failure for it. The same item citing a shared heading or a context heading,
+  the root, a fixed-location object, and a keyed item lacking a required non-key
+  property get none. A missing required property with an empty value never fails
+  `shape`. The merge's walks and `domain_invalid` are unchanged.
 - `AC-033`: a table row or cell cited only by a record's citations counts as
   uncited.
 - `AC-034`: a place listed `partly_cited` is not also listed `uncited`, and none
-  of its parts are listed.
+  of its parts are listed. A place whose words differ from its citing texts only
+  in punctuation or symbols is not listed; a word with no letter, mark or number
+  is never missing.
 - `AC-038`: with retries left, an answer whose failures are all non-strict and
   each equal (check, `page_index`, `details`) to one on the answer before is
   returned with no further request; one more failure not on the answer before
@@ -607,15 +672,16 @@ failure, those steps 3 to 9 add included.
 7. Domain schema: prompt rules and `section_left_out`
    (`MODIFY proposing/prompts.py`, `proposing/domain_schema.py`, `review.py`,
    `scripts/generate_reference_docs.py`). Approve `section_left_out` first.
-8. Projection merge and shape: `_sorted`, `_combined`, docstring, window-own
-   `required`, `_FILLING` and the `AC-031`, `AC-032` prompt rules
+8. Projection merge and shape: `_sorted`, `_combined`, docstring,
+   `Window.shared_headings`, window-own `required`, `_FILLING` and the `AC-031`,
+   `AC-032` prompt rules (`MODIFY projecting/merging.py`,
+   `projecting/places.py`, `projecting/validators.py`, `projecting/prompts.py`).
+9. Coverage: `covering`, `texts`, `comparison_words`, `partly_cited`,
+   `section_uncited`, output order, report wording
    (`MODIFY projecting/merging.py`, `projecting/validators.py`,
-   `projecting/prompts.py`).
-9. Coverage: `covering`, `partly_cited`, `section_uncited`, output order, report
-   wording (`MODIFY projecting/merging.py`, `projecting/projection.py`,
-   `projecting/schemas.py`, `review.py`, `report/html.py`,
-   `scripts/generate_reference_docs.py`). Approve `partly_cited` and
-   `section_uncited` first.
+   `projecting/projection.py`, `projecting/schemas.py`, `review.py`,
+   `report/html.py`, `scripts/generate_reference_docs.py`). Approve
+   `partly_cited` and `section_uncited` first.
 10. The retry rule, in one step because the new required fields reach every
     failure: `CheckFailure.strict` set at every failure site with the table's
     exceptions; `left_because` on `CheckFailure` and `ReviewIssue`, copied by
@@ -658,10 +724,17 @@ failure, those steps 3 to 9 add included.
   page.
 - The window-own `required` rule may add retries where a model splits one
   record's content into records that each lack a required string.
+- An item of an array told apart by places that continues into the next window
+  but cites none of the headings that window holds in its context is sent back
+  for a field the next window prints. The failure is not strict, so the model
+  can keep its answer by giving it again.
 - After `AC-033`, a table whose cells are projected as numbers or booleans, not
   copies, lists its cells as uncited, and its section gets `section_uncited`.
   After `AC-034`, a unit cited only by a record that keeps none of its words
   lists as `partly_cited`. Both show more coverage entries than 0.7.1.
+- Because words keep only letters, marks and numbers, a quote that drops a sign
+  such as `%`, `°` or `✓` still covers its place, and a place printed only in
+  punctuation or symbols is never `partly_cited`.
 - The `joins` rule also fails an entry-to-entry `continue_entry` into a marked
   entry, which the prompt already forbids.
 - A left-out text before the first heading gets no `section_left_out` issue.
@@ -699,6 +772,19 @@ failure, those steps 3 to 9 add included.
   keep the coverage file's shape; the place's `text` is listed.
 - Compare words as a set of whole words only: rejected; it marks an unspaced run
   that two quotes split as partly cited, so the citing texts are joined.
+- Compare each word in `comparison_form`, punctuation included: rejected; on the
+  saved runs most `partly_cited` entries then differed only in punctuation, such
+  as "Rhodes," quoted as "Rhodes".
+- Keep `MergedAnswers.cited` beside `covering`: rejected; nothing reads it once
+  coverage uses `covering`.
+- Apply the window-own rule to every record whose citations all lie in the
+  window's units: rejected; it sent back the root and fixed-location objects,
+  which every window's answer completes (105 failures in one saved run alone),
+  and the first window of a record cut in two.
+- Tell the model which of its headings another window holds, so the prompt
+  matches the check exactly: rejected; it adds to every request for a case the
+  merge already completes, and the broader prompt never leads to an answer being
+  wrongly sent back.
 - Count an answer as repeated only when the whole answer is unchanged: rejected;
   a model that stands by one decision usually changes others, and the scope
   defines a repeat by check and item.
