@@ -20,6 +20,7 @@
       "model": null,
       "neighbor_pages": 1,
       "request_timeout_seconds": 600,
+      "spelling_guide": true,
       "verify": null
     },
     "models": {

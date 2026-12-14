@@ -274,6 +274,9 @@ What one page's requests are made from and its answers are checked against.
   from the profile, that makes the page upright.
 - `rotation_attribute` (integer; required): The page's rotation attribute in the
   PDF, in degrees.
+- `spelling_guide` (boolean; required): Whether the page's requests send its
+  stored text as a spelling guide when its text layer is readable
+  (`text_quality` is `good`), from `advanced.extraction.spelling_guide`.
 - `text_quality` (one of `none`, `good`, `garbled`; required): Whether the
   page's text layer is readable, as measured.
 - `width_pt` (number; required): The displayed page's width in points.

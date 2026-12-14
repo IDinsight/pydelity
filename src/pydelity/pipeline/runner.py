@@ -3807,6 +3807,7 @@ async def _survey(
                             facts=run.facts.facts,
                             neighbor_pages=config.advanced.extraction.neighbor_pages,
                             page_indexes=run.selected,
+                            spelling_guide=config.advanced.extraction.spelling_guide,
                         ),
                     )
                 )
@@ -4374,6 +4375,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
                     facts=facts.facts,
                     neighbor_pages=config.advanced.extraction.neighbor_pages,
                     page_indexes=selected,
+                    spelling_guide=config.advanced.extraction.spelling_guide,
                 ),
             )
         )

@@ -316,6 +316,11 @@ class ExtractionConfig(BaseModel):
     request_timeout_seconds: Annotated[float, Field(gt=0)] = 600
     """How long to wait for one model request before it counts as failed."""
 
+    spelling_guide: bool = True
+    """Whether page extraction's requests send a page's stored text as a spelling
+    guide when the page's text layer is readable. The page image still decides what
+    the text is. Changing it makes page extraction extract the pages again."""
+
     verify: bool | None = None
     """Whether a verifier reviews each page's extraction; ``verify`` if unset."""
 

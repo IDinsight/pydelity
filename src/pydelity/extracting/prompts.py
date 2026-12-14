@@ -7,10 +7,14 @@ The text sent with each page image says which page it is and gives, as hints tha
 the image overrides, what the survey and the PDF's own data say about it: its
 writing direction, its repeated lines with the text the PDF stores for them and what
 the survey found each one to be, and its fillable form fields with their values. The
-rest of the page's stored text is not sent, and the models read the page's text from
-the image. The verifier's request also lists the extraction's differences from these
-hints, quoting the stored lines a text difference is about. No message asks a model
-to change its answer to match a hint.
+models read the page's text from the image. The verifier's request also lists the
+extraction's differences from these hints, quoting the stored lines a text difference
+is about. No message asks a model to change its answer to match a hint.
+
+With ``advanced.extraction.spelling_guide`` on, a page whose stored text is readable
+also sends its stored lines as a spelling guide. The image decides what text the page
+holds, and the guide helps with the characters of that text. Pages the guide does not
+apply to get no other stored text.
 
 Each request also shows up to ``advanced.extraction.neighbor_pages`` pages before the
 page and as many after it, where the PDF has them, for context only. A short label
@@ -38,6 +42,20 @@ _DIRECTIONS = {
     "rtl": "The survey found the page written right to left.",
     "ttb": "The survey found the page written top to bottom, in vertical columns.",
 }
+
+# The paragraph on hints, with the spelling guide off.
+_HINTS = """\
+Hints. What comes with the page image is taken from the PDF's stored data and from \
+the survey: the page's writing direction, its repeated lines and its fillable form \
+fields. It can be wrong, so the image decides. Where a hint and the image disagree, \
+give what the image shows."""
+
+# The paragraph on hints, with the spelling guide on.
+_HINTS_WITH_GUIDE = """\
+Hints. What comes with the page image is taken from the PDF's stored data and from \
+the survey: the page's writing direction, its repeated lines, its fillable form \
+fields and, when its stored text is readable, a spelling guide. It can be wrong, so \
+the image decides. Where a hint and the image disagree, give what the image shows."""
 
 # How the images line names the pages after the page to extract, by their number, when
 # no page before it is shown.
@@ -96,8 +114,7 @@ spans or header rows, blank cells filled in.
 9. Figures without a description or without the text inside them; form fields with \
 the wrong value or mark; containers or captions that point at the wrong items."""
 
-# The rules an extraction follows, which both models get, up to the paragraph on
-# neighboring pages.
+# The rules an extraction follows, which both models get, up to the paragraph on hints.
 _RULES_FIRST = f"""\
 Items. Every piece of content on the page is one item: a paragraph, a heading, a \
 list, a table, a figure, a formula, a block of code, a form field, a line of page \
@@ -133,15 +150,10 @@ from the right-hand one; in each column, read from the top down. On a page writt
 vertical columns, read bands from the top down and, in each band, the columns in the \
 order the script reads them, and set column_order to that order. On any other page, \
 set column_order to null. A heading comes before what it heads. Put asides, \
-captions, footnotes and page furniture where a reader meets them.
-
-Hints. What comes with the page image is taken from the PDF's stored data and from \
-the survey: the page's writing direction, its repeated lines and its fillable form \
-fields. It can be wrong, so the image decides. Where a hint and the image disagree, \
-give what the image shows."""
+captions, footnotes and page furniture where a reader meets them."""
 
 # The rules an extraction follows, which both models get, after the paragraph on
-# neighboring pages.
+# neighboring pages and before the paragraph on text from the image.
 _RULES_LAST = f"""\
 Text. Transcribe text exactly as printed, in its own script: keep its spelling, \
 mistakes, punctuation, numbers and dot leaders. Do not translate, correct, sum up or \
@@ -226,11 +238,33 @@ The whole page. Scan the whole page, every margin included, before you answer. \
 Ignore drawn lines and rules, such as the line above footnotes; a separator made of \
 characters may be an item with role {ItemRole.ARTIFACT.value}. A page that is one \
 figure, such as a page made of a single picture, is one figure item, with a box that \
-may cover the whole page.
+may cover the whole page."""
 
+# The paragraph on the spelling guide, which the rules end with when the guide is on.
+_SPELLING_GUIDE = """\
+Spelling guide. When a page's stored text is readable, its stored lines come with \
+the page as a spelling guide, in the order the PDF stores them, which can differ from \
+reading order. The image decides what the page holds: its content, layout and reading \
+order, the order of the letters in each word, how many symbols there are, and which \
+text is raised or lowered. For text the image shows, the guide decides which letter, \
+digit, punctuation mark or symbol each character is, such as an accent, a look-alike \
+letter or a minus sign that is hard to make out in the image. The notation rule still \
+decides the form of raised and lowered text, so a stored 82 for a printed 8² is \
+written 8². Never copy stored text that the image does not show."""
+
+# The paragraph on text from the image, with the spelling guide off.
+_TEXT_FROM_IMAGE = """\
 Text from the image. Read all text from the image, exactly as printed. The text a \
 PDF stores for a page can differ from what is printed, with letters out of order, \
 broken ligatures or wrong characters, so the image alone decides what the text is."""
+
+# The paragraph on text from the image, with the spelling guide on.
+_TEXT_FROM_IMAGE_WITH_GUIDE = """\
+Text from the image. Read all text from the image, exactly as printed. The text a \
+PDF stores for a page can differ from what is printed, with letters out of order, \
+broken ligatures or wrong characters, so the image decides what text the page holds \
+and in what order. The spelling guide helps with the characters of that text, by the \
+rules of the next paragraph."""
 
 # The verifier's verdict rules.
 _VERDICT = """\
@@ -369,13 +403,16 @@ def _listed(found: Iterable[Sequence[CheckFailure]]) -> str:
     return "\n".join(lines) if lines else "none"
 
 
-def _page_text(context: PageContext) -> list[str]:
+def _page_text(context: PageContext, *, guide: Sequence[str]) -> list[str]:
     """Write what is sent about a page with its image, in sections.
 
     Parameters
     ----------
     context
         The page's context.
+    guide
+        The page's spelling guide, from `pydelity.extracting.text_layer.guide_lines`;
+        empty when the guide does not apply to the page.
 
     Returns
     -------
@@ -411,17 +448,27 @@ def _page_text(context: PageContext) -> list[str]:
             "Fillable form fields on this page, with the values the PDF stores:\n"
             + "\n".join(_form_field_line(field, context) for field in fields)
         )
+    if guide:
+        lines = [json.dumps(line, ensure_ascii=False) for line in guide]
+        sections.append(
+            "Spelling guide from the PDF's stored text, which the image overrides. "
+            "The page's stored lines, in the order the PDF stores them, one JSON "
+            "string per line:\n" + "\n".join(lines)
+        )
     return sections
 
 
-def _rules(neighbor_pages: int) -> str:
+def _rules(context: PageContext) -> str:
     """Write the rules an extraction follows, which both models get.
 
     Parameters
     ----------
-    neighbor_pages
-        How many pages before and after the page each request shows. At 0 the rules
-        have no paragraph on neighboring pages.
+    context
+        The page's context: how many pages before and after the page each request
+        shows, and whether the spelling guide is on. With no neighboring pages the
+        rules have no paragraph on them. With the guide on, the paragraphs on hints
+        and on text from the image say the guide may come with the page, and the
+        rules end with the guide's own paragraph.
 
     Returns
     -------
@@ -429,18 +476,25 @@ def _rules(neighbor_pages: int) -> str:
         The rules, the same for every page of a run.
     """
 
-    if not neighbor_pages:
-        return f"{_RULES_FIRST}\n\n{_RULES_LAST}"
-
-    neighboring = (
-        f"Neighboring pages. {_NEIGHBORS_SHOWN[neighbor_pages]} The text right before "
-        "each image says which page it shows, and each image is turned upright. The "
-        "neighboring pages are for context only. They show how a box, table, list or "
-        "paragraph that runs across the page's edge carries on. Give only the content "
-        "of the page to extract, with no item, text, ref or box from a neighboring "
-        "page."
-    )
-    return f"{_RULES_FIRST}\n\n{neighboring}\n\n{_RULES_LAST}"
+    paragraphs = [
+        _RULES_FIRST,
+        _HINTS_WITH_GUIDE if context.spelling_guide else _HINTS,
+    ]
+    if context.neighbor_pages:
+        paragraphs.append(
+            f"Neighboring pages. {_NEIGHBORS_SHOWN[context.neighbor_pages]} The text "
+            "right before each image says which page it shows, and each image is "
+            "turned upright. The neighboring pages are for context only. They show how "
+            "a box, table, list or paragraph that runs across the page's edge carries "
+            "on. Give only the content of the page to extract, with no item, text, ref "
+            "or box from a neighboring page."
+        )
+    paragraphs.append(_RULES_LAST)
+    if context.spelling_guide:
+        paragraphs.extend([_TEXT_FROM_IMAGE_WITH_GUIDE, _SPELLING_GUIDE])
+    else:
+        paragraphs.append(_TEXT_FROM_IMAGE)
+    return "\n\n".join(paragraphs)
 
 
 def _turn(rotation: Angle) -> str:
@@ -515,13 +569,16 @@ class Neighbor:
     rotation: Angle
 
 
-def extract_page(context: PageContext) -> PromptPair:
+def extract_page(context: PageContext, *, guide: Sequence[str]) -> PromptPair:
     """Write the extraction model's messages for one page.
 
     Parameters
     ----------
     context
         The page's context.
+    guide
+        The page's spelling guide, from `pydelity.extracting.text_layer.guide_lines`;
+        empty when the guide does not apply to the page.
 
     Returns
     -------
@@ -534,13 +591,15 @@ def extract_page(context: PageContext) -> PromptPair:
         "You read one page of a PDF from an image of it and give everything on the "
         "page as items in reading order. The image is the source of truth: give "
         "exactly what is on the page.\n\n"
-        f"{_rules(context.neighbor_pages)}\n\n{_labels(context.labels)}\n\n"
+        f"{_rules(context)}\n\n{_labels(context.labels)}\n\n"
         "Your answer is checked by code for form and consistency, and you will be "
         "told what to fix if a check fails."
     )
     return PromptPair(
         system_message=_with_user_instructions(system_message, context.instructions),
-        user_message="\n\n".join([*_page_text(context), _images_line(context)]),
+        user_message="\n\n".join(
+            [*_page_text(context, guide=guide), _images_line(context)]
+        ),
     )
 
 
@@ -578,6 +637,7 @@ def verify_page(
     answer: PageAnswer,
     differences: Mapping[ExtractionHintName, list[CheckFailure]],
     failures: Mapping[ExtractionCheckName, list[CheckFailure]],
+    guide: Sequence[str],
 ) -> PromptPair:
     """Write the verifier's messages for one page's extraction.
 
@@ -593,6 +653,9 @@ def verify_page(
     failures
         The checks the extraction still fails, from
         `pydelity.extracting.validators.run_checks`.
+    guide
+        The page's spelling guide, from `pydelity.extracting.text_layer.guide_lines`;
+        empty when the guide does not apply to the page.
 
     Returns
     -------
@@ -609,10 +672,10 @@ def verify_page(
         "someone else's work and correcting it where it is wrong.\n\n"
         f"{_REVIEW}\n\n{_VERDICT}\n\n"
         f"The rules the extraction follows, which a correction follows too:\n\n"
-        f"{_rules(context.neighbor_pages)}\n\n{_labels(context.labels)}"
+        f"{_rules(context)}\n\n{_labels(context.labels)}"
     )
     sections = [
-        *_page_text(context),
+        *_page_text(context, guide=guide),
         "The extraction to review:\n"
         + json.dumps(answer.model_dump(mode="json"), ensure_ascii=False),
         "Checks it still fails, which a correction must pass:\n"

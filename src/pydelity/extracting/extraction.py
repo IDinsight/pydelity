@@ -88,7 +88,7 @@ from pydelity.extracting.validators import (
 )
 from pydelity.review import CheckFailure, ExtractionCheckName, ReviewIssue
 from pydelity.schema_versions import PAGE_SCHEMA_VERSION
-from pydelity.surveying.schemas import Angle, Facts, PdfSurvey
+from pydelity.surveying.schemas import Angle, Facts, PdfSurvey, TextFacts
 from pydelity.surveying.validators import covering_range
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import (
@@ -397,6 +397,33 @@ def _figure_cell(
     if cell is None or cell.table not in item_ids:
         return None
     return FigureCell(cell=cell.cell, row=cell.row, table=item_ids[cell.table])
+
+
+def _guide_chars(*, spelling_guide: bool, text: TextFacts) -> int:
+    """Size a page's spelling guide for the cost estimate.
+
+    Parameters
+    ----------
+    spelling_guide
+        Whether the spelling guide is on.
+    text
+        The page's measured text layer.
+
+    Returns
+    -------
+    int
+        The page's measured characters when the guide applies to the page, else 0.
+
+    Examples
+    --------
+    >>> text = TextFacts.model_construct(chars=1200, quality="good")
+    >>> _guide_chars(spelling_guide=True, text=text)
+    1200
+    >>> _guide_chars(spelling_guide=False, text=text)
+    0
+    """
+
+    return text.chars if spelling_guide and text.quality == "good" else 0
 
 
 def _item(
@@ -1194,6 +1221,7 @@ def page_context(*, config: Config, page_index: int, survey: PdfSurvey) -> PageC
         repeated_lines=repeated_lines,
         rotation=_rotation(page_index=page_index, survey=survey),
         rotation_attribute=page.rotation_attribute,
+        spelling_guide=config.advanced.extraction.spelling_guide,
         text_quality=page.text.quality,
         width_pt=page.width_pt,
         writing_direction=(
@@ -1369,23 +1397,28 @@ def request_sizes(
     sizes = []
     for page in pages:
         context = page.inputs.context
-        extractor = extract_page(context)
-        verifier = verify_page(context, answer=empty, differences={}, failures={})
-        labels = sum(
+        text = survey.facts.pages[context.page_index].text
+        extractor = extract_page(context, guide=[])
+        verifier = verify_page(
+            context, answer=empty, differences={}, failures={}, guide=[]
+        )
+        # The neighbors' labels, and the spelling guide counted as the page's
+        # measured text.
+        added = sum(
             len(neighbor_label(neighbor, context=context))
             for neighbor in page.neighbors
-        )
+        ) + _guide_chars(spelling_guide=context.spelling_guide, text=text)
         sizes.append(
             PageRequestSize(
                 extractor_chars=len(extractor.system_message)
                 + len(extractor.user_message)
-                + labels
+                + added
                 + answer_format,
                 images=1 + len(page.neighbors),
-                text_chars=survey.facts.pages[context.page_index].text.chars,
+                text_chars=text.chars,
                 verifier_chars=len(verifier.system_message)
                 + len(verifier.user_message)
-                + labels
+                + added
                 + verdict_format,
             )
         )
@@ -1393,13 +1426,18 @@ def request_sizes(
 
 
 def request_sizes_before_survey(
-    *, facts: Facts, neighbor_pages: int, page_indexes: Sequence[int]
+    *,
+    facts: Facts,
+    neighbor_pages: int,
+    page_indexes: Sequence[int],
+    spelling_guide: bool,
 ) -> list[PageRequestSize]:
     """Size the selected pages' requests before the survey has run.
 
     The requests are built from the survey's profile, so their text size is an
-    allowance. Each page's images are its own and those of up to ``neighbor_pages``
-    pages before it and as many after it, where the PDF has them.
+    allowance, plus the page's measured text when the spelling guide applies to it.
+    Each page's images are its own and those of up to ``neighbor_pages`` pages before
+    it and as many after it, where the PDF has them.
 
     Parameters
     ----------
@@ -1410,6 +1448,9 @@ def request_sizes_before_survey(
         ``advanced.extraction.neighbor_pages``.
     page_indexes
         The selected pages (0-based).
+    spelling_guide
+        Whether the spelling guide is on, from
+        ``advanced.extraction.spelling_guide``.
 
     Returns
     -------
@@ -1418,19 +1459,19 @@ def request_sizes_before_survey(
     """
 
     page_count = len(facts.pages)
-    return [
-        PageRequestSize(
-            extractor_chars=_EXTRACTOR_ALLOWANCE_CHARS,
-            images=1
-            + len(
-                _neighbor_indexes(
-                    neighbor_pages=neighbor_pages,
-                    page_count=page_count,
-                    page_index=page_index,
-                )
-            ),
-            text_chars=facts.pages[page_index].text.chars,
-            verifier_chars=_VERIFIER_ALLOWANCE_CHARS,
+    sizes = []
+    for page_index in page_indexes:
+        text = facts.pages[page_index].text
+        guide = _guide_chars(spelling_guide=spelling_guide, text=text)
+        neighbors = _neighbor_indexes(
+            neighbor_pages=neighbor_pages, page_count=page_count, page_index=page_index
         )
-        for page_index in page_indexes
-    ]
+        sizes.append(
+            PageRequestSize(
+                extractor_chars=_EXTRACTOR_ALLOWANCE_CHARS + guide,
+                images=1 + len(neighbors),
+                text_chars=text.chars,
+                verifier_chars=_VERIFIER_ALLOWANCE_CHARS + guide,
+            )
+        )
+    return sizes

@@ -37,7 +37,7 @@ from pydelity.extracting.prompts import (
 )
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageAnswer, PageContext, VerifierVerdict
-from pydelity.extracting.text_layer import PageText
+from pydelity.extracting.text_layer import PageText, guide_lines
 from pydelity.extracting.validators import run_checks
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import ModelChoice
@@ -315,7 +315,7 @@ async def ask_extractor(*, model: StepModel, page: PageInput) -> ModelPage:
     """
 
     context, page_text = page.context, page.page_text
-    prompts = extract_page(context)
+    prompts = extract_page(context, guide=guide_lines(page_text, context=context))
     agent = create_extraction_agent(
         check_retries=model.settings.check_retries,
         context=context,
@@ -380,7 +380,11 @@ async def ask_verifier(
 
     context, page_text = page.context, page.page_text
     prompts = verify_page(
-        context, answer=answer, differences=differences, failures=failures
+        context,
+        answer=answer,
+        differences=differences,
+        failures=failures,
+        guide=guide_lines(page_text, context=context),
     )
     agent = create_verifier_agent(
         check_retries=model.settings.check_retries,

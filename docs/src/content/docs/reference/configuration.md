@@ -161,6 +161,10 @@ Settings for page extraction.
   makes page extraction extract the pages again.
 - `request_timeout_seconds` (number; more than 0; default `600`): How long to
   wait for one model request before it counts as failed.
+- `spelling_guide` (boolean; default `true`): Whether page extraction's requests
+  send a page's stored text as a spelling guide when the page's text layer is
+  readable. The page image still decides what the text is. Changing it makes
+  page extraction extract the pages again.
 - `verify` (boolean or null; default `null`): Whether a verifier reviews each
   page's extraction; `verify` if unset.
 

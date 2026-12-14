@@ -1,9 +1,11 @@
 """A page's text layer, and the form text is compared in.
 
 The text layer is the text a PDF stores for a page. The models read the page image.
-Of the stored text, a page request carries only the page's repeated lines and its
-form fields' values, as hints the image overrides. With the verifier on, its request
-also quotes the stored lines that a text difference is about. Page extraction's text
+Of the stored text, a page request carries the page's repeated lines and its form
+fields' values, as hints the image overrides. With the spelling guide on, a page
+whose text layer is readable also sends its stored lines, cleaned of unreadable
+characters, as a spelling guide. With the verifier on, its request also quotes the
+stored lines that a text difference is about. Page extraction's text
 hints compare the text layer's lines with the items' text to find text the answer
 dropped or added. Each line is read with its box on the upright image's grid. A line
 whose text and box equal a line already read on the page is read once, since some
@@ -49,6 +51,17 @@ _MIN_IMAGE_SIDE = 18
 # may be and still count as one line.
 _MAX_GAP_THICKNESSES = 2
 
+# The presentation-form blocks: ligatures and shaped letters of Latin, Armenian, Hebrew
+# and Arabic (U+FB00 to U+FDFF), and shaped Arabic letters (U+FE70 to U+FEFF).
+_PRESENTATION_FORMS = (range(0xFB00, 0xFE00), range(0xFE70, 0xFF00))
+
+# The character a PDF's text gives for a glyph with no known character.
+_REPLACEMENT = "�"
+
+# The Unicode categories the survey counts as unreadable besides `_REPLACEMENT`:
+# control, unassigned and private-use characters.
+_UNREADABLE_CATEGORIES = frozenset({"Cc", "Cn", "Co"})
+
 
 def _continues(previous: dict[str, Any], line: dict[str, Any]) -> bool:
     """Tell whether a stored line continues the one before it along its direction.
@@ -90,6 +103,40 @@ def _continues(previous: dict[str, Any], line: dict[str, Any]) -> bool:
         and overlap > thickness / 2
         and -thickness / 2 <= gap <= _MAX_GAP_THICKNESSES * thickness
     )
+
+
+def _guide_line(text: str) -> str:
+    r"""Write a stored line in the form the spelling guide sends it.
+
+    Parameters
+    ----------
+    text
+        The stored line's text.
+
+    Returns
+    -------
+    str
+        The text without the characters the survey counts as unreadable, and with
+        each presentation-form character in its NFKC form. Whitespace is kept.
+
+    Examples
+    --------
+    A ligature is written as its letters, and a control character and a
+    replacement character are left out:
+
+    >>> _guide_line("\ufb01nal cost\ufffd\u0007")
+    'final cost'
+    """
+
+    kept = []
+    for char in text:
+        if not char.isspace() and (
+            char == _REPLACEMENT or unicodedata.category(char) in _UNREADABLE_CATEGORIES
+        ):
+            continue
+        presentation = any(ord(char) in block for block in _PRESENTATION_FORMS)
+        kept.append(unicodedata.normalize("NFKC", char) if presentation else char)
+    return "".join(kept)
 
 
 def _joined_lines(lines: Sequence[dict[str, Any]]) -> list[tuple[str, pymupdf.Rect]]:
@@ -175,6 +222,37 @@ def comparison_form(text: str) -> str:
         for char in folded
         if unicodedata.category(char).startswith(_KEPT_CATEGORIES)
     )
+
+
+def guide_lines(page_text: PageText, *, context: PageContext) -> list[str]:
+    """Write the stored lines a page's requests send as its spelling guide.
+
+    The guide applies to a page when ``advanced.extraction.spelling_guide`` is on and
+    the page's text layer is readable, that is when ``text_quality`` is ``good``.
+    Each line leaves out the characters the survey counts as unreadable: control,
+    private-use and unassigned characters, and U+FFFD. Characters of the
+    presentation-form blocks, such as ligatures and shaped Arabic letters, are
+    written in their NFKC form, so an answer never copies them from the guide. A line
+    left with only whitespace is dropped.
+
+    Parameters
+    ----------
+    page_text
+        The page's text layer.
+    context
+        The page's context: the setting and the text layer's quality.
+
+    Returns
+    -------
+    list[str]
+        The lines in the order the PDF stores them; empty when the guide does not
+        apply to the page.
+    """
+
+    if not context.spelling_guide or context.text_quality != "good":
+        return []
+    lines = (_guide_line(line.text) for line in page_text.lines)
+    return [line for line in lines if line.strip()]
 
 
 def read_lines(document: pymupdf.Document, *, context: PageContext) -> list[StoredLine]:

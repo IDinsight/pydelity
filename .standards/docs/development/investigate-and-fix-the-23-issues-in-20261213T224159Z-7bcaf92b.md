@@ -248,8 +248,9 @@ built answer and page text with ruby and superscripts, showing no differences.
 Run from the repository root on `948887f` plus the uncommitted changes to
 `src/pydelity/extracting/prompts.py` and `extracting/validators.py`:
 
-- `just lint-python`: ruff and interrogate pass; `ty` reports only DEV-002's 8
-  known diagnostics in `tests/pydelity/extracting/test_validators.py`.
+- `just lint-python`: ruff and interrogate pass; `ty` reports 6 diagnostics, all
+  from DEV-002's line shape in `tests/pydelity/extracting/test_validators.py`
+  (rechecked on `79d9e36`; DEV-003 recorded 8).
 - `uv run --locked pytest --doctest-modules src/pydelity/extracting/validators.py src/pydelity/extracting/prompts.py`:
   4 passed, the `_piece_trigrams` and `_split_at_parentheses` examples included.
 - `uv run --locked pytest tests/pydelity/extracting -q`: 56 passed, 11 failed,
@@ -278,7 +279,7 @@ neither form, so the count could not choose the split form there.
 
 ### DEV-005 — Spelling guide
 
-`Status`: `PENDING` `Depends On`: `DEV-002, DEV-004` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-002, DEV-004` `Acceptance`:
 `AC-004, AC-005, AC-006`
 
 **Goal**
@@ -318,6 +319,83 @@ for a page the guide applies to, before and after the survey.
 references); the prompts of a fixture page printed with the setting on and off.
 The existing test that asserts no stored text lines are sent is expected to fail
 and is listed for Tester.
+
+Run from the repository root on `79d9e36` plus the uncommitted changes to
+`src/pydelity/config/schemas.py`, `extracting/schemas.py`,
+`extracting/extraction.py`, `extracting/prompts.py`, `extracting/llm.py`,
+`extracting/text_layer.py`, `pipeline/runner.py`, `examples/config.json`,
+`examples/config.yaml` and the regenerated reference pages:
+
+- `just lint-python`: ruff and interrogate pass; `ty` reports 14 diagnostics,
+  all in tests: the 6 known in `tests/pydelity/extracting/test_validators.py`,
+  and 8 in `tests/pydelity/extracting/test_extraction.py` (lines 623, 624, 1185,
+  1186, 1436, 1438, 1567, 1568), which call `extract_page` and `verify_page`
+  without `guide`.
+- `uv run --locked pytest --doctest-modules src/pydelity/extracting/text_layer.py src/pydelity/extracting/extraction.py src/pydelity/extracting/prompts.py`:
+  8 passed, the `_guide_line` and `_guide_chars` examples included.
+- The step's test command: 119 passed, 39 failed, all in
+  `tests/pydelity/extracting`. The `page_context` fixture in
+  `tests/pydelity/extracting/conftest.py` builds `PageContext` without
+  `spelling_guide`, and the tests above call the prompts without `guide`.
+  `tests/pydelity/verifying/conftest.py` builds `PageContext` the same way.
+- The same tests, plus `tests/pydelity/verifying` and `tests/pydelity/costs`, on
+  a scratch copy of `tests/` whose two conftests add `"spelling_guide": False`
+  and whose prompt calls pass `guide=[]` (the repository's tests unchanged):
+  - extraction: the 11 known failures, plus
+    `test_extraction.py::test_each_page_request_sends_its_page_between_its_neighbors_and_own_instructions[anthropic]`
+    and `[openai]`, which assert a stored line ("Refunds arrive within six
+    weeks.") is not in the request. With the default setting on, the guide sends
+    it. These are the expected failures, for Tester.
+  - page breaks: 34 failures (`verifying/test_validators.py` 33,
+    `verifying/test_prompts.py` 1), each building a `PageFile` without
+    `inputs.rendering.crop_margin_pt`. They come from DEV-003, whose self-check
+    ran only the extraction tests. For Tester.
+  - `config/test_loading.py::test_example_config_holds_every_setting_at_its_default`
+    fails only in the scratch copy, which has no `examples/` folder. In the
+    repository it passes with the examples' new key.
+- Requests built from the saved surveys, with the setting on and off, and
+  compared with the prompts of `79d9e36`:
+  - With the setting off, both system messages and the user message are the same
+    as at `79d9e36` on every page tried.
+  - With it on, the system messages gain the guide paragraph and the changed
+    "Hints" and "Text from the image" paragraphs on every page, the scanned
+    `irs_form_1040a_1965_scan.pdf` page 0 (`none`) included. Its user message is
+    unchanged.
+  - `japan_official_gazette_2019_extra_9.pdf` page 0 (`good`): 26 stored lines,
+    24 guide lines. Two lines held only U+FFFD or a private-use character and
+    are dropped, and the private-use digits are left out of two others.
+  - `irs_pub1_arabic.pdf` page 1 and `irs_form_w9.pdf` page 0: 135 and 101 guide
+    lines, in both the extractor's and the verifier's user message after the
+    form fields, one JSON string per line.
+  - The page fingerprint differs between on and off.
+  - Estimate for `irs_form_w9.pdf` page 0, extractor and verifier characters:
+    after the survey 27,342 and 31,357 on, 21,775 and 25,790 off; before the
+    survey 24,727 and 28,727 on, 20,000 and 24,000 off (`text.chars` 4,727). The
+    scanned page's estimate before the survey is the same on and off.
+- No fixture or `data/` PDF holds a presentation-form character, so the NFKC
+  rewrite is shown by the `_guide_line` example only.
+- `just docs-reference` then `just lint-markdown`: `configuration.md` gains the
+  setting and `page-json.md` the context field. markdownlint passes.
+- `git diff -U0 src docs examples` grepped for process words: none. "exactly as
+  printed" is the unchanged wording of the "Text from the image" paragraph.
+
+**Implementation Notes**
+
+- The user approved `advanced.extraction.spelling_guide` and
+  `PageContext.spelling_guide` before the step started.
+- `text_layer.guide_lines` decides whether the guide applies and cleans the
+  lines. It returns an empty list when the guide does not apply, and
+  `extract_page` and `verify_page` add no guide section for an empty list.
+- `_rules` takes the page context. The rules with the setting off are the same
+  text as before. With it on, the "Hints" and "Text from the image" paragraphs
+  are replaced, and the guide paragraph comes last.
+- `irs_pub1_arabic.pdf` stores Arabic with letters out of order on a page rated
+  `good` (`اسرتداد` for استرداد). The guide paragraph therefore names the order
+  of the letters in each word among what the image decides, within the design's
+  "the image decides content, order".
+- `examples/config.json` and `examples/config.yaml` gain the setting, since
+  `test_example_config_holds_every_setting_at_its_default` requires every
+  setting there.
 
 ### DEV-006 — A table whose row holds a heading and list fails the content check
 

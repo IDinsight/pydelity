@@ -478,6 +478,11 @@ class PageContext(_Output):
     rotation_attribute: int
     """The page's rotation attribute in the PDF, in degrees."""
 
+    spelling_guide: bool
+    """Whether the page's requests send its stored text as a spelling guide when its
+    text layer is readable (``text_quality`` is ``good``), from
+    ``advanced.extraction.spelling_guide``."""
+
     text_quality: TextQuality
     """Whether the page's text layer is readable, as measured."""
 
