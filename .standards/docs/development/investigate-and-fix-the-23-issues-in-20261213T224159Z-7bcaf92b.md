@@ -1847,8 +1847,7 @@ Run from the repository root on `f48ef3b` plus the uncommitted DEV-020 changes.
 
 ### DEV-021 — The rule shows in the report and the reference pages
 
-`Status`: `PENDING` `Depends On`: `DEV-020` `Acceptance`:
-`AC-038, AC-039, AC-041`
+`Status`: `DONE` `Depends On`: `DEV-020` `Acceptance`: `AC-038, AC-039, AC-041`
 
 **Goal**
 
@@ -1876,6 +1875,56 @@ entries that name their non-strict failures, and configuration entries for each
 `just lint-python`; `just docs-reference` and `git diff --stat docs/`;
 `uv run --locked pytest tests/pydelity/report`; `report.html` written from a
 built run folder holding a marked review issue, with no request.
+
+Run from the repository root on `45f9e26` plus the uncommitted DEV-021 changes.
+The user approved the labels "kept as the model gave it" for `model_kept` and
+"kept with no retries left" for `retries_ran_out`.
+
+- `just lint-python`: ruff check and format pass. `ty` reports 32 diagnostics,
+  the same 32 as after DEV-020, all in tests.
+  `uv run --locked interrogate examples scripts src tests`: 100%.
+- `uv run --locked pytest --doctest-modules` on every changed module: 45 passed.
+- The whole `tests/` on a scratch copy patched as in DEV-005: 459 passed, 98
+  failed, the same 98 as with `45f9e26`'s `src`. `tests/pydelity/report` alone
+  gives 13 passed, 1 failed:
+  `test_report_shows_projection_s_domain_coverage_and_review_issues`, which also
+  fails on `45f9e26`. No test fails from this step.
+- `pydelity.run` on one page of the tests' text PDF against the stand-in
+  provider (`mock_providers`), each answer giving a label not in the profile and
+  two items with one box: 3 extraction requests. The `labels` issue is
+  `retries_ran_out` and the `boxes` issue `model_kept`. In the run's
+  `report.html`, each shows its label after its message, in the page's item list
+  and in the review table, 2 times each. The `text_outside_box` hint issue, with
+  no mark, shows none.
+- `just docs-reference` then `just lint-markdown`: 8 reference pages change.
+  Each of the 7 check pages' intros states the rule, and the extraction,
+  page-break, schema and projection pages name each check's non-strict failures
+  in its entry: `content`, `boxes`, `containers` and `captions`; `joins`,
+  `header_rows`, `repeats` and `markers`; `enums` and `reach`; `shape`.
+  `configuration.md` gives each `check_retries` the rule. markdownlint passes.
+- `git diff -U0` grepped for process words: none. Every `PROMPT_VERSION`,
+  `PROBE_VERSION` and `schema_version` stays as it was.
+
+**Implementation Notes**
+
+- `report/html.py`: `_issue_text` gives an issue's message followed by its
+  mark's label in parentheses, and every place that shows an issue uses it.
+- `scripts/generate_reference_docs.py`: `_retry_rule` writes the rule's
+  sentences for a check page's intro, given the step's `check_retries` setting,
+  what the model gives and what it is shown. With nothing shown, it says every
+  failure of the step is strict, for the survey, assembly and translation pages.
+  The assembly page's paragraph on decisions points to the page-break page for
+  their rule, since a decision's page-break failures can be non-strict.
+- `config/schemas.py`: assembly's `check_retries` says a decision can be kept
+  sooner, since the arbiter and the decision's verifier use assembly's settings.
+- Each check docstring names its non-strict failures in a closing paragraph, so
+  the check pages show it. Projection's goes in the `shape` bullet of
+  `projecting/validators.py`'s module docstring, which the projection page
+  shows.
+- The agents' module docstrings already stated the rule after DEV-019 and
+  DEV-020. This step drops the colon after "is JSON" in the proposing and
+  projecting ones and uses "the answer given at the last allowed attempt" in all
+  of them.
 
 ### DEV-017 — Whole-tree lint and test pass
 

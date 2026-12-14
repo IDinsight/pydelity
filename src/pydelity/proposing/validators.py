@@ -1180,6 +1180,8 @@ def check_enums(schema: _Node, *, printed: Sequence[str]) -> list[CheckFailure]:
     normalization and case folding, with each run of whitespace made one space and
     the ends trimmed. Numbers, booleans and null are not compared.
 
+    Its failures are not strict.
+
     Parameters
     ----------
     schema
@@ -1535,6 +1537,8 @@ def check_reach(answer: ProposalAnswer) -> list[CheckFailure]:
     record type, at its array, inside it, or at a record type that holds it reaches
     it. Every kind of entry counts. The root's path, ``""``, reaches none, and a path
     that names no node reaches none.
+
+    Its failures are not strict.
 
     Parameters
     ----------

@@ -238,7 +238,10 @@ class AssemblyConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
 
     check_retries: Annotated[int, Field(ge=0, le=5)] = 2
-    """How many times a model may answer again after failing assembly's checks."""
+    """How many times a model may answer again after failing assembly's checks. A
+    decision on a break is kept sooner, with no further request, when each of its
+    failures is not strict and was on the model's previous decision. Every failure of
+    a chain answer, the outline or plain versions is strict."""
 
     concurrent_requests: Annotated[int, Field(ge=1, le=32)] = 8
     """How many of assembly's requests run at the same time."""
@@ -289,7 +292,8 @@ class ExtractionConfig(BaseModel):
 
     check_retries: Annotated[int, Field(ge=0, le=5)] = 2
     """How many times a model may answer again after failing page extraction's
-    checks."""
+    checks. An answer is kept sooner, with no further request, when each of its
+    failures is not strict and was on the model's previous answer."""
 
     concurrent_pages: Annotated[int, Field(ge=1, le=32)] = 8
     """How many pages are extracted at the same time."""
@@ -357,7 +361,8 @@ class PageBreaksConfig(BaseModel):
 
     check_retries: Annotated[int, Field(ge=0, le=5)] = 2
     """How many times a model may answer again after failing page-break
-    verification's checks."""
+    verification's checks. A verdict is kept sooner, with no further request, when
+    each of its failures is not strict and was on the model's previous verdict."""
 
     concurrent_breaks: Annotated[int, Field(ge=1, le=32)] = 8
     """How many page breaks are judged at the same time."""
@@ -394,7 +399,9 @@ class ProjectionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
 
     check_retries: Annotated[int, Field(ge=0, le=5)] = 2
-    """How many times a model may answer again after failing projection's checks."""
+    """How many times a model may answer again after failing projection's checks. An
+    answer is kept sooner, with no further request, when each of its failures is not
+    strict and was on the model's previous answer."""
 
     concurrent_requests: Annotated[int, Field(ge=1, le=32)] = 8
     """How many of projection's requests run at the same time."""
@@ -441,7 +448,8 @@ class SchemaConfig(BaseModel):
 
     check_retries: Annotated[int, Field(ge=0, le=5)] = 2
     """How many times a model may answer again after failing the domain schema's
-    checks."""
+    checks. An answer is kept sooner, with no further request, when each of its
+    failures is not strict and was on the model's previous answer."""
 
     effort: Literal["low", "medium", "high"] = "high"
     """How hard the model thinks before answering."""
@@ -484,7 +492,9 @@ class SurveyConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
 
     check_retries: Annotated[int, Field(ge=0, le=5)] = 2
-    """How many times the model may answer again after failing the survey's checks."""
+    """How many times the model may answer again after failing the survey's checks.
+    Every survey failure is strict, so a failing answer goes back until it passes or
+    these retries run out."""
 
     effort: Literal["low", "medium", "high"] = "high"
     """How hard the model thinks before answering."""
@@ -512,7 +522,9 @@ class TranslationConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
 
     check_retries: Annotated[int, Field(ge=0, le=5)] = 2
-    """How many times a model may answer again after failing translation's checks."""
+    """How many times a model may answer again after failing translation's checks.
+    Every translation failure is strict, so a failing answer goes back until it passes
+    or these retries run out."""
 
     concurrent_requests: Annotated[int, Field(ge=1, le=32)] = 8
     """How many of translation's requests run at the same time."""

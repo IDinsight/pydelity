@@ -1,6 +1,6 @@
 """Projection's agents, which fill a window of the document or review an answer.
 
-The projector's output validator first makes sure the answer is JSON: an answer holding
+The projector's output validator first makes sure the answer is JSON. An answer holding
 ``NaN`` or an infinity is sent back, never compared with another answer, and an answer
 that still holds one when no retries are left is not usable. It then runs every check
 on the answer, and the request's `RetryRule` decides whether it goes back. While

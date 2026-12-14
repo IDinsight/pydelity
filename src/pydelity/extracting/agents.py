@@ -4,9 +4,9 @@ Each agent's output validator runs every check on each answer, or on the verifie
 correction, and asks the run's `RetryRule` whether it goes back. While retries remain,
 an answer that fails a check is sent back with a message listing its strict failures
 and its new ones, unless each of its failures is non-strict and was on the answer
-before. Such an answer, and the answer to the last allowed attempt, are kept as they
-are, and the caller records the checks they still fail. The validators never compare
-an answer with the hints, so a hint difference never sends an answer back.
+before. Such an answer, and the answer given at the last allowed attempt, are kept as
+they are, and the caller records the checks they still fail. The validators never
+compare an answer with the hints, so a hint difference never sends an answer back.
 """
 
 # Standard Library

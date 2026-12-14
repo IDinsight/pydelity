@@ -1,6 +1,6 @@
 """The domain schema's agents, which propose a schema or map the document to one.
 
-The proposer's output validator first makes sure the proposed schema is JSON: an
+The proposer's output validator first makes sure the proposed schema is JSON. An
 answer holding ``NaN`` or an infinity is sent back, never compared with another
 answer, and an answer that still holds one when no retries are left is not usable.
 Each agent's output validator then runs every check on the answer, and the request's

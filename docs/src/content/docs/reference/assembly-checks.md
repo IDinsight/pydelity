@@ -15,8 +15,10 @@ model or in a verifier's correction, goes through the checks for its kind. A
 check tests the answer against what was sent. Nothing is compared with the
 survey, and no text is compared with the contents pages or the bookmarks. While
 retries remain (`advanced.assembly.check_retries`), an answer that fails a check
-is sent back to the model with every failure listed. The last answer is accepted
-as it is.
+is sent back to the model with its failures listed. Every failure here is
+strict, so an answer goes back until it passes or retries run out. Each failure
+the last answer still has is marked `retries_ran_out` in its `left_because`, and
+so is a review issue made from it.
 
 What happens to an answer that still fails a check depends on its kind. A
 chain's answer is not used, and the chain stays split, with one `chain_split`
@@ -27,9 +29,10 @@ no plain version keeps none.
 
 At a break whose verifier ran and whose two verdicts differ, assembly first asks
 its model to decide the break. The decision goes through page-break
-verification's checks, described on [Page-break checks](../page-break-checks/),
-and becomes the break's verdict even when it still fails one. Each check it
-still fails becomes a review issue under that check's name.
+verification's checks and its retry rule, described on
+[Page-break checks](../page-break-checks/), and becomes the break's verdict even
+when it still fails one. Each check it still fails becomes a review issue under
+that check's name.
 
 While assembly's verifier is on (`advanced.assembly.verify`, or `verify`), it
 reviews each decision, chain answer, outline and batch of plain versions right

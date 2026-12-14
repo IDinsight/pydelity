@@ -2909,6 +2909,9 @@ def check_header_rows(
     first n + h rows, where h is the earlier table's ``header_rows``. Rows match by
     their cell texts joined in order, and two empty rows match.
 
+    The failure for a later row that matches no earlier row is not strict. The others
+    are strict.
+
     Parameters
     ----------
     verdict
@@ -2994,6 +2997,9 @@ def check_joins(
     later cell, and no earlier or later cell is named twice. In ``merge_split_row``,
     a named later cell's value in ``cell_joins`` is null.
 
+    The failure for a ``continue_entry`` piece that starts in an entry with its own
+    marker is not strict. The others are strict.
+
     Parameters
     ----------
     verdict
@@ -3025,6 +3031,8 @@ def check_markers(
     verdict: BreakVerdict, earlier: PageFile, later: PageFile
 ) -> list[CheckFailure]:
     """Check that each continuation marker is in the text that carries it.
+
+    Its failures are not strict.
 
     Parameters
     ----------
@@ -3077,6 +3085,9 @@ def check_repeats(
     Any cell of that row counts, so cells that span differently on the two pages
     still match. A continuing cell whose text join is ``repeat`` must have a later
     cell with text that matches its earlier cell's text.
+
+    The failures for text that matches no text on the earlier page are not strict.
+    The others are strict.
 
     Parameters
     ----------

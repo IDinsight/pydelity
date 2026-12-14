@@ -13,12 +13,21 @@ sidebar:
 Projection fills the domain schema in one request per window, and each answer,
 from the model or in a verifier's correction, goes through four checks. While
 retries remain (`advanced.projection.check_retries`), an answer that fails a
-check is sent back to the model with every failure listed. The answer given at
-the last allowed attempt is used as it is, and each check it still fails becomes
-a review issue. Code then merges the answers into `domain.json` and checks the
-result against the domain schema. What the merge cannot settle, and each part of
-the result that does not fit the schema, also becomes a review issue. None of
-these stops the run.
+check is sent back to the model with its failures listed. The model must fix
+each strict failure. A failure that is not strict, named under its check below,
+rests on a rule about what documents usually print or how they lay it out, and
+the window's text can show that the rule does not fit. The model is asked to
+check each such failure against the window's text and to give that part of its
+answer again where it was right. An answer whose failures are all not strict,
+each one also on the model's previous answer, is kept with no further request.
+Otherwise the answer given at the last allowed attempt is kept. On a kept
+answer, a failure's `left_because` is `model_kept` when it is not strict and was
+on the previous answer, and `retries_ran_out` otherwise. A review issue made
+from a failure has the same `left_because`. Each check the kept answer still
+fails becomes a review issue. Code then merges the answers into `domain.json`
+and checks the result against the domain schema. What the merge cannot settle,
+and each part of the result that does not fit the schema, also becomes a review
+issue. None of these stops the run.
 
 While projection's verifier is on (`advanced.projection.verify`, or `verify`),
 it reviews each window's answer no verifier has reviewed, the saved ones
@@ -139,7 +148,8 @@ that is an item of an array told apart by key fields gives those fields. An item
 of an array told apart by places that cites places, all in the window's own
 units and none in a heading that another window holds in its context, gives each
 property its nodes require that has no empty value (see `empty_values`), since
-no other window's item can join it.
+no other window's item can join it. A property missing under either exception
+gives a failure that is not strict. The others are strict.
 
 ### `places`
 

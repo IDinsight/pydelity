@@ -41,7 +41,8 @@ Every answer and every verifier correction gets four checks, in this order:
   gives those fields. An item of an array told apart by places that cites places,
   all in the window's own units and none in a heading that another window holds in
   its context, gives each property its nodes require that has no empty value (see
-  `empty_values`), since no other window's item can join it.
+  `empty_values`), since no other window's item can join it. A property missing
+  under either exception gives a failure that is not strict. The others are strict.
 - ``places``: every place the answer names, in a citation, a copy or a quote's
   ``from``, is in ``document.json`` and in the window or its context.
 - ``citations``: every record other than the root cites at least one place.

@@ -1273,6 +1273,8 @@ def check_boxes(
 ) -> list[CheckFailure]:
     """Check that every box is well formed and on the page, and no two items share one.
 
+    The failure for items with the same box is not strict. The others are strict.
+
     Parameters
     ----------
     answer
@@ -1334,6 +1336,9 @@ def check_captions(
     only items on the page that are not captions, so not the caption itself. A table
     or figure printed in parts can have each part named by one caption.
 
+    The failure for a caption that names no item is not strict. The others are
+    strict.
+
     Parameters
     ----------
     answer
@@ -1386,6 +1391,9 @@ def check_containers(
     answer: PageAnswer, context: PageContext, page_text: PageText
 ) -> list[CheckFailure]:
     """Check that containers exist, do not nest in a loop, and hold what names them.
+
+    The failure for an item or container outside its container's box is not strict.
+    The others are strict.
 
     Parameters
     ----------
@@ -1456,6 +1464,9 @@ def check_content(
     every column that holds a heading line followed directly by at least two lines
     that start with list markers, since a box whose content runs down the page as
     headings and lists is a container.
+
+    The failures for a table with no text in any cell and for such a row are not
+    strict. The others are strict.
 
     Parameters
     ----------

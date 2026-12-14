@@ -3,7 +3,7 @@
 Each agent's output validator runs checks C1 to C8 on each answer, or on the
 verifier's correction, and asks the request's `RetryRule` whether it goes back. Every
 survey check failure is strict, so while retries remain an answer that fails a check
-is sent back with a message listing its failures. The answer to the last allowed
+is sent back with a message listing its failures. The answer given at the last allowed
 attempt is accepted as it is, and the caller records the checks it still fails.
 """
 
