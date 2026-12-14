@@ -14,6 +14,10 @@ proposed fix, tests and a check. This cycle fixes 22 of them: every issue except
 or misplacing printed content, stop false review items, and make gaps that do
 remain show on the review list before the next step is paid for.
 
+During development the user added one rule for every step. When a check sends an
+answer back and the model gives the same decision again, its answer is kept,
+because the model sees the document and code cannot foresee every layout.
+
 Issues by step: survey 14 and 21; page extraction 2, 3, 4, 5, 8, 19, 20 and 22;
 page breaks 18 and 23; domain schema 9, 10, 11, 13, 16 and 17; projection 1, 6,
 7, 11, 12 and 16. The design choices settled in scoping are written into the
@@ -36,8 +40,10 @@ acceptance conditions below.
 - Rules stay document-type agnostic. No prompt rule, field or default may assume
   a document type, language or writing direction. The issues' PDF-specific
   workarounds are evidence, not the fixes.
-- Hints never send an answer back. Checks may send it back within
-  `check_retries`, and a final failing answer is kept and listed.
+- Hints never send an answer back. A check may send an answer back within
+  `check_retries`. An answer that only repeats failures the model was told about
+  is kept unless one of them is strict, and a final failing answer is kept and
+  listed. `check_retries` still caps how many times an answer goes back.
 - Issue 2 deliberately changes the rule that page extraction sends no stored
   text beyond the repeated lines and form field values. The page image still
   decides content, order, layout and symbols.
@@ -67,6 +73,8 @@ acceptance conditions below.
   reasons that name printed page numbers (issue 21's related notes).
 - Exact edges for the code-block regions in the `mobayes.pdf` survey beyond what
   the new region rule gives.
+- A setting that turns off the rule that a repeated answer is kept, or that
+  changes which failures are strict.
 - Bringing `artifacts/design_brief.md` and `artifacts/next_cycle_inputs.md` up
   to date.
 
@@ -263,7 +271,46 @@ report and review list show the text projection leaves out. Issues 1, 6, 7, 11,
 
 **Depends on:** None.
 
-### 8. No regressions
+### 8. The model's final say after a check retry
+
+**Intent:** Code cannot foresee every PDF layout, and the model sees the
+document. When a check sends an answer back and the model stands by its
+decision, the answer is kept instead of being sent back until it changes just to
+pass the check. Failures that no page could make right stay strict. Which
+failures are strict, and how a failure on one answer is matched to the same
+failure on the next, are design choices made under these conditions.
+
+**Done when:**
+
+- `AC-038`: In every step that checks answers (survey, page extraction, page
+  breaks, assembly, translation, domain schema and projection), an answer that a
+  check sent back is kept, with no further retry, when each of its failures was
+  already found on the answer before it, by the same check on the same item.
+  This holds even when `check_retries` has retries left. An answer with a new
+  failure goes back while retries remain.
+- `AC-039`: A strict failure, one that no page could make right, goes back even
+  when the model repeats it, until `check_retries` runs out. Examples are a ref
+  to an item the answer does not have, a box outside the page and a value that
+  is not a number. An answer whose repeated failures include a strict one is
+  sent back while retries remain.
+- `AC-040`: The message that sends an answer back lists each failure that is new
+  since the answer before it, and each strict failure. It tells the model to fix
+  a problem that is a mistake and, where the document shows the answer is right,
+  to give the same answer again. It asks for every strict failure to be fixed.
+- `AC-041`: Each review issue for a check failure on a kept answer says whether
+  the model kept it or retries ran out. A failure that is not strict and that
+  the model gave again after being told about it is marked as kept by the model.
+  Every other failure on a kept answer is marked as left when retries ran out.
+- `AC-042`: A verifier's correction that a check sent back is not sent back
+  again once each of its failures was already found on the correction before it,
+  strict failures aside. A correction that still fails a check is not applied.
+  The step keeps the answer it had and records the correction's failures, as it
+  does today.
+
+**Depends on:** None. The conditions cover the checks that work items 3 to 7
+add.
+
+### 9. No regressions
 
 **Intent:** The fixes keep everything else working.
 
@@ -273,9 +320,9 @@ report and review list show the text projection leaves out. Issues 1, 6, 7, 11,
   included. Existing tests change only where a fix changes the behavior they
   assert.
 
-**Depends on:** Work items 1–7.
+**Depends on:** Work items 1–8.
 
-### 9. User documentation
+### 10. User documentation
 
 **Intent:** The docs site tells users what changed.
 
@@ -284,8 +331,11 @@ report and review list show the text projection leaves out. Issues 1, 6, 7, 11,
 - `AC-037`: The guides describe the spelling-guide setting, captions that name
   several items, how notation and ruby are written, partly covered places in the
   coverage report, and the new hints and review issue.
+- `AC-043`: The guides describe when an answer that a check sent back is kept,
+  which failures stay strict, and how the review list marks a failure the model
+  kept.
 
-**Depends on:** Work items 1–7.
+**Depends on:** Work items 1–8.
 
 ## Assumptions
 
