@@ -5,11 +5,13 @@ Of the stored text, a page request carries only the page's repeated lines and it
 form fields' values, as hints the image overrides. With the verifier on, its request
 also quotes the stored lines that a text difference is about. Page extraction's text
 hints compare the text layer's lines with the items' text to find text the answer
-dropped or added. The text layer also shows where the page furniture the survey
-found sits on the page, from the stored text alone, so the furniture hint compares
-boxes rather than text. Read with it, the page's image placements show where its
-pictures sit, so a hint can list a picture inside a table that no figure item holds. A
-hint difference never sends an answer back.
+dropped or added. Each line is read with its box on the upright image's grid. A line
+whose text and box equal a line already read on the page is read once, since some
+PDFs store one printed line twice. The text layer also shows where the page furniture
+the survey found sits on the page, from the stored text alone, so the furniture hint
+compares boxes rather than text. Read with it, the page's image placements show where
+its pictures sit, so a hint can list a picture inside a table that no figure item
+holds. A hint difference never sends an answer back.
 
 Text is compared as overlapping runs of three characters, after Unicode NFKC
 normalization and case folding, keeping only letters, marks and digits. Spaces,
@@ -23,7 +25,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 # Third Party Library
 import pymupdf
@@ -90,7 +92,7 @@ def _continues(previous: dict[str, Any], line: dict[str, Any]) -> bool:
     )
 
 
-def _joined_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
+def _joined_lines(lines: Sequence[dict[str, Any]]) -> list[tuple[str, pymupdf.Rect]]:
     """Join the stored lines of one block that are pieces of one visual line.
 
     Parameters
@@ -100,20 +102,33 @@ def _joined_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
 
     Returns
     -------
-    list[str]
-        The visual lines' text.
+    list[tuple[str, pymupdf.Rect]]
+        Each visual line's text, and the box that holds all its pieces on the
+        unrotated page.
     """
 
-    texts: list[str] = []
+    joined: list[tuple[str, pymupdf.Rect]] = []
     previous = None
     for line in lines:
         text = "".join(span["text"] for span in line["spans"])
-        if previous is not None and texts and _continues(previous, line):
-            texts[-1] += text
+        rect = pymupdf.Rect(line["bbox"])
+        if previous is not None and joined and _continues(previous, line):
+            joined_text, joined_rect = joined[-1]
+            joined[-1] = (joined_text + text, joined_rect | rect)
         else:
-            texts.append(text)
+            joined.append((text, rect))
         previous = line
-    return texts
+    return joined
+
+
+class StoredLine(NamedTuple):
+    """A line of a page's text layer, with where it sits."""
+
+    text: str
+    """The line's text, its spans joined."""
+
+    box: tuple[int, int, int, int]
+    """The line's box on the upright image's grid, as ``(x0, y0, x1, y1)``."""
 
 
 @dataclass(frozen=True)
@@ -130,8 +145,8 @@ class PageText:
     images included, whose shorter side is at least 18 points on the displayed
     page."""
 
-    lines: tuple[str, ...]
-    """The page's text-layer lines, from `read_lines`."""
+    lines: tuple[StoredLine, ...]
+    """The page's text-layer lines with their grid boxes, from `read_lines`."""
 
 
 def comparison_form(text: str) -> str:
@@ -162,32 +177,49 @@ def comparison_form(text: str) -> str:
     )
 
 
-def read_lines(document: pymupdf.Document, *, page_index: int) -> list[str]:
+def read_lines(document: pymupdf.Document, *, context: PageContext) -> list[StoredLine]:
     """Read a page's text-layer lines, in the order the PDF stores them.
 
     Pieces of one visual line that the PDF stores apart, such as each character of
-    a column of vertical text, are joined into one line. Run it on the PyMuPDF
-    worker (`pydelity.extracting.rendering.PdfWorker.call`).
+    a column of vertical text, are joined into one line. A line whose text and grid
+    box equal those of a line already read on the page is left out, so a line the
+    PDF stores twice in one place counts once. The same text in another place is
+    kept. Run it on the PyMuPDF worker
+    (`pydelity.extracting.rendering.PdfWorker.call`).
 
     Parameters
     ----------
     document
         The open PDF.
-    page_index
-        The page (0-based).
+    context
+        The page's context: its index, size and rotation.
 
     Returns
     -------
-    list[str]
-        Each line's text, its spans joined, without lines that are only whitespace.
+    list[StoredLine]
+        Each line's text, its spans joined, with its box on the upright image's
+        grid, without lines that are only whitespace.
     """
 
-    page = document[page_index]
-    lines = []
+    page = document[context.page_index]
+    lines: list[StoredLine] = []
+    seen: set[StoredLine] = set()
     for block in page.get_text("dict", flags=TEXT_FLAGS)["blocks"]:
-        lines += [
-            text for text in _joined_lines(block.get("lines", [])) if text.strip()
-        ]
+        for text, rect in _joined_lines(block.get("lines", [])):
+            if not text.strip():
+                continue
+            # PyMuPDF gives the box on the unrotated page.
+            displayed = rect * page.rotation_matrix
+            x0, y0, x1, y1 = points_box_to_grid(
+                [displayed.x0, displayed.y0, displayed.x1, displayed.y1],
+                height_pt=context.height_pt,
+                rotation=context.rotation,
+                width_pt=context.width_pt,
+            )
+            line = StoredLine(box=(x0, y0, x1, y1), text=text)
+            if line not in seen:
+                seen.add(line)
+                lines.append(line)
     return lines
 
 
@@ -248,7 +280,7 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
     return PageText(
         furniture={line_id: tuple(boxes) for line_id, boxes in furniture.items()},
         images=tuple(images),
-        lines=tuple(read_lines(document, page_index=context.page_index)),
+        lines=tuple(read_lines(document, context=context)),
     )
 
 

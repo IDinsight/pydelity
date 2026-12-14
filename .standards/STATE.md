@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`DEV-001 is done; continue with DEV-002 (stored lines with grid boxes, read once per page)?`
+`DEV-002 is done; continue with DEV-003 (hidden form fields left out, figure crops get a margin)?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

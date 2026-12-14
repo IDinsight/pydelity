@@ -84,7 +84,7 @@ The agreement threshold is the private constant `_MIN_AGREEING_PAGES = 2` in
 
 ### DEV-002 — Stored lines carry grid boxes and are read once per page
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-012`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-012`
 
 **Goal**
 
@@ -112,6 +112,44 @@ counts twice. Text hint results on other pages are unchanged. The probe and its
 `read_page_text` on a fixture PDF page, printing lines and boxes. Existing tests
 that build `PageText` with plain strings are expected to fail on the new shape
 and are listed for Tester.
+
+Run from the repository root on `c3204d1` plus the uncommitted changes to
+`src/pydelity/extracting/text_layer.py` and
+`src/pydelity/extracting/validators.py`:
+
+- `just lint-python`: ruff and interrogate pass; `ty` reports 8 diagnostics, all
+  in `tests/pydelity/extracting/test_validators.py` (lines 187, 522, 971, 1442,
+  1474, 1479, 1521), where tests build `PageText` with plain strings or use a
+  stored line as text. None in `src`, `scripts` or `examples`.
+- `uv run --locked pytest tests/pydelity/extracting -q`: 57 passed, 10 failed,
+  all from the new shape. For Tester, in
+  `tests/pydelity/extracting/test_validators.py`:
+  `test_removing_a_line_is_a_dropped_text_difference` and
+  `test_adding_a_line_is_an_added_text_difference` (arabic, chinese, english,
+  japanese each; they put a `StoredLine` into `AnswerItem.text`),
+  `test_text_hints_are_skipped_when_the_text_layer_cannot_be_compared` and
+  `test_every_hint_difference_is_a_review_issue_and_never_a_check_failure` (they
+  build `PageText` with plain strings).
+- A script that reads `read_page_text` with each page's saved context from
+  `pydelity-output/<pdf>/pages/NNNN.json` and runs `check_text_dropped` on an
+  answer holding each distinct stored line once, before (changes stashed) and
+  after:
+  - `data/afrikaans_math_grade_1_term_1.pdf` page 35: 30 lines to 28; hints
+    `WEEK 2`, `WEEK 2 • DAG 1`, `Boots my na.`, `Copy me.` to only the last two,
+    which the page prints twice in different boxes (y 356 and 640), so they
+    still need two copies. Page 43: 7 lines to 5, hints `WEEK 2`,
+    `WEEK 2 • DAG 2` to none.
+  - `tests/fixtures/pdfs/bls_navigating_slides.pdf` pages 2, 3, 7 and 9: each
+    loses its doubled footer line, and its footer hint goes to none.
+- `irs_w9_instructions.pdf` (rotation 0) and `irs_w9_instructions_rotated.pdf`
+  (rotation 270), page 1: the same 127 lines with equal grid boxes.
+- `git diff -U0 src/pydelity/extracting` grepped for process words: none.
+
+**Implementation Notes**
+
+A stored line is the `StoredLine` named tuple `(text, box)` in
+`extracting/text_layer.py`. `read_lines` now takes the page context for the
+page's size and rotation. A joined line's box holds all its pieces.
 
 ### DEV-003 — Hidden form fields left out; figure crops get a margin
 

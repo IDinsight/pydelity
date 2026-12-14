@@ -43,7 +43,12 @@ from pydelity.extracting.schemas import (
     Table,
     TextComparison,
 )
-from pydelity.extracting.text_layer import PageText, comparison_form, trigrams
+from pydelity.extracting.text_layer import (
+    PageText,
+    StoredLine,
+    comparison_form,
+    trigrams,
+)
 from pydelity.review import (
     CheckFailure,
     ExtractionCheckName,
@@ -636,7 +641,7 @@ def _language_problems(item: AnswerItem) -> list[str]:
 
 
 def _layer_trigrams(
-    text_lines: Sequence[str], answer_trigrams: Counter[str]
+    text_lines: Sequence[StoredLine], answer_trigrams: Counter[str]
 ) -> list[Counter[str]]:
     """Count each text-layer line's three-character runs, read the way that matches.
 
@@ -647,7 +652,7 @@ def _layer_trigrams(
     Parameters
     ----------
     text_lines
-        The page's text-layer lines.
+        The page's text-layer lines, with their grid boxes.
     answer_trigrams
         The runs of the answer's text, from `_answer_trigrams`.
 
@@ -659,7 +664,7 @@ def _layer_trigrams(
 
     counted = []
     for line in text_lines:
-        form = comparison_form(line)
+        form = comparison_form(line.text)
         forward, backward = trigrams(form), trigrams(form[::-1])
         found_forward = sum((forward & answer_trigrams).values())
         found_backward = sum((backward & answer_trigrams).values())
@@ -1550,11 +1555,11 @@ def check_text_dropped(
     for index in _unmatched(layer, answer_trigrams):
         failure = _failure(
             "text_dropped",
-            f"the page's text layer has the line {_shorten(text_lines[index])!r}, "
+            f"the page's text layer has the line {_shorten(text_lines[index].text)!r}, "
             "which is not in the answer",
             context=context,
         )
-        failure.details["line"] = text_lines[index]
+        failure.details["line"] = text_lines[index].text
         failures.append(failure)
     return failures
 
@@ -1597,7 +1602,7 @@ def compare_with_hints(
 
 
 def comparison_status(
-    answer: PageAnswer, context: PageContext, text_lines: Sequence[str]
+    answer: PageAnswer, context: PageContext, text_lines: Sequence[StoredLine]
 ) -> TextComparison:
     """Decide whether the answer's text can be compared with the text layer.
 
@@ -1608,7 +1613,7 @@ def comparison_status(
     context
         The page's context, for its measured text quality.
     text_lines
-        The page's text-layer lines.
+        The page's text-layer lines, with their grid boxes.
 
     Returns
     -------
@@ -1622,7 +1627,7 @@ def comparison_status(
     if context.text_quality == "garbled":
         return "garbled_text_layer"
     if context.text_quality == "none" or not any(
-        comparison_form(line) for line in text_lines
+        comparison_form(line.text) for line in text_lines
     ):
         return "no_text_layer"
     answer_trigrams = _answer_trigrams(answer)
