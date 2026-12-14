@@ -800,6 +800,7 @@ def _issues(
                         "unit": unit.id,
                     },
                     item_id=unit.pieces[0].item,
+                    left_because=failure.left_because,
                     message=f"page {page + 1}: {failure.message} (unit {unit.id}, "
                     f'text "{snippet}")',
                     page_index=page,
@@ -1414,6 +1415,7 @@ def _verifier_issues(
                     check="verifier",
                     details=details,
                     item_id=None,
+                    left_because=None,
                     message=message,
                     page_index=None,
                     step="translation",
@@ -1431,6 +1433,7 @@ def _verifier_issues(
                 details=details
                 | {"pages": unit.pages, "text": text.text, "unit": unit.id},
                 item_id=unit.pieces[0].item,
+                left_because=None,
                 message=f"page {page + 1}: {message} (unit {unit.id}, text "
                 f'"{snippet}")',
                 page_index=page,

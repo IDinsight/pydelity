@@ -38,11 +38,15 @@ def _failure(message: str, *, text_id: str) -> CheckFailure:
     Returns
     -------
     CheckFailure
-        The failure, on no single page.
+        The failure, on no single page, which is strict, with no ``left_because``.
     """
 
     return CheckFailure(
-        details={"id": text_id}, message=f"translations: {message}", page_index=None
+        details={"id": text_id},
+        left_because=None,
+        message=f"translations: {message}",
+        page_index=None,
+        strict=True,
     )
 
 

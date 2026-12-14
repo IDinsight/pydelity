@@ -430,6 +430,7 @@ def _box_issue(
         check="box_forms_differ",
         details={"earlier": box.earlier, "later": box.later, "verdict": verdict},
         item_id=table,
+        left_because=None,
         message=message,
         page_index=earlier.page_index,
         step="page_breaks",
@@ -945,6 +946,9 @@ def _continuing_repeat_problems(piece: _Piece) -> list[CheckFailure]:
                 f"{problem}",
                 details={"cell": cell.later_cell, "item": item, "row": count},
                 page=piece.later,
+                # Text that does not match the earlier cell is not strict. A cell
+                # with no text is.
+                strict=not form,
             )
         )
     return failures
@@ -999,7 +1003,7 @@ def _difference(
     Returns
     -------
     CheckFailure
-        The difference.
+        The difference, which is not strict, since it never goes back to a model.
     """
 
     details: dict[str, object] = {} if value.cell is None else {"cell": value.cell}
@@ -1013,8 +1017,10 @@ def _difference(
     }
     return CheckFailure(
         details=details,
+        left_because=None,
         message=f"verdicts_differ: {message}",
         page_index=page_index,
+        strict=False,
     )
 
 
@@ -1293,6 +1299,7 @@ def _failure(
     *,
     details: dict[str, object],
     page: PageFile | None,
+    strict: bool = True,
 ) -> CheckFailure:
     """Make a failure or difference whose message starts with the check's name.
 
@@ -1307,17 +1314,22 @@ def _failure(
     page
         The page the problem is on, or ``None`` when it is about the verdict as a
         whole or a piece across both pages.
+    strict
+        Whether the failure is strict, as `CheckFailure.strict` defines it. False
+        for a hint difference.
 
     Returns
     -------
     CheckFailure
-        The failure.
+        The failure, with no ``left_because``.
     """
 
     return CheckFailure(
         details=details,
+        left_because=None,
         message=f"{check}: {message}",
         page_index=None if page is None else page.page_index,
+        strict=strict,
     )
 
 
@@ -1446,6 +1458,7 @@ def _header_row_problems(piece: _Piece, *, count: int) -> list[CheckFailure]:
             f"{len(candidates)} rows of {end.id}, in order",
             details={"item": start.id, "row": unmatched},
             page=piece.later,
+            strict=False,
         )
     ]
 
@@ -1481,6 +1494,7 @@ def _issue(
         check=name,
         details=failure.details,
         item_id=_issue_item(failure.details, ids=ids),
+        left_because=failure.left_because,
         message=f"{_pages(page_index)}: {failure.message}",
         page_index=page_index,
         step="page_breaks",
@@ -1726,6 +1740,7 @@ def _marked_entry_problem(piece: _Piece) -> CheckFailure | None:
         "text carries on into it",
         details={"entry": entry.id, "item": start.id},
         page=piece.later,
+        strict=False,
     )
 
 
@@ -2456,6 +2471,9 @@ def _repeat_cell_problems(piece: _Piece) -> list[CheckFailure]:
                 f"join repeat, but {problem}",
                 details={"cell": position, "item": item, "row": count},
                 page=piece.later,
+                # Text that matches no cell above is not strict. A cell with no
+                # text is.
+                strict=not form,
             )
         )
     return failures
@@ -2534,6 +2552,7 @@ def _repeat_problems(piece: _Piece, *, printed: Sequence[str]) -> list[CheckFail
                     "matches no text printed on the earlier page",
                     details={"item": item_id},
                     page=piece.later,
+                    strict=False,
                 )
             )
     return failures
@@ -3038,6 +3057,7 @@ def check_markers(
                         f"but the text of {place} does not contain it",
                         details=_marker_details(marker),
                         page=later,
+                        strict=False,
                     )
                 )
     return failures
@@ -3212,6 +3232,7 @@ def check_start_markers(
                         "marker": found.text,
                     },
                     page=later,
+                    strict=False,
                 )
             )
     return differences

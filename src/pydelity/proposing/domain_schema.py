@@ -412,6 +412,7 @@ def _issues(
             check=name,
             details=failure.details,
             item_id=None,
+            left_because=failure.left_because,
             message=failure.message,
             page_index=None,
             step="schema",
@@ -469,6 +470,7 @@ def _left_out_issues(
                     "unit": section.unit,
                 },
                 item_id=None,
+                left_because=None,
                 message=f"section_left_out: the schema leaves out the section "
                 f"{heading!r} {page_span(found)}, with {reason}",
                 page_index=found[0] if found else None,
@@ -932,6 +934,7 @@ def _verifier_issues(record: AnswerRecord) -> list[ReviewIssue]:
             check="verifier",
             details={"file": record.file, "kind": record.kind, "ref": problem.ref},
             item_id=None,
+            left_because=None,
             message=f"verifier: {problem.description}",
             page_index=None,
             step="schema",

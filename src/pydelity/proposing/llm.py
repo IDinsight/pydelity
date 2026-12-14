@@ -100,9 +100,11 @@ def _correction_failures(
             *failures["keywords"],
             CheckFailure(
                 details={"path": ""},
+                left_because=None,
                 message="keywords: the schema holds NaN or an infinity, which JSON "
                 "does not allow",
                 page_index=None,
+                strict=True,
             ),
         ]
     return failures

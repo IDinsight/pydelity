@@ -327,11 +327,15 @@ def _failure(
     Returns
     -------
     CheckFailure
-        The failure.
+        The failure, which is strict, with no ``left_because``.
     """
 
     return CheckFailure(
-        details=details, message=f"{check}: {message}", page_index=page_index
+        details=details,
+        left_because=None,
+        message=f"{check}: {message}",
+        page_index=page_index,
+        strict=True,
     )
 
 

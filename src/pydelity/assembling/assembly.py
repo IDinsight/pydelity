@@ -1794,6 +1794,7 @@ def _outline_issues(
                     check=result.name,
                     details=failure.details | {"file": file, "kind": _OUTLINE_KIND},
                     item_id=first_items.get(unit) if isinstance(unit, str) else None,
+                    left_because=failure.left_because,
                     message=_on_page(failure.page_index, failure.message),
                     page_index=failure.page_index,
                     step="assembly",
@@ -1815,6 +1816,7 @@ def _outline_issues(
                     "unit": heading.id,
                 },
                 item_id=first_items[heading.id],
+                left_because=None,
                 message=_on_page(
                     page,
                     f"heading_left_out: heading unit {heading.id} is left out of the "
@@ -1836,6 +1838,7 @@ def _outline_issues(
                     "ref": unmatched.ref,
                 },
                 item_id=None,
+                left_because=None,
                 message=_on_page(
                     page,
                     f"contents_unmatched: {unmatched.ref} matches no heading in the "
@@ -1985,6 +1988,7 @@ def _plain_issues(
                         "unit": unit.id,
                     },
                     item_id=unit.pieces[0].item,
+                    left_because=failure.left_because,
                     message=_on_page(
                         page, f'{failure.message} (unit {unit.id}, text "{snippet}")'
                     ),
@@ -2575,6 +2579,7 @@ def _split_issue(
             "unit": chain.unit_id,
         },
         item_id=chain.items[0],
+        left_because=None,
         message=f"pages {first + 1} to {last + 1}: chain_split: chain "
         f"{chain.unit_id} stays split, each of its {len(chain.items)} items a unit "
         f"of its own, and nothing is left out; {why}",
@@ -2636,6 +2641,7 @@ def _verifier_issues(
                 check="verifier",
                 details={"file": record.file, "kind": record.kind, "ref": problem.ref},
                 item_id=item_id,
+                left_because=None,
                 message=_on_page(page_index, f"verifier: {problem.description}"),
                 page_index=page_index,
                 step="assembly",

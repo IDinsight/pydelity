@@ -123,6 +123,7 @@ def _failure(
     *,
     details: dict[str, object],
     page_index: int | None,
+    strict: bool = True,
 ) -> CheckFailure:
     """Make a failure or difference whose message starts with the check's name.
 
@@ -137,15 +138,22 @@ def _failure(
         the measured and profile values.
     page_index
         The page the problem is on, or ``None``.
+    strict
+        Whether the failure is strict, as `CheckFailure.strict` defines it. False
+        for a hint difference.
 
     Returns
     -------
     CheckFailure
-        The failure.
+        The failure, with no ``left_because``.
     """
 
     return CheckFailure(
-        details=details, message=f"{check}: {message}", page_index=page_index
+        details=details,
+        left_because=None,
+        message=f"{check}: {message}",
+        page_index=page_index,
+        strict=strict,
     )
 
 
@@ -268,6 +276,7 @@ def _page_number_differences(
                     "source": measured.source,
                 },
                 page_index=page.index,
+                strict=False,
             )
         )
     return differences
@@ -441,6 +450,7 @@ def _review_issue(
         check=name,
         details=failure.details,
         item_id=None,
+        left_because=failure.left_because,
         message=failure.message,
         page_index=failure.page_index,
         step="survey",
@@ -489,6 +499,7 @@ def _rotation_differences(
                 f"text angle, but the profile gives {profile}",
                 details={"measured": measured, "profile": profile},
                 page_index=page.index,
+                strict=False,
             )
         )
     return differences

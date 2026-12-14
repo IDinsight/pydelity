@@ -957,6 +957,7 @@ def _verifier_issue(
         check="verifier",
         details={"category": problem.category, "item_ref": problem.item_ref},
         item_id=item_id,
+        left_because=None,
         message=f"verifier: {problem.description}",
         page_index=context.page_index,
         step="extraction",

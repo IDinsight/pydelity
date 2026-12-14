@@ -512,6 +512,7 @@ def _failure(  # noqa: PLR0913 - each detail a failure can name
     part: str | None = None,
     path: str | None = None,
     section: str | None = None,
+    strict: bool = True,
 ) -> CheckFailure:
     """Make a failure whose message starts with the check's name.
 
@@ -530,11 +531,13 @@ def _failure(  # noqa: PLR0913 - each detail a failure can name
         The JSON Pointer of the part of the schema the problem is about, if any.
     section
         The heading unit ID of the section the problem is about, if any.
+    strict
+        Whether the failure is strict, as `CheckFailure.strict` defines it.
 
     Returns
     -------
     CheckFailure
-        The failure, on no single page.
+        The failure, on no single page, with no ``left_because``.
     """
 
     details: dict[str, object] = {}
@@ -546,7 +549,13 @@ def _failure(  # noqa: PLR0913 - each detail a failure can name
         details["path"] = path
     if section is not None:
         details["section"] = section
-    return CheckFailure(details=details, message=f"{check}: {message}", page_index=None)
+    return CheckFailure(
+        details=details,
+        left_because=None,
+        message=f"{check}: {message}",
+        page_index=None,
+        strict=strict,
+    )
 
 
 def _follow_refs(pointer: str, *, node: _Node, schema: _Node) -> tuple[str, _Node]:
@@ -1198,6 +1207,7 @@ def check_enums(schema: _Node, *, printed: Sequence[str]) -> list[CheckFailure]:
                 "printed in the document. Copy each enum value word for word from "
                 "text printed in the document",
                 path=pointer,
+                strict=False,
             )
             for value in values
             if isinstance(value, str) and _comparable(value) not in haystack
@@ -1561,6 +1571,7 @@ def check_reach(answer: ProposalAnswer) -> list[CheckFailure]:
             "section, the text before the first heading, or the unit or box whose "
             "content fills it to it or to a node inside it",
             path=pointer,
+            strict=False,
         )
         for pointer, _ in schema_nodes(schema)
         if pointer in record_types and pointer not in reached

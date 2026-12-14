@@ -37,6 +37,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from itertools import pairwise
+from typing import NamedTuple
 
 # Package Library
 from pydelity.config.schemas import is_language_tag
@@ -138,6 +139,21 @@ _PARENTHESIZED = re.compile(r"\(([^()]*)\)|\uff08([^\uff08\uff09]*)\uff09")
 # Checks an answer, or compares it with a hint, using the page's context and its text
 # layer, and returns every failure or difference found.
 type Check = Callable[[PageAnswer, PageContext, PageText], list[CheckFailure]]
+
+
+class _Problem(NamedTuple):
+    """Something wrong with part of an answer, for a check failure.
+
+    Attributes
+    ----------
+    message
+        What is wrong.
+    strict
+        Whether its failure is strict, as `CheckFailure.strict` defines it.
+    """
+
+    message: str
+    strict: bool = True
 
 
 def _answer_lines(answer: PageAnswer) -> list[tuple[str, str]]:
@@ -462,6 +478,7 @@ def _failure(
     *,
     context: PageContext,
     item_ref: str | None = None,
+    strict: bool = True,
 ) -> CheckFailure:
     """Make a failure or difference whose message starts with the check's name.
 
@@ -475,17 +492,22 @@ def _failure(
         The page's context, for its index.
     item_ref
         The ref of the item or container the problem is about, if one.
+    strict
+        Whether the failure is strict, as `CheckFailure.strict` defines it. False
+        for a hint difference.
 
     Returns
     -------
     CheckFailure
-        The failure, with the ref in ``details["item_ref"]``.
+        The failure, with the ref in ``details["item_ref"]`` and no ``left_because``.
     """
 
     return CheckFailure(
         details={"item_ref": item_ref},
+        left_because=None,
         message=f"{check}: {message}",
         page_index=context.page_index,
+        strict=strict,
     )
 
 
@@ -666,7 +688,7 @@ def _inside(inner: Sequence[int], outer: Sequence[int]) -> bool:
     )
 
 
-def _item_content_problems(item: AnswerItem) -> list[str]:
+def _item_content_problems(item: AnswerItem) -> list[_Problem]:
     """List what is wrong with an item's content for its kind.
 
     Parameters
@@ -676,42 +698,46 @@ def _item_content_problems(item: AnswerItem) -> list[str]:
 
     Returns
     -------
-    list[str]
-        What is wrong, such as a field its kind does not use being set.
+    list[_Problem]
+        What is wrong, such as a field its kind does not use being set. Each is
+        strict except two of a table's problems (see `_table_problems`).
     """
 
     used = _KIND_FIELDS[item.kind]
     problems = [
-        f"sets {name}, which a {item.kind} item does not use"
+        _Problem(f"sets {name}, which a {item.kind} item does not use")
         for name in _CONTENT_FIELDS
         if name not in used and getattr(item, name) is not None
     ]
     problems += [
-        f"has no {name}, which a {item.kind} item needs"
+        _Problem(f"has no {name}, which a {item.kind} item needs")
         for name in sorted(used)
         if getattr(item, name) is None
     ]
     if "text" in used and item.text is not None and not item.text.strip():
-        problems.append("has blank text")
+        problems.append(_Problem("has blank text"))
     if item.latex is not None and not item.latex.strip():
-        problems.append("has blank latex")
+        problems.append(_Problem("has blank latex"))
     if item.entries is not None:
         if not item.entries:
-            problems.append("is a list with no entries")
+            problems.append(_Problem("is a list with no entries"))
         if any(not entry.text.strip() or entry.level < 0 for entry in item.entries):
-            problems.append("has a list entry with blank text or a level below 0")
+            problems.append(
+                _Problem("has a list entry with blank text or a level below 0")
+            )
     if item.table is not None:
         problems += [
-            f"has a table that {problem}" for problem in _table_problems(item.table)
+            _Problem(f"has a table that {problem.message}", strict=problem.strict)
+            for problem in _table_problems(item.table)
         ]
     if item.figure is not None and not item.figure.description.strip():
-        problems.append("is a figure with a blank description")
+        problems.append(_Problem("is a figure with a blank description"))
     if (
         item.field is not None
         and item.field.field_type in _MARKED_FIELD_TYPES
         and item.field.checked is None
     ):
-        problems.append(f"is a {item.field.field_type} field without checked")
+        problems.append(_Problem(f"is a {item.field.field_type} field without checked"))
     return problems
 
 
@@ -978,6 +1004,7 @@ def _review_issue(
         check=name,
         details=failure.details,
         item_id=item_ids.get(ref) if isinstance(ref, str) else None,
+        left_because=failure.left_because,
         message=failure.message,
         page_index=failure.page_index,
         step="extraction",
@@ -1086,7 +1113,7 @@ def _stored_trigrams(text_lines: Sequence[StoredLine]) -> Counter[str]:
     return forward | backward
 
 
-def _table_problems(table: Table) -> list[str]:
+def _table_problems(table: Table) -> list[_Problem]:
     """List what is wrong with a table's grid.
 
     Parameters
@@ -1096,29 +1123,38 @@ def _table_problems(table: Table) -> list[str]:
 
     Returns
     -------
-    list[str]
+    list[_Problem]
         What is wrong: no rows, bad spans, rows of different widths, header rows
         out of range, no text in any cell, or, in a table of two or more columns, a
         row that is one cell across every column holding a heading line followed by
-        list lines.
+        list lines. The last two are not strict, since a page can print such a
+        table.
     """
 
     if not table.rows:
-        return ["has no rows"]
-    widths, problems = _place_cells(table)
+        return [_Problem("has no rows")]
+    widths, cell_problems = _place_cells(table)
+    problems = [_Problem(problem) for problem in cell_problems]
     if len(set(widths)) > 1:
-        problems.append(f"has rows covering different numbers of columns, {widths}")
+        problems.append(
+            _Problem(f"has rows covering different numbers of columns, {widths}")
+        )
     if not 0 <= table.header_rows <= len(table.rows):
         problems.append(
-            f"has header_rows {table.header_rows}, outside 0 to {len(table.rows)}"
+            _Problem(
+                f"has header_rows {table.header_rows}, outside 0 to {len(table.rows)}"
+            )
         )
     if not any(cell.text and cell.text.strip() for row in table.rows for cell in row):
-        problems.append("has no text in any cell")
+        problems.append(_Problem("has no text in any cell", strict=False))
     columns = max(widths)
     problems += [
-        f"has row {index + 1} as one cell across every column, holding a heading "
-        "line followed by list lines. A box whose content runs down the page as "
-        "headings and lists is a container, not a table"
+        _Problem(
+            f"has row {index + 1} as one cell across every column, holding a heading "
+            "line followed by list lines. A box whose content runs down the page as "
+            "headings and lists is a container, not a table",
+            strict=False,
+        )
         for index, row in enumerate(table.rows)
         if columns > 1
         and len(row) == 1
@@ -1224,6 +1260,7 @@ def check_artifacts(
                 f"page furniture, at {shown}{f' and {more} more' if more > 0 else ''} "
                 "on the grid, and no item with role artifact covers it",
                 context=context,
+                strict=False,
             )
         )
     return failures
@@ -1278,6 +1315,7 @@ def check_boxes(
             f"{list(box)}; give each item its own box",
             context=context,
             item_ref=refs[1],
+            strict=False,
         )
         for box, refs in by_box.items()
         if len(refs) > 1
@@ -1327,12 +1365,15 @@ def check_captions(
                     )
                 )
             continue
+        # A caption whose caption_of names nothing has only that problem. It is not
+        # strict, since what a caption describes may not be an item on the page.
         failures += [
             _failure(
                 "captions",
                 f"caption {item.ref!r} {problem}",
                 context=context,
                 item_ref=item.ref,
+                strict=bool(item.caption_of),
             )
             for problem in _caption_problems(item, roles=roles)
         ]
@@ -1376,15 +1417,21 @@ def check_containers(
             message = (
                 f"{thing} {ref!r} names the container {parent!r}, which does not exist"
             )
+            strict = True
         elif (
             _box_problem(box) is None
             and _box_problem(boxes[parent]) is None
             and not _inside(box, boxes[parent])
         ):
             message = f"{thing} {ref!r} lies outside its container {parent!r}"
+            strict = False
         else:
             continue
-        failures.append(_failure("containers", message, context=context, item_ref=ref))
+        failures.append(
+            _failure(
+                "containers", message, context=context, item_ref=ref, strict=strict
+            )
+        )
     failures += [
         _failure(
             "containers",
@@ -1443,9 +1490,10 @@ def check_content(
     failures += [
         _failure(
             "content",
-            f"item {item.ref!r} {problem}",
+            f"item {item.ref!r} {problem.message}",
             context=context,
             item_ref=item.ref,
+            strict=problem.strict,
         )
         for item in answer.items
         for problem in _item_content_problems(item)
@@ -1511,6 +1559,7 @@ def check_form_fields(
                     message,
                     context=context,
                     item_ref=items[0].ref if items else None,
+                    strict=False,
                 )
             )
     failures += [
@@ -1520,6 +1569,7 @@ def check_form_fields(
             "not have on this page",
             context=context,
             item_ref=item.ref,
+            strict=False,
         )
         for name, items in named.items()
         if name not in widgets
@@ -1574,6 +1624,7 @@ def check_images_dropped(
                 "that no figure item covers",
                 context=context,
                 item_ref=table.ref,
+                strict=False,
             )
             failure.details["box"] = list(image)
             failures.append(failure)
@@ -1716,6 +1767,7 @@ def check_reading_order(
                 "the survey found the page written top to bottom, but column_order "
                 "is null",
                 context=context,
+                strict=False,
             )
         )
     elif direction != "ttb" and answer.column_order is not None:
@@ -1725,6 +1777,7 @@ def check_reading_order(
                 f"column_order is {answer.column_order}, but the survey found the "
                 f"page written {_DIRECTION_NAMES[direction]}",
                 context=context,
+                strict=False,
             )
         )
 
@@ -1744,6 +1797,7 @@ def check_reading_order(
                     f"item {item.ref!r} {problem}, for the direction the survey found",
                     context=context,
                     item_ref=item.ref,
+                    strict=False,
                 )
             )
     return failures
@@ -1819,6 +1873,7 @@ def check_text_added(
             "page's text layer",
             context=context,
             item_ref=ref,
+            strict=False,
         )
         failure.details["line"] = line
         failures.append(failure)
@@ -1861,6 +1916,7 @@ def check_text_dropped(
             f"the page's text layer has the line {_shorten(text_lines[index].text)!r}, "
             "which is not in the answer",
             context=context,
+            strict=False,
         )
         failure.details["line"] = text_lines[index].text
         failures.append(failure)
@@ -1939,6 +1995,7 @@ def check_text_outside_box(
             "matching its text, so the box may be on other content",
             context=context,
             item_ref=ref,
+            strict=False,
         )
         failure.details["share"] = round(share, 2)
         failures.append(failure)
@@ -2172,6 +2229,7 @@ def unmatched_labels(answer: PageAnswer, context: PageContext) -> list[ReviewIss
             check="no_matching_label",
             details={"item_refs": refs, "kind": kind, "role": role},
             item_id=None,
+            left_because=None,
             message=(
                 f"no_matching_label: no label in the profile is for {kind} items with "
                 f"role {role}, so {len(refs)} item(s) on the page have the label other"

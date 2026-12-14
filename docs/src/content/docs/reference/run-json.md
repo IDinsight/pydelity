@@ -103,6 +103,10 @@ A problem a person should review.
   it, other than those left out (`places`, `pages`).
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
+- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
+  the kept answer still has the check failure this issue comes from, as the
+  failure's `left_because` gives it. `None` for an issue that does not come from
+  a check failure on a kept answer.
 - `message` (string; required): What is wrong.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies. For page-break verification, it is the

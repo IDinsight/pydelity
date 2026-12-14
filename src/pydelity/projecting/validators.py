@@ -205,7 +205,8 @@ class _Walk:
         rule, such as the merge's.
     problems
         For each value that does not fit, by its JSON Pointer and what is wrong, the
-        JSON Pointer of the schema node that found it, in the order found.
+        JSON Pointer of the schema node that found it and whether the failure for it
+        is strict, in the order found.
     trials
         What walking a value with one ``anyOf`` choice alone found wrong, by the
         value's JSON Pointer, the choice's, and what its array asks of it. Shared
@@ -223,12 +224,14 @@ class _Walk:
         default_factory=dict
     )
     own_places: frozenset[str] | None = None
-    problems: dict[tuple[str, str], str] = field(default_factory=dict)
+    problems: dict[tuple[str, str], tuple[str, bool]] = field(default_factory=dict)
     trials: "dict[tuple[str, str, ArrayItems], tuple[tuple[str, str], ...]]" = field(
         default_factory=dict
     )
 
-    def fail(self, pointer: str, text: str, *, schema: str) -> None:
+    def fail(
+        self, pointer: str, text: str, *, schema: str, strict: bool = True
+    ) -> None:
         """Record a value that does not fit, once for each location and problem.
 
         Parameters
@@ -239,9 +242,12 @@ class _Walk:
             What is wrong, without the value's location.
         schema
             The JSON Pointer of the schema node that found it.
+        strict
+            Whether a ``shape`` failure for it is strict, as `CheckFailure.strict`
+            defines it.
         """
 
-        self.problems.setdefault((pointer, text), schema)
+        self.problems.setdefault((pointer, text), (schema, strict))
 
     def result(self) -> "AnswerWalk":
         """Give what the walk found.
@@ -259,8 +265,8 @@ class _Walk:
             cited=dict(self.cited),
             item_nodes=dict(self.item_nodes),
             problems=[
-                Problem(pointer=pointer, schema_path=schema, text=text)
-                for (pointer, text), schema in self.problems.items()
+                Problem(pointer=pointer, schema_path=schema, strict=strict, text=text)
+                for (pointer, text), (schema, strict) in self.problems.items()
             ],
         )
 
@@ -387,12 +393,16 @@ class Problem:
         The value's JSON Pointer.
     schema_path
         The JSON Pointer of the schema node that found the problem.
+    strict
+        Whether a ``shape`` failure for it is strict, as `CheckFailure.strict`
+        defines it.
     text
         What is wrong, without the value's location.
     """
 
     pointer: str
     schema_path: str
+    strict: bool
     text: str
 
 
@@ -879,12 +889,13 @@ def _equal(value: JsonValue, other: JsonValue) -> bool:
     return type(value) is type(other) and value == other
 
 
-def _failure(
+def _failure(  # noqa: PLR0913 - each fact a failure records
     check: ProjectionCheckName,
     problem: str,
     *,
     places: Iterable[str] = (),
     pointer: str,
+    strict: bool = True,
     window: str,
 ) -> CheckFailure:
     """Make a check failure about a value of an answer.
@@ -899,6 +910,8 @@ def _failure(
         The places the failure is about, if any.
     pointer
         The value's JSON Pointer in the answer.
+    strict
+        Whether the failure is strict, as `CheckFailure.strict` defines it.
     window
         The window's ID.
 
@@ -906,7 +919,7 @@ def _failure(
     -------
     CheckFailure
         The failure, whose message starts with the check's name and the value's
-        location.
+        location, with no ``left_because``.
     """
 
     details: dict[str, object] = {"pointer": pointer, "window": window}
@@ -915,8 +928,10 @@ def _failure(
         details["places"] = listed
     return CheckFailure(
         details=details,
+        left_because=None,
         message=f"{check}: at {_where(pointer)}, {problem}",
         page_index=None,
+        strict=strict,
     )
 
 
@@ -1225,9 +1240,13 @@ def _required_problems(  # noqa: PLR0913 - each fact a record is checked with
                 walk.fail(at, f"the object has no {json_line(name)}", schema=pointer)
                 walk.missing.setdefault((at, name), named.get(name, []))
         return
+    # A missing key field and a missing property under the window's own rule are not
+    # strict, since the window's text may not print the value.
     for name in item.keys:
         if name not in value:
-            walk.fail(at, f"the object has no {json_line(name)}", schema=home)
+            walk.fail(
+                at, f"the object has no {json_line(name)}", schema=home, strict=False
+            )
     if not item.by_places or not _held_in_window(walk, value):
         return
     for pointer, name in _required_names(nodes):
@@ -1247,6 +1266,7 @@ def _required_problems(  # noqa: PLR0913 - each fact a record is checked with
                 "window's answer completes it. Give its value as the window or its "
                 "context prints it",
                 schema=pointer,
+                strict=False,
             )
 
 
@@ -1924,7 +1944,13 @@ def run_projection_checks(
     ]
     return {
         "shape": [
-            _failure("shape", problem.text, pointer=problem.pointer, window=window.id)
+            _failure(
+                "shape",
+                problem.text,
+                pointer=problem.pointer,
+                strict=problem.strict,
+                window=window.id,
+            )
             for problem in walk.problems
         ],
         "places": [

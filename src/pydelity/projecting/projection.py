@@ -301,6 +301,7 @@ def _issues(
             check=name,
             details=failure.details,
             item_id=None,
+            left_because=failure.left_because,
             message=failure.message,
             page_index=None,
             step="projection",
@@ -547,6 +548,7 @@ def _section_uncited(sections: Sequence[CoverageSection]) -> list[ReviewIssue]:
                     "unit": section.unit,
                 },
                 item_id=None,
+                left_because=None,
                 message=(
                     f"section_uncited: domain_coverage.json lists {noun} of {name} "
                     f"{page_span(pages)} that domain.json cites in part or not at all"
@@ -610,6 +612,7 @@ def _verifier_issues(record: AnswerRecord) -> list[ReviewIssue]:
                 "window": record.target,
             },
             item_id=None,
+            left_because=None,
             message=f"verifier: {problem.description}",
             page_index=None,
             step="projection",
@@ -696,6 +699,7 @@ def _window_uncited(
             check="window_uncited",
             details={"places": list(window.units), "window": window.id},
             item_id=None,
+            left_because=None,
             message=(
                 f"window_uncited: the answer for {window.id} cites no place in the "
                 f"window's {noun}"

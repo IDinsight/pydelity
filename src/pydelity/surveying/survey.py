@@ -1361,6 +1361,7 @@ def _verifier_issue(problem: SurveyProblem) -> ReviewIssue:
         check="verifier",
         details={"category": problem.category},
         item_id=None,
+        left_because=None,
         message=f"verifier: {problem.description}",
         page_index=problem.page_index,
         step="survey",

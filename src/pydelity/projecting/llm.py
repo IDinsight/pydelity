@@ -135,9 +135,11 @@ class WindowRequest:
                 *failures["shape"],
                 CheckFailure(
                     details={"pointer": "", "window": self.window.id},
+                    left_because=None,
                     message="shape: the value holds NaN or an infinity, which JSON "
                     "does not allow",
                     page_index=None,
+                    strict=True,
                 ),
             ]
         return failures

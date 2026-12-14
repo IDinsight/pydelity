@@ -156,6 +156,10 @@ type IssueName = (
     | VerifierIssueName
 )
 
+# Why a kept answer still has a check failure. The model gave the failure again after
+# being told about it, or no retries were left.
+type LeftBecause = Literal["model_kept", "retries_ran_out"]
+
 # The steps whose problems go on the review list.
 type StepName = Literal[
     "survey",
@@ -237,12 +241,24 @@ class CheckFailure(_Output):
     ``places``, such as ``{"places": ["u-p0003-007.2"], "pointer": "/grades/0",
     "window": "section:u-p0002-001"}``."""
 
+    left_because: LeftBecause | None
+    """Why the kept answer still has this failure. ``model_kept`` means the model gave
+    this failure again after being told about it, so its answer was kept.
+    ``retries_ran_out`` means the answer was kept because no retries were left.
+    ``None`` for a hint difference, a difference between two verdicts, and a failure
+    on an answer that was sent back."""
+
     message: str
     """What is wrong or differs, starting with the name of the check, hint or
     comparison."""
 
     page_index: int | None
     """The page the problem is on, or ``None`` when no single page applies."""
+
+    strict: bool
+    """Whether the failure goes back to the model while retries remain even when the
+    model gives it again, because no document makes it right. False for a hint
+    difference and a difference between two verdicts."""
 
 
 class ReviewIssue(_Output):
@@ -284,6 +300,11 @@ class ReviewIssue(_Output):
     item_id: str | None
     """The item the problem is about, or ``None`` when no single item applies."""
 
+    left_because: LeftBecause | None
+    """Why the kept answer still has the check failure this issue comes from, as the
+    failure's ``left_because`` gives it. ``None`` for an issue that does not come
+    from a check failure on a kept answer."""
+
     message: str
     """What is wrong."""
 
@@ -321,6 +342,7 @@ def pages_as_text_issue(*, agent: str, page_count: int, step: StepName) -> Revie
         check="pages_as_text",
         details={"agent": agent, "pages": [0, last]},
         item_id=None,
+        left_because=None,
         message=f"pages_as_text: the {agent} saw {pages} as text, not as PDF pages, "
         "because the request with the PDF was longer than the model's context window",
         page_index=None,

@@ -544,6 +544,7 @@ def _conflict_issue(conflict: MergeConflict) -> ReviewIssue:
             "values": [value.model_dump(mode="json") for value in conflict.values],
         },
         item_id=None,
+        left_because=None,
         message=(
             f"values_differ: at {where}, the answers of {windows} give different "
             f"values. The value from {conflict.values[0].window} is kept"
@@ -1949,6 +1950,7 @@ def merge_answers(
             check="domain_invalid",
             details={"pointer": problem.pointer, "schema_path": problem.schema_path},
             item_id=None,
+            left_because=None,
             message=(
                 f"domain_invalid: at {problem.pointer or 'the root'}, {problem.text}"
             ),

@@ -153,6 +153,7 @@ class _BreakPages:
                 **details,
             },
             item_id=item,
+            left_because=None,
             message=f"pages {index + 1} and {index + 2}: verdict_not_applied: in the "
             f"{source}, {message}",
             page_index=index,

@@ -176,6 +176,10 @@ A problem a person should review.
   it, other than those left out (`places`, `pages`).
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
+- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
+  the kept answer still has the check failure this issue comes from, as the
+  failure's `left_because` gives it. `None` for an issue that does not come from
+  a check failure on a kept answer.
 - `message` (string; required): What is wrong.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies. For page-break verification, it is the
@@ -649,10 +653,19 @@ A problem a check found in a model's answer, or a difference from a hint.
   the value in the answer as `pointer` and, where it applies, the places it is
   about as `places`, such as
   `{"places": ["u-p0003-007.2"], "pointer": "/grades/0", "window": "section:u-p0002-001"}`.
+- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
+  the kept answer still has this failure. `model_kept` means the model gave this
+  failure again after being told about it, so its answer was kept.
+  `retries_ran_out` means the answer was kept because no retries were left.
+  `None` for a hint difference, a difference between two verdicts, and a failure
+  on an answer that was sent back.
 - `message` (string; required): What is wrong or differs, starting with the name
   of the check, hint or comparison.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies.
+- `strict` (boolean; required): Whether the failure goes back to the model while
+  retries remain even when the model gives it again, because no document makes
+  it right. False for a hint difference and a difference between two verdicts.
 
 ## `decisions[].verdict.containers[]`
 

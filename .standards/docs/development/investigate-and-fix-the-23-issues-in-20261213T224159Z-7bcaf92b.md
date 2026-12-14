@@ -1456,7 +1456,7 @@ DEV-016 changes. The user approved the name `section_uncited`.
 
 ### DEV-018 — Every check failure says whether it is strict
 
-`Status`: `PENDING` `Depends On`:
+`Status`: `DONE` `Depends On`:
 `DEV-006, DEV-007, DEV-008, DEV-009, DEV-011, DEV-013, DEV-016` `Acceptance`:
 `AC-039, AC-041`
 
@@ -1503,6 +1503,103 @@ entries); `uv run --locked pytest tests/pydelity`, where the failures expected
 are tests that build `CheckFailure` or `ReviewIssue` without the new fields,
 listed for Tester; each step's `run_checks` on built answers, printing each
 failure's check and `strict`.
+
+Run from the repository root on `fd792bb` plus the uncommitted DEV-018 changes.
+The user approved the names `CheckFailure.strict` and `left_because` with the
+values `model_kept` and `retries_ran_out`.
+
+- `just lint-python`: ruff check and format pass. `ty` reports 32 diagnostics:
+  the 14 from before, all in tests, and 18 new ones, each a `CheckFailure(...)`
+  in `tests/pydelity/verifying/test_validators.py` built without `left_because`
+  and `strict`. `uv run --locked interrogate examples scripts src tests`: 100%.
+- `uv run --locked pytest --doctest-modules` on `review.py` and every step's
+  `validators.py`: 36 passed.
+- `tests/pydelity` on a scratch copy of `tests/` patched as in DEV-005: 461
+  passed, 89 failed; against `fd792bb`'s `src`, 463 passed, 87 failed (the
+  failures earlier steps recorded). The 2 new failures build `CheckFailure`
+  without the new fields. For Tester, every test that builds `CheckFailure` or
+  `ReviewIssue` without them (all build `CheckFailure`, all in
+  `tests/pydelity/verifying/test_validators.py`):
+  - failing only from this step:
+    `test_only_one_verdict_continuing_is_the_one_difference` and
+    `test_a_pair_with_different_joins_differs_in_the_join_alone` (both
+    `verdicts_differ`, `strict` false);
+  - already failing on `fd792bb` because the `page_file` fixture lacks
+    `crop_margin_pt` (recorded in DEV-003), and failing from this step too once
+    that is fixed:
+    `test_a_join_that_breaks_its_rules_fails_the_joins_check`,
+    `test_a_new_entry_into_text_and_a_repeat_text_join_fail_the_joins_check`,
+    `test_a_piece_that_ends_in_page_furniture_fails_the_furniture_check`,
+    `test_header_rows_that_do_not_repeat_the_earlier_header_fail_header_rows`,
+    `test_a_repeated_item_the_earlier_page_did_not_print_fails_repeats`,
+    `test_repeat_cells_with_no_text_or_another_text_fail_the_repeats_check`,
+    `test_a_continuing_cell_repeat_with_no_text_or_another_text_fails_repeats`,
+    `test_a_marker_its_table_cell_does_not_hold_fails_the_markers_check`,
+    `test_an_unknown_item_an_entry_of_another_item_and_a_container_fail_ids`,
+    `test_an_id_named_as_a_continuing_container_and_a_box_in_two_forms_fails_duplicates`
+    and
+    `test_a_piece_that_starts_with_a_start_marker_is_a_hint_difference_only`.
+    Their expected `header_rows`, `markers`, `start_markers` failures, and the
+    `repeats` failures for text that matches nothing, are not strict; a `repeat`
+    cell with no text, and every other failure there, is strict.
+- Built answers, no request, printing each failure's check and `strict`:
+  - page extraction (`run_checks` and `compare_with_hints`): not strict for a
+    table with no text in any cell, a one-cell row holding a heading and list
+    lines, two items with the same box, an item outside its container, a
+    caption with `caption_of` `[]`, and the `reading_order` hint difference;
+    strict for `header_rows` out of range, a box off the page, an unknown
+    container and a caption naming a ref the page lacks.
+  - page breaks (the scenarios of the page-break validator tests, with the
+    fixture given `crop_margin_pt`): not strict for an unmatched repeated
+    header row, a repeated item matching nothing, a `repeat` cell and a
+    continuing cell whose text matches nothing, a marker its cell does not hold,
+    a `continue_entry` into an entry marked `1.`, a `verdicts_differ`
+    difference and a `start_markers` difference; strict for a `repeat` cell or
+    continuing cell with no text, a `repeat` text join on `continue_entry`, and
+    the code and `new_entry` join failures.
+  - domain schema (the 1040A run's kept proposal, changed): not strict for an
+    enum value not printed and two record types no entry reaches; strict for an
+    unknown keyword.
+  - projection (`walk_answer` on a built answer): not strict for a record
+    lacking its key field and one lacking a window-own required property;
+    strict for a wrong type.
+  - The survey, assembly and translation have only strict failures and their
+    hints are not strict; their tests pass unchanged on the scratch copy.
+- Saved runs, patched in memory (failures and issues given the new fields,
+  `caption_of` as a list, `crop_margin_pt` and `spelling_guide`): page-break
+  checks on every saved verdict find 2 failures, both a `continue_entry` into a
+  marked entry in `irs_w9_instructions`, not strict. The schema checks on the 25
+  saved proposals find none. Projection's checks on 204 saved window answers
+  (windows rebuilt as in DEV-012) find 35 failures, all `shape` failures for a
+  window-own required property, not strict.
+- `just docs-reference` then `just lint-markdown`: the 8 reference pages that
+  list `CheckFailure` or `ReviewIssue` gain `left_because`, and those with
+  `CheckFailure` gain `strict`; markdownlint passes.
+- `git diff -U0` grepped for process words: none. Every `PROMPT_VERSION`,
+  `PROBE_VERSION` and `schema_version` stays as it was.
+
+**Implementation Notes**
+
+- `review.py` adds the type alias `LeftBecause` for the two marks. Every
+  `CheckFailure` and `ReviewIssue` is built with `left_because=None`, except the
+  builders that turn a check failure into a review issue (each step's
+  `_review_issue` or `_issue`, and the outline, plain-version, translation,
+  schema and projection check issues), which copy the failure's.
+- Each step's `_failure` takes `strict`, true by default, and each hint passes
+  false. Assembly's and translation's `_failure` set it true, since all their
+  failures are strict, and so do the NaN failures.
+- Page extraction: `_table_problems` and `_item_content_problems` return
+  `_Problem` (message and `strict`). `check_captions` sets `strict` from whether
+  `caption_of` names anything, since `_caption_problems` then gives that problem
+  alone.
+- Page breaks: `_difference` sets `strict` false, since a difference between two
+  verdicts never goes back to a model, as for a hint. A `repeat` cell or a
+  continuing cell with no text stays strict; only text that matches nothing is
+  not.
+- Projection: `_Walk.fail` and `Problem` carry `strict`. In `_required_problems`,
+  the key-field and window-own problems are not strict. A record checked only
+  inside an `anyOf` trial adds to the strict "fits none of the anyOf choices"
+  failure.
 
 ### DEV-019 — The retry rule in page extraction
 
