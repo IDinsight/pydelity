@@ -14,11 +14,13 @@ proposed fix, tests and a check. This cycle fixes every issue except 15
 misplacing printed content, stop false review items, and make gaps that do
 remain show on the review list before the next step is paid for.
 
-After implementation review the user recorded issues 24 to 26 from runs of this
-cycle's changes, and this cycle fixes them too. The spelling guide dropped
-printed symbols that 0.7.1 kept (24), figure text that alternates languages has
-no field that can hold it (25), and the schema and projection prompts gave
-opposite rules for a full-width table row (26).
+After implementation review the user recorded issues 24 to 27, and this cycle
+fixes them too. Runs of this cycle's changes showed that the spelling guide
+dropped printed symbols that 0.7.1 kept (24), that figure text alternating
+languages has no field that can hold it (25), and that the schema and projection
+prompts gave opposite rules for a full-width table row (26). Issue 27 dates from
+when projection was added: projection fails on every OpenAI model before its
+first answer.
 
 During development the user added one rule for every step. When a check sends an
 answer back and the model gives the same decision again, its answer is kept,
@@ -26,7 +28,7 @@ because the model sees the document and code cannot foresee every layout.
 
 Issues by step: survey 14 and 21; page extraction 2, 3, 4, 5, 8, 19, 20, 22 and
 24; page breaks 18 and 23; domain schema 9, 10, 11, 13, 16, 17, 25 and 26;
-projection 1, 6, 7, 11, 12 and 16. The design choices settled in scoping are
+projection 1, 6, 7, 11, 12, 16 and 27. The design choices settled in scoping are
 written into the acceptance conditions below.
 
 ## Constraints
@@ -77,6 +79,8 @@ written into the acceptance conditions below.
   related note).
 - Letting a field per language take several quotes from one place, and a check
   of a value's language against its field (issue 25's other fix and its cause).
+- Prompted output for projection on OpenAI, and checking other providers that
+  take the answer schema natively (issue 27's other fix and its open scope).
 - Checking that continuation notes cover every page break, and page-break
   reasons that name printed page numbers (issue 21's related notes).
 - Exact edges for the code-block regions in the `mobayes.pdf` survey beyond what
@@ -254,8 +258,8 @@ left-out section shows before projection is paid for. Issues 9, 10, 11, 13, 16,
 
 **Intent:** Projection keeps each table cell under its own column, splits
 bulleted cells, retries a record that misses a required field, and the coverage
-report and review list show the text projection leaves out. Issues 1, 6, 7, 11,
-12 and 16.
+report and review list show the text projection leaves out. Projection also runs
+on OpenAI models. Issues 1, 6, 7, 11, 12, 16 and 27.
 
 **Done when:**
 
@@ -290,6 +294,10 @@ report and review list show the text projection leaves out. Issues 1, 6, 7, 11,
   half its words is listed as partly covered.
 - `AC-035`: After projection, the review list has one issue for each section
   that has uncited places, naming the section.
+- `AC-049`: Built for an OpenAI model, the projector's and the projection
+  verifier's agents ask for native structured output that is not strict, as the
+  schema step's agent already does, so OpenAI accepts the window answer's
+  free-form value. Shown without calling the API.
 
 **Depends on:** None.
 
