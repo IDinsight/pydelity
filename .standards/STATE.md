@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with the next approved step, DEV-023 (schema prompt rules).`
+`Continue with the next approved step, DEV-024 (projection on OpenAI).`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

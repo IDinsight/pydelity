@@ -2069,7 +2069,7 @@ made), and `just lint` ran outside the sandbox.
 
 ### DEV-023 — Schema prompt: full-width row and whole-text field
 
-`Status`: `PENDING` `Depends On`: `DEV-010` `Acceptance`: `AC-046, AC-047`
+`Status`: `DONE` `Depends On`: `DEV-010` `Acceptance`: `AC-046, AC-047`
 
 **Goal**
 
@@ -2105,6 +2105,32 @@ printed more than once" paragraphs).
 `proposer_instructions(None)` printed and both paragraphs read beside
 projection's `_TABLE_ROWS`. Tests that assert the old paragraph text are listed
 for Tester.
+
+Run from the repository root on `62599b9` plus the uncommitted change to
+`src/pydelity/proposing/prompts.py`, with `.venv/bin/` tools as in DEV-022 and
+`just lint` outside the sandbox.
+
+- `.venv/bin/pytest tests/pydelity/proposing -n auto -q`: 46 passed. No test
+  asserts either paragraph's old text, so none is listed for Tester.
+- `just lint`: exit 0. The 21 reference pages are regenerated and formatted with
+  no change, markdownlint, ruff (one line over 88 characters fixed first), `ty`,
+  interrogate 100% and zizmor all pass.
+- `proposer_instructions(None)` and `proposer_instructions(None, as_text=True)`
+  printed before (on `62599b9`) and after, and compared word by word: in both
+  forms only the two paragraphs change.
+  - "Table rows" gains "A row whose only cell spans the whole table, such as a
+    group label, stays one cell." after the repeat rule, and its closing
+    sentence now reads "Say each of these rules, the full-width row included, in
+    the description of the rows or their cells". The added sentence appears word
+    for word in projection's `_TABLE_ROWS`, which is unchanged.
+  - "Text printed more than once" now reads "Where a record gives a text one
+    field per language, such as a table cell or a figure's text, also give it a
+    field for the whole text as printed, for text whose languages cannot each be
+    copied as one unbroken stretch, such as lines that alternate between
+    languages. That field alone may hold more than one language, and its
+    description says to fill it only when the fields per language cannot hold
+    the text." No other sentence changes.
+- `PROMPT_VERSION` stays 1. `git diff -U0 src` grepped for process words: none.
 
 ### DEV-024 — Projection asks OpenAI for answers without strict mode
 
