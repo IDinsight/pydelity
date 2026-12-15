@@ -35,7 +35,7 @@ from pydelity.extracting.schemas import (
     PageFile,
     PageRepeatedLine,
 )
-from pydelity.extracting.text_layer import PageText
+from pydelity.extracting.text_layer import PageText, StoredLine, guide_lines
 from pydelity.extracting.validators import check_form_fields
 from pydelity.surveying.schemas import Angle, FormField
 from tests.fixtures.mock_providers import MockProviders, RecordedRequest
@@ -45,6 +45,9 @@ _CODE = "def total(values):\n    return sum(values)  # all of them"
 
 # How the label of a neighboring page's image ends.
 _CONTEXT_ONLY = "It is for context only, and nothing from it goes in the answer."
+
+# How the spelling guide's paragraph opens in the rules of a page that sends a guide.
+_GUIDE_RULES = "Spelling guide. The page's stored lines come with the page"
 
 # The running header at the top of every text page.
 _HEADER = "Quarterly Notice Header"
@@ -107,6 +110,13 @@ _PASSED = {"corrected": None, "passed": True, "problems": []}
 # What PydanticAI puts around a retry message in the request that follows it.
 _RETRY_FEEDBACK = re.compile(
     r"<pyai:retry_feedback>(.*?)</pyai:retry_feedback>", flags=re.DOTALL
+)
+
+# The spelling guide's rule that a symbol the stored text lacks is still written.
+_SYMBOL_RULE = (
+    "Write every symbol the image shows. A symbol the stored text lacks, such as a "
+    "check box, an arrow or a star drawn as a graphic, is still written, with the "
+    "character the image shows."
 )
 
 # The lines of each text page, below its header.
@@ -906,6 +916,93 @@ def test_a_page_no_verifier_reviewed_keeps_its_extraction_and_lists_each_differe
     assert ", 2 review issues, no verifier; " in logged
 
 
+def test_a_page_s_rules_name_the_spelling_guide_only_when_it_sends_guide_lines(
+    page_context: Callable[..., PageContext],
+) -> None:
+    """Both page prompts have the guide's rules only when the page sends guide lines.
+
+    The setting is on and the text layer is good. A page whose stored line keeps its
+    letters sends that line as its guide, and both prompts' rules hold the guide's
+    paragraph, which says to write every symbol the image shows, also one the stored
+    text lacks. A page whose only stored line holds characters the guide leaves out
+    sends no line, and both prompts get the rules of a run with the setting off,
+    which never name the guide.
+    """
+
+    empty = PageAnswer(column_order=None, containers=[], items=[])
+
+    def instructions(context: PageContext, *, guide: list[str]) -> list[str]:
+        """Give the extractor's and the verifier's instructions for one page."""
+
+        return [
+            extract_page(context, guide=guide).system_message,
+            verify_page(
+                context, answer=empty, differences={}, failures={}, guide=guide
+            ).system_message,
+        ]
+
+    def one_line(text: str) -> PageText:
+        """Give a text layer that stores one line."""
+
+        line = StoredLine(box=(100, 100, 400, 130), text=text)
+        return PageText(furniture={}, images=(), lines=(line,))
+
+    context = page_context()
+    readable = guide_lines(one_line("Total due"), context=context)
+    unreadable = guide_lines(one_line("�\u0007  "), context=context)
+    guide_off = instructions(page_context(spelling_guide=False), guide=[])
+
+    assert (readable, unreadable) == (["Total due"], [])
+    for system in instructions(context, guide=readable):
+        assert system.count(_GUIDE_RULES) == 1
+        assert system.count(_SYMBOL_RULE) == 1
+    assert instructions(context, guide=unreadable) == guide_off
+    assert all("spelling guide" not in system.casefold() for system in guide_off)
+
+
+def test_a_page_with_no_text_layer_gets_the_rules_used_with_the_spelling_guide_off(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """A page whose text layer is rated none gets the guide-off rules.
+
+    The spelling guide is on, as by default, and the blank page stores no text, so
+    its requests send no guide lines. On OpenAI, the extraction model's and the
+    verifier's instructions are those of a run with the setting off, and neither
+    names the spelling guide.
+    """
+
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels, artifacts=[])],
+        page_answers={0: {"extractor": _figure_page(answer_item), "verifier": _PASSED}},
+    )
+
+    (page,) = pydelity.extract(
+        _blank_pdf(pages=1),
+        advanced={"extraction": {"verify": True}},
+        model="openai:gpt-6.2-astra",
+        output_dir="out",
+    )
+
+    context = page.inputs.context
+    assert (context.spelling_guide, context.text_quality) == (True, "none")
+    guide_off = context.model_copy(update={"spelling_guide": False})
+    empty = PageAnswer(column_order=None, containers=[], items=[])
+    expected = {
+        "extractor": extract_page(guide_off, guide=[]).system_message,
+        "verifier": verify_page(
+            guide_off, answer=empty, differences={}, failures={}, guide=[]
+        ).system_message,
+    }
+    requests = [r for r in mock.requests if r.agent in expected]
+    assert [request.agent for request in requests] == ["extractor", "verifier"]
+    for request in requests:
+        instructions = _instructions(request, provider="openai")
+        assert instructions == expected[str(request.agent)]
+        assert "spelling guide" not in instructions.casefold()
+
+
 @pytest.mark.parametrize("verify", [False, True], ids=["no_verifier", "passed"])
 def test_a_picture_left_out_of_a_table_is_listed_or_shown_to_the_verifier(
     answer_item: Callable[..., AnswerItem],
@@ -1475,7 +1572,7 @@ def test_each_page_request_sends_its_page_between_its_neighbors_and_own_instruct
         assert "When a box or table carries on from or onto a neighboring page" in (
             instructions
         )
-        assert instructions.count("Spelling guide. When a page's stored text") == 1
+        assert instructions.count(_GUIDE_RULES) == 1
         assert f"\n\n{_MIDDLE_PAGE_GUIDE}\n\n" in hints
         assert "Margin notes are content." not in sent
         for line in [*_TEXT_LINES[0], *_TEXT_LINES[2]]:

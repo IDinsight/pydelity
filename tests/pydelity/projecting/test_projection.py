@@ -1436,6 +1436,50 @@ def test_projection_settings_reach_only_its_requests_and_a_change_asks_again(
     ]
 
 
+def test_projection_asks_openai_for_its_answers_with_strict_mode_off(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """On OpenAI, projection asks for its answers with strict mode off.
+
+    Every step runs on an OpenAI model, with projection's verifier on, and every
+    request asks for a JSON-schema answer. The projector's ``WindowAnswer`` and the
+    verifier's ``WindowVerifierVerdict`` have ``strict`` false, since a window
+    answer's value may hold any JSON. Every other step's answer keeps strict mode on.
+    """
+
+    mock = grades_pdf(
+        projection_answers={_FIRST: _FIRST_ANSWER, _SECOND: _SECOND_ANSWER},
+        run={"advanced": {"projection": {"verify": True}}, "model": _OPENAI},
+    )
+
+    requests = [request for request in mock.requests if request.route == "model"]
+    formats: set[tuple[object, object, object]] = set()
+    for request in requests:
+        text = request.body["text"]
+        assert isinstance(text, dict)
+        output_format = text["format"]
+        formats.add(
+            (output_format["name"], output_format["type"], output_format["strict"])
+        )
+    assert {request.provider for request in requests} == {"openai"}
+    assert sorted(_projection_requests(mock)) == [
+        f"projector {_FIRST}",
+        f"projector {_SECOND}",
+        f"verifier {_FIRST}",
+        f"verifier {_SECOND}",
+    ]
+    assert formats == {
+        ("BreakVerdict", "json_schema", True),
+        ("MappingAnswer", "json_schema", True),
+        ("OutlineAnswer", "json_schema", True),
+        ("PageAnswer", "json_schema", True),
+        ("PlainAnswer", "json_schema", True),
+        ("SurveyAnswer", "json_schema", True),
+        ("WindowAnswer", "json_schema", False),
+        ("WindowVerifierVerdict", "json_schema", False),
+    }
+
+
 @pytest.mark.parametrize("model", [None, _OPENAI], ids=["Anthropic", "OpenAI"])
 def test_a_schema_with_recursion_and_any_of_is_filled_and_left_unchanged(
     grades_pdf: Callable[..., MockProviders],
