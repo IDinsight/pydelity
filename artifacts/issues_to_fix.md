@@ -986,3 +986,129 @@
   13 fails `joins` on `earlier_entry` or `later_entry`. After the fix, rerun the
   page breaks on `mobayes.pdf` and confirm that `cost.jsonl` has one request for
   each of the 6 `new_entry` breaks and that their joins are unchanged.
+
+## 1950 IRS Form 1040 (`irs_form_1040_1950.pdf`)
+
+### 24. With the spelling guide on, extraction drops printed symbols the text layer lacks
+
+- **Seen:** the form prints 12 symbols that its text layer does not store: 8
+  check boxes in the exemptions table ("Yes ☐ No ☐", page index 0), and 3 arrows
+  in "Enter total here →" and a star in "☆ GPO 16—62581–1" (page index 1). The
+  stored lines have the words without the symbols, as in "Enter total here". The
+  saved run, made before the guide, kept all 12. Two runs with the guide on
+  dropped the 8 boxes and the 3 arrows, so the exemptions cells read "Yes" and
+  "No" with no boxes. The first run also dropped the star, and the second kept
+  it.
+- **Also in 1965 Form 1040A (`irs_form_1040a_1965_scan.pdf`):** the saved run
+  has 15 ▶ and 1 ◀. The run with the guide on has 5 ▶ and no ◀, and page file
+  0000 has none left. This scan has no readable text layer, so no guide lines
+  are sent. But the rules include both guide paragraphs whenever the setting is
+  on (`extracting/prompts.py:495`), so the rule text alone may cause part of the
+  drop. One run cannot tell this apart from ordinary model variance.
+- **Cause:** inferred, since the model gives no reasons. The guide paragraph
+  says the image decides "how many symbols there are" and to never copy stored
+  text that the image does not show (`extracting/prompts.py:246`). It does not
+  cover the reverse case, a symbol the image shows that the stored line lacks.
+  The text hints cannot see the loss, since `comparison_form` keeps only
+  letters, marks and digits (`extracting/text_layer.py:39`).
+- **Fix (needs a scope decision):** add to the guide paragraph that every symbol
+  the image shows is written, even when the stored text lacks it, such as a
+  check box, arrow or star drawn as a graphic.
+  - Optional: send the guide paragraphs only with pages that get guide lines, so
+    a scan gets the same rules as with the guide off.
+- **Cost:** a change to the extraction prompt means every page is extracted
+  again, and projection asks every window again.
+- **Tests:** the guide paragraph says to write a symbol the image shows when the
+  stored text lacks it. With the optional change, a page with no guide lines
+  gets the guide-off paragraph.
+- **Check:** rerun `irs_form_1040_1950.pdf` twice and confirm both runs keep the
+  8 ☐, the 3 → and the ☆. Rerun `irs_form_1040a_1965_scan.pdf` and compare its ▶
+  and ◀ counts with the saved run.
+
+## Afrikaans Grade 1 math, rerun without instructions (`afrikaans_math_grade_1_term_1.pdf`)
+
+### 25. A figure whose text alternates languages has no field that can hold it
+
+- **Seen:** the run without instructions (run `20261215T184217Z-5d38392e`)
+  extracted the written-assessment pages and many worksheets as figures. Their
+  printed text alternates Afrikaans and English line by line, as in "Hoeveel is
+  daar", "How many", "binne-in die bak?", "inside the bowl?" (page index 252).
+  The schema's shared `figure` record gives `text_af`, `text_en` and
+  `text_other`, and no field for the whole text. Of 110 figures with lines in
+  both languages:
+  - 33 lost text. Projection quoted one stretch per language and dropped the
+    rest. Page index 252 kept only its title in each language, and every
+    question line is gone. Coverage lists these as partly covered (77 figures in
+    all).
+  - 65 put the whole text, English included, in `text_af` and left `text_en`
+    null, as on page index 64. Nothing flags these.
+  - 12 print each language as one block and split cleanly.
+- **Scope:** the 14 written-assessment pages (page indexes 241–254) and most
+  worksheets in this guide. The other test PDFs are not checked yet.
+- **Cause:** the schema prompt says no field may hold the text of two languages
+  (`proposing/prompts.py:514`). Its one exception, a field for the whole cell as
+  printed (issue 13, `proposing/prompts.py:519`), covers table cells only. A
+  quote must be one unbroken stretch of its places' lines
+  (`projecting/validators.py:1082`), so neither language of an alternating
+  figure can be quoted whole. Nothing checks a value's language against its
+  field.
+- **Fix (needs a scope decision):** one of these:
+  - Widen issue 13's rule from table cells to any text the schema splits by
+    language, a figure's text included. Where a record gives a text one field
+    per language, it also gives a field for the whole text as printed, filled
+    only when the languages cannot each be copied as one unbroken stretch.
+  - Let a field per language take several quotes from one place, joined in
+    printed order. This changes projection and the verbatim check, not only the
+    prompt.
+- **Related:** issue 13. Its check asks that both page file 0252 cells keep all
+  eight lines. In this run extraction made page index 252 a figure, so the cell
+  rule never applied and the check fails. The saved run, whose instructions
+  split worksheet questions by language, hit the same limit. Its one verbatim
+  retry was the quote "Hoeveel is daar? Omkring die naam van die vorm.", two
+  Afrikaans lines with "How many?" printed between them (page index 149).
+- **Workaround (untested):** a paragraph in `advanced.schema.instructions` that
+  asks for a whole-text field on each figure, filled when its Afrikaans and
+  English lines alternate.
+- **Cost:** a change to the schema prompt means the schema step and every
+  projection window run again.
+- **Tests:** the schema prompt's whole-text rule covers any text split by
+  language, a figure's text included, not only table cells.
+- **Check:** without instructions, rerun the Afrikaans schema and projection.
+  Confirm the page index 252 figure keeps all its lines, and that no figure puts
+  English text in `text_af`.
+
+### 26. The schema and projection prompts disagree on full-width table rows
+
+- **Seen:** the weekly timetable prints 9 rows whose only cell spans all 6
+  columns, such as the title row, "MONDELING" / "ORAL" and the three
+  "OORGANGSTYD" / "TRANSITION" rows. In one run with one schema, projection gave
+  each of these rows in the Afrikaans timetable (page index 19) as one cell, as
+  in `["MONDELING"]`. It gave each in the English timetable (page index 20) as 6
+  copies, as in `["ORAL", "ORAL", "ORAL", "ORAL", "ORAL", "ORAL"]`. The other 14
+  rows have the same shape in both. No text is lost, but two tables of the same
+  kind come out in different shapes. A reader that takes `cells[0]` as the time
+  slot gets "ORAL" in English and a one-cell row in Afrikaans.
+- **Scope:** any table with a full-width row, when the schema gives rows as a
+  list of cells. Seen in this guide. The other test PDFs are not checked yet.
+- **Cause:** issue 11's fix added both rules, and they disagree. The schema
+  prompt says a cell covered by a spanning cell repeats that cell's text, with
+  no exception, and asks the model to say so in the cells' description
+  (`proposing/prompts.py:539`). This schema's cells description says "A cell
+  covered by a spanning cell repeats that cell's text." The projection prompt
+  says a row whose only cell spans the whole table stays one cell
+  (`projecting/prompts.py:200`). The projection model sees both, and the two
+  windows followed different rules.
+- **Fix (needs a scope decision):** make the two prompts state one rule. Either
+  add the full-width exception to the schema prompt's table-rows paragraph, so
+  the cells' description carries it, or drop the exception from the projection
+  prompt.
+- **Related:** issue 11. Its projection-only workaround kept full-width group
+  labels such as "Prompt-based" as one cell in mobayes, where the schema said
+  nothing about spans.
+- **Cost:** a change to the schema prompt means the schema step and every
+  projection window run again. A change to the projection prompt alone reruns
+  only projection.
+- **Tests:** the schema and projection prompts state the same rule for a row
+  whose only cell spans the whole table.
+- **Check:** rerun the Afrikaans schema and projection. Confirm both timetables
+  give their 9 full-width rows the same shape.
