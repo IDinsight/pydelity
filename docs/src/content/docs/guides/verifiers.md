@@ -185,10 +185,12 @@ For the survey and page extraction:
 - **The verifier passes the answer.** pydelity keeps the answer.
 - **It finds problems and gives a correction.** The correction goes through the
   step's code checks. When it fails one, it goes back to the verifier with the
-  failed checks listed, up to `check_retries` times. pydelity keeps the
-  correction when it passes every check, whatever its differences from the
-  hints. The problems the verifier found then stay in its verdict, and none goes
-  on the review list.
+  failed checks listed, up to `check_retries` times. A correction that gives
+  again only failures that are not strict isn't sent back again. See
+  [When an answer fails a check](../models-and-providers/#when-an-answer-fails-a-check).
+  pydelity keeps the correction when it passes every check, whatever its
+  differences from the hints. The problems the verifier found then stay in its
+  verdict, and none goes on the review list.
 - **It finds problems and gives no correction, or its correction still fails the
   checks after the retries.** pydelity keeps the step's own answer and puts each
   problem on the review list as a `verifier` issue.
@@ -221,12 +223,12 @@ For assembly, translation, the domain schema and projection:
 Which issues go on the review list depends on whether a verifier ran and what it
 decided. For the survey and page extraction:
 
-| Issue                                                                                                                             | No verifier | Passed, or correction kept | Problems, correction not kept |
-| --------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------- | ----------------------------- |
-| A check that the kept answer still fails, in the survey or on a page                                                              | Listed      | Listed                     | Listed                        |
-| The survey's differences from the measured facts (`rotation_differs`, `page_number_differs`)                                      | Listed      | Not listed                 | Listed                        |
-| A page's differences from its hints (`reading_order`, `artifacts`, `form_fields`, `text_dropped`, `text_added`, `images_dropped`) | Listed      | Not listed                 | Listed                        |
-| Each problem the verifier found (`verifier`)                                                                                      | —           | Not listed                 | Listed                        |
+| Issue                                                                                                                                                 | No verifier | Passed, or correction kept | Problems, correction not kept |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------- | ----------------------------- |
+| A check that the kept answer still fails, in the survey or on a page                                                                                  | Listed      | Listed                     | Listed                        |
+| The survey's differences from the measured facts (`rotation_differs`, `page_number_differs`)                                                          | Listed      | Not listed                 | Listed                        |
+| A page's differences from its hints (`reading_order`, `artifacts`, `form_fields`, `text_dropped`, `text_added`, `text_outside_box`, `images_dropped`) | Listed      | Not listed                 | Listed                        |
+| Each problem the verifier found (`verifier`)                                                                                                          | —           | Not listed                 | Listed                        |
 
 For page-break verification:
 

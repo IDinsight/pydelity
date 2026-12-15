@@ -135,8 +135,9 @@ lists the verifier outcomes.
 The summary lists each step's outcome and cost, and the first review issues,
 each with the step, the page number from 1 and, when it is about one item, the
 item's ID. A page break's issue names both pages in its message, such as
-`pages 4 and 5: ...`. An issue of assembly or translation also names its unit,
-when it has one. The summary's first line looks like this:
+`pages 4 and 5: ...`. An issue that names a unit in its `details` also names
+that unit, such as an assembly or translation issue, `section_left_out` or
+`section_uncited`. The summary's first line looks like this:
 
 ```text
 Run completed: survey reused, extraction reused (2 pages selected: 0 extracted, 2 reused), page_breaks reused (1 break: 0 judged, 1 reused), assembly reused (31 units in the reading flow, 0 outside it; outline of 2 headings, reused; 0 plain versions made), translation completed (36 texts into fr: 36 sent, 0 reused, 0 already in it; 36 plain versions made), schema completed (proposed schema; 2 sections mapped, 0 left out; 0 units and boxes placed on their own; 0 issues); ...
@@ -146,8 +147,8 @@ The domain schema's part names its schema, `proposed schema`, `edited schema` or
 `user schema`, how many sections of the outline it maps and leaves out, how many
 units and boxes it places on their own (its entries in `parts`), and its review
 issues. Projection's part names how many windows it has, asks for and reuses,
-how many objects `domain.json` holds, how many places nothing in it cites, and
-its review issues:
+how many objects `domain.json` holds, how many places nothing in it cites or
+cites only in part, and its review issues:
 
 ```text
 projection completed (1 window, 1 asked, 0 reused; 14 objects; 18 uncited places; 0 issues)

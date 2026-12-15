@@ -180,7 +180,13 @@ translation's, then the domain schema's, then projection's. Each issue names the
 `schema` or `projection`) and the `check` that found it, the `page_index` it is
 on (or `null`), the `item_id` it is about (or `null`), a `message` and the
 values involved in `details`. For a page break, `page_index` is the page before
-the break, and the message names both pages, such as `pages 4 and 5: ...`.
+the break, and the message names both pages, such as `pages 4 and 5: ...`. An
+issue that comes from a check a kept answer still fails also says why the answer
+was kept, in `left_because`: `model_kept` when the model gave the failure again
+after being told about it, and `retries_ran_out` when no retries were left. It
+is `null` on every other issue. `report.html` shows the mark after the issue's
+message. See
+[When an answer fails a check](../models-and-providers/#when-an-answer-fails-a-check).
 
 **Checks the survey's answer still fails.** pydelity checks every survey answer,
 for example that page ranges don't overlap and that every repeated line is
@@ -225,12 +231,15 @@ answer against the PDF. For a survey read in page ranges, this goes by the
 verifier's review of the range that holds the page. Otherwise each one is
 listed.
 
-Read these two kinds of issue. Either side can be wrong. The measurements can
-take numbers in a table for page numbers, or report page labels that number a
-cover page that prints no number. `details.source` says whether the number came
-from the page's text (`text`) or its page label (`page_label`). The model can
-also misread a page where the measurements were right, and the review list is
-the only place that shows it.
+Read these two kinds of issue. Either side can be wrong. A number in a page's
+text counts as its printed page number only when another page prints a number in
+the same style that follows the same numbering, such as pages that print 5, 6
+and 7 in turn. So a lone section number at the top of one page isn't taken for a
+page number. The measurements can still take numbers in a table for page
+numbers, or report page labels that number a cover page that prints no number.
+`details.source` says whether the number came from the page's text (`text`) or
+its page label (`page_label`). The model can also misread a page where the
+measurements were right, and the review list is the only place that shows it.
 
 **Checks a page's answer still fails.** Each page answer goes through the
 [page extraction checks](../../reference/extraction-checks/), with retries.
@@ -249,6 +258,10 @@ model's reading:
   field item gives a value other than the one the PDF stores.
 - `text_dropped` and `text_added`: a line of the PDF's stored text isn't in the
   answer, or a line of the answer isn't in the stored text.
+- `text_outside_box`: a text item's box holds less than half of the stored text
+  that matches its text. `item_id` names the item, and `details.share` gives the
+  share inside its box. See
+  [Text compared with the PDF's stored text](../page-extraction/#text-compared-with-the-pdfs-stored-text).
 - `images_dropped`: an image the PDF places inside a table that no figure item
   covers. `item_id` is the table's item ID, and `details.box` gives the image's
   box on the 0–1000 grid of the upright page image. See
@@ -348,17 +361,22 @@ failures about a text the document holds go on the list. See the
 [translation checks](../../reference/translation-checks/) reference.
 
 **What the domain schema found.** The domain schema's issues have `schema` as
-their `step`, no page and no item. They are the checks a proposal or mapping
-still fails, such as `enums` for an enum value that isn't printed in the
-document, and the problems the domain schema's verifier found when its
-correction wasn't used (`verifier`). `details.path` gives the JSON Pointer of
-the schema node an issue is about, and `details.section` the heading unit of the
-outline section. A `pages_as_text` issue says that the proposal, the mapping or
-the verifier's review was made with the document's text in place of the PDF,
+their `step` and no item, and only a `section_left_out` issue has a page. They
+are the checks a proposal or mapping still fails, such as `enums` for an enum
+value that isn't printed in the document, each section the schema leaves out
+(`section_left_out`), and the problems the domain schema's verifier found when
+its correction wasn't used (`verifier`). `details.path` gives the JSON Pointer
+of the schema node an issue is about, and `details.section` the heading unit of
+the outline section. A `pages_as_text` issue says that the proposal, the mapping
+or the verifier's review was made with the document's text in place of the PDF,
 because the request with the PDF was longer than the model's context window. Its
 `details` give the request's role in `agent` and the pages it saw as text in
-`pages`. See the [domain schema checks](../../reference/schema-checks/)
-reference.
+`pages`. A `section_left_out` issue is on the section's first page, and its
+`details` give the section's heading `unit`, its `heading_path`, its `pages` and
+the model's `reason`. It never sends an answer back. With the pause on, a run
+that writes a new proposal or mapping stops before projection, so you can check
+that the schema leaves out nothing worth keeping before you pay for projection.
+See the [domain schema checks](../../reference/schema-checks/) reference.
 
 **What projection found.** Projection's issues have `projection` as their `step`
 and no item, and only a `section_uncited` issue has a page. They are the checks
@@ -403,7 +421,7 @@ Each page file in `pages/` holds one extracted page:
   is reused. See [Rerun and resume](../reruns/#what-gets-reused).
 
 A figure item's `figure.crop` names its image in `figures/`, cut from the page
-and turned upright.
+with a 12-point margin around its box and turned upright.
 
 Every page file a verifier reviewed keeps its verdict, so you can count how
 often the verifier passed pages, found problems and had its correction used.

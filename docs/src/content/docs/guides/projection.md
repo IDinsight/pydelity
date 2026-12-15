@@ -195,7 +195,7 @@ section's heading `unit`, its `heading_path`, and the listed places and their
 pages. In the tax form, the dependents' section would read:
 
 ```text
-  projection: section_uncited: domain_coverage.json lists 1 place of the section '1040A U.S. Individual Income Tax Return (Less than $10,000 total income) > 14. DEPENDENTS OTHER THAN THOSE CLAIMED IN ITEM 13.' on page 2 that domain.json cites in part or not at all
+  projection, page 2, unit u-p0001-005: section_uncited: domain_coverage.json lists 1 place of the section '1040A U.S. Individual Income Tax Return (Less than $10,000 total income) > 14. DEPENDENTS OTHER THAN THOSE CLAIMED IN ITEM 13.' on page 2 that domain.json cites in part or not at all
 ```
 
 The report also lists, in `verbatim_retries`, each answer sent back because a
@@ -363,6 +363,16 @@ string marked `"x-verbatim": true`, the answer copies or quotes the heading in
 that field, cites it there, and puts it in no item of the list. A heading field
 of another type, which your own schema may have, isn't filled this way.
 
+pydelity's instructions also say how to fill table rows and bulleted text. A
+table row given as a list of cells has one cell for every column, left to right,
+so each value sits under its own column headers. An empty cell is `null`, never
+left out. A cell that spans several columns or rows repeats its text in every
+column and row it covers, in header rows and body rows alike, and a row whose
+only cell spans the whole table stays one cell. When an array of strings is
+filled from a place whose lines start with list markers, such as a table cell
+that holds a bulleted list, each of those lines is its own quote, without its
+marker.
+
 ## How an answer is checked
 
 Code checks every answer with four checks, in this order:
@@ -373,10 +383,12 @@ Code checks every answer with four checks, in this order:
   item of an array keyed by fields still gives those fields. An item of any
   other array whose citations all lie in the window's own units gives each
   required property that can't be `null`, `[]` or an empty object, such as a
-  required string, since no other window's item can join it. A heading that a
-  later window holds in its context doesn't count as the window's own, so the
+  required string, since no other window's item can join it. A heading that
+  another window holds in its context doesn't count as the window's own, so the
   first part of a record cut across two windows, which cites that heading, isn't
-  sent back.
+  sent back. A missing key field, or a missing required property under this
+  rule, is a failure that is not strict, so the model can keep its answer where
+  the window's text shows it is right.
 - `places`: every place the answer names exists in `document.json` and is in the
   window or its context, page furniture included.
 - `citations`: every object other than the root cites at least one place.
@@ -392,9 +404,12 @@ keep a list entry's marker or leave it out, and may be a leading number such as
 `3.1` of `3.1 GRADE R`. Case and other punctuation count.
 
 An answer that fails a check goes back to the model with every failure listed,
-up to `advanced.projection.check_retries` times (2 by default). Then the last
-answer is used, and each failure goes on the review list with `projection` as
-its step. The JSON Pointer in the message locates the value in the answer:
+up to `advanced.projection.check_retries` times (2 by default). An answer that
+gives again only `shape` failures that are not strict is kept with no further
+request. See
+[When an answer fails a check](../models-and-providers/#when-an-answer-fails-a-check).
+Each failure of the kept answer goes on the review list with `projection` as its
+step. The JSON Pointer in the message locates the value in the answer:
 
 ```text
   projection: verbatim: at /lines/3/prompt, the quote "Check one: (a) Single" is not word for word in the printed lines of its places, ["4. Check one: a. Single"]. Quote the text as printed, or cite the places it comes from

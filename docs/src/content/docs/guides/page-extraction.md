@@ -47,7 +47,10 @@ other figure has `cell` set to `null`.
 
 Bordered or shaded boxes on the page are recorded as containers. Items inside a
 box keep their own kind and role and name the box they sit in. A caption names
-the item it captions.
+the items it captions in `caption_of`, a list of item IDs. Most captions name
+one item. A caption of a table or figure printed in parts, such as a table split
+into two blocks or a figure made of several pictures, names each part in reading
+order.
 
 A table has cells lined up in two or more columns. A box whose content runs down
 the page in one column as headings, paragraphs and lists is a container, not a
@@ -244,6 +247,52 @@ an error that names `advanced.extraction.neighbor_pages`. Each page file records
 the value it was made with, so changing it extracts every selected page again.
 It doesn't redo the survey.
 
+## The spelling guide
+
+When a page's stored text is readable, page extraction sends the page's stored
+lines with its request as a spelling guide, in the order the PDF stores them. A
+page's stored text is readable when its `text.quality` in `pdf_facts.json` is
+`good`, which means the page has stored characters and few of them are control,
+private-use, unassigned or replacement characters. The guide leaves those
+characters out. It writes ligatures and other presentation forms as plain
+characters, such as "ﬁ" as "fi", so an answer never copies them.
+
+The page image decides what the page holds: its content, layout and reading
+order, the order of the letters in each word, how many symbols there are, and
+which text is raised or lowered. For text the image shows, the guide decides
+which letter, digit, punctuation mark or symbol each character is, such as an
+accent, a hyphen, a look-alike letter or a minus sign that is hard to make out
+in the image. A symbol the PDF stores twice is written once when the image shows
+it once. The [notation rules](#notation-and-ruby) still decide the form of
+raised and lowered text, so a stored 82 for a printed 8² is written 8². The
+model never copies stored text that the image doesn't show.
+
+The guide is on by default. Turn it off when a PDF stores wrong letters in text
+that still looks readable, such as a font whose characters don't match its
+glyphs, or right-to-left text stored in visual order, which gives the guide
+reversed words. With the guide off, a request sends no stored text beyond the
+page's repeated lines and its form fields' values, and the model reads every
+character from the image.
+
+```yaml
+advanced:
+  extraction:
+    spelling_guide: false
+```
+
+```python
+import pydelity
+
+result = await pydelity.arun(
+    "document.pdf", advanced={"extraction": {"spelling_guide": False}}
+)
+```
+
+Set it in a config file or from Python. It has no command-line option. Each page
+file records the value it was made with, so changing it extracts every selected
+page again. It doesn't redo the survey. The guide's lines add to each request's
+size, and the estimate counts them. See [The estimate](../costs/#the-estimate).
+
 ## How a page is read
 
 For each page, pydelity:
@@ -260,25 +309,53 @@ For each page, pydelity:
    page's own content. The request also carries the survey's labels and some
    hints about the page: the writing direction the survey found, the page's
    repeated lines with their stored text and what the survey found each one to
-   be, and any fillable form fields on the page with their stored values. The
-   hints come from the survey and the PDF's stored data, which can be wrong, so
-   the model gives what the image shows where the two disagree. The model reads
-   all of the page's text from its image. pydelity doesn't send the rest of the
-   text stored in the PDF, because that text can be wrong, for example with
-   letters out of order in Arabic or broken ligatures.
+   be, and the fillable form fields on the page with their stored values. A
+   hidden form field, whose box has no width or height, is left out. When the
+   page's stored text is readable, the request also carries its stored lines as
+   a spelling guide. See [The spelling guide](#the-spelling-guide). The hints
+   and the guide come from the survey and the PDF's stored data, which can be
+   wrong, so the model gives what the image shows where they disagree.
 3. Checks the answer in code, and sends it back to the model with the failed
    checks listed, up to `advanced.extraction.check_retries` times (2 by
-   default). Differences from the hints are never sent back.
+   default). An answer that gives again only failures that are not strict, as
+   [When an answer fails a check](../models-and-providers/#when-an-answer-fails-a-check)
+   explains, is kept with no further request. Differences from the hints are
+   never sent back.
 4. With the verifier on, sends the same images, the answer, the checks it still
    fails and its differences from the hints to the verifier, a second request to
    the same model, which reviews the page against its image.
 5. Turns each box back into points on the page as displayed, cuts out each
-   figure as an image and writes the page file.
+   figure as an image and writes the page file. Each figure's image takes a
+   12-point margin on every side of its box, within the page, so a box drawn a
+   little short of the figure still holds all of it. The figure's `bbox` stays
+   as the model gave it.
 
 The model reads the page in the direction it is written, with the survey's
 writing direction as a hint. Pages with columns are read column by column: from
 the left on left-to-right pages, from the right on right-to-left pages, and for
 vertical text, in the order its script reads its columns.
+
+## Notation and ruby
+
+Page extraction's instructions ask the model to write notation as printed:
+
+- A raised or lowered digit, sign or letter takes its Unicode superscript or
+  subscript form, such as 8², 10⁻², m³, CO₂ and aₙ, also when it wraps onto the
+  next line.
+- A symbol keeps its own character, such as ×, −, ±, √, ≤, °, π and ½, never a
+  look-alike letter or a word spelled out.
+- A formula set apart from the text is a formula item, with its `text` as
+  printed and its `latex`.
+- Inline notation that has no Unicode form, such as a stacked fraction or a root
+  over an expression, is a formula item of its own, with its text as printed and
+  its LaTeX, between the text items before and after it.
+- Ruby, a small reading printed beside a word, goes in parentheses right after
+  the word it belongs to, such as 令和（れいわ）, never on a line or in an item
+  of its own.
+
+The stored-text hints read these forms as the plain text the PDF stores, so they
+don't list a difference for them. See
+[Text compared with the PDF's stored text](#text-compared-with-the-pdfs-stored-text).
 
 ## How a page is checked
 
@@ -292,9 +369,14 @@ each item holds the content its kind needs, that every item with text and every
 figure's description has a valid language tag, that boxes are well formed, sit
 on the page and aren't shared, that containers and captions point at items that
 exist, and that a figure shown in a table cell names a table on the page and a
-row and cell that table has. An answer that fails a check goes back to the model
-with the failures listed. When retries run out, pydelity keeps the last answer,
-puts each check it still fails on the review list and goes on with the run.
+row and cell that table has. A table row that is one cell across every column,
+holding a heading line followed by lines that start with list markers, fails the
+`content` check, since a box whose content runs down the page is a container. An
+answer that fails a check goes back to the model with the failures listed, under
+the rule in
+[When an answer fails a check](../models-and-providers/#when-an-answer-fails-a-check).
+pydelity puts each check the kept answer still fails on the review list and goes
+on with the run.
 
 **Hints** compare the answer with what pydelity measured in the PDF or the
 survey found:
@@ -304,10 +386,14 @@ survey found:
 - `artifacts`: whether each repeated line the survey found to be page furniture
   sits in an item with role `artifact`
 - `form_fields`: whether each of the page's fillable form fields has a field
-  item that names it, with the value the PDF stores
+  item that names it, with the value the PDF stores. A hidden field, whose box
+  has no width or height, isn't compared.
 - `text_dropped` and `text_added`: lines of the PDF's stored text that the
   answer doesn't have, and lines of the answer that the stored text doesn't
   have. See
+  [Text compared with the PDF's stored text](#text-compared-with-the-pdfs-stored-text).
+- `text_outside_box`: text items whose box holds little of the stored text that
+  matches their text, so the box may sit on other content. See
   [Text compared with the PDF's stored text](#text-compared-with-the-pdfs-stored-text).
 - `images_dropped`: images the PDF places inside a table that no figure item
   covers, such as pictures in a table's cells that the answer left out. See
@@ -349,6 +435,21 @@ wrong.
 
 Pages whose stored text is missing, garbled or mostly unlike the answer skip the
 comparison, and the page file's `text_comparison` says why.
+
+A line the PDF stores twice in the same place is read once, so an answer that
+gives it once has no `text_dropped` difference. A line printed in two places on
+the page still needs to be in the answer twice. Text written by the
+[notation rules](#notation-and-ruby) matches its plain stored form. So 8²
+matches a stored 82, CO₂ a stored CO2, and a word followed by its ruby reading
+in parentheses matches the word and the reading stored on lines of their own.
+
+`text_outside_box` compares where the stored text sits with the boxes of the
+answer's text items. Each stored line belongs to the text item whose text holds
+at least half of it and whose box is nearest the line. A text item is listed
+when less than half of the stored text that belongs to it sits inside its box,
+judged by the center of each line's box. `details.share` gives that share. A
+listed box may sit on other content, or a stored line may be joined wrongly, so
+check the page in the report.
 
 ## Pictures inside tables
 

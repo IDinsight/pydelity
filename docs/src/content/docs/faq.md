@@ -76,11 +76,16 @@ extracted. See [Choose the pages](../guides/page-extraction/#choose-the-pages).
 ### Does pydelity read the text stored in the PDF?
 
 The models read each page's text from an image of the page. pydelity sends the
-stored text of the page's repeated lines and its form fields' values as hints,
-and compares the model's reading with the rest of the stored text, where it
-reads well, to catch dropped or added lines. Stored text can be wrong, for
-example with Arabic letters out of order or broken ligatures, so the model's
-reading is kept and each difference goes on the review list. See
+stored text of the page's repeated lines and its form fields' values as hints.
+When a page's stored text is readable, it also sends the page's stored lines as
+a spelling guide. The image decides what the page holds and in what order, and
+the guide decides which letter, digit or symbol each character is. Turn the
+guide off with `advanced.extraction.spelling_guide`. pydelity also compares the
+model's reading with the stored text, where it reads well, to catch dropped or
+added lines. Stored text can be wrong, for example with Arabic letters out of
+order or broken ligatures, so the model's reading is kept and each difference
+goes on the review list. See
+[The spelling guide](../guides/page-extraction/#the-spelling-guide) and
 [Text compared with the PDF's stored text](../guides/page-extraction/#text-compared-with-the-pdfs-stored-text).
 
 ## About page-break verification
@@ -281,18 +286,19 @@ them. For page extraction: an image of each page, with images of its neighboring
 pages for context (by default the page before and the page after), pydelity's
 instructions, your `advanced.extraction.instructions` if you set them, and these
 hints: the survey's results for that page, the page's repeated lines with their
-stored text, and its fillable form fields with their values. For page-break
-verification: images of the two pages of each break, their items as page
-extraction recorded them, pydelity's instructions, the survey's notes on how
-content continues across pages and its markers of where new units of content
-start, and your `advanced.page_breaks.instructions` if you set them. The
-survey's and page extraction's verifiers, when they are on, also get the step's
-answer to review, the checks it still fails and its differences from the hints.
-Page-break verification's verifier gets the same request as the first judgment,
-sent again. For assembly: images of the pages of each chain of items that runs
-across pages, with those items and the verdicts, the whole PDF for the outline
-with the headings, contents pages, bookmarks and the survey's profile as hints,
-the document's texts for their plain versions, and your
+stored text, and its fillable form fields with their values. When the page's
+stored text is readable, it also gets the page's stored lines as a spelling
+guide. For page-break verification: images of the two pages of each break, their
+items as page extraction recorded them, pydelity's instructions, the survey's
+notes on how content continues across pages and its markers of where new units
+of content start, and your `advanced.page_breaks.instructions` if you set them.
+The survey's and page extraction's verifiers, when they are on, also get the
+step's answer to review, the checks it still fails and its differences from the
+hints. Page-break verification's verifier gets the same request as the first
+judgment, sent again. For assembly: images of the pages of each chain of items
+that runs across pages, with those items and the verdicts, the whole PDF for the
+outline with the headings, contents pages, bookmarks and the survey's profile as
+hints, the document's texts for their plain versions, and your
 `advanced.assembly.instructions` if you set them. For translation: the
 document's texts and your `advanced.translation.instructions` if you set them.
 For the domain schema: the whole PDF, the document's outline, units and page

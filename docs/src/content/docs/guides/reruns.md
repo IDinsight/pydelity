@@ -43,7 +43,7 @@ page's extraction was made from is unchanged:
 - the page's measured facts and fillable form fields
 - page extraction's model: `advanced.extraction.model`, else `model`, else the
   default
-- `advanced.extraction.instructions` and `neighbor_pages`
+- `advanced.extraction.instructions`, `neighbor_pages` and `spelling_guide`
 - `advanced.extraction.effort`, `check_retries` and `max_output_tokens`
 - the page extraction instructions and the page image settings built into
   pydelity, which a newer release may change
