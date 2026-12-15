@@ -10,19 +10,27 @@ Cycle: investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b
 - Scope:
   `.standards/docs/scope/investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b.md`
   (22 issues, `AC-001` to `AC-037`; issue 15 deferred; the rule that the model
-  has the final say after a check retry, `AC-038` to `AC-043`; and issues 24 to
-  27, `AC-044` to `AC-049`). Project context: `.standards/CONTEXT.md`, which
-  confirms every cited cause of issues 1 to 23 against the code, unchanged since
-  0.7.1. Paths below are under `src/pydelity/` unless they start with another
-  top folder.
-- Issues 24 to 26 come from this cycle's own prompt changes, so their causes are
-  planned work, not baseline. Issue 27's cause is baseline. The context records
-  the part the design needs, that OpenAI gets native structured output where it
-  supports it, and the rest was confirmed in the code for this design.
-  `providers/factory.py` `structured_output` returns `NativeOutput(output_type)`
-  with pydantic-ai's default `strict=None` for every agent. `NativeOutput`
-  (pydantic-ai 2.69.0) takes `strict`, and with `strict=False` the
-  `response_format` it builds carries `strict: false`.
+  has the final say after a check retry, `AC-038` to `AC-043`; issues 24 to 27,
+  `AC-044` to `AC-049`; and issue 25's update and issue 28, `AC-050` to
+  `AC-053`). Project context: `.standards/CONTEXT.md`, which confirms every
+  cited cause of issues 1 to 23 against the code, unchanged since 0.7.1. Paths
+  below are under `src/pydelity/` unless they start with another top folder.
+- Issues 24 to 26, issue 25's update and issue 28 come from this cycle's own
+  prompt changes, so their causes are planned work, not baseline. Issue 27's
+  cause is baseline. The context records the part the design needs, that OpenAI
+  gets native structured output where it supports it, and the rest was confirmed
+  in the code for this design.
+- The causes of issue 25's update and issue 28 were confirmed in the code for
+  this design. The sentence "Write every symbol the image shows" is only in
+  `_SPELLING_GUIDE` (`extracting/prompts.py`), which `_rules` adds only when a
+  request sends guide lines. The Text paragraph and the field line of
+  `_RULES_LAST`, which every request gets, name no symbol drawn as a graphic.
+  The schema prompt's whole-text sentence (`proposing/prompts.py`) names only a
+  table cell and a figure's text as examples. `providers/factory.py`
+  `structured_output` returns `NativeOutput(output_type)` with pydantic-ai's
+  default `strict=None` for every agent. `NativeOutput` (pydantic-ai 2.69.0)
+  takes `strict`, and with `strict=False` the `response_format` it builds
+  carries `strict: false`.
 - Design mode: cross-cutting. The retry rule must work the same way in every
   agent whose answers the checks run on, across all seven steps. Every issue fix
   extends an existing step in place. The only new module is the shared retry
@@ -112,16 +120,38 @@ true and `PageContext.text_quality` is `good`.
   decides the letters, digits, punctuation and symbol characters of what the
   image shows; the notation rule decides the form of raised and lowered text, so
   a stored `82` for a printed 8² is still written 8²; stored text that the image
-  does not show is never copied; every symbol the image shows is written, also
-  one the stored text lacks, such as a check box, arrow or star drawn as a
-  graphic (`AC-044`). A symbol the stored text holds takes its stored character
-  (`AC-005`); one it lacks takes the character the image shows.
+  does not show is never copied. A symbol the stored text holds takes its stored
+  character (`AC-005`). A symbol it lacks, such as a check box, arrow or star
+  drawn as a graphic, is still written, with the character the image shows
+  (`AC-044`). The rule that every symbol the image shows is written is in the
+  Text paragraph every page gets (see "Symbols on every page"), so the guide
+  paragraph keeps only its sentence on a symbol the stored text lacks.
 - The cost estimate counts the guide: for a page it applies to, the page's
   measured `text.chars` is added to the extractor's and verifier's request size,
   before the survey as after it (`facts.pages[i].text.quality` is known before
   the survey). Such a page is also sized with the guide's rules and section
   heading, as its requests will have them; every other page is sized with the
   guide-off rules.
+
+### Symbols on every page (`AC-050`, `AC-051`)
+
+Both are prompt text in `_RULES_LAST` (`extracting/prompts.py`), which the
+extractor and the verifier get on every page, with or without guide lines. No
+check, field or code path changes.
+
+- The Text paragraph gains the symbol sentence: every symbol the image shows is
+  written, with the character the image shows, such as a check box, an arrow, a
+  pointer or a star drawn as a graphic. It moves here from `_SPELLING_GUIDE`,
+  whose sentence "Write every symbol the image shows" goes, so the rule is
+  stated once. The guide paragraph keeps its sentence on a symbol the stored
+  text lacks (`AC-044`).
+- The field line of the Content paragraph says a field's prompt keeps the
+  symbols printed with it, such as a pointer to the entry space.
+- "The whole page" keeps "Ignore drawn lines and rules" as it is.
+
+So the guide-off rules (`AC-045`) gain both sentences and still name no guide.
+`_rules`, the estimate and the two forms of the system message keep their shape;
+only their text changes.
 
 ### Notation and ruby in the text hints
 
@@ -213,7 +243,7 @@ proposal or a mapping, adds one issue after the existing ones.
   the reason.
 - The text before the first heading gets no issue.
 
-### Schema rules for table rows and text split by language (`AC-046`, `AC-047`)
+### Schema rules for table rows and text split by language (`AC-046`, `AC-052`)
 
 Both are prompt text in the proposal's design rules (`proposing/prompts.py`); no
 check, field or code path changes.
@@ -226,13 +256,13 @@ check, field or code path changes.
   the rows or their cells. Projection's `_TABLE_ROWS` is unchanged, so the two
   prompts state one rule.
 - "Text printed more than once" widens the whole-cell exception to any text a
-  record splits by language: where a record gives a text one field per language,
-  such as a table cell or a figure's text, it also gives a field for the whole
-  text as printed, for text whose languages cannot each be copied as one
-  unbroken stretch, such as lines that alternate between languages. That field
-  alone may hold more than one language, and its description says to fill it
-  only when the fields per language cannot hold the text. No other sentence of
-  the paragraph changes.
+  record splits by language: wherever a record gives a text one field per
+  language, such as a heading, a title, a label, a table cell or a figure's
+  text, it also gives a field for the whole text as printed, for text whose
+  languages cannot each be copied as one unbroken stretch, such as lines that
+  alternate between languages. That field alone may hold more than one language,
+  and its description says to fill it only when the fields per language cannot
+  hold the text. No other sentence of the paragraph changes.
 
 ### Projection merge (`AC-028`, `AC-029`)
 
@@ -497,10 +527,13 @@ since assembly can apply a verdict only when it fits them.
 - `AC-002`, `AC-003`: survey prompt text in the rules both survey prompts use.
 - `AC-004`, `AC-005`, `AC-006`: spelling guide (setting, context field, system
   rules, user-message section, sanitized lines, estimate).
-- `AC-044`: the symbol sentence in the spelling-guide paragraph's precedence
-  rules.
+- `AC-044`: the spelling-guide paragraph's sentence on a symbol the stored text
+  lacks, beside the Text paragraph's symbol sentence, which a request with guide
+  lines also gets.
 - `AC-045`: rules chosen by whether the request sends guide lines; a request
   with none gets the guide-off rules.
+- `AC-050`, `AC-051`: the symbol sentence in the Text paragraph and the prompt
+  sentence in the field line of `_RULES_LAST`, as under "Symbols on every page".
 - `AC-007`, `AC-008`, `AC-009`: a notation paragraph in `_RULES_LAST`, which the
   extractor and verifier both get.
 - `AC-010`: NFKC for raised and lowered forms; the parenthesis-split form for
@@ -514,9 +547,9 @@ since assembly can apply a verdict only when it fits them.
   its readers.
 - `AC-019`, `AC-020`: the `joins` rule and the page-break prompt and schema
   descriptions.
-- `AC-021`, `AC-022`, `AC-026`, `AC-027`, `AC-046`, `AC-047`: schema prompt
+- `AC-021`, `AC-022`, `AC-026`, `AC-027`, `AC-046`, `AC-052`: schema prompt
   text. `AC-022` goes in the "Sections" entry rule, which proposals and mappings
-  share; the others go in the proposal's design rules. `AC-046` and `AC-047` as
+  share; the others go in the proposal's design rules. `AC-046` and `AC-052` as
   under "Schema rules for table rows and text split by language".
 - `AC-023`: issue `section_left_out` in `schema_notes.json`.
 - `AC-028`, `AC-029`: `_sorted` and `_combined`, and the module docstring.
@@ -551,6 +584,8 @@ since assembly can apply a verdict only when it fits them.
 - `AC-048`: no architectural impact. Documenter's phase; the rules it states are
   the ones under "Spelling guide" and "Schema rules for table rows and text
   split by language".
+- `AC-053`: no architectural impact. Documenter's phase; the rules it states are
+  the ones under "Symbols on every page".
 
 ## Components
 
@@ -559,8 +594,9 @@ since assembly can apply a verdict only when it fits them.
 - `extracting/text_layer.py`: stored lines with grid boxes, dedupe, guide line
   sanitizing.
 - `extracting/prompts.py`: guide section, guide and notation rules, caption
-  rule, rules chosen by the guide lines sent; `extracting/llm.py` module
-  docstring on the system message's two forms.
+  rule, symbol and field-prompt rules for every page, rules chosen by the guide
+  lines sent; `extracting/llm.py` module docstring on the system message's two
+  forms.
 - `extracting/validators.py`: table rule, caption list check, parenthesis-split
   form, `text_outside_box`.
 - `extracting/extraction.py`, `extracting/schemas.py`,
@@ -678,12 +714,21 @@ since assembly can apply a verdict only when it fits them.
   every page with the setting off, gets a user message with no guide section.
 - `AC-006`: the setting is in the page fingerprint through `PageContext`.
 - `AC-044`: the extractor's and the verifier's rules for a page with guide lines
-  say that every symbol the image shows is written, also when the stored text
-  lacks it, naming a check box, an arrow and a star drawn as a graphic.
+  say that a symbol the stored text lacks is still written, with the character
+  the image shows, naming a check box, an arrow and a star drawn as a graphic.
+  The sentence that every symbol the image shows is written appears once in
+  those rules, in the Text paragraph.
 - `AC-045`: with the setting on, a page whose guide lines are empty (rated
   `none` or `garbled`, or nothing left after sanitizing) gets a system message
   equal to the one with the setting off, for the extractor and the verifier,
   with no paragraph that names the spelling guide.
+- `AC-050`: the extractor's and the verifier's rules, with guide lines and
+  without, say in the Text paragraph that every symbol the image shows is
+  written with the character the image shows, naming a check box, an arrow, a
+  pointer and a star drawn as a graphic, and still say to ignore drawn lines and
+  rules.
+- `AC-051`: the same rules' field line says a field's prompt keeps the symbols
+  printed with it, naming a pointer to the entry space.
 - `AC-010`: for an answer line holding `X（Y）` and stored lines `X` and `Y`,
   neither text hint lists a difference.
 - `AC-012`: dedupe compares text exactly and grid boxes exactly, per page.
@@ -698,9 +743,9 @@ since assembly can apply a verdict only when it fits them.
 - `AC-046`: the proposal's rules give the full-width row as an exception to the
   repeat rule and ask for the full-width row in the rows' or cells' description;
   projection's `_TABLE_ROWS` states the same full-width rule.
-- `AC-047`: the proposal's rules ask for a whole-text field wherever a record
-  splits a text by language, a figure's text included, and no longer limit it to
-  table cells.
+- `AC-052`: the proposal's rules ask for a whole-text field wherever a record
+  splits a text by language, naming a heading, a title, a label, a table cell
+  and a figure's text among the examples.
 - `AC-028`: an array in which no item has an ordering unit keeps merge order.
 - `AC-030`: an item of an array told apart by places, citing only own places and
   lacking a required property with no empty value, gets one non-strict `shape`
@@ -746,6 +791,11 @@ Steps 1 to 11 were built and passed implementation review before issues 24 to 27
 were added. Steps 12 to 14 add them; they are independent of each other, and
 each changes only prompt text or one agent option, with the tests that assert
 the old text.
+
+Steps 12 to 14 were built and passed implementation review before issue 25 was
+updated and issue 28 added. Steps 15 and 16 add them; they are independent of
+each other, and each changes only prompt text, with the tests that assert the
+old text.
 
 1. Survey: probe agreement rule and docstring; continuation and region prompt
    text (`MODIFY surveying/probe.py`, `surveying/prompts.py`).
@@ -813,6 +863,11 @@ the old text.
     "Text printed more than once" (`MODIFY proposing/prompts.py`).
 14. Projection on OpenAI: the `strict` keyword and its use by the two projection
     agents (`MODIFY providers/factory.py`, `projecting/agents.py`).
+15. Symbols on every page: the symbol sentence in the Text paragraph, the guide
+    paragraph's "Write every symbol the image shows" removed, and the field
+    line's prompt sentence (`MODIFY extracting/prompts.py`).
+16. Schema whole-text examples: a heading, a title and a label named in the
+    whole-text sentence (`MODIFY proposing/prompts.py`).
 
 ## Risks and Follow-up
 
@@ -873,9 +928,16 @@ the old text.
   `model_kept`.
 - A run whose pages differ in text quality now has two system messages for page
   extraction, so a provider caches two prefixes instead of one.
-- The symbol sentence may make a model write a symbol for a drawn mark that is
-  not one, such as a decorative rule; the image still decides, and the text
-  hints do not compare symbols, so nothing lists it.
+- The symbol sentence, now on every page, scans included, may make a model write
+  a symbol for a drawn mark that is not one, such as a decorative rule; the
+  image still decides, and the text hints do not compare symbols, so nothing
+  lists it.
+- A prompt rule makes drawn symbols likelier, not certain. Pointers came and
+  went between runs with the same rules, which is why issue 28's check runs each
+  form twice.
+- A heading that prints both languages on one line, such as "Skriftelike
+  assessering • Written assessment", gets only what the wider whole-text rule
+  gives (a non-goal). Issue 25's update does not show whether that is enough.
 - The full-width row rule says "stays one cell" whatever form a row takes. For a
   record that gives each column its own field, what one cell means is left to
   the description the proposer writes. Projection's `_TABLE_ROWS` covers only
@@ -883,10 +945,10 @@ the old text.
 - With strict off, OpenAI no longer holds a projection answer to its format;
   pydantic-ai's parsing and projection's checks still do, and a mismatched
   answer goes back within `check_retries`.
-- On saved runs, the prompt changes for issues 24 to 26 reach pages and windows
-  only after `--overwrite`, a new output folder or deleting the step's outputs,
-  since the versions stay at 1. Issue 27 needs none of these, since a run that
-  failed at projection reruns only projection.
+- On saved runs, the prompt changes for issues 24 to 26, issue 25's update and
+  issue 28 reach pages and windows only after `--overwrite`, a new output folder
+  or deleting the step's outputs, since the versions stay at 1. Issue 27 needs
+  none of these, since a run that failed at projection reruns only projection.
 
 ## Alternatives
 
@@ -929,3 +991,9 @@ the old text.
   scope changes projection only.
 - Build `NativeOutput` directly in `projecting/agents.py`: rejected; output mode
   is decided in one place, `structured_output`, and the keyword keeps it there.
+- Put the symbol sentence in the Notation paragraph: rejected; that paragraph
+  decides the form of raised, lowered and math text, and a drawn pointer or
+  check box is not notation. The Text paragraph is the rule on what is written.
+- Keep the symbol sentence in the guide paragraph and add a copy for pages
+  without guide lines: rejected; it states one rule twice, and a request with
+  guide lines already gets the Text paragraph.

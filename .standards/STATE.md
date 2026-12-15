@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
-`Scope settles issues 25 and 28 with the user (AC-050 to AC-053 new, AC-047 retired); rerun Architect, Developer, Tester, implementation Reviewer, Documenter and final Reviewer, then resume synchronization.`
+`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
+`Design covers AC-050 to AC-053: the symbol sentence moves to the Text rule every page gets, a field prompt keeps its symbols, and the whole-text examples name a heading, a title and a label (build steps 15 and 16).`
 
 ## Recovery
 
