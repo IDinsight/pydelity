@@ -1076,6 +1076,28 @@
 - **Check:** without instructions, rerun the Afrikaans schema and projection.
   Confirm the page index 252 figure keeps all its lines, and that no figure puts
   English text in `text_af`.
+- **After the fix:** the rerun without instructions (run
+  `20261215T222449Z-653ed6ed`, schema and projection only) passes the check. The
+  page index 252 figure keeps all 32 lines in `as_printed`, and no figure puts
+  English text in its Afrikaans field. The schema gives the whole-text field,
+  `as_printed`, only to its shared `bilingual_text` record and to table cells.
+  Other records still give a text one field per language with no whole-text
+  field: the table and list headings (`heading_afrikaans`, `heading_english`),
+  the week titles (`weeks[].title_afrikaans`, `title_english`) and the day
+  labels and titles (`weeks[].days[].day_label_afrikaans`, `day_label_english`,
+  `title_afrikaans`, `title_english`).
+  - Cause: inferred. The schema prompt asks for the field on every record that
+    gives a text one field per language (`proposing/prompts.py:519`), but its
+    examples name only a table cell and a figure's text.
+  - Effect: no heading or title text is lost in this run. The heading
+    "Skriftelike assessering • Written assessment" prints both languages on one
+    line (odd page indexes 243 to 253). It is copied nowhere, as in the earlier
+    run, and it is unclear whether the gap is the cause.
+  - Fix (needs a scope decision): name a heading and a title among the prompt's
+    examples, so the rule reads as covering every text a record splits by
+    language.
+  - Check: rerun the Afrikaans schema without instructions. Confirm that every
+    record that gives a text one field per language also has a whole-text field.
 
 ### 26. The schema and projection prompts disagree on full-width table rows
 
