@@ -81,6 +81,12 @@ _IMAGES_ENDINGS = {
 # The sentence that tells both page extraction models what decides an item's kind.
 _KIND_RULE = "An item's kind follows the rules above, never a label's description."
 
+# The spelling guide's sentence on a symbol the stored text lacks.
+_LACKING_SYMBOL_RULE = (
+    "A symbol the stored text lacks, such as a check box, an arrow or a star drawn as "
+    "a graphic, is still written, with the character the image shows."
+)
+
 # The rest of the paragraph on neighboring pages, after its first sentence.
 _NEIGHBORING_PAGES_REST = (
     "The text right before each image says which page it shows, and each image is "
@@ -112,11 +118,10 @@ _RETRY_FEEDBACK = re.compile(
     r"<pyai:retry_feedback>(.*?)</pyai:retry_feedback>", flags=re.DOTALL
 )
 
-# The spelling guide's rule that a symbol the stored text lacks is still written.
+# The sentence of the Text rule, which every page gets, on writing each symbol.
 _SYMBOL_RULE = (
-    "Write every symbol the image shows. A symbol the stored text lacks, such as a "
-    "check box, an arrow or a star drawn as a graphic, is still written, with the "
-    "character the image shows."
+    "Write every symbol the image shows, with the character the image shows, such as "
+    "a check box, an arrow, a pointer or a star drawn as a graphic."
 )
 
 # The lines of each text page, below its header.
@@ -923,10 +928,11 @@ def test_a_page_s_rules_name_the_spelling_guide_only_when_it_sends_guide_lines(
 
     The setting is on and the text layer is good. A page whose stored line keeps its
     letters sends that line as its guide, and both prompts' rules hold the guide's
-    paragraph, which says to write every symbol the image shows, also one the stored
-    text lacks. A page whose only stored line holds characters the guide leaves out
-    sends no line, and both prompts get the rules of a run with the setting off,
-    which never name the guide.
+    paragraph, which says that a symbol the stored text lacks is still written. The
+    rule to write every symbol the image shows is stated once, in the Text rule. A
+    page whose only stored line holds characters the guide leaves out sends no line,
+    and both prompts get the rules of a run with the setting off, which never name
+    the guide.
     """
 
     empty = PageAnswer(column_order=None, containers=[], items=[])
@@ -954,10 +960,39 @@ def test_a_page_s_rules_name_the_spelling_guide_only_when_it_sends_guide_lines(
 
     assert (readable, unreadable) == (["Total due"], [])
     for system in instructions(context, guide=readable):
+        (text_rule,) = [p for p in system.split("\n\n") if p.startswith("Text. ")]
         assert system.count(_GUIDE_RULES) == 1
-        assert system.count(_SYMBOL_RULE) == 1
+        assert system.count(_LACKING_SYMBOL_RULE) == 1
+        assert system.count("Write every symbol the image shows") == 1
+        assert _SYMBOL_RULE in text_rule
     assert instructions(context, guide=unreadable) == guide_off
     assert all("spelling guide" not in system.casefold() for system in guide_off)
+
+
+def test_a_page_with_no_guide_lines_gets_the_rule_to_write_every_drawn_symbol(
+    page_context: Callable[..., PageContext],
+) -> None:
+    """A scanned page's prompts say to write each symbol drawn as a graphic.
+
+    The spelling guide is on and the page has no text layer, as on a scan, so its
+    requests send no guide lines. The Text rule of the extractor's and the verifier's
+    instructions says once to write every symbol the image shows, naming a pointer
+    among the drawn symbols, and the rule to ignore drawn lines stays.
+    """
+
+    context = page_context(text_quality="none")
+    empty = PageAnswer(column_order=None, containers=[], items=[])
+    extractor = extract_page(context, guide=[]).system_message
+    verifier = verify_page(
+        context, answer=empty, differences={}, failures={}, guide=[]
+    ).system_message
+
+    for system in (extractor, verifier):
+        (text_rule,) = [p for p in system.split("\n\n") if p.startswith("Text. ")]
+        assert _SYMBOL_RULE in text_rule
+        assert system.count("Write every symbol the image shows") == 1
+        assert "Ignore drawn lines and rules" in system
+        assert _GUIDE_RULES not in system
 
 
 def test_a_page_with_no_text_layer_gets_the_rules_used_with_the_spelling_guide_off(
