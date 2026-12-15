@@ -22,12 +22,18 @@ prompts gave opposite rules for a full-width table row (26). Issue 27 dates from
 when projection was added: projection fails on every OpenAI model before its
 first answer.
 
+Runs of those fixes showed two more gaps, also fixed in this cycle. The schema
+gave the whole-text field only to table cells and its shared bilingual record,
+not to the headings, titles and labels it split by language (25). Pages that
+send no guide lines, such as scans, got no rule to write symbols drawn as
+graphics, so pointers on scanned forms came and went from run to run (28).
+
 During development the user added one rule for every step. When a check sends an
 answer back and the model gives the same decision again, its answer is kept,
 because the model sees the document and code cannot foresee every layout.
 
-Issues by step: survey 14 and 21; page extraction 2, 3, 4, 5, 8, 19, 20, 22 and
-24; page breaks 18 and 23; domain schema 9, 10, 11, 13, 16, 17, 25 and 26;
+Issues by step: survey 14 and 21; page extraction 2, 3, 4, 5, 8, 19, 20, 22, 24
+and 28; page breaks 18 and 23; domain schema 9, 10, 11, 13, 16, 17, 25 and 26;
 projection 1, 6, 7, 11, 12, 16 and 27. The design choices settled in scoping are
 written into the acceptance conditions below.
 
@@ -79,6 +85,9 @@ written into the acceptance conditions below.
   related note).
 - Letting a field per language take several quotes from one place, and a check
   of a value's language against its field (issue 25's other fix and its cause).
+- A rule aimed at a heading that prints both languages on one line, such as
+  "Skriftelike assessering • Written assessment", beyond what the wider
+  whole-text rule gives (issue 25's open effect).
 - Prompted output for projection on OpenAI, and checking other providers that
   take the answer schema natively (issue 27's other fix and its open scope).
 - Checking that continuation notes cover every page break, and page-break
@@ -114,8 +123,8 @@ their content. Issues 14, 21 and the survey part of 19.
 ### 2. Page extraction: stored text, symbols and notation
 
 **Intent:** Page extraction writes what the page prints, letter for letter and
-symbol for symbol, using the stored text where it can be trusted. Issues 2, 3, 4
-and 24.
+symbol for symbol, using the stored text where it can be trusted. Issues 2, 3,
+4, 24 and 28.
 
 **Done when:**
 
@@ -131,6 +140,12 @@ and 24.
 - `AC-044`: The guide's rules say that every symbol the image shows is written,
   also when the stored text lacks it, such as a check box, arrow or star drawn
   as a graphic.
+- `AC-050`: The rules every page gets, with or without guide lines, say that
+  every symbol the image shows is written with the character the image shows,
+  such as a check box, an arrow, a pointer or a star drawn as a graphic. The
+  rule that drawn lines and rules are ignored stays.
+- `AC-051`: The extraction prompt's field rule says a field's prompt keeps the
+  symbols printed with it, such as a pointer to the entry space.
 - `AC-006`: A setting turns the spelling guide off. It is on by default, and
   with it off a page request sends no stored lines beyond the repeated lines and
   form field values.
@@ -243,10 +258,11 @@ left-out section shows before projection is paid for. Issues 9, 10, 11, 13, 16,
   that cell's text; and a row whose only cell spans the whole table stays one
   cell, as the projection prompt says (`AC-032`). It asks for this rule, the
   full-width row included, in the description of the rows or their cells.
-- `AC-047`: The schema prompt says that where a record gives a text one field
-  per language, such as a table cell or a figure's text, it also gives a field
-  for the whole text as printed, for text whose languages cannot each be copied
-  as one unbroken stretch, such as lines that alternate between languages.
+- `AC-052`: The schema prompt says that wherever a record gives a text one field
+  per language, it also gives a field for the whole text as printed, for text
+  whose languages cannot each be copied as one unbroken stretch, such as lines
+  that alternate between languages. The rule's examples name a heading, a title
+  and a label as well as a table cell and a figure's text.
 - `AC-026`: The schema prompt says a form field's printed prompt is content, so
   each fill-in field gets a field for its prompt next to its value.
 - `AC-027`: The schema prompt says a section that mixes paragraphs, lists or
@@ -370,6 +386,10 @@ add.
   and projection steps both keep a row whose only cell spans the whole table as
   one cell; and a record gives a whole-text field for any text it splits by
   language.
+- `AC-053`: The guides say that extraction writes every symbol the image shows,
+  such as a check box, an arrow, a pointer or a star drawn as a graphic, on
+  every page, with or without the spelling guide, and that a form field's prompt
+  keeps the symbols printed with it.
 
 **Depends on:** Work items 1–8.
 
@@ -379,13 +399,16 @@ add.
   the whole table stays one cell, the rule `AC-032` gives projection.
 - `AC-025`: Replaced by `AC-047`, which widens the whole-text field from table
   cells to any text a record splits by language, a figure's text included.
+- `AC-047`: Replaced by `AC-052`, which names a heading, a title and a label
+  among the whole-text rule's examples, so the rule reads as covering every text
+  a record splits by language.
 
 ## Assumptions
 
 - The causes recorded in `.standards/CONTEXT.md` hold. Issue 23's cause is
-  inferred, since rejected first verdicts are not saved, and issue 24's is
-  inferred, since the model gives no reasons; their fixes are in scope either
-  way.
+  inferred, since rejected first verdicts are not saved, and the causes of
+  issues 24, 25's update and 28 are inferred, since the model gives no reasons;
+  their fixes are in scope either way.
 - The survey's `good` rating is a good enough test that a page's stored text is
   readable for issue 2. The off setting covers fonts that store wrong letters
   and still look readable.
