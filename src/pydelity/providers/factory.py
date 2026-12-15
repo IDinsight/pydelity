@@ -199,7 +199,7 @@ def output_mode(model: Model) -> OutputMode:
 
 
 def structured_output[OutputT](
-    model: Model, output_type: type[OutputT]
+    model: Model, output_type: type[OutputT], *, strict: bool | None = None
 ) -> NativeOutput[OutputT] | PromptedOutput[OutputT]:
     """Ask a model for structured output in its `output_mode`.
 
@@ -209,6 +209,13 @@ def structured_output[OutputT](
         The model.
     output_type
         The Pydantic model the answer must match.
+    strict
+        Whether native output asks the provider to hold the answer to the schema in
+        its strict mode, given to pydantic-ai's `NativeOutput` unchanged. ``None``
+        leaves the choice to pydantic-ai, which asks for strict mode when it finds
+        that the schema fits it. ``False`` is for a schema with a field that may hold
+        any JSON, which pydantic-ai counts as fitting and OpenAI's strict mode
+        rejects. Prompted output ignores it.
 
     Returns
     -------
@@ -217,5 +224,5 @@ def structured_output[OutputT](
     """
 
     if output_mode(model) == "native":
-        return NativeOutput(output_type)
+        return NativeOutput(output_type, strict=strict)
     return PromptedOutput(output_type)

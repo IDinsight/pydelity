@@ -1,5 +1,10 @@
 """Projection's agents, which fill a window of the document or review an answer.
 
+An answer's value may hold any JSON, since its shape is the PDF's domain schema. A
+provider's strict mode cannot describe any JSON, so a model that takes the answer's
+schema natively, as OpenAI's do, is asked for its answer with strict mode off. The
+answer is still parsed into its model, and one that does not match is sent back.
+
 The projector's output validator first makes sure the answer is JSON. An answer holding
 ``NaN`` or an infinity is sent back, never compared with another answer, and an answer
 that still holds one when no retries are left is not usable. It then runs every check
@@ -127,7 +132,7 @@ def create_projector_agent(  # noqa: PLR0913 - the request's parts and checks
     created: Agent[None, WindowAnswer] = Agent(
         model,
         instructions=instructions,
-        output_type=structured_output(model, WindowAnswer),
+        output_type=structured_output(model, WindowAnswer, strict=False),
         retries={"output": check_retries},
     )
 
@@ -223,7 +228,7 @@ def create_verifier_agent(  # noqa: PLR0913 - the request's parts and checks
     created: Agent[None, WindowVerifierVerdict] = Agent(
         model,
         instructions=instructions,
-        output_type=structured_output(model, WindowVerifierVerdict),
+        output_type=structured_output(model, WindowVerifierVerdict, strict=False),
         retries={"output": check_retries},
     )
 

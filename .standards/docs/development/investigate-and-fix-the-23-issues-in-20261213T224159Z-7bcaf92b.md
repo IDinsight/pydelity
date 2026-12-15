@@ -7,8 +7,8 @@ Cycle: investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b
 
 `Cycle`: `investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -2134,7 +2134,7 @@ Run from the repository root on `62599b9` plus the uncommitted change to
 
 ### DEV-024 — Projection asks OpenAI for answers without strict mode
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-049`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-049`
 
 **Goal**
 
@@ -2165,9 +2165,41 @@ Anthropic model with a placeholder key and prints each agent's output type and
 `strict`, and the `response_format` pydantic-ai maps for `WindowAnswer` and
 `WindowVerifierVerdict`, without calling the API.
 
+Run from the repository root on `e8e7eb5` plus the uncommitted changes to
+`src/pydelity/providers/factory.py` and `projecting/agents.py`, with
+`.venv/bin/` tools as in DEV-022 and `just lint` outside the sandbox.
+
+- `.venv/bin/pytest tests/pydelity/projecting tests/pydelity/providers -n auto -q`:
+  54 passed. `tests/pydelity/test_cli.py`, `test_api.py` and
+  `tests/pydelity/pipeline`: 78 passed. No test is listed for Tester.
+- `just lint`: exit 0 (reference pages unchanged, markdownlint, ruff, `ty`,
+  interrogate 100% with the badge unchanged, zizmor). After a last rewording of
+  the `strict` docstring, ruff, ruff format, `ty` and interrogate on
+  `providers/factory.py` pass.
+- A script builds both projection agents with their own `create_*_agent` on
+  `OpenAIResponsesModel("gpt-6.2-astra")`, whose OpenAI client has a placeholder
+  key and an `httpx2.MockTransport` that records each request body and answers
+  400, so nothing leaves the process. It runs each agent once and reads the
+  recorded request's `text.format`:
+  - After: both agents' `output_type` is `NativeOutput(strict=False)`, and
+    `text.format` is `json_schema` named `WindowAnswer` or
+    `WindowVerifierVerdict` with `strict: false`.
+  - Before (changes stashed): `NativeOutput(strict=None)`, and both requests
+    carry `strict: true`, the request OpenAI rejected in issue 27.
+- The same script calls `structured_output` for the 11 output types of the other
+  agents (`SurveyAnswer`, `SurveyVerdict`, `PageAnswer`, `VerifierVerdict`,
+  `BreakVerdict`, `ChainAnswer`, `OutlineAnswer`, `PlainAnswer`,
+  `TranslationAnswer`, `MappingAnswer`, `ProposalAnswer`): `NativeOutput` with
+  `strict=None` for OpenAI and `PromptedOutput` for Anthropic, as before. The
+  assembly verifier's call passes its verdict type with no `strict`, so it is
+  unchanged too. Both projection agents built on an Anthropic model give
+  `PromptedOutput`.
+- `grep 'structured_output('` over `src/pydelity`: only the two projection calls
+  pass `strict`. `git diff -U0 src` grepped for process words: none.
+
 ### DEV-017 — Whole-tree lint and test pass
 
-`Status`: `PENDING` `Depends On`:
+`Status`: `DONE` `Depends On`:
 `DEV-001, DEV-002, DEV-003, DEV-004, DEV-005, DEV-006, DEV-007, DEV-008, DEV-009, DEV-010, DEV-011, DEV-012, DEV-013, DEV-014, DEV-015, DEV-016, DEV-018, DEV-019, DEV-020, DEV-021, DEV-022, DEV-023, DEV-024`
 `Acceptance`: `AC-036`
 
@@ -2281,7 +2313,33 @@ docstring and badge:
 - The diff holds only the docstring and the badge; no process words.
 
 Reopened during the current recovery frame 1: the runs above come before DEV-022
-to DEV-024, and the whole tree must pass again with them.
+to DEV-024, and the whole tree must pass again with them. Run from the
+repository root on `e8e7eb5` plus DEV-024's uncommitted changes to
+`src/pydelity/providers/factory.py` and `projecting/agents.py`, the repository's
+tests unchanged. `just lint` and `just test` ran outside the sandbox, which
+blocks uv's and prek's caches.
+
+- `just lint`: exit 0. `docs-reference` writes the 21 reference pages and, after
+  formatting, none changes; the STANDARDS check, markdownlint, ruff check and
+  format (154 files unchanged), `ty` ("All checks passed!"), interrogate 100%
+  with the badge unchanged, and zizmor (no findings) all pass.
+- `KEEP_GOING=1 just test`: 579 passed, 2 failed; the docstring examples, 100
+  passed, 1 skipped. `.cache/test-errors` read for both failures. They are
+  `tests/pydelity/extracting/test_extraction.py::test_each_page_request_sends_its_page_between_its_neighbors_and_own_instructions[anthropic]`
+  and `[openai]`, which count the old guide opening "Spelling guide. When a
+  page's stored text" in the instructions (line 1478) and find it 0 times.
+  DEV-022 replaced that wording, so they are for Tester. No other test fails.
+  With a failure the recipe leaves `coverage_badge.svg` unchanged.
+- `scripts/smoke_installed_wheel.py` run through a scratch wrapper that hands it
+  the repository's `.venv` in place of a new install and skips the wheel-version
+  check, so nothing is downloaded: for each provider, the command and the Python
+  API run every step against the stand-in, every output file loads, and each run
+  makes one upload and 10 model requests, as `EXPECTED_REQUESTS` says. 10 of 12
+  checks pass. The 2 others check that `pydelity` is imported from the new
+  environment, which the editable install cannot satisfy.
+- `git diff` from the merge base with `main` (`c6cb169`), grepped in `src`,
+  `scripts`, `docs` and `examples` for step and acceptance IDs, workflow role
+  names, `STANDARDS`, "user decided", "ported from" and the issues file: none.
 
 **Implementation Notes**
 
@@ -2345,3 +2403,18 @@ to DEV-024, and the whole tree must pass again with them.
   implementation, so the plan is `PROPOSED` for approval, with the user style
   still locked as `tony`. The new steps add no setting, field, hint, issue or
   file, so no name needs approval.
+- The user approved the revised plan; DEV-022 (commit `62599b9`), DEV-023
+  (`e8e7eb5`), DEV-024 (uncommitted at handoff, on `e8e7eb5`) and the reopened
+  DEV-017 are done, and the plan is `COMPLETE` again. For Tester's rerun under
+  frame 1 (`RerunThrough` `DOCUMENTING`): the new outcomes are `AC-044` and
+  `AC-045` (DEV-022), `AC-046` and `AC-047` (DEV-023) and `AC-049` (DEV-024);
+  `AC-036` holds through DEV-017. The two tests that assert the old guide
+  opening
+  (`test_each_page_request_sends_its_page_between_its_neighbors_and_own_instructions[anthropic]`
+  and `[openai]`) are the only failures left. No test asserts the old schema
+  paragraphs or projection's output request. `AC-048` is Documenter's. Every
+  other `AC-NNN` and its earlier evidence is untouched by these steps, apart
+  from the page extraction rules text (`AC-004`, `AC-005`) and the estimate
+  sizes DEV-022 records. Limitations: no step sent a model request, so issues 24
+  to 27's checks on real runs wait for the user's approval after implementation
+  review.
