@@ -7,243 +7,315 @@ ReviewKind: FINAL_DELIVERABLE
 # Review Report
 
 `Cycle`: `investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b`
-`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `BLOCKED` `User Style`: `tony`
+`ReviewKind`: `FINAL_DELIVERABLE` `Status`: `COMPLETE` `User Style`: `tony`
 
 ## Assessed Inputs and Scope
 
+Current pass (second final review, after recovery frame 1 closed):
+
 - Cycle mode `STANDARD`, completion policy `FULL_DELIVERABLE`, project mode
-  `BROWNFIELD`. Entry after a `FORWARD` from `DOCUMENTING`. Recovery inactive,
-  no outstanding obligations, `BlockedOn: NONE`. `STATE.md` at entry: blob
-  `3a2e2472dbe3`.
+  `BROWNFIELD`. Entry by `RESUME` from `DOCUMENTING`: frame 1 (`From`
+  `REVIEWING_FINAL`, `Owner` `SCOPING`, `ResumeAt` `REVIEWING_FINAL`,
+  `RerunThrough` `DOCUMENTING`) popped at its boundary. Recovery inactive, no
+  outstanding obligations, `BlockedOn: NONE`, `PendingVerificationCadence` and
+  `BaselineReconciliation` `NONE`. `STATE.md` at entry: blob `d10173f895a5`.
 - Scope
   `.standards/docs/scope/investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b.md`
-  (blob `9ed5f961132e`): current acceptance set `AC-001` to `AC-043`, none
-  retired. Technical design
+  (blob `ced38a81134f`): current acceptance set `AC-001` to `AC-049` without
+  `AC-024` and `AC-025`, which are retired (replaced by `AC-046` and `AC-047`).
+  New since the first pass: `AC-044` to `AC-049`; the Goal, Non-goals and work
+  items 2, 6 and 7 name issues 24 to 27. Technical design
   `.standards/docs/specs/investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b.md`
-  (blob `2c38c0b971ea`). Development plan (blob `85b1badf1b44`, `COMPLETE`,
-  `DEV-001` to `DEV-021` `DONE`, `Current Increment: NONE`). Verification report
-  (blob `d35c89c79acd`, `COMPLETE`, `Assessment Purpose: FULL`). Implementation
-  review
+  (blob `56db3d07e1fb`). Development plan (blob `9c29b2f74f26`, `COMPLETE`,
+  `AFTER_IMPLEMENTATION`, `Current Increment: NONE`, `DEV-001` to `DEV-024` all
+  `DONE`). Verification report (blob `32ceb1c3e0fd`, `REVERIFY`, `COMPLETE`,
+  `Assessment Purpose: FULL`). Implementation review
   `.standards/docs/reviews/investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b/implementation.md`
-  (blob `45d7af681427`, `COMPLETE`). Documentation record
+  (blob `9750fdb14a82`, `COMPLETE`, later dependencies `AC-037`, `AC-043`,
+  `AC-048` on Documenter). Documentation record
   `.standards/docs/documentation/investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b.md`
-  (blob `dd80a2a0deea`, `COMPLETE`). Context `.standards/CONTEXT.md` (blob
-  `3fb5c1416883`). Each blob except the documentation record is the one the
-  implementation review and the documentation record assessed.
-- Repository: `HEAD` `210159a` on `tz6/issues-to-fix`, clean apart from this
-  report. Cycle range `e36f414..HEAD`, as the implementation review uses it.
-  Since the implementation review's commit `e7cb408`, the changes are: `cc18c9e`
-  (the user added issues 24 to 26 to `artifacts/issues_to_fix.md`, blob
-  `d196b3366090`) and `210159a` (13 hand-written guides under
-  `docs/src/content/docs/`, the documentation record, `STATE.md`, and a prose
-  change to the `_issue_place` docstring in `src/pydelity/pipeline/runner.py`,
-  blob `c3dd07ef589f`). No other file under `src/`, `tests/`, `scripts/`,
-  `examples/`, `pyproject.toml`, `uv.lock` or `justfile` changed.
-- Prompt sources read for the findings: `src/pydelity/extracting/prompts.py`
-  (blob `33e4ab06c4db`), `src/pydelity/proposing/prompts.py` (blob
-  `d6c0e4d6e328`), `src/pydelity/projecting/prompts.py` (blob `082cc577f062`).
-- Saved runs read, without any provider request (gitignored, under
-  `pydelity-output/`): `irs_form_1040_1950`, `irs_form_1040_1950_fixes`,
-  `irs_form_1040_1950_fixes_run2`, `irs_form_1040a_1965_scan`,
-  `irs_form_1040a_1965_scan_fixes`, `afrikaans_math_grade_1_term_1_fixes` (run
-  `20261215T184217Z-5d38392e`). PDF
-  `tests/fixtures/pdfs/irs_form_1040_1950.pdf`.
-- Environment: macOS (Darwin 27.2, arm64), uv 0.13.8, Python 3.13.9 from
-  `uv.lock`, `UV_CACHE_DIR=$TMPDIR/uv-cache`, `--offline`; Node with the
-  existing `docs/node_modules`.
+  (blob `925409b37b7b`, `COMPLETE`). Context `.standards/CONTEXT.md` (blob
+  `3fb5c1416883`, unchanged). `artifacts/issues_to_fix.md` (blob
+  `8d91ea469653`). This report before this pass: blob `5d2bb831ce5e`.
+- Repository: `HEAD` `1e372fd` on `tz6/issues-to-fix`, clean apart from this
+  report. Cycle range `e36f414..HEAD`, as the other records use it. Since the
+  first pass (`210159a`): `62599b9`, `e8e7eb5`, `f88cb38` (code, `DEV-022` to
+  `DEV-024`), `139eff8` (tests), `1e372fd` (three guides), and the scope,
+  design, issues-file and workflow-record commits. No file under `src/`,
+  `tests/`, `scripts/`, `examples/`, `pyproject.toml`, `uv.lock` or `justfile`
+  changed after `139eff8`, the content Tester and implementation Reviewer
+  assessed (`git diff --stat 139eff8..HEAD`, empty for those paths).
+- Code read in this pass (blob prefixes): `extracting/prompts.py` `1b15f88433cd`
+  (`_SPELLING_GUIDE`, `_HINTS_WITH_GUIDE`, `_page_text`, `_rules(guided=…)`,
+  `extract_page`, `verify_page`), `extracting/llm.py` `07a8b2ae86a0` (both
+  callers), `extracting/text_layer.py` `guide_lines`, `extracting/extraction.py`
+  `9f0b2bd3c4aa` (`request_sizes`, `_guide_chars`), `proposing/prompts.py`
+  `ebdb16edca04` ("Text printed more than once", "Table rows"),
+  `projecting/prompts.py` `082cc577f062` (`_TABLE_ROWS`), `projecting/agents.py`
+  `95e19a51e898`, `providers/factory.py` `630966d8e9ff`, and every
+  `structured_output(` call in `src/pydelity`. Tests read:
+  `tests/pydelity/extracting/test_extraction.py` `dd1f8a0bb7ef` and
+  `tests/pydelity/projecting/test_projection.py` `6b30ff72c0dc` (the `139eff8`
+  changes).
+- Guides read against that code: `guides/page-extraction.md` `72c5cc04fff9`,
+  `guides/domain-schema.md` `b4597e105ff2`, `guides/projection.md`
+  `57625cf27d12`; and, for statements the new code could make wrong, `costs.md`,
+  `models-and-providers.md`, `faq.md`, `configuration.md`, `reruns.md`.
+- Saved run read without any provider request (gitignored):
+  `pydelity-output/ci_wolof_weeks_12_13_gpt`, the user's own run, whose
+  projection ran from 21:39 to 21:41 UTC on 2026-12-15, after `f88cb38` (20:55
+  UTC).
+- Environment: macOS (Darwin 27.2, arm64), Python 3.13.9 in the repository's
+  `.venv` (from the unchanged `uv.lock`), pydantic-ai 2.69.0, uv with
+  `UV_CACHE_DIR=$TMPDIR/uv-cache` and `--offline`, Node with the existing
+  `docs/node_modules`.
 - Project references loaded: `NONE` (`.standards/project-references/` is
   absent). User style `tony` loaded from
   `.standards/user-styles/reviewer/tony.md`.
-- Included: every hand-written guide change and the docstring change, read
-  against the code; the retry rule (`utils/check_retries.py`) in full; every
-  non-strict failure site in the seven steps' validators; the guide, notation,
-  crop and `text_outside_box` code; `_issue_place`; `_left_out_issues`;
-  `_marked_entry_problem`; `coverage_sections` and the projection summary; the
-  issues the user recorded after implementation review. Excluded: the code the
-  implementation review read and that has not changed since, beyond rerunning
-  the suite and checks. Its reads still apply because that code is unchanged.
+- Included: the three code commits and their callers, the two test changes, the
+  three guide changes and every guide statement about the guide's rules, the
+  estimate, output formats and table rows; F-001 and F-002 against the corrected
+  contract. Excluded from fresh reading: code unchanged since the first pass,
+  whose reads and the reruns below still apply.
 - Session visibility: this chat holds none of the authoring conversations the
   agent can see. Client session and model metadata are not available, so
   freshness and model independence are not certified.
 
+First pass (on `210159a`), kept for history: scope `9ed5f961132e`, design
+`2c38c0b971ea`, plan `85b1badf1b44`, verification `d35c89c79acd`, implementation
+review `45d7af681427`, documentation `dd80a2a0deea`; result `BLOCKED` with F-001
+and F-002, routed to `SCOPING` as frame 1.
+
 ## Contract and Evidence Assessment
 
-Tester evidence is the verification report's Acceptance Evidence table.
-Documenter evidence is the documentation record. Reviewer diagnostics are under
-Checks and Results.
+Tester evidence is the verification report's Acceptance Evidence table, run on
+`f88cb38` plus the tests now committed unchanged in `139eff8`. Documenter
+evidence is the documentation record. Reviewer diagnostics are under Checks and
+Results.
 
-| Obligation / criterion                                           | Assessed evidence                                                                                                                                   | Current disposition                                                                                                                                                         |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| AC-001 / probe agreement                                         | Tester test; `outputs.md` page-number paragraph read against the rule                                                                               | Supported                                                                                                                                                                   |
-| AC-002, AC-003 / survey prompt                                   | Tester inspection; no user-facing setting or output, so no guide change needed                                                                      | Supported                                                                                                                                                                   |
-| AC-004, AC-005 / spelling guide                                  | Tester tests and inspection; `_SPELLING_GUIDE`, `guide_lines`, `_guide_line`, `_text_facts` read; `page-extraction.md` "The spelling guide" matches | The rules say what the conditions list. Supported as worded. The guide makes extraction drop printed symbols that the stored text lacks: F-002                              |
-| AC-006 / guide setting                                           | Tester tests; `configuration.md`, `reruns.md`, `costs.md`, `faq.md`                                                                                 | Supported. F-002 also bears on the default                                                                                                                                  |
-| AC-007, AC-008, AC-009, AC-010 / notation                        | Tester tests and inspection; "Notation and ruby" section matches the prompt                                                                         | Supported                                                                                                                                                                   |
-| AC-011, AC-012, AC-013, AC-014, AC-015 / extraction checks/hints | Tester tests; crop margin (`crop_margin_pt=12`) and `check_text_outside_box` read against the guides                                                | Supported                                                                                                                                                                   |
-| AC-016, AC-017, AC-018 / caption lists                           | Tester tests; `page-extraction.md`, `assembly.md`                                                                                                   | Supported                                                                                                                                                                   |
-| AC-019, AC-020 / page breaks                                     | Tester tests; `_marked_entry_problem` read against `page-breaks.md`                                                                                 | Supported                                                                                                                                                                   |
-| AC-021, AC-022, AC-023, AC-025, AC-026, AC-027 / schema          | Tester tests and inspection; `_left_out_issues` read against `domain-schema.md` and `outputs.md`                                                    | Supported                                                                                                                                                                   |
-| AC-024 / schema table rows                                       | Tester inspection; `proposing/prompts.py` "Table rows" paragraph; saved Afrikaans run                                                               | Finding F-001: the rule contradicts AC-032 for a row whose only cell spans the whole table                                                                                  |
-| AC-028, AC-029 / merge order                                     | Tester tests; `projection.md`                                                                                                                       | Supported                                                                                                                                                                   |
-| AC-030 / window-own `required`                                   | Tester tests; implementation review F-001 and F-002 resolved; `projection.md` and the strictness table                                              | Supported                                                                                                                                                                   |
-| AC-031 / bulleted strings                                        | Tester inspection; `projection.md`                                                                                                                  | Supported                                                                                                                                                                   |
-| AC-032 / projection table rows                                   | Tester inspection; `projecting/prompts.py` `_TABLE_ROWS`; saved Afrikaans run                                                                       | Finding F-001: the full-width exception contradicts AC-024                                                                                                                  |
-| AC-033, AC-034, AC-035 / coverage                                | Tester tests; `coverage_sections`, `_projection_summary`, `_issue_place` read against `projection.md` and `command-line.md`                         | Supported                                                                                                                                                                   |
-| AC-036 / no regressions                                          | Reviewer reruns on `210159a` (below)                                                                                                                | Supported for the commands this condition names. The real-run regression in F-002 is outside them                                                                           |
-| AC-037 / user guides                                             | Documentation record; each guide change read against the code                                                                                       | Supported for the current behavior. The guides repeat F-001's two rules (`domain-schema.md`, `projection.md`), so its correction needs a guide update                       |
-| AC-038, AC-039, AC-040, AC-041, AC-042 / retry rule              | Tester tests; `check_retries.py` and every non-strict site read against `models-and-providers.md`, `verifiers.md`, `outputs.md`                     | Supported. The table of non-strict failures matches the code: survey differences and every hint are never sent back, and assembly and translation set no non-strict failure |
-| AC-043 / retry rule in the guides                                | Documentation record; `models-and-providers.md` "When an answer fails a check" read against `check_retries.py` and `report/html.py`                 | Supported                                                                                                                                                                   |
-| Constraints: versions, compatibility, process words              | Implementation review's grep, no source change since; added doc lines grepped for IDs, roles, dates and British spellings                           | Supported                                                                                                                                                                   |
+| Obligation / criterion                                               | Assessed evidence                                                                                                                                      | Current disposition                                    |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| AC-001 / probe agreement                                             | Tester test; `outputs.md` read against the rule in the first pass; both unchanged                                                                      | Supported                                              |
+| AC-002, AC-003 / survey prompt                                       | Tester inspection; no setting or output of their own, so no guide text needed                                                                          | Supported                                              |
+| AC-004, AC-005 / spelling guide                                      | Tester tests; `_SPELLING_GUIDE` read; `page-extraction.md` "The spelling guide"                                                                        | Supported                                              |
+| AC-044 / symbols the stored text lacks                               | Tester test (fails before `62599b9`); sentence read in `_SPELLING_GUIDE`; guide text matches                                                           | Supported. Resolves F-002's first part                 |
+| AC-006 / guide setting                                               | Tester tests; `configuration.md`, `reruns.md`, `costs.md`, `faq.md`                                                                                    | Supported                                              |
+| AC-045 / guide-off rules without lines                               | Tester tests (unit, and an OpenAI run of a page rated `none`); `_rules(guided=bool(guide))` and both `llm.py` callers read; guide text matches         | Supported. Resolves F-002's second part                |
+| AC-007, AC-008, AC-009, AC-010 / notation                            | Tester tests and inspection; "Notation and ruby"; `_RULES_LAST` unchanged                                                                              | Supported                                              |
+| AC-011, AC-012, AC-013, AC-014, AC-015 / extraction checks and hints | Tester tests; guides read against the code in the first pass; both unchanged                                                                           | Supported                                              |
+| AC-016, AC-017, AC-018 / caption lists                               | Tester tests; `page-extraction.md`, `assembly.md`                                                                                                      | Supported                                              |
+| AC-019, AC-020 / page breaks                                         | Tester tests; `page-breaks.md`                                                                                                                         | Supported                                              |
+| AC-021, AC-022, AC-023, AC-026, AC-027 / schema                      | Tester tests and inspection; `DEV-023` changed no sentence of these rules; `domain-schema.md`, `outputs.md`                                            | Supported                                              |
+| AC-046 / schema table rows                                           | Tester executed inspection; "Table rows" read beside `_TABLE_ROWS`; `domain-schema.md` table-row bullet and its link to projection's "What is sent"    | Supported. Resolves F-001                              |
+| AC-047 / whole-text field                                            | Tester executed inspection; "Text printed more than once" read; `domain-schema.md`                                                                     | Supported                                              |
+| AC-028, AC-029 / merge order                                         | Tester tests; `projection.md`                                                                                                                          | Supported                                              |
+| AC-030 / window-own `required`                                       | Tester tests; implementation review F-001 and F-002 resolved; projection validators unchanged                                                          | Supported                                              |
+| AC-031, AC-032 / projection prompt                                   | Tester inspection; `_TABLE_ROWS` unchanged; `projection.md` "What is sent"                                                                             | Supported                                              |
+| AC-033, AC-034, AC-035 / coverage                                    | Tester tests; `projection.md`, `command-line.md`                                                                                                       | Supported                                              |
+| AC-049 / projection output on OpenAI                                 | Tester test on the request bodies; `structured_output` and both projection agents read; implementation review's strict-mode scan; the user's saved run | Supported                                              |
+| AC-036 / no regressions                                              | Tester `just lint` and `just test`; Reviewer reruns on `1e372fd` (below)                                                                               | Supported                                              |
+| AC-037 / user guides                                                 | Documentation record; first-pass reads; the three changed guides read again                                                                            | Supported. Implementation review's dependency resolved |
+| AC-038, AC-039, AC-040, AC-041, AC-042 / retry rule                  | Tester tests; non-strict sites matched to `models-and-providers.md` in the first pass; `DEV-022` to `DEV-024` add no check and change no strictness    | Supported                                              |
+| AC-043 / retry rule in the guides                                    | Documentation record; `models-and-providers.md`; step guides now say "with its failures listed"                                                        | Supported. Implementation review's dependency resolved |
+| AC-048 / changed rules in the guides                                 | Documentation record; `page-extraction.md`, `domain-schema.md`, `projection.md` read against the code                                                  | Supported. Implementation review's dependency resolved |
+| Constraints: versions, compatibility, process words, tony            | Grep of lines added since `210159a` under `src`, `scripts`, `docs`, `examples`; `structured_output`'s new keyword read                                 | Supported: no version change, no compatibility code    |
 
-The implementation review's earlier later dependencies, `AC-037` and `AC-043`,
-are now resolved by the Documenter's guides, checked above.
+Retired `AC-024` and `AC-025` are history only.
+
+What the new and changed rows rest on:
+
+- `AC-044`: `_SPELLING_GUIDE` says "Write every symbol the image shows. A symbol
+  the stored text lacks, such as a check box, an arrow or a star drawn as a
+  graphic, is still written, with the character the image shows." It comes after
+  the rule that the guide decides a symbol's character and that the image
+  decides how many, so `AC-005` still holds. `page-extraction.md` gives the same
+  rule in the same order.
+- `AC-045`: `extract_page` and `verify_page` build their rules from
+  `bool(guide)`, and both callers in `extracting/llm.py` (`:320`, `:391`) pass
+  `guide_lines(page_text, context=context)` for the same page, which is empty
+  unless the setting is on, the page is rated `good`, and a line survives
+  sanitizing. So a page's two requests always get the same form. Tester's test
+  compares whole system messages with the setting-off ones. `page-extraction.md`
+  says a page that sends no guide lines with the guide on gets the guide-off
+  instructions, which matches. `request_sizes` sizes a page with the guide's
+  rules only when `_guide_chars` counts its text, so the guide text "the guide's
+  lines and its rules add to each request's size" matches.
+- `AC-046`: the proposal's "Table rows" adds "A row whose only cell spans the
+  whole table, such as a group label, stays one cell." after the repeat rule and
+  asks for "each of these rules, the full-width row included" in the rows' or
+  cells' description. `_TABLE_ROWS` ends with the same sentence word for word.
+  `domain-schema.md` states it and links to `projection.md#what-is-sent`, where
+  the projection text says the same.
+- `AC-047`: the whole-text paragraph names "a table cell or a figure's text" and
+  lines that alternate between languages; `domain-schema.md` matches.
+- `AC-049`: `structured_output(model, output_type, *, strict=None)` passes
+  `strict` to `NativeOutput` and ignores it for prompted output. Only the
+  projector's and the projection verifier's calls pass `strict=False`; the
+  eleven other calls pass nothing, so their requests are unchanged. The default
+  `None` is pydantic-ai's own default, not a fallback for older calls, so it is
+  not compatibility code. No guide describes how a step asks for its answer's
+  format, so the Documenter's no-change outcome is right.
 
 ## Checks and Results
 
-All from the repository root on `210159a`, 2026-12-15, unless noted.
+All from the repository root on `1e372fd` with a clean tree, 2026-12-15, unless
+noted.
 
-- `node .standards/bin/check.mjs`: "STANDARDS check passed.", exit 0, at entry.
-- `uv run --locked --offline pytest --numprocesses auto -q -p no:cacheprovider`:
-  581 passed, exit 0.
-  `uv run --locked --offline pytest -q -p no:cacheprovider --doctest-modules src`:
-  100 passed, 1 skipped, exit 0. Coverage and the badge were not written.
-- `.venv/bin/ruff check examples scripts src tests`: "All checks passed!".
-  `ruff format --check` on the same paths: 154 files already formatted.
-  `.venv/bin/ty check examples scripts src tests`: "All checks passed!".
-  `.venv/bin/interrogate --generate-badge "$TMPDIR" examples scripts src tests`:
-  passed, 100.0%. The venv's tools match `uv.lock`; `uv run` was not used for
-  them only to stay offline.
+- `node .standards/bin/check.mjs` at entry: "STANDARDS check passed.", exit 0.
+- `.venv/bin/pytest --numprocesses auto -q -p no:cacheprovider`: 584 passed,
+  exit 0. `.venv/bin/pytest -q -p no:cacheprovider --doctest-modules src`: 100
+  passed, 1 skipped. Coverage and the badge were not written; Tester's
+  `just test` covers those.
+- `.venv/bin/ruff check --no-fix examples scripts src tests`: "All checks
+  passed!". `ruff format --check`: 154 files already formatted. `ty check`: "All
+  checks passed!". `interrogate --generate-badge "$TMPDIR" …`: passed, 100.0%,
+  badge written outside the repository.
 - `uv run --locked --offline python scripts/generate_reference_docs.py`: "Wrote
-  21 reference pages", exit 0. Then
+  21 reference pages". Then
   `uv run --locked --offline prek exec prettier-markdown -- node scripts/format_markdown.mjs`
-  (outside the sandbox, which blocks `~/.cache/prek`): 21 files formatted, exit
-  0, after which `git status` shows no change under `docs/`. So the reference
-  pages match the code. `prek run markdownlint-cli2 --all-files`: Passed.
-- `docs/`: `pnpm run build`: 44 pages built, exit 0. `pnpm run check-links`:
-  "Checked local links and fragments in 44 HTML pages.", exit 0. `pnpm install`
-  not run; the existing `node_modules` served.
-- Saved-run symbol counts (occurrences in each run's `pages/*.json`):
-  - `irs_form_1040_1950` (before the guide): ☐ 40, → 3, ☆ 1.
-  - `irs_form_1040_1950_fixes` (`spelling_guide: true` on every page file): ☐ 0,
-    → 0, ☆ 0.
-  - `irs_form_1040_1950_fixes_run2` (`spelling_guide: true`): ☐ 0, → 0, ☆ 1.
-  - `irs_form_1040a_1965_scan`: ▶ 15, ◀ 1. `irs_form_1040a_1965_scan_fixes`
-    (`spelling_guide: true`): ▶ 5, ◀ 0.
-- Stored text of `tests/fixtures/pdfs/irs_form_1040_1950.pdf` (`pymupdf`
-  `get_text`, every page): no ☐, □, →, ☆ or ▶, while "Enter total here" and
-  "Yes" are stored. So the symbols are on the page image only.
-- Saved run `afrikaans_math_grade_1_term_1_fixes`: `schema_proposed.json`'s
-  cells description says "A cell covered by a spanning cell repeats that cell's
-  text." `domain.json` holds `["MONDELING"]` once and
-  `["ORAL", "ORAL", "ORAL", "ORAL", "ORAL", "ORAL"]` once.
+  (outside the sandbox, which blocks `~/.cache/prek`): exit 0, after which
+  `git status --short` is empty. So the reference pages match the code.
+  `prek run markdownlint-cli2 --all-files` (outside the sandbox): Passed.
+- `docs/`: `pnpm run build`: 44 pages built. `pnpm run check-links`: "Checked
+  local links and fragments in 44 HTML pages.", exit 0, so the new
+  `../projection/#what-is-sent` link resolves. `pnpm install` not run.
+- Grep of the lines added since `210159a` under `src`, `scripts`, `docs` and
+  `examples` for `PROMPT_VERSION`, `PROBE_VERSION`, `schema_version`, step and
+  acceptance IDs, `STANDARDS`, the issues file, issue numbers, "backward",
+  "legacy", "deprecat", "alias" and British spellings: no match. Grep of the
+  guides for "every failure listed", the old whole-cell wording and any
+  description of strict or native output: no match.
+- Saved run `ci_wolof_weeks_12_13_gpt` (`run.json`): projection on
+  `openai:gpt-6.2-astra`, status `completed`, 57 requests, `error` null, 57
+  window files; earlier steps reused. Issue 27 was a failure on every OpenAI
+  model before the first answer, so this real run supports `AC-049`'s intent. It
+  is the user's run, not acceptance evidence; the scope keeps real runs outside
+  acceptance.
 - Not run: the wheel build, `scripts/smoke_installed_wheel.py` and Python 3.14,
-  which CI runs. No packaging, dependency or entry-point file changed since the
-  implementation review, so this is not material for this gate. No real run was
-  made, since real runs spend the user's API keys.
+  which CI runs. No packaging, dependency or entry-point file changed in the
+  cycle since the implementation review that ran on it, so this is not material
+  here. No request to a provider.
+- Superseded: the first pass's runs on `210159a` (581 passed; lint, reference
+  pages, docs build clean), replaced by the runs above. Its saved-run symbol
+  counts stay as the evidence behind F-002's history.
 
 ## Findings
 
+No material findings in this pass. The two findings from the first pass are
+resolved.
+
 ### F-001 — The schema and projection rules for a full-width table row contradict each other
 
-`Severity`: `P2` `Status`: `OPEN` `Owner`: `SCOPER` `FailureType`: `SCOPING`
+`Severity`: `P2` `Status`: `RESOLVED` `Owner`: `SCOPER` `FailureType`: `SCOPING`
 
 - **Reference:** scope (blob `9ed5f961132e`), `AC-024` and `AC-032`;
-  `src/pydelity/proposing/prompts.py:539-544` (blob `d6c0e4d6e328`, added in
-  `ff2f1c3`); `src/pydelity/projecting/prompts.py:194-201` (`_TABLE_ROWS`, blob
-  `082cc577f062`, added in `e194b13`); recorded by the user as issue 26 in
-  `artifacts/issues_to_fix.md` (blob `d196b3366090`).
-- **Failure case:** a table has a row whose only cell spans all its columns,
-  such as a title or group label. `AC-024` makes the schema prompt say that a
-  cell covered by a spanning cell repeats that cell's text, and tells the model
-  to write that into the cells' description. `AC-032` makes the projection
-  prompt say that such a row stays one cell. Projection gets both. In the saved
-  Afrikaans run, one window gave `["MONDELING"]` and another gave the same kind
-  of row as six copies of "ORAL".
-- **Impact:** two tables of the same kind in one `domain.json` come out in
-  different shapes. A reader that takes the first cell as a column's value, such
-  as a time slot, gets the label in one table and a one-cell row in the other.
-  No text is lost.
-- **Evidence:** the two prompt paragraphs as quoted above, both added in this
-  cycle; the saved run's schema description and `domain.json` counts under
-  Checks and Results. Both acceptance conditions are met as worded, so this is a
-  contradiction in the contract, not an implementation slip.
-- **Smallest correction:** Scoper settles one rule for a row whose only cell
-  spans the whole table, with the user, and states it in `AC-024` and `AC-032`
-  alike. Downstream work then follows: the design, the two prompts, their tests,
-  and `domain-schema.md` and `projection.md`, which repeat both rules today.
-- **Reassessment:** not yet.
+  `src/pydelity/proposing/prompts.py:539-544` (blob `d6c0e4d6e328`);
+  `src/pydelity/projecting/prompts.py:194-201` (`_TABLE_ROWS`, blob
+  `082cc577f062`); issue 26 in `artifacts/issues_to_fix.md`.
+- **Failure case:** a table row whose only cell spans all columns, such as a
+  group label. The schema prompt said a covered cell repeats the spanning cell's
+  text; the projection prompt said the row stays one cell. In the saved
+  Afrikaans run one window gave `["MONDELING"]` and another six copies of
+  "ORAL".
+- **Impact:** two tables of one kind came out in different shapes in one
+  `domain.json`.
+- **Evidence:** the two prompt paragraphs and the saved run, recorded in the
+  first pass.
+- **Smallest correction:** Scoper settles one rule in both conditions; the
+  design, prompts, tests and guides follow.
+- **Reassessment:** resolved. Scoper retired `AC-024` for `AC-046`, which adds
+  that a row whose only cell spans the whole table stays one cell, as `AC-032`
+  says (scope blob `ced38a81134f`). The proposal's "Table rows" now ends its
+  rules with the same sentence `_TABLE_ROWS` uses, word for word, as the
+  exception to the repeat rule, and asks for the full-width row in the
+  description (`proposing/prompts.py` blob `ebdb16edca04`); `_TABLE_ROWS` is
+  unchanged. Tester's executed inspection shows the sentence in both forms of
+  the proposal prompt. `domain-schema.md` (blob `b4597e105ff2`) and
+  `projection.md` state one rule. Whether models now follow it on real tables is
+  the user's real-run check, outside acceptance.
 
 ### F-002 — The spelling guide makes extraction drop printed symbols the stored text lacks
 
-`Severity`: `P2` `Status`: `OPEN` `Owner`: `SCOPER` `FailureType`: `SCOPING`
+`Severity`: `P2` `Status`: `RESOLVED` `Owner`: `SCOPER` `FailureType`: `SCOPING`
 
-- **Reference:** scope (blob `9ed5f961132e`), work item 2's intent ("letter for
-  letter and symbol for symbol"), the Goal ("stop runs from losing ... printed
-  content"), `AC-004`, `AC-005`, `AC-006`; `src/pydelity/extracting/prompts.py`
-  `_SPELLING_GUIDE` (`:246-255`) and `_rules` (`:495-498`, blob `33e4ab06c4db`);
-  recorded by the user as issue 24 in `artifacts/issues_to_fix.md`.
-- **Failure case:** a page with readable stored text prints symbols that its
-  stored text does not hold, such as check boxes, arrows or stars drawn as
-  graphics. With the guide on, which is the default, the model leaves them out.
-  On the 1950 Form 1040, both guide-on runs lost every ☐ and →, and one also
-  lost the ☆, where the run before the guide kept them all.
-- **Impact:** printed content that 0.7.1 kept is now lost by default, on forms
-  where the boxes carry meaning ("Yes ☐ No ☐"). The text hints cannot show the
-  loss, because their comparison keeps only letters, marks and numbers, so
-  nothing on the review list points to it.
-- **Evidence:** saved-run counts and the PDF's stored text under Checks and
-  Results; the run files record `spelling_guide: true`. The rules the scope asks
-  for are all present: the image decides content and how many symbols there are,
-  and stored text the image does not show is never copied. None covers a symbol
-  the image shows that the stored lines lack. Fact: the drop is in two of two
-  guide-on runs of this PDF. Uncertain: why the model drops them (it gives no
-  reasons), and whether the scan's loss (▶ 15 to 5, ◀ 1 to 0, one run, no guide
-  lines sent) comes from the guide paragraphs, which `_rules` sends whenever the
-  setting is on, or from ordinary variance.
+- **Reference:** scope (blob `9ed5f961132e`), work item 2's intent, `AC-004` to
+  `AC-006`; `src/pydelity/extracting/prompts.py` `_SPELLING_GUIDE` and `_rules`
+  (blob `33e4ab06c4db`); issue 24 in `artifacts/issues_to_fix.md`.
+- **Failure case:** with the guide on, two runs of the 1950 Form 1040 lost every
+  ☐ and → that the stored text lacks; a scan with no guide lines, which still
+  got the guide's paragraphs, lost most ▶.
+- **Impact:** printed content that 0.7.1 kept was lost by default, and no hint
+  showed it.
+- **Evidence:** saved-run symbol counts and the PDF's stored text, recorded in
+  the first pass.
 - **Smallest correction:** Scoper decides with the user how the guide's rules
-  handle a symbol the image shows and the stored text lacks (issue 24 proposes
-  saying it is always written), and whether a page that gets no guide lines also
-  gets no guide paragraphs. Or the user keeps the current behavior and Scoper
-  records it as a known limit outside this cycle.
-- **Reassessment:** not yet.
+  treat a symbol the stored text lacks, and whether a page with no guide lines
+  gets the guide's paragraphs.
+- **Reassessment:** resolved. Scoper added `AC-044` (every symbol the image
+  shows is written, also one the stored text lacks) and `AC-045` (a request with
+  no guide lines gets the guide-off rules). The guide paragraph now holds that
+  rule, and the rules follow the lines a request sends, not the setting
+  (`extracting/prompts.py` blob `1b15f88433cd`); Tester's two new tests fail
+  before `62599b9` and pass now; `page-extraction.md` (blob `72c5cc04fff9`)
+  states both rules. Not shown: whether models now keep the symbols on the issue
+  PDFs. No extraction has run since the change (the one later saved run reused
+  its pages), and that check is the user's real run, which the scope keeps
+  outside acceptance. The text hints still cannot list a dropped symbol; the
+  design records this as a known risk, and the scope asks for no check of it.
 
 ## Questions, Limitations, and Later Dependencies
 
-- Issue 25 (`artifacts/issues_to_fix.md`): figure text that alternates two
-  languages has no field that can hold it, and issue 13's own check fails on the
-  run without instructions. This is not a finding against this cycle. `AC-025`
-  covers table cells on purpose, the cycle did not cause the limit, and the
-  saved run made before it hit the same limit. Whether to widen the rule now is
-  a scope decision. Scoper can put it to the user with F-001 and F-002, since
-  all three were recorded together and touch the same prompts.
-- Not material: `domain-schema.md` and `projection.md` still say an answer "goes
-  back to the model with every failure listed". On a second send-back the
-  message leaves out a non-strict failure it already listed, as
-  `models-and-providers.md` states correctly and both guides link to. Documenter
-  may tidy it when the guides change for F-001.
-- Not material: the docstring change in `runner.py` is prose only and matches
-  `_issue_place`.
-- Later dependencies: none. `AC-037` and `AC-043` are resolved.
-- No blocking user question for Reviewer. The decisions F-001 and F-002 need
-  belong to Scoper, who asks the user.
+- First-pass question on issue 25: settled. Scoper took it into the cycle as
+  `AC-047`, which retires `AC-025`; supported above.
+- First-pass note on "every failure listed" in `domain-schema.md` and
+  `projection.md`: fixed by the Documenter ("with its failures listed").
+- Real-run behavior for issues 24 to 26 (symbols kept, full-width rows as one
+  cell, whole-text fields used) is not shown by any check here. Not material:
+  the scope makes acceptance need no provider request and leaves the issues'
+  checks to the user after review; every condition is about prompt text, code
+  paths and guides, which the evidence covers.
+- `request_sizes`' guide sizing has no test, as Tester and implementation review
+  record. Not material: it is a cost-estimate detail, not an acceptance
+  condition, and the code matches the design and the guide.
+- A page rated `none` reruns when the setting changes, though its requests are
+  the same either way. Not material: `AC-006` puts the setting in the page's
+  fingerprint, and the guide's "changing it extracts every selected page again"
+  is still accurate.
+- Not run by Reviewer: wheel build, installed-wheel smoke test, Python 3.14. Not
+  material, as under Checks and Results.
+- Later dependencies: `NONE`. The implementation review's `AC-037`, `AC-043` and
+  `AC-048` are resolved by the Documenter's guides, checked above.
+- Blocking user question: `NONE`.
 
 ## Progress and Conclusion
 
-- Done: compared every input with the identities the implementation review and
-  the documentation record assessed; read every guide change and the docstring
-  against the code; reran the suite, doctests, lint, types, docstring coverage,
-  reference pages, Markdown lint, the docs build and link check; confirmed
-  issues 24 and 26 from saved runs and the shipped prompts.
-- Gate: does not pass. F-001 and F-002 are open. Routed both to `SCOPING` as one
-  `SCOPING` failure (recovery frame 1, `ResumeAt: REVIEWING_FINAL`).
-- Next on resume: recheck F-001 and F-002 against the corrected scope and every
-  rerun it plans, reconcile the full acceptance inventory, rerun the checks,
-  then apply the gate again.
-- Summary: the work can't go to sign-off yet. The code, tests and guides agree
-  with each other and every check passes. Two problems the user found in real
-  runs after implementation review come from this cycle's own changes. The
-  schema and projection prompts give opposite rules for a full-width table row,
-  so two tables of one kind come out in different shapes. The spelling guide, on
-  by default, makes extraction drop check boxes and arrows that 0.7.1 kept. Both
-  need a scope decision, which Scoper takes to the user: fix them in this cycle,
-  or record them as known limits for a later one.
+- First pass (on `210159a`): raised F-001 and F-002, both `SCOPING`, and routed
+  them as recovery frame 1. Scoper added `AC-044` to `AC-049` (`367a468`),
+  Architect build steps 12 to 14 (`6135156`), Developer `DEV-022` to `DEV-024`
+  (`62599b9`, `e8e7eb5`, `f88cb38`), Tester reverified in full (`139eff8`),
+  implementation review passed (`e820786`), and Documenter updated three guides
+  (`1e372fd`), where the frame popped and resumed here.
+- This pass: compared every input with the identities the other records assessed
+  and with this report's first pass; reconciled the whole current acceptance
+  set, including six new and two retired IDs; read the three code commits, their
+  callers, the two test changes and the three guide changes; checked the
+  full-width row rule across both prompts and both guides; reran the suite,
+  doctests, ruff, `ty`, interrogate, reference pages, markdownlint, the docs
+  build and the link check; read the user's post-fix OpenAI projection run.
+  Rechecked F-001 and F-002 against the corrected contract: both resolved.
+- Full Verification Boundary: the plan is `COMPLETE` with all 24 steps `DONE`
+  and `Current Increment: NONE`, and the verification report is `COMPLETE` with
+  `Assessment Purpose: FULL` for the source and tests that `HEAD` still holds.
+- Gate: passes. No open finding, material gap, later dependency or blocking
+  question. Every current acceptance condition and technical criterion has
+  current evidence. Next: forward handoff to `SYNCHRONIZING`.
+- Summary: the work can move on to synchronization. The two problems the first
+  final review found are fixed. The schema and projection prompts now give one
+  rule for a table row whose only cell spans the whole table, and the spelling
+  guide tells the model to write symbols the stored text lacks and is left out
+  of pages that send no stored lines. Figure text split by language gets a
+  whole-text field, and projection now runs on OpenAI models, as the user's own
+  run after the fix shows. The guides say all of this, and every test and check
+  passes. Not checked here: whether models now keep the symbols on the real
+  PDFs, which only the user's runs can show. Passing this review does not finish
+  the cycle; synchronization and the user's sign-off come next.

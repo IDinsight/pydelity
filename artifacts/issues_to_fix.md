@@ -1165,3 +1165,66 @@
 - **Check:** rerun the ci_wolof command on `openai:gpt-6.2-astra`. Confirm that
   projection writes its windows and `domain.json`, and that OpenAI rejects no
   request for its schema.
+
+## 1965 IRS Form 1040A, rerun after issue 24's fix (`irs_form_1040a_1965_scan.pdf`)
+
+### 28. Pages without guide lines get no rule to write printed symbols
+
+- **Seen:** after issue 24's fix, the run with the guide on (run
+  `20261215T222117Z-c9c51776`) kept every pointer on page index 1 and none on
+  page index 0. Page index 0 prints 9 ▶, after "Yours" and "Wife's" in items 5
+  and 6 and after items 7 to 11, and 1 ◀ beside the spouse line. Its field
+  prompts read "Wife's", "6. Interest and dividends Yours" and "7. Total income
+  (add items 5 and 6)", with no ▶. No run writes the arrow after "Check boxes
+  which apply" on page index 1. All runs had the same page images and model:
+  - Before the guide (run `20261213T120730Z-0319e998`): page index 0 kept all
+    10, and page index 1 kept 6 of its 10 ▶.
+  - Guide on, before the fix (run `20261215T011916Z-7c1a41d4`): none on page
+    index 0, and 5 ▶ on page index 1.
+  - Guide on, after the fix: none on page index 0, and all 10 ▶ on page index 1.
+- **Also in 1950 Form 1040 (`irs_form_1040_1950.pdf`):** page index 0 prints 3
+  symbols that issue 24 doesn't list: an arrow after "Enter here total number of
+  exemptions claimed (…)", an arrow after "Enter total here" in the tax-due
+  block, and a pointer before "To assure any benefits". Of the five saved runs,
+  only the second run after the fix (run `20261215T221459Z-734cef79`) writes
+  them. The first run after the fix (run `20261215T221017Z-bf091de4`) had the
+  same rules and left out all 3.
+- **Scope:** symbols drawn as graphics, such as pointers, arrows, check boxes
+  and stars, on any page that gets no guide lines. That is a scan, a page whose
+  stored text is unreadable, or any page with
+  `advanced.extraction.spelling_guide` off. Most of the lost symbols end a
+  field's prompt. The other test PDFs are not checked yet.
+- **Cause:** inferred, since the model gives no reasons. Issue 24's fix put
+  "Write every symbol the image shows" and its check box, arrow and star example
+  in the guide paragraph (`extracting/prompts.py:256`), which goes only with
+  guide lines (`extracting/prompts.py:501`). The rules every page gets ask for
+  text "exactly as printed" (`extracting/prompts.py:160`), and the notation rule
+  names math symbols only (`extracting/prompts.py:165`). Neither names a symbol
+  drawn as a graphic. The field rule asks for "its printed label or question as
+  prompt" (`extracting/prompts.py:194`), and a pointer at the entry space can be
+  read as no part of the label. With no rule, the model decides for each page.
+  Both runs with the guide on dropped all 10 pointers on page index 0 together.
+- **Fix (needs a scope decision):** move the general part of the symbol sentence
+  from the guide paragraph to the Text rule that every page gets. Every symbol
+  the image shows is written, with the character the image shows, such as a
+  check box, an arrow, a pointer or a star drawn as a graphic. The guide
+  paragraph keeps only the part on a symbol the stored text lacks. Drawn lines
+  and rules stay ignored (`extracting/prompts.py:242`).
+  - Optional: the field rule says a prompt keeps the symbols printed with it,
+    such as a pointer to the entry space.
+- **Related:** issue 24. Its check counts only the 12 symbols it lists, and the
+  1965 scan gets only its optional change, the guide-off rules.
+- **Workaround (untested):** a paragraph in `advanced.extraction.instructions`
+  that asks to write every printed pointer, arrow, check box and star.
+- **Cost:** a change to the extraction prompt means every page is extracted
+  again, and every later step runs again. `PROMPT_VERSION` stays at 1, so a
+  saved run shows the change only in a new output folder, with `--overwrite`, or
+  after deleting its page files.
+- **Tests:** the rules sent with guide lines and the rules sent without them
+  both say that every symbol the image shows is written, such as a check box, an
+  arrow, a pointer or a star. With the optional change, the field rule says a
+  prompt keeps its printed symbols.
+- **Check:** rerun `irs_form_1040a_1965_scan.pdf` twice. Confirm both runs keep
+  the 9 ▶ and 1 ◀ on page index 0 and the 10 ▶ on page index 1. Rerun
+  `irs_form_1040_1950.pdf` twice. Confirm both runs keep issue 24's 12 symbols
+  and the 3 pointers on page index 0.
