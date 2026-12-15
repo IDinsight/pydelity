@@ -160,7 +160,8 @@ _RULES_LAST = f"""\
 Text. Transcribe text exactly as printed, in its own script: keep its spelling, \
 mistakes, punctuation, numbers and dot leaders. Do not translate, correct, sum up or \
 complete text, including text cut off at the edge of the page, and add no text that \
-is not on the page.
+is not on the page. Write every symbol the image shows, with the character the image \
+shows, such as a check box, an arrow, a pointer or a star drawn as a graphic.
 
 Notation. Write notation as printed. A raised or lowered digit, sign or letter takes \
 its Unicode superscript or subscript form, such as 8², 10⁻², m³, CO₂ and aₙ, also when \
@@ -193,7 +194,8 @@ and the positions, from 0, of the row and of the cell in that row's cells. Every
 other figure has cell null.
 - field items fill field: its type, its printed label or question as prompt, and \
 what is filled in, written or marked on it: value, or checked for a checkbox or radio \
-button. A choice field lists its options.
+button. The prompt keeps the symbols printed with it, such as a pointer to the entry \
+space. A choice field lists its options.
 
 Captions. A caption labels or titles a specific table, figure or other item next to \
 it: set its caption_of to a list holding that item's ref. When one caption labels a \
@@ -253,9 +255,9 @@ what the page holds: its content, layout and reading order, the order of the let
 in each word, how many symbols there are, and which text is raised or lowered. For \
 text the image shows, the guide decides which letter, digit, punctuation mark or \
 symbol each character is, such as an accent, a look-alike letter or a minus sign that \
-is hard to make out in the image. Write every symbol the image shows. A symbol the \
-stored text lacks, such as a check box, an arrow or a star drawn as a graphic, is \
-still written, with the character the image shows. The notation rule still decides \
+is hard to make out in the image. A symbol the stored text lacks, such as a check \
+box, an arrow or a star drawn as a graphic, is still written, with the character the \
+image shows. The notation rule still decides \
 the form of raised and lowered text, so a stored 82 for a printed 8² is written 8². \
 Never copy stored text that the image does not show."""
 

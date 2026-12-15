@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Design covers AC-050 to AC-053: the symbol sentence moves to the Text rule every page gets, a field prompt keeps its symbols, and the whole-text examples name a heading, a title and a label (build steps 15 and 16).`
+`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`DEV-025 (symbol rule on every page, field prompts keep their symbols) and DEV-026 (heading, title and label in the whole-text sentence) are done; the plan is complete again for the rerun of AC-044, AC-045, AC-050 to AC-052 and AC-036.`
 
 ## Recovery
 

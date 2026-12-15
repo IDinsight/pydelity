@@ -6,7 +6,7 @@ Cycle: investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b
 # Development Plan
 
 `Cycle`: `investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b`
-`Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
+`Mode`: `AUTONOMOUS` `User Style`: `tony` `User Style Locked`: `true` `Status`:
 `COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
 `NONE`
 
@@ -22,9 +22,12 @@ Cycle: investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b
   in `AC-038` to `AC-043`; and fix issues 24 to 27 (symbols the stored text
   lacks, guide rules only for pages with guide lines, the whole-text field for
   any text split by language, the full-width row in the schema prompt, and
-  projection on OpenAI), as scoped in `AC-044` to `AC-049`; all as designed in
-  the technical design. Paths below are under `src/pydelity/` unless they start
-  with another top folder.
+  projection on OpenAI), as scoped in `AC-044` to `AC-049`; and fix issue 25's
+  update and issue 28 (the whole-text field's examples name a heading, a title
+  and a label; every page gets the rule to write drawn symbols; a field's prompt
+  keeps its symbols), as scoped in `AC-050` to `AC-053`; all as designed in the
+  technical design. Paths below are under `src/pydelity/` unless they start with
+  another top folder.
 
 ## Build Steps
 
@@ -2069,7 +2072,7 @@ made), and `just lint` ran outside the sandbox.
 
 ### DEV-023 — Schema prompt: full-width row and whole-text field
 
-`Status`: `DONE` `Depends On`: `DEV-010` `Acceptance`: `AC-046, AC-047`
+`Status`: `DONE` `Depends On`: `DEV-010` `Acceptance`: `AC-046, AC-052`
 
 **Goal**
 
@@ -2197,10 +2200,149 @@ Run from the repository root on `e8e7eb5` plus the uncommitted changes to
 - `grep 'structured_output('` over `src/pydelity`: only the two projection calls
   pass `strict`. `git diff -U0 src` grepped for process words: none.
 
+### DEV-025 — Every page gets the symbol rule; a field's prompt keeps its symbols
+
+`Status`: `DONE` `Depends On`: `DEV-022` `Acceptance`: `AC-044, AC-050, AC-051`
+
+**Goal**
+
+The rules every page extraction request gets, with or without guide lines, say
+that every symbol the image shows is written with the character the image shows,
+and that a field's prompt keeps the symbols printed with it.
+
+**Affected Area**
+
+`extracting/prompts.py`: the Text paragraph and the field line of the Content
+paragraph in `_RULES_LAST`, and the sentence "Write every symbol the image
+shows." in `_SPELLING_GUIDE`.
+
+**Expected Outcome**
+
+- The Text paragraph adds that every symbol the image shows is written, with the
+  character the image shows, such as a check box, an arrow, a pointer or a star
+  drawn as a graphic. The extractor and the verifier get it on every page, so
+  scanned pages and pages with the guide off get it too.
+- The field line says a field's prompt keeps the symbols printed with it, such
+  as a pointer to the entry space.
+- The guide paragraph drops "Write every symbol the image shows." and keeps its
+  sentence on a symbol the stored text lacks, so the rules state the symbol rule
+  once.
+- "The whole page" still says to ignore drawn lines and rules. A request with no
+  guide lines still gets the guide-off rules with no paragraph that names the
+  guide. The user message, `_rules`, the estimate's shape and `PROMPT_VERSION`
+  (1) are unchanged.
+
+**Self-Check**
+
+`.venv/bin/pytest tests/pydelity/extracting tests/pydelity/verifying -n auto -q`;
+`just lint`; the extractor's and the verifier's system messages rebuilt from the
+saved page contexts of `irs_form_1040a_1965_scan.pdf` (no guide lines) and
+`irs_form_1040_1950.pdf` (guide lines), with the setting on and off, and
+compared with the current text; the estimate for a guided and an unguided page.
+No model request is sent. The test that counts the old guide sentence once
+(`_SYMBOL_RULE` in `tests/pydelity/extracting/test_extraction.py`) is expected
+to fail and is listed for Tester.
+
+Run from the repository root on `8c52c1f` plus the uncommitted change to
+`src/pydelity/extracting/prompts.py`, with `.venv/bin/` tools as in DEV-022 and
+`just lint` outside the sandbox.
+
+- `.venv/bin/pytest tests/pydelity/extracting tests/pydelity/verifying -n auto -q`:
+  152 passed, 1 failed. The failure is
+  `tests/pydelity/extracting/test_extraction.py::test_a_page_s_rules_name_the_spelling_guide_only_when_it_sends_guide_lines`,
+  which counts `_SYMBOL_RULE` ("Write every symbol the image shows. A symbol the
+  stored text lacks, ...", line 116) once in a guided page's rules (line 958)
+  and now finds it 0 times, since the first sentence moved to the Text
+  paragraph. For Tester. With the change stashed, 153 passed.
+- `.venv/bin/pytest --doctest-modules src/pydelity/extracting/prompts.py`: 1
+  passed.
+- `just lint`: exit 0. The 21 reference pages are regenerated and formatted with
+  no change; the STANDARDS check, markdownlint, ruff check and format (154 files
+  unchanged), `ty` ("All checks passed!"), interrogate 100.0% with the badge
+  unchanged, and zizmor (no findings) all pass.
+- A scratch script rebuilt the extractor's and verifier's system and user
+  messages and the after-survey estimate from the saved page contexts of
+  `irs_form_1040a_1965_scan_symbols` (2 pages, `none`, no guide lines),
+  `irs_form_1040_1950_symbols_1` (4 pages, `good`, 144 to 1,272 guide lines) and
+  `irs_form_w9_fixes` (6 pages, `good`, 50 to 145 guide lines), with the fixture
+  PDFs' stored lines and the setting on and off, before (on `8c52c1f`) and
+  after, and compared them paragraph by paragraph:
+  - Every message without guide lines (the scan, and every page with the setting
+    off) changes in two paragraphs only. The Text paragraph ends with "Write
+    every symbol the image shows, with the character the image shows, such as a
+    check box, an arrow, a pointer or a star drawn as a graphic." The field line
+    of the Content paragraph gains "The prompt keeps the symbols printed with
+    it, such as a pointer to the entry space." before "A choice field lists its
+    options." With the setting on, the scan's messages still equal the
+    setting-off ones and name no spelling guide.
+  - Every message with guide lines changes in those two paragraphs and in the
+    guide paragraph, which loses "Write every symbol the image shows." and keeps
+    "A symbol the stored text lacks, such as a check box, an arrow or a star
+    drawn as a graphic, is still written, with the character the image shows."
+  - The verifier's changes equal the extractor's. In every message "Write every
+    symbol the image shows" appears once, and "Ignore drawn lines and rules"
+    stays. Every user message is unchanged.
+  - Estimate: each page without guide lines grows by 227 characters for the
+    extractor and for the verifier (the scan's page 0 from 19,199 and 23,208 to
+    19,426 and 23,435), and each page with guide lines by 191 (the 1950 form's
+    page 0 from 27,336 and 31,345 to 27,527 and 31,536).
+- `PROMPT_VERSION` stays 1. `git diff -U0 src` grepped for process words: none.
+
+### DEV-026 — Schema prompt names a heading, a title and a label for the whole-text field
+
+`Status`: `DONE` `Depends On`: `DEV-023` `Acceptance`: `AC-052`
+
+**Goal**
+
+The proposal's whole-text sentence reads as covering every text a record splits
+by language, so a schema gives headings, titles and labels the whole-text field
+too, not only table cells and a figure's text.
+
+**Affected Area**
+
+`proposing/prompts.py` (`proposer_instructions`: the "Text printed more than
+once" paragraph).
+
+**Expected Outcome**
+
+- The sentence reads "Where a record gives a text one field per language, such
+  as a heading, a title, a label, a table cell or a figure's text, also give it
+  a field for the whole text as printed, ...". Nothing else in the paragraph
+  changes.
+- The mapping prompt, projection's prompts and every other prompt are unchanged.
+  `PROMPT_VERSION` stays at 1.
+
+**Self-Check**
+
+`.venv/bin/pytest tests/pydelity/proposing -n auto -q`; `just lint`;
+`proposer_instructions(None)` and `proposer_instructions(None, as_text=True)`
+printed before and after and compared word by word. No model request is sent. No
+test asserts the old sentence, so none is expected to fail.
+
+Run from the repository root on `8c52c1f` plus the uncommitted changes to
+`src/pydelity/proposing/prompts.py` and DEV-025's `extracting/prompts.py`, with
+`.venv/bin/` tools as in DEV-022 and `just lint` outside the sandbox.
+
+- `.venv/bin/pytest tests/pydelity/proposing -n auto -q`: 46 passed. No test
+  asserts the old sentence, so none is listed for Tester.
+- `just lint`: exit 0. The 21 reference pages are regenerated and formatted with
+  no change; the STANDARDS check, markdownlint, ruff check and format (154 files
+  unchanged), `ty`, interrogate 100.0% with the badge unchanged, and zizmor (no
+  findings) all pass.
+- `proposer_instructions(None)` and `proposer_instructions(None, as_text=True)`
+  printed before (on `8c52c1f`) and after, and compared paragraph by paragraph
+  and word by word: in both forms only "Text printed more than once" changes, by
+  the inserted words "heading, a title, a label, a", so the sentence reads
+  "Where a record gives a text one field per language, such as a heading, a
+  title, a label, a table cell or a figure's text, also give it a field for the
+  whole text as printed, ...". The string "a figure's text" appears nowhere else
+  in `src/pydelity`, and no other function's text changed in the file.
+- `PROMPT_VERSION` stays 1. `git diff -U0 src` grepped for process words: none.
+
 ### DEV-017 — Whole-tree lint and test pass
 
 `Status`: `DONE` `Depends On`:
-`DEV-001, DEV-002, DEV-003, DEV-004, DEV-005, DEV-006, DEV-007, DEV-008, DEV-009, DEV-010, DEV-011, DEV-012, DEV-013, DEV-014, DEV-015, DEV-016, DEV-018, DEV-019, DEV-020, DEV-021, DEV-022, DEV-023, DEV-024`
+`DEV-001, DEV-002, DEV-003, DEV-004, DEV-005, DEV-006, DEV-007, DEV-008, DEV-009, DEV-010, DEV-011, DEV-012, DEV-013, DEV-014, DEV-015, DEV-016, DEV-018, DEV-019, DEV-020, DEV-021, DEV-022, DEV-023, DEV-024, DEV-025, DEV-026`
 `Acceptance`: `AC-036`
 
 **Goal**
@@ -2341,6 +2483,35 @@ blocks uv's and prek's caches.
   `scripts`, `docs` and `examples` for step and acceptance IDs, workflow role
   names, `STANDARDS`, "user decided", "ported from" and the issues file: none.
 
+Reopened again during the current recovery frame 1 for DEV-025 and DEV-026. Run
+from the repository root on `8c52c1f` plus their uncommitted changes to
+`src/pydelity/extracting/prompts.py` and `proposing/prompts.py`, the
+repository's tests unchanged. `just lint` and `just test` ran outside the
+sandbox.
+
+- `just lint`: exit 0. `docs-reference` writes the 21 reference pages and, after
+  formatting, none changes; the STANDARDS check, markdownlint, ruff check and
+  format (154 files unchanged), `ty` ("All checks passed!"), interrogate 100.0%
+  with the badge unchanged, and zizmor (no findings) all pass.
+- `KEEP_GOING=1 just test`: 583 passed, 1 failed; the docstring examples, 100
+  passed, 1 skipped. `.cache/test-errors` read for the failure,
+  `tests/pydelity/extracting/test_extraction.py::test_a_page_s_rules_name_the_spelling_guide_only_when_it_sends_guide_lines`,
+  which counts the guide's old sentence pair `_SYMBOL_RULE` once in a guided
+  page's rules and finds it 0 times. DEV-025 moved its first sentence to the
+  Text paragraph, so it is for Tester. No other test fails. With a failure the
+  recipe leaves `coverage_badge.svg` unchanged.
+- `scripts/smoke_installed_wheel.py` run through a scratch wrapper that hands it
+  the repository's `.venv` in place of a new install and skips the wheel lookup
+  and version check, so nothing is downloaded: for each provider, the command
+  and the Python API run every step against the stand-in, every output file
+  loads, and each run makes one upload and 10 model requests. 10 of 12 checks
+  pass. The 2 others check that `pydelity` is imported from the new environment,
+  which the editable install cannot satisfy.
+- `git diff` from the merge base with `main` (`c6cb169`), added lines in `src`,
+  `scripts`, `docs` and `examples` grepped for step, acceptance and finding IDs,
+  workflow role names, `STANDARDS`, "user decided", "ported from" and the issues
+  file: none.
+
 **Implementation Notes**
 
 - The only code change in this step is `_keep`'s docstring.
@@ -2418,3 +2589,32 @@ blocks uv's and prek's caches.
   sizes DEV-022 records. Limitations: no step sent a model request, so issues 24
   to 27's checks on real runs wait for the user's approval after implementation
   review.
+- Reconciled during the current recovery frame 1 (the user's rework updating
+  issue 25 and adding issue 28), as a downstream rerun after Scoper added
+  `AC-050` to `AC-053` and retired `AC-047` for `AC-052` (commit `42d7564`) and
+  Architect added build steps 15 and 16 (commit `8c52c1f`). DEV-025 and DEV-026
+  are new, one per build step. DEV-023 now maps `AC-046` and `AC-052`, since the
+  whole-text sentence it built is the one DEV-026 extends. DEV-022 is unchanged.
+  DEV-025 moves its "Write every symbol the image shows." into the Text
+  paragraph and keeps its sentence on a symbol the stored text lacks, so
+  DEV-022's record describes the guide paragraph before that move. DEV-017 is
+  reopened, since the whole tree must pass again with the new steps. Every other
+  step is unchanged. The new steps change prompt text, so the plan is `PROPOSED`
+  for approval, with the user style still locked as `tony`. The mode is now
+  `AUTONOMOUS` at the user's request. The new steps add no setting, field, hint,
+  issue or file, so no name needs approval. `AC-053` is Documenter's.
+- The user approved the revised plan with DEV-025 and DEV-026, and the plan is
+  `IN_PROGRESS`.
+- DEV-025, DEV-026 and the reopened DEV-017 are done, uncommitted on `8c52c1f`,
+  and the plan is `COMPLETE` again. For Tester's rerun under frame 1
+  (`RerunThrough` `REVIEWING_FINAL`): the new outcomes are `AC-050` and `AC-051`
+  (DEV-025), `AC-044` as reworded by the move of the symbol sentence (DEV-025,
+  over DEV-022), `AC-045` with the guide-off rules now holding both new
+  sentences (DEV-025), and `AC-052` (DEV-026, over DEV-023); `AC-036` holds
+  through DEV-017. The one failing test,
+  `test_a_page_s_rules_name_the_spelling_guide_only_when_it_sends_guide_lines`,
+  asserts the old guide sentence pair. `AC-053` is Documenter's. Every other
+  `AC-NNN` and its evidence is untouched, apart from the page extraction rules
+  text and the estimate sizes DEV-025 records. Limitations: no step sent a model
+  request, so issue 25's update and issue 28's checks on real runs wait for the
+  user's approval after review.
