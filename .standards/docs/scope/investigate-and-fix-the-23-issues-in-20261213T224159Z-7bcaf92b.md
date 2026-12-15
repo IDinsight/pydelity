@@ -9,19 +9,25 @@ Cycle: investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b
 
 Real runs of pydelity 0.7.1 turned up 23 issues, recorded in
 `artifacts/issues_to_fix.md`. Each issue gives what was seen, the cause, a
-proposed fix, tests and a check. This cycle fixes 22 of them: every issue except
-15 (formatting), which moves to a later cycle. The fixes stop runs from losing
-or misplacing printed content, stop false review items, and make gaps that do
+proposed fix, tests and a check. This cycle fixes every issue except 15
+(formatting), which moves to a later cycle. The fixes stop runs from losing or
+misplacing printed content, stop false review items, and make gaps that do
 remain show on the review list before the next step is paid for.
+
+After implementation review the user recorded issues 24 to 26 from runs of this
+cycle's changes, and this cycle fixes them too. The spelling guide dropped
+printed symbols that 0.7.1 kept (24), figure text that alternates languages has
+no field that can hold it (25), and the schema and projection prompts gave
+opposite rules for a full-width table row (26).
 
 During development the user added one rule for every step. When a check sends an
 answer back and the model gives the same decision again, its answer is kept,
 because the model sees the document and code cannot foresee every layout.
 
-Issues by step: survey 14 and 21; page extraction 2, 3, 4, 5, 8, 19, 20 and 22;
-page breaks 18 and 23; domain schema 9, 10, 11, 13, 16 and 17; projection 1, 6,
-7, 11, 12 and 16. The design choices settled in scoping are written into the
-acceptance conditions below.
+Issues by step: survey 14 and 21; page extraction 2, 3, 4, 5, 8, 19, 20, 22 and
+24; page breaks 18 and 23; domain schema 9, 10, 11, 13, 16, 17, 25 and 26;
+projection 1, 6, 7, 11, 12 and 16. The design choices settled in scoping are
+written into the acceptance conditions below.
 
 ## Constraints
 
@@ -69,6 +75,8 @@ acceptance conditions below.
   sending windows back after the merge (issue 6).
 - A schema field for the unbulleted subheadings inside bulleted cells (issue 7's
   related note).
+- Letting a field per language take several quotes from one place, and a check
+  of a value's language against its field (issue 25's other fix and its cause).
 - Checking that continuation notes cover every page break, and page-break
   reasons that name printed page numbers (issue 21's related notes).
 - Exact edges for the code-block regions in the `mobayes.pdf` survey beyond what
@@ -102,8 +110,8 @@ their content. Issues 14, 21 and the survey part of 19.
 ### 2. Page extraction: stored text, symbols and notation
 
 **Intent:** Page extraction writes what the page prints, letter for letter and
-symbol for symbol, using the stored text where it can be trusted. Issues 2, 3
-and 4.
+symbol for symbol, using the stored text where it can be trusted. Issues 2, 3, 4
+and 24.
 
 **Done when:**
 
@@ -116,9 +124,15 @@ and 4.
 - `AC-005`: The guide's rules say that a symbol the image shows takes its stored
   character while the image decides how many there are, so a symbol the stored
   text holds twice is written once.
+- `AC-044`: The guide's rules say that every symbol the image shows is written,
+  also when the stored text lacks it, such as a check box, arrow or star drawn
+  as a graphic.
 - `AC-006`: A setting turns the spelling guide off. It is on by default, and
   with it off a page request sends no stored lines beyond the repeated lines and
   form field values.
+- `AC-045`: A page request that sends no guide lines, such as for a page rated
+  `none` or `garbled`, gets the same rules as with the setting off, with no
+  spelling-guide paragraph.
 - `AC-007`: The extraction prompt has a notation rule. A raised or lowered
   digit, sign or letter takes its Unicode superscript or subscript form, such as
   8², 10⁻², m³, CO₂ and aₙ, also when it wraps onto the next line. A symbol
@@ -205,8 +219,9 @@ step after page extraction keeps the link to each part. Issue 22.
 ### 6. Domain schema
 
 **Intent:** Proposals give projection a place for every kind of printed content
-and keep it in printed order, and a left-out section shows before projection is
-paid for. Issues 9, 10, 11, 13, 16 and 17.
+and keep it in printed order, state the same table-row rule as projection, and a
+left-out section shows before projection is paid for. Issues 9, 10, 11, 13, 16,
+17, 25 and 26.
 
 **Done when:**
 
@@ -219,12 +234,15 @@ paid for. Issues 9, 10, 11, 13, 16 and 17.
 - `AC-023`: The domain schema step adds one hint to the review list for each
   section the proposal leaves out, naming its heading, its pages and the reason,
   so it shows when the run pauses before projection.
-- `AC-024`: The schema prompt says a table row gives one cell per column, left
-  to right; an empty cell is null; and a cell covered by a spanning cell repeats
-  that cell's text.
-- `AC-025`: The schema prompt says that where a record gives a cell one field
-  per language, it also gives a field for the whole cell as printed, for cells
-  whose languages cannot each be copied as one unbroken stretch.
+- `AC-046`: The schema prompt says a table row gives one cell per column, left
+  to right; an empty cell is null; a cell covered by a spanning cell repeats
+  that cell's text; and a row whose only cell spans the whole table stays one
+  cell, as the projection prompt says (`AC-032`). It asks for this rule, the
+  full-width row included, in the description of the rows or their cells.
+- `AC-047`: The schema prompt says that where a record gives a text one field
+  per language, such as a table cell or a figure's text, it also gives a field
+  for the whole text as printed, for text whose languages cannot each be copied
+  as one unbroken stretch, such as lines that alternate between languages.
 - `AC-026`: The schema prompt says a form field's printed prompt is content, so
   each fill-in field gets a field for its prompt next to its value.
 - `AC-027`: The schema prompt says a section that mixes paragraphs, lists or
@@ -338,14 +356,28 @@ add.
 - `AC-043`: The guides describe when an answer that a check sent back is kept,
   which failures stay strict, and how the review list marks a failure the model
   kept.
+- `AC-048`: The guides state the rules as changed for issues 24 to 26: the
+  spelling guide writes a symbol the image shows when the stored text lacks it;
+  a page with no guide lines gets the rules used with the guide off; the schema
+  and projection steps both keep a row whose only cell spans the whole table as
+  one cell; and a record gives a whole-text field for any text it splits by
+  language.
 
 **Depends on:** Work items 1–8.
+
+## Retired Acceptance Identifiers
+
+- `AC-024`: Replaced by `AC-046`, which adds that a row whose only cell spans
+  the whole table stays one cell, the rule `AC-032` gives projection.
+- `AC-025`: Replaced by `AC-047`, which widens the whole-text field from table
+  cells to any text a record splits by language, a figure's text included.
 
 ## Assumptions
 
 - The causes recorded in `.standards/CONTEXT.md` hold. Issue 23's cause is
-  inferred, since rejected first verdicts are not saved; its fix is in scope
-  either way.
+  inferred, since rejected first verdicts are not saved, and issue 24's is
+  inferred, since the model gives no reasons; their fixes are in scope either
+  way.
 - The survey's `good` rating is a good enough test that a page's stored text is
   readable for issue 2. The off setting covers fonts that store wrong letters
   and still look readable.

@@ -1112,3 +1112,56 @@
   whose only cell spans the whole table.
 - **Check:** rerun the Afrikaans schema and projection. Confirm both timetables
   give their 9 full-width rows the same shape.
+
+## CI Wolof teacher's guide, weeks 12–13, on OpenAI (`ci_wolof_weeks_12_13.pdf`)
+
+### 27. Projection fails on every OpenAI model before its first answer
+
+- **Seen:** the run on `openai:gpt-6.2-astra` (run `20261215T194648Z-c9618bc2`)
+  finished the survey, extraction, page breaks, assembly and the domain schema
+  ($20.67). Projection then failed on its first window with "Invalid schema for
+  response_format 'WindowAnswer': In context=(), schema must have a 'type' key.
+  The request was for projection, projector, section:u-p0002-034." The section
+  is only the first window to fail, and any window fails the same way. The run
+  ended `failed` with no projection output. OpenAI rejected the request before
+  the model ran, so projection cost nothing.
+- **Scope:** every projection window on an OpenAI model, whatever the PDF. The
+  projection verifier's answer, `WindowVerifierVerdict`, holds a `WindowAnswer`
+  and fails the same way when verification is on. Anthropic runs are not
+  affected. Other providers that take the schema natively are not checked yet.
+- **Cause:** `WindowAnswer.value` is typed `JsonValue`
+  (`projecting/schemas.py:359`), because its shape depends on each PDF's domain
+  schema. Pydantic writes "any JSON" as an empty schema,
+  `"$defs": {"JsonValue": {}}`, the only node in the schema with no `type`. For
+  OpenAI, pydelity asks for native structured output
+  (`providers/factory.py:198`), so the schema goes to the API as
+  `response_format`. Anthropic's profile asks for prompted output, so its schema
+  stays in the prompt and the API never checks it. pydantic-ai's OpenAI schema
+  transformer doesn't count a definition with no type as a problem for strict
+  mode, so it sends the schema with `strict: true`. OpenAI's strict mode needs a
+  `type` on every subschema, and on every object a full property list with
+  `additionalProperties: false`, so "any JSON" can't be written in strict mode
+  at all. The schema step's answer has the same empty definition
+  (`domain_schema: dict[str, JsonValue]`, `proposing/schemas.py:112`) and worked
+  in this run: pydantic-ai counts its free-form object as unfit for strict mode
+  and sends it with `strict: false`. The problem dates from when projection was
+  added (#42).
+- **Fix (needs a scope decision):** one of these:
+  - Keep native output for projection but send it with `strict=False`, as the
+    schema step already is. pydantic-ai's `NativeOutput` takes `strict`. The
+    schema step shows that OpenAI accepts the empty definition when strict is
+    off.
+  - Ask for projection's answers, the projector's and the verifier's, as
+    prompted output on every provider, as Anthropic already does. Projection's
+    own checks already test the value against the domain schema.
+- **Workaround:** run the PDF with an Anthropic model. `--model` sets every
+  step, so the whole PDF runs again.
+- **Cost:** a code change only, with no prompt change. Rerunning the same
+  command should reuse the survey through the domain schema and run only
+  projection.
+- **Tests:** the projector's and the verifier's agents, built for an OpenAI
+  model, ask for output that is either prompted or not sent as strict, checked
+  without calling the API.
+- **Check:** rerun the ci_wolof command on `openai:gpt-6.2-astra`. Confirm that
+  projection writes its windows and `domain.json`, and that OpenAI rejects no
+  request for its schema.
