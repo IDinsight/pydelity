@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DOCUMENTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,19 +27,12 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`: `NONE`
-`Reason`:
-`Implementation review passed with AC-044 to AC-047 and AC-049 supported; Documenter reruns under frame 1 for AC-037, AC-043 and AC-048.`
+`Kind`: `RESUME` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
+`Documentation rerun passed with AC-037, AC-043 and AC-048 met; frame 1 popped at its RerunThrough, resuming final review.`
 
 ## Recovery
 
-`Active`: `true`
-
-### Frame 1
-
-`From`: `REVIEWING_FINAL` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
-`Final review F-001 and F-002: AC-024 and AC-032 give opposite rules for a full-width table row, and the spelling guide drops printed symbols the stored text lacks. Both need a scope decision.`
-`ResumeAt`: `REVIEWING_FINAL` `RerunThrough`: `DOCUMENTING`
+`Active`: `false`
 
 ## Outstanding Obligations
 

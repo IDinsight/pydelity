@@ -263,16 +263,20 @@ which text is raised or lowered. For text the image shows, the guide decides
 which letter, digit, punctuation mark or symbol each character is, such as an
 accent, a hyphen, a look-alike letter or a minus sign that is hard to make out
 in the image. A symbol the PDF stores twice is written once when the image shows
-it once. The [notation rules](#notation-and-ruby) still decide the form of
-raised and lowered text, so a stored 82 for a printed 8² is written 8². The
-model never copies stored text that the image doesn't show.
+it once. Every symbol the image shows is written, even when the stored text
+lacks it, such as a check box, an arrow or a star drawn as a graphic. It takes
+the character the image shows. The [notation rules](#notation-and-ruby) still
+decide the form of raised and lowered text, so a stored 82 for a printed 8² is
+written 8². The model never copies stored text that the image doesn't show.
 
 The guide is on by default. Turn it off when a PDF stores wrong letters in text
 that still looks readable, such as a font whose characters don't match its
 glyphs, or right-to-left text stored in visual order, which gives the guide
 reversed words. With the guide off, a request sends no stored text beyond the
 page's repeated lines and its form fields' values, and the model reads every
-character from the image.
+character from the image. A page that sends no guide lines with the guide on,
+such as a page whose stored text isn't readable, gets the same instructions as
+with the guide off, with no rules about a guide.
 
 ```yaml
 advanced:
@@ -290,8 +294,9 @@ result = await pydelity.arun(
 
 Set it in a config file or from Python. It has no command-line option. Each page
 file records the value it was made with, so changing it extracts every selected
-page again. It doesn't redo the survey. The guide's lines add to each request's
-size, and the estimate counts them. See [The estimate](../costs/#the-estimate).
+page again. It doesn't redo the survey. The guide's lines and its rules add to
+each request's size, and the estimate counts them. See
+[The estimate](../costs/#the-estimate).
 
 ## How a page is read
 

@@ -403,8 +403,8 @@ that `document.json` records, or one dash, punctuation mark or symbol, such as
 keep a list entry's marker or leave it out, and may be a leading number such as
 `3.1` of `3.1 GRADE R`. Case and other punctuation count.
 
-An answer that fails a check goes back to the model with every failure listed,
-up to `advanced.projection.check_retries` times (2 by default). An answer that
+An answer that fails a check goes back to the model with its failures listed, up
+to `advanced.projection.check_retries` times (2 by default). An answer that
 gives again only `shape` failures that are not strict is kept with no further
 request. See
 [When an answer fails a check](../models-and-providers/#when-an-answer-fails-a-check).

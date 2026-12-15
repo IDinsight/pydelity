@@ -158,10 +158,12 @@ one field with different texts:
   language printed in a top-level section of its own, such as a chapter printed
   once in each language, gets its own record or object, since projection may
   fill separate sections in separate requests and can't pair their records.
-- Where a record gives a table cell one field per language, it also gives a
-  field for the whole cell as printed, for a cell whose languages can't each be
-  copied as one unbroken stretch, such as a cell whose lines alternate between
-  its languages.
+- Where a record gives a text one field per language, such as a table cell or a
+  figure's text, it also gives a field for the whole text as printed. It is for
+  text whose languages can't each be copied as one unbroken stretch, such as
+  lines that alternate between languages. Only that field may hold more than one
+  language, and its description says to fill it only when the fields per
+  language can't hold the text.
 - When the PDF prints one value in more than one place, the field's description
   says which printed place fills it and whether a printed label before or around
   the value is part of it. The value still has a field in each record type it
@@ -179,8 +181,11 @@ The instructions also ask for these:
 
 - A table row gives one cell per column, left to right, so each value sits under
   its column's headers. An empty cell is `null` and is never left out. A cell
-  covered by a spanning cell repeats that cell's text. The description of the
-  rows or their cells says so, so that projection fills them this way.
+  covered by a spanning cell repeats that cell's text. A row whose only cell
+  spans the whole table, such as a group label, stays one cell, as
+  [projection's instructions](../projection/#what-is-sent) also say. The
+  description of the rows or their cells states each of these rules, the
+  full-width row included, so that projection fills them this way.
 - A section that mixes paragraphs, lists or tables keeps them in one array in
   printed order. Each item is a block with a string field that names its kind,
   such as paragraph, list or table, and fields for its content.
@@ -480,10 +485,10 @@ compares text after Unicode NFKC normalization and case folding, with each run
 of whitespace made one space, and passes a value that is part of one printed
 text. So `Term 1` passes inside `Term 10`.
 
-An answer that fails a check goes back to the model with every failure listed,
-up to `advanced.schema.check_retries` times (2 by default). The `enums` and
-`reach` failures are not strict, so an answer that gives them again, and no
-other failure, is kept with no further request. See
+An answer that fails a check goes back to the model with its failures listed, up
+to `advanced.schema.check_retries` times (2 by default). The `enums` and `reach`
+failures are not strict, so an answer that gives them again, and no other
+failure, is kept with no further request. See
 [When an answer fails a check](../models-and-providers/#when-an-answer-fails-a-check).
 Each failure of the kept answer goes on the review list with `schema` as its
 step:
