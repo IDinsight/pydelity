@@ -1380,6 +1380,10 @@ def request_sizes(
 ) -> list[PageRequestSize]:
     """Measure the requests of the pages to extract, for the cost estimate.
 
+    A page the spelling guide applies to is measured with the guide's rules, plus its
+    measured text for the guide's lines. Every other page is measured with the rules
+    used when the guide is off.
+
     Parameters
     ----------
     pages
@@ -1403,16 +1407,22 @@ def request_sizes(
     for page in pages:
         context = page.inputs.context
         text = survey.facts.pages[context.page_index].text
-        extractor = extract_page(context, guide=[])
+        guide_chars = _guide_chars(spelling_guide=context.spelling_guide, text=text)
+
+        # A one-line stand-in guide gives a page the guide applies to the guide's
+        # rules and section heading. The page's measured text stands for its lines.
+        guide = [""] if guide_chars else []
+        extractor = extract_page(context, guide=guide)
         verifier = verify_page(
-            context, answer=empty, differences={}, failures={}, guide=[]
+            context, answer=empty, differences={}, failures={}, guide=guide
         )
+
         # The neighbors' labels, and the spelling guide counted as the page's
         # measured text.
-        added = sum(
+        added = guide_chars + sum(
             len(neighbor_label(neighbor, context=context))
             for neighbor in page.neighbors
-        ) + _guide_chars(spelling_guide=context.spelling_guide, text=text)
+        )
         sizes.append(
             PageRequestSize(
                 extractor_chars=len(extractor.system_message)

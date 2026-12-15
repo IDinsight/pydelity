@@ -6,8 +6,9 @@ upright image; the pages after, each with a short label, where the PDF has them;
 a cache point after them all, so retries read them from the provider's prompt cache.
 ``advanced.extraction.neighbor_pages`` sets how many pages before and after the page
 a request shows, and the neighboring pages are for context only. Anthropic requests
-also cache the instructions, which are the same for every page of a run; OpenAI
-caches such prefixes itself.
+also cache the instructions, which are the same for every page of a run that sends a
+spelling guide, and for every page that sends none. OpenAI caches such prefixes
+itself.
 """
 
 # Standard Library

@@ -1,8 +1,9 @@
 """Page extraction's prompts: one for the extraction model, one for the verifier.
 
-Each prompt's instructions (the system message) are the same for every page of a
-run, so providers can cache them: the task, the item vocabulary, the PDF's labels,
-the rules an extraction follows and, last, the user's page extraction instructions.
+Each prompt's instructions (the system message) take one of two forms in a run, one
+for the pages that send a spelling guide and one for the pages that send none, so
+providers can cache them: the task, the item vocabulary, the PDF's labels, the rules
+an extraction follows and, last, the user's page extraction instructions.
 The text sent with each page image says which page it is and gives, as hints that
 the image overrides, what the survey and the PDF's own data say about it: its
 writing direction, its repeated lines with the text the PDF stores for them and what
@@ -12,9 +13,10 @@ extraction's differences from these hints, quoting the stored lines a text diffe
 is about. No message asks a model to change its answer to match a hint.
 
 With ``advanced.extraction.spelling_guide`` on, a page whose stored text is readable
-also sends its stored lines as a spelling guide. The image decides what text the page
-holds, and the guide helps with the characters of that text. Pages the guide does not
-apply to get no other stored text.
+also sends its stored lines as a spelling guide, and its instructions add the guide's
+rules. The image decides what text the page holds, and the guide helps with the
+characters of that text. Pages the guide does not apply to get no other stored text,
+and the same instructions as with the setting off.
 
 Each request also shows up to ``advanced.extraction.neighbor_pages`` pages before the
 page and as many after it, where the PDF has them, for context only. A short label
@@ -43,19 +45,19 @@ _DIRECTIONS = {
     "ttb": "The survey found the page written top to bottom, in vertical columns.",
 }
 
-# The paragraph on hints, with the spelling guide off.
+# The paragraph on hints, for a request that sends no spelling guide.
 _HINTS = """\
 Hints. What comes with the page image is taken from the PDF's stored data and from \
 the survey: the page's writing direction, its repeated lines and its fillable form \
 fields. It can be wrong, so the image decides. Where a hint and the image disagree, \
 give what the image shows."""
 
-# The paragraph on hints, with the spelling guide on.
+# The paragraph on hints, for a request that sends a spelling guide.
 _HINTS_WITH_GUIDE = """\
 Hints. What comes with the page image is taken from the PDF's stored data and from \
 the survey: the page's writing direction, its repeated lines, its fillable form \
-fields and, when its stored text is readable, a spelling guide. It can be wrong, so \
-the image decides. Where a hint and the image disagree, give what the image shows."""
+fields and a spelling guide. It can be wrong, so the image decides. Where a hint and \
+the image disagree, give what the image shows."""
 
 # How the images line names the pages after the page to extract, by their number, when
 # no page before it is shown.
@@ -242,25 +244,28 @@ characters may be an item with role {ItemRole.ARTIFACT.value}. A page that is on
 figure, such as a page made of a single picture, is one figure item, with a box that \
 may cover the whole page."""
 
-# The paragraph on the spelling guide, which the rules end with when the guide is on.
+# The paragraph on the spelling guide, which the rules end with when the request
+# sends a spelling guide.
 _SPELLING_GUIDE = """\
-Spelling guide. When a page's stored text is readable, its stored lines come with \
-the page as a spelling guide, in the order the PDF stores them, which can differ from \
-reading order. The image decides what the page holds: its content, layout and reading \
-order, the order of the letters in each word, how many symbols there are, and which \
-text is raised or lowered. For text the image shows, the guide decides which letter, \
-digit, punctuation mark or symbol each character is, such as an accent, a look-alike \
-letter or a minus sign that is hard to make out in the image. The notation rule still \
-decides the form of raised and lowered text, so a stored 82 for a printed 8² is \
-written 8². Never copy stored text that the image does not show."""
+Spelling guide. The page's stored lines come with the page as a spelling guide, in \
+the order the PDF stores them, which can differ from reading order. The image decides \
+what the page holds: its content, layout and reading order, the order of the letters \
+in each word, how many symbols there are, and which text is raised or lowered. For \
+text the image shows, the guide decides which letter, digit, punctuation mark or \
+symbol each character is, such as an accent, a look-alike letter or a minus sign that \
+is hard to make out in the image. Write every symbol the image shows. A symbol the \
+stored text lacks, such as a check box, an arrow or a star drawn as a graphic, is \
+still written, with the character the image shows. The notation rule still decides \
+the form of raised and lowered text, so a stored 82 for a printed 8² is written 8². \
+Never copy stored text that the image does not show."""
 
-# The paragraph on text from the image, with the spelling guide off.
+# The paragraph on text from the image, for a request that sends no spelling guide.
 _TEXT_FROM_IMAGE = """\
 Text from the image. Read all text from the image, exactly as printed. The text a \
 PDF stores for a page can differ from what is printed, with letters out of order, \
 broken ligatures or wrong characters, so the image alone decides what the text is."""
 
-# The paragraph on text from the image, with the spelling guide on.
+# The paragraph on text from the image, for a request that sends a spelling guide.
 _TEXT_FROM_IMAGE_WITH_GUIDE = """\
 Text from the image. Read all text from the image, exactly as printed. The text a \
 PDF stores for a page can differ from what is printed, with letters out of order, \
@@ -460,28 +465,28 @@ def _page_text(context: PageContext, *, guide: Sequence[str]) -> list[str]:
     return sections
 
 
-def _rules(context: PageContext) -> str:
+def _rules(context: PageContext, *, guided: bool) -> str:
     """Write the rules an extraction follows, which both models get.
 
     Parameters
     ----------
     context
-        The page's context: how many pages before and after the page each request
-        shows, and whether the spelling guide is on. With no neighboring pages the
-        rules have no paragraph on them. With the guide on, the paragraphs on hints
-        and on text from the image say the guide may come with the page, and the
-        rules end with the guide's own paragraph.
+        The page's context, for how many pages before and after the page each
+        request shows. With no neighboring pages the rules have no paragraph on them.
+    guided
+        Whether the request sends a spelling guide. With one, the paragraphs on hints
+        and on text from the image say the guide comes with the page, and the rules
+        end with the guide's own paragraph. Without one, the rules are those of a run
+        with ``advanced.extraction.spelling_guide`` off and never name the guide.
 
     Returns
     -------
     str
-        The rules, the same for every page of a run.
+        The rules, the same for every page of a run that sends a guide, and for
+        every page that sends none.
     """
 
-    paragraphs = [
-        _RULES_FIRST,
-        _HINTS_WITH_GUIDE if context.spelling_guide else _HINTS,
-    ]
+    paragraphs = [_RULES_FIRST, _HINTS_WITH_GUIDE if guided else _HINTS]
     if context.neighbor_pages:
         paragraphs.append(
             f"Neighboring pages. {_NEIGHBORS_SHOWN[context.neighbor_pages]} The text "
@@ -492,7 +497,7 @@ def _rules(context: PageContext) -> str:
             "or box from a neighboring page."
         )
     paragraphs.append(_RULES_LAST)
-    if context.spelling_guide:
+    if guided:
         paragraphs.extend([_TEXT_FROM_IMAGE_WITH_GUIDE, _SPELLING_GUIDE])
     else:
         paragraphs.append(_TEXT_FROM_IMAGE)
@@ -580,20 +585,22 @@ def extract_page(context: PageContext, *, guide: Sequence[str]) -> PromptPair:
         The page's context.
     guide
         The page's spelling guide, from `pydelity.extracting.text_layer.guide_lines`;
-        empty when the guide does not apply to the page.
+        empty when the guide does not apply to the page. The instructions have the
+        guide's rules only when it holds lines.
 
     Returns
     -------
     PromptPair
-        The instructions, the same for every page of a run, and the text sent with
-        the page image, which ends by saying which image is the page to extract.
+        The instructions, the same for every page of a run that sends a guide, and
+        for every page that sends none, and the text sent with the page image, which
+        ends by saying which image is the page to extract.
     """
 
     system_message = (
         "You read one page of a PDF from an image of it and give everything on the "
         "page as items in reading order. The image is the source of truth: give "
         "exactly what is on the page.\n\n"
-        f"{_rules(context)}\n\n{_labels(context.labels)}\n\n"
+        f"{_rules(context, guided=bool(guide))}\n\n{_labels(context.labels)}\n\n"
         "Your answer is checked by code for form and consistency, and you will be "
         "told what the checks found if one fails."
     )
@@ -657,15 +664,16 @@ def verify_page(
         `pydelity.extracting.validators.run_checks`.
     guide
         The page's spelling guide, from `pydelity.extracting.text_layer.guide_lines`;
-        empty when the guide does not apply to the page.
+        empty when the guide does not apply to the page. The instructions have the
+        guide's rules only when it holds lines.
 
     Returns
     -------
     PromptPair
-        The instructions, the same for every page of a run, and the text sent with
-        the page image: the page's details, the extraction, the checks it still
-        fails, its differences from the hints, and which image is the page to
-        extract.
+        The instructions, the same for every page of a run that sends a guide, and
+        for every page that sends none, and the text sent with the page image: the
+        page's details, the extraction, the checks it still fails, its differences
+        from the hints, and which image is the page to extract.
     """
 
     system_message = (
@@ -674,7 +682,7 @@ def verify_page(
         "someone else's work and correcting it where it is wrong.\n\n"
         f"{_REVIEW}\n\n{_VERDICT}\n\n"
         f"The rules the extraction follows, which a correction follows too:\n\n"
-        f"{_rules(context)}\n\n{_labels(context.labels)}"
+        f"{_rules(context, guided=bool(guide))}\n\n{_labels(context.labels)}"
     )
     sections = [
         *_page_text(context, guide=guide),

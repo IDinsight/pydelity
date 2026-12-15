@@ -7,8 +7,8 @@ Cycle: investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b
 
 `Cycle`: `investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
-`NONE`
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -19,8 +19,12 @@ Cycle: investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b
 - `Request`: fix 22 of the 23 issues in `artifacts/issues_to_fix.md` (all but
   issue 15), as scoped in `AC-001` to `AC-037`, and keep an answer that a check
   sent back when the model gives the same non-strict failures again, as scoped
-  in `AC-038` to `AC-043`; both as designed in the technical design. Paths below
-  are under `src/pydelity/` unless they start with another top folder.
+  in `AC-038` to `AC-043`; and fix issues 24 to 27 (symbols the stored text
+  lacks, guide rules only for pages with guide lines, the whole-text field for
+  any text split by language, the full-width row in the schema prompt, and
+  projection on OpenAI), as scoped in `AC-044` to `AC-049`; all as designed in
+  the technical design. Paths below are under `src/pydelity/` unless they start
+  with another top folder.
 
 ## Build Steps
 
@@ -724,7 +728,7 @@ Run from the repository root on `b25d8b0` plus the uncommitted changes to
 ### DEV-010 — Domain schema prompt rules
 
 `Status`: `DONE` `Depends On`: `NONE` `Acceptance`:
-`AC-021, AC-022, AC-024, AC-025, AC-026, AC-027`
+`AC-021, AC-022, AC-026, AC-027`
 
 **Goal**
 
@@ -1968,10 +1972,177 @@ The user approved the labels "kept as the model gave it" for `model_kept` and
   projecting ones and uses "the answer given at the last allowed attempt" in all
   of them.
 
+### DEV-022 — Guide rules only with guide lines; every printed symbol written
+
+`Status`: `DONE` `Depends On`: `DEV-005` `Acceptance`: `AC-044, AC-045`
+
+**Goal**
+
+Page extraction's rules come from whether a request sends guide lines, not from
+the setting, and the spelling-guide paragraph says to write every symbol the
+image shows, also one the stored text lacks.
+
+**Affected Area**
+
+`extracting/prompts.py`: `_rules` takes whether guide lines are sent, and
+`extract_page` and `verify_page` pass it from their `guide` list; the guide-on
+"Hints", "Text from the image" and "Spelling guide" paragraphs say the guide
+comes with the page rather than "when its stored text is readable"; the symbol
+sentence in the guide paragraph; the module, `_rules`, `extract_page` and
+`verify_page` docstrings say the instructions are the same for every page that
+gets a guide and for every page that gets none. `extracting/extraction.py`:
+`request_sizes` builds a guided page's prompts with the guide's rules and
+section heading. `extracting/llm.py`: the module docstring says the instructions
+take one of these two forms.
+
+**Expected Outcome**
+
+- A request that sends no guide lines (a page rated `none` or `garbled`, or one
+  with nothing left after sanitizing) gets the same system message as with the
+  setting off, for the extractor and the verifier, and no paragraph names the
+  spelling guide. The scanned `irs_form_1040a_1965_scan.pdf` gets the guide-off
+  rules with the setting on.
+- A request that sends guide lines gets the guide paragraph, which still keeps
+  the image's say over how many symbols there are and the stored character for a
+  symbol the guide holds, and now also says every symbol the image shows is
+  written when the stored text lacks it, naming a check box, an arrow and a star
+  drawn as a graphic.
+- After the survey, the estimate sizes a page the guide applies to with the
+  guide's rules and section heading plus its measured `text.chars`, and every
+  other page with the guide-off rules. Before the survey the estimate keeps its
+  flat allowance plus `text.chars`, since no prompt can be built yet.
+- The user message is unchanged. `PROMPT_VERSION` stays at 1.
+
+**Self-Check**
+
+`uv run --locked pytest tests/pydelity/extracting`; `just lint-python`; doctests
+of the changed modules; the extractor's and verifier's system messages printed
+for a page with guide lines and a page without, with the setting on and off,
+compared with the current text; the estimate for a guided page and an unguided
+page before and after the change. Tests that assert the old rule text or the old
+estimate are listed for Tester.
+
+Run from the repository root on `6135156` plus the uncommitted changes to
+`src/pydelity/extracting/prompts.py`, `extracting/extraction.py` and
+`extracting/llm.py`. The sandbox blocks uv's and prek's caches, so pytest and
+the scripts ran with `.venv/bin/` directly (the environment `uv sync --locked`
+made), and `just lint` ran outside the sandbox.
+
+- `.venv/bin/pytest tests/pydelity/extracting -q`: 78 passed, 2 failed. Both are
+  `test_extraction.py::test_each_page_request_sends_its_page_between_its_neighbors_and_own_instructions[anthropic]`
+  and `[openai]`, which assert the old opening "Spelling guide. When a page's
+  stored text" (line 1478). For Tester. With the changes stashed, 80 passed.
+- `.venv/bin/pytest tests/pydelity/costs tests/pydelity/pipeline tests/pydelity/verifying -n auto -q`:
+  111 passed.
+- `.venv/bin/pytest --doctest-modules` on the three changed modules: 5 passed.
+- `just lint`: exit 0. The 21 reference pages are regenerated and formatted with
+  no change, markdownlint, ruff, `ty` ("All checks passed!"), interrogate 100%
+  with the badge unchanged, and zizmor (no findings).
+- Extractor and verifier messages rebuilt from the saved page contexts in
+  `pydelity-output/` (with the fixture PDFs' stored lines), with the setting on
+  and off, before (changes stashed) and after:
+  - `irs_form_1040a_1965_scan.pdf` pages 0 and 1 (`none`, no guide lines): with
+    the setting on, both system messages now equal the setting-off ones and no
+    paragraph names the spelling guide. Before, they held both guide paragraphs.
+  - `irs_form_1040_1950.pdf` pages 0 to 3 and `irs_form_w9.pdf` pages 0 to 5
+    (`good`, 50 to 1,272 guide lines): with the setting on, the system messages
+    change only in the "Hints" paragraph (now "and a spelling guide") and the
+    guide paragraph (now opening "The page's stored lines come with the page"
+    and holding "Write every symbol the image shows. A symbol the stored text
+    lacks, such as a check box, an arrow or a star drawn as a graphic, is still
+    written, with the character the image shows.").
+  - Every user message, and every message with the setting off, is unchanged.
+- Estimate from the saved surveys, extractor and verifier characters, after the
+  survey: the scan's page 0 with the setting on goes from 20,357 and 24,366 to
+  the setting-off 19,449 and 23,458. `irs_form_w9.pdf` page 0 with the setting
+  on goes from 27,882 and 31,891 to 28,156 and 32,165, the guide's section
+  heading and symbol sentence now counted. Setting-off sizes and every size
+  before the survey are unchanged.
+- `PROMPT_VERSION` stays 1. `git diff -U0 src` grepped for process words: none.
+
+**Implementation Notes**
+
+- `_rules` takes `guided`, which `extract_page` and `verify_page` set from their
+  `guide` list. `request_sizes` passes a one-line stand-in guide for a page the
+  guide applies to, so its prompts carry the guide's rules and section heading,
+  and adds the page's measured text for the lines.
+
+### DEV-023 — Schema prompt: full-width row and whole-text field
+
+`Status`: `PENDING` `Depends On`: `DEV-010` `Acceptance`: `AC-046, AC-047`
+
+**Goal**
+
+The proposal's design rules give the full-width row as the exception to the
+repeat rule and widen the whole-cell field to any text a record splits by
+language.
+
+**Affected Area**
+
+`proposing/prompts.py` (`proposer_instructions`: the "Table rows" and "Text
+printed more than once" paragraphs).
+
+**Expected Outcome**
+
+- "Table rows" keeps its three rules and adds, after the repeat rule, that a row
+  whose only cell spans the whole table, such as a group label, stays one cell,
+  in the words of projection's `_TABLE_ROWS`. Its closing sentence asks for
+  every one of these rules, the full-width row named, in the description of the
+  rows or their cells. Projection's `_TABLE_ROWS` is unchanged.
+- "Text printed more than once" asks, wherever a record gives a text one field
+  per language, such as a table cell or a figure's text, for a field for the
+  whole text as printed, for text whose languages cannot each be copied as one
+  unbroken stretch, such as lines that alternate between languages. That field
+  alone may hold more than one language, and its description says to fill it
+  only when the fields per language cannot hold the text. No other sentence of
+  the paragraph changes.
+- The mapping prompt and every other prompt are unchanged. `PROMPT_VERSION`
+  stays at 1.
+
+**Self-Check**
+
+`uv run --locked pytest tests/pydelity/proposing`; `just lint-python`;
+`proposer_instructions(None)` printed and both paragraphs read beside
+projection's `_TABLE_ROWS`. Tests that assert the old paragraph text are listed
+for Tester.
+
+### DEV-024 — Projection asks OpenAI for answers without strict mode
+
+`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-049`
+
+**Goal**
+
+`structured_output` takes a keyword-only `strict`, and the projector's and the
+projection verifier's agents pass `strict=False`, so OpenAI accepts the window
+answer's free-form value.
+
+**Affected Area**
+
+`providers/factory.py` (`structured_output` signature and docstring),
+`projecting/agents.py` (the projector's and the verifier's `output_type`, and
+the module docstring if it describes the output request).
+
+**Expected Outcome**
+
+- For an OpenAI model, both projection agents ask for `NativeOutput` with
+  `strict` false, and the `response_format` pydantic-ai builds for them carries
+  `strict: false`. The other twelve agents pass nothing and ask for the same
+  output as before. Anthropic's prompted output is unchanged and ignores
+  `strict`.
+- No request is sent to show this.
+
+**Self-Check**
+
+`uv run --locked pytest tests/pydelity/projecting tests/pydelity/providers`;
+`just lint-python`; a script that builds every agent for an OpenAI and an
+Anthropic model with a placeholder key and prints each agent's output type and
+`strict`, and the `response_format` pydantic-ai maps for `WindowAnswer` and
+`WindowVerifierVerdict`, without calling the API.
+
 ### DEV-017 — Whole-tree lint and test pass
 
-`Status`: `DONE` `Depends On`:
-`DEV-001, DEV-002, DEV-003, DEV-004, DEV-005, DEV-006, DEV-007, DEV-008, DEV-009, DEV-010, DEV-011, DEV-012, DEV-013, DEV-014, DEV-015, DEV-016, DEV-018, DEV-019, DEV-020, DEV-021`
+`Status`: `PENDING` `Depends On`:
+`DEV-001, DEV-002, DEV-003, DEV-004, DEV-005, DEV-006, DEV-007, DEV-008, DEV-009, DEV-010, DEV-011, DEV-012, DEV-013, DEV-014, DEV-015, DEV-016, DEV-018, DEV-019, DEV-020, DEV-021, DEV-022, DEV-023, DEV-024`
 `Acceptance`: `AC-036`
 
 **Goal**
@@ -2083,6 +2254,9 @@ docstring and badge:
   (`pytest --doctest-modules src`): 100 passed, 1 skipped.
 - The diff holds only the docstring and the badge; no process words.
 
+Reopened during the current recovery frame 1: the runs above come before DEV-022
+to DEV-024, and the whole tree must pass again with them.
+
 **Implementation Notes**
 
 - The only code change in this step is `_keep`'s docstring.
@@ -2132,3 +2306,16 @@ docstring and badge:
   unchanged by the corrections, and no identifier was added or retired. Tester
   reruns for `AC-030` (and the coverage design wording for `AC-033` and
   `AC-034`) before Reviewer resumes.
+- Reconciled during the current recovery frame 1 (from final review, findings
+  `.standards/docs/reviews/investigate-and-fix-the-23-issues-in-20261213T224159Z-7bcaf92b/final-deliverable.md#F-001`
+  and `#F-002`, and the user's rework adding issues 24 to 27), as a downstream
+  rerun after Scoper added `AC-044` to `AC-049` and retired `AC-024` and
+  `AC-025` (commit `367a468`) and Architect added build steps 12 to 14 (commit
+  `6135156`). DEV-022, DEV-023 and DEV-024 are new, one per build step. DEV-010
+  drops the retired `AC-024` and `AC-025`; the rules it built are the base
+  DEV-023 extends. DEV-014 is unchanged: projection's `_TABLE_ROWS` already
+  holds the full-width row. DEV-017 is reopened, since the whole tree must pass
+  again with the new steps. Every other step is unchanged. New steps change
+  implementation, so the plan is `PROPOSED` for approval, with the user style
+  still locked as `tony`. The new steps add no setting, field, hint, issue or
+  file, so no name needs approval.
