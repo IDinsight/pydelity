@@ -33,6 +33,14 @@ item has:
   is checked; and for a figure, any text printed inside it, a description of
   what it shows and an image of it in `figures/`
 
+Page extraction's instructions ask the model to write every symbol the image
+shows, with the character the image shows, such as a check box, an arrow, a
+pointer or a star drawn as a graphic. This holds on every page, with or without
+the [spelling guide](#the-spelling-guide). Drawn lines and rules, such as the
+line above footnotes, are left out. A field's `prompt`, its printed label or
+question, keeps the symbols printed with it, such as a pointer to the entry
+space.
+
 A figure's `language` is the language of the text printed inside it. Its
 description has its own language in `description_language`, the language the
 model wrote the description in. The two can differ, such as an Arabic
@@ -263,11 +271,11 @@ which text is raised or lowered. For text the image shows, the guide decides
 which letter, digit, punctuation mark or symbol each character is, such as an
 accent, a hyphen, a look-alike letter or a minus sign that is hard to make out
 in the image. A symbol the PDF stores twice is written once when the image shows
-it once. Every symbol the image shows is written, even when the stored text
-lacks it, such as a check box, an arrow or a star drawn as a graphic. It takes
-the character the image shows. The [notation rules](#notation-and-ruby) still
-decide the form of raised and lowered text, so a stored 82 for a printed 8² is
-written 8². The model never copies stored text that the image doesn't show.
+it once. A symbol the stored text lacks, such as a check box, an arrow or a star
+drawn as a graphic, is still written, with the character the image shows. The
+[notation rules](#notation-and-ruby) still decide the form of raised and lowered
+text, so a stored 82 for a printed 8² is written 8². The model never copies
+stored text that the image doesn't show.
 
 The guide is on by default. Turn it off when a PDF stores wrong letters in text
 that still looks readable, such as a font whose characters don't match its

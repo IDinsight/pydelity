@@ -158,12 +158,12 @@ one field with different texts:
   language printed in a top-level section of its own, such as a chapter printed
   once in each language, gets its own record or object, since projection may
   fill separate sections in separate requests and can't pair their records.
-- Where a record gives a text one field per language, such as a table cell or a
-  figure's text, it also gives a field for the whole text as printed. It is for
-  text whose languages can't each be copied as one unbroken stretch, such as
-  lines that alternate between languages. Only that field may hold more than one
-  language, and its description says to fill it only when the fields per
-  language can't hold the text.
+- Where a record gives a text one field per language, such as a heading, a
+  title, a label, a table cell or a figure's text, it also gives a field for the
+  whole text as printed. It is for text whose languages can't each be copied as
+  one unbroken stretch, such as lines that alternate between languages. Only
+  that field may hold more than one language, and its description says to fill
+  it only when the fields per language can't hold the text.
 - When the PDF prints one value in more than one place, the field's description
   says which printed place fills it and whether a printed label before or around
   the value is part of it. The value still has a field in each record type it
