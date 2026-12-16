@@ -653,7 +653,7 @@ editable install).
 
 ### DEV-008 — `document.json` carries runs and fills through copies and joins
 
-`Status`: `PENDING` `Depends On`: `DEV-006` `Acceptance`: `AC-008`, `AC-009`
+`Status`: `DONE` `Depends On`: `DEV-006` `Acceptance`: `AC-008`, `AC-009`
 
 **Goal**
 
@@ -677,6 +677,57 @@ styled page files and prints the joined `Text` and its runs; no spending.
 
 Full test suite, `ruff`, `ty`, `just lint`, the scratch run, and the HTML report
 on its output.
+
+Evidence (2026-12-16, working directory the repository root, on `d0eb14b`, plus
+this step's changes; `src` on `PYTHONPATH` since the sandbox cannot rebuild the
+editable install).
+
+- Changes: `assembling/schemas.py` adds `Text.styles` (runs, empty when
+  unstyled), `UnitCell.fill` (its first source cell's fill, `None` when the
+  first source is not a table cell) and `DocumentContainer.fill` (its first page
+  container's fill). `assembling/chains.py`: `_text` and `_optional_text` take
+  the runs; items, list entries, table cells, field prompts, values and options,
+  and the text inside a figure copy theirs, and a figure's description gets
+  none. `ChainContext.text` returns a `StyledText`, and `_join`,
+  `_without_blank_lines` and `_joined_text` work on it with `StyledText.strip`,
+  `slice` and `join`, so chain slots, cell joins and `continuing_cells` all keep
+  runs. `ChainContext.fill` gives a cell reference's fill for an answer's cells;
+  copied rows keep fills through `_table`; `merge_containers` copies the first
+  page container's fill. `translating/translation.py` gives `_target_text` (a
+  translation made a text for its plain version) no runs until translations
+  carry styles.
+- Scratch run (`styled_joins.py`, the stand-in on blank pages with page answers
+  that carry pieces and fills, a verdict and a chain answer per case, no
+  spending), each run `completed` with `report.html` written and no issues.
+  `The note says urgent car-` with two trailing spaces (bold from `urgent`,
+  spaces included) and `ries on, in red.` after two leading spaces (spaces and
+  `ries` bold, `red` `#FF0000`) dehyphenate into
+  `The note says urgent carries on, in red.` with bold `(14, 28)` over
+  `urgent carries` and `#ff0000` at `(36, 39)`; the box across the break,
+  `#D9EAD3` then `#FFF2CC`, is one container with fill `#d9ead3`. A list entry
+  `Bring the` plus a trailing space (bold `the` and the space) carried on with
+  `space` into `form signed` after a leading space gives bold `(6, 14)` over
+  `the form` when `form` is bold, and `(6, 9)` over `the` alone when it is not.
+  Code `for item in items:` (italic, with its line break) joined by `newline` to
+  a later piece starting with two blank lines, then `total += item` indented
+  eight spaces (bold `total`), gives the two lines with the indentation kept,
+  italic `(0, 18)` and bold `(27, 32)`. A week label `Week 1` (bold, `#F4B6C2`)
+  going on past the break into `(cont.)` (bold, `#FFF2CC`) with `space` is one
+  cell `Week 1 (cont.)`, bold `(0, 14)`, fill `#f4b6c2`; the copied header row
+  keeps `#d9ead3` and its bold `Week`, and an italic `Number` in a copied row
+  keeps `(0, 6)`. A field copied whole keeps its prompt's bold `1.`, its value's
+  `#0000ff` and its first option's bold, and a figure's underlined `Income`
+  keeps `(0, 6)` while its description has none.
+- `scripts/generate_reference_docs.py`, run in a scratch copy: writes 21 pages;
+  `document-json.md` lists `styles`, `UnitCell.fill` and
+  `DocumentContainer.fill`.
+- `pytest` (whole suite): 220 passed, 341 failed, 28 errors, the same as after
+  DEV-007. In the DEV-007 scratch copy of `tests/`: 484 passed, 101 failed, the
+  same tests as after DEV-007. No test builds a `Text`, `UnitCell` or
+  `DocumentContainer` by hand.
+- Doctests in `src`: 122 passed, 1 skipped. `ruff check`, `ruff format --check`,
+  `ty check examples scripts src`: passed. `interrogate src`: 100%.
+  `markdownlint-cli2` on the changed Markdown: passed.
 
 ---
 
@@ -906,6 +957,11 @@ on its output.
   (verifiers, page extraction, outputs) need the two new ones;
   `just docs-reference` brings them into `extraction-checks.md` and the `check`
   lists.
+- For Tester (DEV-008): `Text` needs `styles`, and `UnitCell` and
+  `DocumentContainer` need `fill`, in any hand-built `document.json` data.
+- For Documenter (DEV-008): the guides that describe `document.json`'s `Text`,
+  cells and containers (assembly, outputs) need `styles` and `fill`;
+  `just docs-reference` brings them into `document-json.md`.
 - Developer does not edit tests. Tests of replaced contracts (hand-built
   answers, page files and `Text` objects) fail until Tester updates them.
 - No step spends the user's API keys. `AC-028` and `AC-029` are real runs for

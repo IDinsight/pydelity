@@ -18,7 +18,10 @@ texts by the verdicts' joins, or by the slot's separator where no verdict joins 
 Where two texts meet, the earlier text loses its trailing whitespace and the later
 text its leading whitespace. A ``newline`` join removes only the later text's blank
 lines before its first line with content, so code keeps that line's indentation. No
-other character of a copied text changes.
+other character of a copied text changes. Each style run stays on its characters, and
+a space or line break that a join adds takes the style of the characters on both sides
+when the two have the same style. A table cell keeps the fill of its first source cell,
+and a document container the fill of its first page container.
 
 A chain whose request with every page is too long for the model is joined in windows
 of pages, each starting on the page where the one before it ends. A window's answer
@@ -69,6 +72,7 @@ from pydelity.extracting.schemas import (
     TableCell,
 )
 from pydelity.review import ReviewIssue
+from pydelity.styles import StyledText, StyleRun
 from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
 from pydelity.verifying.schemas import (
     BreakVerdict,
@@ -312,7 +316,7 @@ def _answer_entry(slot: Slot, *, context: "ChainContext", entry_id: str) -> Unit
         level=level,
         marker=marker,
         sources=[_source(reference) for reference in references],
-        text=_text("", language=context.items[first.item][1].language)
+        text=_text("", language=context.items[first.item][1].language, styles=())
         if text is None
         else text,
     )
@@ -333,7 +337,8 @@ def _answer_table(table: TableAnswer, *, context: "ChainContext") -> UnitTable:
     UnitTable
         The table, with the answer's header rows and spans. A copied row keeps its
         cells and spans as extracted. Each cell lists the figures the answer gives,
-        then those page extraction placed in the page cells it holds.
+        then those page extraction placed in the page cells it holds, and keeps the
+        fill of its first source cell.
     """
 
     rows = []
@@ -357,6 +362,9 @@ def _answer_table(table: TableAnswer, *, context: "ChainContext") -> UnitTable:
                             *_placed_in(cell.sources, context=context),
                         ]
                     ],
+                    fill=context.fill(context.reference(cell.sources[0]))
+                    if cell.sources
+                    else None,
                     row_span=cell.row_span,
                     sources=[
                         _source(context.reference(source)) for source in cell.sources
@@ -805,7 +813,7 @@ def _entries(item: Item, *, page_index: int, unit_id: str) -> list[UnitEntry] | 
                     row=None,
                 )
             ],
-            text=_text(entry.text, language=item.language),
+            text=_text(entry.text, language=item.language, styles=entry.styles),
         )
         for position, entry in enumerate(item.entries, start=1)
     ]
@@ -832,9 +840,16 @@ def _field(item: Item) -> UnitField | None:
         checked=field.checked,
         field_type=field.field_type,
         fillable_name=field.fillable_name,
-        options=[_text(option, language=item.language) for option in field.options],
-        prompt=_optional_text(field.prompt, language=item.language),
-        value=_optional_text(field.value, language=item.language),
+        options=[
+            _text(option, language=item.language, styles=styles)
+            for option, styles in zip(field.options, field.option_styles, strict=True)
+        ],
+        prompt=_optional_text(
+            field.prompt, language=item.language, styles=field.prompt_styles
+        ),
+        value=_optional_text(
+            field.value, language=item.language, styles=field.value_styles
+        ),
     )
 
 
@@ -875,8 +890,8 @@ def _figure(item: Item) -> UnitFigure | None:
     -------
     UnitFigure | None
         The figure, or ``None`` when the item has none. Its description is in the
-        figure's ``description_language``, and the text inside it in the item's
-        ``language``.
+        figure's ``description_language`` and has no style, and the text inside it is
+        in the item's ``language``.
     """
 
     figure = item.figure
@@ -884,8 +899,10 @@ def _figure(item: Item) -> UnitFigure | None:
         return None
     return UnitFigure(
         crop=figure.crop,
-        description=_text(figure.description, language=figure.description_language),
-        text=_optional_text(figure.text, language=item.language),
+        description=_text(
+            figure.description, language=figure.description_language, styles=()
+        ),
+        text=_optional_text(figure.text, language=item.language, styles=figure.styles),
     )
 
 
@@ -1020,7 +1037,7 @@ def _item_unit(
         section_path=[],
         section_path_text=[],
         table=_table(item.table, item=item, page_index=page_index, placed=placed),
-        text=_optional_text(item.text, language=item.language),
+        text=_optional_text(item.text, language=item.language, styles=item.styles),
     )
 
 
@@ -1070,8 +1087,8 @@ def _items_inside(
 
 
 def _join(
-    earlier: str | None, later: str | None, *, how: TextJoin | None
-) -> str | None:
+    earlier: StyledText | None, later: StyledText | None, *, how: TextJoin | None
+) -> StyledText | None:
     r"""Join two texts, removing the whitespace where they meet.
 
     The earlier text loses its trailing whitespace. For ``space``, ``no_space`` and
@@ -1079,6 +1096,11 @@ def _join(
     loses only its blank lines before its first line with content, so that line
     keeps its indentation. Nothing goes between the two when either is empty after
     that.
+
+    Each run stays on its characters. A run on removed whitespace or a removed hyphen
+    loses those characters, and the later text's runs move with it. An added space
+    or line break takes the style of the characters on both sides when the two have
+    the same style, and no style otherwise.
 
     Parameters
     ----------
@@ -1095,29 +1117,50 @@ def _join(
 
     Returns
     -------
-    str | None
+    StyledText | None
         The joined text; the other text alone when one side has none; ``None`` when
         neither has any.
 
     Examples
     --------
-    >>> _join("for item in items:\n", "\n        total += item", how="newline")
+    >>> _join(
+    ...     StyledText("for item in items:\n"),
+    ...     StyledText("\n        total += item"),
+    ...     how="newline",
+    ... ).text
     'for item in items:\n        total += item'
-    >>> _join("infor-\n", "  mation", how="dehyphenate")
-    'information'
+    >>> bold = StyleRun(
+    ...     bold=True,
+    ...     color=None,
+    ...     end=6,
+    ...     italic=False,
+    ...     start=0,
+    ...     strikethrough=False,
+    ...     underline=False,
+    ... )
+    >>> joined = _join(
+    ...     StyledText("infor-\n", (bold,)),
+    ...     StyledText("  mation", (bold.model_copy(update={"end": 8}),)),
+    ...     how="dehyphenate",
+    ... )
+    >>> joined.text, [(run.start, run.end) for run in joined.runs]
+    ('information', [(0, 11)])
     """
 
     if earlier is None or later is None:
         return later if earlier is None else earlier
     if how is None:
-        return earlier + later
-    head = earlier.rstrip()
-    tail = _without_blank_lines(later) if how == "newline" else later.lstrip()
+        return StyledText.join([earlier, later], separator="")
+    head = earlier.strip(leading=False)
+    tail = (
+        _without_blank_lines(later) if how == "newline" else later.strip(trailing=False)
+    )
     if how == "dehyphenate":
-        return (head[:-1] if head.endswith(_HYPHENS) else head) + tail
-    if not head or not tail:
-        return head + tail
-    return head + _SEPARATORS[how] + tail
+        if head.text.endswith(_HYPHENS):
+            head = head.slice(end=-1)
+        return StyledText.join([head, tail], separator="")
+    separator = _SEPARATORS[how] if head.text and tail.text else ""
+    return StyledText.join([head, tail], separator=separator)
 
 
 def _joined_text(
@@ -1142,8 +1185,8 @@ def _joined_text(
     Returns
     -------
     Text | None
-        The text, in the language of the first source's item, or ``None`` when no
-        source has text.
+        The text with its sources' runs, from `_join`, in the language of the first
+        source's item, or ``None`` when no source has text.
     """
 
     references = [context.reference(source) for source in sources]
@@ -1153,12 +1196,16 @@ def _joined_text(
         how: TextJoin | None = separator
         if (earlier, later) in context.joins:
             how = context.joins[earlier, later]
-            if how is None and joined and text:
+            if how is None and joined and joined.text and text and text.text:
                 how = separator or "space"
         joined = _join(joined, text, how=how)
     if joined is None:
         return None
-    return _text(joined, language=context.items[references[0].item][1].language)
+    return _text(
+        joined.text,
+        language=context.items[references[0].item][1].language,
+        styles=joined.runs,
+    )
 
 
 def _left_out(
@@ -1361,7 +1408,9 @@ def _offered_figures(items: Collection[str], *, page: PageFile) -> list[str]:
     return offered
 
 
-def _optional_text(text: str | None, *, language: str | None) -> Text | None:
+def _optional_text(
+    text: str | None, *, language: str | None, styles: Sequence[StyleRun]
+) -> Text | None:
     """Wrap a string of the document's words that may be absent.
 
     Parameters
@@ -1370,6 +1419,8 @@ def _optional_text(text: str | None, *, language: str | None) -> Text | None:
         The words as printed, or ``None``.
     language
         The BCP-47 tag of their language, or ``None``.
+    styles
+        The runs of ``text``.
 
     Returns
     -------
@@ -1377,7 +1428,7 @@ def _optional_text(text: str | None, *, language: str | None) -> Text | None:
         The text, or ``None`` when ``text`` is ``None``.
     """
 
-    return None if text is None else _text(text, language=language)
+    return None if text is None else _text(text, language=language, styles=styles)
 
 
 def _outline_ancestors(unit_id: str, *, parents: Mapping[str, str | None]) -> list[str]:
@@ -1795,8 +1846,8 @@ def _table(
     Returns
     -------
     UnitTable | None
-        The table, each cell listing the figures placed in it, or ``None`` when the
-        item has none.
+        The table, each cell listing the figures placed in it and keeping its text's
+        runs and its fill, or ``None`` when the item has none.
     """
 
     if table is None:
@@ -1812,6 +1863,7 @@ def _table(
                 UnitCell(
                     col_span=cell.col_span,
                     figures=shown.get((row, position), []),
+                    fill=cell.fill,
                     row_span=cell.row_span,
                     sources=[
                         Source(
@@ -1822,7 +1874,9 @@ def _table(
                             row=row,
                         )
                     ],
-                    text=_optional_text(cell.text, language=item.language),
+                    text=_optional_text(
+                        cell.text, language=item.language, styles=cell.styles
+                    ),
                 )
                 for position, cell in enumerate(cells)
             ]
@@ -1859,7 +1913,7 @@ def _table_texts(table: UnitTable, change: Callable[[Text], Text]) -> UnitTable:
     return table.model_copy(update={"rows": rows})
 
 
-def _text(text: str, *, language: str | None) -> Text:
+def _text(text: str, *, language: str | None, styles: Sequence[StyleRun]) -> Text:
     """Wrap a string of the document's words, with no plain version or translation.
 
     Parameters
@@ -1868,6 +1922,8 @@ def _text(text: str, *, language: str | None) -> Text:
         The words as printed.
     language
         The BCP-47 tag of their language, or ``None``.
+    styles
+        The runs of ``text``.
 
     Returns
     -------
@@ -1878,6 +1934,7 @@ def _text(text: str, *, language: str | None) -> Text:
     return Text(
         language=language,
         plain=None,
+        styles=list(styles),
         text=text,
         translation=None,
         translation_plain=None,
@@ -2027,7 +2084,7 @@ def _unit_references(unit: ChainUnit) -> list[str]:
     return references
 
 
-def _without_blank_lines(text: str) -> str:
+def _without_blank_lines(text: StyledText) -> StyledText:
     r"""Remove the blank lines before a text's first line with content.
 
     Lines are split as `str.splitlines` splits them. The first line with a character
@@ -2040,21 +2097,22 @@ def _without_blank_lines(text: str) -> str:
 
     Returns
     -------
-    str
-        The text from its first line with content, or an empty string when it has no
-        such line.
+    StyledText
+        The text from its first line with content, its runs moved with it, or an
+        empty text when it has no such line.
 
     Examples
     --------
-    >>> _without_blank_lines("\n  \n    return total\n")
+    >>> _without_blank_lines(StyledText("\n  \n    return total\n")).text
     '    return total\n'
     """
 
-    lines = text.splitlines(keepends=True)
-    for index, line in enumerate(lines):
+    start = 0
+    for line in text.text.splitlines(keepends=True):
         if line.strip():
-            return "".join(lines[index:])
-    return ""
+            return text.slice(start=start)
+        start += len(line)
+    return text.slice(start=len(text.text))
 
 
 class Reference(NamedTuple):
@@ -2486,6 +2544,25 @@ class ChainContext:
             entry for entry in item.entries or [] if entry.id == reference.entry
         )
 
+    def fill(self, reference: Reference) -> str | None:
+        """Give the color printed behind a table cell.
+
+        Parameters
+        ----------
+        reference
+            The reference.
+
+        Returns
+        -------
+        str | None
+            The cell's fill as the page file gives it, or ``None`` when the cell has
+            none or the reference is not to a table cell.
+        """
+
+        if reference.row is None or reference.cell is None:
+            return None
+        return _rows(self.items[reference.item][1])[reference.row][reference.cell].fill
+
     def merged_rows(self, piece: ContinuingPiece) -> tuple[int, int] | None:
         """Find the two table rows a ``merge_split_row`` piece joins into one.
 
@@ -2598,7 +2675,7 @@ class ChainContext:
             cell = earlier
         return cell
 
-    def text(self, reference: Reference) -> str | None:
+    def text(self, reference: Reference) -> StyledText | None:
         """Copy the text of a text or code item, a list entry or a table cell.
 
         Parameters
@@ -2608,16 +2685,20 @@ class ChainContext:
 
         Returns
         -------
-        str | None
-            The text as the page file gives it, or ``None`` when it has none.
+        StyledText | None
+            The text and its runs as the page file gives them, or ``None`` when it
+            has no text.
         """
 
         item = self.items[reference.item][1]
+        found: Entry | TableCell | Item = item
         if reference.entry is not None:
-            return self.entry(reference).text
-        if reference.row is not None and reference.cell is not None:
-            return _rows(item)[reference.row][reference.cell].text
-        return item.text
+            found = self.entry(reference)
+        elif reference.row is not None and reference.cell is not None:
+            found = _rows(item)[reference.row][reference.cell]
+        if found.text is None:
+            return None
+        return StyledText(runs=tuple(found.styles), text=found.text)
 
     def text_join(self, piece: ContinuingPiece) -> TextJoin | None:
         """Give the text join assembly applies to a piece's two ends.
@@ -3199,9 +3280,9 @@ def merge_containers(
     """Merge the page containers the effective verdicts link into document containers.
 
     Every page container belongs to one document container, alone or with the
-    containers it continues into. A document container takes its ID and label from
-    its first page container, and its parent is the document container of that page
-    container's parent.
+    containers it continues into. A document container takes its ID, label and fill
+    from its first page container, and its parent is the document container of that
+    page container's parent.
 
     Parameters
     ----------
@@ -3237,6 +3318,7 @@ def merge_containers(
         merged.append(
             DocumentContainer(
                 container=None if parent == ids[first.id] else parent,
+                fill=first.fill,
                 id=ids[first.id],
                 label=first.label,
                 pages=sorted({found[member][0] for member in group}),

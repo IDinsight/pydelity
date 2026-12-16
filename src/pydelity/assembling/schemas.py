@@ -3,7 +3,8 @@
 `DocumentFile` is the whole PDF as one document. Its units hold the page files' items
 in reading order, each with the pages, items, list entries and boxes it was copied
 from. Every string of the document's words is a `Text`, which keeps the text as
-printed and leaves room for a plain version and a translation.
+printed with its style runs (`pydelity.styles`) and leaves room for a plain version and
+a translation. A table cell and a box keep the color printed behind them as their fill.
 
 Page content is counted in atoms: a list entry of a list item, a cell of a table
 item, and every other item whole. A list with no entries and a table with no cells
@@ -52,6 +53,7 @@ from pydelity.review import (
     SchemaCheckName,
     TranslationCheckName,
 )
+from pydelity.styles import StyleRun
 from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
 from pydelity.verifying.schemas import BreakCheckResult, BreakPage, BreakVerdict
 
@@ -808,6 +810,10 @@ class DocumentContainer(_Output):
     container: str | None
     """The ID of the document container this one sits inside, or ``None``."""
 
+    fill: str | None
+    """The color printed behind its first page container as ``#rrggbb``, or ``None``
+    when it is the page's background."""
+
     id: str
     """The container's ID: ``c-`` and the ID of its first page container, such as
     ``c-p0003-c01``."""
@@ -1163,6 +1169,9 @@ class Text(_Output):
     """The text without the marks and notation that annotate it; ``None`` when no
     plain version is held."""
 
+    styles: list[StyleRun]
+    """The runs of ``text``; empty when it has no style."""
+
     text: str
     """The text as printed."""
 
@@ -1184,6 +1193,10 @@ class UnitCell(_Output):
     """The IDs of the figure units shown in the cell: those the chain's answer
     gives, then those page extraction placed in the page cells it holds, in reading
     order."""
+
+    fill: str | None
+    """The color printed behind its first source cell as ``#rrggbb``, or ``None``
+    when it is the page's background or its first source is not a table cell."""
 
     row_span: int
     """How many rows the cell spans: 1 for one row."""

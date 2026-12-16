@@ -702,8 +702,8 @@ def _in_language(text: Text, *, translate_to: str) -> bool:
     Examples
     --------
     >>> def text(language):
-    ...     return Text(language=language, plain=None, text="x", translation=None,
-    ...                 translation_plain=None)
+    ...     return Text(language=language, plain=None, styles=[], text="x",
+    ...                 translation=None, translation_plain=None)
     >>> _in_language(text("fr-CA"), translate_to="fr")
     True
     >>> _in_language(text("sr"), translate_to="sr-Latn")
@@ -1243,12 +1243,13 @@ def _target_text(translation: str, *, translate_to: str) -> Text:
     Returns
     -------
     Text
-        The translation as a text, with no plain version or translation.
+        The translation as a text, with no style, plain version or translation.
     """
 
     return Text(
         language=translate_to,
         plain=None,
+        styles=[],
         text=translation,
         translation=None,
         translation_plain=None,
