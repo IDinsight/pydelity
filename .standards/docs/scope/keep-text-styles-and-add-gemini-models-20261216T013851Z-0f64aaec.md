@@ -13,9 +13,10 @@ Issue 15: page extraction keeps no formatting, so meaning that a PDF prints as
 bold, italic, underline, strikethrough, text color, or the fill color of a table
 cell or box is lost before `domain.json`. IMNCI's classification charts color
 each row by urgency (pink, yellow, green) and print urgent pre-referral
-treatments in bold, and `domain.json` keeps neither. After this work those
-styles and fills come back in page files, `document.json` and `domain.json`, on
-scanned and born-digital pages alike, so a schema can use what they mean.
+treatments in bold, and `domain.json` keeps neither. After this work a run that
+turns styles and fills on gets them back in page files, `document.json` and
+`domain.json`, on scanned and born-digital pages alike, so a schema can use what
+they mean. They are off by default.
 
 Gemini: Anthropic and OpenAI are the only providers today. After this work
 `model` and `advanced.<step>.model` can name a Google Gemini model for any step,
@@ -49,6 +50,9 @@ and every step runs on the stable Gemini 4 models.
   domain schema's evidence pack and projection's windows show them, so a schema
   can hold a field for what a style means, and each copied string carries its
   own runs and fill.
+- Styles and fills are off by default, and a run turns them on (the user's
+  choice, 2026-12-16). Work items 1 to 3, `AC-028` and `AC-029` describe runs
+  with them on.
 - The Gemini models this cycle must show working are `gemini-4-neon`,
   `gemini-4-carbon` and `gemini-4-hydrogen` (the user's choice, 2026-12-15).
   `gemini-4-neon` is Gemini 4 Neon's model ID.
@@ -81,6 +85,8 @@ and every step runs on the stable Gemini 4 models.
 - Showing styles and fills in the HTML report (the user's choice, 2026-12-15).
 - Fonts, font sizes, highlighting behind words, and fills behind anything other
   than a table cell or a box.
+- Separate switches for styles and for fills, or a switch for any one step,
+  `advanced.extraction` included.
 - Styles in text the model writes on its own, such as figure descriptions and
   reasons. Plain versions and translations are the exception (`AC-010`,
   `AC-011`).
@@ -229,12 +235,12 @@ run needs the user's go-ahead and records its spend.
 - `AC-029`: A run of every step on `gemini-4-neon`, on a PDF the user chooses,
   finishes, and the user accepts its output on review.
 
-**Depends on:** 1 and 4 for `AC-028`; 1 to 4 for `AC-029`.
+**Depends on:** 1, 4 and 7 for `AC-028`; 1 to 4 and 7 for `AC-029`.
 
 ### 6. Documentation covers styles and Gemini
 
-**Intent:** Users learn what the new style data means and how to use Gemini, and
-the project's decision log stays current.
+**Intent:** Users learn what the new style data means, how to turn it on, and
+how to use Gemini, and the project's decision log stays current.
 
 **Done when:**
 
@@ -244,18 +250,49 @@ the project's decision log stays current.
 - `AC-031`: The docs explain how to name a Gemini model, which Gemini models are
   known to work, and which key to set, and every place that lists the providers
   names Gemini beside Anthropic and OpenAI.
+- `AC-038`: The docs say that styles and fills are off by default, how to turn
+  them on from the command line, the config file and Python, and that changing
+  the setting extracts pages again.
 - `AC-032`: `artifacts/decisions_and_backlog.md` records this cycle's lasting
   decisions under **Rules and decisions** and any work moved out of the cycle
   under **Postponed work**, and no longer lists this cycle's items as next-cycle
   work.
 
-**Depends on:** 1 to 5.
+**Depends on:** 1 to 5 and 7.
+
+### 7. Styles and fills are off unless a run turns them on
+
+**Intent:** Users choose for each run whether pydelity extracts styles and
+fills. A run that leaves them off neither asks a model for them nor holds them,
+and an output folder's files always match the setting that made them.
+
+**Done when:**
+
+- `AC-039`: Styles and fills are off by default. One top-level setting chooses
+  whether a run extracts them, and a run sets it from the config file, as a
+  keyword argument of the Python functions, or with a CLI option that has a
+  short form (the user's choice, 2026-12-16).
+- `AC-035`: With styles and fills off, no model request carries style runs or
+  fills, asks for them, or has instructions about them: page extraction and its
+  verifier, plain versions, translations, the domain schema and projection.
+- `AC-036`: With styles and fills off, page files, `document.json` and
+  `domain.json` hold no style runs or fills, and page extraction gives no hint
+  about styles or fills.
+- `AC-037`: A page file made with the other styles-and-fills setting is not
+  reused. A run that changes the setting extracts each page it covers again, and
+  every later step runs again on the new page files (the user's choice,
+  2026-12-16).
+
+**Depends on:** 1 to 3.
 
 ## Retired Acceptance Identifiers
 
 - `AC-001`: Retired because it said the page's answer holds runs as offsets. The
   user chose (2026-12-16) that the answer gives pieces and that the page file
   holds the offsets. Replaced by `AC-033`.
+- `AC-034`: Retired because it added a setting under `advanced.extraction`
+  beside the top-level one. The user dropped it (2026-12-16), since page
+  extraction is the only step the switch acts on. Replaced by `AC-039`.
 
 ## Assumptions
 

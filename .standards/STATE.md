@@ -1,13 +1,13 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
 `CompletionPolicy`: `FULL_DELIVERABLE` `Id`:
 `keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec` `Request`:
-`Do the two items under "Next cycle" in artifacts/decisions_and_backlog.md, after reading the whole file: its "Rules and decisions" still apply, and its "Postponed work" is out of scope unless the user adds it, except the issue 27 item on providers that take the answer schema natively, which applies to Gemini. (1) Fix issue 15: page extraction keeps no formatting, so meaning carried by color or bold is lost. Keep bold, italic, underline and strikethrough, text color, and the fill color of table cells and boxes, held as style runs with offsets into the text rather than Markdown marks, and carry them through assembly, translation, the domain schema and projection. Bring the design decisions the issue lists to the user rather than settling them. (2) Add Google's Gemini models as a third provider beside Anthropic and OpenAI, so model and advanced.<step>.model can name a Gemini model for any step. Confirm Gemini 4 Neon's exact model ID, and which Gemini models to support, from Google's docs and the pydantic-ai release in use, and tell the user if that model does not exist; the file lists where providers are wired in today and the decisions to make. Ask the user before any real run, since real runs spend the user's API keys, and before naming any new setting, CLI option, field, hint, review issue or file. The release is one minor feat: that is not marked breaking. Workflow instruction: the user explicitly started a STANDARD cycle with the FULL_DELIVERABLE completion policy.`
+`Do the two items under "Next cycle" in artifacts/decisions_and_backlog.md, after reading the whole file: its "Rules and decisions" still apply, and its "Postponed work" is out of scope unless the user adds it, except the issue 27 item on providers that take the answer schema natively, which applies to Gemini. (1) Fix issue 15: page extraction keeps no formatting, so meaning carried by color or bold is lost. Keep bold, italic, underline and strikethrough, text color, and the fill color of table cells and boxes, held as style runs with offsets into the text rather than Markdown marks, and carry them through assembly, translation, the domain schema and projection. Bring the design decisions the issue lists to the user rather than settling them. (2) Add Google's Gemini models as a third provider beside Anthropic and OpenAI, so model and advanced.<step>.model can name a Gemini model for any step. Confirm Gemini 4 Neon's exact model ID, and which Gemini models to support, from Google's docs and the pydantic-ai release in use, and tell the user if that model does not exist; the file lists where providers are wired in today and the decisions to make. (3) Added by the user after development: a switch for styled text extraction (styles and fills), off by default, set by a top-level setting, which is also a keyword argument of the Python API, and by a CLI option, with no setting under advanced.extraction; changing it extracts pages again. Ask the user before any real run, since real runs spend the user's API keys, and before naming any new setting, CLI option, field, hint, review issue or file. The release is one minor feat: that is not marked breaking. Workflow instruction: the user explicitly started a STANDARD cycle with the FULL_DELIVERABLE completion policy.`
 `Scope`:
 `.standards/docs/scope/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec.md`
 `Architecture`:
@@ -27,12 +27,18 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
-`Development plan is complete: every DEV step for styles, fills and the Gemini provider is done with self-check evidence, ready for full verification.`
+`Kind`: `RESUME` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
+`AC-034 retired for AC-039: the styles-and-fills switch is a top-level setting, Python keyword and CLI option only.`
 
 ## Recovery
 
-`Active`: `false`
+`Active`: `true`
+
+### Frame 1
+
+`From`: `TESTING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
+`User asked to add, in this cycle, a way to turn off styled text extraction (styles and fills).`
+`ResumeAt`: `TESTING` `RerunThrough`: `DEVELOPING`
 
 ## Outstanding Obligations
 
