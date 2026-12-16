@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Developer: user go-ahead for DEV-004 (CI smoke check runs google:gemini-4-neon)`
+`Developer: user go-ahead and name approvals for DEV-005 (src/pydelity/styles.py)`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

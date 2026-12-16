@@ -347,7 +347,7 @@ same three diagnostics in `test_rendering.py`'s helper, nothing else.
 
 ### DEV-004 — CI's installed-wheel smoke check runs a Gemini model
 
-`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`: `AC-026`
+`Status`: `DONE` `Depends On`: `DEV-003` `Acceptance`: `AC-026`
 
 **Goal**
 
@@ -367,6 +367,28 @@ stand-in's Google routes come from DEV-002 and DEV-003 (see Plan Notes).
 **Self-Check**
 
 The smoke script against a freshly built wheel; full test suite.
+
+Evidence (2026-12-16, working directory the repository root, on `c5cace7` plus
+the change below). `scripts/smoke_installed_wheel.py`: `_MODELS` gains
+`"google": "google:gemini-4-neon"`, `_PROVIDER_VARIABLES` gains `GOOGLE_API_KEY`
+and `GOOGLE_GEMINI_BASE_URL`, and the two docstrings that list the providers
+name Google. CI's smoke job needs no change, since it runs the script as is.
+
+- `just build`: wheel and sdist built, `twine check --strict` passed, the
+  description within 512 characters.
+- `.venv/bin/python scripts/smoke_installed_wheel.py`: 19 of 19 checks passed in
+  64 seconds, `pydelity --version` and, for `anthropic`, `google` and `openai`
+  each, the command and the Python API: exit code 0, every output file loads,
+  every step completed, the installed copy imported, and exactly one upload and
+  10 model requests, all to the stand-in. pip downloaded the dependencies from
+  PyPI with the user's approval, 126 MB in pip's cache. In the session's sandbox
+  macOS refused pip's keychain lookup (`OSStatus -26276`), so the run set
+  `PIP_USE_DEPRECATED=legacy-certs`, which verifies against pip's bundled
+  certificates; CI does not need it.
+- `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider`: 578
+  passed, 7 failed, the same seven as after DEV-002. `ruff check`,
+  `ruff format --check`: passed. `ty check`: the same three diagnostics in
+  `test_rendering.py`'s helper. `interrogate`: 100%.
 
 ---
 
