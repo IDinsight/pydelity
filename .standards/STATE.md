@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -14,8 +14,7 @@
 `.standards/docs/specs/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec.md`
 `Development`:
 `.standards/docs/development/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Developer: user go-ahead for DEV-013 (domain.json strings carry runs and fills)`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
@@ -28,8 +27,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Technical design for styles, fills and the Gemini provider is complete and covers AC-033 in place of the retired AC-001.`
+`Kind`: `FORWARD` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`Development plan is complete: every DEV step for styles, fills and the Gemini provider is done with self-check evidence, ready for full verification.`
 
 ## Recovery
 

@@ -6,10 +6,11 @@ list entry by its ID (``u-p0003-007.2``), a table row as ``<unit id>/r<row>`` an
 table cell as ``<unit id>/r<row>/c<cell>``. Rows count from 0 in the table's rows,
 and a cell is its position in its row's list of cells, from 0. A place's printed
 lines are its printed texts with each list entry's starting with its marker and a
-space, when ``document.json`` records one. Quotes are checked against them. A unit of
-page furniture sorts just before the first unit of the reading flow printed on its
-first page or a later one, so a page's header sorts at the start of that page's
-content.
+space, when ``document.json`` records one. Quotes are checked against them. A place's
+holders are the table cell it is, when it is one, then the boxes that hold its unit,
+innermost first, each with its fill. A unit of page furniture sorts just before the
+first unit of the reading flow printed on its first page or a later one, so a page's
+header sorts at the start of that page's content.
 
 Each unit of the reading flow goes where the most specific entry of
 ``schema_notes.json`` puts it (`place_units`). A unit of page furniture is sent only
@@ -124,6 +125,10 @@ class Place:
     ----------
     furniture
         Whether it is a unit of page furniture or inside one.
+    holders
+        The table cell it is, when it is one, then the boxes that hold its unit,
+        innermost first, each as its reference or ID and its fill as ``#rrggbb`` or
+        ``None``.
     id
         The place's reference, such as ``u-p0003-007``, ``u-p0003-007.2``,
         ``u-p0003-007/r2`` or ``u-p0003-007/r2/c1``.
@@ -148,6 +153,7 @@ class Place:
     """
 
     furniture: bool
+    holders: tuple[tuple[str, str | None], ...]
     id: str
     lines: tuple[str, ...]
     pages: tuple[int, ...]
@@ -273,6 +279,36 @@ def _box_entry(
         box = boxes.get(box_id)
         box_id = None if box is None else box.container
     return None
+
+
+def _box_holders(
+    unit: Unit, *, boxes: Mapping[str, DocumentContainer]
+) -> tuple[tuple[str, str | None], ...]:
+    """List the boxes that hold a unit, innermost first, each with its fill.
+
+    Parameters
+    ----------
+    unit
+        The unit.
+    boxes
+        The document's boxes, by ID.
+
+    Returns
+    -------
+    tuple[tuple[str, str | None], ...]
+        Each box's ID and fill, walking from the unit's box to the box holding it and
+        so on. The walk stops at a box seen before or not in the document.
+    """
+
+    holders: list[tuple[str, str | None]] = []
+    seen: set[str] = set()
+    box_id = unit.container
+    while box_id is not None and box_id in boxes and box_id not in seen:
+        seen.add(box_id)
+        box = boxes[box_id]
+        holders.append((box_id, box.fill))
+        box_id = box.container
+    return tuple(holders)
 
 
 def _context(unit_ids: Sequence[str], *, layout: _Layout) -> tuple[str, ...]:
@@ -551,7 +587,12 @@ def _section(unit: Unit, *, headings: set[str]) -> str | None:
 
 
 def _table_places(
-    table: UnitTable, *, furniture: bool, position: tuple[int, ...], unit: Unit
+    table: UnitTable,
+    *,
+    boxes: tuple[tuple[str, str | None], ...],
+    furniture: bool,
+    position: tuple[int, ...],
+    unit: Unit,
 ) -> list[Place]:
     """List a table unit's rows and cells as places.
 
@@ -559,6 +600,8 @@ def _table_places(
     ----------
     table
         The unit's table.
+    boxes
+        The boxes that hold the unit, from `_box_holders`.
     furniture
         Whether the unit is page furniture.
     position
@@ -580,6 +623,7 @@ def _table_places(
         places.append(
             Place(
                 furniture=furniture,
+                holders=boxes,
                 id=row_id,
                 lines=tuple(text.text for text in texts),
                 pages=_pages(
@@ -594,6 +638,7 @@ def _table_places(
         places.extend(
             Place(
                 furniture=furniture,
+                holders=((f"{row_id}/c{cell_index}", cell.fill), *boxes),
                 id=f"{row_id}/c{cell_index}",
                 lines=() if cell.text is None else (cell.text.text,),
                 pages=_pages(cell.sources, fallback=unit_pages),
@@ -694,7 +739,11 @@ def _unit_lines(unit: Unit) -> tuple[str, ...]:
 
 
 def _unit_places(
-    unit: Unit, *, furniture: bool, position: tuple[int, ...]
+    unit: Unit,
+    *,
+    boxes: tuple[tuple[str, str | None], ...],
+    furniture: bool,
+    position: tuple[int, ...],
 ) -> list[Place]:
     """List a unit and its list entries, or its table's rows and cells, as places.
 
@@ -702,6 +751,8 @@ def _unit_places(
     ----------
     unit
         The unit.
+    boxes
+        The boxes that hold the unit, from `_box_holders`.
     furniture
         Whether the unit is page furniture.
     position
@@ -717,6 +768,7 @@ def _unit_places(
     places = [
         Place(
             furniture=furniture,
+            holders=boxes,
             id=unit.id,
             lines=_unit_lines(unit),
             pages=pages,
@@ -727,6 +779,7 @@ def _unit_places(
         *(
             Place(
                 furniture=furniture,
+                holders=boxes,
                 id=entry.id,
                 lines=(_entry_line(entry),),
                 pages=_pages(entry.sources, fallback=pages),
@@ -739,7 +792,13 @@ def _unit_places(
     ]
     if unit.table is not None:
         places.extend(
-            _table_places(unit.table, furniture=furniture, position=position, unit=unit)
+            _table_places(
+                unit.table,
+                boxes=boxes,
+                furniture=furniture,
+                position=position,
+                unit=unit,
+            )
         )
     return places
 
@@ -783,13 +842,17 @@ def document_places(document: DocumentFile) -> dict[str, Place]:
         entries or its table's rows and cells, by reference, in reading order.
     """
 
+    boxes = {box.id: box for box in document.containers}
     positions = unit_positions(document)
     found = [
         place
         for furniture, units in ((False, document.units), (True, document.furniture))
         for unit in units
         for place in _unit_places(
-            unit, furniture=furniture, position=positions[unit.id]
+            unit,
+            boxes=_box_holders(unit, boxes=boxes),
+            furniture=furniture,
+            position=positions[unit.id],
         )
     ]
     return {

@@ -9,11 +9,11 @@ at the schema node its entry names. Each object in it cites the places in
 whose printed text it copies, or quotes part of a text and cites where. A place is a
 unit, or a list entry, table row or table cell within one.
 
-Each accepted answer is saved in ``projection/`` as an answer file
-(`WindowAnswerFile`), with the verifier's review when projection's verifier is on.
-Code merges the kept answers into one tree and writes it to ``domain.json``
-(`DomainFile`): the filled instance in ``value``, and beside it each object's ID, key
-path and citations and each verbatim string's citations. ``domain_coverage.json``
+Each accepted answer is saved in ``projection/`` as an answer file (`WindowAnswerFile`),
+with the verifier's review when projection's verifier is on. Code merges the kept
+answers into one tree and writes it to ``domain.json`` (`DomainFile`): the filled
+instance in ``value``, and beside it each object's ID, key path and citations and each
+verbatim string's citations, styles and fill. ``domain_coverage.json``
 (`DomainCoverageFile`) lists the document's content that nothing in ``domain.json``
 cites, the answers sent back for a verbatim string, and the fields two answers gave
 different values.
@@ -38,6 +38,7 @@ from pydelity.assembling.schemas import (
 )
 from pydelity.providers.profiles import Effort
 from pydelity.review import CheckFailure, ProjectionCheckName, ReviewIssue
+from pydelity.styles import StyleRun
 
 # The model's role in one of projection's requests: the projector, which fills a
 # window, or the verifier, which reviews the projector's answer.
@@ -243,17 +244,34 @@ class DomainObject(_Output):
 
 
 class DomainString(_Output):
-    """A verbatim string in ``domain.json``'s ``value``, with its citations."""
+    """A verbatim string in ``domain.json``'s ``value``, with its citations and styles.
+
+    Its runs are offsets into the string at its ``pointer``.
+    """
 
     citations: list[Citation]
     """The places whose printed text the string copies, in reading order."""
+
+    fill: str | None
+    """The fill, as ``#rrggbb``, of the innermost table cell or box that holds every
+    place the string cites; ``None`` when that holder has no fill or no box holds them
+    all."""
 
     plain: str | None
     """The plain version of the copied text, as ``document.json`` holds it, when the
     string copies a whole text; else ``None``."""
 
+    plain_styles: list[StyleRun]
+    """The runs of ``plain``, as ``document.json`` holds them; empty when ``plain`` is
+    ``None`` or has no style."""
+
     pointer: str
     """The JSON Pointer of the string in ``value``."""
+
+    styles: list[StyleRun]
+    """The string's runs. A copy takes them from its place's texts, and a quote from the
+    printed characters it matches. Empty when it has no style or a quote matches
+    none."""
 
     translation: str | None
     """The translation of the copied text, as ``document.json`` holds it, when the
@@ -262,6 +280,14 @@ class DomainString(_Output):
     translation_plain: str | None
     """The plain version of that translation, as ``document.json`` holds it, when the
     string copies a whole text; else ``None``."""
+
+    translation_plain_styles: list[StyleRun]
+    """The runs of ``translation_plain``, as ``document.json`` holds them; empty when it
+    is ``None`` or has no style."""
+
+    translation_styles: list[StyleRun]
+    """The runs of ``translation``, as ``document.json`` holds them; empty when it is
+    ``None`` or has no style."""
 
     whole: bool
     """Whether the string copies the whole printed text of one place."""

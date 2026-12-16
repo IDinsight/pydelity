@@ -7,8 +7,8 @@ Cycle: keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec
 
 `Cycle`: `keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -1050,7 +1050,7 @@ editable install).
 
 ### DEV-013 — `domain.json` strings carry runs and fills
 
-`Status`: `PENDING` `Depends On`: `DEV-010`, `DEV-012` `Acceptance`: `AC-015`,
+`Status`: `DONE` `Depends On`: `DEV-010`, `DEV-012` `Acceptance`: `AC-015`,
 `AC-016`
 
 **Goal**
@@ -1076,6 +1076,53 @@ for a styled `document.json` and prints the strings; no spending.
 
 Full test suite, `ruff`, `ty`, `just lint`, the scratch run, and the HTML report
 on its output.
+
+Evidence (2026-12-16, working directory the repository root, on `66c3c0c`, plus
+this step's changes; `src` on `PYTHONPATH` since the sandbox cannot rebuild the
+editable install).
+
+- Changes: `projecting/schemas.py`: `DomainString` gains `fill`, `plain_styles`,
+  `styles`, `translation_plain_styles` and `translation_styles`.
+  `projecting/places.py`: `Place` gains `holders`, the cell it is, when it is
+  one, then the boxes holding its unit, innermost first, each with its fill
+  (`_box_holders`, passed through `_unit_places` and `_table_places`).
+  `projecting/merging.py`: `_String` gains `runs`. `_resolve` gives a copy the
+  runs of its place's texts joined by line breaks (`StyledText.join`), and a
+  quote the runs `quote_runs` finds in its places' printed lines
+  (`_printed_lines`, in reading order, each line's runs after its list marker).
+  `_string_record` writes the runs, the fill of the innermost common holder
+  (`_holder_fill`), and a whole text's plain and translation runs. The module
+  docstrings of `merging.py`, `places.py` and `schemas.py` describe the rules.
+- Scratch merge (`styled_strings.py` on the `document.json` that
+  `styled_pack.py` writes, its first text given a plain version and translation
+  with bold red runs and its field taken out of the box, no model asked):
+  `/notice`, a copy of that text, is whole with fill `#fff2cc`, bold red
+  `Urgent:`, and the plain, translation and translation-plain runs; the quote
+  `Urgent: take` gets bold red `Urgent:` and a plain space; the quote `the form`
+  gets the underlined `form` at `(4, 8)`; the quote `- Bring a pen` and
+  `- Bring the form` on two lines, across two entries, gets `form` at
+  `(26, 30)`; the quote `High Act now` across two cells of one row has fill
+  `#fff2cc` (the box, not either cell); the copy of the three-text field outside
+  any box joins `doctor` (bold) and `Yes` (italic) at `(12, 18)` and `(23, 26)`
+  with fill `None`; the copy of the `High` cell has fill `#ff0000`; and
+  `Lowest`, a quote that fails the check, has no runs and the `Low` cell's fill
+  `#00b050`. `_holder_fill` on places with nested boxes gives the outer box's
+  fill for units in the inner and outer box, `None` for a unit in an unfilled
+  inner box, a cell's own fill, `None` for a place in no box, and `None` with no
+  places.
+- Whole stand-in run (`styled_domain.py`, the page from `styled_pack.py`, a
+  canned proposal and window answer, `plain_text` off): `completed` with
+  projection last; `domain.json`'s strings carry the same runs and fills; its
+  only issue is `section_uncited`; `report.html` is written (22,948 characters),
+  shows the verbatim strings count and the text as plain text.
+- `scripts/generate_reference_docs.py`, run in a scratch copy: writes 21 pages;
+  `domain-json.md` lists the five new string fields.
+- `pytest` (whole suite, `-n auto`): 220 passed, 341 failed, 28 errors, the same
+  as after DEV-012. In the scratch copy of `tests/` from DEV-010: 483 passed,
+  102 failed, the same tests. No test builds a `Place` or a `DomainString`.
+- Doctests in `src`: 122 passed, 1 skipped. `ruff check`, `ruff format --check`,
+  `ty check examples scripts src`: passed. `interrogate src`: 100%.
+  `markdownlint-cli2` on the changed Markdown: passed.
 
 ---
 
@@ -1227,8 +1274,40 @@ on its output.
   for again.
 - For Documenter (DEV-012): the projection guide (what a window shows, and that
   a field may take its value from a style or fill).
+- DEV-013's local choices: a quote is matched only under the whitespace-free
+  form, as the design names, so a quote that passes the `verbatim` check only in
+  its comparison form (list markers dropped inside it) has no runs; a list
+  entry's marker in the printed lines has no style; a copy of a place with
+  several texts, such as a form field, joins their runs as the copy joins the
+  texts; a place's holders are the cell it is and the boxes holding its unit, so
+  a row or a whole table has only boxes.
+- Names approved at the go-aheads of DEV-007 to DEV-013: the hints
+  `styles_differ` and `fills_differ`; `PlainText.plain_styles`,
+  `PlainSent.styles` and `Text.plain_styles`;
+  `TranslatedText.translation_styles`, `Text.translation_styles` and
+  `Text.translation_plain_styles`; `unit_line`'s `styles` and the evidence
+  pack's keys; the window key `container_fill`; and `DomainString.fill`,
+  `styles`, `plain_styles`, `translation_styles` and `translation_plain_styles`.
+- For Tester (DEV-013): `DomainString` needs the five new fields and `Place`
+  needs `holders` in any hand-built data; `domain.json`'s strings carry runs and
+  fills.
+- For Documenter (DEV-013): the projection and outputs guides (a string's runs
+  and fill, and a whole text's plain and translation runs);
+  `just docs-reference` brings the fields into `domain-json.md`.
 - Developer does not edit tests. Tests of replaced contracts (hand-built
   answers, page files and `Text` objects) fail until Tester updates them.
+- Handoff to Tester. Every step is `DONE`, each with its evidence above. The
+  whole suite gives 220 passed, 341 failed and 28 errors with the tests as they
+  are, every failure a test of a contract this cycle replaced (the Tester notes
+  per step list them: page answers and files, `Text` and its new fields, the
+  stand-in's plain and translation replies, which need `plain_styles` and
+  `translation_styles`, hand-built verifier corrections, `runs_from_pieces`'s
+  `text`). Without `-n auto`, pytest stops at a collection error in
+  `test_text_layer.py`, which builds `PageText` without `fills` and
+  `styled_lines`. The scratch scripts named in the evidence were in the
+  session's scratch folder and may be gone; each run is described in full above.
+  No real run has been made: `AC-028` and `AC-029` need the user's go-ahead,
+  since they spend the user's API keys.
 - No step spends the user's API keys. `AC-028` and `AC-029` are real runs for
   verification and acceptance, each with the user's go-ahead. `AC-030` to
   `AC-032` are documentation, owned by Documenter.
