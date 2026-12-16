@@ -626,6 +626,14 @@ The 0.8.0 cycle fixed issues 1–14 and 16–28 and left these parts out.
   schema natively, such as Gemini in the next cycle, needs the same check that
   projection's free-form `WindowAnswer.value` is accepted.
 
+### From issue 15's scoping
+
+- **Styles and fills in the HTML report (report).** Page items, units, table
+  cells and boxes in the report could show bold, italic, underline,
+  strikethrough, text color and fills. The user left it out of the cycle that
+  adds styles (2026-12-15), so the report shows plain text while the page files,
+  `document.json` and `domain.json` hold the styles.
+
 ## Next cycle
 
 ### Issue 15: extraction keeps no formatting, so meaning carried by color or bold is lost
@@ -669,6 +677,17 @@ The 0.8.0 cycle fixed issues 1–14 and 16–28 and left these parts out.
 - **Check:** rerun IMNCI's extraction with `--pages 8,27` and confirm each
   classification row's fill color and the bold pre-referral treatments come
   back.
+- **Decided at scoping (2026-12-15):**
+  - The page model decides a page's styles and fills from what it sees, on
+    scanned and born-digital pages alike. On born-digital pages, code's
+    measurements of span styles, text colors and drawn fills are hints that go
+    on the review list and never send an answer back.
+  - Styles reach `domain.json` in two ways: the domain schema's evidence pack
+    and projection's windows show them, so a schema can hold a field for what a
+    style means, and each copied string carries its own runs and fill.
+  - The HTML report does not show styles this cycle (see **Postponed work**).
+  - Acceptance includes real runs: IMNCI's extraction with `--pages 8,27` on
+    Anthropic, OpenAI and `gemini-4-neon`, each with the user's go-ahead.
 
 ### Gemini models
 
@@ -703,3 +722,12 @@ Add Google's Gemini models as a third provider beside Anthropic and OpenAI, so
     every request works with Gemini, as for OpenAI.
   - New names for the user to approve, such as the provider prefix in model
     strings and the API key variable.
+- **Decided at scoping (2026-12-15):**
+  - Gemini 4 Neon exists as `gemini-4-neon`. The cycle shows `gemini-4-neon`,
+    `gemini-4-carbon` and `gemini-4-hydrogen` working. Other Gemini IDs are
+    still accepted, and Vertex AI is left out.
+  - Acceptance uses mocked tests for every request on all three models, plus a
+    real run of every step on `gemini-4-neon` on a PDF the user chooses, and a
+    real request showing that Gemini accepts any answer schema sent natively.
+    Each real run needs the user's go-ahead.
+  - Reviews keep the bar of raising only major issues.

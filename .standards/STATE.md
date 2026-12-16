@@ -1,16 +1,17 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `SCOPING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
 `CompletionPolicy`: `FULL_DELIVERABLE` `Id`:
 `keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec` `Request`:
 `Do the two items under "Next cycle" in artifacts/decisions_and_backlog.md, after reading the whole file: its "Rules and decisions" still apply, and its "Postponed work" is out of scope unless the user adds it, except the issue 27 item on providers that take the answer schema natively, which applies to Gemini. (1) Fix issue 15: page extraction keeps no formatting, so meaning carried by color or bold is lost. Keep bold, italic, underline and strikethrough, text color, and the fill color of table cells and boxes, held as style runs with offsets into the text rather than Markdown marks, and carry them through assembly, translation, the domain schema and projection. Bring the design decisions the issue lists to the user rather than settling them. (2) Add Google's Gemini models as a third provider beside Anthropic and OpenAI, so model and advanced.<step>.model can name a Gemini model for any step. Confirm Gemini 4 Neon's exact model ID, and which Gemini models to support, from Google's docs and the pydantic-ai release in use, and tell the user if that model does not exist; the file lists where providers are wired in today and the decisions to make. Ask the user before any real run, since real runs spend the user's API keys, and before naming any new setting, CLI option, field, hint, review issue or file. The release is one minor feat: that is not marked breaking. Workflow instruction: the user explicitly started a STANDARD cycle with the FULL_DELIVERABLE completion policy.`
-`Scope`: `NONE` `Architecture`: `NONE` `Development`: `NONE` `PromotionReason`:
-`NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE` `PendingVerificationCadence`:
-`NONE`
+`Scope`:
+`.standards/docs/scope/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec.md`
+`Architecture`: `NONE` `Development`: `NONE` `PromotionReason`: `NONE`
+`AuditTarget`: `NONE` `BlockedOn`: `NONE` `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
 
@@ -22,8 +23,8 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `AUDITING` `FailureType`: `NONE` `Reason`:
-`Project context for issue 15 and the Gemini provider is in .standards/CONTEXT.md.`
+`Kind`: `FORWARD` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
+`Scope for issue 15's styles and fills and the Gemini provider is complete, with the user's scoping choices recorded in it.`
 
 ## Recovery
 
