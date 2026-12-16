@@ -36,6 +36,15 @@ Cycle: keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec
   in a span's `flags`, the text color in `color`, underline and strikethrough in
   `char_flags` when read with `TEXT_COLLECT_STYLES`, and drawn fills through
   `page.get_drawings()`.
+- This revision adds work item 7, the styles-and-fills setting (`AC-035` to
+  `AC-039`), which the user asked for during testing, after every style and
+  Gemini step was built (DEV-001 to DEV-013). The rest of the design is as
+  built. Checked for this revision on 2026-12-16 with pydantic 2.14.4 and
+  pydantic-ai 2.81.0: a subclass that re-declares a field as
+  `SkipJsonSchema[None]` with a default and `exclude=True` leaves the field out
+  of its JSON schema and its own dumps, the OpenAI transformer still finds the
+  schema strict-compatible, and a field typed as the parent class dumps the
+  hidden field as null.
 
 User decisions made for this design on 2026-12-16:
 
@@ -47,8 +56,13 @@ User decisions made for this design on 2026-12-16:
 - Every Gemini request uses prompted output.
 - The Gemini names are approved: the model prefix `google` (as in
   `google:gemini-4-neon`) and the key variable `GOOGLE_API_KEY`. The style names
-  below are proposals. The user approves or renames them when Developer reaches
-  the build step that creates them.
+  below were approved at the build steps that created them (the development
+  plan's Plan Notes list them). The setting's names are proposals. The user
+  approves or renames them when Developer reaches the build step that creates
+  them.
+- With styles and fills off, page files, `document.json` and `domain.json` keep
+  every style and fill field, with empty run lists and null fills, so a file has
+  one shape in both modes.
 
 ## Decision
 
@@ -85,17 +99,18 @@ User decisions made for this design on 2026-12-16:
 
 ### Where styles and fills sit
 
-Proposed names, pending the user's approval: `styles` (runs on the text field
-beside it), `prompt_styles`, `value_styles`, `option_styles`, `plain_styles`,
-`translation_styles`, `translation_plain_styles`, `fill`, the run fields above,
-and the hints `styles_differ` and `fills_differ`.
+Approved names: `styles` (runs on the text field beside it), `prompt_styles`,
+`value_styles`, `option_styles`, `plain_styles`, `translation_styles`,
+`translation_plain_styles`, `fill`, the run fields above, and the hints
+`styles_differ` and `fills_differ`. The answer classes that stopped being shared
+with the page file are `AnswerTable`, `AnswerTableCell` and `AnswerField`.
 
 | Holder                                          | Page answer (pieces)                                                                                          | Page file (runs)                     | `document.json` (runs)                                                          | `domain.json`                                                                                   |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | Item text (text, code, formula items, captions) | `AnswerItem.styles`                                                                                           | `Item.styles`                        | `Text.styles`                                                                   | —                                                                                               |
 | List entry                                      | `AnswerEntry.styles`                                                                                          | `Entry.styles`                       | `Text.styles`                                                                   | —                                                                                               |
-| Table cell                                      | `styles`, `fill` on a new answer cell class                                                                   | `TableCell.styles`, `TableCell.fill` | `UnitCell.text.styles`, `UnitCell.fill`                                         | —                                                                                               |
-| Field prompt, value, options                    | `prompt_styles`, `value_styles`, `option_styles` (one entry per option, null or pieces) on a new answer class | the same names, as runs              | each `Text.styles`                                                              | —                                                                                               |
+| Table cell                                      | `AnswerTableCell.styles`, `AnswerTableCell.fill`                                                              | `TableCell.styles`, `TableCell.fill` | `UnitCell.text.styles`, `UnitCell.fill`                                         | —                                                                                               |
+| Field prompt, value, options                    | `prompt_styles`, `value_styles`, `option_styles` (one entry per option, null or pieces) on `AnswerField`      | the same names, as runs              | each `Text.styles`                                                              | —                                                                                               |
 | Text printed in a figure                        | `AnswerFigure.styles`                                                                                         | `Figure.styles`                      | `UnitFigure.text.styles`                                                        | —                                                                                               |
 | Box                                             | `AnswerContainer.fill`                                                                                        | `Container.fill`                     | `DocumentContainer.fill`                                                        | —                                                                                               |
 | Plain version, translation, translation's plain | `plain_styles` and `translation_styles` in their answers                                                      | —                                    | `Text.plain_styles`, `Text.translation_styles`, `Text.translation_plain_styles` | —                                                                                               |
@@ -214,6 +229,75 @@ and the hints `styles_differ` and `fills_differ`.
     and `translation_plain_styles` come from that `Text`. Otherwise they are
     empty.
 
+### The styles-and-fills setting
+
+Everything above describes runs with the setting on. Proposed names, pending the
+user's approval: the setting `styles`, the CLI option `--styles` with short form
+`-st`, and the same name for the field each inputs record gains.
+
+- **Setting**: a top-level `Config` boolean, default false, beside `plain_text`
+  and `verify`. Its docstring says it covers text styles and the fills of table
+  cells and boxes, and that changing it extracts pages again. Nothing goes under
+  `advanced.extraction`.
+- **Python**: every function in `api.py` passes its `**settings` to `Config`, so
+  the setting is a keyword argument of each with no change to their signatures.
+- **CLI**: a flag that turns the setting on, built like `--verify`. Left out,
+  the config file's value or the default applies.
+- **Fingerprints**: the setting is recorded in each inputs record whose requests
+  change with it: `PageContext` (and so `PageInputs`), `AssemblyInputs`,
+  `PlainInputs`, `TranslationInputs`, `TranslationBatchInputs`, `ProposalInputs`
+  (and so `MappingInputs`) and `WindowInputs`. A page file made with the other
+  value no longer matches and is extracted again. Plain-version and translation
+  keys hash their inputs record, so answers made with the other value are never
+  reused. Page-break verdicts and `domain.json` hash the page files and
+  `document.json` they read, so they follow. The survey does not change.
+- **Off-mode answer classes**: every answer class that holds a style or fill
+  field, or holds such a class, gets an unstyled subclass. The subclass
+  re-declares each style and fill field as `SkipJsonSchema[None]` with default
+  null and `exclude=True`, and each field that holds an answer class with that
+  class's unstyled subclass. Its schema has no style or fill property, and an
+  answer parsed into it is an instance of the styled class with every style and
+  fill null. Conversion, checks and storage therefore keep one path, and stored
+  records typed by the styled class write the hidden fields as null. A style
+  value a model gives anyway is dropped, not checked. The classes are the page
+  answer's (`AnswerContainer`, `AnswerEntry`, `AnswerField`, `AnswerFigure`,
+  `AnswerTableCell`, `AnswerTable`, `AnswerItem`, `PageAnswer`,
+  `VerifierVerdict`), the plain versions' (`PlainText`, `PlainAnswer`,
+  `PlainVerifierVerdict`) and the translations' (`TranslatedText`,
+  `TranslationAnswer`, `TranslationVerifierVerdict`). The subclasses' names are
+  new names for the user to approve. Each request picks the styled or unstyled
+  class by the setting.
+- **With the setting off**:
+  - Page extraction and its verifier send the unstyled classes, and their
+    instructions leave out every rule about styles, colors and fills. The
+    verifier's copy of the answer is the unstyled class's own dump, so it holds
+    no style key. `read_page_text` makes no style or fill measurement (no
+    `TEXT_COLLECT_STYLES` read, no `get_drawings`), and `styles_differ` and
+    `fills_differ` do not run, so the page file's `hints` and
+    `compare_with_hints` leave them out. The checks on pieces and fills have
+    nothing to check. The page file holds empty runs and null fills.
+  - Plain-version and translation request lines carry no stretches, their
+    instructions leave out the style sentences, and they use the unstyled
+    classes. A held plain version or translation that assembly or translation
+    keeps is written with no runs.
+  - The evidence pack's lines carry no stretches or fills (`unit_line` with
+    `styles=False`), and the proposer's, mapper's and verifier's instructions
+    leave out every mention of styles and fills.
+  - Projection's windows carry no stretches, `fill` or `container_fill`, and the
+    projector's and verifier's instructions leave out every mention of styles
+    and fills, the **Filling** paragraph's included. `merging` resolves no runs
+    or fills, so every `DomainString` has empty runs and a null fill.
+- **Stored models in requests**: a request that sends a stored model's dump
+  (assembly's chain request with its `continuing_cells`, a chain window's
+  `continued` units, page-break verification's `field`) leaves out every style
+  and fill field in both modes. Those requests are about text and structure, and
+  a model reads styles only as stretches in the requests named above. This keeps
+  off-mode requests free of style keys without passing the setting to page-break
+  verification or assembly's other requests. Developer finds every such dump.
+- **Estimates**: the cost estimate may keep its single figures, such as
+  `TYPICAL_PACK_CHARS_PER_PAGE`, which then err a little high with the setting
+  off.
+
 ### Gemini provider
 
 - `ProviderName` becomes `"anthropic" | "google" | "openai"`, and `parse_model`
@@ -316,11 +400,25 @@ and the hints `styles_differ` and `fills_differ`.
   `response_json_schema`.
 - `AC-028`, `AC-029`: No architectural impact. These real runs belong to
   verification and acceptance, each with the user's go-ahead and its spend
-  recorded. They depend on the work for `AC-002` to `AC-027` and `AC-033`.
-- `AC-030`, `AC-031`, `AC-032`: No architectural impact. Documentation belongs
-  to Documenter. The reference pages come from code through
+  recorded, and both turn the setting on. They depend on the work for `AC-002`
+  to `AC-027`, `AC-033` and `AC-039`.
+- `AC-030`, `AC-031`, `AC-032`, `AC-038`: No architectural impact. Documentation
+  belongs to Documenter. The reference pages come from code through
   `scripts/generate_reference_docs.py`, and the docs need the offset unit (code
-  points), the color form (`#rrggbb`) and the `google` prefix from this design.
+  points), the color form (`#rrggbb`), the `google` prefix, and the setting's
+  approved name, CLI option and re-extraction rule from this design.
+- `AC-039`: The top-level `Config` setting, default false, set by the config
+  file, as a keyword through `**settings`, or by the CLI flag with its short
+  form.
+- `AC-035`: The unstyled answer classes, instructions that leave out styles and
+  fills, request lines, packs and windows with no stretches or fills, and stored
+  models' dumps with no style or fill field.
+- `AC-036`: Empty runs and null fills in every output while off, from the
+  unstyled answers, held versions written with no runs, `merging` resolving
+  none, and the two style hints not running.
+- `AC-037`: The setting in `PageContext` and the other inputs records, so a page
+  file made with the other value is extracted again and every later step's
+  fingerprint or key changes.
 
 ## Components
 
@@ -337,6 +435,8 @@ and the hints `styles_differ` and `fills_differ`.
 - `proposing/` and `projecting/`: pack and window lines, instructions,
   `DomainString` fields, run and fill resolution in `merging.py`.
 - `providers/`, `config/`: the Gemini provider.
+- `config/schemas.py`, `cli.py`: the styles-and-fills setting and its flag. Each
+  step above reads it from its inputs record or `Config`.
 - `review.py`: the two hint names.
 
 ## Interfaces and Contracts
@@ -358,6 +458,12 @@ and the hints `styles_differ` and `fills_differ`.
   extracted again.
 - Gemini: model setting `google:<model-id>`; key `GOOGLE_API_KEY`; base URL
   `GOOGLE_GEMINI_BASE_URL` (read by the SDK); `Upload.provider` gains `google`.
+- Setting (names proposed): `styles: bool = False` in `Config`, in the config
+  file as `styles: true`, in Python as `styles=True`, on the command line as
+  `--styles` or `-st`. The inputs records named above gain a required `styles`
+  boolean, so files written before it load as damaged or stale and are made
+  again. With it off, the output files keep their shape: run lists empty, fills
+  null.
 
 ## Data and Control Flow
 
@@ -369,6 +475,12 @@ in) → projection answers (copy and quote) → `merging` resolves each string's
 runs and fill → `domain.json`. A change in runs changes page-file bytes,
 `document.json` bytes, the evidence pack and window text, so every later step's
 fingerprint changes and the step runs again.
+
+The setting flows from `Config` into each step's inputs record. With it off,
+the same path runs with unstyled answer classes and no stretches, so every run
+list stays empty and every fill null. A change of the setting changes
+`PageContext`, so every page it covers is extracted again, and the later steps'
+inputs records change with it.
 
 ## Technical Acceptance Criteria
 
@@ -393,12 +505,25 @@ fingerprint changes and the step runs again.
 - `AC-024`, `AC-027`: No Gemini request carries `response_json_schema`.
 - `AC-025`: Page images for Anthropic and OpenAI have the same pixel size as
   before the change, for the same page and rotation.
+- `AC-039`: `Config()` gives the setting false, and the config file, a keyword
+  of the Python functions and the CLI flag or its short form each turn it on.
+- `AC-035`: With the setting off, no request body sent to a model, answer
+  schemas included, holds a style or fill key (`styles`, a `*_styles` key,
+  `fill`, `container_fill`) or instructions about styles, colors or fills. Every
+  request that dumps a stored model meets this in both modes.
+- `AC-036`: With the setting off, every run list in page files, `document.json`
+  and `domain.json` is empty and every fill null, and no page file's `hints`
+  holds `styles_differ` or `fills_differ`.
+- `AC-037`: Two runs that differ only in the setting give page files with
+  different fingerprints, and the recorded setting differs in each inputs record
+  named under **The styles-and-fills setting**.
 
 ## Build Plan
 
 Gemini (steps 1–2) and styles (steps 3–8) do not depend on each other. Styles
 are the critical path. Before each step, Developer lists the names it creates
-for the user's approval.
+for the user's approval. Steps 1 to 8 are built (DEV-001 to DEV-013). Steps 9
+to 11 add the setting and depend on them.
 
 1. Dependencies: `pyproject.toml` (MODIFY), `uv.lock` (MODIFY). Raise
    pydantic-ai-slim to its latest release with the `google` extra and add
@@ -428,6 +553,22 @@ for the user's approval.
 8. Projection: `projecting/prompts.py`, `projecting/schemas.py`,
    `projecting/merging.py` (MODIFY), and `projecting/places.py` (CANDIDATE) if
    places need styled texts for alignment.
+9. The setting and page extraction: `config/schemas.py`, `cli.py`,
+   `extracting/schemas.py` (`PageContext` and the unstyled answer classes),
+   `extracting/extraction.py`, `extracting/prompts.py`,
+   `extracting/text_layer.py`, `extracting/validators.py`, `extracting/llm.py`,
+   `extracting/agents.py` (all MODIFY). The setting reaches `PageContext` here,
+   so a page file records it from the start.
+10. Assembly and translation: `assembling/schemas.py`, `assembling/prompts.py`,
+    `assembling/assembly.py`, `assembling/agents.py`, `assembling/llm.py`,
+    `translating/schemas.py`, `translating/prompts.py`,
+    `translating/translation.py`, `translating/agents.py`, `translating/llm.py`
+    (all MODIFY), and the stored-model dumps in `assembling/prompts.py` and
+    `verifying/prompts.py` (MODIFY).
+11. Domain schema and projection: `proposing/schemas.py`,
+    `proposing/prompts.py`, `projecting/schemas.py`, `projecting/prompts.py`,
+    `projecting/merging.py` (all MODIFY), with `pipeline/runner.py` or the
+    steps' modules (CANDIDATE) passing the setting into each inputs record.
 
 Each step regenerates the reference pages (`just lint`). The HTML report keeps
 showing plain text and must keep working with the new shapes.
@@ -457,6 +598,15 @@ showing plain text and must keep working with the new shapes.
   part of the answer. Developer checks this for Gemini's stream.
 - A joined cell or box whose pages give different fills keeps the first page's
   fill.
+- What stops working with the setting: page files, `document.json`, plain and
+  translation answer files, proposals and window answers written before it lack
+  the new required inputs field, so they are made again. Default runs now
+  extract with styles and fills off, so a run that wants them, including
+  `AC-028` and `AC-029`, turns the setting on. Tests that check styled behavior
+  need the setting on, since `Config()` leaves it off.
+- The unstyled subclasses re-declare fields with a narrower type, which `ty` may
+  report as incompatible overrides. The codebase already silences that rule for
+  `Config.schema` and `AdvancedConfig.schema`.
 
 ## Alternatives
 
@@ -471,3 +621,12 @@ showing plain text and must keep working with the new shapes.
   and it would need a real request per schema. The user chose prompted output.
 - Color names in place of hex. Naming is fuzzy, and two shades can share a name.
   The user chose hex.
+- Leaving style and fill fields out of the output files while off. Default
+  output would look as it did in 0.8.0, but the stored fields would need
+  defaults, and a page file missing one would no longer load as damaged. The
+  user chose to keep them, empty.
+- A second, hand-written answer-class family with no style fields, or one built
+  by `create_model`. The first duplicates every answer class, and the second
+  loses the classes' validators and docstrings. Subclasses keep one code path.
+- Turning off only the style hints and checks while still asking for styles.
+  Requests would still ask for styles, which `AC-035` forbids.
