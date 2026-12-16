@@ -42,10 +42,13 @@ While ``plain_text`` is on, every text gets a plain version: the same words with
 the marks and notation that annotate them. The texts with no plain version in a saved
 answer go to the model in batches, each text and language once, at the same time as
 the outline's request. A text's plain version is found by a key made from the text,
-its language and what else the answer depends on, so a batch's other texts do not
-matter. A text the model misses has no plain version and is listed. While
-``plain_text`` is off, nothing is asked, and each text keeps the plain version the
-previous ``document.json`` held for it unless ``overwrite`` is set.
+its runs, its language and what else the answer depends on, so a batch's other texts
+do not matter and a change of style asks again. A plain version keeps the styles the
+answer gives its words, and a text the answer leaves unchanged keeps its own. A text
+the model misses has no plain version and is listed. While ``plain_text`` is off,
+nothing is asked, and each text keeps the plain version the previous
+``document.json`` held for the same text, runs and language unless ``overwrite`` is
+set.
 
 Each text also keeps the translation, and the translation's plain version, that the
 previous ``document.json`` held for the same text and language, unless ``overwrite``
@@ -160,6 +163,7 @@ from pydelity.assembling.schemas import (
     PlainAnswer,
     PlainAnswerFile,
     PlainInputs,
+    PlainText,
     PlainVerifierVerdict,
     Text,
     TranslationRecord,
@@ -184,6 +188,7 @@ from pydelity.schema_versions import (
     ASSEMBLY_ANSWER_SCHEMA_VERSION,
     DOCUMENT_SCHEMA_VERSION,
 )
+from pydelity.styles import StyleRun, runs_from_pieces
 from pydelity.surveying.schemas import Facts, ItemRole, PdfSurvey
 from pydelity.utils.answers import (
     answer_file_name,
@@ -231,8 +236,9 @@ _PLAIN_KIND = "plain"
 
 # What one page adds to the plain-version requests, in characters, besides its
 # text-layer characters, for the estimate before the page files exist: the ID,
-# language and JSON of each of its texts.
-_PLAIN_PAGE_CHARS = 2_000
+# language and JSON of each of its texts, and the styled stretches of those printed
+# with styles, which add a few hundred to a few thousand characters on a typical page.
+_PLAIN_PAGE_CHARS = 6_000
 
 # What the survey's profile adds to the outline request, in characters, for the
 # estimate before the page files exist.
@@ -278,11 +284,14 @@ class _FoundPlain:
         version, and is not sent again while the answer file is kept.
     plain
         The plain version, or ``None`` when it is the text itself or not given.
+    plain_styles
+        The plain version's runs, from `_plain_runs`.
     """
 
     fingerprint: str
     given: bool
     plain: str | None
+    plain_styles: list[StyleRun]
 
 
 @dataclass(frozen=True)
@@ -361,8 +370,8 @@ def _apply_plain(
     While ``plain_text`` is on, each text gets the plain version its key finds in
     the plan's answer files, and the check runs again on each answer used, the
     verifier's correction when it is used. While it is off, each text keeps the
-    plain version the previous ``document.json`` held for the same text and
-    language.
+    plain version and its runs that the previous ``document.json`` held for the same
+    text, runs and language.
 
     Parameters
     ----------
@@ -384,19 +393,16 @@ def _apply_plain(
 
     if not config.plain_text:
         held = _held_plain(plan.previous)
-        return (
-            [
-                map_texts(
-                    unit,
-                    lambda text: text.model_copy(
-                        update={"plain": held.get((text.text, text.language))}
-                    ),
-                )
-                for unit in units
-            ],
-            [],
-            [],
-        )
+
+        def keep(text: Text) -> Text:
+            """Give one text the plain version held for it, or none."""
+
+            plain, plain_styles = held.get(_held_key(text), (None, []))
+            return text.model_copy(
+                update={"plain": plain, "plain_styles": plain_styles}
+            )
+
+        return [map_texts(unit, keep) for unit in units], [], []
     base = _plain_base(config, pdf_sha256=plan.inputs.pdf_sha256)
     found = _plain_index(plan.plain_answers)
     holders: dict[str, Unit] = {}
@@ -1231,7 +1237,27 @@ def _document_fingerprint(inputs: AssemblyInputs) -> str:
     )
 
 
-def _held_plain(previous: DocumentFile | None) -> dict[tuple[str, str | None], str]:
+def _held_key(text: Text) -> tuple[str, str, str | None]:
+    """Name a text by what its plain version depends on, to find one held for it.
+
+    Parameters
+    ----------
+    text
+        The text.
+
+    Returns
+    -------
+    tuple[str, str, str | None]
+        The text, its runs as JSON and its language.
+    """
+
+    runs = json.dumps([run.model_dump(mode="json") for run in text.styles])
+    return text.text, runs, text.language
+
+
+def _held_plain(
+    previous: DocumentFile | None,
+) -> dict[tuple[str, str, str | None], tuple[str, list[StyleRun]]]:
     """Collect the plain versions the previous ``document.json`` holds.
 
     Parameters
@@ -1241,18 +1267,18 @@ def _held_plain(previous: DocumentFile | None) -> dict[tuple[str, str | None], s
 
     Returns
     -------
-    dict[tuple[str, str | None], str]
-        Each held plain version, by its text and language, the first one found when
-        the same text and language have more than one.
+    dict[tuple[str, str, str | None], tuple[str, list[StyleRun]]]
+        Each held plain version with its runs, by its text's `_held_key`, the first
+        one found when the same text, runs and language have more than one.
     """
 
     if previous is None:
         return {}
-    held: dict[tuple[str, str | None], str] = {}
+    held: dict[tuple[str, str, str | None], tuple[str, list[StyleRun]]] = {}
     for unit in [*previous.units, *previous.furniture]:
         for text in unit_texts(unit):
             if text.plain is not None:
-                held.setdefault((text.text, text.language), text.plain)
+                held.setdefault(_held_key(text), (text.plain, text.plain_styles))
     return held
 
 
@@ -1936,14 +1962,18 @@ def _plain_index(answers: Mapping[str, PlainAnswerFile]) -> dict[str, _FoundPlai
 
     found: dict[str, _FoundPlain] = {}
     for name, answer_file in answers.items():
-        given: dict[str, str | None] = {}
+        given: dict[str, PlainText] = {}
         for text in answer_file.kept.texts:
-            given.setdefault(text.id, text.plain)
+            given.setdefault(text.id, text)
         for sent in answer_file.inputs.texts:
             held = found.get(sent.key)
-            if held is None or (not held.given and sent.id in given):
+            answered = given.get(sent.id)
+            if held is None or (not held.given and answered is not None):
                 found[sent.key] = _FoundPlain(
-                    fingerprint=name, given=sent.id in given, plain=given.get(sent.id)
+                    fingerprint=name,
+                    given=answered is not None,
+                    plain=None if answered is None else answered.plain,
+                    plain_styles=[] if answered is None else _plain_runs(answered),
                 )
     return found
 
@@ -2022,8 +2052,8 @@ def _plain_key(text: Text, *, base: PlainInputs) -> str:
     Returns
     -------
     str
-        The ``sha256:`` fingerprint of the text, its language, ``base`` and the
-        answer file's schema version.
+        The ``sha256:`` fingerprint of the text, its runs, its language, ``base`` and
+        the answer file's schema version.
     """
 
     return fingerprint(
@@ -2031,9 +2061,31 @@ def _plain_key(text: Text, *, base: PlainInputs) -> str:
         | {
             "language": text.language,
             "schema_version": ASSEMBLY_ANSWER_SCHEMA_VERSION,
+            "styles": [run.model_dump(mode="json") for run in text.styles],
             "text": text.text,
         }
     )
+
+
+def _plain_runs(text: PlainText) -> list[StyleRun]:
+    """Turn a plain version's style pieces into its runs.
+
+    Parameters
+    ----------
+    text
+        The plain version as the answer gives it.
+
+    Returns
+    -------
+    list[StyleRun]
+        The runs, from `runs_from_pieces`, or none when the plain version is null
+        or its pieces do not join to it, which the ``plain_versions`` check fails.
+    """
+
+    pieces = text.plain_styles or []
+    if text.plain is None or "".join(piece.text for piece in pieces) != text.plain:
+        return []
+    return runs_from_pieces(pieces)
 
 
 def _plain_unit(
@@ -2045,8 +2097,8 @@ def _plain_unit(
 ) -> Unit:
     """Give each of a unit's texts the plain version its key finds.
 
-    A text whose answer gives ``null`` gets the text itself. A text with no answer,
-    or one the model missed, gets none.
+    A text whose answer gives ``null`` gets the text itself and its runs. A text
+    with no answer, or one the model missed, gets none.
 
     Parameters
     ----------
@@ -2074,8 +2126,13 @@ def _plain_unit(
         held = found.get(key)
         if held is None or not held.given:
             return text
-        plain = text.text if held.plain is None else held.plain
-        return text.model_copy(update={"plain": plain})
+        if held.plain is None:
+            return text.model_copy(
+                update={"plain": text.text, "plain_styles": text.styles}
+            )
+        return text.model_copy(
+            update={"plain": held.plain, "plain_styles": held.plain_styles}
+        )
 
     return map_texts(unit, change)
 

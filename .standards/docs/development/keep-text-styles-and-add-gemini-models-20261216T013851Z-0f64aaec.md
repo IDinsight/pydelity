@@ -733,7 +733,7 @@ editable install).
 
 ### DEV-009 — Plain versions keep styles
 
-`Status`: `PENDING` `Depends On`: `DEV-008` `Acceptance`: `AC-010`, `AC-012`
+`Status`: `DONE` `Depends On`: `DEV-008` `Acceptance`: `AC-010`, `AC-012`
 
 **Goal**
 
@@ -756,6 +756,61 @@ from a canned answer; no spending.
 **Self-Check**
 
 Full test suite, `ruff`, `ty`, `just lint`, the scratch run.
+
+Evidence (2026-12-16, working directory the repository root, on `6fe24c7`, plus
+this step's changes; `src` on `PYTHONPATH` since the sandbox cannot rebuild the
+editable install).
+
+- Changes: `assembling/schemas.py` adds `PlainText.plain_styles` (pieces or
+  null), `PlainSent.styles` (the runs sent) and `Text.plain_styles` (runs).
+  `assembling/prompts.py`: `plain_batches` copies each text's runs into its
+  `PlainSent`, `_plain_line` adds `styles` (from `stretches`) to the line of a
+  text that has runs, and `simplifier_instructions` describes the stretches and
+  asks for `plain_styles`. `assembling/validators.py`: `check_plain_versions`
+  fails pieces given for a null plain version and pieces that do not join to the
+  plain version. `assembling/assembly.py`: `_plain_key` adds the runs;
+  `_plain_index` keeps each answer's runs through `_plain_runs` (none when the
+  pieces do not join); `_plain_unit` gives a text the answer's runs, or its own
+  runs when the answer is null; with `plain_text` off, `_held_plain` finds a
+  held plain version and its runs by text, runs and language (`_held_key`).
+  `_PLAIN_PAGE_CHARS` goes from 2,000 to 6,000. `chains._text` and
+  `translation._target_text` give `plain_styles=[]`.
+- Scratch run (`styled_plain.py`, no spending). A batch of three texts prints
+  `{"id": "t1", ..., "styles": [{"text": "two", "bold": true}]}`, a `t2` line
+  with `{"text": "page 4", "underline": true, "color": "#0056a2"}`, and an
+  unstyled `t3` with no `styles` key. `_plain_key` differs between the same
+  characters unstyled, bold and italic, and matches for the same runs. The check
+  on a hand-built answer fails `t2` (pieces with a null plain version) and `t3`
+  (pieces that do not join) and passes `t1`. On the stand-in (blank page, three
+  styled text items, one canned answer, `completed`, one simplifier request, the
+  answer file recording each text's runs): `Take two tablets daily.¹` with bold
+  `two` gets the plain version `Take two tablets daily.` with bold `(5, 8)`; a
+  null answer for `See page 4 for doses.` keeps its own underlined `#0056a2`
+  `(4, 10)`; `Do not exceed four.` keeps bold `(0, 6)` over `Do not`. With
+  `check_retries` 0 and `t1`'s pieces not joining, `t1` keeps its plain version
+  with no runs and a `plain_versions` issue names it. A second run with
+  `plain_text` off on the same folder writes no plain record (one after the
+  first run), asks nothing, and keeps each plain version with its runs.
+- Request sizes: the plain request's instructions and answer format go from
+  1,368 to 3,381 characters (`plain_request_sizes` reads them from the prompts).
+  Stretches, measured from the fixture PDFs' text layers with bold, italic and
+  non-main colors merged per line (`measure_plain_stretches.py`), add a median
+  of 548 (BLS slides), 572 (CAPS), 3,200 (Form 1040, 1950), 1,588 (Form W-9),
+  1,561 and 770 (Pub 1 Arabic and Chinese) and 1,249 (W-9 instructions)
+  characters a page, at most 4,998, and none on the gazette page.
+  `_PLAIN_PAGE_CHARS` adds the largest median to the 2,000 before, rounded up to
+  6,000.
+- `scripts/generate_reference_docs.py`, run in a scratch copy: writes 21 pages;
+  `document-json.md` lists `plain_styles`, and `assembly-checks.md` gives the
+  join rule under `plain_versions`.
+- `pytest` (whole suite, `-n auto`): 220 passed, 341 failed, 28 errors, the same
+  as after DEV-008. In a scratch copy of `tests/` from DEV-007 whose stand-in
+  also gives `plain_styles` null in its plain replies: 484 passed, 101 failed,
+  the same tests as after DEV-008. Without that stand-in change, 313 fail, every
+  new failure a run whose plain answer lacks `plain_styles`.
+- Doctests in `src`: 122 passed, 1 skipped. `ruff check`, `ruff format --check`,
+  `ty check examples scripts src`: passed. `interrogate src`: 100%.
+  `markdownlint-cli2` on the changed Markdown: passed.
 
 ---
 
@@ -962,6 +1017,22 @@ on its output.
 - For Documenter (DEV-008): the guides that describe `document.json`'s `Text`,
   cells and containers (assembly, outputs) need `styles` and `fill`;
   `just docs-reference` brings them into `document-json.md`.
+- DEV-009's local choices: with `plain_text` off, a held plain version is kept
+  only for the same text, runs and language, so a change of style drops it as a
+  change of text does; a plain piece's color that is not `#rrggbb` is dropped,
+  as `runs_from_pieces` does for page answers, and fails no check, since the
+  design names only the join rule for plain versions; `PLAIN_BATCH_CHARS` still
+  counts text only. `PlainSent.key`'s docstring names the runs once
+  translation's keys hash them too (DEV-010).
+- For Tester (DEV-009): the stand-in's plain replies and canned plain answers
+  need `plain_styles`; `PlainSent` needs `styles` and `Text` needs
+  `plain_styles`; every saved plain answer's key changes, so a rerun on an older
+  output folder asks for plain versions again.
+- For Documenter (DEV-009): the assembly guide's plain versions (request lines
+  with stretches, `plain_styles`, the join rule, `plain_text` off keeping plain
+  versions by text, runs and language); `just docs-reference` brings
+  `plain_styles` into `document-json.md` and the join rule into
+  `assembly-checks.md`.
 - Developer does not edit tests. Tests of replaced contracts (hand-built
   answers, page files and `Text` objects) fail until Tester updates them.
 - No step spends the user's API keys. `AC-028` and `AC-029` are real runs for

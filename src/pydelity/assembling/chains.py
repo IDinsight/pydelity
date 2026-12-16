@@ -1934,6 +1934,7 @@ def _text(text: str, *, language: str | None, styles: Sequence[StyleRun]) -> Tex
     return Text(
         language=language,
         plain=None,
+        plain_styles=[],
         styles=list(styles),
         text=text,
         translation=None,

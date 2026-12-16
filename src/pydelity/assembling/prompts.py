@@ -36,10 +36,12 @@ domain schema's evidence pack gives units, and its instructions say that the doc
 comes only as these lines in place of the sentences about the PDF.
 
 A plain-version request carries only text: a batch of the document's texts, one per
-line as JSON with a local ID, the language and the text. Its instructions state the
-aim in general terms, the text as plain words without the marks and notation that
-annotate them, and name no particular mark and no example. The answer gives each ID
-its plain version, or null when the text needs no change. Translation asks for the
+line as JSON with a local ID, the language, the text and, for a text printed with
+styles, its styled stretches. Its instructions state the aim in general terms, the
+text as plain words without the marks and notation that annotate them, and name no
+particular mark and no example. The answer gives each ID its plain version, or null
+when the text needs no change, and the plain version's styles as pieces. The model
+decides which words of the plain version carry the styles. Translation asks for the
 plain versions of translations with the same request, under the user's translation
 instructions.
 
@@ -65,6 +67,7 @@ from pydelity.assembling.schemas import PlainSent, Text, Unit, UnitCell, UnitFie
 from pydelity.extracting.rendering import GRID, points_box_to_grid
 from pydelity.extracting.schemas import PageFile
 from pydelity.review import CheckFailure
+from pydelity.styles import stretches
 from pydelity.surveying.schemas import ItemKind
 from pydelity.utils.prompts import PromptPair
 from pydelity.verifying.prompts import (
@@ -619,6 +622,31 @@ def _page_text(context: ChainContext, *, page: PageFile) -> str:
     )
 
 
+def _plain_line(sent: PlainSent) -> str:
+    """Write one text's line in a plain-version request.
+
+    Parameters
+    ----------
+    sent
+        The text.
+
+    Returns
+    -------
+    str
+        The text's ID, language and text as one line of JSON, then its styled
+        stretches, from `stretches`, when it has any.
+    """
+
+    line: dict[str, object] = {
+        "id": sent.id,
+        "language": sent.language,
+        "text": sent.text,
+    }
+    if sent.styles:
+        line["styles"] = stretches(sent.text, runs=sent.styles)
+    return json_line(line)
+
+
 @dataclass(frozen=True)
 class ChainPrompts:
     """The instructions and text parts of one chain's request.
@@ -1035,7 +1063,11 @@ def plain_batches(texts: Sequence[tuple[str, Text]]) -> list[PlainBatch]:
             number=number,
             texts=[
                 PlainSent(
-                    id=f"t{place}", key=key, language=text.language, text=text.text
+                    id=f"t{place}",
+                    key=key,
+                    language=text.language,
+                    styles=text.styles,
+                    text=text.text,
                 )
                 for place, (key, text) in enumerate(group, start=1)
             ],
@@ -1064,13 +1096,11 @@ def plain_request(
     -------
     PromptPair
         The instructions and the request's only content, whose first line names the
-        request and which lists each text as one line of JSON that starts with its ID.
+        request and which lists each text as one line of JSON that starts with its ID,
+        from `_plain_line`.
     """
 
-    lines = "\n".join(
-        json_line({"id": sent.id, "language": sent.language, "text": sent.text})
-        for sent in batch.texts
-    )
+    lines = "\n".join(_plain_line(sent) for sent in batch.texts)
     return PromptPair(
         system_message=simplifier_instructions(instructions, subject=subject),
         user_message=f"Plain versions, batch {batch.number} of {batch.total}.\n\n"
@@ -1131,9 +1161,19 @@ def simplifier_instructions(instructions: str | None, *, subject: str) -> str:
         "and notation that annotate them. Change nothing else, and keep the words, "
         "their order and the text's language.\n\n"
         "What you get. The texts come one per line as JSON, each with its ID, its "
-        "language as a BCP-47 tag or null, and the text.\n\n"
+        "language as a BCP-47 tag or null, and the text. A text printed with styles "
+        "also has styles: each styled stretch, with its characters as text and only "
+        "the styles it has, from bold, italic, underline, strikethrough, and color as "
+        "#rrggbb.\n\n"
         "Your answer. Give every ID once, with the text's plain version, or with "
-        "null when the text needs no change. Add no other ID.\n\n"
+        "null when the text needs no change. Add no other ID. In plain_styles, give "
+        "the plain version's words the styles their words have in the text: list the "
+        "plain version's pieces in order, split wherever the style changes, each with "
+        "its characters and its whole style, so that the pieces' texts joined give "
+        "the plain version character for character. Give plain_styles null when no "
+        "word of the plain version is styled, and when plain is null, since the text "
+        "then keeps its own styles. Never write a style as a mark in the plain "
+        "version.\n\n"
         "Your answer is checked by code for consistency, and you will be told what "
         "to fix if a check fails."
     )

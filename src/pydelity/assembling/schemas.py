@@ -53,7 +53,7 @@ from pydelity.review import (
     SchemaCheckName,
     TranslationCheckName,
 )
-from pydelity.styles import StyleRun
+from pydelity.styles import StylePiece, StyleRun
 from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
 from pydelity.verifying.schemas import BreakCheckResult, BreakPage, BreakVerdict
 
@@ -1023,6 +1023,11 @@ class PlainText(_Output):
     """The text as plain words without the marks and notation that annotate them, or
     null when the text needs no change."""
 
+    plain_styles: list[StylePiece] | None
+    """The styles of the plain version, as pieces that join to it, giving its words
+    the styles they have in the text; null when plain is null or no stretch of it is
+    styled."""
+
 
 class PlainAnswer(_Output):
     """The plain versions of a batch of texts."""
@@ -1044,6 +1049,9 @@ class PlainSent(_Output):
 
     language: str | None
     """The text's language, as sent."""
+
+    styles: list[StyleRun]
+    """The text's runs, as sent; empty when it has no style."""
 
     text: str
     """The text, as sent."""
@@ -1168,6 +1176,9 @@ class Text(_Output):
     plain: str | None
     """The text without the marks and notation that annotate it; ``None`` when no
     plain version is held."""
+
+    plain_styles: list[StyleRun]
+    """The runs of ``plain``; empty when it is ``None`` or has no style."""
 
     styles: list[StyleRun]
     """The runs of ``text``; empty when it has no style."""
