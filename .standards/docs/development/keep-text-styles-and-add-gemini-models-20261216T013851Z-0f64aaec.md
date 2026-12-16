@@ -1,0 +1,516 @@
+<!-- STANDARDS
+Artifact: DEVELOPMENT
+Cycle: keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec
+-->
+
+# Development Plan
+
+`Cycle`: `keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec`
+`Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
+
+## Implementation Contract
+
+- `Scope`:
+  `.standards/docs/scope/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec.md`
+- `Architecture`:
+  `.standards/docs/specs/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec.md`
+- `Request`: Keep bold, italic, underline, strikethrough, text color and cell
+  and box fills as style runs from page extraction to `domain.json` (issue 15),
+  and add Google Gemini as a third provider for every step.
+
+## Build Steps
+
+### DEV-001 — pydantic-ai with Google support, every existing test still passing
+
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-018`
+
+**Goal**
+
+Move to the pydantic-ai release that knows Gemini 4 Neon and install the Google
+SDK, with Anthropic and OpenAI behaving as before.
+
+**Affected Area**
+
+`pyproject.toml` (`pydantic-ai-slim[anthropic,google,openai]` at its latest
+release, `google-genai` at its latest stable release, both checked on PyPI on
+the day), `uv.lock`, and any source file whose pydantic-ai import or behavior
+changed between 2.69.0 and the new release.
+
+**Expected Outcome**
+
+The lock holds the new pydantic-ai-slim and google-genai, `import google.genai`
+works in `.venv`, and the test suite gives the same results as on 2.69.0. Run:
+`.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider`.
+
+**Self-Check**
+
+Full test suite before and after the upgrade, `ruff check`, `ty check`.
+
+Evidence (2026-12-16, working directory the repository root, on `d892d0b` plus
+the uncommitted changes to `pyproject.toml`, `uv.lock` and
+`src/pydelity/providers/profiles.py`):
+
+- Before the upgrade, on pydantic-ai-slim 2.69.0:
+  `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider` gave
+  585 passed, 71 warnings.
+- `UV_CACHE_DIR=$TMPDIR/uv-cache uv lock` and `uv sync --locked`: added
+  google-genai 3.10.0, google-auth 2.63.7, pyasn1 0.6.5, pyasn1-modules 0.4.2,
+  websockets 17.4, tenacity 9.1.4, distro 1.9.0; updated pydantic-ai-slim and
+  pydantic-graph 2.69.0 to 2.81.0 and genai-prices 0.2.5 to 0.3.0. The sync also
+  installed cryptography 50.0.2, cffi 2.1.1 and pycparser 3.12, which
+  google-auth needs. They were already in `uv.lock` but not installed in
+  `.venv`, so the scratch resolve shown to the user before the download did not
+  list them. `import google.genai` gives 3.10.0.
+- After the upgrade and the fix below, the same test command gave 579 passed, 6
+  failed, 71 warnings. The 6 failures all read the old layout of OpenAI request
+  bodies, not changed results:
+  - `tests/pydelity/extracting/test_extraction.py::test_each_request_shows_the_neighboring_pages_the_setting_asks_for[0-openai]`,
+    `::test_each_page_request_sends_its_page_between_its_neighbors_and_own_instructions[openai]`
+    and
+    `::test_a_page_with_no_text_layer_gets_the_rules_used_with_the_spelling_guide_off`,
+    and
+    `tests/pydelity/verifying/test_verification.py::test_the_step_s_instructions_reach_only_its_requests_and_rerun_only_it`,
+    read the instructions from the top-level `instructions` field or the user
+    message from `input[0]`. pydantic-ai 2.81.0 sends the instructions as a
+    leading `system` message in `input` on `gpt-6.2-sol` and `gpt-6.2-astra`
+    (profile flag `openai_responses_stable_instructions_as_input`), because
+    those models bill top-level instructions at the uncached rate on every
+    request. The text sent is the same.
+  - `tests/pydelity/translating/test_translation.py::test_translation_s_model_setting_chooses_its_model_and_effort`
+    and
+    `tests/pydelity/projecting/test_projection.py::test_projection_settings_reach_only_its_requests_and_a_change_asks_again`
+    expect `reasoning` to equal `{"effort": "low"}`. It is now
+    `{"effort": "low", "context": "auto"}`.
+- `.venv/bin/python -m pytest -q -p no:cacheprovider --doctest-modules src`: 100
+  passed, 1 skipped.
+- `ruff check` and `ruff format --check` over `examples scripts src tests`: all
+  passed. `ty check examples scripts src tests`: all passed. `interrogate`:
+  100%.
+- genai-prices 0.3.0 prices `gemini-4-neon` ($3/$15 per million input/output
+  tokens), `gemini-4-carbon` ($4/$20), `gemini-4-hydrogen` ($1.5/$7.5),
+  `claude-opus-5-5` and `gpt-6.2-astra` with `calc_price` as before.
+
+Limitation: no real OpenAI request was made, so OpenAI's acceptance of
+`reasoning.context: "auto"` rests on pydantic-ai's documentation, which says
+every reasoning model accepts it and OpenAI treats it like no field. Anthropic
+request shapes were checked only through the passing tests.
+
+**Implementation Notes**
+
+- pydantic-ai 2.81.0 sends `reasoning.context: "all_turns"` by default to OpenAI
+  models that support it, which lets a check retry use the reasoning of earlier
+  answers. `_openai_effort_settings` now sends
+  `openai_reasoning_context: "auto"` so OpenAI uses its own default, as on
+  2.69.0.
+- The instructions moving into `input` on GPT-6.2 models is kept, since it lets
+  OpenAI cache them.
+- pydantic-ai's first-run banner and update check are already off for every
+  pydelity run: `api._resolve` sets `pydantic_ai.BANNER_ENABLED = False`.
+- `genai-prices>=0.2.4` in `pyproject.toml` stays as it is. pydantic-ai 2.81.0
+  itself requires 0.3.0 or later.
+
+---
+
+### DEV-002 — Gemini models run every step's requests
+
+`Status`: `PENDING` `Depends On`: `DEV-001` `Acceptance`: `AC-018`, `AC-019`,
+`AC-020`, `AC-022`, `AC-023`, `AC-024`, `AC-025`, `AC-027`
+
+**Goal**
+
+`google:<model-id>` works for `model` and every `advanced.<step>.model`, with
+the design's `google` profile, key, client and pricing.
+
+**Affected Area**
+
+`providers/profiles.py` (`ProviderName`, `google` profile with effort to
+`thinking_level` LOW/MEDIUM/HIGH, prompted output, no image limits, image and
+PDF token figures, 48-hour upload expiry; image-limit fields optional),
+`parse_model`; `providers/factory.py` (google-genai `Client` with timeout and
+retries, `GoogleModel` with `GoogleProvider`, closed at step end);
+`config/schemas.py` (`ProviderEnv.google_api_key`, `Config.model` docstring);
+`config/loading.py` (`_API_KEY_VARIABLES`, `read_api_key` by name);
+`extracting/rendering.py` (`_fits_every_provider` checks only stated limits);
+`cli.py` help text; `pyproject.toml` description.
+
+**Expected Outcome**
+
+A run with `-m google:gemini-4-neon` against a local stand-in sends each step's
+requests with the right `thinking_level`, no `response_json_schema`, no
+`MINIMAL` and no thinking budget, writes Gemini prices to `cost.jsonl`, and
+stops with the usual missing-key error when `GOOGLE_API_KEY` is unset. Page
+images for Anthropic and OpenAI keep their pixel size. Run: a scratch script
+that runs pydelity against a stand-in serving Gemini answers, printing each
+request's generation config; no spending.
+
+**Self-Check**
+
+Full test suite, `ruff`, `ty`; the scratch run on all three models; a check that
+page image sizes for Anthropic and OpenAI are unchanged on the fixture PDFs; a
+look at how google-genai's timeout behaves on streamed requests (assembly and
+the domain schema).
+
+---
+
+### DEV-003 — Gemini PDF uploads, reuse, fallback and errors
+
+`Status`: `PENDING` `Depends On`: `DEV-002` `Acceptance`: `AC-021`
+
+**Goal**
+
+The survey, assembly's outline and the domain schema upload the PDF with
+Gemini's file API and fall back to the PDF inside the request, as on the other
+providers.
+
+**Affected Area**
+
+`providers/uploads.py` (`_client`, `_upload` with `client.aio.files.upload` and
+the wait for `ACTIVE`, `PdfAttachment.uploaded` with the file URI,
+`_provider_error` branch for google-genai's `APIError`, missing-upload
+detection); `providers/schemas.py` (`Upload.provider`).
+
+**Expected Outcome**
+
+`uploads.json` records a Google upload with its URI and expiry, a second run
+reuses it, a failed or timed-out upload falls back to the PDF inside the
+request, and an invalid key or a PDF that is too large stops the run. Run: the
+scratch stand-in run twice on one output folder, then with an injected upload
+failure; no spending.
+
+**Self-Check**
+
+Full test suite, `ruff`, `ty`, the scratch runs above. Google's status codes for
+a missing upload and a too-large PDF confirmed from Google's docs or the SDK
+before relying on them.
+
+---
+
+### DEV-004 — CI's installed-wheel smoke check runs a Gemini model
+
+`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`: `AC-026`
+
+**Goal**
+
+The smoke check runs `google:gemini-4-neon` against the stand-in provider, as it
+does for Anthropic and OpenAI.
+
+**Affected Area**
+
+`scripts/smoke_installed_wheel.py` (`_MODELS` and its environment list), and the
+stand-in's Google endpoints in `tests/fixtures/mock_providers.py`
+(`generateContent`, its stream form, upload and `files` routes) if the user lets
+Developer write them (see Plan Notes).
+
+**Expected Outcome**
+
+`just build` then the smoke script passes for all three providers. Run:
+`just build && .venv/bin/python scripts/smoke_installed_wheel.py`.
+
+**Self-Check**
+
+The smoke script against a freshly built wheel; full test suite.
+
+---
+
+### DEV-005 — The style contract in one module
+
+`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-033`, `AC-005`,
+`AC-008`
+
+**Goal**
+
+One module holds runs, pieces, stretches, colors and styled strings, so every
+step uses the same rules.
+
+**Affected Area**
+
+New `src/pydelity/styles.py` (name pending approval): `StyleRun`, `StylePiece`,
+pieces to runs, normalizing, runs to stretches for prompts, a styled string with
+slice, strip and join (with the separator rule), quote alignment, color parsing
+and the color-likeness margin.
+
+**Expected Outcome**
+
+Python calls turn pieces into runs, show runs as stretches, and join styled
+strings the way assembly's seams join text. Run: the module's docstring
+examples, such as
+`.venv/bin/python -c "from pydelity.styles import ...; print(...)"`.
+
+**Self-Check**
+
+The module's docstring examples (`just test` runs them), `ruff`, `ty`,
+`interrogate`.
+
+**Implementation Notes**
+
+Nothing in the steps calls it until DEV-006.
+
+---
+
+### DEV-006 — Page answers and page files keep styles and fills
+
+`Status`: `PENDING` `Depends On`: `DEV-005` `Acceptance`: `AC-033`, `AC-002`,
+`AC-003`, `AC-004`, `AC-005`, `AC-007`
+
+**Goal**
+
+The page model gives styles as pieces and fills for cells and boxes, and the
+page file stores them as runs and fills.
+
+**Affected Area**
+
+`extracting/schemas.py` (answer classes with pieces, separate answer table, cell
+and field classes; page-file classes with runs and fills),
+`extracting/prompts.py` (page and verifier rules), `extracting/validators.py`
+(`content` and `containers` checks), `extracting/extraction.py` (`_item`,
+`_page_items`, dropping invalid styles on a kept failing answer), and any reader
+of `Table`, `TableCell` or `FieldContent` that the split touches (`verifying/`,
+`assembling/`, `report/html.py`).
+
+**Expected Outcome**
+
+A page answer whose table cell has a pink fill and a bold line gives a page file
+with that cell's `fill` and a bold run over the line; a literal asterisk stays
+in the text; pieces that do not join to their text fail `content`. Text hints
+and page-break checks give the same results with and without styles. The HTML
+report still renders. Run: a scratch script that feeds a canned answer through
+page extraction on a fixture PDF with a PydanticAI test model and prints the
+page file's runs and fills; no spending.
+
+**Self-Check**
+
+Full test suite (tests that build answers by hand fail until Tester updates
+them), `ruff`, `ty`, `just lint` for the reference pages, the scratch run, and a
+report built from its output.
+
+---
+
+### DEV-007 — Style and fill hints on born-digital pages
+
+`Status`: `PENDING` `Depends On`: `DEV-006` `Acceptance`: `AC-006`
+
+**Goal**
+
+Code compares the answer's styles and fills with the text layer's span styles
+and the page's drawn fills, and lists each difference as a hint.
+
+**Affected Area**
+
+`extracting/text_layer.py` or a sibling module (span styles with
+`TEXT_COLLECT_STYLES`, drawn fills, run on `PdfWorker`),
+`extracting/validators.py` (`compare_with_hints`), `review.py`
+(`ExtractionHintName`).
+
+**Expected Outcome**
+
+On a born-digital page whose answer leaves a bold stretch plain or misses a
+fill, the page file's `hints` hold the difference and the review list shows it;
+no retry message mentions it, and pages not `compared` get no such hints. Run:
+the scratch script from DEV-006 on a fixture page with bold text and drawn
+fills, printing the measured spans and fills and the hints; no spending.
+
+**Self-Check**
+
+Full test suite, `ruff`, `ty`, `just lint`, the scratch run, and the measured
+spans and fills on the fixture PDFs to set the color margin.
+
+---
+
+### DEV-008 — `document.json` carries runs and fills through copies and joins
+
+`Status`: `PENDING` `Depends On`: `DEV-006` `Acceptance`: `AC-008`, `AC-009`
+
+**Goal**
+
+Every `Text` holding printed text keeps its sources' runs on the same
+characters, and cells and boxes keep their fills.
+
+**Affected Area**
+
+`assembling/schemas.py` (`Text.styles`, `UnitCell.fill`,
+`DocumentContainer.fill`), `assembling/chains.py` (copying, `_join`,
+`_joined_text`, cell joins and `continuing_cells` on styled strings).
+
+**Expected Outcome**
+
+A text joined across a page break keeps each run on its characters after a
+stripped space, an added separator or a removed hyphen, and a joined cell or box
+keeps its first piece's fill. Run: a scratch script that builds a chain of two
+styled page files and prints the joined `Text` and its runs; no spending.
+
+**Self-Check**
+
+Full test suite, `ruff`, `ty`, `just lint`, the scratch run, and the HTML report
+on its output.
+
+---
+
+### DEV-009 — Plain versions keep styles
+
+`Status`: `PENDING` `Depends On`: `DEV-008` `Acceptance`: `AC-010`, `AC-012`
+
+**Goal**
+
+Plain-version requests show each text's styled stretches, answers give
+`plain_styles` as pieces, and a style change makes the plain version again.
+
+**Affected Area**
+
+`assembling/prompts.py` (`plain_request`), `assembling/schemas.py` (the answer
+and `Text.plain_styles`), `assembling/validators.py` (`plain_versions` join
+check), `assembling/assembly.py` (`_plain_key` hashes runs).
+
+**Expected Outcome**
+
+A request line shows stretches, a stored plain version has runs inside its text,
+and two texts with the same characters and different runs get different keys.
+Run: a scratch script that prints a plain-version request and the stored `Text`
+from a canned answer; no spending.
+
+**Self-Check**
+
+Full test suite, `ruff`, `ty`, `just lint`, the scratch run.
+
+---
+
+### DEV-010 — Translations keep styles
+
+`Status`: `PENDING` `Depends On`: `DEV-009` `Acceptance`: `AC-011`, `AC-012`
+
+**Goal**
+
+Translation requests show stretches, answers give `translation_styles` and the
+translation's plain version gives its own, and a text already in the target
+language is copied with its runs.
+
+**Affected Area**
+
+`translating/schemas.py`, `translating/prompts.py`, `translating/translation.py`
+(copying, `_key` hashes runs), `translating/validators.py`,
+`assembling/schemas.py` (`Text.translation_styles`,
+`Text.translation_plain_styles`).
+
+**Expected Outcome**
+
+A translated `Text` holds runs inside its translation and its translation's
+plain version, and an in-language text keeps its runs. Run: a scratch script
+that prints a translation request and the stored `Text` from canned answers; no
+spending.
+
+**Self-Check**
+
+Full test suite, `ruff`, `ty`, `just lint`, the scratch run.
+
+---
+
+### DEV-011 — The domain schema's evidence pack shows styles and fills
+
+`Status`: `PENDING` `Depends On`: `DEV-008` `Acceptance`: `AC-013`, `AC-017`
+
+**Goal**
+
+The pack's unit lines show stretches and cell fills, box lines show fills, and
+the instructions let a field hold what a style or fill means.
+
+**Affected Area**
+
+`assembling/prompts.py` (`unit_line` option, outline text unchanged),
+`proposing/prompts.py` (`evidence_pack`, instructions).
+
+**Expected Outcome**
+
+The evidence pack for a styled `document.json` shows stretches and fills, the
+outline request's lines are as before, and `check_enums` gives the same result
+with and without styles. Run: a scratch script that prints the evidence pack for
+a styled `document.json`; no spending.
+
+**Self-Check**
+
+Full test suite, `ruff`, `ty`, the scratch run.
+
+---
+
+### DEV-012 — Projection's windows show styles and fills
+
+`Status`: `PENDING` `Depends On`: `DEV-008` `Acceptance`: `AC-014`, `AC-017`
+
+**Goal**
+
+Each window shows its texts' stretches, each cell's fill and each unit's box
+fill, and the instructions let the projector fill a field with what a style or
+fill means.
+
+**Affected Area**
+
+`projecting/prompts.py` (`_unit_line`, `_content`, `_cell`, instructions).
+
+**Expected Outcome**
+
+A window's text shows stretches and fills, and the verbatim checks give the same
+result with and without styles. Run: a scratch script that prints one window for
+a styled `document.json`; no spending.
+
+**Self-Check**
+
+Full test suite, `ruff`, `ty`, the scratch run.
+
+---
+
+### DEV-013 — `domain.json` strings carry runs and fills
+
+`Status`: `PENDING` `Depends On`: `DEV-010`, `DEV-012` `Acceptance`: `AC-015`,
+`AC-016`
+
+**Goal**
+
+Each copied or quoted string carries the runs inside it and the fill of its
+innermost cell or box, and a whole-text copy carries its plain and translation
+runs.
+
+**Affected Area**
+
+`projecting/schemas.py` (`DomainString` fields), `projecting/merging.py`
+(`_resolve`, `_string_record`), `projecting/places.py` if places need styled
+texts for alignment.
+
+**Expected Outcome**
+
+A copy's runs match its place's runs once shifted, a quote's runs follow the
+aligned characters, a quote that does not align has none, and `fill` names the
+innermost holder's fill. Run: a scratch script that merges canned window answers
+for a styled `document.json` and prints the strings; no spending.
+
+**Self-Check**
+
+Full test suite, `ruff`, `ty`, `just lint`, the scratch run, and the HTML report
+on its output.
+
+---
+
+## Plan Notes
+
+- Project references loaded: `NONE` (the folder does not exist).
+- Two independent tracks: Gemini (DEV-001 to DEV-004) and styles (DEV-005 to
+  DEV-013). The plan runs Gemini first, since DEV-001 changes the dependency
+  every later step's self-check runs on.
+- Before each step, Developer lists the files it will create or change and the
+  new names it proposes (fields, hints, classes, files), and waits for the
+  user's approval. Names already approved: the model prefix `google` and the key
+  variable `GOOGLE_API_KEY`. Proposed names from the design: `styles`,
+  `prompt_styles`, `value_styles`, `option_styles`, `plain_styles`,
+  `translation_styles`, `translation_plain_styles`, `fill`, the run fields
+  `start`, `end`, `bold`, `italic`, `underline`, `strikethrough`, `color`, the
+  hints `styles_differ` and `fills_differ`, and `src/pydelity/styles.py`.
+- The stand-in's Google endpoints in `tests/fixtures/mock_providers.py` are a
+  test fixture, which Tester owns unless the user decides otherwise. The user
+  approved the plan with Developer writing them in DEV-004, since the shipped
+  smoke script imports the stand-in and Developer's self-checks need it. Tester
+  owns them after that. Until DEV-004, DEV-002 and DEV-003 self-check against a
+  scratch stand-in.
+- Developer does not edit tests. Tests of replaced contracts (hand-built
+  answers, page files and `Text` objects) fail until Tester updates them.
+- No step spends the user's API keys. `AC-028` and `AC-029` are real runs for
+  verification and acceptance, each with the user's go-ahead. `AC-030` to
+  `AC-032` are documentation, owned by Documenter.

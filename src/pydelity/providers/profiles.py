@@ -140,10 +140,16 @@ def _openai_effort_settings(effort: Effort) -> ModelSettings:
     Returns
     -------
     ModelSettings
-        PydanticAI model settings for the OpenAI Responses API.
+        PydanticAI model settings for the OpenAI Responses API. The reasoning context
+        is ``auto``, which leaves the model's own default in place. Without it,
+        PydanticAI asks the models that support it to use the reasoning of every
+        earlier answer when a check sends an answer back.
     """
 
-    settings: OpenAIResponsesModelSettings = {"openai_reasoning_effort": effort}
+    settings: OpenAIResponsesModelSettings = {
+        "openai_reasoning_context": "auto",
+        "openai_reasoning_effort": effort,
+    }
     return settings
 
 
