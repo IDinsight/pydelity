@@ -30,7 +30,7 @@ outline answer. A plain-version request (``Plain versions, batch``) and a transl
 request (``Translation into <tag>, batch``) list their texts as JSON lines with IDs.
 Unless the caller gives answers for them, the reply gives each text ID the plain
 version the caller set for its text, or null (no change), and the translation the
-caller set for its text, or the text after ``[<tag>] ``.
+caller set for its text, or the text after ``[<tag>] ``, each with no styles.
 
 The domain schema's requests are told apart by their first line too. A proposal
 request (``Domain schema proposal.``) gets the caller's next proposal answer and a
@@ -1797,8 +1797,9 @@ class MockProviders:
         ``translation_texts``.
     translation_texts
         Translations by text, for the replies made when ``translation_answers`` is
-        empty. A text found here gets its translation, or no entry at all when it is
-        `MISSING`, and any other text gets the text after ``[<tag>] ``, where
+        empty. A text found here gets its translation, with no styles, or the
+        ``translation`` and ``translation_styles`` a mapping gives, or no entry at all
+        when it is `MISSING`. Any other text gets the text after ``[<tag>] ``, where
         ``<tag>`` is the language the request names.
     page_answers
         Page extraction's answers, by page index and then agent (``extractor`` or
@@ -1882,7 +1883,7 @@ class MockProviders:
         survey_verdicts: Sequence[Answer] = (),
         too_long: Callable[[RequestSize], bool] | None = None,
         translation_answers: Sequence[Answer] = (),
-        translation_texts: Mapping[str, str] | None = None,
+        translation_texts: Mapping[str, str | Mapping[str, object]] | None = None,
         verbose: bool = False,
     ) -> None:
         """Hold the answers and settings; nothing listens until `start`."""
@@ -2521,7 +2522,8 @@ class MockProviders:
         -------
         str
             The answer as JSON: each text ID with its plain version or translation,
-            leaving out the IDs whose text the caller marked `MISSING`.
+            with no styles unless ``translation_texts`` gives them, leaving out the
+            IDs whose text the caller marked `MISSING`.
         """
 
         texts = [(str(sent["id"]), str(sent["text"])) for sent in _sent_texts(body)]
@@ -2530,7 +2532,11 @@ class MockProviders:
             return _answer_text(
                 {
                     "texts": [
-                        {"id": text_id, "plain": plain.get(text)}
+                        {
+                            "id": text_id,
+                            "plain": plain.get(text),
+                            "plain_styles": None,
+                        }
                         for text_id, text in texts
                         if plain.get(text) != MISSING
                     ]
@@ -2539,10 +2545,23 @@ class MockProviders:
         match = _TRANSLATION_LINE.search(json.dumps(body, ensure_ascii=False))
         tag = "?" if match is None else match[1]
         given = self._translation_texts
+
+        def entry(text_id: str, text: str) -> dict[str, object]:
+            """Write one text's entry: its translation, with any styles given."""
+
+            translation = given.get(text, f"[{tag}] {text}")
+            if isinstance(translation, Mapping):
+                return {"id": text_id} | dict(translation)
+            return {
+                "id": text_id,
+                "translation": translation,
+                "translation_styles": None,
+            }
+
         return _answer_text(
             {
                 "texts": [
-                    {"id": text_id, "translation": given.get(text, f"[{tag}] {text}")}
+                    entry(text_id, text)
                     for text_id, text in texts
                     if given.get(text) != MISSING
                 ]

@@ -105,6 +105,7 @@ def page_file() -> Callable[..., PageFile]:
             "rotation": rotation,
             "rotation_attribute": rotation,
             "spelling_guide": True,
+            "styles": False,
             "text_quality": "none",
             "width_pt": 612.0,
             "writing_direction": writing_direction,
@@ -116,6 +117,7 @@ def page_file() -> Callable[..., PageFile]:
                 {
                     "bbox": [36.0, 36.0, 576.0, 756.0],
                     "container": None,
+                    "fill": None,
                     "id": container_id,
                     "label": label,
                 }
@@ -198,6 +200,7 @@ def page_item() -> Callable[..., Item]:
             "language": "en",
             "latex": None,
             "role": "body",
+            "styles": [],
             "table": None,
             "text": "Some running text.",
         }
@@ -208,6 +211,7 @@ def page_item() -> Callable[..., Item]:
                         "id": f"{item_id}.{position}",
                         "level": 0,
                         "marker": f"{position}.",
+                        "styles": [],
                         "text": text,
                     }
                     for position, text in enumerate(entries, start=1)
@@ -221,7 +225,16 @@ def page_item() -> Callable[..., Item]:
                 "table": {
                     "header_rows": header_rows,
                     "rows": [
-                        [{"col_span": 1, "row_span": 1, "text": text} for text in row]
+                        [
+                            {
+                                "col_span": 1,
+                                "fill": None,
+                                "row_span": 1,
+                                "styles": [],
+                                "text": text,
+                            }
+                            for text in row
+                        ]
                         for row in rows
                     ],
                 },

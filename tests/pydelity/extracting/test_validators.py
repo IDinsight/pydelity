@@ -159,7 +159,13 @@ def _cell(text: str | None, *, col_span: int = 1, row_span: int = 1) -> dict:
         The cell.
     """
 
-    return {"col_span": col_span, "row_span": row_span, "text": text}
+    return {
+        "col_span": col_span,
+        "fill": None,
+        "row_span": row_span,
+        "styles": None,
+        "text": text,
+    }
 
 
 def _container(
@@ -182,7 +188,9 @@ def _container(
         The container.
     """
 
-    return AnswerContainer(box=box, container=container, label="Body", ref=ref)
+    return AnswerContainer(
+        box=box, container=container, fill=None, label="Body", ref=ref
+    )
 
 
 def _correct_answer(
@@ -249,9 +257,12 @@ def _field(
         "checked": checked,
         "field_type": field_type,
         "fillable_name": fillable_name,
+        "option_styles": [],
         "options": [],
         "prompt": None,
+        "prompt_styles": None,
         "value": value,
+        "value_styles": None,
     }
 
 
@@ -287,6 +298,7 @@ def _figure_in(
             "cell": cell,
             "description": "A drawing of a cat.",
             "description_language": "en",
+            "styles": None,
             "text": None,
         },
         kind="figure",
@@ -450,6 +462,7 @@ def test_a_page_answered_as_one_full_page_figure_passes_every_check_and_hint(
             "cell": None,
             "description": "A photograph of a harbor at dawn.",
             "description_language": "en",
+            "styles": None,
             "text": None,
         },
         kind="figure",
@@ -561,11 +574,13 @@ def test_artifacts_hint_agrees_when_furniture_is_covered_at_one_of_its_places(
         ]
     )
     page_text = PageText(
+        fills=(),
         furniture={
             "R1": ((100, 30, 300, 45), (420, 480, 580, 495), (700, 955, 900, 970))
         },
         images=(),
         lines=(),
+        styled_lines=(),
     )
     answer = _answer(
         answer_item(
@@ -605,6 +620,7 @@ def test_artifacts_hint_names_uncovered_furniture_and_skips_what_it_cannot_judge
         ]
     )
     page_text = PageText(
+        fills=(),
         furniture={
             "R1": (
                 (480, 960, 520, 975),
@@ -615,6 +631,7 @@ def test_artifacts_hint_names_uncovered_furniture_and_skips_what_it_cannot_judge
         },
         images=(),
         lines=(),
+        styled_lines=(),
     )
     answer = _answer(
         answer_item(box=[100, 280, 900, 420], ref="numbers"),
@@ -704,6 +721,7 @@ def test_captions_check_needs_each_caption_to_name_a_non_caption_item(
         "cell": None,
         "description": "A bar chart of rainfall by month.",
         "description_language": "en",
+        "styles": None,
         "text": None,
     }
     answer = _answer(
@@ -914,6 +932,7 @@ def test_content_check_finds_wrong_fields_for_the_kind_and_bad_table_grids(
                 "cell": None,
                 "description": "  ",
                 "description_language": "en",
+                "styles": None,
                 "text": None,
             },
             kind="figure",
@@ -1083,6 +1102,7 @@ def test_every_hint_difference_is_a_review_issue_and_never_a_check_failure(
         ],
     )
     page_text = PageText(
+        fills=(),
         furniture={"R1": ((100, 20, 600, 60),)},
         images=(),
         lines=tuple(
@@ -1098,6 +1118,7 @@ def test_every_hint_difference_is_a_review_issue_and_never_a_check_failure(
                 strict=True,
             )
         ),
+        styled_lines=(),
     )
     answer = _answer(
         answer_item(box=[100, 20, 600, 60], ref="h", text=header),
@@ -1265,7 +1286,9 @@ def test_images_dropped_hint_lists_no_covered_whole_page_or_outside_image(
         if figure_box is None
         else [_figure_in(None, answer_item=answer_item, box=figure_box, ref="f1")]
     )
-    page_text = PageText(furniture={}, images=images, lines=())
+    page_text = PageText(
+        fills=(), furniture={}, images=images, lines=(), styled_lines=()
+    )
 
     differences = check_images_dropped(
         _answer(table, *figures), page_context(), page_text
@@ -1294,7 +1317,9 @@ def test_labels_check_names_misfit_labels_and_lets_other_stand_in_for_missing_on
         answer_item(box=[100, 280, 900, 330], label="Figure", ref="wrong_kind"),
         answer_item(
             box=[100, 340, 900, 390],
-            entries=[{"level": 0, "marker": "-", "text": "Bring water."}],
+            entries=[
+                {"level": 0, "marker": "-", "styles": None, "text": "Bring water."}
+            ],
             kind="list",
             label="other",
             ref="other_list",
@@ -1363,6 +1388,7 @@ def test_languages_check_finds_invalid_tags_and_text_without_a_language(
                 "cell": None,
                 "description": "A map of the river.",
                 "description_language": "EN",
+                "styles": None,
                 "text": None,
             },
             kind="figure",
@@ -1377,6 +1403,7 @@ def test_languages_check_finds_invalid_tags_and_text_without_a_language(
                 "cell": None,
                 "description": "A round seal.",
                 "description_language": "not a tag",
+                "styles": None,
                 "text": "OFFICIAL",
             },
             kind="figure",
@@ -1417,6 +1444,7 @@ def test_notation_and_ruby_written_by_the_rules_raise_no_text_hint(
     """
 
     layer = PageText(
+        fills=(),
         furniture={},
         images=(),
         lines=(
@@ -1427,6 +1455,7 @@ def test_notation_and_ruby_written_by_the_rules_raise_no_text_hint(
             StoredLine(box=(100, 200, 900, 240), text="令和元年から始まる新しい時代"),
             StoredLine(box=(100, 160, 300, 190), text="れいわがんねん"),
         ),
+        styled_lines=(),
     )
     answer = _answer(
         answer_item(
@@ -1646,6 +1675,7 @@ def test_text_hints_are_skipped_when_the_text_layer_cannot_be_compared(
     """
 
     layer = PageText(
+        fills=(),
         furniture={},
         images=(),
         lines=(
@@ -1657,14 +1687,17 @@ def test_text_hints_are_skipped_when_the_text_layer_cannot_be_compared(
                 text="Late payments add a penalty of five percent.",
             ),
         ),
+        styled_lines=(),
     )
     blank = PageText(
+        fills=(),
         furniture={},
         images=(),
         lines=(
             StoredLine(box=(100, 100, 900, 150), text="   "),
             StoredLine(box=(100, 200, 900, 250), text="* * *"),
         ),
+        styled_lines=(),
     )
     partial = _answer(answer_item(text="Payments are due by the end of March."))
     unrelated = _answer(answer_item(text="Bring a packed lunch on Thursday."))
@@ -1725,12 +1758,14 @@ def test_text_outside_box_hint_lists_a_text_item_whose_box_misses_its_stored_lin
     first = "The council meets on the first Monday of each month."
     second = "Members vote on every motion in the order it was raised."
     layer = PageText(
+        fills=(),
         furniture={},
         images=(),
         lines=(
             StoredLine(box=(100, 100, 900, 140), text=first),
             StoredLine(box=(100, 300, 900, 340), text=second),
         ),
+        styled_lines=(),
     )
     answer = _answer(
         answer_item(box=[100, 100, 900, 140], ref="held", text=first),

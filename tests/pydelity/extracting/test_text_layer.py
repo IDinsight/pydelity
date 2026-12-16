@@ -35,6 +35,7 @@ _PICTURE_BOXES = ((163, 253, 490, 328), (654, 253, 683, 275))
 # replacement character and a control character, a line of only spaces, and a plain
 # line. Their boxes play no part in the guide.
 _GUIDE_SOURCE = PageText(
+    fills=(),
     furniture={},
     images=(),
     lines=(
@@ -42,6 +43,7 @@ _GUIDE_SOURCE = PageText(
         StoredLine(box=(100, 200, 400, 230), text="   "),
         StoredLine(box=(100, 300, 400, 330), text="Total due"),
     ),
+    styled_lines=(),
 )
 
 # The copy of `_UPRIGHT` whose second page the PDF shows a quarter turn clockwise.

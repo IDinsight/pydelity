@@ -32,6 +32,7 @@ from pydelity.projecting.schemas import (
 )
 from pydelity.proposing.validators import OTHER_TEXT_SCHEMA
 from pydelity.review import ReviewIssue
+from pydelity.styles import StyleRun
 from tests.fixtures.mock_providers import REFUSAL, MockProviders, RecordedRequest
 
 # A schema node for a string copied word for word from the document.
@@ -1396,9 +1397,10 @@ def test_projection_settings_reach_only_its_requests_and_a_change_asks_again(
         f"verifier {_SECOND}",
     ]
     assert {request.provider for request in projection} == {"openai"}
-    assert {json.dumps(request.body.get("reasoning")) for request in projection} == {
-        json.dumps({"effort": "low"})
-    }
+    assert {
+        json.dumps(request.body.get("reasoning"), sort_keys=True)
+        for request in projection
+    } == {json.dumps({"context": "auto", "effort": "low"})}
     assert all(
         any("Grades are school years." in text for text in request.texts)
         for request in projection
@@ -1472,9 +1474,9 @@ def test_projection_asks_openai_for_its_answers_with_strict_mode_off(
         ("BreakVerdict", "json_schema", True),
         ("MappingAnswer", "json_schema", True),
         ("OutlineAnswer", "json_schema", True),
-        ("PageAnswer", "json_schema", True),
-        ("PlainAnswer", "json_schema", True),
         ("SurveyAnswer", "json_schema", True),
+        ("TextOnlyPageAnswer", "json_schema", True),
+        ("TextOnlyPlainAnswer", "json_schema", True),
         ("WindowAnswer", "json_schema", False),
         ("WindowVerifierVerdict", "json_schema", False),
     }
@@ -3806,3 +3808,134 @@ def test_a_window_holding_marks_printed_at_its_page_s_end_follows_the_earlier_se
         "orders": ["Order one."],
     }
     assert _section_issues(domain.issues) == _uncited_sections(coverage)
+
+
+def test_styled_texts_show_their_stretches_and_fills_and_copies_keep_their_runs(
+    grades_pdf: Callable[..., MockProviders],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    style_piece: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """With ``styles`` on, windows show styles and fills, and copies keep runs.
+
+    The grades table's ``Grade 3`` cell is pink with ``3`` in bold, and the notes sit
+    in a yellow box with ``May`` in bold and ``aloud`` underlined. Each window shows
+    those stretches and fills. A copied cell keeps its runs and its cell's fill. A
+    quote of part of a note gets the runs inside the quote, with offsets into the
+    string, and the box's fill. A whole note copied keeps its plain version's and
+    its translation's runs. Every answer passes its checks on the first try.
+    """
+
+    grid: dict[str, Any] = table(
+        [["Grade", "Subject"], ["Grade 3", "Reading"], ["Grade 4", "Maths"]]
+    )
+    grid["rows"][1][0].update(
+        fill="#F4B6C2", styles=[style_piece("Grade "), style_piece("3", bold=True)]
+    )
+    pages: list[dict[str, Any]] = [
+        page_answer(
+            page_item(label="Heading", role="heading", text="Grades"),
+            page_item("table", table=grid),
+        ),
+        page_answer(
+            page_item(label="Heading", role="heading", text="Notes"),
+            page_item(
+                container="c1",
+                styles=[
+                    style_piece("Grade 4 starts in "),
+                    style_piece("May", bold=True),
+                    style_piece("."),
+                ],
+                text="Grade 4 starts in May.",
+            ),
+            page_item(
+                container="c1",
+                styles=[
+                    style_piece("Grade 3 reads "),
+                    style_piece("aloud", underline=True),
+                    style_piece("."),
+                ],
+                text="Grade 3 reads aloud.",
+            ),
+            containers=[("c1", "Body")],
+        ),
+    ]
+    pages[1]["containers"][0]["fill"] = "#FFFF00"
+    first = {
+        "value": {
+            "grades": [
+                {"$cites": ["u-p0000-002/r1"], "text": {"copy": "u-p0000-002/r1/c0"}}
+            ],
+            "other_text": [],
+        }
+    }
+    second = {
+        "value": {
+            "grades": [
+                {
+                    "$cites": ["u-p0001-002"],
+                    "text": {"from": ["u-p0001-002"], "quote": "starts in May"},
+                },
+                {"$cites": ["u-p0001-003"], "text": {"copy": "u-p0001-003"}},
+            ],
+            "other_text": [],
+        }
+    }
+    translated = {
+        "translation": "Le CE2 lit à voix haute.",
+        "translation_styles": [
+            style_piece("Le CE2 lit à "),
+            style_piece("voix haute", underline=True),
+            style_piece("."),
+        ],
+    }
+
+    mock = grades_pdf(
+        pages=pages,
+        projection_answers={_FIRST: first, _SECOND: second},
+        run={"styles": True, "translate_to": "fr"},
+        schema=_TEXTS_SCHEMA,
+        translation_texts={"Grade 3 reads aloud.": translated},
+    )
+
+    windows = {
+        str(request.target): " ".join(request.texts)
+        for request in mock.requests
+        if request.agent == "projector"
+    }
+    assert '"styles": [{"text": "3", "bold": true}]' in windows[_FIRST]
+    assert '"fill": "#f4b6c2"' in windows[_FIRST]
+    assert '"container_fill": "#ffff00"' in windows[_SECOND]
+    assert '"styles": [{"text": "aloud", "underline": true}]' in windows[_SECOND]
+    domain, _ = _loaded()
+    assert all(
+        check.passed and check.attempts == 1
+        for answer in domain.answers
+        for check in answer.checks
+    )
+    assert isinstance(domain.value, dict)
+    assert domain.value["grades"] == [
+        {"text": "Grade 3"},
+        {"text": "starts in May"},
+        {"text": "Grade 3 reads aloud."},
+    ]
+    cell, quote, note = domain.strings
+
+    def marked(text: str | None, runs: list[StyleRun]) -> list[str]:
+        """Give the characters each run covers."""
+
+        assert text is not None
+        return [text[run.start : run.end] for run in runs]
+
+    assert (cell.fill, marked("Grade 3", cell.styles)) == ("#f4b6c2", ["3"])
+    assert (quote.whole, quote.fill) == (False, "#ffff00")
+    assert [(run.start, run.end, run.bold) for run in quote.styles] == [(10, 13, True)]
+    assert (note.whole, note.fill) == (True, "#ffff00")
+    assert marked("Grade 3 reads aloud.", note.styles) == ["aloud"]
+    assert marked(note.plain, note.plain_styles) == ["aloud"]
+    assert note.translation == "Le CE2 lit à voix haute."
+    assert marked(note.translation, note.translation_styles) == ["voix haute"]
+    assert marked(note.translation_plain, note.translation_plain_styles) == [
+        "voix haute"
+    ]

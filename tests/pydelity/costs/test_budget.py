@@ -193,8 +193,14 @@ def test_a_possible_decision_counts_in_requests_and_not_in_the_expected_cost(
     assert (with_decisions.reused, with_decisions.verifier) == (False, verify)
 
 
+@pytest.mark.parametrize(
+    "model",
+    ["anthropic:claude-opus-5-5", "google:gemini-4-neon"],
+    ids=["anthropic", "google"],
+)
 def test_a_request_that_would_go_over_max_cost_stops_before_it_is_sent(
     mock_providers: Callable[..., MockProviders],
+    model: str,
     pdf_path: Callable[[str], Path],
     survey_answer: Callable[..., dict],
 ) -> None:
@@ -208,15 +214,12 @@ def test_a_request_that_would_go_over_max_cost_stops_before_it_is_sent(
     """
 
     advanced = {
-        "models": {
-            "anthropic:claude-opus-5-5": {
-                "input_usd_per_mtok": "1",
-                "output_usd_per_mtok": "1",
-            }
-        },
+        "models": {model: {"input_usd_per_mtok": "1", "output_usd_per_mtok": "1"}},
         "survey": {"check_retries": 1},
     }
-    estimate = pydelity.estimate(pdf_path(_SCAN), advanced=advanced, output_dir="out")
+    estimate = pydelity.estimate(
+        pdf_path(_SCAN), advanced=advanced, model=model, output_dir="out"
+    )
     assert estimate.expected_usd is not None
     assert estimate.expected_usd < 1
     mock = mock_providers(
@@ -227,13 +230,23 @@ def test_a_request_that_would_go_over_max_cost_stops_before_it_is_sent(
         pytest.raises(BudgetExceededError),
         pytest.warns(PydelityWarning, match="could go over max_cost"),
     ):
-        pydelity.run(pdf_path(_SCAN), advanced=advanced, max_cost="1", output_dir="out")
+        pydelity.run(
+            pdf_path(_SCAN),
+            advanced=advanced,
+            max_cost="1",
+            model=model,
+            output_dir="out",
+        )
 
     assert _sent(mock) == ["upload", "model"]
-    record = pydelity.load("out").record
-    assert record is not None
-    assert record.status == "stopped"
-    assert record.warnings[0].details["check"] == "request"
+    loaded = pydelity.load("out")
+    assert loaded.record is not None
+    assert loaded.record.status == "stopped"
+    assert loaded.record.warnings[0].details["check"] == "request"
+    (line,) = loaded.ledger
+    assert (line.provider, line.price_source) == (model.partition(":")[0], "config")
+    assert line.cost_usd is not None
+    assert line.cost_usd > 5
 
 
 def test_an_allowed_run_logs_and_records_the_max_cost_warning(

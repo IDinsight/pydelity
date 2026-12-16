@@ -9,6 +9,7 @@ import json
 import re
 
 from collections.abc import Callable
+from decimal import Decimal
 from pathlib import Path
 
 # Third Party Library
@@ -22,6 +23,7 @@ from typer.testing import Result
 import pydelity
 
 from pydelity.assembling.chains import unit_texts
+from pydelity.costs.pricing import GENAI_PRICES_SOURCE
 from pydelity.errors import ExitCode
 from tests.fixtures.mock_providers import OUTPUT_LIMIT, MockProviders
 
@@ -179,19 +181,70 @@ def test_a_final_proposal_failing_a_check_is_kept_and_its_issue_listed(
     assert '<code dir="ltr">/properties/lines</code>' in report
 
 
-def test_a_missing_api_key_stops_after_saving_the_facts(
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_gemini_model_s_steps_are_priced_in_their_estimate_lines(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
     run_cli: Callable[..., Result],
 ) -> None:
+    """Each step's estimate line prices its requests to a Gemini model.
+
+    With every step on ``google:gemini-4-neon``, priced by ``genai-prices``, each
+    estimate line gives a cost above zero and names the model with its request
+    count, and the ledger prices every request.
+    """
+
+    mock_providers(**canned_answers(_SCAN))
+
+    result = run_cli(
+        [str(pdf_path(_SCAN)), "-y", "-d", "out", "-np", "-m", "google:gemini-4-neon"]
+    )
+
+    assert result.exit_code == ExitCode.COMPLETED, result.output
+    for step, pages in [
+        ("Survey", ""),
+        ("Extraction", "2 pages, "),
+        ("Page-break verification", "1 break, "),
+        ("Assembly", ""),
+        ("Domain schema", ""),
+        ("Projection", ""),
+    ]:
+        line = _log_line(result.stderr, f"{step} cost estimate: ")
+        found = re.fullmatch(
+            rf"{step} cost estimate: about \$([\d,]+\.\d{{2}}) "
+            rf"\({pages}up to \d+ requests? to google:gemini-4-neon\)",
+            line,
+        )
+        assert found is not None, line
+        assert Decimal(found.group(1).replace(",", "")) > 0, line
+    ledger = pydelity.load("out").ledger
+    assert ledger
+    assert all(
+        (line.provider, line.price_source) == ("google", GENAI_PRICES_SOURCE)
+        for line in ledger
+    )
+
+
+@pytest.mark.parametrize(
+    ("options", "variable"),
+    [([], "ANTHROPIC_API_KEY"), (["-m", "google:gemini-4-neon"], "GOOGLE_API_KEY")],
+    ids=["anthropic", "google"],
+)
+def test_a_missing_api_key_stops_after_saving_the_facts(
+    monkeypatch: pytest.MonkeyPatch,
+    options: list[str],
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+    variable: str,
+) -> None:
     """Without the provider's key the run ends with exit code 2; the facts stay."""
 
-    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    monkeypatch.delenv(variable)
 
-    result = run_cli([str(pdf_path(_SCAN)), "-d", "out", "-y"])
+    result = run_cli([str(pdf_path(_SCAN)), "-d", "out", "-y", *options])
 
     assert result.exit_code == ExitCode.INVALID_INPUT, result.output
-    assert "ANTHROPIC_API_KEY is not set" in result.stderr
+    assert f"{variable} is not set" in result.stderr
     loaded = pydelity.load("out")
     assert loaded.facts is not None
     assert loaded.record is not None
@@ -906,6 +959,43 @@ def test_pages_and_no_pause_extract_only_those_pages_in_one_run(
         "'Not a label'"
     ) in result.stderr
     assert [path.name for path in Path("out/pages").iterdir()] == ["0001.json"]
+
+
+@pytest.mark.parametrize("option", ["--styles", "-st"])
+def test_styles_turns_on_styles_and_fills_for_the_run(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    option: str,
+    pdf_path: Callable[[str], Path],
+    run_cli: Callable[..., Result],
+) -> None:
+    """``--styles`` and ``-st`` turn styles and fills on for the run.
+
+    Each page request asks for the text's styles, each page file and
+    ``document.json`` record the setting as on, and so does ``run.json``.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+
+    result = run_cli([str(pdf_path(_SCAN)), "-y", "-d", "out", "-np", option])
+
+    assert result.exit_code == ExitCode.COMPLETED, result.output
+    extractor_bodies = [
+        json.dumps(request.body)
+        for request in mock.requests
+        if request.agent == "extractor"
+    ]
+    assert len(extractor_bodies) == 2
+    assert all("prompt_styles" in body for body in extractor_bodies)
+    pages = [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted(Path("out/pages").glob("*.json"))
+    ]
+    assert [page["inputs"]["context"]["styles"] for page in pages] == [True, True]
+    document = json.loads(Path("out/document.json").read_text(encoding="utf-8"))
+    assert document["assembly"]["inputs"]["styles"] is True
+    record = json.loads(Path("out/run.json").read_text(encoding="utf-8"))
+    assert record["settings"]["styles"] is True
 
 
 def test_temporary_failures_past_the_retries_end_with_the_providers_message(

@@ -5,6 +5,8 @@ carry a 1-millisecond ``retry-after-ms`` header, so retries do not wait.
 """
 
 # Standard Library
+import json
+
 from collections.abc import Callable
 from pathlib import Path
 
@@ -21,6 +23,17 @@ from tests.fixtures.mock_providers import MockProviders
 
 # The 2-page scanned test PDF, with no text layer.
 _SCAN = "irs_form_1040a_1965_scan.pdf"
+
+# Every step that has its own settings in ``advanced``.
+_STEPS = (
+    "assembly",
+    "extraction",
+    "page_breaks",
+    "projection",
+    "schema",
+    "survey",
+    "translation",
+)
 
 
 def _model_statuses(mock: MockProviders) -> list[int]:
@@ -106,6 +119,130 @@ def test_a_request_the_provider_rejects_is_sent_once_and_raises_its_message(
     assert loaded.record.status == "failed"
     assert loaded.record.error is not None
     assert rejection in loaded.record.error
+
+
+@pytest.mark.parametrize(
+    ("model", "effort", "level"),
+    [
+        ("gemini-4-carbon", "medium", "MEDIUM"),
+        ("gemini-4-hydrogen", "low", "LOW"),
+        ("gemini-4-neon", "high", "HIGH"),
+    ],
+)
+def test_every_step_and_its_verifier_run_on_a_gemini_model_at_its_thinking_level(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    canned_answers: Callable[[str], dict[str, object]],
+    effort: str,
+    level: str,
+    mock_providers: Callable[..., MockProviders],
+    model: str,
+    pdf_path: Callable[[str], Path],
+    survey_verdict: Callable[..., dict],
+) -> None:
+    """Every request of every step goes to the Gemini model and is priced.
+
+    Each request sends the effort setting as Gemini's thinking level, never
+    ``MINIMAL`` or a thinking budget, and asks for JSON with no answer schema, so
+    every request uses the same output mode. ``cost.jsonl`` prices each request
+    under ``google``.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN), survey_verdicts=[survey_verdict()])
+    advanced = {step: {"effort": effort} for step in _STEPS}
+
+    result = pydelity.run(
+        pdf_path(_SCAN),
+        advanced=advanced,
+        model=f"google:{model}",
+        output_dir="out",
+        pause=False,
+        translate_to="fr",
+        verify=True,
+    )
+
+    assert result.record is not None
+    assert result.record.status == "completed"
+    requests = [request for request in mock.requests if request.route == "model"]
+    assert {(request.provider, request.status) for request in requests} == {
+        ("google", 200)
+    }
+    assert {request.path.split(":")[0].rsplit("/")[-1] for request in requests} == {
+        model
+    }
+    assert {str(request.agent) for request in requests} == {
+        "None",
+        "extractor",
+        "outliner",
+        "projector",
+        "proposer",
+        "simplifier",
+        "surveyor",
+        "translator",
+        "verifier",
+    }
+    for request in requests:
+        config = request.body["generationConfig"]
+        assert isinstance(config, dict)
+        # google-genai sends the thinking level under its Python field name, which
+        # Gemini's REST API accepts as it does the camel-case one.
+        assert config["thinkingConfig"] == {"thinking_level": level}
+        assert config["responseMimeType"] == "application/json"
+        assert not {"responseJsonSchema", "responseSchema"} & set(config)
+    ledger = pydelity.load("out").ledger
+    assert len(ledger) == len(requests)
+    assert {(line.provider, line.model) for line in ledger} == {("google", model)}
+    assert all(line.cost_usd is not None and line.cost_usd > 0 for line in ledger)
+
+
+def test_each_step_s_own_gemini_model_gets_only_that_step_s_requests(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A step set to a Gemini model sends its requests there; the others do not.
+
+    Page extraction goes to ``gemini-4-carbon`` and the domain schema to
+    ``gemini-4-hydrogen``, while every other step keeps the default Anthropic model.
+    Each provider that reads the PDF gets its own upload.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    advanced = {
+        "extraction": {"model": "google:gemini-4-carbon"},
+        "schema": {"model": "google:gemini-4-hydrogen"},
+    }
+
+    result = pydelity.run(
+        pdf_path(_SCAN), advanced=advanced, output_dir="out", pause=False
+    )
+
+    assert result.record is not None
+    assert result.record.status == "completed"
+    sent = {
+        (str(request.agent), request.provider)
+        for request in mock.requests
+        if request.route == "model"
+    }
+    assert sent == {
+        ("None", "anthropic"),
+        ("extractor", "google"),
+        ("outliner", "anthropic"),
+        ("projector", "anthropic"),
+        ("proposer", "google"),
+        ("simplifier", "anthropic"),
+        ("surveyor", "anthropic"),
+    }
+    ledger = pydelity.load("out").ledger
+    assert {
+        (line.step, line.model) for line in ledger if line.provider == "google"
+    } == {
+        ("extraction", "gemini-4-carbon"),
+        ("schema", "gemini-4-hydrogen"),
+    }
+    uploads = json.loads(Path("out/uploads.json").read_text(encoding="utf-8"))
+    assert sorted(upload["provider"] for upload in uploads["uploads"]) == [
+        "anthropic",
+        "google",
+    ]
 
 
 def test_fewer_temporary_failures_than_the_retries_still_complete(

@@ -255,6 +255,7 @@ def _figure_page(answer_item: Callable[..., AnswerItem]) -> dict[str, object]:
                 "cell": None,
                 "description": "A photograph.",
                 "description_language": "en",
+                "styles": None,
                 "text": None,
             },
             kind="figure",
@@ -274,8 +275,8 @@ def _instructions(request: RecordedRequest, *, provider: str) -> str:
     request
         The recorded request.
     provider
-        ``anthropic`` (a ``system`` list of text blocks) or ``openai``
-        (``instructions``).
+        ``anthropic`` (a ``system`` list of text blocks) or ``openai`` (the
+        ``system`` messages at the start of ``input``).
 
     Returns
     -------
@@ -285,7 +286,11 @@ def _instructions(request: RecordedRequest, *, provider: str) -> str:
 
     if provider == "anthropic":
         return json.dumps(request.body["system"], ensure_ascii=False)
-    return str(request.body["instructions"])
+    messages = request.body["input"]
+    assert isinstance(messages, list)
+    return "\n\n".join(
+        str(message["content"]) for message in messages if message["role"] == "system"
+    )
 
 
 def _page_images(path: Path, *, rotations: Sequence[Angle]) -> list[bytes]:
@@ -356,8 +361,9 @@ def _parts(request: RecordedRequest, *, provider: str) -> list[str | bytes]:
 
     messages = request.body["messages" if provider == "anthropic" else "input"]
     assert isinstance(messages, list)
+    first = next(message for message in messages if message["role"] == "user")
     parts: list[str | bytes] = []
-    for part in messages[0]["content"]:
+    for part in first["content"]:
         if part["type"] in ("input_text", "text"):
             parts.append(part["text"])
         elif part["type"] == "image":
@@ -487,6 +493,37 @@ def _text_answer(
         for index, line in enumerate(lines)
     ]
     return _answer(header, *body)
+
+
+def _styled_pdf() -> Path:
+    """Write a 1-page PDF with a bold red word in a line and a pink box of text.
+
+    Returns
+    -------
+    Path
+        The PDF, ``styled.pdf`` in the current folder; its text layer is good. The
+        line ``Refer URGENTLY to hospital`` sits at 120 points from the top with
+        ``URGENTLY`` in bold red, and the line ``Classify as SEVERE`` sits inside a
+        pink box from 300 to 400 points.
+    """
+
+    path = Path("styled.pdf")
+    with pymupdf.open() as document:
+        page = document.new_page(height=792, width=612)
+        left = 72.0
+        for text, font, color in [
+            ("Refer ", "helv", (0, 0, 0)),
+            ("URGENTLY", "hebo", (0.8, 0, 0)),
+            (" to hospital", "helv", (0, 0, 0)),
+        ]:
+            page.insert_text((left, 120), text, color=color, fontname=font, fontsize=12)
+            left += pymupdf.get_text_length(text, fontname=font, fontsize=12)
+        page.draw_rect(
+            pymupdf.Rect(72, 300, 540, 400), color=None, fill=(0.96, 0.71, 0.76)
+        )
+        page.insert_text((90, 340), "Classify as SEVERE", fontsize=12)
+        document.save(path)
+    return path
 
 
 def _text_pdf() -> Path:
@@ -951,7 +988,9 @@ def test_a_page_s_rules_name_the_spelling_guide_only_when_it_sends_guide_lines(
         """Give a text layer that stores one line."""
 
         line = StoredLine(box=(100, 100, 400, 130), text=text)
-        return PageText(furniture={}, images=(), lines=(line,))
+        return PageText(
+            fills=(), furniture={}, images=(), lines=(line,), styled_lines=()
+        )
 
     context = page_context()
     readable = guide_lines(one_line("Total due"), context=context)
@@ -1062,12 +1101,36 @@ def test_a_picture_left_out_of_a_table_is_listed_or_shown_to_the_verifier(
             "header_rows": 1,
             "rows": [
                 [
-                    {"col_span": 1, "row_span": 1, "text": "Animal"},
-                    {"col_span": 1, "row_span": 1, "text": "Picture"},
+                    {
+                        "col_span": 1,
+                        "fill": None,
+                        "row_span": 1,
+                        "styles": None,
+                        "text": "Animal",
+                    },
+                    {
+                        "col_span": 1,
+                        "fill": None,
+                        "row_span": 1,
+                        "styles": None,
+                        "text": "Picture",
+                    },
                 ],
                 [
-                    {"col_span": 1, "row_span": 1, "text": "Cat"},
-                    {"col_span": 1, "row_span": 1, "text": None},
+                    {
+                        "col_span": 1,
+                        "fill": None,
+                        "row_span": 1,
+                        "styles": None,
+                        "text": "Cat",
+                    },
+                    {
+                        "col_span": 1,
+                        "fill": None,
+                        "row_span": 1,
+                        "styles": None,
+                        "text": None,
+                    },
                 ],
             ],
         },
@@ -1101,6 +1164,162 @@ def test_a_picture_left_out_of_a_table_is_listed_or_shown_to_the_verifier(
             (issue.check, issue.item_id, issue.page_index, issue.step, issue.message)
             for issue in page.issues
         ] == [("images_dropped", "p0000-001", 0, "extraction", difference)]
+
+
+def test_a_styled_answer_s_pieces_become_runs_and_its_fills_are_kept(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+    style_piece: Callable[..., dict[str, object]],
+) -> None:
+    """With ``styles`` on, every printed text's pieces become runs in the page file.
+
+    The page has no text layer, so its styles and fills come from the answer alone.
+    Item text, list entries, a table cell, a field's prompt, value and options, and
+    the text in a figure each get runs with offsets into their text, a pink cell
+    keeps its fill and the bold line in it, and a box keeps its fill. Colors are
+    stored in lowercase, every text keeps its characters, a literal asterisk
+    included, and the page file records the setting.
+    """
+
+    cell_text = "Classify as SEVERE\nGive first dose"
+    items = [
+        answer_item(
+            box=[100, 50, 900, 100],
+            ref="t1",
+            styles=[
+                style_piece("* Refer "),
+                style_piece("URGENTLY", bold=True, color="#C00000"),
+                style_piece(" to hospital"),
+            ],
+            text="* Refer URGENTLY to hospital",
+        ),
+        answer_item(
+            box=[100, 120, 900, 200],
+            entries=[
+                {
+                    "level": 0,
+                    "marker": "-",
+                    "styles": [
+                        style_piece("Do not "),
+                        style_piece("delay", italic=True),
+                    ],
+                    "text": "Do not delay",
+                }
+            ],
+            kind="list",
+            ref="l1",
+            text=None,
+        ),
+        answer_item(
+            box=[100, 250, 900, 400],
+            kind="table",
+            ref="tb",
+            table={
+                "header_rows": 0,
+                "rows": [
+                    [
+                        {
+                            "col_span": 1,
+                            "fill": "#F4B6C2",
+                            "row_span": 1,
+                            "styles": [
+                                style_piece("Classify as SEVERE\n"),
+                                style_piece("Give first dose", bold=True),
+                            ],
+                            "text": cell_text,
+                        }
+                    ]
+                ],
+            },
+            text=None,
+        ),
+        answer_item(
+            box=[100, 450, 900, 520],
+            field={
+                "checked": None,
+                "field_type": "choice",
+                "fillable_name": None,
+                "option_styles": [[style_piece("Yes", strikethrough=True)], None],
+                "options": ["Yes", "No"],
+                "prompt": "Referred?",
+                "prompt_styles": [style_piece("Referred?", bold=True)],
+                "value": "No",
+                "value_styles": [style_piece("No", underline=True)],
+            },
+            kind="field",
+            label="Form item",
+            ref="f1",
+            text=None,
+        ),
+        answer_item(
+            box=[150, 560, 850, 900],
+            container="c1",
+            figure={
+                "cell": None,
+                "description": "A stop sign.",
+                "description_language": "en",
+                "styles": [style_piece("STOP", color="#FF0000")],
+                "text": "STOP",
+            },
+            kind="figure",
+            label="Figure",
+            ref="fig",
+            text=None,
+        ),
+    ]
+    container: dict[str, object] = {
+        "box": [120, 540, 880, 920],
+        "container": None,
+        "fill": "#FFFF00",
+        "label": "Body",
+        "ref": "c1",
+    }
+    pdf = _blank_pdf(pages=1)
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels, artifacts=[])],
+        page_answers={0: {"extractor": _answer(*items, containers=[container])}},
+    )
+
+    (page,) = pydelity.extract(pdf, output_dir="out", styles=True)
+
+    (request,) = [r for r in mock.requests if r.agent == "extractor"]
+    assert "prompt_styles" in json.dumps(request.body)
+    text, listed, grid, field, figure = page.items
+    runs = [
+        (run.start, run.end, run.bold, run.italic, run.underline, run.color)
+        for run in text.styles
+    ]
+    assert text.text == "* Refer URGENTLY to hospital"
+    assert runs == [(8, 16, True, False, False, "#c00000")]
+    assert listed.entries is not None
+    (entry,) = listed.entries
+    assert [(run.start, run.end, run.italic) for run in entry.styles] == [(7, 12, True)]
+    assert grid.table is not None
+    (cell,) = grid.table.rows[0]
+    assert (cell.text, cell.fill) == (cell_text, "#f4b6c2")
+    assert [(run.start, run.end, run.bold) for run in cell.styles] == [(19, 34, True)]
+    assert field.field is not None
+    assert [(run.start, run.end, run.bold) for run in field.field.prompt_styles] == [
+        (0, 9, True)
+    ]
+    assert [(run.end, run.underline) for run in field.field.value_styles] == [(2, True)]
+    assert [
+        [(run.end, run.strikethrough) for run in runs]
+        for runs in field.field.option_styles
+    ] == [[(3, True)], []]
+    assert figure.figure is not None
+    assert [(run.end, run.color) for run in figure.figure.styles] == [(4, "#ff0000")]
+    (box,) = page.containers
+    assert box.fill == "#ffff00"
+    assert page.inputs.context.styles
+    assert page.text_comparison == "no_text_layer"
+    assert {
+        hint.name: hint.differences
+        for hint in page.hints
+        if hint.name in {"fills_differ", "styles_differ"}
+    } == {"fills_differ": [], "styles_differ": []}
+    assert all(check.passed for check in page.checks)
 
 
 def test_a_verifier_correction_repeating_a_non_strict_failure_is_not_used_or_resent(
@@ -1184,8 +1403,8 @@ def test_an_answer_becomes_a_page_file_with_ids_points_and_links(
         answer_item(
             box=[100, 120, 900, 200],
             entries=[
-                {"level": 0, "marker": "1.", "text": "First point"},
-                {"level": 1, "marker": "a)", "text": "Second point"},
+                {"level": 0, "marker": "1.", "styles": None, "text": "First point"},
+                {"level": 1, "marker": "a)", "styles": None, "text": "Second point"},
             ],
             kind="list",
             ref="l1",
@@ -1198,6 +1417,7 @@ def test_an_answer_becomes_a_page_file_with_ids_points_and_links(
                 "cell": None,
                 "description": "A bar chart.",
                 "description_language": "en",
+                "styles": None,
                 "text": None,
             },
             kind="figure",
@@ -1223,10 +1443,30 @@ def test_an_answer_becomes_a_page_file_with_ids_points_and_links(
                 "header_rows": 1,
                 "rows": [
                     [
-                        {"col_span": 1, "row_span": 2, "text": "Year"},
-                        {"col_span": 1, "row_span": 1, "text": "Sales"},
+                        {
+                            "col_span": 1,
+                            "fill": None,
+                            "row_span": 2,
+                            "styles": None,
+                            "text": "Year",
+                        },
+                        {
+                            "col_span": 1,
+                            "fill": None,
+                            "row_span": 1,
+                            "styles": None,
+                            "text": "Sales",
+                        },
                     ],
-                    [{"col_span": 1, "row_span": 1, "text": "10"}],
+                    [
+                        {
+                            "col_span": 1,
+                            "fill": None,
+                            "row_span": 1,
+                            "styles": None,
+                            "text": "10",
+                        }
+                    ],
                 ],
             },
             text=None,
@@ -1245,9 +1485,12 @@ def test_an_answer_becomes_a_page_file_with_ids_points_and_links(
                 "checked": None,
                 "field_type": "text",
                 "fillable_name": None,
+                "option_styles": [],
                 "options": [],
                 "prompt": "Name",
+                "prompt_styles": None,
                 "value": "Ana Ruiz",
+                "value_styles": None,
             },
             kind="field",
             label="Form item",
@@ -1258,6 +1501,7 @@ def test_an_answer_becomes_a_page_file_with_ids_points_and_links(
     container: dict[str, object] = {
         "box": [120, 230, 880, 670],
         "container": None,
+        "fill": None,
         "label": "Body",
         "ref": "c1",
     }
@@ -1346,9 +1590,11 @@ def test_an_answer_failing_a_check_is_sent_back_then_kept_with_its_failure_liste
     assert result.record is not None
     assert result.record.status == "completed"
     (page,) = result.pages
-    assert page == PageFile.model_validate_json(
+    # The returned verdict may be the text-only answer class, so the page is compared
+    # with the stored one by what each holds.
+    assert page.model_dump(mode="json") == PageFile.model_validate_json(
         Path("out/pages/0000.json").read_text(encoding="utf-8")
-    )
+    ).model_dump(mode="json")
     assert [item.text for item in page.items] == [_HEADER, *lines[:2]]
     assert [
         (check.name, check.passed, check.attempts)
@@ -1621,10 +1867,11 @@ def test_each_page_request_sends_its_page_between_its_neighbors_and_own_instruct
     assert "Margin notes are content." in survey_instructions
     assert "Stamps are content." not in json.dumps(survey.body)
 
+    # With the styles setting off, page extraction answers with the text-only classes.
     for request, answer_name in (
         (survey, "SurveyAnswer"),
-        (extractor, "PageAnswer"),
-        (verifier, "VerifierVerdict"),
+        (extractor, "TextOnlyPageAnswer"),
+        (verifier, "TextOnlyVerifierVerdict"),
     ):
         if provider == "anthropic":
             output_config = request.body.get("output_config", {})
@@ -1958,6 +2205,168 @@ def test_page_prompts_give_what_the_pdf_and_the_survey_say_as_hints(
     assert "a correction need not agree with the hints" in verifier.system_message
 
 
+@pytest.mark.parametrize("styles", [False, True], ids=["off", "on"])
+def test_styles_and_fills_the_answer_misses_are_hints_only_with_the_setting_on(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    monkeypatch: pytest.MonkeyPatch,
+    profile_labels: list[dict[str, object]],
+    styles: bool,
+) -> None:
+    """On a born-digital page, a missed bold red word and pink box are hints.
+
+    The answer gives no styles and no fills. With ``styles`` on, ``styles_differ``
+    names the word and ``fills_differ`` the box. The answer is kept at once with no
+    retry, and both differences are review issues. With ``styles`` off, the page's
+    text layer is read with no styles and its drawings are never read, and neither
+    hint runs. The text hints give the same results either way.
+    """
+
+    style_reads: list[str] = []
+    get_drawings = pymupdf.Page.get_drawings
+    get_text = pymupdf.Page.get_text
+
+    def drawings(self: pymupdf.Page, *, extended: bool = False) -> object:
+        """Record a read of the page's drawings."""
+
+        style_reads.append("drawings")
+        return get_drawings(self, extended=extended)
+
+    def text(self: pymupdf.Page, *args: object, **kwargs: object) -> object:
+        """Record a read of the page's text that collects styles."""
+
+        flags = kwargs.get("flags")
+        if isinstance(flags, int) and flags & pymupdf.TEXT_COLLECT_STYLES:
+            style_reads.append("styled text")
+        return get_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(pymupdf.Page, "get_drawings", drawings)
+    monkeypatch.setattr(pymupdf.Page, "get_text", text)
+    items = [
+        answer_item(
+            box=[100, 130, 900, 170], ref="t0", text="Refer URGENTLY to hospital"
+        ),
+        answer_item(
+            box=[130, 405, 870, 450],
+            container="c1",
+            ref="t1",
+            text="Classify as SEVERE",
+        ),
+    ]
+    container: dict[str, object] = {
+        "box": [118, 379, 882, 505],
+        "container": None,
+        "fill": None,
+        "label": "Body",
+        "ref": "c1",
+    }
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels, artifacts=[])],
+        page_answers={0: {"extractor": _answer(*items, containers=[container])}},
+    )
+
+    (page,) = pydelity.extract(_styled_pdf(), output_dir="out", styles=styles)
+
+    assert _page_requests(mock)[1:] == [(0, "extractor")]
+    assert page.text_comparison == "compared"
+    assert all(check.passed and check.attempts == 1 for check in page.checks)
+    found = {
+        hint.name: [difference.message for difference in hint.differences]
+        for hint in page.hints
+        if hint.name in {"fills_differ", "styles_differ"}
+    }
+    issues = {issue.check for issue in page.issues}
+    assert [
+        (hint.name, len(hint.differences))
+        for hint in page.hints
+        if hint.name not in {"fills_differ", "styles_differ"}
+    ] == [
+        ("reading_order", 0),
+        ("artifacts", 0),
+        ("form_fields", 0),
+        ("text_dropped", 0),
+        ("text_added", 0),
+        ("text_outside_box", 0),
+        ("images_dropped", 0),
+    ]
+    if not styles:
+        assert (found, issues, style_reads) == ({}, set(), [])
+        return
+    assert "drawings" in style_reads
+    assert "styled text" in style_reads
+    assert sorted(found) == ["fills_differ", "styles_differ"]
+    (word,) = found["styles_differ"]
+    assert '"URGENTLY" is bold in the text layer' in word
+    (box,) = found["fills_differ"]
+    assert "container 'c1' has no fill in the answer" in box
+    assert issues == {"fills_differ", "styles_differ"}
+
+
+def test_style_pieces_that_miss_their_text_or_a_color_not_in_hex_are_sent_back(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+    style_piece: Callable[..., dict[str, object]],
+) -> None:
+    """A strict content failure sends the answer back, and a kept one loses the value.
+
+    With ``styles`` on, the text's pieces join to a shorter text and a cell's fill is
+    the word ``pink``. Each try fails ``content`` and goes back with the failures.
+    Once the retries run out, the answer is kept: the text with no runs and the cell
+    with no fill, its text unchanged, and the failure is listed.
+    """
+
+    items = [
+        answer_item(
+            box=[100, 50, 900, 100],
+            ref="t1",
+            styles=[style_piece("Refer URGENT", bold=True)],
+            text="Refer URGENTLY",
+        ),
+        answer_item(
+            box=[100, 250, 900, 400],
+            kind="table",
+            ref="tb",
+            table={
+                "header_rows": 0,
+                "rows": [
+                    [
+                        {
+                            "col_span": 1,
+                            "fill": "pink",
+                            "row_span": 1,
+                            "styles": None,
+                            "text": "SEVERE",
+                        }
+                    ]
+                ],
+            },
+            text=None,
+        ),
+    ]
+    pdf = _blank_pdf(pages=1)
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels, artifacts=[])],
+        page_answers={0: {"extractor": _answer(*items)}},
+    )
+
+    (page,) = pydelity.extract(pdf, output_dir="out", styles=True)
+
+    requests = [r for r in mock.requests if r.agent == "extractor"]
+    assert len(requests) == 3
+    feedback = " ".join(_retry_messages(requests[1]))
+    assert "whose pieces join to" in feedback
+    assert "'pink'" in feedback
+    text, grid = page.items
+    assert (text.text, text.styles) == ("Refer URGENTLY", [])
+    assert grid.table is not None
+    (cell,) = grid.table.rows[0]
+    assert (cell.text, cell.fill) == ("SEVERE", None)
+    (content,) = [check for check in page.checks if check.name == "content"]
+    assert not content.passed
+    assert {issue.check for issue in page.issues} == {"content"}
+
+
 def test_the_first_and_last_pages_show_only_the_neighbor_the_pdf_has(
     answer_item: Callable[..., AnswerItem],
     mock_providers: Callable[..., MockProviders],
@@ -2032,6 +2441,7 @@ def test_the_same_answer_gives_the_same_items_and_containers_again(
                 "cell": None,
                 "description": "A seal.",
                 "description_language": "en",
+                "styles": None,
                 "text": "OFFICIAL",
             },
             kind="figure",
@@ -2043,6 +2453,7 @@ def test_the_same_answer_gives_the_same_items_and_containers_again(
             {
                 "box": [120, 230, 880, 670],
                 "container": None,
+                "fill": None,
                 "label": "Body",
                 "ref": "c1",
             }
@@ -2240,7 +2651,9 @@ def test_turning_the_verifier_on_extracts_again_only_pages_it_has_not_reviewed(
     assert (turned_off, turned_on_again) == ([], [])
     assert [page.verification for page in unreviewed] == [None, None]
     assert all(page.verification is not None for page in reviewed)
-    assert kept == reviewed
+    assert [page.model_dump(mode="json") for page in kept] == [
+        page.model_dump(mode="json") for page in reviewed
+    ]
     assert [page.fingerprint for page in reviewed] == [
         page.fingerprint for page in unreviewed
     ]

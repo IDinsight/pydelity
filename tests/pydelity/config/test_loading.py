@@ -482,6 +482,37 @@ def test_spellings_of_one_language_tag_resolve_to_one_standard_form(
     assert len(fingerprints) == 1
 
 
+def test_styles_is_off_by_default_and_turns_on_from_a_file_or_a_keyword(
+    pdf_path: Callable[[str], Path], tmp_path: Path
+) -> None:
+    """``styles`` is off by default and can be turned on in a file or as a keyword.
+
+    Set to true in a JSON file, a YAML file or the ``styles`` keyword, it is on. A
+    keyword of false turns off a file's true. It is a top-level setting, so
+    ``advanced.extraction`` holds no ``styles`` field.
+    """
+
+    pdf = pdf_path("irs_form_w9.pdf")
+    json_file = tmp_path / "run.json"
+    json_file.write_text(json.dumps({"styles": True}), encoding="utf-8")
+    yaml_file = tmp_path / "run.yaml"
+    yaml_file.write_text("styles: true\n", encoding="utf-8")
+
+    default = resolve_config(pdf=pdf)
+    turned_on = [
+        resolve_config(config=json_file, pdf=pdf),
+        resolve_config(config=yaml_file, pdf=pdf),
+        resolve_config(pdf=pdf, settings={"styles": True}),
+    ]
+    turned_off = resolve_config(config=yaml_file, pdf=pdf, settings={"styles": False})
+
+    assert default.styles is False
+    assert [config.styles for config in turned_on] == [True, True, True]
+    assert turned_off.styles is False
+    assert "styles" in _field_names(Config)
+    assert "styles" not in _field_names(ExtractionConfig)
+
+
 @pytest.mark.parametrize(
     ("settings", "expected"),
     [

@@ -1545,7 +1545,13 @@ def test_the_step_s_instructions_reach_only_its_requests_and_rerun_only_it(
         assert "Stamps are content." not in sent
         assert "Margin notes are content." not in sent
         assert "pdf_sha256" not in sent
-        instructions = str(request.body["instructions"])
+        messages = request.body["input"]
+        assert isinstance(messages, list)
+        (instructions,) = [
+            str(message["content"])
+            for message in messages
+            if message["role"] == "system"
+        ]
         assert "Sentences often carry on to the next page." in instructions
         assert '- "Part": Starts a new part.' in instructions
         if position >= before:

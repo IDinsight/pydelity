@@ -257,7 +257,13 @@ def _plan_pages(
                 "header_rows": 1,
                 "rows": [
                     [
-                        {"col_span": 1, "row_span": span, "text": text}
+                        {
+                            "col_span": 1,
+                            "fill": None,
+                            "row_span": span,
+                            "styles": [],
+                            "text": text,
+                        }
                         for text, span in row
                     ]
                     for row in rows
@@ -343,6 +349,54 @@ def _statistics_pages(
         containers=[("p0004-c01", "Shaded box")],
     )
     return earlier, later
+
+
+def _styled(page: PageFile) -> PageFile:
+    """Give a page file's texts a bold red run and its cells and boxes a fill.
+
+    Parameters
+    ----------
+    page
+        The page file.
+
+    Returns
+    -------
+    PageFile
+        A copy made with ``styles`` on, whose item texts, entries and table cells each
+        have one bold red run over every character, and whose cells and boxes are
+        filled.
+    """
+
+    def run(text: str) -> list[dict[str, object]]:
+        """Write one bold red run over a whole text."""
+
+        return [
+            {
+                "bold": True,
+                "color": "#c00000",
+                "end": len(text),
+                "italic": False,
+                "start": 0,
+                "strikethrough": False,
+                "underline": False,
+            }
+        ]
+
+    data = page.model_dump(mode="json")
+    data["inputs"]["context"]["styles"] = True
+    for container in data["containers"]:
+        container["fill"] = "#ffff00"
+    for item in data["items"]:
+        if item["text"] is not None:
+            item["styles"] = run(item["text"])
+        for entry in item["entries"] or []:
+            entry["styles"] = run(entry["text"])
+        for row in [] if item["table"] is None else item["table"]["rows"]:
+            for cell in row:
+                cell["fill"] = "#f4b6c2"
+                if cell["text"] is not None:
+                    cell["styles"] = run(cell["text"])
+    return PageFile.model_validate(data)
 
 
 def _table_piece(**changes: object) -> dict[str, object]:
@@ -1029,6 +1083,64 @@ def test_a_marker_its_table_cell_does_not_hold_fails_the_markers_check(
             )
         ]
     }
+
+
+def test_styled_pages_give_every_check_and_hint_the_results_unstyled_pages_give(
+    break_context: Callable[..., BreakContext],
+    page_file: Callable[..., PageFile],
+    page_item: Callable[..., Item],
+) -> None:
+    """Styles and fills on both pages change no check's or hint's result.
+
+    Every text and cell of the statistics report gets a bold red run over all of it,
+    and every cell and box a fill. A right verdict, one with a "续" marker its cell
+    does not hold, and one that names the Arabic sentence as a repeated item give the
+    same check failures and hint differences on the styled pages as on the plain
+    ones.
+    """
+
+    earlier, later = _statistics_pages(page_file, page_item)
+    styled = (_styled(earlier), _styled(later))
+    assert [
+        (item.styles[0].bold, item.styles[0].end == len(item.text))
+        for item in styled[0].items
+        if item.text is not None
+    ] == [(True, True)] * 4
+    context = break_context(
+        start_markers=[("الفصل", "Starts a chapter."), ("第", "Starts a chapter.")]
+    )
+    verdicts = [
+        _verdict(
+            _table_piece(),
+            _piece("p0003-004", "p0004-004", "continue_text", text_join="space"),
+            containers=[("p0003-c01", "p0004-c01")],
+        ),
+        _verdict(
+            _table_piece(
+                markers=[
+                    {"cell": None, "item": "p0004-002", "row": None, "text": "续表"},
+                    {"cell": 0, "item": "p0004-003", "row": 2, "text": "续"},
+                ]
+            )
+        ),
+        _verdict(_table_piece(repeated_items=["p0004-002", "p0004-004"])),
+    ]
+
+    plain_failures = [run_checks(verdict, earlier, later) for verdict in verdicts]
+    styled_failures = [run_checks(verdict, *styled) for verdict in verdicts]
+    plain_hints = [
+        compare_with_hints(verdict, earlier, later, context) for verdict in verdicts
+    ]
+    styled_hints = [
+        compare_with_hints(verdict, *styled, context) for verdict in verdicts
+    ]
+
+    assert [
+        sorted(name for name, found in failures.items() if found)
+        for failures in plain_failures
+    ] == [[], ["markers"], ["repeats"]]
+    assert styled_failures == plain_failures
+    assert styled_hints == plain_hints
 
 
 def test_an_unknown_item_an_entry_of_another_item_and_a_container_fail_ids(

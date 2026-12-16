@@ -97,6 +97,7 @@ def answer_item() -> Callable[..., AnswerItem]:
             "latex": None,
             "ref": "t1",
             "role": "body",
+            "styles": None,
             "table": None,
             "text": "Some running text.",
         }
@@ -116,7 +117,7 @@ def no_page_text() -> PageText:
         An empty text layer, for checks that do not read it.
     """
 
-    return PageText(furniture={}, images=(), lines=())
+    return PageText(fills=(), furniture={}, images=(), lines=(), styled_lines=())
 
 
 @pytest.fixture
@@ -149,6 +150,7 @@ def page_context() -> Callable[..., PageContext]:
             "rotation": 0,
             "rotation_attribute": 0,
             "spelling_guide": True,
+            "styles": False,
             "text_quality": "good",
             "width_pt": 612.0,
             "writing_direction": "ltr",

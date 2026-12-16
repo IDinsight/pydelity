@@ -15,6 +15,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 # Third Party Library
 import pymupdf
@@ -1823,6 +1824,108 @@ def test_the_outline_request_carries_the_pdf_headings_contents_and_bookmarks(
     assert "u-p0000-001" in sent
     assert "Getting started" in sent
     assert "Bookmarked start" in sent
+
+
+def test_styles_and_fills_stay_on_their_characters_through_joins_and_plain_versions(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    style_piece: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """With ``styles`` on, ``document.json`` keeps each source's runs and fills.
+
+    A text joined across the break with a space keeps the bold red word from the
+    first page and the italic word from the second, each on the same characters. A
+    table cell and the box around the table keep their fills. The plain-version
+    request shows each styled text's stretches, and each plain version carries the
+    runs its answer gives, inside its own text, or the text's runs when the answer
+    leaves the text unchanged (``t2`` to ``t5``: the four cells).
+    """
+
+    grid: dict[str, Any] = table([["Sign", "Action"], ["Fast breathing", "Give ORS"]])
+    grid["rows"][1][0]["fill"] = "#F4B6C2"
+    grid["rows"][1][1]["styles"] = [style_piece("Give "), style_piece("ORS", bold=True)]
+    first: dict[str, Any] = page_answer(
+        page_item(
+            styles=[
+                style_piece("Refer "),
+                style_piece("URGENTLY", bold=True, color="#C00000"),
+                style_piece(" to"),
+            ],
+            text="Refer URGENTLY to",
+        ),
+        page_item("table", container="c1", table=grid),
+        containers=[("c1", "Body")],
+    )
+    first["containers"][0]["fill"] = "#FFFF00"
+    second = page_answer(
+        page_item(
+            styles=[style_piece("hospital "), style_piece("now", italic=True)],
+            text="hospital now",
+        )
+    )
+    plain = {
+        "texts": [
+            {
+                "id": "t1",
+                "plain": "Go to hospital NOW",
+                "plain_styles": [
+                    style_piece("Go to hospital "),
+                    style_piece("NOW", bold=True),
+                ],
+            },
+            *(
+                {"id": f"t{number}", "plain": None, "plain_styles": None}
+                for number in range(2, 6)
+            ),
+        ]
+    }
+
+    mock, document = assemble_pdf(
+        [first, second],
+        {
+            0: continuing(
+                piece("continue_text", "p0000-001", "p0001-001", text_join="space")
+            )
+        },
+        chain_answers={"u-p0000-001": _text_chain("p0000-001", "p0001-001")},
+        plain_answers=[plain],
+        run={"styles": True},
+    )
+
+    (request,) = _requests(mock, "simplifier")
+    messages = request.body["messages"]
+    assert isinstance(messages, list)
+    sent = "".join(
+        part["text"] for part in messages[0]["content"] if part["type"] == "text"
+    )
+    assert '"styles": [{"text": "URGENTLY", "bold": true, "color": "#c00000"}' in sent
+    joined = find_unit(document, "u-p0000-001").text
+    assert joined is not None
+    assert joined.text == "Refer URGENTLY to hospital now"
+    assert [
+        (joined.text[run.start : run.end], run.bold, run.italic, run.color)
+        for run in joined.styles
+    ] == [("URGENTLY", True, False, "#c00000"), ("now", False, True, None)]
+    assert joined.plain == "Go to hospital NOW"
+    assert [
+        (joined.plain[run.start : run.end], run.bold) for run in joined.plain_styles
+    ] == [("NOW", True)]
+    unit = find_unit(document, "u-p0000-002")
+    assert unit.table is not None
+    breathing, ors = unit.table.rows[1]
+    assert (breathing.fill, unit.table.rows[0][0].fill) == ("#f4b6c2", None)
+    assert ors.text is not None
+    assert [
+        (ors.text.text[run.start : run.end], run.bold) for run in ors.text.styles
+    ] == [("ORS", True)]
+    assert ors.text.plain_styles == ors.text.styles
+    (box,) = document.containers
+    assert (box.id, box.fill) == (unit.container, "#ffff00")
 
 
 def test_turning_plain_text_off_and_on_asks_only_for_texts_without_one(  # noqa: PLR0913, PLR0917 - fixtures

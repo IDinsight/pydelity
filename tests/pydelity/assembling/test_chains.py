@@ -13,6 +13,7 @@ import json
 from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 # Third Party Library
 import pytest
@@ -3014,6 +3015,88 @@ def test_a_split_row_whose_later_cells_all_repeat_is_kept_as_appended_rows(  # n
     assert document.issues == []
 
 
+def test_a_styled_cell_that_goes_on_past_a_break_keeps_both_pages_runs_and_its_fill(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    style_piece: Callable[..., dict[str, object]],
+) -> None:
+    """With ``styles`` on, a label joined by ``continuing_cells`` keeps every run.
+
+    The pink label cell ``Week 1``, in bold, goes on past the break as ``and
+    patterns`` with ``patterns`` in italics, joined with a space. The joined cell
+    holds both runs on the same characters and the fill of its first source cell.
+    """
+
+    pages: list[dict[str, Any]] = _label_pages(
+        "and patterns", page_answer=page_answer, page_item=page_item
+    )
+    for page in pages:
+        for item in page["items"]:
+            for row in item["table"]["rows"]:
+                for cell in row:
+                    cell.update(fill=None, styles=None)
+    label = pages[0]["items"][0]["table"]["rows"][1][0]
+    label.update(fill="#F4B6C2", styles=[style_piece("Week 1", bold=True)])
+    pages[1]["items"][0]["table"]["rows"][0][0]["styles"] = [
+        style_piece("and "),
+        style_piece("patterns", italic=True),
+    ]
+    verdict = continuing(
+        piece(
+            "append_rows",
+            "p0000-001",
+            "p0001-001",
+            continuing_cells=[
+                {
+                    "earlier_cell": 0,
+                    "earlier_row": 1,
+                    "later_cell": 0,
+                    "text_join": "space",
+                }
+            ],
+            repeated_header_rows=0,
+        )
+    )
+    chain = _chain(
+        _table_unit(
+            [
+                {"source": "p0000-001/r0"},
+                {
+                    "cells": [
+                        _cell("p0000-001/r1/c0", "p0001-001/r0/c0", row_span=4),
+                        _cell("p0000-001/r1/c1"),
+                    ]
+                },
+                {"source": "p0000-001/r2"},
+                {"cells": [_cell("p0001-001/r0/c1")]},
+                {"source": "p0001-001/r1"},
+            ]
+        )
+    )
+
+    _, document = assemble_pdf(
+        pages,
+        {0: verdict},
+        chain_answers={"u-p0000-001": chain},
+        run={"styles": True},
+    )
+
+    joined = find_unit(document, "u-p0000-001")
+    assert joined.table is not None
+    cell = joined.table.rows[1][0]
+    assert cell.text is not None
+    assert cell.text.text == "Week 1 and patterns"
+    assert [
+        (cell.text.text[run.start : run.end], run.bold, run.italic)
+        for run in cell.text.styles
+    ] == [("Week 1", True, False), ("patterns", False, True)]
+    assert cell.fill == "#f4b6c2"
+
+
 def test_a_table_across_three_pages_leaves_out_repeated_headers_and_titles(  # noqa: PLR0913, PLR0917 - fixtures
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     continuing: Callable[..., dict[str, object]],
@@ -3716,3 +3799,109 @@ def test_pictures_placed_in_a_joined_table_s_cells_are_listed_by_the_cells_holdi
         ("u-p0001-002", "figure"),
     ]
     assert [issue.check for issue in document.issues] == []
+
+
+def test_styled_text_joined_over_a_hyphen_keeps_its_runs_on_the_same_letters(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    style_piece: Callable[..., dict[str, object]],
+) -> None:
+    """With ``styles`` on, a join that drops a hyphen and spaces moves the runs too.
+
+    ``URGEN-`` in bold red ends the first page, and ``  TLY`` in bold red starts the
+    second after two spaces. The joined text loses the hyphen and the spaces, its
+    bold red run covers ``URGENTLY`` as one run, and the underlined word after the
+    seam keeps its letters.
+    """
+
+    red = {"bold": True, "color": "#C00000"}
+    pages = [
+        page_answer(
+            page_item(
+                styles=[style_piece("Refer the child "), style_piece("URGEN-", **red)],
+                text="Refer the child URGEN-",
+            )
+        ),
+        page_answer(
+            page_item(
+                styles=[
+                    style_piece("  "),
+                    style_piece("TLY", **red),
+                    style_piece(" to "),
+                    style_piece("hospital", underline=True),
+                ],
+                text="  TLY to hospital",
+            )
+        ),
+    ]
+    verdict = continuing(
+        piece("continue_text", "p0000-001", "p0001-001", text_join="dehyphenate")
+    )
+
+    _, document = assemble_pdf(
+        pages,
+        {0: verdict},
+        chain_answers={"u-p0000-001": _chain(_text_unit("p0000-001", "p0001-001"))},
+        run={"styles": True},
+    )
+
+    joined = find_unit(document, "u-p0000-001").text
+    assert joined is not None
+    assert joined.text == "Refer the child URGENTLY to hospital"
+    assert [
+        (joined.text[run.start : run.end], run.bold, run.underline, run.color)
+        for run in joined.styles
+    ] == [("URGENTLY", True, False, "#c00000"), ("hospital", False, True, None)]
+
+
+def test_a_space_joined_between_two_bold_stretches_is_bold_with_them(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    style_piece: Callable[..., dict[str, object]],
+) -> None:
+    """With ``styles`` on, a space added between two bold stretches is bold too.
+
+    ``Give ORS`` ends the first page with ``ORS`` in bold, and ``NOW and refer``
+    starts the second with ``NOW`` in bold. The space the join adds sits between two
+    bold letters, so the joined text has one bold run over ``ORS NOW``.
+    """
+
+    pages = [
+        page_answer(
+            page_item(
+                styles=[style_piece("Give "), style_piece("ORS", bold=True)],
+                text="Give ORS",
+            )
+        ),
+        page_answer(
+            page_item(
+                styles=[style_piece("NOW", bold=True), style_piece(" and refer")],
+                text="NOW and refer",
+            )
+        ),
+    ]
+    verdict = continuing(
+        piece("continue_text", "p0000-001", "p0001-001", text_join="space")
+    )
+
+    _, document = assemble_pdf(
+        pages,
+        {0: verdict},
+        chain_answers={"u-p0000-001": _chain(_text_unit("p0000-001", "p0001-001"))},
+        run={"styles": True},
+    )
+
+    joined = find_unit(document, "u-p0000-001").text
+    assert joined is not None
+    assert joined.text == "Give ORS NOW and refer"
+    assert [(joined.text[run.start : run.end], run.bold) for run in joined.styles] == [
+        ("ORS NOW", True)
+    ]

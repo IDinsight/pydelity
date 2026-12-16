@@ -31,7 +31,8 @@ from tests.fixtures.mock_providers import MockProviders, RecordedRequest
 # The heading of the long document, on its first page.
 _HEADING = "u-p0000-001"
 
-# The OpenAI model the tests choose for every step.
+# The Gemini and OpenAI models the tests choose for every step.
+_GOOGLE = "google:gemini-4-neon"
 _OPENAI = "openai:gpt-6.2-astra"
 
 # The settings that turn on the verifiers of the survey, assembly and the domain
@@ -52,14 +53,17 @@ def _images(request: RecordedRequest) -> int:
     Returns
     -------
     int
-        The number of image parts in its body.
+        The number of image parts in its body, Gemini's inline images included.
     """
 
     def count(value: object) -> int:
         """Count the image parts of a body or any part of it."""
 
         if isinstance(value, dict):
-            own = 1 if value.get("type") in {"image", "input_image"} else 0
+            inline = value.get("inlineData")
+            media = inline.get("mime_type", "") if isinstance(inline, dict) else ""
+            image = value.get("type") in {"image", "input_image"}
+            own = 1 if image or str(media).startswith("image/") else 0
             return own + sum(count(item) for item in value.values())
         if isinstance(value, list):
             return sum(count(item) for item in value)
@@ -152,7 +156,9 @@ def _uploads(mock: MockProviders) -> list[tuple[str, int]]:
     ]
 
 
-@pytest.mark.parametrize("model", [None, _OPENAI], ids=["Anthropic", "OpenAI"])
+@pytest.mark.parametrize(
+    "model", [None, _GOOGLE, _OPENAI], ids=["Anthropic", "Google", "OpenAI"]
+)
 def test_a_pdf_too_long_for_one_request_runs_to_the_end_and_a_rerun_asks_nothing(
     long_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     model: str | None,
