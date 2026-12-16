@@ -202,8 +202,9 @@ class AnswerItem(_Output):
     box: list[int]
     """The item's ``[x0, y0, x1, y1]`` on the 0-1000 grid of the page image."""
 
-    caption_of: str | None
-    """For a caption, the ref of the item it captions; null for every other item."""
+    caption_of: list[str] | None
+    """For a caption, the refs of the items it captions, in reading order, such as
+    each part of a table printed in parts; null for every other item."""
 
     container: str | None
     """The ref of the container the item sits inside, or null."""
@@ -363,8 +364,10 @@ class Item(_Output):
     bbox: list[float]
     """The item's ``[x0, y0, x1, y1]`` in points on the displayed page."""
 
-    caption_of: str | None
-    """For a caption, the ID of the item it captions; ``None`` for other items."""
+    caption_of: list[str] | None
+    """For a caption, the IDs of the items it captions on the page, in reading order;
+    ``None`` for other items, and for a caption whose answer named none of the
+    page's items."""
 
     container: str | None
     """The ID of the container the item sits inside, or ``None``."""
@@ -443,7 +446,9 @@ class PageContext(_Output):
 
     form_fields: list[FormField]
     """The PDF's fillable form fields on the page, with boxes in points on the
-    displayed page; empty when there are none or the form could not be read."""
+    displayed page; empty when there are none or the form could not be read. A field
+    whose box has no width or height, such as a hidden signature field, is left
+    out."""
 
     height_pt: float
     """The displayed page's height in points."""
@@ -476,6 +481,11 @@ class PageContext(_Output):
     rotation_attribute: int
     """The page's rotation attribute in the PDF, in degrees."""
 
+    spelling_guide: bool
+    """Whether the page's requests send its stored text as a spelling guide when its
+    text layer is readable (``text_quality`` is ``good``), from
+    ``advanced.extraction.spelling_guide``."""
+
     text_quality: TextQuality
     """Whether the page's text layer is readable, as measured."""
 
@@ -501,6 +511,12 @@ class RenderingSettings(_Output):
 
     crop_dpi: int
     """The resolution of figure crops, in dots per inch."""
+
+    crop_margin_pt: float
+    """How far each figure crop reaches beyond the figure's box on every side, in
+    points on the displayed page, so a box a little short of its figure still crops
+    all of it. The crop stops at the page's edges, and the item's box is not
+    changed."""
 
     jpeg_quality: int
     """The JPEG quality of page images, from 0 to 100."""

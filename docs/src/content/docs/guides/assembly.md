@@ -40,7 +40,8 @@ pages is one table unit. Each unit holds:
   item's page, ID and box, so you can trace every unit back to the page
 - the outline headings it sits under (`section_path` and `section_path_text`)
 - the document container its first piece sits in (`container`), and for a
-  caption, the unit it captions (`caption_of`)
+  caption, the units it captions (`caption_of`), one for each part of a table or
+  figure printed in parts
 
 A list entry's ID is its unit's ID and its position from 1, such as
 `u-p0003-007.2`. A table unit has `header_rows` and rows of cells, with

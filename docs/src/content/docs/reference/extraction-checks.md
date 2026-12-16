@@ -13,11 +13,20 @@ Each page answer, from the extraction model or in a verifier's correction, goes
 through the checks and is compared with the hints. A check tests the answer
 against itself, the PDF's profile and the page's area. While retries remain
 (`advanced.extraction.check_retries`), an answer that fails a check is sent back
-to the model with every failure listed. The last answer is kept as it is, and
-each check it still fails becomes a review issue. A hint compares the answer
-with what code measured or the survey found about the page, which can be wrong,
-so the model's reading of the page image decides. A hint difference never sends
-an answer back and never stops a run.
+to the model with its failures listed. The model must fix each strict failure. A
+failure that is not strict, named under its check below, rests on a rule about
+what documents usually print or how they lay it out, and the page can show that
+the rule does not fit. The model is asked to check each such failure against the
+page and to give that part of its answer again where it was right. An answer
+whose failures are all not strict, each one also on the model's previous answer,
+is kept with no further request. Otherwise the answer given at the last allowed
+attempt is kept. On a kept answer, a failure's `left_because` is `model_kept`
+when it is not strict and was on the previous answer, and `retries_ran_out`
+otherwise. A review issue made from a failure has the same `left_because`. Each
+check the kept answer still fails becomes a review issue. A hint compares the
+answer with what code measured or the survey found about the page, which can be
+wrong, so the model's reading of the page image decides. A hint difference never
+sends an answer back and never stops a run.
 
 A verifier correction replaces the extraction when it passes every check,
 whatever its hint differences. The page file's `checks` holds each check's
@@ -40,7 +49,13 @@ items are listed for review as `no_matching_label` instead.
 Check that refs are unique and each item holds the content its kind needs.
 
 A figure shown in a table cell names a table item on the page and a cell that
-table has.
+table has. A table of two or more columns fails when a row is one cell across
+every column that holds a heading line followed directly by at least two lines
+that start with list markers, since a box whose content runs down the page as
+headings and lists is a container.
+
+The failures for a table with no text in any cell and for such a row are not
+strict. The others are strict.
 
 ### `languages`
 
@@ -53,13 +68,25 @@ language, which is the language of the text printed inside the figure.
 
 Check that every box is well formed and on the page, and no two items share one.
 
+The failure for items with the same box is not strict. The others are strict.
+
 ### `containers`
 
 Check that containers exist, do not nest in a loop, and hold what names them.
 
+The failure for an item or container outside its container's box is not strict.
+The others are strict.
+
 ### `captions`
 
-Check that each caption names the item it captions, and only captions do.
+Check that each caption names the items it captions, and only captions do.
+
+A caption's `caption_of` lists at least one ref and each ref once, and names
+only items on the page that are not captions, so not the caption itself. A table
+or figure printed in parts can have each part named by one caption.
+
+The failure for a caption that names no item is not strict. The others are
+strict.
 
 ## Hints
 
@@ -106,6 +133,18 @@ Find lines the answer has that the page's text layer does not.
 
 This is a hint. It runs only when the page file's `text_comparison` is
 `compared`.
+
+### `text_outside_box`
+
+Find text items whose box holds little of the stored text that matches them.
+
+This is a hint. It runs only when the page file's `text_comparison` is
+`compared`. Each text-layer line of at least three runs, read forward or
+reversed as the text hints read it, matches the items of kind text that hold at
+least half of its runs. It belongs to the matching item whose box is nearest the
+center of the line's box, and to the earlier item on a tie. An item's share is
+the runs of its lines whose center lies inside its box, edges included, over the
+runs of all its lines. Items and lines with no match are never listed.
 
 ### `images_dropped`
 

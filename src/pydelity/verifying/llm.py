@@ -31,10 +31,10 @@ from pydelity.extracting.schemas import PageFile
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import ModelChoice
 from pydelity.review import BreakCheckName, CheckFailure
+from pydelity.utils.check_retries import RetryRule
 from pydelity.verifying.agents import create_break_agent
 from pydelity.verifying.prompts import BreakPrompts, judge_break
 from pydelity.verifying.schemas import BreakContext, BreakVerdict
-from pydelity.verifying.validators import run_checks
 
 # The name of each of page-break verification's agents, in the ledger and in errors.
 JUDGE = "judge"
@@ -168,7 +168,8 @@ class BreakAnswer:
     attempts
         How many verdicts the model gave: 1 plus the retries used.
     failures
-        Each check's failures on the accepted verdict, in the order the checks run.
+        Each check's failures on the accepted verdict, in the order the checks run,
+        each with its ``left_because``.
     verdict
         The accepted verdict.
     """
@@ -260,6 +261,7 @@ async def ask_model(
 
     earlier, later = request.earlier, request.later
     prompts = judge_break(request.context, earlier=earlier, later=later)
+    retry_rule: RetryRule[BreakCheckName] = RetryRule()
     created = create_break_agent(
         agent=agent,
         check_retries=model.settings.check_retries,
@@ -267,6 +269,7 @@ async def ask_model(
         instructions=prompts.system_message,
         later=later,
         model=model.model.for_page(agent=agent, page_index=earlier.page_index),
+        retry_rule=retry_rule,
     )
     result = await _run(
         created,
@@ -277,6 +280,6 @@ async def ask_model(
     )
     return BreakAnswer(
         attempts=result.usage.requests,
-        failures=run_checks(result.output, earlier, later),
+        failures=retry_rule.kept,
         verdict=result.output,
     )

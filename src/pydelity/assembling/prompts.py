@@ -153,7 +153,7 @@ matters of taste. Set corrected to null only when you cannot correct the answer.
 
 The checks the answer still fails come after it. Code runs them to test the answer's \
 form and consistency, and a correction must pass them. Your correction is checked by \
-code too, and you will be told what to fix if a check fails."""
+code too, and you will be told what the checks found if one fails."""
 
 # The rules a chain's answer follows.
 _RULES = f"""\
@@ -1152,7 +1152,7 @@ def unit_line(unit: Unit) -> str:
     -------
     str
         The unit's ID, kind, role, label and pages, then the box it sits in, the
-        section it sits under and the unit it captions when it has them, then its
+        section it sits under and the units it captions when it has them, then its
         content.
     """
 

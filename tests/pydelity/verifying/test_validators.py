@@ -473,15 +473,19 @@ def test_a_join_that_breaks_its_rules_fails_the_joins_check(
         "joins": [
             CheckFailure(
                 details={"item": "p0005-001"},
+                left_because=None,
                 message="joins: piece 1 (p0005-001 to p0006-001) joins code with "
                 "text_join dehyphenate, but code joins with newline",
                 page_index=5,
+                strict=True,
             ),
             CheckFailure(
                 details={"item": "p0005-002"},
+                left_because=None,
                 message="joins: piece 2 (p0005-002 to p0006-002) uses new_entry, so "
                 "text_join must be null",
                 page_index=None,
+                strict=True,
             ),
         ]
     }
@@ -574,10 +578,12 @@ def test_a_new_entry_into_text_and_a_repeat_text_join_fail_the_joins_check(
             "joins": [
                 CheckFailure(
                     details={"item": "p0008-003"},
+                    left_because=None,
                     message="joins: piece 1 (p0007-002 to p0008-003) uses new_entry, "
                     "which starts in list items, but it starts in p0008-003, a text "
                     "item",
                     page_index=8,
+                    strict=True,
                 )
             ]
         },
@@ -586,15 +592,70 @@ def test_a_new_entry_into_text_and_a_repeat_text_join_fail_the_joins_check(
             "joins": [
                 CheckFailure(
                     details={"item": "p0007-002"},
+                    left_because=None,
                     message="joins: piece 1 (p0007-002 to p0008-003) joins text with "
                     "text_join repeat, but text joins with space, no_space or "
                     "dehyphenate. repeat is only for cells, in cell_joins and "
                     "continuing_cells",
                     page_index=7,
+                    strict=True,
                 )
             ]
         },
     ]
+
+
+@pytest.mark.parametrize("marker", ["1.", " "], ids=["numbered", "blank"])
+def test_a_lead_in_joined_into_a_numbered_entry_fails_the_joins_check(
+    marker: str, page_file: Callable[..., PageFile], page_item: Callable[..., Item]
+) -> None:
+    """A lead-in may carry on into a list's first entry only when it has no marker.
+
+    The earlier page ends with the lead-in "Before you start, do these steps:" and
+    the later page starts with a list. The piece carries the lead-in on into the
+    list's first entry. When that entry's marker is "1.", a printed number starts a
+    new entry, so the piece fails ``joins``, which is not strict. When its marker is
+    blank, every check passes.
+    """
+
+    steps = page_item("p0006-001", entries=["Open the file.", "Read each row."])
+    assert steps.entries is not None
+    first, second = steps.entries
+    earlier = page_file(
+        5, page_item("p0005-001", text="Before you start, do these steps:")
+    )
+    later = page_file(
+        6,
+        steps.model_copy(
+            update={"entries": [first.model_copy(update={"marker": marker}), second]}
+        ),
+    )
+    verdict = _verdict(
+        _piece(
+            "p0005-001",
+            "p0006-001",
+            "continue_entry",
+            later_entry="p0006-001.1",
+            text_join="space",
+        )
+    )
+
+    expected = (
+        []
+        if not marker.strip()
+        else [
+            CheckFailure(
+                details={"entry": "p0006-001.1", "item": "p0006-001"},
+                left_because=None,
+                message="joins: piece 1 (p0005-001 to p0006-001) uses continue_entry, "
+                "but p0006-001.1 has its own marker '1.', and a printed number or "
+                "bullet starts a new entry, so no text carries on into it",
+                page_index=6,
+                strict=False,
+            )
+        ]
+    )
+    assert run_checks(verdict, earlier, later) == _NO_FAILURES | {"joins": expected}
 
 
 @pytest.mark.parametrize(
@@ -756,10 +817,12 @@ def test_a_piece_that_ends_in_page_furniture_fails_the_furniture_check(
         "furniture": [
             CheckFailure(
                 details={"item": "p0003-005"},
+                left_because=None,
                 message="furniture: piece 1 (p0003-005 to p0004-004) ends in "
                 "p0003-005, which is page furniture (role artifact). Page furniture "
                 "does not continue across a break",
                 page_index=3,
+                strict=True,
             )
         ]
     }
@@ -785,10 +848,12 @@ def test_header_rows_that_do_not_repeat_the_earlier_header_fail_header_rows(
         "header_rows": [
             CheckFailure(
                 details={"item": "p0004-003", "row": 1},
+                left_because=None,
                 message="header_rows: piece 1 (p0003-003 to p0004-003) says the first "
                 "2 rows of p0004-003 repeat the header of p0003-003, but row 1 of "
                 "p0004-003 matches none of the first 3 rows of p0003-003, in order",
                 page_index=4,
+                strict=False,
             )
         ]
     }
@@ -811,10 +876,12 @@ def test_a_repeated_item_the_earlier_page_did_not_print_fails_repeats(
         "repeats": [
             CheckFailure(
                 details={"item": "p0004-004"},
+                left_because=None,
                 message="repeats: piece 1 (p0003-003 to p0004-003) names p0004-004 as "
                 "a repeated item, but its text matches no text printed on the earlier "
                 "page",
                 page_index=4,
+                strict=False,
             )
         ]
     }
@@ -851,28 +918,33 @@ def test_repeat_cells_with_no_text_or_another_text_fail_the_repeats_check(
         "repeats": [
             CheckFailure(
                 details={"cell": 0, "item": "p0008-001", "row": 1},
+                left_because=None,
                 message="repeats: piece 1 (p0007-001 to p0008-001) gives cell 0 of "
                 "row 1 of p0008-001 the cell join repeat, but that cell has no text",
                 page_index=8,
+                strict=True,
             ),
             CheckFailure(
                 details={"cell": 1, "item": "p0008-001", "row": 1},
+                left_because=None,
                 message="repeats: piece 1 (p0007-001 to p0008-001) gives cell 1 of "
                 "row 1 of p0008-001 the cell join repeat, but its text matches no "
                 "cell of the split row, the last row of p0007-001",
                 page_index=8,
+                strict=False,
             ),
         ]
     }
 
 
 @pytest.mark.parametrize(
-    ("later_label", "problem"),
+    ("later_label", "problem", "strict"),
     [
-        pytest.param(None, "that cell has no text", id="an empty later cell"),
+        pytest.param(None, "that cell has no text", True, id="an empty later cell"),
         pytest.param(
             "Week 2",
             "its text does not match the text of cell 0 of row 1 of p0007-001",
+            False,
             id="another text",
         ),
     ],
@@ -882,11 +954,14 @@ def test_a_continuing_cell_repeat_with_no_text_or_another_text_fails_repeats(
     page_file: Callable[..., PageFile],
     page_item: Callable[..., Item],
     problem: str,
+    strict: bool,
 ) -> None:
     """A continuing cell's ``repeat`` needs a later cell printing its earlier text.
 
     The verdict says the week label goes on and the cell under it only repeats it,
-    but that cell is empty or holds another week. ``repeats`` alone fails.
+    but that cell is empty or holds another week. ``repeats`` alone fails. An empty
+    cell is strict, since no page makes it right. Another text is not strict, since
+    the pages may show the cell repeats it anyway.
     """
 
     earlier, later = _plan_pages(page_file, page_item, later_label=later_label)
@@ -913,10 +988,12 @@ def test_a_continuing_cell_repeat_with_no_text_or_another_text_fails_repeats(
         "repeats": [
             CheckFailure(
                 details={"cell": 0, "item": "p0008-001", "row": 1},
+                left_because=None,
                 message="repeats: piece 1 (p0007-001 to p0008-001) continuing_cells[0] "
                 "gives cell 0 of row 1 of p0008-001 the text join repeat, but "
                 f"{problem}",
                 page_index=8,
+                strict=strict,
             )
         ]
     }
@@ -943,10 +1020,12 @@ def test_a_marker_its_table_cell_does_not_hold_fails_the_markers_check(
         "markers": [
             CheckFailure(
                 details={"cell": 0, "item": "p0004-003", "row": 2},
+                left_because=None,
                 message="markers: piece 1 (p0003-003 to p0004-003) has the marker "
                 "'续' on row 2, cell 0 of p0004-003, but the text of row 2, cell 0 "
                 "of p0004-003 does not contain it",
                 page_index=4,
+                strict=False,
             )
         ]
     }
@@ -979,21 +1058,27 @@ def test_an_unknown_item_an_entry_of_another_item_and_a_container_fail_ids(
     assert check_ids(verdict, earlier, later) == [
         CheckFailure(
             details={"item": "p0005-007"},
+            left_because=None,
             message="ids: piece 1 (p0005-007 to p0006-001) ends in p0005-007, which "
             "is not an item on the earlier page",
             page_index=5,
+            strict=True,
         ),
         CheckFailure(
             details={"entry": "p0006-002.1", "item": "p0005-002"},
+            left_because=None,
             message="ids: piece 2 (p0005-002 to p0006-002) ends in the entry "
             "p0006-002.1, which is not an entry of p0005-002",
             page_index=5,
+            strict=True,
         ),
         CheckFailure(
             details={"container": "p0006-c02"},
+            left_because=None,
             message="ids: containers names p0006-c02, which is not a container on "
             "the later page",
             page_index=6,
+            strict=True,
         ),
     ]
 
@@ -1085,9 +1170,11 @@ def test_an_id_named_as_a_continuing_container_and_a_box_in_two_forms_fails_dupl
         "duplicates": [
             CheckFailure(
                 details={"container": "p0006-c01"},
+                left_because=None,
                 message="duplicates: p0006-c01 is named more than once on the later "
                 "page across containers and mismatched_boxes",
                 page_index=6,
+                strict=True,
             )
         ]
     }
@@ -1116,7 +1203,7 @@ def test_page_files_that_break_their_own_rules_go_through_every_check_and_prompt
     }
     earlier = page_file(
         1,
-        page_item("p0001-001", caption_of="p0001-099", container="p0001-c07"),
+        page_item("p0001-001", caption_of=["p0001-099"], container="p0001-c07"),
         page_item("p0001-002", kind="table", table=None, text=None),
         page_item("p0001-003", entries=None, kind="list", text=None),
         page_item("p0001-001", text="The same ID again."),
@@ -1220,10 +1307,12 @@ def test_a_piece_that_starts_with_a_start_marker_is_a_hint_difference_only(
         "start_markers": [
             CheckFailure(
                 details={"entry": None, "item": "p0004-004", "marker": "في"},
+                left_because=None,
                 message="start_markers: piece 1 (p0003-004 to p0004-004) starts with "
                 "'في', which the survey found marks where a new unit of content "
                 "starts, and the verdict joins it to the earlier page",
                 page_index=4,
+                strict=False,
             )
         ]
     }
@@ -1500,10 +1589,12 @@ def test_only_one_verdict_continuing_is_the_one_difference() -> None:
                 "kept": True,
                 "verifier": False,
             },
+            left_because=None,
             message="verdicts_differ: the kept verdict says content continues, in "
             "piece 1 (p0003-003 to p0004-003) and piece 2 (p0003-004 to p0004-004), "
             "and the verifier's says nothing continues",
             page_index=3,
+            strict=False,
         )
     ]
 
@@ -1672,9 +1763,11 @@ def test_a_pair_with_different_joins_differs_in_the_join_alone() -> None:
                 "kept": "merge_split_row",
                 "verifier": "append_rows",
             },
+            left_because=None,
             message="verdicts_differ: in piece 1 (p0003-003 to p0004-003), the join "
             "is merge_split_row in the kept verdict and append_rows in the verifier's",
             page_index=3,
+            strict=False,
         )
     ]
 

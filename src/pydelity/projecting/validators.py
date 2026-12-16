@@ -36,9 +36,13 @@ Every answer and every verifier correction gets four checks, in this order:
 - ``shape``: every value fits its nodes in the answer form (types, ``enum``,
   ``properties`` with ``additionalProperties: false``, ``items``, ``anyOf``,
   ``$ref``, and the copy and quote forms). ``required`` does not hold in an answer,
-  since a window gives only what it holds and the merge completes each record, except
-  that every record that is an item of an array told apart by key fields gives those
-  fields.
+  since a window gives only what it holds and the merge completes each record, with
+  two exceptions. Every record that is an item of an array told apart by key fields
+  gives those fields. An item of an array told apart by places that cites places,
+  all in the window's own units and none in a heading that another window holds in
+  its context, gives each property its nodes require that has no empty value (see
+  `empty_values`), since no other window's item can join it. A property missing
+  under either exception gives a failure that is not strict. The others are strict.
 - ``places``: every place the answer names, in a citation, a copy or a quote's
   ``from``, is in ``document.json`` and in the window or its context.
 - ``citations``: every record other than the root cites at least one place.
@@ -69,7 +73,7 @@ required properties.
 import re
 import unicodedata
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import chain
 from typing import Literal
@@ -88,6 +92,8 @@ from pydelity.proposing.validators import (
     ref_target,
 )
 from pydelity.review import CheckFailure, ProjectionCheckName
+from pydelity.utils.check_retries import failure_groups
+from pydelity.utils.text import starts_with_bullet
 from pydelity.verifying.prompts import json_line
 
 # A schema node: a JSON object of a domain schema.
@@ -95,10 +101,6 @@ type _Node = Mapping[str, JsonValue]
 
 # The two forms of a string copied word for word, for messages.
 _FORMS = '{"copy": "<place>"} or {"quote": "<text>", "from": ["<place>", ...]}'
-
-# The Unicode categories of a one-character list marker: dashes, other punctuation,
-# math symbols and other symbols, such as "-", "*", "•", "+" and "■".
-_MARKER_CATEGORIES = frozenset({"Pd", "Po", "Sm", "So"})
 
 # How each JSON type is named in a message.
 _TYPE_NAMES = {
@@ -113,6 +115,10 @@ _TYPE_NAMES = {
 
 # Each run of whitespace, which the whitespace-free and comparison forms leave out.
 _WHITESPACE = re.compile(r"\s+")
+
+# The Unicode category groups of the characters coverage compares: letters, marks
+# and numbers.
+_WORD_CATEGORIES = frozenset("LMN")
 
 
 @dataclass(frozen=True)
@@ -194,9 +200,15 @@ class _Walk:
         For each property a record needs and does not have, by the record's JSON
         Pointer and the property's name, the property's schema nodes with their JSON
         Pointers, in the order found.
+    own_places
+        In an answer, the places that only the window's answers cite. An item of an
+        array told apart by places that cites only these gives each property it
+        requires that has no empty value. ``None`` for a walk that applies no such
+        rule, such as the merge's.
     problems
         For each value that does not fit, by its JSON Pointer and what is wrong, the
-        JSON Pointer of the schema node that found it, in the order found.
+        JSON Pointer of the schema node that found it and whether the failure for it
+        is strict, in the order found.
     trials
         What walking a value with one ``anyOf`` choice alone found wrong, by the
         value's JSON Pointer, the choice's, and what its array asks of it. Shared
@@ -213,12 +225,15 @@ class _Walk:
     missing: dict[tuple[str, str], list[tuple[str, _Node]]] = field(
         default_factory=dict
     )
-    problems: dict[tuple[str, str], str] = field(default_factory=dict)
+    own_places: frozenset[str] | None = None
+    problems: dict[tuple[str, str], tuple[str, bool]] = field(default_factory=dict)
     trials: "dict[tuple[str, str, ArrayItems], tuple[tuple[str, str], ...]]" = field(
         default_factory=dict
     )
 
-    def fail(self, pointer: str, text: str, *, schema: str) -> None:
+    def fail(
+        self, pointer: str, text: str, *, schema: str, strict: bool = True
+    ) -> None:
         """Record a value that does not fit, once for each location and problem.
 
         Parameters
@@ -229,9 +244,12 @@ class _Walk:
             What is wrong, without the value's location.
         schema
             The JSON Pointer of the schema node that found it.
+        strict
+            Whether a ``shape`` failure for it is strict, as `CheckFailure.strict`
+            defines it.
         """
 
-        self.problems.setdefault((pointer, text), schema)
+        self.problems.setdefault((pointer, text), (schema, strict))
 
     def result(self) -> "AnswerWalk":
         """Give what the walk found.
@@ -249,8 +267,8 @@ class _Walk:
             cited=dict(self.cited),
             item_nodes=dict(self.item_nodes),
             problems=[
-                Problem(pointer=pointer, schema_path=schema, text=text)
-                for (pointer, text), schema in self.problems.items()
+                Problem(pointer=pointer, schema_path=schema, strict=strict, text=text)
+                for (pointer, text), (schema, strict) in self.problems.items()
             ],
         )
 
@@ -260,13 +278,14 @@ class _Walk:
         Returns
         -------
         _Walk
-            A walk with the same citation property and schema, which shares the
-            choices being applied and the walks of single choices.
+            A walk with the same citation property, own places and schema, which
+            shares the choices being applied and the walks of single choices.
         """
 
         return _Walk(
             active=self.active,
             cite=self.cite,
+            own_places=self.own_places,
             schema=self.schema,
             trials=self.trials,
         )
@@ -376,12 +395,16 @@ class Problem:
         The value's JSON Pointer.
     schema_path
         The JSON Pointer of the schema node that found the problem.
+    strict
+        Whether a ``shape`` failure for it is strict, as `CheckFailure.strict`
+        defines it.
     text
         What is wrong, without the value's location.
     """
 
     pointer: str
     schema_path: str
+    strict: bool
     text: str
 
 
@@ -750,7 +773,7 @@ def _drop_marker(line: str, *, markers: Sequence[str]) -> str:
     for marker in markers:
         if line.startswith(marker) and line[len(marker) : len(marker) + 1].isspace():
             return line[len(marker) :]
-    if line[1:2].isspace() and unicodedata.category(line[0]) in _MARKER_CATEGORIES:
+    if starts_with_bullet(line):
         return line[1:]
     return line
 
@@ -868,12 +891,13 @@ def _equal(value: JsonValue, other: JsonValue) -> bool:
     return type(value) is type(other) and value == other
 
 
-def _failure(
+def _failure(  # noqa: PLR0913 - each fact a failure records
     check: ProjectionCheckName,
     problem: str,
     *,
     places: Iterable[str] = (),
     pointer: str,
+    strict: bool = True,
     window: str,
 ) -> CheckFailure:
     """Make a check failure about a value of an answer.
@@ -888,6 +912,8 @@ def _failure(
         The places the failure is about, if any.
     pointer
         The value's JSON Pointer in the answer.
+    strict
+        Whether the failure is strict, as `CheckFailure.strict` defines it.
     window
         The window's ID.
 
@@ -895,7 +921,7 @@ def _failure(
     -------
     CheckFailure
         The failure, whose message starts with the check's name and the value's
-        location.
+        location, with no ``left_because``.
     """
 
     details: dict[str, object] = {"pointer": pointer, "window": window}
@@ -904,8 +930,10 @@ def _failure(
         details["places"] = listed
     return CheckFailure(
         details=details,
+        left_because=None,
         message=f"{check}: at {_where(pointer)}, {problem}",
         page_index=None,
+        strict=strict,
     )
 
 
@@ -934,6 +962,33 @@ def _fits(value: JsonValue, *, name: str) -> bool:
         return name == "number" or (name == "integer" and value.is_integer())
     kinds = {"array": list, "object": dict, "string": str}
     return value is None if name == "null" else isinstance(value, kinds.get(name, ()))
+
+
+def _held_in_window(walk: _Walk, value: Mapping[str, JsonValue]) -> bool:
+    """Tell whether a record of an answer cites places, all of them the window's own.
+
+    Parameters
+    ----------
+    walk
+        The walk.
+    value
+        The record.
+
+    Returns
+    -------
+    bool
+        Whether the walk has own places and the record's citation property lists at
+        least one place, each of them among the own places.
+    """
+
+    if walk.own_places is None or walk.cite is None:
+        return False
+    listed = value.get(walk.cite)
+    return (
+        isinstance(listed, list)
+        and bool(listed)
+        and all(reference in walk.own_places for reference in listed)
+    )
 
 
 def _kind(value: JsonValue) -> str:
@@ -1071,6 +1126,28 @@ def _quote_problem(
     )
 
 
+def _required_names(nodes: Sequence[tuple[str, _Node]]) -> Iterator[tuple[str, str]]:
+    """List the properties a record's schema nodes require.
+
+    Parameters
+    ----------
+    nodes
+        The record's schema nodes, with their JSON Pointers.
+
+    Yields
+    ------
+    tuple[str, str]
+        The JSON Pointer of each node and each property name its ``required``
+        gives, in order.
+    """
+
+    for pointer, node in nodes:
+        required = node.get("required")
+        for name in required if isinstance(required, list) else []:
+            if isinstance(name, str):
+                yield pointer, name
+
+
 def _required_object(
     owners: Sequence[tuple[str, _Node]],
     *,
@@ -1133,9 +1210,13 @@ def _required_problems(  # noqa: PLR0913 - each fact a record is checked with
 ) -> None:
     """Check that a record has the properties it needs.
 
-    In an answer, a record needs only the key fields of its array. In the value of
-    ``domain.json``, it needs every property its nodes' ``required`` names, and each
-    one it lacks is recorded with its schema nodes, for the fill.
+    In an answer, a record needs the key fields of its array. An item of an array
+    told apart by places that cites places, all of them the window's own, also needs
+    each property its nodes' ``required`` names that has no empty value, since the
+    fill cannot complete it.
+
+    In the value of ``domain.json``, it needs every property its nodes' ``required``
+    names, and each one it lacks is recorded with its schema nodes, for the fill.
 
     Parameters
     ----------
@@ -1155,18 +1236,40 @@ def _required_problems(  # noqa: PLR0913 - each fact a record is checked with
         Its schema nodes, with their JSON Pointers.
     """
 
-    if walk.cite is not None:
-        for name in item.keys:
+    if walk.cite is None:
+        for pointer, name in _required_names(nodes):
             if name not in value:
-                walk.fail(at, f"the object has no {json_line(name)}", schema=home)
+                walk.fail(at, f"the object has no {json_line(name)}", schema=pointer)
+                walk.missing.setdefault((at, name), named.get(name, []))
         return
-    for pointer, node in nodes:
-        required = node.get("required")
-        for name in required if isinstance(required, list) else []:
-            if not isinstance(name, str) or name in value:
-                continue
-            walk.fail(at, f"the object has no {json_line(name)}", schema=pointer)
-            walk.missing.setdefault((at, name), named.get(name, []))
+    # A missing key field and a missing property under the window's own rule are not
+    # strict, since the window's text may not print the value.
+    for name in item.keys:
+        if name not in value:
+            walk.fail(
+                at, f"the object has no {json_line(name)}", schema=home, strict=False
+            )
+    if not item.by_places or not _held_in_window(walk, value):
+        return
+    for pointer, name in _required_names(nodes):
+        if name in value:
+            continue
+        empty = _empty_value(
+            named.get(name, []),
+            at=f"{at}/{escape(name)}",
+            schema=walk.schema,
+            seen=frozenset(),
+        )
+        if empty is None:
+            walk.fail(
+                at,
+                f"the object has no {json_line(name)}, which the answer form "
+                "requires. Every place it cites is in the window's units, so no other "
+                "window's answer completes it. Give its value as the window or its "
+                "context prints it",
+                schema=pointer,
+                strict=False,
+            )
 
 
 def _tree(
@@ -1657,6 +1760,45 @@ def comparison_form(text: str, *, markers: Sequence[str]) -> str:
     )
 
 
+def comparison_words(text: str, *, markers: Sequence[str]) -> list[str]:
+    r"""Split a text into the words coverage compares.
+
+    Parameters
+    ----------
+    text
+        The text.
+    markers
+        The list markers ``document.json`` records, longest first, from
+        `entry_markers`.
+
+    Returns
+    -------
+    list[str]
+        The words of each line in order, split at whitespace after the text's Unicode
+        NFC normalization and the drop of the list marker that starts the line. Each
+        word keeps only its letters, marks and numbers, and a word with none of them,
+        such as ``|`` or a run of dots, is left out. A line's marker is never a word.
+
+    Examples
+    --------
+    >>> comparison_words("• Wash hands:\n(b) Dry | them...", markers=["(b)"])
+    ['Wash', 'hands', 'Dry', 'them']
+    """
+
+    words = []
+    for line in unicodedata.normalize("NFC", text).splitlines():
+        for word in _drop_marker(line.lstrip(), markers=markers).split():
+            # Punctuation and symbols are left out, so "Rhodes," matches "Rhodes".
+            kept = "".join(
+                character
+                for character in word
+                if unicodedata.category(character)[0] in _WORD_CATEGORIES
+            )
+            if kept:
+                words.append(kept)
+    return words
+
+
 def empty_values(value: JsonValue, *, schema: _Node) -> list[EmptyValue]:
     """Find the empty value of each required property no answer gave.
 
@@ -1732,25 +1874,25 @@ def entry_markers(document: DocumentFile) -> tuple[str, ...]:
 
 
 def retry_message(failures: Mapping[ProjectionCheckName, list[CheckFailure]]) -> str:
-    """Write the message that asks the model to fix its answer.
+    """Write the message that sends an answer back to the model.
 
     Parameters
     ----------
     failures
-        Each check's failures, from `run_projection_checks`.
+        Each check's failures to send back, from the retry rule's
+        `pydelity.utils.check_retries.Ruling.send_back`.
 
     Returns
     -------
     str
-        Every check failure, one per line, after a line asking for a corrected
-        answer.
+        A line asking for the whole answer again, then the failures in groups, one
+        per line.
     """
 
-    lines = [f"- {failure.message}" for found in failures.values() for failure in found]
     return (
         "Code checked your answer against the answer form and the document's text, "
-        "and found problems. Fix each problem below and answer again with the whole "
-        "answer:\n" + "\n".join(lines)
+        "and found problems. Answer again with the whole answer.\n"
+        + failure_groups(failures, shown="the window's text")
     )
 
 
@@ -1786,7 +1928,16 @@ def run_projection_checks(
     """
 
     cite = citation_property(schema)
-    walk = walk_answer(value, schema=schema)
+    units = set(window.units) - set(window.shared_headings)
+    walk = walk_answer(
+        value,
+        own_places=[
+            reference
+            for reference, place in places.items()
+            if (place.within[0] if place.within else place.id) in units
+        ],
+        schema=schema,
+    )
     cited = list(walk.cited.values())
     verbatim = [
         (found, _verbatim_problem(found, markers=markers, places=places))
@@ -1795,7 +1946,13 @@ def run_projection_checks(
     ]
     return {
         "shape": [
-            _failure("shape", problem.text, pointer=problem.pointer, window=window.id)
+            _failure(
+                "shape",
+                problem.text,
+                pointer=problem.pointer,
+                strict=problem.strict,
+                window=window.id,
+            )
             for problem in walk.problems
         ],
         "places": [
@@ -1874,7 +2031,9 @@ def validate_value(value: JsonValue, *, schema: _Node) -> AnswerWalk:
     return walk.result()
 
 
-def walk_answer(value: JsonValue, *, schema: _Node) -> AnswerWalk:
+def walk_answer(
+    value: JsonValue, *, own_places: Collection[str] | None = None, schema: _Node
+) -> AnswerWalk:
     """Walk a window's answer with the domain schema in use, as the checks see it.
 
     Parameters
@@ -1882,6 +2041,13 @@ def walk_answer(value: JsonValue, *, schema: _Node) -> AnswerWalk:
     value
         The answer's ``value`` in the answer form; ``None`` when nothing in the
         window fills the schema, which finds nothing.
+    own_places
+        The places that only the window's answers cite: those in its units, other
+        than its headings that another window holds in its context. An item of an
+        array told apart by places that cites places, all of them among these, is a
+        ``shape`` problem for each property its nodes' ``required`` names that it
+        lacks and that has no empty value. ``None``, as for the merge's walks,
+        checks no such property.
     schema
         The domain schema in use.
 
@@ -1892,7 +2058,11 @@ def walk_answer(value: JsonValue, *, schema: _Node) -> AnswerWalk:
         value that does not fit the answer form.
     """
 
-    walk = _Walk(cite=citation_property(schema), schema=schema)
+    walk = _Walk(
+        cite=citation_property(schema),
+        own_places=None if own_places is None else frozenset(own_places),
+        schema=schema,
+    )
     if value is not None:
         _walk(walk, value, at="", item=ArrayItems(), nodes=[("", schema)])
     return walk.result()

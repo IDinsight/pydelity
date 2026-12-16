@@ -93,7 +93,7 @@ How the page's kept answer compares with one hint.
   found; empty when it agrees. A review issue made from a difference names its
   item by ID in `item_id`.
 - `name` (one of `reading_order`, `artifacts`, `form_fields`, `text_dropped`,
-  `text_added`, `images_dropped`; required): The hint.
+  `text_added`, `text_outside_box`, `images_dropped`; required): The hint.
 
 ## `image`
 
@@ -128,11 +128,12 @@ A problem a person should review.
   `repeats`, `markers` or `verdicts_differ` or `start_markers` or
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
-  `form_fields`, `text_dropped`, `text_added`, `images_dropped` or
-  `no_matching_label` or one of `shape`, `places`, `citations`, `verbatim` or
-  one of `values_differ`, `domain_invalid`, `window_uncited` or one of
-  `keywords`, `keys`, `printed_keys`, `verbatim`, `enums`, `other_text`,
-  `sections`, `parts`, `paths`, `reach` or one of `labels`, `regions`,
+  `form_fields`, `text_dropped`, `text_added`, `text_outside_box`,
+  `images_dropped` or `no_matching_label` or one of `shape`, `places`,
+  `citations`, `verbatim` or one of `values_differ`, `domain_invalid`,
+  `window_uncited`, `section_uncited` or one of `keywords`, `keys`,
+  `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`, `parts`,
+  `paths`, `reach` or `section_left_out` or one of `labels`, `regions`,
   `rotation`, `page_numbering`, `artifacts`, `writing_direction`, `languages`,
   `artifact_label` or one of `rotation_differs`, `page_number_differs` or
   `pages_as_text` or one of `translations`, `plain_versions` or `verifier`;
@@ -153,9 +154,19 @@ A problem a person should review.
   before the break and on the page after it (`earlier`, `later`), and the
   `verdict` that records it, `kept` or `verifier`. A `pages_as_text` issue gives
   the `agent` whose request carried the document's text in place of the PDF and
-  the first and last page indexes it covers (`pages`).
+  the first and last page indexes it covers (`pages`). A `section_left_out`
+  issue gives the section's heading `unit`, its `heading_path`, the sorted page
+  indexes of its heading and content (`pages`) and the `reason` the answer gives
+  for leaving it out. A `section_uncited` issue gives the section's heading
+  `unit`, `None` for the text before the first heading, its `heading_path`, and
+  the IDs and sorted page indexes of the places the coverage report lists for
+  it, other than those left out (`places`, `pages`).
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
+- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
+  the kept answer still has the check failure this issue comes from, as the
+  failure's `left_because` gives it. `None` for an issue that does not come from
+  a check failure on a kept answer.
 - `message` (string; required): What is wrong.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies. For page-break verification, it is the
@@ -170,8 +181,9 @@ One item on the page, in the page file.
 
 - `bbox` (list of numbers; required): The item's `[x0, y0, x1, y1]` in points on
   the displayed page.
-- `caption_of` (string or null; required): For a caption, the ID of the item it
-  captions; `None` for other items.
+- `caption_of` (list of strings or null; required): For a caption, the IDs of
+  the items it captions on the page, in reading order; `None` for other items,
+  and for a caption whose answer named none of the page's items.
 - `container` (string or null; required): The ID of the container the item sits
   inside, or `None`.
 - `entries` (list of objects ([`items[].entries[]`](#itemsentries)) or null;
@@ -223,13 +235,16 @@ A problem a check found in a model's answer, or a difference from a hint.
   `{"measured": 90, "profile": 0}`. A page extraction check or hint gives the
   ref that the model's answer gave the item or container, or `None` when no
   single one applies, such as `{"item_ref": "t3"}`. That ref comes from the
-  answer, and the page file's items have IDs instead. A page-break verification
-  check or hint gives the IDs of the item, list entry or container it is about,
-  and the row and cell of a table cell, such as `{"item": "p0004-002"}` or
-  `{"cell": 1, "item": "p0004-002", "row": 0}`. A difference between two
-  verdicts for the same break gives the `field` that differs, each verdict's
-  value as `kept` and `verifier`, the `item` and `entry` where the piece ends on
-  the earlier page, and the `cell` of a cell join, such as
+  answer, and the page file's items have IDs instead. The `text_outside_box`
+  hint also gives the `share` of the item's matched stored text whose center
+  lies inside the item's box, such as `{"item_ref": "t3", "share": 0.2}`. A
+  page-break verification check or hint gives the IDs of the item, list entry or
+  container it is about, and the row and cell of a table cell, such as
+  `{"item": "p0004-002"}` or `{"cell": 1, "item": "p0004-002", "row": 0}`. A
+  difference between two verdicts for the same break gives the `field` that
+  differs, each verdict's value as `kept` and `verifier`, the `item` and `entry`
+  where the piece ends on the earlier page, and the `cell` of a cell join, such
+  as
   `{"entry": "p0004-002.3", "field": "join", "item": "p0004-002", "kept": "continue_entry", "verifier": "new_entry"}`.
   A domain schema check gives, where they apply, the JSON Pointer of the schema
   node it is about as `path`, the heading unit's ID of the outline section it is
@@ -241,10 +256,19 @@ A problem a check found in a model's answer, or a difference from a hint.
   the value in the answer as `pointer` and, where it applies, the places it is
   about as `places`, such as
   `{"places": ["u-p0003-007.2"], "pointer": "/grades/0", "window": "section:u-p0002-001"}`.
+- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
+  the kept answer still has this failure. `model_kept` means the model gave this
+  failure again after being told about it, so its answer was kept.
+  `retries_ran_out` means the answer was kept because no retries were left.
+  `None` for a hint difference, a difference between two verdicts, and a failure
+  on an answer that was sent back.
 - `message` (string; required): What is wrong or differs, starting with the name
   of the check, hint or comparison.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies.
+- `strict` (boolean; required): Whether the failure goes back to the model while
+  retries remain even when the model gives it again, because no document makes
+  it right. False for a hint difference and a difference between two verdicts.
 
 ## `inputs.context`
 
@@ -253,7 +277,8 @@ What one page's requests are made from and its answers are checked against.
 - `form_fields` (list of objects
   ([`inputs.context.form_fields[]`](#inputscontextform_fields)); required): The
   PDF's fillable form fields on the page, with boxes in points on the displayed
-  page; empty when there are none or the form could not be read.
+  page; empty when there are none or the form could not be read. A field whose
+  box has no width or height, such as a hidden signature field, is left out.
 - `height_pt` (number; required): The displayed page's height in points.
 - `instructions` (string or null; required): The user's page extraction
   instructions, if any.
@@ -273,6 +298,9 @@ What one page's requests are made from and its answers are checked against.
   from the profile, that makes the page upright.
 - `rotation_attribute` (integer; required): The page's rotation attribute in the
   PDF, in degrees.
+- `spelling_guide` (boolean; required): Whether the page's requests send its
+  stored text as a spelling guide when its text layer is readable
+  (`text_quality` is `good`), from `advanced.extraction.spelling_guide`.
 - `text_quality` (one of `none`, `good`, `garbled`; required): Whether the
   page's text layer is readable, as measured.
 - `width_pt` (number; required): The displayed page's width in points.
@@ -285,6 +313,10 @@ How page images and figure crops are made.
 
 - `crop_dpi` (integer; required): The resolution of figure crops, in dots per
   inch.
+- `crop_margin_pt` (number; required): How far each figure crop reaches beyond
+  the figure's box on every side, in points on the displayed page, so a box a
+  little short of its figure still crops all of it. The crop stops at the page's
+  edges, and the item's box is not changed.
 - `jpeg_quality` (integer; required): The JPEG quality of page images, from 0
   to 100.
 - `max_dpi` (integer; required): The highest resolution of a page image, in dots
@@ -476,8 +508,9 @@ One item on the page, such as a paragraph, a heading, a list or a table.
 
 - `box` (list of integers; required): The item's `[x0, y0, x1, y1]` on the
   0-1000 grid of the page image.
-- `caption_of` (string or null; required): For a caption, the ref of the item it
-  captions; null for every other item.
+- `caption_of` (list of strings or null; required): For a caption, the refs of
+  the items it captions, in reading order, such as each part of a table printed
+  in parts; null for every other item.
 - `container` (string or null; required): The ref of the container the item sits
   inside, or null.
 - `entries` (list of objects

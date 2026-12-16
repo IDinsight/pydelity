@@ -61,6 +61,7 @@ from pydelity.proposing.validators import (
 )
 from pydelity.providers.profiles import PdfTransport
 from pydelity.review import CheckFailure, SchemaCheckName
+from pydelity.utils.check_retries import RetryRule
 from pydelity.utils.fingerprints import canonical_json
 from pydelity.utils.pdf import PdfInfo
 
@@ -100,9 +101,11 @@ def _correction_failures(
             *failures["keywords"],
             CheckFailure(
                 details={"path": ""},
+                left_because=None,
                 message="keywords: the schema holds NaN or an infinity, which JSON "
                 "does not allow",
                 page_index=None,
+                strict=True,
             ),
         ]
     return failures
@@ -163,7 +166,8 @@ class MappingResult:
     attempts
         How many answers the model gave: 1 plus the retries used.
     failures
-        Each check's failures on the accepted answer, in the order the checks run.
+        Each check's failures on the accepted answer, in the order the checks run,
+        each with its ``left_because``.
     """
 
     answer: MappingAnswer
@@ -185,7 +189,8 @@ class ProposalResult:
     attempts
         How many answers the model gave: 1 plus the retries used.
     failures
-        Each check's failures on the accepted answer, in the order the checks run.
+        Each check's failures on the accepted answer, in the order the checks run,
+        each with its ``left_because``.
     """
 
     answer: ProposalAnswer
@@ -246,6 +251,8 @@ async def ask_mapper(  # noqa: PLR0913 - the request's parts and the PDF
         model's context window too.
     """
 
+    retry_rule: RetryRule[SchemaCheckName] = RetryRule()
+
     def request(as_text: bool) -> tuple[Agent[None, MappingAnswer], list[str]]:
         """Make the mapper's agent and text parts for one form of the request."""
 
@@ -260,6 +267,7 @@ async def ask_mapper(  # noqa: PLR0913 - the request's parts and the PDF
             document=document,
             instructions=prompts.system_message,
             model=model.model.for_agent(agent=MAPPER),
+            retry_rule=retry_rule,
             schema=schema,
         )
         return created, [prompts.user_message]
@@ -277,7 +285,7 @@ async def ask_mapper(  # noqa: PLR0913 - the request's parts and the PDF
         answer=result.output,
         as_text=sent.as_text,
         attempts=result.usage.requests,
-        failures=run_mapping_checks(result.output, document=document, schema=schema),
+        failures=retry_rule.kept,
     )
 
 
@@ -333,6 +341,8 @@ async def ask_proposer(  # noqa: PLR0913 - the request's parts and the PDF
         text form is too long for the model's context window too.
     """
 
+    retry_rule: RetryRule[SchemaCheckName] = RetryRule()
+
     def request(as_text: bool) -> tuple[Agent[None, ProposalAnswer], list[str]]:
         """Make the proposer's agent and text parts for one form of the request."""
 
@@ -345,6 +355,7 @@ async def ask_proposer(  # noqa: PLR0913 - the request's parts and the PDF
             instructions=prompts.system_message,
             model=model.model.for_agent(agent=PROPOSER),
             printed=pack.printed,
+            retry_rule=retry_rule,
         )
         return created, [prompts.user_message]
 
@@ -361,9 +372,7 @@ async def ask_proposer(  # noqa: PLR0913 - the request's parts and the PDF
         answer=result.output,
         as_text=sent.as_text,
         attempts=result.usage.requests,
-        failures=run_proposal_checks(
-            result.output, document=document, printed=pack.printed
-        ),
+        failures=retry_rule.kept,
     )
 
 
@@ -433,6 +442,7 @@ async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
         return run_mapping_checks(corrected, document=document, schema=schema)
 
     label = f"{SCHEMA_LABEL}, {VERIFIER}"
+    retry_rule: RetryRule[SchemaCheckName] = RetryRule()
 
     def request(
         as_text: bool,
@@ -448,6 +458,8 @@ async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
             ),
             label=label,
             model=model.model.for_agent(agent=VERIFIER),
+            retry_rule=retry_rule,
+            shown="the document",
             verdict_type=MappingVerifierVerdict,
         )
         prompts = mapping_request(
@@ -469,12 +481,13 @@ async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
         pdf=pdf,
         where=label,
     )
-    result = sent.result
-    attempts = result.usage.requests
+    verdict, attempts = sent.result.output, sent.result.usage.requests
     return _verification(
-        result.output,
+        verdict,
         attempts=attempts,
-        checks=check_results(check_correction(result.output), attempts=attempts),
+        checks=check_results(
+            {} if verdict.corrected is None else retry_rule.kept, attempts=attempts
+        ),
         pdf_sha256=None if sent.as_text else pdf.sha256,
         verification_type=PdfAnswerVerification[MappingVerifierVerdict],
     )
@@ -543,6 +556,7 @@ async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
         return _correction_failures(corrected, document=document, printed=pack.printed)
 
     label = f"{SCHEMA_LABEL}, {VERIFIER}"
+    retry_rule: RetryRule[SchemaCheckName] = RetryRule()
 
     def request(
         as_text: bool,
@@ -558,6 +572,8 @@ async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
             ),
             label=label,
             model=model.model.for_agent(agent=VERIFIER),
+            retry_rule=retry_rule,
+            shown="the document",
             verdict_type=ProposalVerifierVerdict,
         )
         prompts = proposal_request(pack, as_text=as_text, instructions=None)
@@ -579,12 +595,13 @@ async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
         pdf=pdf,
         where=label,
     )
-    result = sent.result
-    attempts = result.usage.requests
+    verdict, attempts = sent.result.output, sent.result.usage.requests
     return _verification(
-        result.output,
+        verdict,
         attempts=attempts,
-        checks=check_results(check_correction(result.output), attempts=attempts),
+        checks=check_results(
+            {} if verdict.corrected is None else retry_rule.kept, attempts=attempts
+        ),
         pdf_sha256=None if sent.as_text else pdf.sha256,
         verification_type=PdfAnswerVerification[ProposalVerifierVerdict],
     )

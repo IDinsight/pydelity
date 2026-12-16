@@ -68,11 +68,12 @@ A problem a person should review.
   `repeats`, `markers` or `verdicts_differ` or `start_markers` or
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
-  `form_fields`, `text_dropped`, `text_added`, `images_dropped` or
-  `no_matching_label` or one of `shape`, `places`, `citations`, `verbatim` or
-  one of `values_differ`, `domain_invalid`, `window_uncited` or one of
-  `keywords`, `keys`, `printed_keys`, `verbatim`, `enums`, `other_text`,
-  `sections`, `parts`, `paths`, `reach` or one of `labels`, `regions`,
+  `form_fields`, `text_dropped`, `text_added`, `text_outside_box`,
+  `images_dropped` or `no_matching_label` or one of `shape`, `places`,
+  `citations`, `verbatim` or one of `values_differ`, `domain_invalid`,
+  `window_uncited`, `section_uncited` or one of `keywords`, `keys`,
+  `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`, `parts`,
+  `paths`, `reach` or `section_left_out` or one of `labels`, `regions`,
   `rotation`, `page_numbering`, `artifacts`, `writing_direction`, `languages`,
   `artifact_label` or one of `rotation_differs`, `page_number_differs` or
   `pages_as_text` or one of `translations`, `plain_versions` or `verifier`;
@@ -93,9 +94,19 @@ A problem a person should review.
   before the break and on the page after it (`earlier`, `later`), and the
   `verdict` that records it, `kept` or `verifier`. A `pages_as_text` issue gives
   the `agent` whose request carried the document's text in place of the PDF and
-  the first and last page indexes it covers (`pages`).
+  the first and last page indexes it covers (`pages`). A `section_left_out`
+  issue gives the section's heading `unit`, its `heading_path`, the sorted page
+  indexes of its heading and content (`pages`) and the `reason` the answer gives
+  for leaving it out. A `section_uncited` issue gives the section's heading
+  `unit`, `None` for the text before the first heading, its `heading_path`, and
+  the IDs and sorted page indexes of the places the coverage report lists for
+  it, other than those left out (`places`, `pages`).
 - `item_id` (string or null; required): The item the problem is about, or `None`
   when no single item applies.
+- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
+  the kept answer still has the check failure this issue comes from, as the
+  failure's `left_because` gives it. `None` for an issue that does not come from
+  a check failure on a kept answer.
 - `message` (string; required): What is wrong.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies. For page-break verification, it is the

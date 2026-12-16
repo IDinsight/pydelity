@@ -45,11 +45,13 @@ _ZOOM_SEARCH_STEPS = 40
 # The units across and down the upright page image in which the model gives boxes.
 GRID = 1000
 
-# How page images and figure crops are made. Crops are 200 DPI PNG images; page
-# images are JPEG images at quality 90, never above 300 DPI, beyond which a page
-# image shows no more detail. Each page file records these, so changing one extracts
-# the pages again.
-RENDERING_SETTINGS = RenderingSettings(crop_dpi=200, jpeg_quality=90, max_dpi=300)
+# How page images and figure crops are made. Crops are 200 DPI PNG images that reach
+# 12 points beyond the figure's box on every side. Page images are JPEG images at
+# quality 90, never above 300 DPI, beyond which a page image shows no more detail.
+# Each page file records these, so changing one extracts the pages again.
+RENDERING_SETTINGS = RenderingSettings(
+    crop_dpi=200, crop_margin_pt=12, jpeg_quality=90, max_dpi=300
+)
 
 
 def _clamp(value: float, *, high: float, low: float) -> float:

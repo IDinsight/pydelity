@@ -28,7 +28,7 @@ from pydelity.extracting.schemas import (
     PageContext,
     PageRepeatedLine,
 )
-from pydelity.extracting.text_layer import PageText, read_page_text
+from pydelity.extracting.text_layer import PageText, StoredLine, read_page_text
 from pydelity.extracting.validators import (
     check_artifacts,
     check_boxes,
@@ -42,6 +42,7 @@ from pydelity.extracting.validators import (
     check_reading_order,
     check_text_added,
     check_text_dropped,
+    check_text_outside_box,
     compare_with_hints,
     comparison_status,
     hint_issues,
@@ -185,7 +186,7 @@ def _container(
 
 
 def _correct_answer(
-    lines: Sequence[str],
+    lines: Sequence[StoredLine],
     *,
     answer_item: Callable[..., AnswerItem],
     script: _ScriptLine,
@@ -197,7 +198,7 @@ def _correct_answer(
     Parameters
     ----------
     lines
-        The page's text-layer lines.
+        The page's text-layer lines, with their boxes.
     answer_item
         The fixture that builds an item.
     script
@@ -211,7 +212,7 @@ def _correct_answer(
 
     return _answer(
         *(
-            answer_item(language=script.language, ref=f"t{number}", text=line)
+            answer_item(language=script.language, ref=f"t{number}", text=line.text)
             for number, line in enumerate(lines, start=1)
         ),
         column_order="right_to_left" if script.direction == "ttb" else None,
@@ -474,6 +475,7 @@ def test_a_page_answered_as_one_full_page_figure_passes_every_check_and_hint(
         "form_fields": [],
         "text_dropped": [],
         "text_added": [],
+        "text_outside_box": [],
         "images_dropped": [],
     }
 
@@ -690,20 +692,24 @@ def test_captions_check_needs_each_caption_to_name_a_non_caption_item(
     no_page_text: PageText,
     page_context: Callable[..., PageContext],
 ) -> None:
-    """Each caption names a non-caption item, and only captions set caption_of.
+    """Each caption lists the non-caption items on the page it names, each once.
 
-    A caption that names a figure on the page passes.
+    A caption that names one figure passes, and so does one that names both parts
+    of a figure printed in two parts. A caption that names nothing, a ref not on the
+    page, another caption, itself or one ref twice fails, and so does a body item
+    that sets ``caption_of``. Only the caption that names nothing is not strict.
     """
 
+    figure = {
+        "cell": None,
+        "description": "A bar chart of rainfall by month.",
+        "description_language": "en",
+        "text": None,
+    }
     answer = _answer(
         answer_item(
-            box=[100, 100, 900, 500],
-            figure={
-                "cell": None,
-                "description": "A bar chart of rainfall by month.",
-                "description_language": "en",
-                "text": None,
-            },
+            box=[100, 100, 900, 300],
+            figure=figure,
             kind="figure",
             label="Figure",
             language=None,
@@ -711,23 +717,60 @@ def test_captions_check_needs_each_caption_to_name_a_non_caption_item(
             text=None,
         ),
         answer_item(
+            box=[100, 310, 900, 500],
+            figure=figure,
+            kind="figure",
+            label="Figure",
+            language=None,
+            ref="chart_part",
+            text=None,
+        ),
+        answer_item(
             box=[100, 510, 900, 530],
-            caption_of="chart",
+            caption_of=["chart"],
             label="Caption",
-            ref="good",
+            ref="one",
             role="caption",
         ),
         answer_item(
-            box=[100, 540, 900, 560], label="Caption", ref="bare", role="caption"
+            box=[100, 540, 900, 560],
+            caption_of=["chart", "chart_part"],
+            label="Caption",
+            ref="parts",
+            role="caption",
         ),
         answer_item(
-            box=[100, 570, 900, 590],
-            caption_of="good",
+            box=[100, 570, 900, 590], label="Caption", ref="bare", role="caption"
+        ),
+        answer_item(
+            box=[100, 600, 900, 620],
+            caption_of=["chart", "missing"],
+            label="Caption",
+            ref="not_on_page",
+            role="caption",
+        ),
+        answer_item(
+            box=[100, 630, 900, 650],
+            caption_of=["one"],
             label="Caption",
             ref="of_caption",
             role="caption",
         ),
-        answer_item(box=[100, 600, 900, 650], caption_of="chart", ref="body_text"),
+        answer_item(
+            box=[100, 660, 900, 680],
+            caption_of=["itself"],
+            label="Caption",
+            ref="itself",
+            role="caption",
+        ),
+        answer_item(
+            box=[100, 690, 900, 710],
+            caption_of=["chart", "chart"],
+            label="Caption",
+            ref="twice",
+            role="caption",
+        ),
+        answer_item(box=[100, 720, 900, 770], caption_of=["chart"], ref="body_text"),
     )
 
     failures = check_captions(answer, page_context(), no_page_text)
@@ -736,11 +779,22 @@ def test_captions_check_needs_each_caption_to_name_a_non_caption_item(
     assert _matches(
         found,
         [
-            ("bare", "caption 'bare' has caption_of None; it needs the ref"),
-            ("of_caption", "caption 'of_caption' has caption_of 'good'; it needs"),
+            ("bare", "caption 'bare' has caption_of None, but it needs a list"),
+            ("not_on_page", "caption 'not_on_page' names 'missing' in caption_of"),
+            ("of_caption", "caption 'of_caption' names 'one' in caption_of"),
+            ("itself", "caption 'itself' names 'itself' in caption_of"),
+            ("twice", "caption 'twice' names 'chart' more than once in caption_of"),
             ("body_text", "item 'body_text' sets caption_of but its role is body"),
         ],
     ), found
+    assert [failure.strict for failure in failures] == [
+        False,
+        True,
+        True,
+        True,
+        True,
+        True,
+    ]
 
 
 def test_containers_check_finds_unknown_refs_items_outside_and_nesting_loops(
@@ -777,6 +831,66 @@ def test_containers_check_finds_unknown_refs_items_outside_and_nesting_loops(
             ("loop_2", "container 'loop_2' sits inside itself through its"),
         ],
     ), found
+
+
+@pytest.mark.parametrize(
+    ("rows", "found"),
+    [
+        (
+            [
+                [_cell("Topic"), _cell("Notes")],
+                [_cell("Safety\n- Wear gloves\n- Wash hands", col_span=2)],
+            ],
+            [
+                (
+                    "boxed",
+                    "item 'boxed' has a table that has row 2 as one cell across every "
+                    "column, holding a heading line followed by list lines. A box "
+                    "whose content runs down the page as headings and lists is a "
+                    "container, not a table",
+                )
+            ],
+        ),
+        (
+            [
+                [_cell("Topic"), _cell("Notes")],
+                [
+                    _cell("Safety\n- Wear gloves\n- Wash hands"),
+                    _cell("Hygiene\n- Wash hands\n- Dry hands"),
+                ],
+            ],
+            [],
+        ),
+    ],
+    ids=["one_cell_across", "grid"],
+)
+def test_content_check_fails_a_heading_and_list_row_across_a_table_but_not_a_grid(
+    answer_item: Callable[..., AnswerItem],
+    found: list[tuple[str | None, str]],
+    no_page_text: PageText,
+    page_context: Callable[..., PageContext],
+    rows: list[list[dict]],
+) -> None:
+    """A row that is one cell holding a heading and a list fails, which is not strict.
+
+    A table of two columns whose second row is one cell across both, holding a
+    heading line and two bulleted lines, fails ``content``. The same text in a grid of
+    two cells per row passes.
+    """
+
+    answer = _answer(
+        answer_item(
+            kind="table",
+            ref="boxed",
+            table={"header_rows": 1, "rows": rows},
+            text=None,
+        )
+    )
+
+    failures = check_content(answer, page_context(), no_page_text)
+
+    assert _matches(_found(failures), found), _found(failures)
+    assert all(not failure.strict for failure in failures)
 
 
 def test_content_check_finds_wrong_fields_for_the_kind_and_bad_table_grids(
@@ -940,13 +1054,14 @@ def test_every_hint_difference_is_a_review_issue_and_never_a_check_failure(
     answer_item: Callable[..., AnswerItem],
     page_context: Callable[..., PageContext],
 ) -> None:
-    """An answer that differs from all five hints passes every check.
+    """An answer that differs from five hints passes every check.
 
     The answer reads an item against the page's direction, gives the running header
     as body text, gives a fillable field another value, leaves out a stored line and
-    adds one. Each hint finds its difference, in the order the hints run, and each
-    difference becomes a review issue naming its item's ID where it is about one
-    item. No difference tells the model what to change.
+    adds one. Each of those hints finds its difference, in the order the hints run,
+    and each difference becomes a review issue naming its item's ID where it is
+    about one item. Every box holds its stored line, so the box hint finds nothing.
+    No difference tells the model what to change, so none is strict or marked.
     """
 
     header = "Quarterly Notice Header"
@@ -968,7 +1083,21 @@ def test_every_hint_difference_is_a_review_issue_and_never_a_check_failure(
         ],
     )
     page_text = PageText(
-        furniture={"R1": ((100, 20, 600, 60),)}, images=(), lines=stored
+        furniture={"R1": ((100, 20, 600, 60),)},
+        images=(),
+        lines=tuple(
+            StoredLine(box=box, text=text)
+            for box, text in zip(
+                (
+                    (100, 20, 600, 60),
+                    (100, 200, 900, 240),
+                    (100, 400, 900, 440),
+                    (100, 700, 900, 740),
+                ),
+                stored,
+                strict=True,
+            )
+        ),
     )
     answer = _answer(
         answer_item(box=[100, 20, 600, 60], ref="h", text=header),
@@ -1005,8 +1134,14 @@ def test_every_hint_difference_is_a_review_issue_and_never_a_check_failure(
         ("form_fields", 1),
         ("text_dropped", 1),
         ("text_added", 1),
+        ("text_outside_box", 0),
         ("images_dropped", 0),
     ]
+    assert all(
+        not difference.strict and difference.left_because is None
+        for result in results
+        for difference in result.differences
+    )
     assert [(issue.check, issue.item_id) for issue in issues] == [
         ("reading_order", "p0000-003"),
         ("artifacts", None),
@@ -1269,6 +1404,48 @@ def test_languages_check_finds_invalid_tags_and_text_without_a_language(
     ), found
 
 
+def test_notation_and_ruby_written_by_the_rules_raise_no_text_hint(
+    answer_item: Callable[..., AnswerItem],
+    page_context: Callable[..., PageContext],
+) -> None:
+    """Superscripts, subscripts and ruby match the plain stored text they come from.
+
+    The page stores "CO2 levels rose to 82 parts per million." and, on lines of its
+    own, a Japanese line and the ruby reading printed over its first word. The answer
+    writes CO₂ and 8², and the reading in full-width parentheses right after the
+    word. Neither ``text_dropped`` nor ``text_added`` finds a difference.
+    """
+
+    layer = PageText(
+        furniture={},
+        images=(),
+        lines=(
+            StoredLine(
+                box=(100, 100, 900, 140),
+                text="CO2 levels rose to 82 parts per million.",
+            ),
+            StoredLine(box=(100, 200, 900, 240), text="令和元年から始まる新しい時代"),
+            StoredLine(box=(100, 160, 300, 190), text="れいわがんねん"),
+        ),
+    )
+    answer = _answer(
+        answer_item(
+            box=[100, 100, 900, 140], text="CO₂ levels rose to 8² parts per million."
+        ),
+        answer_item(
+            box=[100, 160, 900, 240],
+            language="ja",
+            ref="t2",
+            text="令和元年\uff08れいわがんねん\uff09から始まる新しい時代",
+        ),
+    )
+    context = page_context(languages=["en", "ja"])
+
+    assert comparison_status(answer, context, layer.lines) == "compared"
+    assert check_text_dropped(answer, context, layer) == []
+    assert check_text_added(answer, context, layer) == []
+
+
 @pytest.mark.parametrize(
     "case",
     [
@@ -1447,7 +1624,7 @@ def test_removing_a_line_is_a_dropped_text_difference(
 
     dropped = check_text_dropped(answer, context, page_text)
 
-    assert page_text.lines.count(script.line) == 1
+    assert [line.text for line in page_text.lines].count(script.line) == 1
     assert check_text_dropped(correct, context, page_text) == []
     assert check_text_added(correct, context, page_text) == []
     assert [failure.details["line"] for failure in dropped] == [script.line]
@@ -1472,11 +1649,23 @@ def test_text_hints_are_skipped_when_the_text_layer_cannot_be_compared(
         furniture={},
         images=(),
         lines=(
-            "Payments are due by the end of March.",
-            "Late payments add a penalty of five percent.",
+            StoredLine(
+                box=(100, 100, 900, 150), text="Payments are due by the end of March."
+            ),
+            StoredLine(
+                box=(100, 200, 900, 250),
+                text="Late payments add a penalty of five percent.",
+            ),
         ),
     )
-    blank = PageText(furniture={}, images=(), lines=("   ", "* * *"))
+    blank = PageText(
+        furniture={},
+        images=(),
+        lines=(
+            StoredLine(box=(100, 100, 900, 150), text="   "),
+            StoredLine(box=(100, 200, 900, 250), text="* * *"),
+        ),
+    )
     partial = _answer(answer_item(text="Payments are due by the end of March."))
     unrelated = _answer(answer_item(text="Bring a packed lunch on Thursday."))
     pages = [
@@ -1509,7 +1698,7 @@ def test_text_hints_are_skipped_when_the_text_layer_cannot_be_compared(
         ("garbled_text_layer", [], []),
         ("text_layer_mismatch", [], []),
     ]
-    assert [failure.details["line"] for failure in dropped] == [layer.lines[1]]
+    assert [failure.details["line"] for failure in dropped] == [layer.lines[1].text]
     assert [failure.details["line"] for failure in dropped] == [
         failure.details["line"]
         for failure in compare_with_hints(mislabeled, page_context(), layer)[
@@ -1518,5 +1707,44 @@ def test_text_hints_are_skipped_when_the_text_layer_cannot_be_compared(
     ]
     (labeled,) = failures["labels"]
     assert f"- {labeled.message}" in retry
-    assert layer.lines[1] not in retry
+    assert layer.lines[1].text not in retry
     assert "text_dropped" not in retry
+
+
+def test_text_outside_box_hint_lists_a_text_item_whose_box_misses_its_stored_line(
+    answer_item: Callable[..., AnswerItem],
+    page_context: Callable[..., PageContext],
+) -> None:
+    """A text item whose box holds none of its stored line differs, and is not strict.
+
+    The page stores two lines. The first item's box holds its line. The second
+    item's box sits lower on the page than its stored line, so the hint lists it
+    with a share of 0, and never the first item.
+    """
+
+    first = "The council meets on the first Monday of each month."
+    second = "Members vote on every motion in the order it was raised."
+    layer = PageText(
+        furniture={},
+        images=(),
+        lines=(
+            StoredLine(box=(100, 100, 900, 140), text=first),
+            StoredLine(box=(100, 300, 900, 340), text=second),
+        ),
+    )
+    answer = _answer(
+        answer_item(box=[100, 100, 900, 140], ref="held", text=first),
+        answer_item(box=[100, 600, 900, 640], ref="moved", text=second),
+    )
+
+    differences = check_text_outside_box(answer, page_context(), layer)
+
+    assert comparison_status(answer, page_context(), layer.lines) == "compared"
+    assert [
+        (difference.details["item_ref"], difference.details["share"], difference.strict)
+        for difference in differences
+    ] == [("moved", 0.0, False)]
+    assert differences[0].message == (
+        "text_outside_box: item 'moved' has a box that holds 0% of the stored text "
+        "matching its text, so the box may be on other content"
+    )

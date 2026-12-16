@@ -714,6 +714,54 @@ def _prose(text: str) -> str:
     return "\n\n".join(" ".join(paragraph.split()) for paragraph in paragraphs)
 
 
+def _retry_rule(setting: str, *, answer: str = "answer", shown: str | None) -> str:
+    """Say when an answer that fails a check goes back to the model and when it stays.
+
+    Parameters
+    ----------
+    setting
+        The step's ``check_retries`` setting, such as
+        ``advanced.extraction.check_retries``.
+    answer
+        What the model gives, such as ``answer`` or ``verdict``.
+    shown
+        What the model is shown, as it reads in the middle of a sentence, such as
+        ``the page``, or ``None`` when every failure of the step is strict.
+
+    Returns
+    -------
+    str
+        The rule, as sentences for a page's intro.
+    """
+
+    article = "an" if answer[0] in "aeiou" else "a"
+    sent_back = (
+        f"While retries remain (``{setting}``), {article} {answer} that fails a check "
+        "is sent back to the model with its failures listed."
+    )
+    if shown is None:
+        return (
+            f"{sent_back} Every failure here is strict, so {article} {answer} goes "
+            "back until it passes or retries run out. Each failure the last "
+            f"{answer} still has is marked ``retries_ran_out`` in its "
+            "``left_because``, and so is a review issue made from it."
+        )
+    return (
+        f"{sent_back} The model must fix each strict failure. A failure that is not "
+        "strict, named under its check below, rests on a rule about what documents "
+        f"usually print or how they lay it out, and {shown} can show that the rule "
+        "does not fit. The model is asked to check each such failure against "
+        f"{shown} and to give that part of its {answer} again where it was right. "
+        f"{article.capitalize()} {answer} whose failures are all not strict, each one "
+        f"also on the model's previous {answer}, is kept with no further request. "
+        f"Otherwise the {answer} given at the last allowed attempt is kept. On a "
+        f"kept {answer}, a failure's ``left_because`` is ``model_kept`` when it is "
+        f"not strict and was on the previous {answer}, and ``retries_ran_out`` "
+        "otherwise. A review issue made from a failure has the same "
+        "``left_because``."
+    )
+
+
 def _sequence_name(args: tuple[object, ...], links: dict[type, str]) -> str:
     """Name a list, set or tuple type.
 
@@ -898,10 +946,8 @@ def assembly_checks_page() -> _Page:
                 "Each answer, from the model or in a verifier's correction, goes "
                 "through the checks for its kind. A check tests the answer against "
                 "what was sent. Nothing is compared with the survey, and no text is "
-                "compared with the contents pages or the bookmarks. While retries "
-                "remain (``advanced.assembly.check_retries``), an answer that fails a "
-                "check is sent back to the model with every failure listed. The last "
-                "answer is accepted as it is."
+                "compared with the contents pages or the bookmarks. "
+                + _retry_rule("advanced.assembly.check_retries", shown=None)
             ),
             _prose(
                 "What happens to an answer that still fails a check depends on its "
@@ -915,10 +961,10 @@ def assembly_checks_page() -> _Page:
             _prose(
                 "At a break whose verifier ran and whose two verdicts differ, "
                 "assembly first asks its model to decide the break. The decision "
-                "goes through page-break verification's checks, described on "
-                "[Page-break checks](../page-break-checks/), and becomes the break's "
-                "verdict even when it still fails one. Each check it still fails "
-                "becomes a review issue under that check's name."
+                "goes through page-break verification's checks and its retry rule, "
+                "described on [Page-break checks](../page-break-checks/), and becomes "
+                "the break's verdict even when it still fails one. Each check it "
+                "still fails becomes a review issue under that check's name."
             ),
             _prose(
                 "While assembly's verifier is on (``advanced.assembly.verify``, or "
@@ -1135,11 +1181,10 @@ def extraction_checks_page() -> _Page:
                 "Each page answer, from the extraction model or in a verifier's "
                 "correction, goes through the checks and is compared with the hints. "
                 "A check tests the answer against itself, the PDF's profile and the "
-                "page's area. While "
-                "retries remain (``advanced.extraction.check_retries``), an answer "
-                "that fails a check is sent back to the model with every failure "
-                "listed. The last answer is kept as it is, and each check it still "
-                "fails becomes a review issue. A hint compares the answer with what "
+                "page's area. "
+                + _retry_rule("advanced.extraction.check_retries", shown="the page")
+                + " Each check the kept answer still fails becomes a review issue. A "
+                "hint compares the answer with what "
                 "code measured or the survey found about the page, which can be "
                 "wrong, so the model's reading of the page image decides. A hint "
                 "difference never sends an answer back and never stops a run."
@@ -1373,11 +1418,14 @@ def page_break_checks_page() -> _Page:
             _prose(
                 "Each verdict, from the judge or the verifier, goes through the "
                 "checks. A check tests the verdict against the page files of the "
-                "break's two pages. While retries remain "
-                "(``advanced.page_breaks.check_retries``), a verdict that fails a "
-                "check is sent back to the model with every failure listed. The last "
-                "verdict is accepted as it is. Each check the judge's verdict still "
-                "fails becomes a review issue. The checks the verifier's verdict "
+                "break's two pages. "
+                + _retry_rule(
+                    "advanced.page_breaks.check_retries",
+                    answer="verdict",
+                    shown="the two pages",
+                )
+                + " Each check the judge's verdict still fails becomes a review "
+                "issue. The checks the verifier's verdict "
                 "still fails are saved in the verdict file's ``verification`` and are "
                 "not review issues. The hint compares the judge's verdict with the "
                 "survey's start markers, which can be wrong, so the model's reading "
@@ -1496,11 +1544,12 @@ def projection_checks_page() -> _Page:
             _prose(
                 "Projection fills the domain schema in one request per window, and "
                 "each answer, from the model or in a verifier's correction, goes "
-                "through four checks. While retries remain "
-                "(``advanced.projection.check_retries``), an answer that fails a "
-                "check is sent back to the model with every failure listed. The "
-                "answer given at the last allowed attempt is used as it is, and each "
-                "check it still fails becomes a review issue. Code then merges the "
+                "through four checks. "
+                + _retry_rule(
+                    "advanced.projection.check_retries", shown="the window's text"
+                )
+                + " Each check the kept answer still fails becomes a review issue. "
+                "Code then merges the "
                 "answers into ``domain.json`` and checks the result against the "
                 "domain schema. What the merge cannot settle, and each part of the "
                 "result that does not fit the schema, also becomes a review issue. "
@@ -1570,6 +1619,19 @@ def projection_checks_page() -> _Page:
                 "is not sent back for this. Its ``details`` hold the ``window``'s ID "
                 "and the window's units as ``places``. The coverage report also lists "
                 "each of these units that no other answer cites, as ``uncited``."
+            ),
+            "### `section_uncited`",
+            _prose(
+                "A section of the outline, or the text before the first heading, for "
+                "which the coverage report lists a place that ``domain.json`` cites "
+                "in part or not at all. Places the notes leave out are not counted, "
+                "since the domain schema chose to leave them out. Nothing is sent "
+                "back for this. Its ``details`` hold the "
+                "section's heading ``unit``, ``null`` for the text before the first "
+                "heading, its ``heading_path``, and the IDs and sorted page indexes "
+                "of the places listed (``places``, ``pages``). The issue is on the "
+                "first page of its first listed place. A re-merge from the saved "
+                "answers writes these issues again, with no request."
             ),
             "### `verifier`",
             _prose(
@@ -1684,11 +1746,10 @@ def schema_checks_page() -> _Page:
             _prose(
                 "A schema the user gave or edited that fails a check stops the run "
                 "with ``ConfigError`` before any request, and the message lists every "
-                "problem. For a proposal or a mapping, while retries remain "
-                "(``advanced.schema.check_retries``), an answer that fails a check is "
-                "sent back to the model with every failure listed. The answer given "
-                "at the last allowed attempt is used as it is, and each check it "
-                "still fails becomes a review issue. A proposed schema that still "
+                "problem. "
+                + _retry_rule("advanced.schema.check_retries", shown="the document")
+                + " Each check a kept proposal or mapping still fails becomes a review "
+                "issue. A proposed schema that still "
                 "holds ``NaN`` or an infinity at the last attempt is not usable, "
                 "since JSON cannot hold them, and the run stops with ``SchemaError``."
             ),
@@ -1701,8 +1762,9 @@ def schema_checks_page() -> _Page:
             ),
             _prose(
                 "Every review issue of the domain schema has ``schema`` as its "
-                "``step`` and no page or item. It is listed in ``schema_notes.json``'s "
-                "``issues`` and in ``run.json``'s ``review``."
+                "``step`` and no item, and only a ``section_left_out`` issue has a "
+                "page. Each is listed in ``schema_notes.json``'s ``issues`` and in "
+                "``run.json``'s ``review``."
             ),
             "## Accepted keywords",
             _prose(
@@ -1736,7 +1798,19 @@ def schema_checks_page() -> _Page:
                 # The summary line is left out, since the reading rules follow it.
                 + _check_text(schema_checks.read_schema_file.__doc__).split("\n\n")[1]
             ),
-            "## Other review issue",
+            "## Other review issues",
+            "### `section_left_out`",
+            _prose(
+                "A section of the outline that the proposal or mapping used leaves "
+                "out of the schema, with a null ``path``. It never sends an answer "
+                "back. It is on the review list before projection runs, so it can be "
+                "checked before projection's requests. Its ``details`` hold the "
+                "section's heading "
+                "``unit``, its ``heading_path``, the ``pages`` of its heading and of "
+                "every unit whose innermost section it is, and the ``reason`` the "
+                "answer gives. Its page is the first of those pages. The text before "
+                "the first heading gets no such issue."
+            ),
             "### `verifier`",
             _prose(
                 "A problem the domain schema's verifier found in a proposal or "
@@ -1790,13 +1864,13 @@ def survey_checks_page() -> _Page:
         [
             _prose(
                 "Each survey answer goes through checks C1 to C8 and is compared with "
-                "the hints. While retries remain (``advanced.survey.check_retries``), "
-                "an answer that fails a check is sent back to the model with every "
-                "failure listed, and the last answer is kept as it is. When the "
-                "survey's verifier is on (``advanced.survey.verify``, or ``verify``), "
-                "it reviews the accepted answer and may give a corrected one, which "
-                "goes through the same checks and is sent back to the verifier while "
-                "retries remain. The correction replaces the answer only when it "
+                "the hints. "
+                + _retry_rule("advanced.survey.check_retries", shown=None)
+                + " When the survey's verifier is on (``advanced.survey.verify``, or "
+                "``verify``), it reviews the accepted answer and may give a corrected "
+                "one, which goes through the same checks and is sent back to the "
+                "verifier in the same way. The correction replaces the answer only "
+                "when it "
                 "passes every check. Each check still failing on the kept answer "
                 "becomes a review issue."
             ),
@@ -1851,11 +1925,11 @@ def translation_checks_page() -> _Page:
                 "translations of a batch of texts and, while ``plain_text`` is on, "
                 "the plain versions of a batch of translations. Each answer, from "
                 "the model or in a verifier's correction, goes through the check for "
-                "its kind. While retries remain "
-                "(``advanced.translation.check_retries``), an answer that fails the "
-                "check is sent back to the model with every failure listed. The last "
-                "answer is used as it is, and each failure about a text the document "
-                "holds becomes a review issue. A text the batch gives no translation "
+                "its kind. "
+                + _retry_rule("advanced.translation.check_retries", shown=None)
+                + " The last answer is used, and each failure about a text the "
+                "document holds becomes a review issue. A text the batch gives no "
+                "translation "
                 "or plain version keeps none."
             ),
             _prose(

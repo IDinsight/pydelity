@@ -29,22 +29,31 @@ section's heading unit ID), the `part` (a unit or box ID),
 heading) and the `path` (a JSON Pointer) it is about.
 
 A schema the user gave or edited that fails a check stops the run with
-`ConfigError` before any request, and the message lists every problem. For a
-proposal or a mapping, while retries remain (`advanced.schema.check_retries`),
-an answer that fails a check is sent back to the model with every failure
-listed. The answer given at the last allowed attempt is used as it is, and each
-check it still fails becomes a review issue. A proposed schema that still holds
-`NaN` or an infinity at the last attempt is not usable, since JSON cannot hold
-them, and the run stops with `SchemaError`.
+`ConfigError` before any request, and the message lists every problem. While
+retries remain (`advanced.schema.check_retries`), an answer that fails a check
+is sent back to the model with its failures listed. The model must fix each
+strict failure. A failure that is not strict, named under its check below, rests
+on a rule about what documents usually print or how they lay it out, and the
+document can show that the rule does not fit. The model is asked to check each
+such failure against the document and to give that part of its answer again
+where it was right. An answer whose failures are all not strict, each one also
+on the model's previous answer, is kept with no further request. Otherwise the
+answer given at the last allowed attempt is kept. On a kept answer, a failure's
+`left_because` is `model_kept` when it is not strict and was on the previous
+answer, and `retries_ran_out` otherwise. A review issue made from a failure has
+the same `left_because`. Each check a kept proposal or mapping still fails
+becomes a review issue. A proposed schema that still holds `NaN` or an infinity
+at the last attempt is not usable, since JSON cannot hold them, and the run
+stops with `SchemaError`.
 
 While the domain schema's verifier is on (`advanced.schema.verify`, or
 `verify`), it reviews each proposal or mapping no verifier has reviewed, the
 saved ones included. Its correction is used in place of the answer when it
 passes every check of the answer's kind. Otherwise the answer is used.
 
-Every review issue of the domain schema has `schema` as its `step` and no page
-or item. It is listed in `schema_notes.json`'s `issues` and in `run.json`'s
-`review`.
+Every review issue of the domain schema has `schema` as its `step` and no item,
+and only a `section_left_out` issue has a page. Each is listed in
+`schema_notes.json`'s `issues` and in `run.json`'s `review`.
 
 ## Accepted keywords
 
@@ -146,6 +155,8 @@ not count, since it is not printed. Both are compared after Unicode NFKC
 normalization and case folding, with each run of whitespace made one space and
 the ends trimmed. Numbers, booleans and null are not compared.
 
+Its failures are not strict.
+
 ### `other_text`
 
 Check that the root has `other_text` and every `other_text` has its schema.
@@ -202,6 +213,8 @@ array, inside it, or at a record type that holds it reaches it. Every kind of
 entry counts. The root's path, `""`, reaches none, and a path that names no node
 reaches none.
 
+Its failures are not strict.
+
 ## Reading a schema file
 
 The file the `schema` setting names, or an edited `schema_proposed.json`, is
@@ -211,7 +224,17 @@ accepts, are not JSON. A file that is not valid JSON gives one problem with the
 line and column where the JSON breaks. Valid JSON reads cleanly when no name is
 repeated in an object and the top level is an object.
 
-## Other review issue
+## Other review issues
+
+### `section_left_out`
+
+A section of the outline that the proposal or mapping used leaves out of the
+schema, with a null `path`. It never sends an answer back. It is on the review
+list before projection runs, so it can be checked before projection's requests.
+Its `details` hold the section's heading `unit`, its `heading_path`, the `pages`
+of its heading and of every unit whose innermost section it is, and the `reason`
+the answer gives. Its page is the first of those pages. The text before the
+first heading gets no such issue.
 
 ### `verifier`
 

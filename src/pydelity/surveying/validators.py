@@ -42,6 +42,7 @@ from pydelity.surveying.schemas import (
     RotationRange,
     SurveyAnswer,
 )
+from pydelity.utils.check_retries import failure_groups
 
 # Checks the answer using the facts, and returns every failure found.
 type Check = Callable[[SurveyAnswer, Facts], list[CheckFailure]]
@@ -123,6 +124,7 @@ def _failure(
     *,
     details: dict[str, object],
     page_index: int | None,
+    strict: bool = True,
 ) -> CheckFailure:
     """Make a failure or difference whose message starts with the check's name.
 
@@ -137,15 +139,22 @@ def _failure(
         the measured and profile values.
     page_index
         The page the problem is on, or ``None``.
+    strict
+        Whether the failure is strict, as `CheckFailure.strict` defines it. False
+        for a hint difference.
 
     Returns
     -------
     CheckFailure
-        The failure.
+        The failure, with no ``left_because``.
     """
 
     return CheckFailure(
-        details=details, message=f"{check}: {message}", page_index=page_index
+        details=details,
+        left_because=None,
+        message=f"{check}: {message}",
+        page_index=page_index,
+        strict=strict,
     )
 
 
@@ -268,6 +277,7 @@ def _page_number_differences(
                     "source": measured.source,
                 },
                 page_index=page.index,
+                strict=False,
             )
         )
     return differences
@@ -441,6 +451,7 @@ def _review_issue(
         check=name,
         details=failure.details,
         item_id=None,
+        left_because=failure.left_because,
         message=failure.message,
         page_index=failure.page_index,
         step="survey",
@@ -489,6 +500,7 @@ def _rotation_differences(
                 f"text angle, but the profile gives {profile}",
                 details={"measured": measured, "profile": profile},
                 page_index=page.index,
+                strict=False,
             )
         )
     return differences
@@ -924,25 +936,25 @@ def hint_results(
     ]
 
 
-def retry_message(failures: dict[SurveyCheckName, list[CheckFailure]]) -> str:
-    """Write the message that asks the model to fix its answer.
+def retry_message(failures: Mapping[SurveyCheckName, list[CheckFailure]]) -> str:
+    """Write the message that sends an answer back to the model.
 
     Parameters
     ----------
     failures
-        Each check's failures, from `run_checks`.
+        Each check's failures to send back, from the retry rule's
+        `pydelity.utils.check_retries.Ruling.send_back`.
 
     Returns
     -------
     str
-        Every check failure, one per line, after a line asking for a corrected
-        answer. Hint differences are never part of it.
+        A line asking for the whole answer again, then the failures in groups, one
+        per line. Hint differences are never part of it.
     """
 
-    lines = [f"- {failure.message}" for name in CHECKS for failure in failures[name]]
     return (
-        "Your answer is not yet well formed and complete. Fix each problem below and "
-        "answer again:\n" + "\n".join(lines)
+        "Your answer is not yet well formed and complete. Answer again with the whole "
+        "answer.\n" + failure_groups(failures, shown="the PDF")
     )
 
 

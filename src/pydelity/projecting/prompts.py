@@ -76,7 +76,7 @@ the places they cite. So give key fields exactly as the document prints them."""
 # How the answer's checks are described to the model.
 _CHECKED = (
     "Code checks your answer against the answer form and the document's text, and "
-    "you will be told what to fix if a check fails."
+    "you will be told what the checks found if one fails."
 )
 
 # The name of the citation property, unless the schema names a property so.
@@ -136,8 +136,12 @@ _FILLING = """\
 Filling. Take every value from the window's printed text, and fill every field the \
 window gives a value for. When the window does not give a field's value, leave the \
 field out, even when the answer form marks it required. Code completes each record \
-from the other windows' answers. Always give the key fields of each item of an array \
-whose items are told apart by their key fields. Never guess or make up a value. \
+from the other windows' answers. The exception is an item of an array whose items are \
+told apart by the places they cite, when every place it cites is in the window's \
+units and none is in its context. No other window's answer completes such an item, \
+so give it every field the answer form marks required, such as the heading it falls \
+under, copied or quoted as printed. Always give the key fields of each item of an \
+array whose items are told apart by their key fields. Never guess or make up a value. \
 Follow each node's description and enum. Give each piece of the window's content \
 once, in the most specific place the schema has for it."""
 
@@ -183,8 +187,18 @@ the answer.
 
 The checks the answer still fails come after it. Code runs them to test the answer \
 against the answer form and the document's text, and a correction must pass them. \
-Your correction is checked by code too, and you will be told what to fix if a check \
-fails."""
+Your correction is checked by code too, and you will be told what the checks found \
+if one fails."""
+
+# How a table's rows are given, cell by cell.
+_TABLE_ROWS = """\
+Table rows. Where the answer form gives a table row as a list of cells, give one \
+cell for every column of the table, left to right, so that each value sits under its \
+own column headers. An empty cell is null, never left out. A cell whose col_span or \
+row_span is more than 1 is given once on the window's line, in its first row and \
+column. Repeat it in every column and row it covers, in header rows and body rows \
+alike. A row whose only cell spans the whole table, such as a group label, stays one \
+cell."""
 
 # How strings copied word for word are given.
 _VERBATIM = """\
@@ -195,8 +209,11 @@ or a unit with one text. Otherwise give {"quote": "<text>", "from": ["<place>", 
 ...]}, with the text exactly as the places print it. A quote may run across places in \
 reading order. Code compares a quote with its places' text leaving out spaces, line \
 breaks and the list markers that start lines, and nothing else. A quote of a list \
-entry may keep the marker that starts it, leave it out, or be the marker alone. Never \
-fix spelling, case or punctuation, and never shorten or summarize. A figure's \
+entry may keep the marker that starts it, leave it out, or be the marker alone. When \
+an array of strings is filled from a place whose lines start with list markers, such \
+as a table cell that holds a bulleted list, give each of those lines as its own \
+quote, without its marker, and never the whole place as one string. Never fix \
+spelling, case or punctuation, and never shorten or summarize. A figure's \
 description says what the figure shows and is not printed text. It may fill a field \
 that describes the figure, but it is never copied or quoted."""
 
@@ -394,7 +411,7 @@ def _unit_line(unit: Unit, *, node: str | None) -> str:
     -------
     str
         The unit's ID, kind, role, label and pages, then the box it sits in, the
-        section it sits under, the unit it captions and its node when it has them,
+        section it sits under, the units it captions and its node when it has them,
         then its content: its printed text, and a figure's description.
     """
 
@@ -568,8 +585,8 @@ def projector_instructions(
     -------
     str
         The task, what the request holds, the places, how the answer fills the form,
-        cites places and copies text, then the answer form as one line of JSON, and
-        the user's instructions when set.
+        cites places, copies text and gives table rows, then the answer form as one
+        line of JSON, and the user's instructions when set.
     """
 
     system_message = (
@@ -585,6 +602,7 @@ def projector_instructions(
         f"{_FILLING}\n\n"
         f"{_CITING}\n\n"
         f"{_VERBATIM}\n\n"
+        f"{_TABLE_ROWS}\n\n"
         f"{_CHECKED}\n\n"
         "The answer form, as one line of JSON. Its citation property is "
         f"{json_line(citation)}.\n{json_line(form)}"

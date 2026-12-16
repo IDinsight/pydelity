@@ -13,12 +13,21 @@ sidebar:
 Projection fills the domain schema in one request per window, and each answer,
 from the model or in a verifier's correction, goes through four checks. While
 retries remain (`advanced.projection.check_retries`), an answer that fails a
-check is sent back to the model with every failure listed. The answer given at
-the last allowed attempt is used as it is, and each check it still fails becomes
-a review issue. Code then merges the answers into `domain.json` and checks the
-result against the domain schema. What the merge cannot settle, and each part of
-the result that does not fit the schema, also becomes a review issue. None of
-these stops the run.
+check is sent back to the model with its failures listed. The model must fix
+each strict failure. A failure that is not strict, named under its check below,
+rests on a rule about what documents usually print or how they lay it out, and
+the window's text can show that the rule does not fit. The model is asked to
+check each such failure against the window's text and to give that part of its
+answer again where it was right. An answer whose failures are all not strict,
+each one also on the model's previous answer, is kept with no further request.
+Otherwise the answer given at the last allowed attempt is kept. On a kept
+answer, a failure's `left_because` is `model_kept` when it is not strict and was
+on the previous answer, and `retries_ran_out` otherwise. A review issue made
+from a failure has the same `left_because`. Each check the kept answer still
+fails becomes a review issue. Code then merges the answers into `domain.json`
+and checks the result against the domain schema. What the merge cannot settle,
+and each part of the result that does not fit the schema, also becomes a review
+issue. None of these stops the run.
 
 While projection's verifier is on (`advanced.projection.verify`, or `verify`),
 it reviews each window's answer no verifier has reviewed, the saved ones
@@ -134,8 +143,13 @@ Every answer and every verifier correction gets four checks, in this order:
 Every value fits its nodes in the answer form (types, `enum`, `properties` with
 `additionalProperties: false`, `items`, `anyOf`, `$ref`, and the copy and quote
 forms). `required` does not hold in an answer, since a window gives only what it
-holds and the merge completes each record, except that every record that is an
-item of an array told apart by key fields gives those fields.
+holds and the merge completes each record, with two exceptions. Every record
+that is an item of an array told apart by key fields gives those fields. An item
+of an array told apart by places that cites places, all in the window's own
+units and none in a heading that another window holds in its context, gives each
+property its nodes require that has no empty value (see `empty_values`), since
+no other window's item can join it. A property missing under either exception
+gives a failure that is not strict. The others are strict.
 
 ### `places`
 
@@ -183,9 +197,11 @@ Code merges the answers in window order and decides no content:
 - Two arrays at one location merge item by item when either holds a record,
   whatever schema node describes the items. An item that is not a record stays
   an item of its own. Two arrays that hold no record are combined: the kept
-  array's items, then each of the other's items that equals none already kept,
-  as JSON and, for a verbatim string, by the places it cites. `[]` adds nothing,
-  and arrays never conflict.
+  array's items, then each of the other's items that equals no kept item not yet
+  matched, as JSON and, for a verbatim string, by the places it cites. Each kept
+  item matches at most one of the other's items, and the other's items never
+  match each other, so `[]` and `[a, null, null]` combine to `[a, null, null]`.
+  Arrays never conflict.
 - The arrays merged at one location are told apart by key fields only when each
   one that holds a record is told apart by the same key fields in its answer's
   walk. Otherwise all their items, the kept ones included, are told apart by
@@ -229,12 +245,16 @@ Code merges the answers in window order and decides no content:
   in that window's units, page furniture included, for records and verbatim
   strings alike. Its ordering unit is the earliest unit, in reading order, that
   holds one of them, or with none, the earliest unit that holds one of its
-  citations. Each array is sorted, stably from its merge order, by its items'
-  ordering units. Items with no citation go last, in merge order. So items that
-  start in one unit, such as the entries of a table of contents printed in two
-  columns or the rows of one table, keep the order the model gave, and an item
-  never moves for a heading it copies from the context or for a page tab its
-  window does not hold.
+  citations. An item's sort key is its ordering unit's position. An item with no
+  ordering unit, such as `null`, a plain value or a record that cites nothing,
+  takes the key of the nearest item before it in merge order that has one, or
+  with none before it, of the first item after it that has one. Each array is
+  sorted, stably from its merge order, by its items' sort keys, so an item with
+  no ordering unit stays beside its neighbors, and an array in which no item has
+  an ordering unit keeps its merge order. So items that start in one unit, such
+  as the entries of a table of contents printed in two columns or the cells of
+  one table row, keep the order the model gave, and an item never moves for a
+  heading it copies from the context or for a page tab its window does not hold.
 
 Each object's ID is its key path as JSON with sorted keys and no spaces: each
 property name from the root, and for an array item, its key fields in key form,
@@ -271,6 +291,17 @@ inside them. A `null` answer is listed too. The answer is not sent back for
 this. Its `details` hold the `window`'s ID and the window's units as `places`.
 The coverage report also lists each of these units that no other answer cites,
 as `uncited`.
+
+### `section_uncited`
+
+A section of the outline, or the text before the first heading, for which the
+coverage report lists a place that `domain.json` cites in part or not at all.
+Places the notes leave out are not counted, since the domain schema chose to
+leave them out. Nothing is sent back for this. Its `details` hold the section's
+heading `unit`, `null` for the text before the first heading, its
+`heading_path`, and the IDs and sorted page indexes of the places listed
+(`places`, `pages`). The issue is on the first page of its first listed place. A
+re-merge from the saved answers writes these issues again, with no request.
 
 ### `verifier`
 

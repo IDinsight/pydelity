@@ -122,6 +122,7 @@ Most runs never need them.
 | `advanced.extraction.model`                    | not set  | The model for page extraction only, in place of `model`                                        |
 | `advanced.extraction.neighbor_pages`           | `1`      | How many pages on each side of a page its requests show, from 0 to 2                           |
 | `advanced.extraction.request_timeout_seconds`  | `600`    | How long to wait for one page request                                                          |
+| `advanced.extraction.spelling_guide`           | `true`   | Sends a page's stored text as a spelling guide when it is readable                             |
 | `advanced.extraction.verify`                   | not set  | Turns page extraction's verifier on or off, in place of `verify`                               |
 | `advanced.models`                              | none     | Your own prices for a model                                                                    |
 | `advanced.page_breaks.check_retries`           | `2`      | How often a model may try again after failing the page-break checks                            |

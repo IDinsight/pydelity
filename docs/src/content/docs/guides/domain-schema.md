@@ -94,7 +94,14 @@ the schema node its content fills:
 }
 ```
 
-A section left out has `path` set to `null` and a `reason`.
+A section left out has `path` set to `null` and a `reason`. pydelity's
+instructions let the model leave a section out only when it prints nothing worth
+keeping beyond its heading, such as a blank page for notes, or when your
+instructions ask to leave it out. Text that helps a reader find their way, such
+as a table of contents, is worth keeping. Each section a proposal or mapping
+leaves out is also a `section_left_out` issue on the review list, on the
+section's first page. Its message names the section by its heading path, its
+pages and the model's reason. Nothing is sent back for it.
 
 `before_first_heading` places the text before the outline's first heading, such
 as a cover or a masthead, with a `path` or a `reason` in the same way. It is
@@ -146,7 +153,17 @@ one field with different texts:
 - When the PDF prints the same content in more than one language, each language
   gets its own field for every text printed in it, such as one field per
   language named for its language. This holds for every field, list and record,
-  not only for titles, so no field holds the text of two languages.
+  not only for titles, so no field holds the text of two languages. Languages
+  share one record only when they are printed inside one top-level section. A
+  language printed in a top-level section of its own, such as a chapter printed
+  once in each language, gets its own record or object, since projection may
+  fill separate sections in separate requests and can't pair their records.
+- Where a record gives a text one field per language, such as a heading, a
+  title, a label, a table cell or a figure's text, it also gives a field for the
+  whole text as printed. It is for text whose languages can't each be copied as
+  one unbroken stretch, such as lines that alternate between languages. Only
+  that field may hold more than one language, and its description says to fill
+  it only when the fields per language can't hold the text.
 - When the PDF prints one value in more than one place, the field's description
   says which printed place fills it and whether a printed label before or around
   the value is part of it. The value still has a field in each record type it
@@ -159,6 +176,22 @@ one field with different texts:
   gets no second field. A heading whose section prints text of its own before
   its list, table or subsections, such as an introduction, stays the title of a
   record of its own.
+
+The instructions also ask for these:
+
+- A table row gives one cell per column, left to right, so each value sits under
+  its column's headers. An empty cell is `null` and is never left out. A cell
+  covered by a spanning cell repeats that cell's text. A row whose only cell
+  spans the whole table, such as a group label, stays one cell, as
+  [projection's instructions](../projection/#what-is-sent) also say. The
+  description of the rows or their cells states each of these rules, the
+  full-width row included, so that projection fills them this way.
+- A section that mixes paragraphs, lists or tables keeps them in one array in
+  printed order. Each item is a block with a string field that names its kind,
+  such as paragraph, list or table, and fields for its content.
+- The printed prompt of a form field, such as a numbered line's label or "Sign
+  here", is content. Each fill-in field gets a field for its printed prompt next
+  to the field for its value, so a blank form keeps its prompts.
 
 The proposal's verifier follows the same rules. The model decides the schema, so
 no check tests them. Projection fills a heading's field with the heading's text.
@@ -452,9 +485,13 @@ compares text after Unicode NFKC normalization and case folding, with each run
 of whitespace made one space, and passes a value that is part of one printed
 text. So `Term 1` passes inside `Term 10`.
 
-An answer that fails a check goes back to the model with every failure listed,
-up to `advanced.schema.check_retries` times (2 by default). Then the last answer
-is used, and each failure goes on the review list with `schema` as its step:
+An answer that fails a check goes back to the model with its failures listed, up
+to `advanced.schema.check_retries` times (2 by default). The `enums` and `reach`
+failures are not strict, so an answer that gives them again, and no other
+failure, is kept with no further request. See
+[When an answer fails a check](../models-and-providers/#when-an-answer-fails-a-check).
+Each failure of the kept answer goes on the review list with `schema` as its
+step:
 
 ```text
   schema: enums: at /properties/dependents/items/properties/relationship, the enum value "Daughter" is not printed in the document. Copy each enum value word for word from text printed in the document

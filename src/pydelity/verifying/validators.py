@@ -4,7 +4,8 @@ Pydantic checks only the verdict's shape. The checks test the verdict against th
 page files of the two pages. Every item, entry and container it names is on the page
 it names, ``continues`` agrees with the pieces, no item ends or starts two pieces,
 each join fits the kinds of the items it joins and sets only the fields it uses, no
-piece ends or starts in page furniture, and repeated header rows, repeated items and
+text carries on into a list entry with its own marker, no piece ends or starts in
+page furniture, and repeated header rows, repeated items and
 continuation markers match text printed on the pages. While retries remain, a
 verdict that fails a check is sent back to the model.
 
@@ -54,6 +55,7 @@ from pydelity.review import (
     ReviewIssue,
 )
 from pydelity.surveying.schemas import ItemKind, ItemRole
+from pydelity.utils.check_retries import failure_groups
 from pydelity.verifying.schemas import (
     BreakCheckResult,
     BreakContext,
@@ -429,6 +431,7 @@ def _box_issue(
         check="box_forms_differ",
         details={"earlier": box.earlier, "later": box.later, "verdict": verdict},
         item_id=table,
+        left_because=None,
         message=message,
         page_index=earlier.page_index,
         step="page_breaks",
@@ -680,7 +683,8 @@ def _continue_entry_problems(piece: _Piece) -> list[CheckFailure]:
     list[CheckFailure]
         A ``joins`` failure when the text join is ``newline`` or ``repeat``, when no
         entry is named, when an end in a list item is not its last or first entry,
-        and when an end in a text item names an entry.
+        when an end in a text item names an entry, and when the piece starts in an
+        entry with its own marker.
     """
 
     failures = []
@@ -710,6 +714,7 @@ def _continue_entry_problems(piece: _Piece) -> list[CheckFailure]:
     for failure in (
         _entry_end_problem(piece, last=True),
         _entry_end_problem(piece, last=False),
+        _marked_entry_problem(piece),
     ):
         if failure is not None:
             failures.append(failure)
@@ -942,6 +947,9 @@ def _continuing_repeat_problems(piece: _Piece) -> list[CheckFailure]:
                 f"{problem}",
                 details={"cell": cell.later_cell, "item": item, "row": count},
                 page=piece.later,
+                # Text that does not match the earlier cell is not strict. A cell
+                # with no text is.
+                strict=not form,
             )
         )
     return failures
@@ -996,7 +1004,7 @@ def _difference(
     Returns
     -------
     CheckFailure
-        The difference.
+        The difference, which is not strict, since it never goes back to a model.
     """
 
     details: dict[str, object] = {} if value.cell is None else {"cell": value.cell}
@@ -1010,8 +1018,10 @@ def _difference(
     }
     return CheckFailure(
         details=details,
+        left_because=None,
         message=f"verdicts_differ: {message}",
         page_index=page_index,
+        strict=False,
     )
 
 
@@ -1290,6 +1300,7 @@ def _failure(
     *,
     details: dict[str, object],
     page: PageFile | None,
+    strict: bool = True,
 ) -> CheckFailure:
     """Make a failure or difference whose message starts with the check's name.
 
@@ -1304,17 +1315,22 @@ def _failure(
     page
         The page the problem is on, or ``None`` when it is about the verdict as a
         whole or a piece across both pages.
+    strict
+        Whether the failure is strict, as `CheckFailure.strict` defines it. False
+        for a hint difference.
 
     Returns
     -------
     CheckFailure
-        The failure.
+        The failure, with no ``left_because``.
     """
 
     return CheckFailure(
         details=details,
+        left_because=None,
         message=f"{check}: {message}",
         page_index=None if page is None else page.page_index,
+        strict=strict,
     )
 
 
@@ -1443,6 +1459,7 @@ def _header_row_problems(piece: _Piece, *, count: int) -> list[CheckFailure]:
             f"{len(candidates)} rows of {end.id}, in order",
             details={"item": start.id, "row": unmatched},
             page=piece.later,
+            strict=False,
         )
     ]
 
@@ -1478,6 +1495,7 @@ def _issue(
         check=name,
         details=failure.details,
         item_id=_issue_item(failure.details, ids=ids),
+        left_because=failure.left_because,
         message=f"{_pages(page_index)}: {failure.message}",
         page_index=page_index,
         step="page_breaks",
@@ -1687,6 +1705,44 @@ def _later_value(cell: ContinuingCell | None) -> dict[str, object] | None:
     if cell is None:
         return None
     return {"later_cell": cell.later_cell, "text_join": cell.text_join}
+
+
+def _marked_entry_problem(piece: _Piece) -> CheckFailure | None:
+    """Check that ``continue_entry`` does not start in an entry with its own marker.
+
+    A printed number or bullet starts a new entry, after a lead-in as after another
+    entry, so no text carries on into an entry that has one. The entry the piece
+    starts in is the one it names, or else its list's first entry.
+
+    Parameters
+    ----------
+    piece
+        The piece.
+
+    Returns
+    -------
+    CheckFailure | None
+        A ``joins`` failure when the piece starts in a list item and that entry's
+        marker is not blank, and otherwise ``None``.
+    """
+
+    start = piece.start
+    if start is None or start.kind != ItemKind.LIST or not start.entries:
+        return None
+
+    entry_id = piece.piece.later_entry or start.entries[0].id
+    entry = next((entry for entry in start.entries if entry.id == entry_id), None)
+    if entry is None or entry.marker is None or not entry.marker.strip():
+        return None
+    return _failure(
+        "joins",
+        f"{piece.name} uses continue_entry, but {entry.id} has its own marker "
+        f"{entry.marker!r}, and a printed number or bullet starts a new entry, so no "
+        "text carries on into it",
+        details={"entry": entry.id, "item": start.id},
+        page=piece.later,
+        strict=False,
+    )
 
 
 def _marker_carrier(marker: ContinuationMarker, item: Item | None) -> str | None:
@@ -2416,6 +2472,9 @@ def _repeat_cell_problems(piece: _Piece) -> list[CheckFailure]:
                 f"join repeat, but {problem}",
                 details={"cell": position, "item": item, "row": count},
                 page=piece.later,
+                # Text that matches no cell above is not strict. A cell with no
+                # text is.
+                strict=not form,
             )
         )
     return failures
@@ -2494,6 +2553,7 @@ def _repeat_problems(piece: _Piece, *, printed: Sequence[str]) -> list[CheckFail
                     "matches no text printed on the earlier page",
                     details={"item": item_id},
                     page=piece.later,
+                    strict=False,
                 )
             )
     return failures
@@ -2849,6 +2909,9 @@ def check_header_rows(
     first n + h rows, where h is the earlier table's ``header_rows``. Rows match by
     their cell texts joined in order, and two empty rows match.
 
+    The failure for a later row that matches no earlier row is not strict. The others
+    are strict.
+
     Parameters
     ----------
     verdict
@@ -2920,8 +2983,10 @@ def check_joins(
 
     Each join ends and starts in items of the kinds it joins, sets the fields it
     uses and leaves the others null. ``continue_text`` joins two items of one kind,
-    ``continue_entry`` joins the last or first entry of a list, and the table joins
-    keep ``repeated_header_rows`` and ``cell_joins`` within the later table.
+    ``continue_entry`` joins the last or first entry of a list and never starts in
+    an entry with its own marker, since a printed number or bullet starts a new
+    entry. The table joins keep ``repeated_header_rows`` and ``cell_joins`` within
+    the later table.
     ``new_entry`` starts in a list, and ends in a list or in a text item, for a list
     whose part on the earlier page was extracted as text. ``repeat`` joins only
     cells, and ``newline`` joins code and cells.
@@ -2931,6 +2996,9 @@ def check_joins(
     first row after the repeated header rows. Its text join is null when it has no
     later cell, and no earlier or later cell is named twice. In ``merge_split_row``,
     a named later cell's value in ``cell_joins`` is null.
+
+    The failure for a ``continue_entry`` piece that starts in an entry with its own
+    marker is not strict. The others are strict.
 
     Parameters
     ----------
@@ -2964,6 +3032,8 @@ def check_markers(
 ) -> list[CheckFailure]:
     """Check that each continuation marker is in the text that carries it.
 
+    Its failures are not strict.
+
     Parameters
     ----------
     verdict
@@ -2996,6 +3066,7 @@ def check_markers(
                         f"but the text of {place} does not contain it",
                         details=_marker_details(marker),
                         page=later,
+                        strict=False,
                     )
                 )
     return failures
@@ -3014,6 +3085,9 @@ def check_repeats(
     Any cell of that row counts, so cells that span differently on the two pages
     still match. A continuing cell whose text join is ``repeat`` must have a later
     cell with text that matches its earlier cell's text.
+
+    The failures for text that matches no text on the earlier page are not strict.
+    The others are strict.
 
     Parameters
     ----------
@@ -3170,6 +3244,7 @@ def check_start_markers(
                         "marker": found.text,
                     },
                     page=later,
+                    strict=False,
                 )
             )
     return differences
@@ -3289,25 +3364,25 @@ def hint_results(
 
 
 def retry_message(failures: Mapping[BreakCheckName, list[CheckFailure]]) -> str:
-    """Write the message that asks the model to fix its verdict.
+    """Write the message that sends a verdict back to the model.
 
     Parameters
     ----------
     failures
-        Each check's failures, from `run_checks`.
+        Each check's failures to send back, from the retry rule's
+        `pydelity.utils.check_retries.Ruling.send_back`.
 
     Returns
     -------
     str
-        Every check failure, one per line, after a line asking for a corrected
-        verdict. Hint differences are never part of it.
+        A line asking for the whole verdict again, then the failures in groups, one
+        per line. Hint differences are never part of it.
     """
 
-    lines = [f"- {failure.message}" for found in failures.values() for failure in found]
     return (
         "Your verdict has problems that can be checked without reading the pages. "
-        "Fix each problem below and answer again with the whole verdict:\n"
-        + "\n".join(lines)
+        "Answer again with the whole verdict.\n"
+        + failure_groups(failures, shown="the two pages")
     )
 
 

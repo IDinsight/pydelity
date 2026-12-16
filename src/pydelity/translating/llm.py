@@ -29,6 +29,7 @@ from pydelity.translating.agents import create_translation_agent, translation_la
 from pydelity.translating.prompts import translation_request, translator_instructions
 from pydelity.translating.schemas import TranslationAnswer, TranslationVerifierVerdict
 from pydelity.translating.validators import check_results, run_checks
+from pydelity.utils.check_retries import RetryRule
 
 # The name of translation's agent that translates a batch, in the ledger and in errors.
 TRANSLATOR = "translator"
@@ -45,7 +46,8 @@ class BatchResult:
     attempts
         How many answers the model gave: 1 plus the retries used.
     failures
-        The check's failures on the accepted answer.
+        The check's failures on the accepted answer, each with its
+        ``left_because``.
     """
 
     answer: TranslationAnswer
@@ -85,6 +87,7 @@ async def ask_translator(
     prompts = translation_request(
         batch, instructions=model.settings.instructions, translate_to=translate_to
     )
+    retry_rule: RetryRule[TranslationCheckName] = RetryRule()
     created = create_translation_agent(
         batch=batch,
         check_retries=model.settings.check_retries,
@@ -92,6 +95,7 @@ async def ask_translator(
         model=model.model.for_target(
             agent=TRANSLATOR, page_index=None, target=f"batch {batch.number}"
         ),
+        retry_rule=retry_rule,
         translate_to=translate_to,
     )
     result = await run_agent(
@@ -103,7 +107,7 @@ async def ask_translator(
     return BatchResult(
         answer=result.output,
         attempts=result.usage.requests,
-        failures=run_checks(result.output, batch.texts),
+        failures=retry_rule.kept,
     )
 
 
@@ -152,6 +156,7 @@ async def verify_translations(
         return {} if corrected is None else run_checks(corrected, batch.texts)
 
     label = f"{translation_label(batch, translate_to=translate_to)}, {VERIFIER}"
+    retry_rule: RetryRule[TranslationCheckName] = RetryRule()
     created = create_verifier_agent(
         check_retries=model.settings.check_retries,
         correction_failures=check_correction,
@@ -164,6 +169,8 @@ async def verify_translations(
         model=model.model.for_target(
             agent=VERIFIER, page_index=None, target=f"batch {batch.number}"
         ),
+        retry_rule=retry_rule,
+        shown="the texts",
         verdict_type=TranslationVerifierVerdict,
     )
     request = translation_request(batch, instructions=None, translate_to=translate_to)
@@ -178,7 +185,9 @@ async def verify_translations(
         where=label,
     )
     verdict, attempts = result.output, result.usage.requests
-    checks = check_results(check_correction(verdict), attempts=attempts)
+    checks = check_results(
+        {} if verdict.corrected is None else retry_rule.kept, attempts=attempts
+    )
     applied = verdict.corrected is not None and all(check.passed for check in checks)
     return AnswerVerification[TranslationVerifierVerdict](
         attempts=attempts,

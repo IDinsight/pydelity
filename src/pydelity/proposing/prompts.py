@@ -85,8 +85,8 @@ reading flow, such as running headers and page numbers."""
 
 # How the answer's checks are described to the model.
 _CHECKED = (
-    "Your answer is checked by code for consistency, and you will be told what to fix "
-    "if a check fails."
+    "Your answer is checked by code for consistency, and you will be told what the "
+    "checks found if one fails."
 )
 
 # What the mapping request gets.
@@ -127,7 +127,10 @@ keywords and names that lead to it from the root: "" for the root, then \
 Sections. In sections, give each section of the outline once, by the ID of its \
 heading unit as the outline lists it. Set path to the node that the section's content \
 fills, and reason to null, or set reason to why the section is left out of the \
-schema, and path to null.
+schema, and path to null. Leave a section out only when it prints nothing worth \
+keeping beyond its heading, such as a blank page for notes, or when the instructions \
+ask to leave it out. Text that helps a reader find their way, such as a table of \
+contents, is worth keeping.
 
 The text before the first heading. The units in reading order that have no section \
 and are not a section's heading are the text before the first heading, such as a \
@@ -167,7 +170,7 @@ of taste. Set corrected to null only when you cannot correct the answer.
 
 The checks the answer still fails come after it. Code runs them to test the answer's \
 form and consistency, and a correction must pass them. Your correction is checked by \
-code too, and you will be told what to fix if a check fails."""
+code too, and you will be told what the checks found if one fails."""
 
 # The version of the domain schema's prompts, which answers' fingerprints cover.
 PROMPT_VERSION = 1
@@ -508,12 +511,24 @@ def proposer_instructions(instructions: str | None, *, as_text: bool = False) ->
         "more than one language, give each language its own field for every text it "
         "prints in that language, such as one field per language named for the "
         "language. This holds for every field, list and record, not only for titles, "
-        "so that no field holds the text of two languages. When the same value is "
-        "printed in more than one place, say in the field's description which printed "
-        "place fills it and whether a printed label before or around the value is "
-        "part of the value. This does not take a field away. A value printed in more "
-        "than one place keeps a field in each record type it belongs to, such as a "
-        "label printed on each page of a record and again in an overview table.\n\n"
+        "so that no field holds the text of two languages. Languages share one "
+        "record only when they are printed inside one top-level section. A "
+        "language printed in a top-level section of its own, such as a chapter "
+        "printed once in each language, gets its own record or object, since the "
+        "later step may fill separate sections in separate requests and cannot pair "
+        "their records. Where a record gives a text one field per language, such as "
+        "a heading, a title, a label, a table cell or a figure's text, also give it a "
+        "field for the whole text as printed, for text whose languages cannot each "
+        "be copied as one unbroken stretch, such as lines that alternate between "
+        "languages. That field alone may hold more than one language, and its "
+        "description says to fill it only when the fields per language cannot hold "
+        "the text. When the same value is "
+        "printed in more than one place, say in the field's description which "
+        "printed place fills it and whether a printed label before or around the "
+        "value is part of the value. This does not take a field away. A value "
+        "printed in more than one place keeps a field in each record type it belongs "
+        "to, such as a label printed on each page of a record and again in an "
+        "overview table.\n\n"
         "Headings of lists and tables. Give each heading printed above a list or "
         "table a field of its own on the object that holds the list or table, outside "
         "the list's or table's items, so that no item has to hold the heading. Make it "
@@ -523,6 +538,23 @@ def proposer_instructions(instructions: str | None, *, as_text: bool = False) ->
         "before its list, table or subsections, such as an introduction, titles a "
         "record of its own. It stays that record's title and gets no field on the "
         "object that holds the list or table.\n\n"
+        "Table rows. A table row gives one cell per column, left to right, so each "
+        "value sits under its column's headers. An empty cell is null and is never "
+        'left out, so the "type" of each cell, or of each field that holds a cell, '
+        'includes "null". A cell covered by a spanning cell repeats that cell\'s '
+        "text. A row whose only cell spans the whole table, such as a group label, "
+        "stays one cell. Say each of these rules, the full-width row included, in "
+        "the description of the rows or their cells, so the later step fills them "
+        "this way.\n\n"
+        "Mixed content. When a section mixes paragraphs, lists or tables, keep them "
+        "in one array in printed order, each item a block with a string field that "
+        "names its kind, such as paragraph, list or table, and fields for its "
+        "content. List the kinds in that field's description, not in an enum. "
+        "Separate arrays for each kind lose where one kind sits among the others.\n\n"
+        "Forms. The printed prompt of a form field, such as a numbered line's label "
+        'or "Sign here", is content. Give each fill-in field a field for its printed '
+        "prompt next to the field for its value, so a blank form keeps its "
+        "prompts.\n\n"
         "Other text. Text that fits none of the record types goes in arrays named "
         '"other_text", each with this schema: '
         f"{json_line(OTHER_TEXT_SCHEMA)}. The root's properties have one, for text "

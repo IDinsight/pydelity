@@ -25,17 +25,23 @@ lists each piece that continues. A break can have more than one piece, such as
 body text and a footnote that both carry on. Each piece names:
 
 - the item where it ends on the earlier page and the item where it starts on the
-  later page, by their item IDs from the page files, and the list entry's ID
-  when a list entry continues
+  later page, by their item IDs from the page files, and for `continue_entry`
+  only, the list entry's ID at each end that is a list entry
 - how it joins (`join`):
   - `continue_text`: a text item carries on in a text item, or a code item in a
     code item
   - `continue_entry`: the text of a list entry carries on. The last entry of a
     list carries on in the next page's first list entry or in a text item, or a
     text item carries on in the first entry of a list on the next page.
+    pydelity's instructions say that a printed number or bullet starts a new
+    entry, whether a lead-in or another entry comes before it. So a lead-in at
+    the end of the earlier page, even one that ends with a colon, doesn't carry
+    on into a first entry numbered "1." on the next page, and the `joins` check
+    sends back a `continue_entry` piece that starts in an entry with its own
+    number or bullet.
   - `new_entry`: a list carries on with a new entry on the next page. When page
     extraction read the list's part on the earlier page as text, such as its
-    first entry, the piece ends in that text item.
+    first entry, the piece ends in that text item. It names no list entry.
   - `append_rows`: a table carries on with more rows
   - `merge_split_row`: a table carries on, and its last row is cut by the break,
     so that row and the next page's first row are one row
@@ -297,20 +303,24 @@ item, list entry and container it names is on the page it names, that each box
 in two forms names a table on one page and a container on the other, that
 `continues` agrees with `pieces`, that no item ends or starts two pieces, that
 no table or container is named twice on one page, that each join fits its items'
-kinds, that no piece ends or starts in page furniture, that the header rows a
-verdict counts as repeated match the earlier table's header, that each repeated
-item matches text printed on the earlier page, that each `repeat` cell matches a
-cell of the split row on the earlier page, and that each marker's text is in the
-item or cell that carries it. For each cell that goes on past the break, they
-test that its rows reach the earlier table's last row, that its later cell is in
-the later table's first row after the repeated header rows, that it has no text
-join without a later cell, that no earlier or later cell is named twice, that a
-split row gives its later cell `null` in `cell_joins`, and that a later cell
-joined by `repeat` matches the earlier cell's text. A verdict that fails a check
-goes back to the model with the failures listed, up to
-`advanced.page_breaks.check_retries` times (2 by default). When retries run out,
-pydelity keeps the last verdict, puts each check it still fails on the review
-list and goes on with the run.
+kinds, that no `continue_entry` piece starts in a list entry with its own number
+or bullet, that no piece ends or starts in page furniture, that the header rows
+a verdict counts as repeated match the earlier table's header, that each
+repeated item matches text printed on the earlier page, that each `repeat` cell
+matches a cell of the split row on the earlier page, and that each marker's text
+is in the item or cell that carries it. For each cell that goes on past the
+break, they test that its rows reach the earlier table's last row, that its
+later cell is in the later table's first row after the repeated header rows,
+that it has no text join without a later cell, that no earlier or later cell is
+named twice, that a split row gives its later cell `null` in `cell_joins`, and
+that a later cell joined by `repeat` matches the earlier cell's text. A verdict
+that fails a check goes back to the model with the failures listed, up to
+`advanced.page_breaks.check_retries` times (2 by default), under the rule in
+[When an answer fails a check](../models-and-providers/#when-an-answer-fails-a-check).
+A verdict that gives again only failures that are not strict, such as a
+`continue_entry` into a numbered entry that the model stands by, is kept with no
+further request. pydelity puts each check the kept verdict still fails on the
+review list and goes on with the run.
 
 **The hint** compares the verdict with what the survey found. `start_markers`
 flags a piece whose start on the later page begins with one of the survey's

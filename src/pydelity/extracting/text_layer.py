@@ -1,15 +1,19 @@
 """A page's text layer, and the form text is compared in.
 
 The text layer is the text a PDF stores for a page. The models read the page image.
-Of the stored text, a page request carries only the page's repeated lines and its
-form fields' values, as hints the image overrides. With the verifier on, its request
-also quotes the stored lines that a text difference is about. Page extraction's text
+Of the stored text, a page request carries the page's repeated lines and its form
+fields' values, as hints the image overrides. With the spelling guide on, a page
+whose text layer is readable also sends its stored lines, cleaned of unreadable
+characters, as a spelling guide. With the verifier on, its request also quotes the
+stored lines that a text difference is about. Page extraction's text
 hints compare the text layer's lines with the items' text to find text the answer
-dropped or added. The text layer also shows where the page furniture the survey
-found sits on the page, from the stored text alone, so the furniture hint compares
-boxes rather than text. Read with it, the page's image placements show where its
-pictures sit, so a hint can list a picture inside a table that no figure item holds. A
-hint difference never sends an answer back.
+dropped or added. Each line is read with its box on the upright image's grid. A line
+whose text and box equal a line already read on the page is read once, since some
+PDFs store one printed line twice. The text layer also shows where the page furniture
+the survey found sits on the page, from the stored text alone, so the furniture hint
+compares boxes rather than text. Read with it, the page's image placements show where
+its pictures sit, so a hint can list a picture inside a table that no figure item
+holds. A hint difference never sends an answer back.
 
 Text is compared as overlapping runs of three characters, after Unicode NFKC
 normalization and case folding, keeping only letters, marks and digits. Spaces,
@@ -23,7 +27,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 # Third Party Library
 import pymupdf
@@ -46,6 +50,17 @@ _MIN_IMAGE_SIDE = 18
 # How far apart, in line thicknesses, two pieces of text along one writing direction
 # may be and still count as one line.
 _MAX_GAP_THICKNESSES = 2
+
+# The presentation-form blocks: ligatures and shaped letters of Latin, Armenian, Hebrew
+# and Arabic (U+FB00 to U+FDFF), and shaped Arabic letters (U+FE70 to U+FEFF).
+_PRESENTATION_FORMS = (range(0xFB00, 0xFE00), range(0xFE70, 0xFF00))
+
+# The character a PDF's text gives for a glyph with no known character.
+_REPLACEMENT = "�"
+
+# The Unicode categories the survey counts as unreadable besides `_REPLACEMENT`:
+# control, unassigned and private-use characters.
+_UNREADABLE_CATEGORIES = frozenset({"Cc", "Cn", "Co"})
 
 
 def _continues(previous: dict[str, Any], line: dict[str, Any]) -> bool:
@@ -90,7 +105,41 @@ def _continues(previous: dict[str, Any], line: dict[str, Any]) -> bool:
     )
 
 
-def _joined_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
+def _guide_line(text: str) -> str:
+    r"""Write a stored line in the form the spelling guide sends it.
+
+    Parameters
+    ----------
+    text
+        The stored line's text.
+
+    Returns
+    -------
+    str
+        The text without the characters the survey counts as unreadable, and with
+        each presentation-form character in its NFKC form. Whitespace is kept.
+
+    Examples
+    --------
+    A ligature is written as its letters, and a control character and a
+    replacement character are left out:
+
+    >>> _guide_line("\ufb01nal cost\ufffd\u0007")
+    'final cost'
+    """
+
+    kept = []
+    for char in text:
+        if not char.isspace() and (
+            char == _REPLACEMENT or unicodedata.category(char) in _UNREADABLE_CATEGORIES
+        ):
+            continue
+        presentation = any(ord(char) in block for block in _PRESENTATION_FORMS)
+        kept.append(unicodedata.normalize("NFKC", char) if presentation else char)
+    return "".join(kept)
+
+
+def _joined_lines(lines: Sequence[dict[str, Any]]) -> list[tuple[str, pymupdf.Rect]]:
     """Join the stored lines of one block that are pieces of one visual line.
 
     Parameters
@@ -100,20 +149,33 @@ def _joined_lines(lines: Sequence[dict[str, Any]]) -> list[str]:
 
     Returns
     -------
-    list[str]
-        The visual lines' text.
+    list[tuple[str, pymupdf.Rect]]
+        Each visual line's text, and the box that holds all its pieces on the
+        unrotated page.
     """
 
-    texts: list[str] = []
+    joined: list[tuple[str, pymupdf.Rect]] = []
     previous = None
     for line in lines:
         text = "".join(span["text"] for span in line["spans"])
-        if previous is not None and texts and _continues(previous, line):
-            texts[-1] += text
+        rect = pymupdf.Rect(line["bbox"])
+        if previous is not None and joined and _continues(previous, line):
+            joined_text, joined_rect = joined[-1]
+            joined[-1] = (joined_text + text, joined_rect | rect)
         else:
-            texts.append(text)
+            joined.append((text, rect))
         previous = line
-    return texts
+    return joined
+
+
+class StoredLine(NamedTuple):
+    """A line of a page's text layer, with where it sits."""
+
+    text: str
+    """The line's text, its spans joined."""
+
+    box: tuple[int, int, int, int]
+    """The line's box on the upright image's grid, as ``(x0, y0, x1, y1)``."""
 
 
 @dataclass(frozen=True)
@@ -130,8 +192,8 @@ class PageText:
     images included, whose shorter side is at least 18 points on the displayed
     page."""
 
-    lines: tuple[str, ...]
-    """The page's text-layer lines, from `read_lines`."""
+    lines: tuple[StoredLine, ...]
+    """The page's text-layer lines with their grid boxes, from `read_lines`."""
 
 
 def comparison_form(text: str) -> str:
@@ -162,32 +224,80 @@ def comparison_form(text: str) -> str:
     )
 
 
-def read_lines(document: pymupdf.Document, *, page_index: int) -> list[str]:
+def guide_lines(page_text: PageText, *, context: PageContext) -> list[str]:
+    """Write the stored lines a page's requests send as its spelling guide.
+
+    The guide applies to a page when ``advanced.extraction.spelling_guide`` is on and
+    the page's text layer is readable, that is when ``text_quality`` is ``good``.
+    Each line leaves out the characters the survey counts as unreadable: control,
+    private-use and unassigned characters, and U+FFFD. Characters of the
+    presentation-form blocks, such as ligatures and shaped Arabic letters, are
+    written in their NFKC form, so an answer never copies them from the guide. A line
+    left with only whitespace is dropped.
+
+    Parameters
+    ----------
+    page_text
+        The page's text layer.
+    context
+        The page's context: the setting and the text layer's quality.
+
+    Returns
+    -------
+    list[str]
+        The lines in the order the PDF stores them; empty when the guide does not
+        apply to the page.
+    """
+
+    if not context.spelling_guide or context.text_quality != "good":
+        return []
+    lines = (_guide_line(line.text) for line in page_text.lines)
+    return [line for line in lines if line.strip()]
+
+
+def read_lines(document: pymupdf.Document, *, context: PageContext) -> list[StoredLine]:
     """Read a page's text-layer lines, in the order the PDF stores them.
 
     Pieces of one visual line that the PDF stores apart, such as each character of
-    a column of vertical text, are joined into one line. Run it on the PyMuPDF
-    worker (`pydelity.extracting.rendering.PdfWorker.call`).
+    a column of vertical text, are joined into one line. A line whose text and grid
+    box equal those of a line already read on the page is left out, so a line the
+    PDF stores twice in one place counts once. The same text in another place is
+    kept. Run it on the PyMuPDF worker
+    (`pydelity.extracting.rendering.PdfWorker.call`).
 
     Parameters
     ----------
     document
         The open PDF.
-    page_index
-        The page (0-based).
+    context
+        The page's context: its index, size and rotation.
 
     Returns
     -------
-    list[str]
-        Each line's text, its spans joined, without lines that are only whitespace.
+    list[StoredLine]
+        Each line's text, its spans joined, with its box on the upright image's
+        grid, without lines that are only whitespace.
     """
 
-    page = document[page_index]
-    lines = []
+    page = document[context.page_index]
+    lines: list[StoredLine] = []
+    seen: set[StoredLine] = set()
     for block in page.get_text("dict", flags=TEXT_FLAGS)["blocks"]:
-        lines += [
-            text for text in _joined_lines(block.get("lines", [])) if text.strip()
-        ]
+        for text, rect in _joined_lines(block.get("lines", [])):
+            if not text.strip():
+                continue
+            # PyMuPDF gives the box on the unrotated page.
+            displayed = rect * page.rotation_matrix
+            x0, y0, x1, y1 = points_box_to_grid(
+                [displayed.x0, displayed.y0, displayed.x1, displayed.y1],
+                height_pt=context.height_pt,
+                rotation=context.rotation,
+                width_pt=context.width_pt,
+            )
+            line = StoredLine(box=(x0, y0, x1, y1), text=text)
+            if line not in seen:
+                seen.add(line)
+                lines.append(line)
     return lines
 
 
@@ -248,7 +358,7 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
     return PageText(
         furniture={line_id: tuple(boxes) for line_id, boxes in furniture.items()},
         images=tuple(images),
-        lines=tuple(read_lines(document, page_index=context.page_index)),
+        lines=tuple(read_lines(document, context=context)),
     )
 
 

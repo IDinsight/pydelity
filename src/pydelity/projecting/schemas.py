@@ -44,9 +44,12 @@ from pydelity.review import CheckFailure, ProjectionCheckName, ReviewIssue
 type ProjectionAgent = Literal["projector", "verifier"]
 
 # Why the coverage report lists a place: its entry in the notes leaves it out, no entry
-# places it, its entry names no node of the domain schema, or it was sent to be filled
-# and nothing in ``domain.json`` cites it.
-type UncitedReason = Literal["left_out", "not_placed", "unknown_path", "uncited"]
+# places it, its entry names no node of the domain schema, it was sent to be filled and
+# nothing in ``domain.json`` cites it, or the values that cite it leave out one of its
+# words.
+type UncitedReason = Literal[
+    "left_out", "not_placed", "unknown_path", "uncited", "partly_cited"
+]
 
 
 class _Output(BaseModel):
@@ -81,7 +84,7 @@ class ConflictValue(_Output):
 
 
 class CoveragePlace(_Output):
-    """A place in the reading flow whose content nothing in ``domain.json`` cites."""
+    """A place of the reading flow that ``domain.json`` cites only in part, or not."""
 
     entry_reason: str | None
     """For a place left out, the reason its entry in the notes gives; else ``None``."""
@@ -91,7 +94,8 @@ class CoveragePlace(_Output):
 
     path: str | None
     """For a place whose entry names no node of the domain schema, or a place sent to
-    be filled that nothing cites, the JSON Pointer its entry names; else ``None``."""
+    be filled that nothing cites or that is cited in part, the JSON Pointer its entry
+    names; else ``None``."""
 
     place: str
     """The place, named as a citation names it, such as ``u-p0003-007/r2``."""
@@ -99,25 +103,29 @@ class CoveragePlace(_Output):
     reason: UncitedReason
     """Why the place is listed: ``left_out`` when its entry leaves it out,
     ``not_placed`` when no entry places it, ``unknown_path`` when its entry names no
-    node of the domain schema, and ``uncited`` when it was sent to be filled and
-    nothing cites it."""
+    node of the domain schema, ``uncited`` when it was sent to be filled and nothing
+    cites it, and ``partly_cited`` when values cite it but one of its words is in none
+    of the strings and numbers that cite it, a place inside it or a place holding
+    it."""
 
     text: str
     """The place's printed text."""
 
     window: str | None
-    """For a place sent to be filled that nothing cites, its window; else ``None``."""
+    """For a place sent to be filled that nothing cites or that is cited in part, its
+    window; else ``None``."""
 
 
 class CoverageSection(_Output):
-    """The uncited places of one section, or of the text before the first heading."""
+    """The listed places of one section, or of the text before the first heading."""
 
     heading_path: list[str]
     """The printed headings from the top level of the outline down to the section;
     empty for the text before the first heading."""
 
     places: list[CoveragePlace]
-    """The section's uncited places, in reading order."""
+    """The section's places that nothing cites or that are cited in part, in reading
+    order."""
 
     unit: str | None
     """The ID of the section's heading unit; ``None`` for the text before the first
@@ -161,9 +169,14 @@ class DomainCoverageFile(_Output):
     """The contents of ``domain_coverage.json``.
 
     It lists, by section, the content of ``document.json``'s reading flow that nothing
-    in ``domain.json`` cites, the answers sent back for a verbatim string, and the
-    fields that answers gave different values. A place counts as cited when a value
-    cites it or a place that holds it.
+    in ``domain.json`` cites or that it cites only in part, the answers sent back for a
+    verbatim string, and the fields that answers gave different values. A place counts
+    as cited when a copy or a quote cites it or a place that holds it, or when an
+    object cites it or a place that holds it and it is not a table, a table row or a
+    table cell. So a table's rows and cells count as cited only through a copy or a
+    quote. A cited place is cited in part when one of its words is in none of the
+    strings and numbers that cite it, a place inside it or a place holding it. Words
+    are compared by their letters, marks and numbers only.
     """
 
     conflicts: list[MergeConflict]
@@ -180,8 +193,8 @@ class DomainCoverageFile(_Output):
     """The version of this file's schema, ``"MAJOR.MINOR"``."""
 
     sections: list[CoverageSection]
-    """Each section with uncited places, in reading order, then the text before the
-    first heading."""
+    """Each section with places that nothing cites or that are cited in part, in
+    reading order, then the text before the first heading."""
 
     verbatim_retries: list[VerbatimRetry]
     """Each answer sent back because a verbatim string differed from its cited text,
@@ -280,8 +293,9 @@ class DomainFile(_Output):
     issues: list[ReviewIssue]
     """Projection's review issues: each check a kept answer still fails, each problem
     the verifier found whose correction was not kept, each kept answer that cites
-    none of its window's units, each field that answers gave different values, and
-    each part of ``value`` that fails validation."""
+    none of its window's units, each field that answers gave different values, each
+    part of ``value`` that fails validation, and each section whose content ``value``
+    cites in part or not at all."""
 
     objects: list[DomainObject]
     """Each object in ``value``, in pre-order."""

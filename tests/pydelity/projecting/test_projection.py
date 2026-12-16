@@ -10,7 +10,7 @@ import asyncio
 import copy
 import json
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -31,6 +31,7 @@ from pydelity.projecting.schemas import (
     DomainString,
 )
 from pydelity.proposing.validators import OTHER_TEXT_SCHEMA
+from pydelity.review import ReviewIssue
 from tests.fixtures.mock_providers import REFUSAL, MockProviders, RecordedRequest
 
 # A schema node for a string copied word for word from the document.
@@ -236,6 +237,29 @@ def _citations(
     return [(citation.place, citation.pages) for citation in record.citations]
 
 
+def _issues_before_sections(
+    domain: DomainFile, coverage: DomainCoverageFile
+) -> list[ReviewIssue]:
+    """Check the ``section_uncited`` issues ``domain.json`` ends with, and drop them.
+
+    Parameters
+    ----------
+    domain
+        ``domain.json``.
+    coverage
+        ``domain_coverage.json``, whose sections decide which issues come last.
+
+    Returns
+    -------
+    list[ReviewIssue]
+        The issues before them, in order.
+    """
+
+    count = len(domain.issues) - len(_uncited_sections(coverage))
+    assert _section_issues(domain.issues[count:]) == _uncited_sections(coverage)
+    return domain.issues[:count]
+
+
 def _loaded() -> tuple[DomainFile, DomainCoverageFile]:
     """Load ``domain.json`` and the coverage report from ``out``.
 
@@ -305,6 +329,29 @@ def _projection_requests(mock: MockProviders, *, start: int = 0) -> list[str]:
     ]
 
 
+def _section_issues(
+    issues: Sequence[ReviewIssue],
+) -> list[tuple[str, object, object]]:
+    """Reduce review issues to their check, section unit and places.
+
+    Parameters
+    ----------
+    issues
+        Issues from ``domain.json``.
+
+    Returns
+    -------
+    list[tuple[str, object, object]]
+        Each issue's check, the unit in its ``details`` and the places there, in
+        order. An issue with no unit or places in its details gives ``None``.
+    """
+
+    return [
+        (issue.check, issue.details.get("unit"), issue.details.get("places"))
+        for issue in issues
+    ]
+
+
 def _step(place: str) -> dict[str, object]:
     """Write a step whose name quotes "Grade" from one place.
 
@@ -320,6 +367,33 @@ def _step(place: str) -> dict[str, object]:
     """
 
     return {"$cites": [place], "name": {"from": [place], "quote": "Grade"}}
+
+
+def _uncited_sections(
+    coverage: DomainCoverageFile,
+) -> list[tuple[str, str | None, list[str]]]:
+    """List the ``section_uncited`` issue each coverage section should give.
+
+    A section gets one when it lists a place for a reason other than ``left_out``.
+
+    Parameters
+    ----------
+    coverage
+        ``domain_coverage.json``.
+
+    Returns
+    -------
+    list[tuple[str, str | None, list[str]]]
+        For each such section, in order, the check, its unit and the places it lists
+        that are not left out, as `_section_issues` gives them.
+    """
+
+    found = []
+    for section in coverage.sections:
+        places = [place.place for place in section.places if place.reason != "left_out"]
+        if places:
+            found.append(("section_uncited", section.unit, places))
+    return found
 
 
 def _window_lines(
@@ -386,7 +460,8 @@ def test_a_failing_answer_is_sent_back_and_kept_with_its_failures_listed(
     assert any("u-p0009-009" in text for text in retry.texts)
     assert any("Grade three" in text for text in retry.texts)
     domain, coverage = _loaded()
-    (issue,) = domain.issues
+    issue, *sections = domain.issues
+    assert _section_issues(sections) == _uncited_sections(coverage)
     assert (issue.check, issue.step, issue.details["window"]) == (
         "places",
         "projection",
@@ -444,7 +519,8 @@ def test_answers_for_one_grade_merge_and_rows_of_one_table_keep_the_answer_s_ord
         ("u-p0000-002/r1/c1", [0]),
         ("u-p0001-003", [1]),
     ]
-    (issue,) = domain.issues
+    issue, *sections = domain.issues
+    assert _section_issues(sections) == _uncited_sections(coverage)
     assert issue.check == "values_differ"
     (conflict,) = coverage.conflicts
     assert (conflict.object, conflict.pointer, conflict.property) == (
@@ -703,18 +779,24 @@ def test_windows_that_fill_nothing_are_listed_and_the_domain_is_the_root_s_empty
     """When no answer fills anything, ``domain.json`` holds the root's empty value.
 
     Every window answers with a null value, so each is listed with its units as
-    citing none of them. The schema needs the grades at its root, so the value is an
-    object with no grades. It cites nothing and validates.
+    citing none of them, and then each section with the places nothing cites. The
+    schema needs the grades at its root, so the value is an object with no grades.
+    It cites nothing and validates.
     """
 
     grades_pdf()
 
-    domain, _ = _loaded()
+    domain, coverage = _loaded()
     assert domain.value == {"grades": []}
     assert [(item.id, _citations(item)) for item in domain.objects] == [("[]", [])]
+    assert _section_issues(domain.issues[2:]) == _uncited_sections(coverage)
+    assert [unit for _, unit, _ in _section_issues(domain.issues[2:])] == [
+        "u-p0000-001",
+        "u-p0001-001",
+    ]
     assert [
         (issue.check, issue.details["window"], issue.details["places"])
-        for issue in domain.issues
+        for issue in domain.issues[:2]
     ] == [
         ("window_uncited", _FIRST, ["u-p0000-001", "u-p0000-002"]),
         ("window_uncited", _SECOND, ["u-p0001-001", "u-p0001-002", "u-p0001-003"]),
@@ -783,7 +865,7 @@ def test_every_record_gets_the_empty_values_of_the_required_properties_no_answer
         schema=schema,
     )
 
-    domain, _ = _loaded()
+    domain, coverage = _loaded()
     empty = {"room": None, "times": []}
     assert domain.value == {
         "grades": [
@@ -798,7 +880,7 @@ def test_every_record_gets_the_empty_values_of_the_required_properties_no_answer
         ("/grades/1", [("u-p0000-002/r2", [0]), ("u-p0000-002/r2/c0", [0])]),
         ("/grades/1/details", []),
     ]
-    assert [issue.message for issue in domain.issues] == [
+    assert [issue.message for issue in _issues_before_sections(domain, coverage)] == [
         f"window_uncited: the answer for {_SECOND} cites no place in the window's "
         "3 units",
         'domain_invalid: at /grades/0, the object has no "year"',
@@ -890,8 +972,158 @@ def test_lists_of_values_from_several_windows_are_combined_in_reading_order(
         ("/lines/3", [("u-p0003-002", [3])]),
     ]
     assert coverage.conflicts == []
-    assert [(issue.check, issue.details["window"]) for issue in domain.issues] == [
-        ("window_uncited", "section:u-p0000-001#1")
+    assert [
+        (issue.check, issue.details["window"])
+        for issue in _issues_before_sections(domain, coverage)
+    ] == [("window_uncited", "section:u-p0000-001#1")]
+
+
+def test_items_that_cite_nothing_keep_their_place_and_one_answer_s_nulls_are_kept(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """An uncited item sorts with its neighbor, and nulls one answer repeats stay.
+
+    The schema has grades told apart by places, a list of notes and table rows. The
+    table's answer gives the grades for Grade 3, then one that cites nothing, then
+    Grade 4. It gives the row ``[null, Reading, null]`` and Grade 4's row, and an
+    empty list of notes. The notes' answer gives no grades or rows and the notes
+    ``[Grade 4 starts in May., null, null]``. The uncited grade keeps its place
+    between the others, the first row keeps its nulls on either side of "Reading",
+    and the notes keep both nulls. With no retries, the uncited grade's
+    ``citations`` failure stays on the review list.
+    """
+
+    nullable = {"type": ["string", "null"], "x-verbatim": True}
+    schema = {
+        "additionalProperties": False,
+        "properties": {
+            "grades": {
+                "items": {
+                    "additionalProperties": False,
+                    "properties": {"grade": nullable},
+                },
+                "type": "array",
+            },
+            "notes": {"items": nullable, "type": "array"},
+            "rows": {"items": {"items": nullable, "type": "array"}, "type": "array"},
+        },
+        "required": ["grades", "notes", "rows"],
+        "type": "object",
+    }
+    first = {
+        "value": {
+            "grades": [
+                {"$cites": ["u-p0000-002/r1"], "grade": {"copy": "u-p0000-002/r1/c0"}},
+                {"grade": None},
+                {"$cites": ["u-p0000-002/r2"], "grade": {"copy": "u-p0000-002/r2/c0"}},
+            ],
+            "notes": [],
+            "rows": [
+                [None, {"copy": "u-p0000-002/r1/c1"}, None],
+                [{"copy": "u-p0000-002/r2/c0"}, {"copy": "u-p0000-002/r2/c1"}],
+            ],
+        }
+    }
+    second = {
+        "value": {
+            "grades": [],
+            "notes": [{"copy": "u-p0001-002"}, None, None],
+            "rows": [],
+        }
+    }
+
+    grades_pdf(
+        mapping_answers=[_mapping("", "")],
+        projection_answers={_FIRST: first, _SECOND: second},
+        run={"advanced": {"projection": {"check_retries": 0}}},
+        schema=schema,
+    )
+
+    domain, coverage = _loaded()
+    assert domain.value == {
+        "grades": [{"grade": "Grade 3"}, {"grade": None}, {"grade": "Grade 4"}],
+        "notes": ["Grade 4 starts in May.", None, None],
+        "rows": [[None, "Reading", None], ["Grade 4", "Maths"]],
+    }
+    assert [
+        (issue.check, issue.left_because, issue.details["pointer"])
+        for issue in _issues_before_sections(domain, coverage)
+    ] == [("citations", "retries_ran_out", "/grades/1")]
+
+
+def test_coverage_lists_a_cell_no_copy_cites_and_a_line_quoted_only_in_part(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """Only copies and quotes cover a table's cells, and a line can be partly cited.
+
+    The table's answer gives Grade 3 citing the whole table, with only its grade
+    copied, and Grade 4 with both of its cells copied. The notes' answer quotes
+    "Grade 4" from "Grade 4 starts in May." and copies Grade 3's note whole. The
+    coverage report lists the header row and Grade 3's subject cell as uncited,
+    though the record cites the whole table, and the Grade 4 note as partly cited,
+    since "starts in May" is in no value that cites it. Each section with listed
+    places gets one ``section_uncited`` issue that names it.
+    """
+
+    first = {
+        "value": {
+            "grades": [
+                {"$cites": ["u-p0000-002"], "grade": {"copy": "u-p0000-002/r1/c0"}},
+                {
+                    "$cites": ["u-p0000-002/r2"],
+                    "grade": {"copy": "u-p0000-002/r2/c0"},
+                    "subject": {"copy": "u-p0000-002/r2/c1"},
+                },
+            ]
+        }
+    }
+    second = {
+        "value": {
+            "grades": [
+                {
+                    "$cites": ["u-p0001-002"],
+                    "grade": {"from": ["u-p0001-002"], "quote": "Grade 4"},
+                },
+                {
+                    "$cites": ["u-p0001-003"],
+                    "grade": {"from": ["u-p0001-003"], "quote": "Grade 3"},
+                    "note": {"copy": "u-p0001-003"},
+                },
+            ]
+        }
+    }
+
+    grades_pdf(projection_answers={_FIRST: first, _SECOND: second})
+
+    domain, coverage = _loaded()
+    assert [
+        (
+            section.heading_path,
+            [(place.place, place.reason, place.text) for place in section.places],
+        )
+        for section in coverage.sections
+    ] == [
+        (
+            ["Grades"],
+            [
+                ("u-p0000-001", "uncited", "Grades"),
+                ("u-p0000-002/r0", "uncited", "Grade\nSubject"),
+                ("u-p0000-002/r1/c1", "uncited", "Reading"),
+            ],
+        ),
+        (
+            ["Notes"],
+            [
+                ("u-p0001-001", "uncited", "Notes"),
+                ("u-p0001-002", "partly_cited", "Grade 4 starts in May."),
+            ],
+        ),
+    ]
+    assert [issue.message for issue in domain.issues] == [
+        "section_uncited: domain_coverage.json lists 3 places of the section "
+        "'Grades' on page 1 that domain.json cites in part or not at all",
+        "section_uncited: domain_coverage.json lists 2 places of the section 'Notes' "
+        "on page 2 that domain.json cites in part or not at all",
     ]
 
 
@@ -983,7 +1215,7 @@ def test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answ
         "u-p0001-002",
         "u-p0001-003",
     ]
-    domain, _ = _loaded()
+    domain, coverage = _loaded()
     assert domain.value == {
         "grades": [],
         "other_text": [
@@ -1004,7 +1236,7 @@ def test_items_keyed_by_position_join_only_by_places_no_other_item_of_their_answ
         '["other_text",{"$place":"u-p0001-002"}]',
     ]
     assert _citations(domain.objects[1]) == [("u-p0000-001", [0])]
-    assert domain.issues == []
+    assert _section_issues(domain.issues) == _uncited_sections(coverage)
 
 
 def test_items_follow_the_units_they_start_in_and_not_a_heading_cited_from_context(
@@ -1067,12 +1299,12 @@ def test_items_follow_the_units_they_start_in_and_not_a_heading_cited_from_conte
         schema=_TEXTS_SCHEMA,
     )
 
-    domain, _ = _loaded()
+    domain, coverage = _loaded()
     assert domain.value == {
         "grades": [{"text": "Grades"}, {"text": "Maths"}],
         "other_text": [{"text": "Reading"}, {"text": "Grade 4 starts in May."}],
     }
-    assert domain.issues == []
+    assert _section_issues(domain.issues) == _uncited_sections(coverage)
 
 
 def test_project_fills_the_schema_without_pausing_and_load_drops_a_stale_domain(
@@ -1204,6 +1436,50 @@ def test_projection_settings_reach_only_its_requests_and_a_change_asks_again(
     ]
 
 
+def test_projection_asks_openai_for_its_answers_with_strict_mode_off(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """On OpenAI, projection asks for its answers with strict mode off.
+
+    Every step runs on an OpenAI model, with projection's verifier on, and every
+    request asks for a JSON-schema answer. The projector's ``WindowAnswer`` and the
+    verifier's ``WindowVerifierVerdict`` have ``strict`` false, since a window
+    answer's value may hold any JSON. Every other step's answer keeps strict mode on.
+    """
+
+    mock = grades_pdf(
+        projection_answers={_FIRST: _FIRST_ANSWER, _SECOND: _SECOND_ANSWER},
+        run={"advanced": {"projection": {"verify": True}}, "model": _OPENAI},
+    )
+
+    requests = [request for request in mock.requests if request.route == "model"]
+    formats: set[tuple[object, object, object]] = set()
+    for request in requests:
+        text = request.body["text"]
+        assert isinstance(text, dict)
+        output_format = text["format"]
+        formats.add(
+            (output_format["name"], output_format["type"], output_format["strict"])
+        )
+    assert {request.provider for request in requests} == {"openai"}
+    assert sorted(_projection_requests(mock)) == [
+        f"projector {_FIRST}",
+        f"projector {_SECOND}",
+        f"verifier {_FIRST}",
+        f"verifier {_SECOND}",
+    ]
+    assert formats == {
+        ("BreakVerdict", "json_schema", True),
+        ("MappingAnswer", "json_schema", True),
+        ("OutlineAnswer", "json_schema", True),
+        ("PageAnswer", "json_schema", True),
+        ("PlainAnswer", "json_schema", True),
+        ("SurveyAnswer", "json_schema", True),
+        ("WindowAnswer", "json_schema", False),
+        ("WindowVerifierVerdict", "json_schema", False),
+    }
+
+
 @pytest.mark.parametrize("model", [None, _OPENAI], ids=["Anthropic", "OpenAI"])
 def test_a_schema_with_recursion_and_any_of_is_filled_and_left_unchanged(
     grades_pdf: Callable[..., MockProviders],
@@ -1264,8 +1540,8 @@ def test_a_schema_with_recursion_and_any_of_is_filled_and_left_unchanged(
         sent = "\n".join(request.texts)
         assert '"$ref": "#/$defs/topic"' in sent
         assert '"anyOf": [{"type": "integer"}, {"enum": ["first"]}]' in sent
-    domain, _ = _loaded()
-    assert domain.issues == []
+    domain, coverage = _loaded()
+    assert _section_issues(domain.issues) == _uncited_sections(coverage)
     assert domain.value == {
         "topics": [
             {
@@ -1371,7 +1647,7 @@ def test_a_nullable_record_with_a_wrong_value_is_resolved_and_listed_where_it_fa
     ]
     assert [
         (issue.check, issue.details.get("pointer", issue.details.get("window")))
-        for issue in domain.issues
+        for issue in _issues_before_sections(domain, coverage)
     ] == [
         ("shape", "/grade/level"),
         ("window_uncited", _SECOND),
@@ -1459,7 +1735,7 @@ def test_items_of_two_record_kinds_from_both_windows_are_merged_in_reading_order
         ('["entries",{"$place":"u-p0000-002/r1"}]', "/$defs/row"),
         ('["entries",{"$place":"u-p0001-002"}]', "/$defs/note"),
     ]
-    assert domain.issues == []
+    assert _section_issues(domain.issues) == _uncited_sections(coverage)
     assert coverage.conflicts == []
 
 
@@ -1528,7 +1804,7 @@ def test_records_without_an_object_type_get_citations_and_their_copies_resolve(
         ("$cites" in node["properties"], node["required"][0])
         for node in (form["heading"], *form["notes"]["items"]["anyOf"])
     ] == [(True, "$cites")] * 3
-    domain, _ = _loaded()
+    domain, coverage = _loaded()
     assert [
         (answer.target, [(check.attempts, check.passed) for check in answer.checks])
         for answer in domain.answers
@@ -1542,7 +1818,7 @@ def test_records_without_an_object_type_get_citations_and_their_copies_resolve(
         ("/notes/0", "/properties/notes/items/anyOf/1"),
         ("/notes/1", "/properties/notes/items/anyOf/0"),
     ]
-    assert domain.issues == []
+    assert _section_issues(domain.issues) == _uncited_sections(coverage)
 
 
 def test_every_property_of_an_open_record_is_checked_and_resolved(
@@ -1604,7 +1880,7 @@ def test_every_property_of_an_open_record_is_checked_and_resolved(
     assert _projection_requests(mock) == [f"projector {_FIRST}", f"projector {_FIRST}"]
     retry = [request for request in mock.requests if request.target == _FIRST][1]
     assert any("u-p0009-009" in text for text in retry.texts)
-    domain, _ = _loaded()
+    domain, coverage = _loaded()
     assert domain.value == {
         "contact": {
             "extra": {"label": "Grade 4"},
@@ -1627,7 +1903,7 @@ def test_every_property_of_an_open_record_is_checked_and_resolved(
         ),
         ("/contact/extra", None, [("u-p0000-002/r2", [0])]),
     ]
-    assert domain.issues == []
+    assert _section_issues(domain.issues) == _uncited_sections(coverage)
 
 
 def test_a_kept_proposal_with_an_unknown_type_name_is_filled_without_an_error(
@@ -1704,10 +1980,10 @@ def test_a_kept_proposal_with_an_unknown_type_name_is_filled_without_an_error(
         "completed",
         "projection",
     )
-    domain, _ = _loaded()
+    domain, coverage = _loaded()
     assert domain.schema_source == "proposed"
     assert domain.value == {"grades": [{"grade": "Grade 4", "starts": "May"}]}
-    assert domain.issues == []
+    assert _section_issues(domain.issues) == _uncited_sections(coverage)
 
 
 def test_a_null_from_one_window_gives_way_to_a_value_from_the_other(
@@ -1786,7 +2062,7 @@ def test_a_null_from_one_window_gives_way_to_a_value_from_the_other(
             {"grade": "Grade 4", "note": "starts in May", "subject": "Maths"},
         ]
     }
-    assert domain.issues == []
+    assert _section_issues(domain.issues) == _uncited_sections(coverage)
     assert coverage.conflicts == []
 
 
@@ -1838,7 +2114,7 @@ def test_the_verifier_s_correction_is_kept_only_when_it_passes_every_check(
         f"verifier {_SECOND}",
         f"verifier {_SECOND}",
     ]
-    domain, _ = _loaded()
+    domain, coverage = _loaded()
     assert domain.verified
     strings = {string.pointer: string for string in domain.strings}
     assert (
@@ -1852,7 +2128,11 @@ def test_the_verifier_s_correction_is_kept_only_when_it_passes_every_check(
         (answer.target, answer.verification and answer.verification.correction_applied)
         for answer in domain.answers
     ] == [(_FIRST, True), (_SECOND, False)]
-    problems = [issue for issue in domain.issues if issue.check != "values_differ"]
+    problems = [
+        issue
+        for issue in _issues_before_sections(domain, coverage)
+        if issue.check != "values_differ"
+    ]
     assert [issue.message for issue in problems] == [
         "verifier: Grade 3's row is elsewhere."
     ]
@@ -1963,7 +2243,7 @@ def test_a_quote_may_be_a_list_marker_or_a_leading_number_with_or_without_the_re
     )
 
     assert _projection_requests(mock) == ["projector section:u-p0000-001"]
-    domain, _ = _loaded()
+    domain, coverage = _loaded()
     assert domain.value == {
         "grade": {
             "number": "3.1",
@@ -1980,7 +2260,7 @@ def test_a_quote_may_be_a_list_marker_or_a_leading_number_with_or_without_the_re
         ("/grade/steps/1/marker", False),
         ("/grade/steps/1/text", True),
     ]
-    assert domain.issues == []
+    assert _section_issues(domain.issues) == _uncited_sections(coverage)
 
 
 def test_a_unit_placed_inside_its_section_s_record_joins_the_section_s_window(
@@ -2163,14 +2443,14 @@ def test_a_window_inside_keyed_records_gives_their_key_and_not_their_required_fi
     assert len(sent_back) == 1
     assert 'shape: at /grades/0, the object has no "grade"' in sent_back[0]
     assert '"subject"' not in sent_back[0]
-    domain, _ = _loaded()
+    domain, coverage = _loaded()
     assert domain.value == {
         "grades": [
             {"grade": "Grade 3", "subject": "Reading"},
             {"grade": "Grade 4", "note": "Grade 4 starts in May.", "subject": "Maths"},
         ]
     }
-    assert domain.issues == []
+    assert _section_issues(domain.issues) == _uncited_sections(coverage)
 
 
 def test_a_record_under_any_of_is_labeled_with_the_kind_whose_required_fields_it_has(
@@ -2237,7 +2517,7 @@ def test_a_record_under_any_of_is_labeled_with_the_kind_whose_required_fields_it
         schema=schema,
     )
 
-    domain, _ = _loaded()
+    domain, coverage = _loaded()
     assert domain.value == {
         "entries": [
             {"level": 1, "text": "Grades"},
@@ -2252,7 +2532,7 @@ def test_a_record_under_any_of_is_labeled_with_the_kind_whose_required_fields_it
         ("/entries/2", "/$defs/heading"),
         ("/entries/3", "/$defs/paragraph"),
     ]
-    assert domain.issues == []
+    assert _section_issues(domain.issues) == _uncited_sections(coverage)
 
 
 def test_steps_of_a_record_whose_kinds_key_them_differently_are_told_apart_by_places(
@@ -2290,7 +2570,7 @@ def test_steps_of_a_record_whose_kinds_key_them_differently_are_told_apart_by_pl
         '["plan","steps",{"$place":"u-p0000-002/r1"}]',
         '["plan","steps",{"$place":"u-p0000-002/r2"}]',
     ]
-    assert domain.issues == []
+    assert _section_issues(domain.issues) == _uncited_sections(coverage)
     assert coverage.conflicts == []
 
 
@@ -2347,9 +2627,10 @@ def test_steps_keyed_by_name_in_one_window_and_by_position_in_another_are_kept_a
         '["plan","steps",{"$place":"u-p0001-002"}]',
         '["plan","steps",{"$place":"u-p0001-003"}]',
     ]
-    assert [(issue.check, issue.details["pointer"]) for issue in domain.issues] == [
-        ("domain_invalid", "/plan")
-    ]
+    assert [
+        (issue.check, issue.details["pointer"])
+        for issue in _issues_before_sections(domain, coverage)
+    ] == [("domain_invalid", "/plan")]
     assert coverage.conflicts == []
 
 
@@ -2415,7 +2696,7 @@ def test_records_one_answer_gives_with_one_key_stay_two_and_a_later_one_joins_th
             ("u-p0000-002/r2/c1", [0]),
         ],
     ]
-    assert domain.issues == []
+    assert _section_issues(domain.issues) == _uncited_sections(coverage)
     assert coverage.conflicts == []
 
 
@@ -2428,9 +2709,13 @@ def test_a_record_above_the_window_in_an_array_with_no_x_key_must_cite_a_place(
     ``x-key`` and are told apart by places. The notes' section fills a grade's note,
     and its answers give nothing else of the grade. Its first answer gives the grade
     with its note and no citation, so it is sent back naming the ``citations`` check.
-    The second answer cites the note's line and passes every check. That line is one
-    of the window's units, not the heading of a grade, so the note's grade stays a
-    grade of its own, and the review list names the grade it lacks.
+    The second answer cites the note's line, which is one of the window's units and
+    not the heading of a grade. Every place the grade cites is then in the window, so
+    no other window completes it, and lacking its required ``grade`` is a new
+    ``shape`` failure that sends it back. The third answer gives the same grade
+    again, so it is kept with a retry left, and its ``shape`` failure, which is not
+    strict, is marked as kept by the model on the review list. The note's grade
+    stays a grade of its own, and the review list also names the grade it lacks.
     """
 
     schema = {
@@ -2467,19 +2752,24 @@ def test_a_record_above_the_window_in_an_array_with_no_x_key_must_cite_a_place(
             _SECOND: [
                 {"value": {"grades": [grade]}},
                 {"value": {"grades": [{"$cites": ["u-p0001-002"]} | grade]}},
+                {"value": {"grades": [{"$cites": ["u-p0001-002"]} | grade]}},
             ],
         },
+        run={"advanced": {"projection": {"check_retries": 3}}},
         schema=schema,
     )
 
-    first, second = (
+    first, second, third = (
         request
         for request in mock.requests
         if request.agent == "projector" and request.target == _SECOND
     )
+    missing = 'shape: at /grades/0, the object has no "grade"'
     assert not any("citations:" in text for text in first.texts)
     assert any("citations: at /grades/0" in text for text in second.texts)
-    domain, _ = _loaded()
+    assert not any(missing in text for text in second.texts)
+    assert any(missing in text for text in third.texts)
+    domain, coverage = _loaded()
     assert [
         (
             answer.target,
@@ -2487,13 +2777,24 @@ def test_a_record_above_the_window_in_an_array_with_no_x_key_must_cite_a_place(
             [check.passed for check in answer.checks],
         )
         for answer in domain.answers
-    ] == [(_FIRST, 1, [True] * 4), (_SECOND, 2, [True] * 4)]
+    ] == [(_FIRST, 1, [True] * 4), (_SECOND, 3, [False, True, True, True])]
+    (failure,) = domain.answers[1].checks[0].failures
+    assert (failure.strict, failure.left_because) == (False, "model_kept")
     assert domain.value == {
         "grades": [{"grade": "Grade 3"}, {"note": "Grade 4 starts in May."}]
     }
-    assert [issue.message for issue in domain.issues] == [
-        'domain_invalid: at /grades/1, the object has no "grade"'
+    assert [
+        (issue.check, issue.left_because, issue.message)
+        for issue in _issues_before_sections(domain, coverage)
+    ] == [
+        ("shape", "model_kept", failure.message),
+        (
+            "domain_invalid",
+            None,
+            'domain_invalid: at /grades/1, the object has no "grade"',
+        ),
     ]
+    assert failure.message.startswith(missing)
 
 
 def test_furniture_placed_by_its_own_entry_is_sent_once_and_is_context_on_its_pages(
@@ -2630,7 +2931,7 @@ def test_furniture_placed_by_its_own_entry_is_sent_once_and_is_context_on_its_pa
     }
     strings = {string.pointer: string for string in domain.strings}
     assert _citations(strings["/issue/header"]) == [("u-p0000-001", [0])]
-    assert domain.issues == []
+    assert _section_issues(domain.issues) == _uncited_sections(coverage)
     assert [
         place.place for section in coverage.sections for place in section.places
     ] == ["u-p0000-003"]
@@ -2689,7 +2990,7 @@ def test_a_value_copied_from_a_page_tab_cites_it_and_records_citing_a_tab_stay_a
         "projector section:u-p0001-002",
         "projector section:u-p0001-004",
     ]
-    domain, _ = _loaded()
+    domain, coverage = _loaded()
     assert all(
         all(check.passed for check in answer.checks) for answer in domain.answers
     )
@@ -2711,7 +3012,7 @@ def test_a_value_copied_from_a_page_tab_cites_it_and_records_citing_a_tab_stay_a
     strings = {string.pointer: string for string in domain.strings}
     assert _citations(strings["/lessons/0/week"]) == [("u-p0000-001", [0])]
     assert _citations(strings["/lessons/1/week"]) == [("u-p0001-001", [1])]
-    assert [issue.message for issue in domain.issues] == [
+    assert [issue.message for issue in _issues_before_sections(domain, coverage)] == [
         'domain_invalid: at /lessons/1, the object has no "title"'
     ]
 
@@ -2721,12 +3022,16 @@ def test_a_figure_s_line_gives_its_description_and_an_answer_may_leave_it_out(
     page_answer: Callable[..., dict[str, object]],
     page_item: Callable[..., dict[str, object]],
 ) -> None:
-    """A figure's line gives its description, and an answer need not copy it.
+    """A figure's line gives its description, and an answer may still leave it out.
 
     The figure's line gives its description. The answer gives the activity's
-    illustration with only its citation. A window need not give a property the
-    schema requires, so the answer is not sent back. The caption, which may be null,
-    is filled with null, and the review list names the description no answer gave.
+    illustration with only its citation. The illustrations are told apart by places,
+    and every place the illustration cites is in the window, so no other window
+    completes it. Lacking its required description is a ``shape`` failure that
+    sends the answer back. The model gives the same answer again, so it is kept with
+    retries left, and its ``shape`` failure, which is not strict, is marked as kept
+    by the model. The caption, which may be null, is filled with null, and the review
+    list names the description no answer gave.
     """
 
     Path("schema.json").write_text(
@@ -2823,7 +3128,7 @@ def test_a_figure_s_line_gives_its_description_and_an_answer_may_leave_it_out(
         run={"schema": "schema.json"},
     )
 
-    (request,) = (
+    request, again = (
         request
         for request in mock.requests
         if request.agent == "projector" and request.target == window
@@ -2833,15 +3138,34 @@ def test_a_figure_s_line_gives_its_description_and_an_answer_may_leave_it_out(
         ("u-p0000-001", None),
         ("u-p0000-002", description),
     ]
-    domain, _ = _loaded()
+    missing = 'shape: at /activities/0/illustrations/0, the object has no "description"'
+    assert not any(missing in text for text in request.texts)
+    assert any(missing in text for text in again.texts)
+    domain, coverage = _loaded()
     (kept,) = domain.answers
-    assert all(check.passed for check in kept.checks)
+    assert [(check.passed, check.attempts) for check in kept.checks] == [
+        (False, 2),
+        (True, 2),
+        (True, 2),
+        (True, 2),
+    ]
+    (failure,) = kept.checks[0].failures
+    assert failure.message.startswith(missing)
+    assert (failure.strict, failure.left_because) == (False, "model_kept")
     assert domain.value == {
         "activities": [{"illustrations": [{"caption": None}], "name": "Activity A"}]
     }
-    assert [issue.message for issue in domain.issues] == [
-        "domain_invalid: at /activities/0/illustrations/0, the object has no "
-        '"description"'
+    assert [
+        (issue.check, issue.left_because, issue.message)
+        for issue in _issues_before_sections(domain, coverage)
+    ] == [
+        ("shape", "model_kept", failure.message),
+        (
+            "domain_invalid",
+            None,
+            "domain_invalid: at /activities/0/illustrations/0, the object has no "
+            '"description"',
+        ),
     ]
 
 
@@ -2890,7 +3214,9 @@ def test_a_value_at_another_node_than_its_unit_s_is_kept_where_the_answer_puts_i
         ("Reading", _FIRST),
         ("reads", _SECOND),
     ]
-    assert [issue.check for issue in domain.issues] == ["values_differ"]
+    assert [issue.check for issue in _issues_before_sections(domain, coverage)] == [
+        "values_differ"
+    ]
 
 
 def test_a_heading_copied_into_each_record_holding_its_list_passes_and_cites_it(
@@ -2954,7 +3280,7 @@ def test_a_heading_copied_into_each_record_holding_its_list_passes_and_cites_it(
         f"projector {_FIRST}",
         f"projector {_SECOND}",
     ]
-    domain, _ = _loaded()
+    domain, coverage = _loaded()
     assert all(
         all(check.passed for check in answer.checks) for answer in domain.answers
     )
@@ -2980,7 +3306,7 @@ def test_a_heading_copied_into_each_record_holding_its_list_passes_and_cites_it(
         _citations(strings[pointer])
         for pointer in ("/grades/0/notes_heading", "/grades/1/notes_heading", "/title")
     ] == [[("u-p0001-001", [1])]] * 3
-    assert domain.issues == []
+    assert _section_issues(domain.issues) == _uncited_sections(coverage)
 
 
 def test_a_record_cut_into_two_windows_is_one_record_and_neither_is_sent_back(
@@ -3097,6 +3423,82 @@ def test_a_record_cut_into_two_windows_is_one_record_and_neither_is_sent_back(
     }
     assert [issue.message for issue in domain.issues] == [
         'domain_invalid: at /activities/0, the object has no "minutes"'
+    ]
+
+
+def test_the_root_and_an_object_at_a_fixed_location_are_not_sent_back_for_a_string(
+    grades_pdf: Callable[..., MockProviders],
+) -> None:
+    """The root and a fixed-location object may leave out a string they require.
+
+    The table's section fills the root's title and the notes' section fills the
+    notes object, which requires a heading and a text. The notes' answer gives the
+    root and the notes object, each citing only a line of the window, and gives
+    neither the root's title nor the notes' heading. Both merge with the object at
+    the same location in every other window's answer, so the answer is not sent
+    back. The table's answer completes the root's title. No answer gives the notes'
+    heading, so the review list names it.
+    """
+
+    schema = {
+        "additionalProperties": False,
+        "properties": {
+            "notes": {
+                "additionalProperties": False,
+                "properties": {"heading": _COPIED, "text": _COPIED},
+                "required": ["heading", "text"],
+                "type": "object",
+            },
+            "title": _COPIED,
+        },
+        "required": ["notes", "title"],
+        "type": "object",
+    }
+    mock = grades_pdf(
+        mapping_answers=[_mapping("/properties/title", "/properties/notes")],
+        projection_answers={
+            _FIRST: {
+                "value": {"$cites": ["u-p0000-001"], "title": {"copy": "u-p0000-001"}}
+            },
+            _SECOND: {
+                "value": {
+                    "$cites": ["u-p0001-002"],
+                    "notes": {
+                        "$cites": ["u-p0001-002"],
+                        "text": {"copy": "u-p0001-002"},
+                    },
+                }
+            },
+        },
+        run={"advanced": {"projection": {"check_retries": 2}}},
+        schema=schema,
+    )
+
+    assert sorted(_projection_requests(mock)) == [
+        f"projector {_FIRST}",
+        f"projector {_SECOND}",
+    ]
+    domain, coverage = _loaded()
+    assert [
+        (
+            answer.target,
+            answer.checks[0].attempts,
+            [check.passed for check in answer.checks],
+        )
+        for answer in domain.answers
+    ] == [(_FIRST, 1, [True] * 4), (_SECOND, 1, [True] * 4)]
+    assert domain.value == {
+        "notes": {"text": "Grade 4 starts in May."},
+        "title": "Grades",
+    }
+    assert [
+        (issue.check, issue.message)
+        for issue in _issues_before_sections(domain, coverage)
+    ] == [
+        (
+            "domain_invalid",
+            'domain_invalid: at /notes, the object has no "heading"',
+        )
     ]
 
 
@@ -3391,7 +3793,7 @@ def test_a_window_holding_marks_printed_at_its_page_s_end_follows_the_earlier_se
         "u-p0000-003",
         "u-p0000-004",
     ]
-    domain, _ = _loaded()
+    domain, coverage = _loaded()
     assert [answer.target for answer in domain.answers] == [
         "section:u-p0000-001",
         "section:u-p0000-003",
@@ -3403,4 +3805,4 @@ def test_a_window_holding_marks_printed_at_its_page_s_end_follows_the_earlier_se
         "notices": ["Notice one."],
         "orders": ["Order one."],
     }
-    assert domain.issues == []
+    assert _section_issues(domain.issues) == _uncited_sections(coverage)

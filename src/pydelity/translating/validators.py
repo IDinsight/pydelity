@@ -23,6 +23,7 @@ from collections.abc import Mapping, Sequence
 from pydelity.assembling.schemas import PlainSent, TranslationCheckResult
 from pydelity.review import CheckFailure, TranslationCheckName
 from pydelity.translating.schemas import TranslationAnswer
+from pydelity.utils.check_retries import failure_groups
 
 
 def _failure(message: str, *, text_id: str) -> CheckFailure:
@@ -38,11 +39,15 @@ def _failure(message: str, *, text_id: str) -> CheckFailure:
     Returns
     -------
     CheckFailure
-        The failure, on no single page.
+        The failure, on no single page, which is strict, with no ``left_because``.
     """
 
     return CheckFailure(
-        details={"id": text_id}, message=f"translations: {message}", page_index=None
+        details={"id": text_id},
+        left_because=None,
+        message=f"translations: {message}",
+        page_index=None,
+        strict=True,
     )
 
 
@@ -126,25 +131,25 @@ def check_translations(
 
 
 def retry_message(failures: Mapping[TranslationCheckName, list[CheckFailure]]) -> str:
-    """Write the message that asks the model to fix its answer.
+    """Write the message that sends an answer back to the model.
 
     Parameters
     ----------
     failures
-        Each check's failures, from `run_checks`.
+        Each check's failures to send back, from the retry rule's
+        `pydelity.utils.check_retries.Ruling.send_back`.
 
     Returns
     -------
     str
-        Every check failure, one per line, after a line asking for a corrected
-        answer.
+        A line asking for the whole answer again, then the failures in groups, one
+        per line.
     """
 
-    lines = [f"- {failure.message}" for found in failures.values() for failure in found]
     return (
         "Your answer has problems that can be checked without reading the texts. "
-        "Fix each problem below and answer again with the whole answer:\n"
-        + "\n".join(lines)
+        "Answer again with the whole answer.\n"
+        + failure_groups(failures, shown="the texts")
     )
 
 

@@ -100,13 +100,15 @@ lines, such as a logo or a stamp. When you list at least one artifact, give at l
 one label the role {ItemRole.ARTIFACT.value}, for the page furniture.
 
 Continuation notes. Say how content continues across page breaks, such as text, \
-lists or tables that run onto the next page.
+lists or tables that run onto the next page. Name each page by its page index, which \
+starts at 0, never by the number printed on it.
 
 Start markers. Give text that marks where a new unit of content starts, as printed, \
 with what starts there.
 
 Regions. Mark areas of single pages whose content needs a label of its own. Give \
-each area's box as fractions of the displayed page, from 0 to 1, measured from the \
+each area a box that holds all of its content, from its heading to its last line. \
+Give the box as fractions of the displayed page, from 0 to 1, measured from the \
 top-left corner. Leave regions empty when no area needs one.
 
 Notes. Add anything else about the layout that later steps should know."""

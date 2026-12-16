@@ -32,7 +32,8 @@ from pydelity.surveying.schemas import (
     SurveyAnswer,
 )
 from pydelity.surveying.survey import build_survey
-from pydelity.surveying.validators import retry_message, run_checks
+from pydelity.surveying.validators import run_checks
+from pydelity.utils.check_retries import failure_groups
 from tests.fixtures.mock_providers import MockProviders, RecordedRequest
 
 # The 8-page test PDF whose text runs sideways and whose page labels are 23 to 30.
@@ -1060,10 +1061,14 @@ def test_the_verifier_s_verdict_decides_the_kept_answer_and_its_issues(  # noqa:
     assert f"; {log_text}; " in finished
     if outcome == "correction_kept":
         retried = _model_requests(mock)[2]
-        sent_back = retry_message(
-            run_checks(SurveyAnswer.model_validate(failing), facts)
+        sent_back = (
+            "Your corrected survey does not pass every check. Give the whole verdict "
+            "again.\n"
+            + failure_groups(
+                run_checks(SurveyAnswer.model_validate(failing), facts),
+                shown="the PDF",
+            )
         )
-        assert "Your corrected survey does not pass every check." in retried
         assert json.dumps(sent_back)[1:-1] in retried
         assert "does not pass every check" not in _model_requests(mock)[1]
         (feedback,) = _RETRY_FEEDBACK.findall(retried)

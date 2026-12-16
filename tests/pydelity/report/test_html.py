@@ -1238,8 +1238,8 @@ def test_report_shows_projection_s_domain_coverage_and_review_issues(
     section is cut at the dependents' heading into two windows. They fill 14 objects
     and leave 18 places uncited, each listed under its section with why. The answer
     for the dependents' window cites none of its units, so the review section lists
-    that window under projection. The fill gives every required property no answer
-    gave, so the domain is valid.
+    that window under projection, and each of the two sections with uncited places.
+    The fill gives every required property no answer gave, so the domain is valid.
     """
 
     answers = canned_answers(_SCAN)
@@ -1270,7 +1270,7 @@ def test_report_shows_projection_s_domain_coverage_and_review_issues(
         "<dt>Windows</dt><dd>2</dd><dt>Objects</dt><dd>14</dd>"
         "<dt>Verbatim strings</dt><dd>26</dd>"
         "<dt>Uncited places</dt><dd>18 sent in a window and not cited</dd>"
-        "<dt>Review issues</dt><dd>1 issue</dd>"
+        "<dt>Review issues</dt><dd>3 issues</dd>"
     ) in section
     assert "<h3>Filled domain</h3>" in section
     assert html_text.escape('"number": "1.",', quote=True) in section
@@ -1288,6 +1288,7 @@ def test_report_shows_projection_s_domain_coverage_and_review_issues(
     review = html[start : html.index("</section>", start)]
     projection = review[review.index("<h3>Projection</h3>") :]
     assert "<dt>window_uncited</dt><dd>1</dd>" in review
+    assert "<dt>section_uncited</dt><dd>2</dd>" in review
     assert "domain_invalid" not in review
     assert (
         html_text.escape(

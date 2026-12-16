@@ -108,7 +108,10 @@ Settings most runs never need to change.
 Settings for assembly, which writes `document.json`.
 
 - `check_retries` (integer; at least 0; at most 5; default `2`): How many times
-  a model may answer again after failing assembly's checks.
+  a model may answer again after failing assembly's checks. A decision on a
+  break is kept sooner, with no further request, when each of its failures is
+  not strict and was on the model's previous decision. Every failure of a chain
+  answer, the outline or plain versions is strict.
 - `concurrent_requests` (integer; at least 1; at most 32; default `8`): How many
   of assembly's requests run at the same time.
 - `effort` (one of `low`, `medium`, `high`; default `"high"`): How hard the
@@ -143,7 +146,9 @@ Settings for assembly, which writes `document.json`.
 Settings for page extraction.
 
 - `check_retries` (integer; at least 0; at most 5; default `2`): How many times
-  a model may answer again after failing page extraction's checks.
+  a model may answer again after failing page extraction's checks. An answer is
+  kept sooner, with no further request, when each of its failures is not strict
+  and was on the model's previous answer.
 - `concurrent_pages` (integer; at least 1; at most 32; default `8`): How many
   pages are extracted at the same time.
 - `effort` (one of `low`, `medium`, `high`; default `"high"`): How hard the
@@ -161,6 +166,10 @@ Settings for page extraction.
   makes page extraction extract the pages again.
 - `request_timeout_seconds` (number; more than 0; default `600`): How long to
   wait for one model request before it counts as failed.
+- `spelling_guide` (boolean; default `true`): Whether page extraction's requests
+  send a page's stored text as a spelling guide when the page's text layer is
+  readable. The page image still decides what the text is. Changing it makes
+  page extraction extract the pages again.
 - `verify` (boolean or null; default `null`): Whether a verifier reviews each
   page's extraction; `verify` if unset.
 
@@ -180,7 +189,9 @@ Prices for one model, in US dollars per million tokens.
 Settings for page-break verification.
 
 - `check_retries` (integer; at least 0; at most 5; default `2`): How many times
-  a model may answer again after failing page-break verification's checks.
+  a model may answer again after failing page-break verification's checks. A
+  verdict is kept sooner, with no further request, when each of its failures is
+  not strict and was on the model's previous verdict.
 - `concurrent_breaks` (integer; at least 1; at most 32; default `8`): How many
   page breaks are judged at the same time.
 - `effort` (one of `low`, `medium`, `high`; default `"high"`): How hard the
@@ -204,7 +215,9 @@ Settings for page-break verification.
 Settings for projection, which fills the domain schema in `domain.json`.
 
 - `check_retries` (integer; at least 0; at most 5; default `2`): How many times
-  a model may answer again after failing projection's checks.
+  a model may answer again after failing projection's checks. An answer is kept
+  sooner, with no further request, when each of its failures is not strict and
+  was on the model's previous answer.
 - `concurrent_requests` (integer; at least 1; at most 32; default `8`): How many
   of projection's requests run at the same time.
 - `effort` (one of `low`, `medium`, `high`; default `"high"`): How hard the
@@ -236,7 +249,9 @@ Settings for projection, which fills the domain schema in `domain.json`.
 Settings for the domain schema, the JSON Schema for the PDF's content.
 
 - `check_retries` (integer; at least 0; at most 5; default `2`): How many times
-  a model may answer again after failing the domain schema's checks.
+  a model may answer again after failing the domain schema's checks. An answer
+  is kept sooner, with no further request, when each of its failures is not
+  strict and was on the model's previous answer.
 - `effort` (one of `low`, `medium`, `high`; default `"high"`): How hard the
   model thinks before answering.
 - `instructions` (string or null; default `null`): What is particular, different
@@ -267,7 +282,9 @@ Settings for the domain schema, the JSON Schema for the PDF's content.
 Settings for the survey step.
 
 - `check_retries` (integer; at least 0; at most 5; default `2`): How many times
-  the model may answer again after failing the survey's checks.
+  the model may answer again after failing the survey's checks. Every survey
+  failure is strict, so a failing answer goes back until it passes or these
+  retries run out.
 - `effort` (one of `low`, `medium`, `high`; default `"high"`): How hard the
   model thinks before answering.
 - `instructions` (string or null; default `null`): What is particular, different
@@ -285,7 +302,9 @@ Settings for the survey step.
 Settings for translation, which adds translations to `document.json`.
 
 - `check_retries` (integer; at least 0; at most 5; default `2`): How many times
-  a model may answer again after failing translation's checks.
+  a model may answer again after failing translation's checks. Every translation
+  failure is strict, so a failing answer goes back until it passes or these
+  retries run out.
 - `concurrent_requests` (integer; at least 1; at most 32; default `8`): How many
   of translation's requests run at the same time.
 - `effort` (one of `low`, `medium`, `high`; default `"high"`): How hard the

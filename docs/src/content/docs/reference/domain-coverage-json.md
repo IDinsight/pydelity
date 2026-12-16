@@ -10,9 +10,14 @@ sidebar:
 The contents of `domain_coverage.json`.
 
 It lists, by section, the content of `document.json`'s reading flow that nothing
-in `domain.json` cites, the answers sent back for a verbatim string, and the
-fields that answers gave different values. A place counts as cited when a value
-cites it or a place that holds it.
+in `domain.json` cites or that it cites only in part, the answers sent back for
+a verbatim string, and the fields that answers gave different values. A place
+counts as cited when a copy or a quote cites it or a place that holds it, or
+when an object cites it or a place that holds it and it is not a table, a table
+row or a table cell. So a table's rows and cells count as cited only through a
+copy or a quote. A cited place is cited in part when one of its words is in none
+of the strings and numbers that cite it, a place inside it or a place holding
+it. Words are compared by their letters, marks and numbers only.
 
 ## `domain_coverage.json`
 
@@ -28,8 +33,8 @@ The contents of `domain_coverage.json`.
 - `schema_version` (string; required): The version of this file's schema,
   `"MAJOR.MINOR"`.
 - `sections` (list of objects ([`sections[]`](#sections)); required): Each
-  section with uncited places, in reading order, then the text before the first
-  heading.
+  section with places that nothing cites or that are cited in part, in reading
+  order, then the text before the first heading.
 - `verbatim_retries` (list of objects
   ([`verbatim_retries[]`](#verbatim_retries)); required): Each answer sent back
   because a verbatim string differed from its cited text, in window order.
@@ -49,13 +54,14 @@ A field that two or more answers gave different values.
 
 ## `sections[]`
 
-The uncited places of one section, or of the text before the first heading.
+The listed places of one section, or of the text before the first heading.
 
 - `heading_path` (list of strings; required): The printed headings from the top
   level of the outline down to the section; empty for the text before the first
   heading.
 - `places` (list of objects ([`sections[].places[]`](#sectionsplaces));
-  required): The section's uncited places, in reading order.
+  required): The section's places that nothing cites or that are cited in part,
+  in reading order.
 - `unit` (string or null; required): The ID of the section's heading unit;
   `None` for the text before the first heading.
 
@@ -85,25 +91,27 @@ One of the values that answers gave for a field.
 
 ## `sections[].places[]`
 
-A place in the reading flow whose content nothing in `domain.json` cites.
+A place of the reading flow that `domain.json` cites only in part, or not.
 
 - `entry_reason` (string or null; required): For a place left out, the reason
   its entry in the notes gives; else `None`.
 - `pages` (list of integers; required): The pages the place is printed on
   (0-based), in order.
 - `path` (string or null; required): For a place whose entry names no node of
-  the domain schema, or a place sent to be filled that nothing cites, the JSON
-  Pointer its entry names; else `None`.
+  the domain schema, or a place sent to be filled that nothing cites or that is
+  cited in part, the JSON Pointer its entry names; else `None`.
 - `place` (string; required): The place, named as a citation names it, such as
   `u-p0003-007/r2`.
-- `reason` (one of `left_out`, `not_placed`, `unknown_path`, `uncited`;
-  required): Why the place is listed: `left_out` when its entry leaves it out,
-  `not_placed` when no entry places it, `unknown_path` when its entry names no
-  node of the domain schema, and `uncited` when it was sent to be filled and
-  nothing cites it.
+- `reason` (one of `left_out`, `not_placed`, `unknown_path`, `uncited`,
+  `partly_cited`; required): Why the place is listed: `left_out` when its entry
+  leaves it out, `not_placed` when no entry places it, `unknown_path` when its
+  entry names no node of the domain schema, `uncited` when it was sent to be
+  filled and nothing cites it, and `partly_cited` when values cite it but one of
+  its words is in none of the strings and numbers that cite it, a place inside
+  it or a place holding it.
 - `text` (string; required): The place's printed text.
 - `window` (string or null; required): For a place sent to be filled that
-  nothing cites, its window; else `None`.
+  nothing cites or that is cited in part, its window; else `None`.
 
 ## `verbatim_retries[].failures[]`
 
@@ -116,13 +124,16 @@ A problem a check found in a model's answer, or a difference from a hint.
   `{"measured": 90, "profile": 0}`. A page extraction check or hint gives the
   ref that the model's answer gave the item or container, or `None` when no
   single one applies, such as `{"item_ref": "t3"}`. That ref comes from the
-  answer, and the page file's items have IDs instead. A page-break verification
-  check or hint gives the IDs of the item, list entry or container it is about,
-  and the row and cell of a table cell, such as `{"item": "p0004-002"}` or
-  `{"cell": 1, "item": "p0004-002", "row": 0}`. A difference between two
-  verdicts for the same break gives the `field` that differs, each verdict's
-  value as `kept` and `verifier`, the `item` and `entry` where the piece ends on
-  the earlier page, and the `cell` of a cell join, such as
+  answer, and the page file's items have IDs instead. The `text_outside_box`
+  hint also gives the `share` of the item's matched stored text whose center
+  lies inside the item's box, such as `{"item_ref": "t3", "share": 0.2}`. A
+  page-break verification check or hint gives the IDs of the item, list entry or
+  container it is about, and the row and cell of a table cell, such as
+  `{"item": "p0004-002"}` or `{"cell": 1, "item": "p0004-002", "row": 0}`. A
+  difference between two verdicts for the same break gives the `field` that
+  differs, each verdict's value as `kept` and `verifier`, the `item` and `entry`
+  where the piece ends on the earlier page, and the `cell` of a cell join, such
+  as
   `{"entry": "p0004-002.3", "field": "join", "item": "p0004-002", "kept": "continue_entry", "verifier": "new_entry"}`.
   A domain schema check gives, where they apply, the JSON Pointer of the schema
   node it is about as `path`, the heading unit's ID of the outline section it is
@@ -134,10 +145,19 @@ A problem a check found in a model's answer, or a difference from a hint.
   the value in the answer as `pointer` and, where it applies, the places it is
   about as `places`, such as
   `{"places": ["u-p0003-007.2"], "pointer": "/grades/0", "window": "section:u-p0002-001"}`.
+- `left_because` (one of `model_kept`, `retries_ran_out` or null; required): Why
+  the kept answer still has this failure. `model_kept` means the model gave this
+  failure again after being told about it, so its answer was kept.
+  `retries_ran_out` means the answer was kept because no retries were left.
+  `None` for a hint difference, a difference between two verdicts, and a failure
+  on an answer that was sent back.
 - `message` (string; required): What is wrong or differs, starting with the name
   of the check, hint or comparison.
 - `page_index` (integer or null; required): The page the problem is on, or
   `None` when no single page applies.
+- `strict` (boolean; required): Whether the failure goes back to the model while
+  retries remain even when the model gives it again, because no document makes
+  it right. False for a hint difference and a difference between two verdicts.
 
 ## `conflicts[].values[].citations[]`
 

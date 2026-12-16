@@ -13,8 +13,10 @@ Code merges the answers in window order and decides no content:
 - Two arrays at one location merge item by item when either holds a record,
   whatever schema node describes the items. An item that is not a record stays an
   item of its own. Two arrays that hold no record are combined: the kept array's
-  items, then each of the other's items that equals none already kept, as JSON and,
-  for a verbatim string, by the places it cites. ``[]`` adds nothing, and arrays
+  items, then each of the other's items that equals no kept item not yet matched,
+  as JSON and, for a verbatim string, by the places it cites. Each kept item
+  matches at most one of the other's items, and the other's items never match each
+  other, so ``[]`` and ``[a, null, null]`` combine to ``[a, null, null]``. Arrays
   never conflict.
 - The arrays merged at one location are told apart by key fields only when each one
   that holds a record is told apart by the same key fields in its answer's walk.
@@ -57,12 +59,17 @@ Code merges the answers in window order and decides no content:
   that gave it or an item merged into it, its own places there that lie in that
   window's units, page furniture included, for records and verbatim strings alike.
   Its ordering unit is the earliest unit, in reading order, that holds one of them,
-  or with none, the earliest unit that holds one of its citations. Each array is
-  sorted, stably from its merge order, by its items' ordering units. Items with no
-  citation go last, in merge order. So items that start in one unit, such as the
-  entries of a table of contents printed in two columns or the rows of one table,
-  keep the order the model gave, and an item never moves for a heading it copies from
-  the context or for a page tab its window does not hold.
+  or with none, the earliest unit that holds one of its citations. An item's sort
+  key is its ordering unit's position. An item with no ordering unit, such as
+  ``null``, a plain value or a record that cites nothing, takes the key of the
+  nearest item before it in merge order that has one, or with none before it, of
+  the first item after it that has one. Each array is sorted, stably from its merge
+  order, by its items' sort keys, so an item with no ordering unit stays beside its
+  neighbors, and an array in which no item has an ordering unit keeps its merge
+  order. So items that start in one unit, such as the entries of a table of
+  contents printed in two columns or the cells of one table row, keep the order the
+  model gave, and an item never moves for a heading it copies from the context or
+  for a page tab its window does not hold.
 
 Each object's ID is its key path as JSON with sorted keys and no spaces: each
 property name from the root, and for an array item, its key fields in key form,
@@ -75,8 +82,17 @@ issue. Each object's schema node comes from that validation, where ``required``
 holds. The merge never raises on an answer that fails its checks.
 
 The coverage report lists each place of the reading flow that nothing in
-``domain.json`` cites, by section. A place counts as cited when a value cites it or
-a place that holds it.
+``domain.json`` cites, or cites only in part, by section. A place is covered when a
+verbatim string cites it or a place that holds it, or when an object cites it or a
+place that holds it and it is not a table, a table row or a table cell. So a table's
+rows and cells count only through a copy or a quote. A covered place is cited in
+part when one of its words (`comparison_words`) is in none of the texts that cite
+it, a place inside it or a place holding it. Those texts are the strings and numbers
+of ``domain.json``'s ``value``: a verbatim string cites its own citations, and any
+other string or number its holding object's own citations. Words keep only their
+letters, marks and numbers, so punctuation never makes a word missing. The texts'
+words are joined in pre-order before a word is looked for, so two quotes that split
+one unspaced run cover it. A place cited in part is listed, and its parts are not.
 """
 
 # Standard Library
@@ -111,6 +127,7 @@ from pydelity.projecting.validators import (
     ArrayItems,
     Cited,
     comparison_form,
+    comparison_words,
     empty_values,
     validate_value,
     walk_answer,
@@ -184,6 +201,36 @@ class _Context:
     window: str
 
 
+@dataclass(frozen=True)
+class _Coverage:
+    """What finding the uncited places needs.
+
+    Attributes
+    ----------
+    children
+        The parts directly inside each place: a list's entries, a table's rows and a
+        row's cells, in reading order.
+    citing
+        The positions in ``forms`` of the texts that cite each place, in pre-order.
+    covering
+        Each place that counts toward coverage, from `MergedAnswers.covering`.
+    forms
+        The words of each string and number of ``domain.json``'s ``value``, from
+        `comparison_words`, joined, in pre-order.
+    markers
+        The list markers ``document.json`` records, longest first.
+    touched
+        Each covering place and each place that holds one.
+    """
+
+    children: Mapping[str, Sequence[Place]]
+    citing: Mapping[str, Sequence[int]]
+    covering: Collection[str]
+    forms: Sequence[str]
+    markers: Sequence[str]
+    touched: Collection[str]
+
+
 @dataclass
 class _Emit:
     """What writing the merged value out collects.
@@ -201,6 +248,10 @@ class _Emit:
         Each object of the value, with its JSON Pointer and key path, in pre-order.
     strings
         Each verbatim string of the value, in pre-order.
+    texts
+        Each string and number of the value as text, in pre-order, with the places
+        that cite it: a verbatim string's own citations, any other value's holding
+        object's own citations.
     """
 
     places: Mapping[str, Place]
@@ -210,6 +261,7 @@ class _Emit:
         default_factory=list
     )
     strings: list[DomainString] = field(default_factory=list)
+    texts: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
 
 
 @dataclass
@@ -338,6 +390,32 @@ def _array_citations(value: _Array, *, emit: _Emit) -> list[str]:
     return _in_order(found, places=emit.places)
 
 
+def _as_text(value: JsonValue) -> str | None:
+    """Give a string or a number as text, for coverage.
+
+    Parameters
+    ----------
+    value
+        The value.
+
+    Returns
+    -------
+    str | None
+        A string as it is, a number as JSON, or ``None`` for any other value.
+
+    Examples
+    --------
+    >>> _as_text("2 ml"), _as_text(2.5), _as_text(True), _as_text(None)
+    ('2 ml', '2.5', None, None)
+    """
+
+    if isinstance(value, str):
+        return value
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return json.dumps(value)
+    return None
+
+
 def _citations(
     references: Sequence[str], *, places: Mapping[str, Place]
 ) -> list[Citation]:
@@ -410,20 +488,29 @@ def _combined(kept: Sequence[_Value], given: Sequence[_Value]) -> list[_Value]:
     Returns
     -------
     list[_Value]
-        The kept items, then each given item that equals no item already kept: as
-        JSON, and for a verbatim string, by the places it cites. A verbatim string
-        that equals a kept one adds its ordering places to that one's.
+        The kept items, then each given item that equals no kept item not yet
+        matched, as JSON and, for a verbatim string, by the places it cites. Each
+        kept item matches at most one given item, and given items never match each
+        other, so ``[]`` and ``[a, null, null]`` combine to ``[a, null, null]``. A
+        verbatim string that equals a kept one adds its ordering places to that
+        one's.
     """
 
     combined = list(kept)
+    matched: set[int] = set()
     for item in given:
         index = next(
-            (index for index, other in enumerate(combined) if _same_item(item, other)),
+            (
+                index
+                for index, other in enumerate(kept)
+                if index not in matched and _same_item(item, other)
+            ),
             None,
         )
         if index is None:
             combined.append(item)
             continue
+        matched.add(index)
         other = combined[index]
         if isinstance(item, _String) and isinstance(other, _String):
             ordering = dict.fromkeys([*other.ordering, *item.ordering])
@@ -457,6 +544,7 @@ def _conflict_issue(conflict: MergeConflict) -> ReviewIssue:
             "values": [value.model_dump(mode="json") for value in conflict.values],
         },
         item_id=None,
+        left_because=None,
         message=(
             f"values_differ: at {where}, the answers of {windows} give different "
             f"values. The value from {conflict.values[0].window} is kept"
@@ -542,14 +630,16 @@ def _conflicts(
 
 
 def _coverage_place(
-    place: Place, *, placement: Placement, window: str | None
+    place: Place, *, partly: bool, placement: Placement, window: str | None
 ) -> CoveragePlace:
-    """Describe an uncited place for the coverage report.
+    """Describe an uncited place, or one cited in part, for the coverage report.
 
     Parameters
     ----------
     place
         The place.
+    partly
+        Whether values cite it and leave out one of its words.
     placement
         Where its unit goes.
     window
@@ -558,16 +648,19 @@ def _coverage_place(
     Returns
     -------
     CoveragePlace
-        The place, its pages and text, and why it is listed.
+        The place, its pages and text, and why it is listed: ``partly_cited`` when
+        it is cited in part, else ``uncited`` for a place sent to be filled, else
+        its unit's placement outcome.
     """
 
     outcome = placement.outcome
+    reason = "uncited" if outcome == "placed" else outcome
     return CoveragePlace(
         entry_reason=placement.reason if outcome == "left_out" else None,
         pages=list(place.pages),
         path=placement.path if outcome in ("placed", "unknown_path") else None,
         place=place.id,
-        reason="uncited" if outcome == "placed" else outcome,
+        reason="partly_cited" if partly else reason,
         text=place.text,
         window=window if outcome == "placed" else None,
     )
@@ -657,7 +750,11 @@ def _emit(
     if isinstance(value, _String):
         if value.text is not None:
             emit.strings.append(_string_record(value, at=at, places=emit.places))
+            emit.texts.append((value.text, tuple(_value_citations(value, emit=emit))))
         return value.text
+    text = _as_text(value.value)
+    if text is not None:
+        emit.texts.append((text, tuple(_value_citations(value, emit=emit))))
     return value.value
 
 
@@ -870,6 +967,27 @@ def _in_order(references: Collection[str], *, places: Mapping[str, Place]) -> li
     """
 
     return sorted(references, key=lambda reference: places[reference].position)
+
+
+def _in_tables(places: Mapping[str, Place]) -> frozenset[str]:
+    """Give the places that are tables, table rows or table cells.
+
+    Parameters
+    ----------
+    places
+        Every place of ``document.json``, by reference.
+
+    Returns
+    -------
+    frozenset[str]
+        Each row and cell, whose reference holds ``/r``, and each unit that holds
+        one.
+    """
+
+    parts = [place for place in places.values() if "/r" in place.id]
+    return frozenset(
+        [*(place.id for place in parts), *(place.within[0] for place in parts)]
+    )
 
 
 def _item_key(item: _Object, *, keys: Sequence[str]) -> str | None:
@@ -1140,8 +1258,8 @@ def _object_citations(value: _Object, *, emit: _Emit) -> list[str]:
     return found
 
 
-def _ordering_unit(item: _Value, *, emit: _Emit) -> tuple[int, tuple[int, ...]]:
-    """Give the sort key of an array item: the position of its ordering unit.
+def _ordering_unit(item: _Value, *, emit: _Emit) -> tuple[int, ...] | None:
+    """Give the position of an array item's ordering unit.
 
     Parameters
     ----------
@@ -1152,25 +1270,21 @@ def _ordering_unit(item: _Value, *, emit: _Emit) -> tuple[int, tuple[int, ...]]:
 
     Returns
     -------
-    tuple[int, tuple[int, ...]]
-        ``0`` and the reading-order position of the earliest unit that holds one of
-        the item's ordering places, or with none, one of its citations. ``(1, ())``
-        for an item that is neither an object nor a verbatim string, or cites
-        nothing.
+    tuple[int, ...] | None
+        The reading-order position of the earliest unit that holds one of the
+        item's ordering places, or with none, one of its citations. ``None`` for an
+        item that is neither an object nor a verbatim string, or that cites nothing.
     """
 
     if not isinstance(item, _Object | _String):
-        return (1, ())
+        return None
     references = list(item.ordering) or _value_citations(item, emit=emit)
     if not references:
-        return (1, ())
+        return None
     places = emit.places
-    return (
-        0,
-        min(
-            places[_place_unit(reference, places=places)].position
-            for reference in references
-        ),
+    return min(
+        places[_place_unit(reference, places=places)].position
+        for reference in references
     )
 
 
@@ -1196,6 +1310,38 @@ def _own_places(value: _Object) -> dict[str, None]:
             if isinstance(string, _String):
                 found.update(dict.fromkeys(string.citations))
     return found
+
+
+def _partly_cited(place: Place, *, coverage: _Coverage) -> bool:
+    """Tell whether a covering place has a word that no text citing it holds.
+
+    Parameters
+    ----------
+    place
+        The place.
+    coverage
+        What finding the uncited places needs.
+
+    Returns
+    -------
+    bool
+        Whether one of the place's words (`comparison_words`) is not part of the
+        joined words, in pre-order, of the texts that cite the place, a place inside
+        it or a place holding it.
+    """
+
+    related = [place.id, *place.within]
+    pending = list(coverage.children.get(place.id, ()))
+    while pending:
+        child = pending.pop()
+        related.append(child.id)
+        pending.extend(coverage.children.get(child.id, ()))
+    positions = sorted(
+        {position for found in related for position in coverage.citing.get(found, ())}
+    )
+    joined = "".join(coverage.forms[position] for position in positions)
+    words = comparison_words("\n".join(place.lines), markers=coverage.markers)
+    return any(word not in joined for word in words)
 
 
 def _place_group(item: _Value, *, groups: Sequence[_Group]) -> _Group | None:
@@ -1487,11 +1633,22 @@ def _sorted(items: Sequence[_Value], *, emit: _Emit) -> list[_Value]:
     Returns
     -------
     list[_Value]
-        The items with citations by their ordering units, then the others. Items
-        with one ordering unit, and the others, keep their merge order.
+        The items by their sort keys. An item's sort key is the position of its
+        ordering unit. An item with no ordering unit, such as ``null``, takes the
+        key of the nearest item before it in merge order that has one, or with none
+        before it, of the first item after it that has one. Items with one key keep
+        their merge order, so a row ``[a, null, c]`` whose cells share a unit keeps
+        its order, and an array in which no item has an ordering unit keeps merge
+        order.
     """
 
-    return sorted(items, key=lambda item: _ordering_unit(item, emit=emit))
+    units = [_ordering_unit(item, emit=emit) for item in items]
+    key = next((unit for unit in units if unit is not None), ())
+    keys: list[tuple[int, ...]] = []
+    for unit in units:
+        key = key if unit is None else unit
+        keys.append(key)
+    return [items[index] for index in sorted(range(len(items)), key=keys.__getitem__)]
 
 
 def _string_record(
@@ -1526,43 +1683,33 @@ def _string_record(
     )
 
 
-def _uncited(
-    place: Place,
-    *,
-    children: Mapping[str, Sequence[Place]],
-    cited: Collection[str],
-    touched: Collection[str],
-) -> list[Place]:
-    """List the uncited places of a unit, or of a part of one.
+def _uncited(place: Place, *, coverage: _Coverage) -> list[tuple[Place, bool]]:
+    """List the uncited places of a unit, or of a part of one, and those cited in part.
 
     Parameters
     ----------
     place
         The unit or part.
-    children
-        The parts directly inside each place: a list's entries, a table's rows and a
-        row's cells.
-    cited
-        Each place a value cites.
-    touched
-        Each place cited, or holding a cited place.
+    coverage
+        What finding the uncited places needs.
 
     Returns
     -------
-    list[Place]
-        Nothing when the place is cited, the place when nothing in it is, else the
-        uncited places among its parts, in reading order. Places with no printed text
-        are left out.
+    list[tuple[Place, bool]]
+        Each place listed, with whether it is cited in part. For a covering place,
+        the place when it is cited in part, else nothing. For a place that holds no
+        covering place, the place. Else the places listed among its parts, in
+        reading order. Places with no printed text are left out.
     """
 
-    if place.id in cited:
-        return []
-    if place.id not in touched:
-        return [place] if place.texts else []
+    if place.id in coverage.covering:
+        return [(place, True)] if _partly_cited(place, coverage=coverage) else []
+    if place.id not in coverage.touched:
+        return [(place, False)] if place.texts else []
     return [
         found
-        for child in children.get(place.id, ())
-        for found in _uncited(child, children=children, cited=cited, touched=touched)
+        for child in coverage.children.get(place.id, ())
+        for found in _uncited(child, coverage=coverage)
     ]
 
 
@@ -1617,10 +1764,12 @@ class MergedAnswers:
 
     Attributes
     ----------
-    cited
-        Each place that a value of ``value`` cites.
     conflicts
         Each field that answers gave different values.
+    covering
+        Each place that counts toward coverage: each place a verbatim string of
+        ``value`` cites, and each place an object cites that is not a table, a table
+        row or a table cell.
     issues
         A ``values_differ`` issue for each conflict, then a ``domain_invalid`` issue
         for each part of ``value`` that fails validation against the schema.
@@ -1628,50 +1777,63 @@ class MergedAnswers:
         Each object of ``value``, in pre-order.
     strings
         Each verbatim string of ``value``, in pre-order.
+    texts
+        Each string and number of ``value`` as text, in pre-order, with the places
+        that cite it: a verbatim string's own citations, any other value's holding
+        object's own citations.
     value
         The domain schema filled with the document's content and the empty values
         of required properties no answer gave; ``None`` when no answer fills
         anything and the root has no empty value other than ``null``.
     """
 
-    cited: frozenset[str]
     conflicts: list[MergeConflict]
+    covering: frozenset[str]
     issues: list[ReviewIssue]
     objects: list[DomainObject]
     strings: list[DomainString]
+    texts: list[tuple[str, tuple[str, ...]]]
     value: JsonValue
 
 
-def coverage_sections(
+def coverage_sections(  # noqa: PLR0913 - each input coverage is found from
     document: DocumentFile,
     *,
-    cited: Collection[str],
+    covering: Collection[str],
+    markers: Sequence[str],
     placements: Sequence[Placement],
     places: Mapping[str, Place],
+    texts: Sequence[tuple[str, Sequence[str]]],
     windows: Sequence[Window],
 ) -> list[CoverageSection]:
-    """List the places of the reading flow that nothing in ``domain.json`` cites.
+    """List the places of the reading flow that ``domain.json`` cites not or in part.
 
     Parameters
     ----------
     document
         The contents of ``document.json``.
-    cited
-        Each place a value cites, from `MergedAnswers.cited`.
+    covering
+        Each place that counts toward coverage, from `MergedAnswers.covering`.
+    markers
+        The list markers ``document.json`` records, from `entry_markers`.
     placements
         Where each unit of the reading flow goes, from `place_units`.
     places
         Every place of ``document.json``, by reference, from `document_places`.
+    texts
+        Each string and number of ``domain.json``'s ``value`` with the places that
+        cite it, in pre-order, from `MergedAnswers.texts`.
     windows
         The windows sent, from `make_windows`.
 
     Returns
     -------
     list[CoverageSection]
-        Each section with uncited places, by its heading unit's place in reading
-        order, then the text before the first heading. For each unit that is not
-        cited, the unit is listed when nothing in it is cited, else its uncited
-        entries, rows, or cells of a row with a cited cell.
+        Each section with listed places, by its heading unit's place in reading
+        order, then the text before the first heading. A covering unit is listed
+        when it is cited in part. For any other unit, the unit is listed when
+        nothing in it is covering, else its entries, rows and cells by the same
+        rule.
     """
 
     window_of = {unit: window.id for window in windows for unit in window.units}
@@ -1680,20 +1842,35 @@ def coverage_sections(
     for place in sorted(places.values(), key=lambda found: found.position):
         if place.within:
             children.setdefault(place.within[-1], []).append(place)
-        if place.id in cited:
+        if place.id in covering:
             touched.update([place.id, *place.within])
+    citing: dict[str, list[int]] = {}
+    for position, (_, references) in enumerate(texts):
+        for reference in references:
+            citing.setdefault(reference, []).append(position)
+    coverage = _Coverage(
+        children=children,
+        citing=citing,
+        covering=covering,
+        forms=["".join(comparison_words(text, markers=markers)) for text, _ in texts],
+        markers=markers,
+        touched=touched,
+    )
     listed: dict[str | None, list[CoveragePlace]] = {}
     for placement in placements:
         unit = places.get(placement.unit)
         if unit is None:
             continue
-        found = _uncited(unit, children=children, cited=cited, touched=touched)
+        found = _uncited(unit, coverage=coverage)
         if found:
             listed.setdefault(placement.section, []).extend(
                 _coverage_place(
-                    place, placement=placement, window=window_of.get(placement.unit)
+                    place,
+                    partly=partly,
+                    placement=placement,
+                    window=window_of.get(placement.unit),
                 )
-                for place in found
+                for place, partly in found
             )
     order = {unit.id: index for index, unit in enumerate(document.units)}
     headings = heading_paths(document)
@@ -1773,6 +1950,7 @@ def merge_answers(
             check="domain_invalid",
             details={"pointer": problem.pointer, "schema_path": problem.schema_path},
             item_id=None,
+            left_because=None,
             message=(
                 f"domain_invalid: at {problem.pointer or 'the root'}, {problem.text}"
             ),
@@ -1781,17 +1959,22 @@ def merge_answers(
         )
         for problem in validation.problems
     ]
-    cited = {
+    tables = _in_tables(places)
+    covering = {
+        citation.place for record in emit.strings for citation in record.citations
+    } | {
         citation.place
-        for record in [*objects, *emit.strings]
+        for record in objects
         for citation in record.citations
+        if citation.place not in tables
     }
     return MergedAnswers(
-        cited=frozenset(cited),
         conflicts=conflicts,
+        covering=frozenset(covering),
         issues=[*map(_conflict_issue, conflicts), *invalid],
         objects=objects,
         strings=emit.strings,
+        texts=emit.texts,
         value=merged,
     )
 

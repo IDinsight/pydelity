@@ -13,13 +13,22 @@ sidebar:
 Each verdict, from the judge or the verifier, goes through the checks. A check
 tests the verdict against the page files of the break's two pages. While retries
 remain (`advanced.page_breaks.check_retries`), a verdict that fails a check is
-sent back to the model with every failure listed. The last verdict is accepted
-as it is. Each check the judge's verdict still fails becomes a review issue. The
-checks the verifier's verdict still fails are saved in the verdict file's
-`verification` and are not review issues. The hint compares the judge's verdict
-with the survey's start markers, which can be wrong, so the model's reading of
-the pages decides. A hint difference never sends a verdict back and never stops
-a run.
+sent back to the model with its failures listed. The model must fix each strict
+failure. A failure that is not strict, named under its check below, rests on a
+rule about what documents usually print or how they lay it out, and the two
+pages can show that the rule does not fit. The model is asked to check each such
+failure against the two pages and to give that part of its verdict again where
+it was right. A verdict whose failures are all not strict, each one also on the
+model's previous verdict, is kept with no further request. Otherwise the verdict
+given at the last allowed attempt is kept. On a kept verdict, a failure's
+`left_because` is `model_kept` when it is not strict and was on the previous
+verdict, and `retries_ran_out` otherwise. A review issue made from a failure has
+the same `left_because`. Each check the judge's verdict still fails becomes a
+review issue. The checks the verifier's verdict still fails are saved in the
+verdict file's `verification` and are not review issues. The hint compares the
+judge's verdict with the survey's start markers, which can be wrong, so the
+model's reading of the pages decides. A hint difference never sends a verdict
+back and never stops a run.
 
 The judge's verdict is always the one kept. The verdict file's `checks` holds
 each check's result on it, and its `hints` the hint's differences. With the
@@ -61,17 +70,21 @@ Check each piece against the rules of its join.
 
 Each join ends and starts in items of the kinds it joins, sets the fields it
 uses and leaves the others null. `continue_text` joins two items of one kind,
-`continue_entry` joins the last or first entry of a list, and the table joins
-keep `repeated_header_rows` and `cell_joins` within the later table. `new_entry`
-starts in a list, and ends in a list or in a text item, for a list whose part on
-the earlier page was extracted as text. `repeat` joins only cells, and `newline`
-joins code and cells.
+`continue_entry` joins the last or first entry of a list and never starts in an
+entry with its own marker, since a printed number or bullet starts a new entry.
+The table joins keep `repeated_header_rows` and `cell_joins` within the later
+table. `new_entry` starts in a list, and ends in a list or in a text item, for a
+list whose part on the earlier page was extracted as text. `repeat` joins only
+cells, and `newline` joins code and cells.
 
 Each continuing cell of a table join names a cell of the earlier table whose
 rows reach that table's last row, and a later cell, if any, in the later table's
 first row after the repeated header rows. Its text join is null when it has no
 later cell, and no earlier or later cell is named twice. In `merge_split_row`, a
 named later cell's value in `cell_joins` is null.
+
+The failure for a `continue_entry` piece that starts in an entry with its own
+marker is not strict. The others are strict.
 
 ### `furniture`
 
@@ -86,6 +99,9 @@ first n rows must match, in order, n different rows among the earlier table's
 first n + h rows, where h is the earlier table's `header_rows`. Rows match by
 their cell texts joined in order, and two empty rows match.
 
+The failure for a later row that matches no earlier row is not strict. The
+others are strict.
+
 ### `repeats`
 
 Check that repeated items and `repeat` cells repeat text on the earlier page.
@@ -99,9 +115,14 @@ Any cell of that row counts, so cells that span differently on the two pages
 still match. A continuing cell whose text join is `repeat` must have a later
 cell with text that matches its earlier cell's text.
 
+The failures for text that matches no text on the earlier page are not strict.
+The others are strict.
+
 ### `markers`
 
 Check that each continuation marker is in the text that carries it.
+
+Its failures are not strict.
 
 ## Hints
 

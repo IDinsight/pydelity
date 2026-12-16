@@ -124,8 +124,8 @@ def page_context() -> Callable[..., PageContext]:
     """Return a function that builds the context of one page.
 
     By default the page is the first of one, US Letter size, upright, written left
-    to right, with a good text layer, no repeated lines, no form fields and no
-    instructions. Keyword arguments replace its fields.
+    to right, with a good text layer, the spelling guide on, no repeated lines, no
+    form fields and no instructions. Keyword arguments replace its fields.
 
     Returns
     -------
@@ -148,6 +148,7 @@ def page_context() -> Callable[..., PageContext]:
             "repeated_lines": [],
             "rotation": 0,
             "rotation_attribute": 0,
+            "spelling_guide": True,
             "text_quality": "good",
             "width_pt": 612.0,
             "writing_direction": "ltr",

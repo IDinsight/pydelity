@@ -1,29 +1,32 @@
 """Translation's agent, which translates one batch of texts.
 
-The agent's output validator runs the check on each answer. While retries remain, an
-answer that fails it is sent back with a message listing every failure. The answer
-given at the last allowed attempt is accepted as it is, and the caller keeps it with
-its failures listed.
+The agent's output validator runs the check on each answer, and the request's
+`RetryRule` decides whether it goes back. The check's failures are all strict, so
+while retries remain an answer that fails it is sent back with a message listing its
+failures. The answer given at the last allowed attempt is accepted as it is, and the
+caller keeps it with its failures listed.
 """
 
 # Third Party Library
-from loguru import logger
 from pydantic_ai import Agent, ModelRetry, RunContext
 
 # Package Library
 from pydelity.assembling.prompts import PlainBatch
 from pydelity.providers.factory import structured_output
 from pydelity.providers.ledger_model import LedgerModel
+from pydelity.review import TranslationCheckName
 from pydelity.translating.schemas import TranslationAnswer
 from pydelity.translating.validators import retry_message, run_checks
+from pydelity.utils.check_retries import RetryRule
 
 
-def create_translation_agent(
+def create_translation_agent(  # noqa: PLR0913 - the request's parts and checks
     *,
     batch: PlainBatch,
     check_retries: int,
     instructions: str,
     model: LedgerModel,
+    retry_rule: RetryRule[TranslationCheckName],
     translate_to: str,
 ) -> Agent[None, TranslationAnswer]:
     """Create the agent that translates one batch of texts.
@@ -39,6 +42,8 @@ def create_translation_agent(
         The request's instructions.
     model
         The model, wrapped for this batch and the translator.
+    retry_rule
+        The request's retry rule, which decides whether an answer goes back.
     translate_to
         The language translated into, as a BCP-47 tag, for the log.
 
@@ -60,7 +65,7 @@ def create_translation_agent(
     def check_answer(
         run: RunContext[None], answer: TranslationAnswer
     ) -> TranslationAnswer:
-        """Run the check on an answer and ask for a corrected one if it fails.
+        """Run the check on an answer and send it back if the retry rule says so.
 
         Parameters
         ----------
@@ -77,37 +82,18 @@ def create_translation_agent(
         Raises
         ------
         ModelRetry
-            If the answer fails the check and retries remain.
+            If the retry rule sends the answer back.
         """
 
-        failures = run_checks(answer, batch.texts)
-        count = sum(len(found) for found in failures.values())
-        number = run.retry + 1
-        if not count:
-            logger.info(
-                "{label}: answer {number} passed the check", label=label, number=number
-            )
-            return answer
-        for found in failures.values():
-            for failure in found:
-                logger.debug("  {message}", message=failure.message)
-        if run.last_attempt:
-            logger.info(
-                "{label}: answer {number} has {count} check failures and no retries "
-                "are left; the batch is kept and its failures are listed",
-                count=count,
-                label=label,
-                number=number,
-            )
-            return answer
-        logger.info(
-            "{label}: answer {number} has {count} check failures; asking the model to "
-            "fix them",
-            count=count,
-            label=label,
-            number=number,
+        ruling = retry_rule.decide(
+            run_checks(answer, batch.texts),
+            kept="the batch is kept and its failures are listed",
+            run=run,
+            subject=f"{label}: answer",
         )
-        raise ModelRetry(retry_message(failures))
+        if ruling.outcome == "sent_back":
+            raise ModelRetry(retry_message(ruling.send_back))
+        return answer
 
     return created
 

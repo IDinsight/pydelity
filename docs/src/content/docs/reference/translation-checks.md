@@ -13,10 +13,13 @@ Translation asks its model about two kinds of answer: the translations of a
 batch of texts and, while `plain_text` is on, the plain versions of a batch of
 translations. Each answer, from the model or in a verifier's correction, goes
 through the check for its kind. While retries remain
-(`advanced.translation.check_retries`), an answer that fails the check is sent
-back to the model with every failure listed. The last answer is used as it is,
-and each failure about a text the document holds becomes a review issue. A text
-the batch gives no translation or plain version keeps none.
+(`advanced.translation.check_retries`), an answer that fails a check is sent
+back to the model with its failures listed. Every failure here is strict, so an
+answer goes back until it passes or retries run out. Each failure the last
+answer still has is marked `retries_ran_out` in its `left_because`, and so is a
+review issue made from it. The last answer is used, and each failure about a
+text the document holds becomes a review issue. A text the batch gives no
+translation or plain version keeps none.
 
 While translation's verifier is on (`advanced.translation.verify`, or `verify`),
 it reviews every answer used right after the answer is accepted. Its correction

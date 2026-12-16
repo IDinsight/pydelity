@@ -10,8 +10,9 @@ the content of `document.json` and writes `domain.json`, which a program can
 read without `document.json`. Each object in it says which places in the
 document its content came from, with their pages. Projection also writes a
 coverage report, `domain_coverage.json`. It lists the content that nothing in
-`domain.json` cites, the answers sent back because a copied string did not match
-the document, and the fields that two answers gave different values.
+`domain.json` cites, or cites only in part, the answers sent back because a
+copied string did not match the document, and the fields that two answers gave
+different values.
 
 Projection sends the document's text, not the PDF. The model names the places it
 copies, and pydelity copies their text. If you turn on projection's verifier, a
@@ -144,9 +145,18 @@ any conflicts. Cited places link to their unit cards. See the
 ## The coverage report
 
 `domain_coverage.json` lists, section by section, each place of the reading flow
-whose content nothing in `domain.json` cites. A place counts as cited when a
-value cites it or a place that holds it, so a cited table row covers its cells.
-Each listed place gives its text, its pages and one of four reasons:
+whose content nothing in `domain.json` cites, or cites only in part. A place
+counts as cited when a copied or quoted string cites it or a place that holds
+it, so a quoted table row covers its cells. A record's own citations count too,
+except for a table, a table row or a table cell: a record that cites a whole
+table doesn't cover the cells no value copies or quotes. A cited place is cited
+only in part when one of its words is in none of the strings and numbers that
+cite it, a place inside it or a place holding it. Words are compared by their
+letters and numbers only, with the list marker that starts a line left out, so
+"Rhodes," in the PDF matches "Rhodes" in a value, and a "|" or a run of dots is
+never a word. The texts are joined first, so two quotes that split one word
+between them still cover it. Each listed place gives its text, its pages and one
+of five reasons:
 
 - `left_out`: the notes leave its section, unit or box out, and `entry_reason`
   gives their reason
@@ -154,6 +164,8 @@ Each listed place gives its text, its pages and one of four reasons:
 - `unknown_path`: its entry's `path` names no node of the domain schema
 - `uncited`: it was sent to be filled, in the `window` named, and nothing cites
   it
+- `partly_cited`: it was sent to be filled, in the `window` named, and the
+  values that cite it leave out some of its words
 
 In the tax form, nothing cites the total exemptions line in the dependents'
 section:
@@ -172,8 +184,19 @@ section:
 
 The report lists a whole unit when nothing in it is cited. Otherwise it lists
 the unit's uncited list entries, or for a table, its uncited rows and the
-uncited cells of a row that has a cited cell. Places with no printed text are
-left out, and so is page furniture.
+uncited cells of a row that has a cited cell. A place cited only in part is
+listed alone, without its parts. Places with no printed text are left out, and
+so is page furniture.
+
+Each section the report lists a place for, other than a place the notes leave
+out, is also a `section_uncited` issue on the review list, on the first page of
+its first listed place. Nothing is sent back for it. Its `details` give the
+section's heading `unit`, its `heading_path`, and the listed places and their
+pages. In the tax form, the dependents' section would read:
+
+```text
+  projection, page 2, unit u-p0001-005: section_uncited: domain_coverage.json lists 1 place of the section '1040A U.S. Individual Income Tax Return (Less than $10,000 total income) > 14. DEPENDENTS OTHER THAN THOSE CLAIMED IN ITEM 13.' on page 2 that domain.json cites in part or not at all
+```
 
 The report also lists, in `verbatim_retries`, each answer sent back because a
 copied string differed from the text it cites, and in `conflicts`, each field
@@ -340,6 +363,16 @@ string marked `"x-verbatim": true`, the answer copies or quotes the heading in
 that field, cites it there, and puts it in no item of the list. A heading field
 of another type, which your own schema may have, isn't filled this way.
 
+pydelity's instructions also say how to fill table rows and bulleted text. A
+table row given as a list of cells has one cell for every column, left to right,
+so each value sits under its own column headers. An empty cell is `null`, never
+left out. A cell that spans several columns or rows repeats its text in every
+column and row it covers, in header rows and body rows alike, and a row whose
+only cell spans the whole table stays one cell. When an array of strings is
+filled from a place whose lines start with list markers, such as a table cell
+that holds a bulleted list, each of those lines is its own quote, without its
+marker.
+
 ## How an answer is checked
 
 Code checks every answer with four checks, in this order:
@@ -347,7 +380,15 @@ Code checks every answer with four checks, in this order:
 - `shape`: every value fits the answer form, with its types, `enum`, properties,
   items, `anyOf` and the copy and quote forms. `required` doesn't hold, since a
   window gives only what it prints and the merge completes each record. Each
-  item of an array keyed by fields still gives those fields.
+  item of an array keyed by fields still gives those fields. An item of any
+  other array whose citations all lie in the window's own units gives each
+  required property that can't be `null`, `[]` or an empty object, such as a
+  required string, since no other window's item can join it. A heading that
+  another window holds in its context doesn't count as the window's own, so the
+  first part of a record cut across two windows, which cites that heading, isn't
+  sent back. A missing key field, or a missing required property under this
+  rule, is a failure that is not strict, so the model can keep its answer where
+  the window's text shows it is right.
 - `places`: every place the answer names exists in `document.json` and is in the
   window or its context, page furniture included.
 - `citations`: every object other than the root cites at least one place.
@@ -362,10 +403,13 @@ that `document.json` records, or one dash, punctuation mark or symbol, such as
 keep a list entry's marker or leave it out, and may be a leading number such as
 `3.1` of `3.1 GRADE R`. Case and other punctuation count.
 
-An answer that fails a check goes back to the model with every failure listed,
-up to `advanced.projection.check_retries` times (2 by default). Then the last
-answer is used, and each failure goes on the review list with `projection` as
-its step. The JSON Pointer in the message locates the value in the answer:
+An answer that fails a check goes back to the model with its failures listed, up
+to `advanced.projection.check_retries` times (2 by default). An answer that
+gives again only `shape` failures that are not strict is kept with no further
+request. See
+[When an answer fails a check](../models-and-providers/#when-an-answer-fails-a-check).
+Each failure of the kept answer goes on the review list with `projection` as its
+step. The JSON Pointer in the message locates the value in the answer:
 
 ```text
   projection: verbatim: at /lines/3/prompt, the quote "Check one: (a) Single" is not word for word in the printed lines of its places, ["4. Check one: a. Single"]. Quote the text as printed, or cite the places it comes from
@@ -416,7 +460,9 @@ and decides no content:
   row, are one item. So a record that a later window goes on with joins the
   earlier window's record through the heading both cite.
 - Two lists of plain values, with no objects in them, are combined: the earlier
-  list, then each value of the later one that it doesn't already hold.
+  list, then each value of the later one that it doesn't already hold. Each
+  value of the earlier list matches at most one of the later list's, so an empty
+  list and `["a", null, null]` combine to `["a", null, null]`.
 - `null` and a value for one field are one value, and the value is kept.
 - When two answers give one field different values, the earliest window's value
   is kept. A `values_differ` issue on the review list names the object, the
@@ -427,7 +473,9 @@ and decides no content:
   the window doesn't hold, doesn't move an item. Items that start in the same
   unit, such as the rows of one table or the entries of a table of contents
   printed in two columns, keep the order the model gave them, or window order
-  when they come from different answers.
+  when they come from different answers. An item that cites nothing, such as
+  `null` for an empty table cell, sorts with the nearest item before it that
+  cites something, or with none, with the first item after it that does.
 
 Then each required property that no answer gave gets its empty value, and
 `value` is checked against the domain schema. Each part that doesn't fit is a

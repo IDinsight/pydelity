@@ -84,6 +84,7 @@ from pydelity.surveying.validators import (
     run_checks,
     run_range_checks,
 )
+from pydelity.utils.check_retries import mark_kept
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import load_model, write_model_atomic
 from pydelity.utils.fingerprints import fingerprint
@@ -167,7 +168,7 @@ class _InRanges:
             How the range's last request carried its PDF.
         """
 
-        failures = request.checks(kept.answer)
+        failures = _marked(request.checks(kept.answer))
         self.ranges.append(
             SurveyRange(
                 attempts=kept.attempts,
@@ -863,6 +864,29 @@ async def _page_cutter(
             yield cut
 
 
+def _marked(
+    failures: dict[SurveyCheckName, list[CheckFailure]],
+) -> dict[SurveyCheckName, list[CheckFailure]]:
+    """Mark the failures of a kept answer.
+
+    Every survey check failure is strict, so the retry rule keeps an answer with a
+    failure only when no retries are left, and marks each failure
+    ``retries_ran_out``.
+
+    Parameters
+    ----------
+    failures
+        Each check's failures on the kept answer.
+
+    Returns
+    -------
+    dict[SurveyCheckName, list[CheckFailure]]
+        The failures, each marked ``retries_ran_out``.
+    """
+
+    return mark_kept(failures, saved=[])
+
+
 def _raise_unless_cut(error: ProviderError, *, first: int, last: int) -> None:
     """Raise a request's error unless the request was too long and can be cut in two.
 
@@ -1361,6 +1385,7 @@ def _verifier_issue(problem: SurveyProblem) -> ReviewIssue:
         check="verifier",
         details={"category": problem.category},
         item_id=None,
+        left_because=None,
         message=f"verifier: {problem.description}",
         page_index=problem.page_index,
         step="survey",
@@ -1463,7 +1488,7 @@ def build_survey(  # noqa: PLR0913 - the kept answer, its reviews and the settin
         the verifier found, when its correction was not kept.
     """
 
-    checks = check_results(run_checks(answer, facts.facts), attempts=attempts)
+    checks = check_results(_marked(run_checks(answer, facts.facts)), attempts=attempts)
     differences = compare_with_hints(answer, facts.facts)
     hints = hint_results(differences)
     issues = review_issues(checks)

@@ -6,8 +6,9 @@ upright image; the pages after, each with a short label, where the PDF has them;
 a cache point after them all, so retries read them from the provider's prompt cache.
 ``advanced.extraction.neighbor_pages`` sets how many pages before and after the page
 a request shows, and the neighboring pages are for context only. Anthropic requests
-also cache the instructions, which are the same for every page of a run; OpenAI
-caches such prefixes itself.
+also cache the instructions, which are the same for every page of a run that sends a
+spelling guide, and for every page that sends none. OpenAI caches such prefixes
+itself.
 """
 
 # Standard Library
@@ -37,11 +38,11 @@ from pydelity.extracting.prompts import (
 )
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageAnswer, PageContext, VerifierVerdict
-from pydelity.extracting.text_layer import PageText
-from pydelity.extracting.validators import run_checks
+from pydelity.extracting.text_layer import PageText, guide_lines
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import ModelChoice
 from pydelity.review import CheckFailure, ExtractionCheckName, ExtractionHintName
+from pydelity.utils.check_retries import RetryRule
 
 # The name of each of page extraction's agents, in the ledger and in errors.
 EXTRACTOR = "extractor"
@@ -199,7 +200,8 @@ class ModelPage:
     attempts
         How many answers the model gave: 1 plus the retries used.
     failures
-        Each check's failures on the kept answer, in the order the checks run.
+        Each check's failures on the kept answer, in the order the checks run, each
+        with its ``left_because``.
     """
 
     answer: PageAnswer
@@ -216,8 +218,8 @@ class ModelVerdict:
     attempts
         How many verdicts the verifier gave: 1 plus the retries used.
     correction_failures
-        Each check's failures on the verdict's correction, or ``None`` when it has
-        no correction.
+        Each check's failures on the verdict's correction, each with its
+        ``left_because``, or ``None`` when it has no correction.
     verdict
         The verdict as the verifier gave it.
     """
@@ -315,13 +317,15 @@ async def ask_extractor(*, model: StepModel, page: PageInput) -> ModelPage:
     """
 
     context, page_text = page.context, page.page_text
-    prompts = extract_page(context)
+    prompts = extract_page(context, guide=guide_lines(page_text, context=context))
+    retry_rule: RetryRule[ExtractionCheckName] = RetryRule()
     agent = create_extraction_agent(
         check_retries=model.settings.check_retries,
         context=context,
         instructions=prompts.system_message,
         model=model.model.for_page(agent=EXTRACTOR, page_index=context.page_index),
         page_text=page_text,
+        retry_rule=retry_rule,
     )
     result = await _run(
         agent,
@@ -333,7 +337,7 @@ async def ask_extractor(*, model: StepModel, page: PageInput) -> ModelPage:
     return ModelPage(
         answer=result.output,
         attempts=result.usage.requests,
-        failures=run_checks(result.output, context, page_text),
+        failures=retry_rule.kept,
     )
 
 
@@ -347,8 +351,8 @@ async def ask_verifier(
 ) -> ModelVerdict:
     """Ask the verifier to review a page's extraction, with the checks enforced.
 
-    The verifier's correction is checked, and sent back while retries remain when it
-    fails a check. Its hint differences never send it back.
+    The verifier's correction is checked, and the run's retry rule decides whether it
+    goes back. Its hint differences never send it back.
 
     Parameters
     ----------
@@ -380,14 +384,20 @@ async def ask_verifier(
 
     context, page_text = page.context, page.page_text
     prompts = verify_page(
-        context, answer=answer, differences=differences, failures=failures
+        context,
+        answer=answer,
+        differences=differences,
+        failures=failures,
+        guide=guide_lines(page_text, context=context),
     )
+    retry_rule: RetryRule[ExtractionCheckName] = RetryRule()
     agent = create_verifier_agent(
         check_retries=model.settings.check_retries,
         context=context,
         instructions=prompts.system_message,
         model=model.model.for_page(agent=VERIFIER, page_index=context.page_index),
         page_text=page_text,
+        retry_rule=retry_rule,
     )
     result = await _run(
         agent,
@@ -397,13 +407,8 @@ async def ask_verifier(
         page=page,
     )
     verdict = result.output
-    correction_failures = (
-        None
-        if verdict.corrected is None
-        else run_checks(verdict.corrected, context, page_text)
-    )
     return ModelVerdict(
         attempts=result.usage.requests,
-        correction_failures=correction_failures,
+        correction_failures=None if verdict.corrected is None else retry_rule.kept,
         verdict=verdict,
     )

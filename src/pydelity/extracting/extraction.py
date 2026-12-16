@@ -88,7 +88,7 @@ from pydelity.extracting.validators import (
 )
 from pydelity.review import CheckFailure, ExtractionCheckName, ReviewIssue
 from pydelity.schema_versions import PAGE_SCHEMA_VERSION
-from pydelity.surveying.schemas import Angle, Facts, PdfSurvey
+from pydelity.surveying.schemas import Angle, Facts, PdfSurvey, TextFacts
 from pydelity.surveying.validators import covering_range
 from pydelity.utils.coroutines import warn
 from pydelity.utils.files import (
@@ -217,6 +217,9 @@ def _cost_of_page(*, page_index: int, run: _StepRun) -> str:
 def _crop_box(bbox: Sequence[float], *, context: PageContext) -> list[float]:
     """Choose the part of the page to cut a figure's image from.
 
+    The figure's box is widened by `RENDERING_SETTINGS.crop_margin_pt` on every side
+    and kept inside the page.
+
     Parameters
     ----------
     bbox
@@ -227,13 +230,27 @@ def _crop_box(bbox: Sequence[float], *, context: PageContext) -> list[float]:
     Returns
     -------
     list[float]
-        The box, or the whole page when the box has no width or height, as a box
-        given outside the page has once it is kept inside it.
+        The widened box, or the whole page when the box has no width or height, as a
+        box given outside the page has once it is kept inside it.
+
+    Examples
+    --------
+    A box near the page's left edge reaches 12 points out on the other sides:
+
+    >>> context = PageContext.model_construct(height_pt=792.0, width_pt=612.0)
+    >>> _crop_box([5.0, 100.0, 300.0, 400.0], context=context)
+    [0.0, 88.0, 312.0, 412.0]
     """
 
-    if bbox[2] > bbox[0] and bbox[3] > bbox[1]:
-        return list(bbox)
-    return [0.0, 0.0, context.width_pt, context.height_pt]
+    if not (bbox[2] > bbox[0] and bbox[3] > bbox[1]):
+        return [0.0, 0.0, context.width_pt, context.height_pt]
+    margin = RENDERING_SETTINGS.crop_margin_pt
+    return [
+        max(bbox[0] - margin, 0.0),
+        max(bbox[1] - margin, 0.0),
+        min(bbox[2] + margin, context.width_pt),
+        min(bbox[3] + margin, context.height_pt),
+    ]
 
 
 def _damage(page_file: PageFile, *, output_folder: Path) -> str | None:
@@ -382,6 +399,33 @@ def _figure_cell(
     return FigureCell(cell=cell.cell, row=cell.row, table=item_ids[cell.table])
 
 
+def _guide_chars(*, spelling_guide: bool, text: TextFacts) -> int:
+    """Size a page's spelling guide for the cost estimate.
+
+    Parameters
+    ----------
+    spelling_guide
+        Whether the spelling guide is on.
+    text
+        The page's measured text layer.
+
+    Returns
+    -------
+    int
+        The page's measured characters when the guide applies to the page, else 0.
+
+    Examples
+    --------
+    >>> text = TextFacts.model_construct(chars=1200, quality="good")
+    >>> _guide_chars(spelling_guide=True, text=text)
+    1200
+    >>> _guide_chars(spelling_guide=False, text=text)
+    0
+    """
+
+    return text.chars if spelling_guide and text.quality == "good" else 0
+
+
 def _item(
     item: AnswerItem,
     *,
@@ -438,9 +482,13 @@ def _item(
         )
     )
     language = None if item.language is None else _standard_form(item.language)
+    # A caption keeps only the refs of items on the page, each once.
+    captioned = [
+        item_ids[ref] for ref in dict.fromkeys(item.caption_of or []) if ref in item_ids
+    ]
     return Item(
         bbox=_points_box(item.box, context=context),
-        caption_of=None if item.caption_of is None else item_ids.get(item.caption_of),
+        caption_of=captioned or None,
         container=None if item.container is None else container_ids.get(item.container),
         entries=entries,
         field=item.field,
@@ -909,6 +957,7 @@ def _verifier_issue(
         check="verifier",
         details={"category": problem.category, "item_ref": problem.item_ref},
         item_id=item_id,
+        left_because=None,
         message=f"verifier: {problem.description}",
         page_index=context.page_index,
         step="extraction",
@@ -1115,7 +1164,8 @@ def page_context(*, config: Config, page_index: int, survey: PdfSurvey) -> PageC
     and rotation from the first range inside the PDF that covers it, else the
     profile's default direction and no rotation. A repeated line on the page is
     page furniture when an artifact lists it, else content when the survey said so,
-    else unclassified; IDs the facts do not have are ignored.
+    else unclassified; IDs the facts do not have are ignored. A form field whose box
+    has no width or height cannot be seen on the page, so it is left out.
 
     Parameters
     ----------
@@ -1160,7 +1210,11 @@ def page_context(*, config: Config, page_index: int, survey: PdfSurvey) -> PageC
 
     return PageContext(
         form_fields=[
-            field for field in facts.form_fields or [] if field.page_index == page_index
+            field
+            for field in facts.form_fields or []
+            if field.page_index == page_index
+            and field.bbox[2] > field.bbox[0]
+            and field.bbox[3] > field.bbox[1]
         ],
         height_pt=page.height_pt,
         instructions=config.advanced.extraction.instructions,
@@ -1172,6 +1226,7 @@ def page_context(*, config: Config, page_index: int, survey: PdfSurvey) -> PageC
         repeated_lines=repeated_lines,
         rotation=_rotation(page_index=page_index, survey=survey),
         rotation_attribute=page.rotation_attribute,
+        spelling_guide=config.advanced.extraction.spelling_guide,
         text_quality=page.text.quality,
         width_pt=page.width_pt,
         writing_direction=(
@@ -1325,6 +1380,10 @@ def request_sizes(
 ) -> list[PageRequestSize]:
     """Measure the requests of the pages to extract, for the cost estimate.
 
+    A page the spelling guide applies to is measured with the guide's rules, plus its
+    measured text for the guide's lines. Every other page is measured with the rules
+    used when the guide is off.
+
     Parameters
     ----------
     pages
@@ -1347,9 +1406,20 @@ def request_sizes(
     sizes = []
     for page in pages:
         context = page.inputs.context
-        extractor = extract_page(context)
-        verifier = verify_page(context, answer=empty, differences={}, failures={})
-        labels = sum(
+        text = survey.facts.pages[context.page_index].text
+        guide_chars = _guide_chars(spelling_guide=context.spelling_guide, text=text)
+
+        # A one-line stand-in guide gives a page the guide applies to the guide's
+        # rules and section heading. The page's measured text stands for its lines.
+        guide = [""] if guide_chars else []
+        extractor = extract_page(context, guide=guide)
+        verifier = verify_page(
+            context, answer=empty, differences={}, failures={}, guide=guide
+        )
+
+        # The neighbors' labels, and the spelling guide counted as the page's
+        # measured text.
+        added = guide_chars + sum(
             len(neighbor_label(neighbor, context=context))
             for neighbor in page.neighbors
         )
@@ -1357,13 +1427,13 @@ def request_sizes(
             PageRequestSize(
                 extractor_chars=len(extractor.system_message)
                 + len(extractor.user_message)
-                + labels
+                + added
                 + answer_format,
                 images=1 + len(page.neighbors),
-                text_chars=survey.facts.pages[context.page_index].text.chars,
+                text_chars=text.chars,
                 verifier_chars=len(verifier.system_message)
                 + len(verifier.user_message)
-                + labels
+                + added
                 + verdict_format,
             )
         )
@@ -1371,13 +1441,18 @@ def request_sizes(
 
 
 def request_sizes_before_survey(
-    *, facts: Facts, neighbor_pages: int, page_indexes: Sequence[int]
+    *,
+    facts: Facts,
+    neighbor_pages: int,
+    page_indexes: Sequence[int],
+    spelling_guide: bool,
 ) -> list[PageRequestSize]:
     """Size the selected pages' requests before the survey has run.
 
     The requests are built from the survey's profile, so their text size is an
-    allowance. Each page's images are its own and those of up to ``neighbor_pages``
-    pages before it and as many after it, where the PDF has them.
+    allowance, plus the page's measured text when the spelling guide applies to it.
+    Each page's images are its own and those of up to ``neighbor_pages`` pages before
+    it and as many after it, where the PDF has them.
 
     Parameters
     ----------
@@ -1388,6 +1463,9 @@ def request_sizes_before_survey(
         ``advanced.extraction.neighbor_pages``.
     page_indexes
         The selected pages (0-based).
+    spelling_guide
+        Whether the spelling guide is on, from
+        ``advanced.extraction.spelling_guide``.
 
     Returns
     -------
@@ -1396,19 +1474,19 @@ def request_sizes_before_survey(
     """
 
     page_count = len(facts.pages)
-    return [
-        PageRequestSize(
-            extractor_chars=_EXTRACTOR_ALLOWANCE_CHARS,
-            images=1
-            + len(
-                _neighbor_indexes(
-                    neighbor_pages=neighbor_pages,
-                    page_count=page_count,
-                    page_index=page_index,
-                )
-            ),
-            text_chars=facts.pages[page_index].text.chars,
-            verifier_chars=_VERIFIER_ALLOWANCE_CHARS,
+    sizes = []
+    for page_index in page_indexes:
+        text = facts.pages[page_index].text
+        guide = _guide_chars(spelling_guide=spelling_guide, text=text)
+        neighbors = _neighbor_indexes(
+            neighbor_pages=neighbor_pages, page_count=page_count, page_index=page_index
         )
-        for page_index in page_indexes
-    ]
+        sizes.append(
+            PageRequestSize(
+                extractor_chars=_EXTRACTOR_ALLOWANCE_CHARS + guide,
+                images=1 + len(neighbors),
+                text_chars=text.chars,
+                verifier_chars=_VERIFIER_ALLOWANCE_CHARS + guide,
+            )
+        )
+    return sizes

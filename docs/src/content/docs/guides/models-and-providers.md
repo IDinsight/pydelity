@@ -81,13 +81,17 @@ For page extraction, each request extracts one page and carries:
   survey found, the page's repeated lines with their stored text and what the
   survey found each one to be, such as page furniture, and its fillable form
   fields, if it has any, with their stored values
+- the page's stored lines as a spelling guide, when its stored text is readable
+  and `advanced.extraction.spelling_guide` is on. See
+  [The spelling guide](../page-extraction/#the-spelling-guide).
 - your `advanced.extraction.instructions`, if you set them
 - with page extraction's verifier on, a second request with the extraction to
   review, the checks it still fails and its differences from the hints
 
 Page extraction doesn't send the PDF. Of the text stored in the PDF, it sends
-only the page's repeated lines and its form fields' values. The verifier's
-request also quotes the stored lines that a text difference is about.
+the page's repeated lines, its form fields' values and, with the spelling guide,
+the page's stored lines. The verifier's request also quotes the stored lines
+that a text difference is about.
 
 For page-break verification, each request carries one break:
 
@@ -365,6 +369,82 @@ answer has started is recorded in `cost.jsonl` with the tokens the provider
 reported until then, and the provider may bill more. If you see timeouts, check
 your provider's usage page.
 
+## When an answer fails a check
+
+pydelity checks each answer in code before it uses it. Each step's checks
+reference, such as the
+[page extraction checks](../../reference/extraction-checks/), lists them. An
+answer that fails a check goes back to the model with its failures listed, up to
+the step's `check_retries` times (2 by default), such as
+`advanced.extraction.check_retries`.
+
+Some failures are strict. A strict failure breaks the answer's own form or what
+its request gave it, such as a reference to an item the answer doesn't have, a
+box outside the page or a value that isn't a number. Some answer always passes
+such a check, whatever the document prints. The other failures rest on a rule
+about what documents usually print or how they lay it out, and the document can
+show that the rule doesn't fit. Code can't foresee every layout, and the model
+sees the document, so the model has the final say on these failures.
+
+The message that sends an answer back lists two groups of failures. The model
+must fix each strict failure. It checks each other failure against what it sees,
+such as the page image, the two pages of a break, the PDF or the window's text.
+It fixes the failure where it is a mistake, and gives that part of its answer
+again where what it sees shows the answer is right. A failure that is not strict
+and was already on the model's previous answer isn't listed again.
+
+pydelity then decides about each answer in this order:
+
+1. An answer that passes every check is used.
+2. An answer at the last allowed attempt is kept.
+3. An answer whose failures are all not strict, each one also on the model's
+   previous answer, is kept with no further request, even with retries left. Two
+   failures are the same when the same check found them about the same item.
+4. Any other answer goes back to the model.
+
+So a strict failure goes back each time while retries remain, even when the
+model gives it again. An answer with a new failure goes back too.
+
+Each check a kept answer still fails goes on the review list. The issue's
+`left_because` says why the answer was kept:
+
+- `model_kept`: the failure is not strict, and the model gave it again after
+  being told about it.
+- `retries_ran_out`: any other failure. The answer was kept because no retries
+  were left.
+
+`report.html` shows "(kept as the model gave it)" or "(kept with no retries
+left)" after the issue's message. Each failure in the answer's saved checks,
+such as a page file's `checks`, has the same `left_because`. A hint difference
+never sends an answer back, so its `left_because` is `null`.
+
+These failures are not strict:
+
+| Step                    | Check         | Failure that is not strict                                                                                                                                   |
+| ----------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Page extraction         | `content`     | A table with no text in any cell, and a table row that is one cell across every column holding a heading line followed by lines that start with list markers |
+| Page extraction         | `boxes`       | Two items with the same box                                                                                                                                  |
+| Page extraction         | `containers`  | An item or container outside its container's box                                                                                                             |
+| Page extraction         | `captions`    | A caption that names no item                                                                                                                                 |
+| Page-break verification | `joins`       | A `continue_entry` piece that starts in a list entry with its own number or bullet                                                                           |
+| Page-break verification | `header_rows` | A repeated header row that matches no row of the earlier table                                                                                               |
+| Page-break verification | `repeats`     | A repeated item, or a `repeat` cell, whose text matches no text on the earlier page                                                                          |
+| Page-break verification | `markers`     | A continuation marker that isn't in the text that carries it                                                                                                 |
+| Domain schema           | `enums`       | An enum value that isn't printed in the document                                                                                                             |
+| Domain schema           | `reach`       | A record type that no entry reaches                                                                                                                          |
+| Projection              | `shape`       | A record that lacks a key field, or a required property that only its window can give                                                                        |
+
+Every other failure is strict. Every failure of the survey, assembly and
+translation is strict, so their answers go back until they pass or retries run
+out. Each checks reference also names the failures that are not strict under
+their check.
+
+A verifier's correction follows the same rule. A correction whose failures are
+all not strict, each one also on the verifier's previous correction, isn't sent
+back again. A correction that still fails a check isn't used, and the step keeps
+its own answer. See
+[What the verifier changes](../verifiers/#what-the-verifier-changes).
+
 ## When the survey fails
 
 The survey itself can fail even when every request succeeds:
@@ -380,8 +460,9 @@ The same goes for the survey's verifier, when it is on. These raise a
 [survey checks](../../reference/survey-checks/) is not a failure. pydelity sends
 it back to the model with the problems listed, up to
 `advanced.survey.check_retries` times, then keeps the last answer and adds each
-remaining problem to the review list. A difference from the measured facts is
-never sent back and never fails the survey.
+remaining problem to the review list. Every survey failure is strict. See
+[When an answer fails a check](#when-an-answer-fails-a-check). A difference from
+the measured facts is never sent back and never fails the survey.
 
 ## When page extraction fails
 
@@ -398,9 +479,10 @@ that don't have one.
 
 An answer that fails one of the
 [page extraction checks](../../reference/extraction-checks/) is not a failure.
-pydelity sends it back up to `advanced.extraction.check_retries` times, then
-keeps the last answer and puts what is still wrong on the review list. A
-difference from the page's hints is never sent back and never fails a page. See
+pydelity sends it back up to `advanced.extraction.check_retries` times, under
+the rule in [When an answer fails a check](#when-an-answer-fails-a-check), and
+puts what the kept answer still gets wrong on the review list. A difference from
+the page's hints is never sent back and never fails a page. See
 [How a page is checked](../page-extraction/#how-a-page-is-checked).
 
 ## When page-break verification fails
@@ -422,10 +504,11 @@ next run with the verifier on asks only for the second judgment.
 
 A verdict that fails one of the
 [page-break checks](../../reference/page-break-checks/) is not a failure.
-pydelity sends it back up to `advanced.page_breaks.check_retries` times, then
-keeps the last verdict and puts what is still wrong on the review list. A
-difference from the survey's start markers is never sent back and never fails a
-break. See [How a verdict is checked](../page-breaks/#how-a-verdict-is-checked).
+pydelity sends it back up to `advanced.page_breaks.check_retries` times, under
+the rule in [When an answer fails a check](#when-an-answer-fails-a-check), and
+puts what the kept verdict still gets wrong on the review list. A difference
+from the survey's start markers is never sent back and never fails a break. See
+[How a verdict is checked](../page-breaks/#how-a-verdict-is-checked).
 
 ## When assembly fails
 
@@ -449,9 +532,9 @@ already saved in `assembly/` stay, and the next run asks only for the rest.
 
 An answer that fails one of the
 [assembly checks](../../reference/assembly-checks/) is not a failure. pydelity
-sends it back up to `advanced.assembly.check_retries` times. Then a chain stays
-split, and the outline, a decision or a batch of plain versions is used with
-what is still wrong on the review list. See
+sends it back up to `advanced.assembly.check_retries` times. Every assembly
+failure is strict. Then a chain stays split, and the outline, a decision or a
+batch of plain versions is used with what is still wrong on the review list. See
 [How an answer is checked](../assembly/#how-an-answer-is-checked).
 
 Assembly also fails, with an `AssemblyError`, when the assembled document would
@@ -467,7 +550,7 @@ request's role (`translator`, `simplifier` or `verifier`) and its batch. Raise
 `translation/` stay for the next run. A batch that fails the
 [translation checks](../../reference/translation-checks/) is sent back up to
 `advanced.translation.check_retries` times, then used with what is still wrong
-on the review list.
+on the review list. Every translation failure is strict.
 
 ## When the domain schema fails
 
@@ -484,10 +567,11 @@ stays for the next run.
 
 A proposal or mapping that fails the
 [domain schema checks](../../reference/schema-checks/) is not a failure.
-pydelity sends it back up to `advanced.schema.check_retries` times, then uses it
-with what is still wrong on the review list. A schema of yours, or an edited
-`schema_proposed.json`, that fails its checks stops the run before any request,
-with a `ConfigError` and exit code 2. See
+pydelity sends it back up to `advanced.schema.check_retries` times, under the
+rule in [When an answer fails a check](#when-an-answer-fails-a-check), then uses
+the kept answer with what is still wrong on the review list. A schema of yours,
+or an edited `schema_proposed.json`, that fails its checks stops the run before
+any request, with a `ConfigError` and exit code 2. See
 [Make the domain schema](../domain-schema/).
 
 ## When projection fails
@@ -508,5 +592,7 @@ already saved in `projection/` stay for the next run, and `domain.json` and
 
 An answer that fails the [projection checks](../../reference/projection-checks/)
 is not a failure. pydelity sends it back up to
-`advanced.projection.check_retries` times, then uses it with what is still wrong
-on the review list. See [Fill the domain schema](../projection/).
+`advanced.projection.check_retries` times, under the rule in
+[When an answer fails a check](#when-an-answer-fails-a-check), then uses the
+kept answer with what is still wrong on the review list. See
+[Fill the domain schema](../projection/).

@@ -78,9 +78,10 @@ content from carrying on.
 
 Pieces. A piece is content that carries on across the break. Give each piece the \
 item where it ends on the page before the break in earlier_item, and the item where \
-it starts on the page after the break in later_item. When an end or a start is a \
-list entry, give the entry's ID in earlier_entry or later_entry, and otherwise set \
-them to null. Several pieces can carry on at one break, such as the main text and a \
+it starts on the page after the break in later_item. Only continue_entry names list \
+entries. For it, give the entry's ID in earlier_entry when the piece ends in a list \
+entry, and in later_entry when it starts in one. Every other join sets both to null. \
+Several pieces can carry on at one break, such as the main text and a \
 footnote. An item or entry ends at most one piece and starts at most one.
 
 Joins. Give each piece the join that says how it carries on:
@@ -91,7 +92,8 @@ last entry of a list or a text item to the first entry of a list or a text item.
 text_join, and the entry at each end that is a list.
 - new_entry: a list carries on with a new entry, which starts in a list on the page \
 after the break. It ends in the list on the page before the break, or in a text item \
-when that page's part of the list was extracted as text, such as its first entry.
+when that page's part of the list was extracted as text, such as its first entry. \
+Set earlier_entry and later_entry to null.
 - append_rows: a table carries on with new rows. Set repeated_header_rows and \
 continuing_cells.
 - merge_split_row: a table carries on, and the break cuts its last row on the page \
@@ -129,9 +131,12 @@ ends on a line that stops short, with room left on that line for the next word o
 character, ends its paragraph, so the paragraph does not carry on across the break, \
 even when the page after the break shows no other sign of a new paragraph. Judge that \
 room against the other lines of the same text on the page before the break, not \
-against the page after the break, whose lines may run wider. An entry that is \
-complete on the page before the break, followed by an entry with its own new number, \
-is a new entry: use new_entry, not continue_entry.
+against the page after the break, whose lines may run wider. A printed number or \
+bullet starts a new entry, after a lead-in as after another entry, so no text carries \
+on into an entry with its own number or bullet. An entry that is complete on the page \
+before the break, followed by an entry with its own new number, is a new entry: use \
+new_entry, not continue_entry. A lead-in that introduces a list, even one that ends \
+with a colon, does not carry on into a first entry with its own number or bullet.
 
 Tables. A table on the page after the break is the same table when its columns \
 match, nothing outside the grid announces a new table between the start of the page \
@@ -352,7 +357,7 @@ def item_line(item: Item, page: PageFile) -> str:
     Returns
     -------
     str
-        Its ID, kind, role, label, container, caption target and box on the grid,
+        Its ID, kind, role, label, container, caption targets and box on the grid,
         then the content fields its kind fills, and any other content field that is
         set, as the page file has them. A figure gives its description, its text
         and the table cell it is shown in.
@@ -468,7 +473,7 @@ def judge_instructions(context: BreakContext) -> str:
         "everything it needs.\n\n"
         f"{VERDICT_RULES}\n\n"
         "Your answer is checked by code for consistency, and you will be told what "
-        "to fix if a check fails.\n\n"
+        "the checks found if one fails.\n\n"
         f"{survey_hints(context)}"
     )
     return with_user_instructions(

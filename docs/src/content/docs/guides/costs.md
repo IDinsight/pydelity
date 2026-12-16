@@ -80,13 +80,15 @@ Projection cost estimate: about $0.09 (up to 3 requests to anthropic:claude-opus
 The survey's estimate counts the PDF's pages and the text sent with it. Page
 extraction's counts each page's image, the images of the neighboring pages its
 requests show (`advanced.extraction.neighbor_pages`), and the text sent with
-each page, for the pages that will be extracted: the selected pages without a
-saved page file that still fits, or every selected page with `overwrite`.
-Page-break verification's counts two page images and both pages' items for each
-break that will be judged: the breaks without a saved verdict that still fits,
-or every break with `overwrite`. With the verifier on, a break whose saved
-verdict has no second judgment counts only the verifier's request. A break where
-a page has no content items needs no request and costs nothing.
+each page, the stored characters of a page that gets a
+[spelling guide](../page-extraction/#the-spelling-guide) included, for the pages
+that will be extracted: the selected pages without a saved page file that still
+fits, or every selected page with `overwrite`. Page-break verification's counts
+two page images and both pages' items for each break that will be judged: the
+breaks without a saved verdict that still fits, or every break with `overwrite`.
+With the verifier on, a break whose saved verdict has no second judgment counts
+only the verifier's request. A break where a page has no content items needs no
+request and costs nothing.
 
 Assembly's estimate counts the requests with no saved answer to reuse: each
 decision and chain with its page images, the outline with the whole PDF, and the

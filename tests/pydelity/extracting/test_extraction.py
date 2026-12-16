@@ -23,9 +23,11 @@ import pytest
 # Package Library
 import pydelity
 
+from pydelity.config.loading import resolve_config
 from pydelity.errors import ExtractionError, ProviderError, PydelityWarning
+from pydelity.extracting.extraction import page_context as make_page_context
 from pydelity.extracting.prompts import extract_page, verify_page
-from pydelity.extracting.rendering import PdfWorker
+from pydelity.extracting.rendering import RENDERING_SETTINGS, PdfWorker
 from pydelity.extracting.schemas import (
     AnswerItem,
     PageAnswer,
@@ -33,6 +35,8 @@ from pydelity.extracting.schemas import (
     PageFile,
     PageRepeatedLine,
 )
+from pydelity.extracting.text_layer import PageText, StoredLine, guide_lines
+from pydelity.extracting.validators import check_form_fields
 from pydelity.surveying.schemas import Angle, FormField
 from tests.fixtures.mock_providers import MockProviders, RecordedRequest
 
@@ -41,6 +45,9 @@ _CODE = "def total(values):\n    return sum(values)  # all of them"
 
 # How the label of a neighboring page's image ends.
 _CONTEXT_ONLY = "It is for context only, and nothing from it goes in the answer."
+
+# How the spelling guide's paragraph opens in the rules of a page that sends a guide.
+_GUIDE_RULES = "Spelling guide. The page's stored lines come with the page"
 
 # The running header at the top of every text page.
 _HEADER = "Quarterly Notice Header"
@@ -74,6 +81,12 @@ _IMAGES_ENDINGS = {
 # The sentence that tells both page extraction models what decides an item's kind.
 _KIND_RULE = "An item's kind follows the rules above, never a label's description."
 
+# The spelling guide's sentence on a symbol the stored text lacks.
+_LACKING_SYMBOL_RULE = (
+    "A symbol the stored text lacks, such as a check box, an arrow or a star drawn as "
+    "a graphic, is still written, with the character the image shows."
+)
+
 # The rest of the paragraph on neighboring pages, after its first sentence.
 _NEIGHBORING_PAGES_REST = (
     "The text right before each image says which page it shows, and each image is "
@@ -105,6 +118,12 @@ _RETRY_FEEDBACK = re.compile(
     r"<pyai:retry_feedback>(.*?)</pyai:retry_feedback>", flags=re.DOTALL
 )
 
+# The sentence of the Text rule, which every page gets, on writing each symbol.
+_SYMBOL_RULE = (
+    "Write every symbol the image shows, with the character the image shows, such as "
+    "a check box, an arrow, a pointer or a star drawn as a graphic."
+)
+
 # The lines of each text page, below its header.
 _TEXT_LINES = (
     (
@@ -122,6 +141,14 @@ _TEXT_LINES = (
         "Mail it to the address shown below.",
         "Attach every page of the return.",
     ),
+)
+
+# The spelling guide section of the middle text page's requests: its header and lines
+# as the PDF stores them.
+_MIDDLE_PAGE_GUIDE = (
+    "Spelling guide from the PDF's stored text, which the image overrides. The page's "
+    "stored lines, in the order the PDF stores them, one JSON string per line:\n"
+    + "\n".join(json.dumps(line) for line in [_HEADER, *_TEXT_LINES[1]])
 )
 
 # The heading of the checks section in a page verifier's request.
@@ -581,6 +608,63 @@ def test_a_failed_page_stops_the_run_and_the_next_run_extracts_only_what_is_miss
     assert [page.page_index for page in result.pages] == [0, 1, 2]
 
 
+def test_a_form_field_with_no_width_or_height_is_left_out_of_the_page_context(
+    mock_providers: Callable[..., MockProviders],
+    no_page_text: PageText,
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """A form field that cannot be seen is left out of the request and of the hint.
+
+    The survey's facts give the first page a visible field, a field with no width
+    and a field with no height. The page's context, and so the request's list of
+    fields, holds only the visible one. The ``form_fields`` hint on an answer with
+    no field items names the visible field alone.
+    """
+
+    pdf = _text_pdf()
+    mock_providers(answers=[_survey_answer(profile_labels)])
+    survey = pydelity.survey(pdf, output_dir="out")
+    visible = FormField.model_validate(
+        {
+            "bbox": (100.0, 100.0, 300.0, 120.0),
+            "checked": None,
+            "name": "city",
+            "options": [],
+            "page_index": 0,
+            "type": "text",
+            "value": "Springfield",
+        }
+    )
+    narrow = visible.model_copy(update={"bbox": (400.0, 100.0, 400.0, 120.0)})
+    flat = visible.model_copy(update={"bbox": (100.0, 200.0, 300.0, 200.0)})
+    facts = survey.facts.model_copy(
+        update={
+            "form_fields": [
+                visible,
+                narrow.model_copy(update={"name": "narrow"}),
+                flat.model_copy(update={"name": "flat"}),
+            ]
+        }
+    )
+
+    context = make_page_context(
+        config=resolve_config(pdf=pdf, settings={"output_dir": "out"}),
+        page_index=0,
+        survey=survey.model_copy(update={"facts": facts}),
+    )
+
+    assert context.form_fields == [visible]
+    fields = extract_page(context, guide=[]).user_message.split("\n\n")[2]
+    assert [line.split(",")[0] for line in fields.splitlines()[1:]] == ['- "city"']
+    differences = check_form_fields(
+        PageAnswer(column_order=None, containers=[], items=[]), context, no_page_text
+    )
+    assert [difference.message for difference in differences] == [
+        "form_fields: the form field 'city' is on the page 1 time(s), but 0 field "
+        "item(s) name it in fillable_name"
+    ]
+
+
 def test_a_model_that_never_answers_in_the_format_fails_its_page(
     mock_providers: Callable[..., MockProviders],
     profile_labels: list[dict[str, object]],
@@ -620,8 +704,8 @@ def test_a_one_page_pdf_s_prompts_name_only_its_own_image_at_any_count(
     context = page_context(neighbor_pages=neighbor_pages)
     empty = PageAnswer(column_order=None, containers=[], items=[])
 
-    extractor = extract_page(context)
-    verifier = verify_page(context, answer=empty, differences={}, failures={})
+    extractor = extract_page(context, guide=[])
+    verifier = verify_page(context, answer=empty, differences={}, failures={}, guide=[])
 
     for prompts in (extractor, verifier):
         assert prompts.user_message.endswith(f"\n\n{_IMAGES_LINE}")
@@ -813,6 +897,7 @@ def test_a_page_no_verifier_reviewed_keeps_its_extraction_and_lists_each_differe
         ("form_fields", 0),
         ("text_dropped", 1),
         ("text_added", 1),
+        ("text_outside_box", 0),
         ("images_dropped", 0),
     ]
     assert [(issue.check, issue.message) for issue in page.issues] == [
@@ -834,6 +919,123 @@ def test_a_page_no_verifier_reviewed_keeps_its_extraction_and_lists_each_differe
         if "review issues" in text and "index 0" in text
     ]
     assert ", 2 review issues, no verifier; " in logged
+
+
+def test_a_page_s_rules_name_the_spelling_guide_only_when_it_sends_guide_lines(
+    page_context: Callable[..., PageContext],
+) -> None:
+    """Both page prompts have the guide's rules only when the page sends guide lines.
+
+    The setting is on and the text layer is good. A page whose stored line keeps its
+    letters sends that line as its guide, and both prompts' rules hold the guide's
+    paragraph, which says that a symbol the stored text lacks is still written. The
+    rule to write every symbol the image shows is stated once, in the Text rule. A
+    page whose only stored line holds characters the guide leaves out sends no line,
+    and both prompts get the rules of a run with the setting off, which never name
+    the guide.
+    """
+
+    empty = PageAnswer(column_order=None, containers=[], items=[])
+
+    def instructions(context: PageContext, *, guide: list[str]) -> list[str]:
+        """Give the extractor's and the verifier's instructions for one page."""
+
+        return [
+            extract_page(context, guide=guide).system_message,
+            verify_page(
+                context, answer=empty, differences={}, failures={}, guide=guide
+            ).system_message,
+        ]
+
+    def one_line(text: str) -> PageText:
+        """Give a text layer that stores one line."""
+
+        line = StoredLine(box=(100, 100, 400, 130), text=text)
+        return PageText(furniture={}, images=(), lines=(line,))
+
+    context = page_context()
+    readable = guide_lines(one_line("Total due"), context=context)
+    unreadable = guide_lines(one_line("�\u0007  "), context=context)
+    guide_off = instructions(page_context(spelling_guide=False), guide=[])
+
+    assert (readable, unreadable) == (["Total due"], [])
+    for system in instructions(context, guide=readable):
+        (text_rule,) = [p for p in system.split("\n\n") if p.startswith("Text. ")]
+        assert system.count(_GUIDE_RULES) == 1
+        assert system.count(_LACKING_SYMBOL_RULE) == 1
+        assert system.count("Write every symbol the image shows") == 1
+        assert _SYMBOL_RULE in text_rule
+    assert instructions(context, guide=unreadable) == guide_off
+    assert all("spelling guide" not in system.casefold() for system in guide_off)
+
+
+def test_a_page_with_no_guide_lines_gets_the_rule_to_write_every_drawn_symbol(
+    page_context: Callable[..., PageContext],
+) -> None:
+    """A scanned page's prompts say to write each symbol drawn as a graphic.
+
+    The spelling guide is on and the page has no text layer, as on a scan, so its
+    requests send no guide lines. The Text rule of the extractor's and the verifier's
+    instructions says once to write every symbol the image shows, naming a pointer
+    among the drawn symbols, and the rule to ignore drawn lines stays.
+    """
+
+    context = page_context(text_quality="none")
+    empty = PageAnswer(column_order=None, containers=[], items=[])
+    extractor = extract_page(context, guide=[]).system_message
+    verifier = verify_page(
+        context, answer=empty, differences={}, failures={}, guide=[]
+    ).system_message
+
+    for system in (extractor, verifier):
+        (text_rule,) = [p for p in system.split("\n\n") if p.startswith("Text. ")]
+        assert _SYMBOL_RULE in text_rule
+        assert system.count("Write every symbol the image shows") == 1
+        assert "Ignore drawn lines and rules" in system
+        assert _GUIDE_RULES not in system
+
+
+def test_a_page_with_no_text_layer_gets_the_rules_used_with_the_spelling_guide_off(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """A page whose text layer is rated none gets the guide-off rules.
+
+    The spelling guide is on, as by default, and the blank page stores no text, so
+    its requests send no guide lines. On OpenAI, the extraction model's and the
+    verifier's instructions are those of a run with the setting off, and neither
+    names the spelling guide.
+    """
+
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels, artifacts=[])],
+        page_answers={0: {"extractor": _figure_page(answer_item), "verifier": _PASSED}},
+    )
+
+    (page,) = pydelity.extract(
+        _blank_pdf(pages=1),
+        advanced={"extraction": {"verify": True}},
+        model="openai:gpt-6.2-astra",
+        output_dir="out",
+    )
+
+    context = page.inputs.context
+    assert (context.spelling_guide, context.text_quality) == (True, "none")
+    guide_off = context.model_copy(update={"spelling_guide": False})
+    empty = PageAnswer(column_order=None, containers=[], items=[])
+    expected = {
+        "extractor": extract_page(guide_off, guide=[]).system_message,
+        "verifier": verify_page(
+            guide_off, answer=empty, differences={}, failures={}, guide=[]
+        ).system_message,
+    }
+    requests = [r for r in mock.requests if r.agent in expected]
+    assert [request.agent for request in requests] == ["extractor", "verifier"]
+    for request in requests:
+        instructions = _instructions(request, provider="openai")
+        assert instructions == expected[str(request.agent)]
+        assert "spelling guide" not in instructions.casefold()
 
 
 @pytest.mark.parametrize("verify", [False, True], ids=["no_verifier", "passed"])
@@ -901,6 +1103,63 @@ def test_a_picture_left_out_of_a_table_is_listed_or_shown_to_the_verifier(
         ] == [("images_dropped", "p0000-001", 0, "extraction", difference)]
 
 
+def test_a_verifier_correction_repeating_a_non_strict_failure_is_not_used_or_resent(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """A correction that repeats only a failure a page could cause stops the retries.
+
+    With the verifier on and two retries, the verifier's correction gives two lines
+    the same box on every answer, which fails ``boxes`` and is not strict. The first
+    correction goes back with that failure. The second gives it again, so it is not
+    sent back again, with a retry left. A correction that fails a check is not
+    applied, so the extraction is kept and the correction's failure is recorded.
+    """
+
+    extraction = _text_answer(answer_item, lines=_TEXT_LINES[0])
+    corrected = _text_answer(answer_item, lines=_TEXT_LINES[0])
+    items = corrected["items"]
+    assert isinstance(items, list)
+    items[2]["box"] = items[1]["box"]
+    verdict = {
+        "corrected": corrected,
+        "passed": False,
+        "problems": [
+            {
+                "category": "other",
+                "description": "The boxes look off.",
+                "item_ref": None,
+            }
+        ],
+    }
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels)],
+        page_answers={0: {"extractor": extraction, "verifier": verdict}},
+    )
+
+    (page,) = pydelity.extract(
+        _text_pdf(),
+        advanced={"extraction": {"verify": True}},
+        output_dir="out",
+        pages="1",
+    )
+
+    agents = [agent for _, agent in _page_requests(mock)[1:]]
+    assert agents == ["extractor", "verifier", "verifier"]
+    verification = page.verification
+    assert verification is not None
+    assert verification.correction_applied is False
+    assert [
+        (result.name, result.attempts) for result in verification.correction_failures
+    ] == [("boxes", 2)]
+    assert len({tuple(item.bbox) for item in page.items}) == len(page.items)
+    assert all(check.passed for check in page.checks)
+    verifier = [request for request in mock.requests if request.agent == "verifier"]
+    (retry,) = _retry_messages(verifier[-1])
+    assert "items 't0', 't1' have the same box" in retry
+
+
 def test_an_answer_becomes_a_page_file_with_ids_points_and_links(
     answer_item: Callable[..., AnswerItem],
     mock_providers: Callable[..., MockProviders],
@@ -949,7 +1208,7 @@ def test_an_answer_becomes_a_page_file_with_ids_points_and_links(
         ),
         answer_item(
             box=[150, 610, 850, 650],
-            caption_of="f1",
+            caption_of=["f1"],
             container="c1",
             label="Caption",
             ref="cap",
@@ -1023,7 +1282,7 @@ def test_an_answer_becomes_a_page_file_with_ids_points_and_links(
         ("p0000-c01", [73.44, 182.16, 538.56, 530.64])
     ]
     assert (figure.container, caption.container) == ("p0000-c01", "p0000-c01")
-    assert caption.caption_of == figure.id
+    assert caption.caption_of == [figure.id]
     assert table.table is not None
     assert table.table.rows[0][0].row_span == 2
     assert code.text == _CODE
@@ -1045,10 +1304,11 @@ def test_an_answer_failing_a_check_is_sent_back_then_kept_with_its_failure_liste
     """Only a check failure sends an answer back, and the last answer is kept.
 
     The extraction gives an item a label not in the profile and leaves out the
-    page's last line, on every attempt. Each retry message names the label failure
-    and nothing of the hint difference or the page's stored text. After the check
-    retries the extraction is kept and the run completes. The label failure is a
-    review issue with or without the verifier. The left-out line is one only when no
+    page's last line, on every attempt. The label failure is strict, so each retry
+    message names it among the problems to fix and nothing of the hint difference or
+    the page's stored text. After the check retries the extraction is kept and the
+    run completes. The label failure is a review issue with or without the verifier,
+    marked as left when retries ran out. The left-out line is one only when no
     verifier passed the page, and the page file's hints keep it either way.
     """
 
@@ -1078,6 +1338,7 @@ def test_an_answer_failing_a_check_is_sent_back_then_kept_with_its_failure_liste
     assert len(retries) == 2
     assert all(
         "labels: item 't1' has the label 'Sidebar'" in message
+        and r"even where your answer matches the page:\n- labels: item 't1'" in message
         and "text_dropped" not in message
         and all(line not in message for line in [_HEADER, *lines])
         for message in retries
@@ -1097,12 +1358,57 @@ def test_an_answer_failing_a_check_is_sent_back_then_kept_with_its_failure_liste
     assert [hint.name for hint in page.hints if hint.differences] == ["text_dropped"]
     listed = [issue.check for issue in page.issues]
     assert listed == (["labels"] if verify else ["labels", "text_dropped"])
-    assert page.issues[0].item_id == "p0000-003"
+    assert (page.issues[0].item_id, page.issues[0].left_because) == (
+        "p0000-003",
+        "retries_ran_out",
+    )
     assert result.record.review == page.issues
     if verify:
         checks, hints = _verifier_sections(mock)
         assert [line.split(":")[0] for line in checks] == ["- labels"]
         assert [line.split(":")[0] for line in hints] == ["- text_dropped"]
+
+
+def test_an_answer_giving_a_non_strict_failure_again_is_kept_with_a_retry_left(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """An answer that repeats only a failure a page could cause is kept after one retry.
+
+    The extraction gives two lines the same box on every attempt, which fails
+    ``boxes``, and that failure is not strict. The first answer goes back with the
+    failure among the problems to check against the page. The second answer gives it
+    again, so it is kept with a retry left, and its review issue is marked as kept by
+    the model.
+    """
+
+    extraction = _text_answer(answer_item, lines=_TEXT_LINES[0])
+    items = extraction["items"]
+    assert isinstance(items, list)
+    items[2]["box"] = items[1]["box"]
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels)],
+        page_answers={0: {"extractor": extraction}},
+    )
+
+    result = pydelity.run(_text_pdf(), output_dir="out", pages="1", pause=False)
+
+    extractor_requests = [r for r in mock.requests if r.agent == "extractor"]
+    assert len(extractor_requests) == 2
+    (retry,) = _retry_messages(extractor_requests[-1])
+    assert "Check each of these problems against the page." in retry
+    assert "items 't0', 't1' have the same box" in retry
+    assert "Fix each of these problems" not in retry
+    (page,) = result.pages
+    assert [
+        (check.name, check.attempts) for check in page.checks if not check.passed
+    ] == [("boxes", 2)]
+    assert [
+        (issue.check, issue.left_because)
+        for issue in page.issues
+        if issue.check == "boxes"
+    ] == [("boxes", "model_kept")]
 
 
 def test_an_inconsistent_survey_still_gives_every_page_a_context(
@@ -1182,8 +1488,8 @@ def test_both_page_prompts_say_an_item_s_kind_follows_the_rules_not_a_label(
     context = page_context()
     empty = PageAnswer(column_order=None, containers=[], items=[])
 
-    extractor = extract_page(context)
-    verifier = verify_page(context, answer=empty, differences={}, failures={})
+    extractor = extract_page(context, guide=[])
+    verifier = verify_page(context, answer=empty, differences={}, failures={}, guide=[])
 
     for prompts in (extractor, verifier):
         system = prompts.system_message
@@ -1211,10 +1517,13 @@ def test_each_page_request_sends_its_page_between_its_neighbors_and_own_instruct
     image, then a label and the image of the page after, each image upright as page
     extraction renders that page. Each label names its page and says it is for
     context only, and the text ends by naming the page's own image. No PDF and no
-    page's stored text lines are sent, and each request is answered as the middle
-    page's. Both requests give the writing direction as what the survey found, and
-    the running header, with the survey's finding that it is page furniture, under
-    a heading that calls it a hint the image overrides. Page extraction's
+    neighboring page's stored text lines are sent. The page's own stored lines, which
+    its readable text layer lets through, come after the hints as a spelling guide,
+    one JSON string per line in stored order, and both models' rules end with the
+    guide's paragraph. Each request is answered as the middle page's. Both requests
+    give the writing direction as what the survey found, and the running header,
+    with the survey's finding that it is page furniture, under a heading that calls
+    it a hint the image overrides. Page extraction's
     instructions, with their rules on the neighboring pages and on a box that
     carries on, go to the extraction model and the verifier only, and the survey's
     to the survey only. Anthropic requests ask for the answer as JSON in the
@@ -1298,17 +1607,16 @@ def test_each_page_request_sends_its_page_between_its_neighbors_and_own_instruct
         assert "When a box or table carries on from or onto a neighboring page" in (
             instructions
         )
+        assert instructions.count(_GUIDE_RULES) == 1
+        assert f"\n\n{_MIDDLE_PAGE_GUIDE}\n\n" in hints
         assert "Margin notes are content." not in sent
         for line in [*_TEXT_LINES[0], *_TEXT_LINES[2]]:
             assert line not in sent
-    for line in _TEXT_LINES[1]:
-        assert line not in json.dumps(extractor.body, ensure_ascii=False)
-        assert (
-            line
-            not in _user_text(verifier, provider=provider).split(
-                "The extraction to review:"
-            )[0]
-        )
+    assert (
+        _user_text(verifier, provider=provider)
+        .split("The extraction to review:")[0]
+        .endswith(f"\n\n{_MIDDLE_PAGE_GUIDE}\n\n")
+    )
     survey_instructions = _instructions(survey, provider=provider)
     assert "Margin notes are content." in survey_instructions
     assert "Stamps are content." not in json.dumps(survey.body)
@@ -1334,6 +1642,49 @@ def test_each_page_request_sends_its_page_between_its_neighbors_and_own_instruct
             )
     if provider == "openai":
         assert json.dumps(extractor.body).count('"detail": "original"') == 3
+
+
+def test_each_page_request_with_the_spelling_guide_off_sends_no_stored_lines(
+    answer_item: Callable[..., AnswerItem],
+    mock_providers: Callable[..., MockProviders],
+    profile_labels: list[dict[str, object]],
+) -> None:
+    """With the spelling guide off, a readable page's requests carry none of its lines.
+
+    The middle page of three has a good text layer, and the setting turns the guide
+    off. Neither the extraction model's request nor the verifier's sends the page's
+    stored lines, and neither prompt says anything of a spelling guide. The running
+    header still comes as a repeated line, and the page file records the setting in
+    the page's context.
+    """
+
+    mock = mock_providers(
+        answers=[_survey_answer(profile_labels)],
+        page_answers={
+            1: {
+                "extractor": _text_answer(answer_item, lines=_TEXT_LINES[1]),
+                "verifier": _PASSED,
+            }
+        },
+    )
+
+    (page,) = pydelity.extract(
+        _text_pdf(),
+        advanced={"extraction": {"spelling_guide": False, "verify": True}},
+        output_dir="out",
+        pages="2",
+    )
+
+    requests = [r for r in mock.requests if r.agent in {"extractor", "verifier"}]
+    assert [request.agent for request in requests] == ["extractor", "verifier"]
+    assert page.inputs.context.spelling_guide is False
+    for request in requests:
+        text = _user_text(request, provider="anthropic")
+        sent = text.split("The extraction to review:")[0]
+        instructions = _instructions(request, provider="anthropic")
+        assert "spelling guide" not in f"{instructions}\n{sent}".casefold()
+        assert f'- R1: "{_HEADER}", page furniture' in sent
+        assert all(line not in sent for line in _TEXT_LINES[1])
 
 
 @pytest.mark.parametrize(
@@ -1433,9 +1784,11 @@ def test_each_request_shows_the_neighboring_pages_the_setting_asks_for(
             )
             empty = PageAnswer(column_order=None, containers=[], items=[])
             at_one = (
-                extract_page(context)
+                extract_page(context, guide=[])
                 if request.agent == "extractor"
-                else verify_page(context, answer=empty, differences={}, failures={})
+                else verify_page(
+                    context, answer=empty, differences={}, failures={}, guide=[]
+                )
             ).system_message
             assert _NEIGHBORING_PAGES_ONE in at_one
             assert "Neighboring pages." not in instructions
@@ -1564,8 +1917,8 @@ def test_page_prompts_give_what_the_pdf_and_the_survey_say_as_hints(
     )
     empty = PageAnswer(column_order=None, containers=[], items=[])
 
-    extractor = extract_page(context)
-    verifier = verify_page(context, answer=empty, differences={}, failures={})
+    extractor = extract_page(context, guide=[])
+    verifier = verify_page(context, answer=empty, differences={}, failures={}, guide=[])
 
     page, repeated, fields, images = extractor.user_message.split("\n\n")
     assert page == (
@@ -1600,7 +1953,7 @@ def test_page_prompts_give_what_the_pdf_and_the_survey_say_as_hints(
         ] == []
     assert extractor.system_message.endswith(
         "Your answer is checked by code for form and consistency, and you will be "
-        "told what to fix if a check fails."
+        "told what the checks found if one fails."
     )
     assert "a correction need not agree with the hints" in verifier.system_message
 
@@ -1664,7 +2017,9 @@ def test_the_same_answer_gives_the_same_items_and_containers_again(
 ) -> None:
     """Extracting a page again from the same answer writes the same items exactly.
 
-    The figure's crop is cut from the page each time and named after its item.
+    The figure's crop is cut from the page each time and named after its item. It
+    reaches the crop margin beyond the figure's box on each side, while the stored
+    box stays as the answer gave it.
     """
 
     pdf = _blank_pdf(pages=1)
@@ -1713,7 +2068,16 @@ def test_the_same_answer_gives_the_same_items_and_containers_again(
         "p0000-002.png"
     ]
     crop = pymupdf.Pixmap(first[1])
-    assert crop.width == pytest.approx(700 / 1000 * 612 * 200 / 72, abs=2)
+    margin = RENDERING_SETTINGS.crop_margin_pt
+    assert margin == 12
+    assert crop.width == pytest.approx(
+        (700 / 1000 * 612 + 2 * margin) * 200 / 72, abs=2
+    )
+    assert crop.height == pytest.approx(
+        (350 / 1000 * 792 + 2 * margin) * 200 / 72, abs=2
+    )
+    (figure,) = [item for item in json.loads(first[0])[0] if item["kind"] == "figure"]
+    assert figure["bbox"] == pytest.approx([91.8, 198.0, 520.2, 475.2])
 
 
 @pytest.mark.parametrize(

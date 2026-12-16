@@ -5,18 +5,24 @@ and the page's profile. Labels fit the profile, each item holds the content its 
 needs and has a language when it holds text, a figure shown in a table cell names a
 cell of a table item on the page, boxes are well formed and on the page, no two items
 share a box, and containers and captions point at real items. While retries remain,
-an answer that fails a check is sent back to the model.
+an answer that fails a check is sent back to the model, unless the retry rule in
+`pydelity.utils.check_retries` keeps it.
 
 The hints compare the answer with what code measured or the survey found about the
 page. They compare the reading order with the writing direction the survey found,
 the page furniture the survey found with items of role artifact, and the page's
 fillable form fields with its field items. On a page with a readable text layer, two
 more hints compare the items' text with it, as runs of three characters, to find
-text the answer dropped or added in any script. The last hint lists the images the
-PDF places inside a table that no figure item covers. These measurements can be
-wrong, and the model's reading of the page image decides. A hint difference never
-sends an answer back. The page file records it, and the review list shows it unless a
-verifier passed the page or its correction was kept.
+text the answer dropped or added in any script. A third finds text items whose box
+holds little of the stored text that matches them, since each stored line has a box
+on the page. A piece of the answer's text with a
+part in parentheses, such as a word followed by its ruby reading, is compared either
+whole or with each part in parentheses on its own, whichever matches the text layer
+better, since a PDF can store a reading as a line of its own. The last hint lists the
+images the PDF places inside a table that no figure item covers. These measurements
+can be wrong, and the model's reading of the page image decides. A hint difference
+never sends an answer back. The page file records it, and the review list shows it
+unless a verifier passed the page or its correction was kept.
 
 The checks and hints use positions, names, Unicode forms and values only, never word
 lists, and assume no writing direction other than the page's own. Each returns every
@@ -26,9 +32,13 @@ message and in ``details["item_ref"]``.
 """
 
 # Standard Library
+import math
+import re
+
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from itertools import pairwise
+from typing import NamedTuple
 
 # Package Library
 from pydelity.config.schemas import is_language_tag
@@ -43,7 +53,12 @@ from pydelity.extracting.schemas import (
     Table,
     TextComparison,
 )
-from pydelity.extracting.text_layer import PageText, comparison_form, trigrams
+from pydelity.extracting.text_layer import (
+    PageText,
+    StoredLine,
+    comparison_form,
+    trigrams,
+)
 from pydelity.review import (
     CheckFailure,
     ExtractionCheckName,
@@ -51,6 +66,8 @@ from pydelity.review import (
     ReviewIssue,
 )
 from pydelity.surveying.schemas import Direction, FormField, ItemKind, ItemRole, Label
+from pydelity.utils.check_retries import failure_groups
+from pydelity.utils.text import starts_with_bullet
 
 # How far outside the 0-1000 grid a box may reach, in grid units, before it counts as
 # off the page.
@@ -110,12 +127,35 @@ _MARKED_FIELD_TYPES = frozenset({"checkbox", "radio"})
 # of five letters or digits has three.
 _MIN_TRIGRAMS = 3
 
+# A numbered list marker at the start of a line: up to three digits or one letter,
+# then "." or ")", optionally opened by "(", then whitespace, such as "1.", "12)" and
+# "(b)".
+_NUMBERED_MARKER = re.compile(r"\(?(?:\d{1,3}|[^\W\d_])[.)]\s")
+
 # The profile's catch-all label, which every profile has.
 _OTHER_LABEL = "other"
+
+# A part of a line in parentheses, ASCII or full-width, with no parentheses inside it.
+_PARENTHESIZED = re.compile(r"\(([^()]*)\)|\uff08([^\uff08\uff09]*)\uff09")
 
 # Checks an answer, or compares it with a hint, using the page's context and its text
 # layer, and returns every failure or difference found.
 type Check = Callable[[PageAnswer, PageContext, PageText], list[CheckFailure]]
+
+
+class _Problem(NamedTuple):
+    """Something wrong with part of an answer, for a check failure.
+
+    Attributes
+    ----------
+    message
+        What is wrong.
+    strict
+        Whether its failure is strict, as `CheckFailure.strict` defines it.
+    """
+
+    message: str
+    strict: bool = True
 
 
 def _answer_lines(answer: PageAnswer) -> list[tuple[str, str]]:
@@ -150,25 +190,29 @@ def _answer_lines(answer: PageAnswer) -> list[tuple[str, str]]:
     return lines
 
 
-def _answer_trigrams(answer: PageAnswer) -> Counter[str]:
+def _answer_trigrams(answer: PageAnswer, stored: Counter[str]) -> Counter[str]:
     """Count the three-character runs of all of the answer's text.
 
     Parameters
     ----------
     answer
         The model's answer.
+    stored
+        The runs of the page's text layer, from `_stored_trigrams`, which decide how
+        each piece with a part in parentheses is read.
 
     Returns
     -------
     Counter[str]
         The runs of every item's text, entries, cells, field prompts and values,
-        figure text and formula text, each piece compared on its own.
+        figure text and formula text, each piece compared on its own and read as
+        `_piece_trigrams` decides.
     """
 
     total: Counter[str] = Counter()
     for item in answer.items:
         for piece in _item_text(item).split("\n"):
-            total += trigrams(comparison_form(piece))
+            total += _piece_trigrams(piece, stored=stored)
     return total
 
 
@@ -253,6 +297,60 @@ def _box_problem(box: Sequence[int]) -> str | None:
     if any(not low <= value <= high for value in box):
         return "reaches outside the page; values run from 0 to 1000"
     return None
+
+
+def _caption_problems(item: AnswerItem, *, roles: Mapping[str, ItemRole]) -> list[str]:
+    """List what is wrong with the items a caption names.
+
+    Parameters
+    ----------
+    item
+        The caption.
+    roles
+        Each item's role by ref, for the items on the page.
+
+    Returns
+    -------
+    list[str]
+        What is wrong: no items named, a ref named more than once, or refs that are
+        not items on the page, are captions or are the caption itself.
+
+    Examples
+    --------
+    >>> roles = {"c1": ItemRole.CAPTION, "t1": ItemRole.BODY, "t2": ItemRole.BODY}
+    >>> caption = AnswerItem.model_construct(caption_of=["t1", "t2"], ref="c1")
+    >>> _caption_problems(caption, roles=roles)
+    []
+    >>> caption = AnswerItem.model_construct(caption_of=["t1", "t1", "c1"], ref="c1")
+    >>> len(_caption_problems(caption, roles=roles))
+    2
+    """
+
+    if not item.caption_of:
+        return [
+            f"has caption_of {item.caption_of!r}, but it needs a list of the refs of "
+            "the items on this page it captions"
+        ]
+    problems = []
+    counts = Counter(item.caption_of)
+    repeated = [ref for ref, count in counts.items() if count > 1]
+    if repeated:
+        problems.append(
+            f"names {', '.join(map(repr, repeated))} more than once in caption_of. "
+            "Name each item once"
+        )
+    wrong = [
+        ref
+        for ref in counts
+        if ref == item.ref or roles.get(ref) in {None, ItemRole.CAPTION}
+    ]
+    if wrong:
+        problems.append(
+            f"names {', '.join(map(repr, wrong))} in caption_of, but caption_of may "
+            "name only items on this page that are not captions, and not the caption "
+            "itself"
+        )
+    return problems
 
 
 def _center(box: Sequence[int]) -> tuple[float, float]:
@@ -345,12 +443,44 @@ def _covers(box: Sequence[int], point: tuple[float, float]) -> bool:
     )
 
 
+def _distance(box: Sequence[int], point: tuple[float, float]) -> float:
+    """Measure how far a point lies outside a box.
+
+    Parameters
+    ----------
+    box
+        The box, as ``[x0, y0, x1, y1]`` on the grid.
+    point
+        The point on the grid.
+
+    Returns
+    -------
+    float
+        0 when the point is inside the box or on its edge, else the distance to the
+        nearest point of the box; infinite for a box without four values.
+
+    Examples
+    --------
+    >>> box = [100, 100, 300, 200]
+    >>> _distance(box, (200, 150)), _distance(box, (0, 100))
+    (0.0, 100.0)
+    """
+
+    if len(box) != 4:  # noqa: PLR2004 - a box has four values
+        return math.inf
+    x0, y0, x1, y1 = box
+    across = max(x0 - point[0], 0.0, point[0] - x1)
+    down = max(y0 - point[1], 0.0, point[1] - y1)
+    return math.hypot(across, down)
+
+
 def _failure(
     check: ExtractionCheckName | ExtractionHintName,
     message: str,
     *,
     context: PageContext,
     item_ref: str | None = None,
+    strict: bool = True,
 ) -> CheckFailure:
     """Make a failure or difference whose message starts with the check's name.
 
@@ -364,17 +494,22 @@ def _failure(
         The page's context, for its index.
     item_ref
         The ref of the item or container the problem is about, if one.
+    strict
+        Whether the failure is strict, as `CheckFailure.strict` defines it. False
+        for a hint difference.
 
     Returns
     -------
     CheckFailure
-        The failure, with the ref in ``details["item_ref"]``.
+        The failure, with the ref in ``details["item_ref"]`` and no ``left_because``.
     """
 
     return CheckFailure(
         details={"item_ref": item_ref},
+        left_because=None,
         message=f"{check}: {message}",
         page_index=context.page_index,
+        strict=strict,
     )
 
 
@@ -459,6 +594,26 @@ def _figure_cell_problem(
     return None
 
 
+def _found_share(runs: Counter[str], available: Counter[str]) -> float:
+    """Measure the share of some runs that are available.
+
+    Parameters
+    ----------
+    runs
+        The runs to look for.
+    available
+        The runs on the other side.
+
+    Returns
+    -------
+    float
+        The share of the runs found, from 0 to 1; 0 when there are no runs.
+    """
+
+    total = runs.total()
+    return (runs & available).total() / total if total else 0.0
+
+
 def _has_text(item: AnswerItem) -> bool:
     """Tell whether an item holds any text, and so needs a language.
 
@@ -475,6 +630,38 @@ def _has_text(item: AnswerItem) -> bool:
     """
 
     return bool(_item_text(item).strip())
+
+
+def _heading_and_list(text: str) -> bool:
+    r"""Tell whether a table cell's text holds a heading line followed by list lines.
+
+    Blank lines are skipped.
+
+    Parameters
+    ----------
+    text
+        The cell's text.
+
+    Returns
+    -------
+    bool
+        Whether a line that does not start with a list marker is followed directly
+        by at least two lines that do.
+
+    Examples
+    --------
+    >>> _heading_and_list("Safety\n- Wear gloves\n\n- Wash hands")
+    True
+    >>> _heading_and_list("Steps\n1. Mix\n(b) Pour"), _heading_and_list("- Mix\n- Pour")
+    (True, False)
+    """
+
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    marked = [_starts_with_marker(line) for line in lines]
+    return any(
+        not first and second and third
+        for first, second, third in zip(marked, marked[1:], marked[2:], strict=False)
+    )
 
 
 def _inside(inner: Sequence[int], outer: Sequence[int]) -> bool:
@@ -503,7 +690,7 @@ def _inside(inner: Sequence[int], outer: Sequence[int]) -> bool:
     )
 
 
-def _item_content_problems(item: AnswerItem) -> list[str]:
+def _item_content_problems(item: AnswerItem) -> list[_Problem]:
     """List what is wrong with an item's content for its kind.
 
     Parameters
@@ -513,42 +700,46 @@ def _item_content_problems(item: AnswerItem) -> list[str]:
 
     Returns
     -------
-    list[str]
-        What is wrong, such as a field its kind does not use being set.
+    list[_Problem]
+        What is wrong, such as a field its kind does not use being set. Each is
+        strict except two of a table's problems (see `_table_problems`).
     """
 
     used = _KIND_FIELDS[item.kind]
     problems = [
-        f"sets {name}, which a {item.kind} item does not use"
+        _Problem(f"sets {name}, which a {item.kind} item does not use")
         for name in _CONTENT_FIELDS
         if name not in used and getattr(item, name) is not None
     ]
     problems += [
-        f"has no {name}, which a {item.kind} item needs"
+        _Problem(f"has no {name}, which a {item.kind} item needs")
         for name in sorted(used)
         if getattr(item, name) is None
     ]
     if "text" in used and item.text is not None and not item.text.strip():
-        problems.append("has blank text")
+        problems.append(_Problem("has blank text"))
     if item.latex is not None and not item.latex.strip():
-        problems.append("has blank latex")
+        problems.append(_Problem("has blank latex"))
     if item.entries is not None:
         if not item.entries:
-            problems.append("is a list with no entries")
+            problems.append(_Problem("is a list with no entries"))
         if any(not entry.text.strip() or entry.level < 0 for entry in item.entries):
-            problems.append("has a list entry with blank text or a level below 0")
+            problems.append(
+                _Problem("has a list entry with blank text or a level below 0")
+            )
     if item.table is not None:
         problems += [
-            f"has a table that {problem}" for problem in _table_problems(item.table)
+            _Problem(f"has a table that {problem.message}", strict=problem.strict)
+            for problem in _table_problems(item.table)
         ]
     if item.figure is not None and not item.figure.description.strip():
-        problems.append("is a figure with a blank description")
+        problems.append(_Problem("is a figure with a blank description"))
     if (
         item.field is not None
         and item.field.field_type in _MARKED_FIELD_TYPES
         and item.field.checked is None
     ):
-        problems.append(f"is a {item.field.field_type} field without checked")
+        problems.append(_Problem(f"is a {item.field.field_type} field without checked"))
     return problems
 
 
@@ -636,7 +827,7 @@ def _language_problems(item: AnswerItem) -> list[str]:
 
 
 def _layer_trigrams(
-    text_lines: Sequence[str], answer_trigrams: Counter[str]
+    text_lines: Sequence[StoredLine], answer_trigrams: Counter[str]
 ) -> list[Counter[str]]:
     """Count each text-layer line's three-character runs, read the way that matches.
 
@@ -647,7 +838,7 @@ def _layer_trigrams(
     Parameters
     ----------
     text_lines
-        The page's text-layer lines.
+        The page's text-layer lines, with their grid boxes.
     answer_trigrams
         The runs of the answer's text, from `_answer_trigrams`.
 
@@ -659,7 +850,7 @@ def _layer_trigrams(
 
     counted = []
     for line in text_lines:
-        form = comparison_form(line)
+        form = comparison_form(line.text)
         forward, backward = trigrams(form), trigrams(form[::-1])
         found_forward = sum((forward & answer_trigrams).values())
         found_backward = sum((backward & answer_trigrams).values())
@@ -690,6 +881,50 @@ def _matching_labels(item: AnswerItem, labels: Sequence[Label]) -> list[Label]:
         and label.role == item.role
         and item.kind in label.kinds
     ]
+
+
+def _piece_trigrams(piece: str, *, stored: Counter[str]) -> Counter[str]:
+    """Count a piece of answer text's runs, read whole or split at its parentheses.
+
+    A piece with a part in parentheses, such as a word followed by its ruby reading,
+    has two forms. One is the whole piece. The other is the text outside the
+    parentheses, joined, and each part in parentheses on its own, so no run spans a
+    parenthesis. The split form is used when a larger share of its runs is in the
+    text layer, such as when the PDF stores the reading as a line of its own.
+    Otherwise, and for a piece with no parentheses, the whole piece is used, so no run
+    is counted twice.
+
+    Parameters
+    ----------
+    piece
+        One line of the answer's text.
+    stored
+        The runs of the page's text layer, from `_stored_trigrams`.
+
+    Returns
+    -------
+    Counter[str]
+        The runs of the form chosen.
+
+    Examples
+    --------
+    >>> stored = _stored_trigrams([StoredLine("Reiwa", (0, 0, 9, 9)),
+    ...     StoredLine("reading", (0, 9, 9, 18))])
+    >>> sorted(_piece_trigrams("Reiwa (reading)", stored=stored))
+    ['adi', 'din', 'ead', 'eiw', 'ing', 'iwa', 'rea', 'rei']
+
+    The whole piece would also have ``war`` and ``are``, which span the parenthesis.
+    The text layer has neither, so the split form is used.
+    """
+
+    whole = trigrams(comparison_form(piece))
+    parts = _split_at_parentheses(piece)
+    if len(parts) == 1:
+        return whole
+    split = sum((trigrams(comparison_form(part)) for part in parts), Counter())
+    if _found_share(split, stored) > _found_share(whole, stored):
+        return split
+    return whole
 
 
 def _place_cells(table: Table) -> tuple[list[int], list[str]]:
@@ -771,6 +1006,7 @@ def _review_issue(
         check=name,
         details=failure.details,
         item_id=item_ids.get(ref) if isinstance(ref, str) else None,
+        left_because=failure.left_because,
         message=failure.message,
         page_index=failure.page_index,
         step="extraction",
@@ -797,7 +1033,103 @@ def _shorten(text: str) -> str:
     return line[: _LINE_SHOWN_CHARS - 3] + "..."
 
 
-def _table_problems(table: Table) -> list[str]:
+def _split_at_parentheses(piece: str) -> list[str]:
+    """Split a line into its text outside parentheses and each part inside them.
+
+    Only parentheses that hold no other parentheses are split at, ASCII ``( )`` or
+    full-width (U+FF08 and U+FF09).
+
+    Parameters
+    ----------
+    piece
+        One line of text.
+
+    Returns
+    -------
+    list[str]
+        The text outside the parentheses, joined, then each part in parentheses in
+        order; just the piece when it has none.
+
+    Examples
+    --------
+    >>> _split_at_parentheses("Reiwa\uff08reading\uff09 era")
+    ['Reiwa era', 'reading']
+    >>> _split_at_parentheses("no parentheses")
+    ['no parentheses']
+    """
+
+    inside: list[str] = []
+
+    def _keep(match: re.Match[str]) -> str:
+        """Save the text in one pair of parentheses and drop the pair from the line.
+
+        Parameters
+        ----------
+        match
+            One pair of parentheses found by ``_PARENTHESIZED``, ASCII or
+            full-width.
+
+        Returns
+        -------
+        str
+            An empty string, so the pair and the text in it leave the line.
+        """
+
+        inside.append(match.group(1) or match.group(2) or "")
+        return ""
+
+    outside = _PARENTHESIZED.sub(_keep, piece)
+    return [outside, *inside] if inside else [piece]
+
+
+def _starts_with_marker(line: str) -> bool:
+    """Tell whether a line starts with a list marker followed by whitespace.
+
+    A list marker is one dash, punctuation mark or symbol
+    (`pydelity.utils.text.starts_with_bullet`), or a number or letter that
+    `_NUMBERED_MARKER` matches.
+
+    Parameters
+    ----------
+    line
+        The line, its leading whitespace already dropped.
+
+    Returns
+    -------
+    bool
+        Whether the line starts with a list marker.
+
+    Examples
+    --------
+    >>> [_starts_with_marker(line) for line in ["a) Mix", "(12) Pour", "Mix 2 cups"]]
+    [True, True, False]
+    """
+
+    return starts_with_bullet(line) or _NUMBERED_MARKER.match(line) is not None
+
+
+def _stored_trigrams(text_lines: Sequence[StoredLine]) -> Counter[str]:
+    """Count the runs of a page's text-layer lines, read forward and reversed.
+
+    Parameters
+    ----------
+    text_lines
+        The page's text-layer lines, with their grid boxes.
+
+    Returns
+    -------
+    Counter[str]
+        For each run, the larger of its counts in the lines read forward and in the
+        lines read reversed, since some PDFs store right-to-left text reversed.
+    """
+
+    forms = [comparison_form(line.text) for line in text_lines]
+    forward = sum((trigrams(form) for form in forms), Counter())
+    backward = sum((trigrams(form[::-1]) for form in forms), Counter())
+    return forward | backward
+
+
+def _table_problems(table: Table) -> list[_Problem]:
     """List what is wrong with a table's grid.
 
     Parameters
@@ -807,22 +1139,44 @@ def _table_problems(table: Table) -> list[str]:
 
     Returns
     -------
-    list[str]
+    list[_Problem]
         What is wrong: no rows, bad spans, rows of different widths, header rows
-        out of range, or no text in any cell.
+        out of range, no text in any cell, or, in a table of two or more columns, a
+        row that is one cell across every column holding a heading line followed by
+        list lines. The last two are not strict, since a page can print such a
+        table.
     """
 
     if not table.rows:
-        return ["has no rows"]
-    widths, problems = _place_cells(table)
+        return [_Problem("has no rows")]
+    widths, cell_problems = _place_cells(table)
+    problems = [_Problem(problem) for problem in cell_problems]
     if len(set(widths)) > 1:
-        problems.append(f"has rows covering different numbers of columns, {widths}")
+        problems.append(
+            _Problem(f"has rows covering different numbers of columns, {widths}")
+        )
     if not 0 <= table.header_rows <= len(table.rows):
         problems.append(
-            f"has header_rows {table.header_rows}, outside 0 to {len(table.rows)}"
+            _Problem(
+                f"has header_rows {table.header_rows}, outside 0 to {len(table.rows)}"
+            )
         )
     if not any(cell.text and cell.text.strip() for row in table.rows for cell in row):
-        problems.append("has no text in any cell")
+        problems.append(_Problem("has no text in any cell", strict=False))
+    columns = max(widths)
+    problems += [
+        _Problem(
+            f"has row {index + 1} as one cell across every column, holding a heading "
+            "line followed by list lines. A box whose content runs down the page as "
+            "headings and lists is a container, not a table",
+            strict=False,
+        )
+        for index, row in enumerate(table.rows)
+        if columns > 1
+        and len(row) == 1
+        and row[0].col_span >= columns
+        and _heading_and_list(row[0].text or "")
+    ]
     return problems
 
 
@@ -922,6 +1276,7 @@ def check_artifacts(
                 f"page furniture, at {shown}{f' and {more} more' if more > 0 else ''} "
                 "on the grid, and no item with role artifact covers it",
                 context=context,
+                strict=False,
             )
         )
     return failures
@@ -931,6 +1286,8 @@ def check_boxes(
     answer: PageAnswer, context: PageContext, page_text: PageText
 ) -> list[CheckFailure]:
     """Check that every box is well formed and on the page, and no two items share one.
+
+    The failure for items with the same box is not strict. The others are strict.
 
     Parameters
     ----------
@@ -976,6 +1333,7 @@ def check_boxes(
             f"{list(box)}; give each item its own box",
             context=context,
             item_ref=refs[1],
+            strict=False,
         )
         for box, refs in by_box.items()
         if len(refs) > 1
@@ -986,7 +1344,14 @@ def check_boxes(
 def check_captions(
     answer: PageAnswer, context: PageContext, page_text: PageText
 ) -> list[CheckFailure]:
-    """Check that each caption names the item it captions, and only captions do.
+    """Check that each caption names the items it captions, and only captions do.
+
+    A caption's ``caption_of`` lists at least one ref and each ref once, and names
+    only items on the page that are not captions, so not the caption itself. A table
+    or figure printed in parts can have each part named by one caption.
+
+    The failure for a caption that names no item is not strict. The others are
+    strict.
 
     Parameters
     ----------
@@ -1000,16 +1365,17 @@ def check_captions(
     Returns
     -------
     list[CheckFailure]
-        One failure per caption without a captioned item on the page, and per other
-        item that sets ``caption_of``.
+        For each caption, one failure when it names no item, one when it names a
+        ref more than once, and one when it names refs that are not items on the
+        page, are captions or are itself. One failure per other item that sets
+        ``caption_of``.
     """
 
     roles = {item.ref: item.role for item in answer.items}
     failures = []
     for item in answer.items:
-        target = item.caption_of
         if item.role != ItemRole.CAPTION:
-            if target is not None:
+            if item.caption_of is not None:
                 failures.append(
                     _failure(
                         "captions",
@@ -1020,20 +1386,18 @@ def check_captions(
                     )
                 )
             continue
-        if (
-            target is None
-            or target == item.ref
-            or roles.get(target) in {None, ItemRole.CAPTION}
-        ):
-            failures.append(
-                _failure(
-                    "captions",
-                    f"caption {item.ref!r} has caption_of {target!r}; it needs the ref "
-                    "of the item on this page it captions, which is not a caption",
-                    context=context,
-                    item_ref=item.ref,
-                )
+        # A caption whose caption_of names nothing has only that problem. It is not
+        # strict, since what a caption describes may not be an item on the page.
+        failures += [
+            _failure(
+                "captions",
+                f"caption {item.ref!r} {problem}",
+                context=context,
+                item_ref=item.ref,
+                strict=bool(item.caption_of),
             )
+            for problem in _caption_problems(item, roles=roles)
+        ]
     return failures
 
 
@@ -1041,6 +1405,9 @@ def check_containers(
     answer: PageAnswer, context: PageContext, page_text: PageText
 ) -> list[CheckFailure]:
     """Check that containers exist, do not nest in a loop, and hold what names them.
+
+    The failure for an item or container outside its container's box is not strict.
+    The others are strict.
 
     Parameters
     ----------
@@ -1074,15 +1441,21 @@ def check_containers(
             message = (
                 f"{thing} {ref!r} names the container {parent!r}, which does not exist"
             )
+            strict = True
         elif (
             _box_problem(box) is None
             and _box_problem(boxes[parent]) is None
             and not _inside(box, boxes[parent])
         ):
             message = f"{thing} {ref!r} lies outside its container {parent!r}"
+            strict = False
         else:
             continue
-        failures.append(_failure("containers", message, context=context, item_ref=ref))
+        failures.append(
+            _failure(
+                "containers", message, context=context, item_ref=ref, strict=strict
+            )
+        )
     failures += [
         _failure(
             "containers",
@@ -1101,7 +1474,13 @@ def check_content(
     """Check that refs are unique and each item holds the content its kind needs.
 
     A figure shown in a table cell names a table item on the page and a cell that
-    table has.
+    table has. A table of two or more columns fails when a row is one cell across
+    every column that holds a heading line followed directly by at least two lines
+    that start with list markers, since a box whose content runs down the page as
+    headings and lists is a container.
+
+    The failures for a table with no text in any cell and for such a row are not
+    strict. The others are strict.
 
     Parameters
     ----------
@@ -1138,9 +1517,10 @@ def check_content(
     failures += [
         _failure(
             "content",
-            f"item {item.ref!r} {problem}",
+            f"item {item.ref!r} {problem.message}",
             context=context,
             item_ref=item.ref,
+            strict=problem.strict,
         )
         for item in answer.items
         for problem in _item_content_problems(item)
@@ -1206,6 +1586,7 @@ def check_form_fields(
                     message,
                     context=context,
                     item_ref=items[0].ref if items else None,
+                    strict=False,
                 )
             )
     failures += [
@@ -1215,6 +1596,7 @@ def check_form_fields(
             "not have on this page",
             context=context,
             item_ref=item.ref,
+            strict=False,
         )
         for name, items in named.items()
         if name not in widgets
@@ -1269,6 +1651,7 @@ def check_images_dropped(
                 "that no figure item covers",
                 context=context,
                 item_ref=table.ref,
+                strict=False,
             )
             failure.details["box"] = list(image)
             failures.append(failure)
@@ -1411,6 +1794,7 @@ def check_reading_order(
                 "the survey found the page written top to bottom, but column_order "
                 "is null",
                 context=context,
+                strict=False,
             )
         )
     elif direction != "ttb" and answer.column_order is not None:
@@ -1420,6 +1804,7 @@ def check_reading_order(
                 f"column_order is {answer.column_order}, but the survey found the "
                 f"page written {_DIRECTION_NAMES[direction]}",
                 context=context,
+                strict=False,
             )
         )
 
@@ -1439,6 +1824,7 @@ def check_reading_order(
                     f"item {item.ref!r} {problem}, for the direction the survey found",
                     context=context,
                     item_ref=item.ref,
+                    strict=False,
                 )
             )
     return failures
@@ -1499,9 +1885,12 @@ def check_text_added(
     text_lines = page_text.lines
     if comparison_status(answer, context, text_lines) != "compared":
         return []
+    stored = _stored_trigrams(text_lines)
     answer_lines = _answer_lines(answer)
-    layer = sum(_layer_trigrams(text_lines, _answer_trigrams(answer)), Counter())
-    counted = [trigrams(comparison_form(line)) for _, line in answer_lines]
+    layer = sum(
+        _layer_trigrams(text_lines, _answer_trigrams(answer, stored)), Counter()
+    )
+    counted = [_piece_trigrams(line, stored=stored) for _, line in answer_lines]
     failures = []
     for index in _unmatched(counted, layer):
         ref, line = answer_lines[index]
@@ -1511,6 +1900,7 @@ def check_text_added(
             "page's text layer",
             context=context,
             item_ref=ref,
+            strict=False,
         )
         failure.details["line"] = line
         failures.append(failure)
@@ -1544,17 +1934,97 @@ def check_text_dropped(
     text_lines = page_text.lines
     if comparison_status(answer, context, text_lines) != "compared":
         return []
-    answer_trigrams = _answer_trigrams(answer)
+    answer_trigrams = _answer_trigrams(answer, _stored_trigrams(text_lines))
     layer = _layer_trigrams(text_lines, answer_trigrams)
     failures = []
     for index in _unmatched(layer, answer_trigrams):
         failure = _failure(
             "text_dropped",
-            f"the page's text layer has the line {_shorten(text_lines[index])!r}, "
+            f"the page's text layer has the line {_shorten(text_lines[index].text)!r}, "
             "which is not in the answer",
             context=context,
+            strict=False,
         )
-        failure.details["line"] = text_lines[index]
+        failure.details["line"] = text_lines[index].text
+        failures.append(failure)
+    return failures
+
+
+def check_text_outside_box(
+    answer: PageAnswer, context: PageContext, page_text: PageText
+) -> list[CheckFailure]:
+    """Find text items whose box holds little of the stored text that matches them.
+
+    This is a hint. It runs only when `comparison_status` is ``compared``. Each
+    text-layer line of at least three runs, read forward or reversed as the text
+    hints read it, matches the items of kind text that hold at least half of its
+    runs. It belongs to the matching item whose box is nearest the center of the
+    line's box, and to the earlier item on a tie. An item's share is the runs of
+    its lines whose center lies inside its box, edges included, over the runs of all
+    its lines. Items and lines with no match are never listed.
+
+    Parameters
+    ----------
+    answer
+        The model's answer.
+    context
+        The page's context, for its text quality.
+    page_text
+        The page's text layer, with each line's box on the grid.
+
+    Returns
+    -------
+    list[CheckFailure]
+        One difference per text item whose share is below half, in the answer's
+        order, with the item's ref and its share.
+    """
+
+    text_lines = page_text.lines
+    if comparison_status(answer, context, text_lines) != "compared":
+        return []
+    stored = _stored_trigrams(text_lines)
+    items = [item for item in answer.items if item.kind == ItemKind.TEXT and item.text]
+    held = [
+        sum(
+            (
+                _piece_trigrams(piece, stored=stored)
+                for piece in (item.text or "").split("\n")
+            ),
+            Counter(),
+        )
+        for item in items
+    ]
+    inside: Counter[int] = Counter()
+    total: Counter[int] = Counter()
+    layer = _layer_trigrams(text_lines, _answer_trigrams(answer, stored))
+    for line, runs in zip(text_lines, layer, strict=True):
+        matches = [
+            index
+            for index, item_runs in enumerate(held)
+            if _found_share(runs, item_runs) >= _FOUND_SHARE
+        ]
+        if runs.total() < _MIN_TRIGRAMS or not matches:
+            continue
+        center = _center(line.box)
+        distances = {index: _distance(items[index].box, center) for index in matches}
+        owner = min(matches, key=distances.__getitem__)
+        total[owner] += runs.total()
+        inside[owner] += runs.total() if distances[owner] == 0 else 0
+    failures = []
+    for index in sorted(total):
+        share = inside[index] / total[index]
+        if share >= _FOUND_SHARE:
+            continue
+        ref = items[index].ref
+        failure = _failure(
+            "text_outside_box",
+            f"item {ref!r} has a box that holds {share:.0%} of the stored text "
+            "matching its text, so the box may be on other content",
+            context=context,
+            item_ref=ref,
+            strict=False,
+        )
+        failure.details["share"] = round(share, 2)
         failures.append(failure)
     return failures
 
@@ -1567,6 +2037,7 @@ HINTS: dict[ExtractionHintName, Check] = {
     "form_fields": check_form_fields,
     "text_dropped": check_text_dropped,
     "text_added": check_text_added,
+    "text_outside_box": check_text_outside_box,
     "images_dropped": check_images_dropped,
 }
 
@@ -1597,7 +2068,7 @@ def compare_with_hints(
 
 
 def comparison_status(
-    answer: PageAnswer, context: PageContext, text_lines: Sequence[str]
+    answer: PageAnswer, context: PageContext, text_lines: Sequence[StoredLine]
 ) -> TextComparison:
     """Decide whether the answer's text can be compared with the text layer.
 
@@ -1608,7 +2079,7 @@ def comparison_status(
     context
         The page's context, for its measured text quality.
     text_lines
-        The page's text-layer lines.
+        The page's text-layer lines, with their grid boxes.
 
     Returns
     -------
@@ -1622,10 +2093,10 @@ def comparison_status(
     if context.text_quality == "garbled":
         return "garbled_text_layer"
     if context.text_quality == "none" or not any(
-        comparison_form(line) for line in text_lines
+        comparison_form(line.text) for line in text_lines
     ):
         return "no_text_layer"
-    answer_trigrams = _answer_trigrams(answer)
+    answer_trigrams = _answer_trigrams(answer, _stored_trigrams(text_lines))
     layer = sum(_layer_trigrams(text_lines, answer_trigrams), Counter())
     found = (answer_trigrams & layer).total()
     if found < _FOUND_SHARE * answer_trigrams.total():
@@ -1682,24 +2153,26 @@ def hint_results(
 
 
 def retry_message(failures: Mapping[ExtractionCheckName, list[CheckFailure]]) -> str:
-    """Write the message that asks the model to fix its answer.
+    """Write the message that sends an answer back to the model.
 
     Parameters
     ----------
     failures
-        Each check's failures, from `run_checks`.
+        Each check's failures to send back, from the retry rule's
+        `pydelity.utils.check_retries.Ruling.send_back`.
 
     Returns
     -------
     str
-        Every check failure, one per line, after a line asking for a corrected
-        answer. Hint differences are never part of it.
+        A line asking for the whole page again, then the strict failures and the
+        others in two groups, one failure per line. Hint differences are never part
+        of it.
     """
 
-    lines = [f"- {failure.message}" for found in failures.values() for failure in found]
     return (
-        "Your answer has problems that can be checked without reading the page. Fix "
-        "each problem below and answer again with the whole page:\n" + "\n".join(lines)
+        "Your answer has problems that can be checked without reading the page. "
+        "Answer again with the whole page.\n"
+        + failure_groups(failures, shown="the page")
     )
 
 
@@ -1785,6 +2258,7 @@ def unmatched_labels(answer: PageAnswer, context: PageContext) -> list[ReviewIss
             check="no_matching_label",
             details={"item_refs": refs, "kind": kind, "role": role},
             item_id=None,
+            left_because=None,
             message=(
                 f"no_matching_label: no label in the profile is for {kind} items with "
                 f"role {role}, so {len(refs)} item(s) on the page have the label other"

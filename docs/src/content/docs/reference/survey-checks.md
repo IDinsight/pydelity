@@ -11,12 +11,14 @@ sidebar:
 
 Each survey answer goes through checks C1 to C8 and is compared with the hints.
 While retries remain (`advanced.survey.check_retries`), an answer that fails a
-check is sent back to the model with every failure listed, and the last answer
-is kept as it is. When the survey's verifier is on (`advanced.survey.verify`, or
-`verify`), it reviews the accepted answer and may give a corrected one, which
-goes through the same checks and is sent back to the verifier while retries
-remain. The correction replaces the answer only when it passes every check. Each
-check still failing on the kept answer becomes a review issue.
+check is sent back to the model with its failures listed. Every failure here is
+strict, so an answer goes back until it passes or retries run out. Each failure
+the last answer still has is marked `retries_ran_out` in its `left_because`, and
+so is a review issue made from it. When the survey's verifier is on
+(`advanced.survey.verify`, or `verify`), it reviews the accepted answer and may
+give a corrected one, which goes through the same checks and is sent back to the
+verifier in the same way. The correction replaces the answer only when it passes
+every check. Each check still failing on the kept answer becomes a review issue.
 
 ## Checks
 

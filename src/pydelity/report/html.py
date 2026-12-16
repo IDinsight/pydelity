@@ -75,7 +75,7 @@ from pydelity.projecting.schemas import (
 )
 from pydelity.proposing.schemas import SchemaNotesFile
 from pydelity.report.schemas import PageImage, ReportManifest
-from pydelity.review import ReviewIssue
+from pydelity.review import LeftBecause, ReviewIssue
 from pydelity.surveying.schemas import (
     Facts,
     ItemKind,
@@ -103,6 +103,13 @@ _BOX_PREFIX = "c-"
 
 # Page-break verification's name in the review issues.
 _BREAKS_STEP = "page_breaks"
+
+# The label after a review issue whose check failure stayed on a kept answer, by why
+# it stayed.
+_MARK_LABELS: dict[LeftBecause, str] = {
+    "model_kept": "kept as the model gave it",
+    "retries_ran_out": "kept with no retries left",
+}
 
 # Projection's name in the review issues.
 _PROJECTION_STEP = "projection"
@@ -140,10 +147,11 @@ _TEXT_COMPARISON = {
     "text_layer_mismatch": "no, the stored text shares too little with the items' text",
 }
 
-# Why nothing in ``domain.json`` cites a place, for projection's counts.
+# Why the coverage report lists a place, for projection's counts.
 _UNCITED_REASONS: dict[UncitedReason, str] = {
     "left_out": "left out by the notes",
     "not_placed": "placed by no entry",
+    "partly_cited": "sent in a window and cited in part",
     "uncited": "sent in a window and not cited",
     "unknown_path": "placed at a path the schema lacks",
 }
@@ -450,7 +458,8 @@ def _break_card(
         for number, box in enumerate(verdict.mismatched_boxes, start=1)
     ]
     issues = (
-        "<h4>Review issues</h4>" + _list([issue.message for issue in break_file.issues])
+        "<h4>Review issues</h4>"
+        + _list([_issue_text(issue) for issue in break_file.issues])
         if break_file.issues
         else ""
     )
@@ -885,19 +894,20 @@ def _cost_section(record: RunRecord) -> str:
 
 
 def _coverage_reason(place: CoveragePlace) -> str:
-    """Say why nothing in ``domain.json`` cites a place.
+    """Say why nothing in ``domain.json`` cites a place, or cites all of it.
 
     Parameters
     ----------
     place
-        The uncited place.
+        The place listed.
 
     Returns
     -------
     str
         Plain text: the reason its entry gives for leaving it out, that no entry
         places it, the path its entry names that is no node of the domain schema, or
-        the window it was sent in and the path it was to fill.
+        the window it was sent in and the path it was to fill, with whether nothing
+        cites it or the values that cite it leave out some of its words.
     """
 
     path = place.path or "the root"
@@ -907,6 +917,11 @@ def _coverage_reason(place: CoveragePlace) -> str:
         return "no entry of the notes places it"
     if place.reason == "unknown_path":
         return f"its entry names {path}, which is no node of the domain schema"
+    if place.reason == "partly_cited":
+        return (
+            f"sent in window {place.window} to fill {path}, and the values that cite "
+            "it leave out some of its words"
+        )
     return f"sent in window {place.window} to fill {path}, and nothing cites it"
 
 
@@ -1432,12 +1447,32 @@ def _issue_list(issues: list[ReviewIssue]) -> str:
     """
 
     rows = "".join(
-        f"<li>{_escape(issue.message)}"
+        f"<li>{_escape(_issue_text(issue))}"
         + (f" ({_item_link(issue.item_id)})" if issue.item_id is not None else "")
         + "</li>"
         for issue in issues
     )
     return f"<ul>{rows}</ul>"
+
+
+def _issue_text(issue: ReviewIssue) -> str:
+    """Write a review issue's message, with the label for its mark when it has one.
+
+    Parameters
+    ----------
+    issue
+        The issue.
+
+    Returns
+    -------
+    str
+        The message, followed by the mark's label in parentheses when the issue's
+        check failure stayed on a kept answer.
+    """
+
+    if issue.left_because is None:
+        return issue.message
+    return f"{issue.message} ({_MARK_LABELS[issue.left_because]})"
 
 
 def _issue_unit(issue: ReviewIssue, *, item_units: dict[str, str]) -> str | None:
@@ -1558,10 +1593,10 @@ def _item_entry(item: Item, *, issues: list[ReviewIssue]) -> str:
     if item.container is not None:
         meta += f", in container {_item_link(item.container)}"
     if item.caption_of is not None:
-        meta += f", caption of {_item_link(item.caption_of)}"
+        meta += ", caption of " + ", ".join(map(_item_link, item.caption_of))
     flags = (
         '<div class="item-issues"><p>Review issues:</p>'
-        + _list([issue.message for issue in issues])
+        + _list([_issue_text(issue) for issue in issues])
         + "</div>"
         if issues
         else ""
@@ -1910,7 +1945,7 @@ def _page_card(
     )
     findings = _definitions(_page_findings(page, facts=facts, survey=survey))
     issue_list = (
-        "<h4>Review issues</h4>" + _list([issue.message for issue in issues])
+        "<h4>Review issues</h4>" + _list([_issue_text(issue) for issue in issues])
         if issues
         else ""
     )
@@ -2290,6 +2325,7 @@ def _projection_place(issue: ReviewIssue) -> str:
 
     A check's issue names them in ``details`` as ``window``, ``pointer`` and
     ``places``, a ``window_uncited`` issue its ``window`` and the window's units as
+    ``places``, a ``section_uncited`` issue the places the coverage report lists as
     ``places``, and a ``values_differ`` or ``domain_invalid`` issue names a
     ``pointer`` into ``domain.json``'s value. A verifier issue names its ``window``
     and, in ``ref``, a JSON Pointer into that window's answer, or a place.
@@ -2483,16 +2519,16 @@ def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
     """
 
     if issue.step == _SCHEMA_STEP:
-        return [issue.check, _Html(_schema_place(issue)), issue.message]
+        return [issue.check, _Html(_schema_place(issue)), _issue_text(issue)]
     if issue.step == _PROJECTION_STEP:
-        return [issue.check, _Html(_projection_place(issue)), issue.message]
+        return [issue.check, _Html(_projection_place(issue)), _issue_text(issue)]
     index, item_id = issue.page_index, issue.item_id
     if issue.step == _BREAKS_STEP and index is not None:
         place = _Html(
             f'<a class="ref" href="#{_break_anchor(index)}">{index + 1} and '
             f"{index + 2}</a>"
         )
-        return [issue.check, place, item_id or "-", issue.message]
+        return [issue.check, place, item_id or "-", _issue_text(issue)]
     page = _Html(
         "-"
         if index is None
@@ -2501,9 +2537,9 @@ def _review_row(issue: ReviewIssue, *, item_units: dict[str, str]) -> list[str]:
     if issue.step in _UNIT_STEPS:
         unit_id = _issue_unit(issue, item_units=item_units)
         unit = _Html("-" if unit_id is None else _unit_link(unit_id))
-        return [issue.check, page, unit, issue.message]
+        return [issue.check, page, unit, _issue_text(issue)]
     item = _Html("-" if item_id is None else _item_link(item_id))
-    return [issue.check, page, item, issue.message]
+    return [issue.check, page, item, _issue_text(issue)]
 
 
 def _review_section(review: list[ReviewIssue], *, item_units: dict[str, str]) -> str:
@@ -2973,7 +3009,7 @@ def _unit_card(
     if unit.container is not None:
         meta += f", in container {_container_link(unit.container)}"
     if unit.caption_of is not None:
-        meta += f", caption of {_unit_link(unit.caption_of)}"
+        meta += ", caption of " + ", ".join(map(_unit_link, unit.caption_of))
     if unit.section_path:
         meta += ", in section " + " / ".join(map(_unit_link, unit.section_path))
     pieces = ", ".join(
@@ -2982,7 +3018,7 @@ def _unit_card(
     )
     flags = (
         '<div class="item-issues"><p>Review issues:</p>'
-        + _list([issue.message for issue in issues])
+        + _list([_issue_text(issue) for issue in issues])
         + "</div>"
         if issues
         else ""

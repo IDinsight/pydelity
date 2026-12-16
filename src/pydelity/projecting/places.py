@@ -223,6 +223,10 @@ class Window:
     nodes
         The JSON Pointer of the schema node each unit's own entry gives, by unit ID,
         for each unit of the window whose node is not the root.
+    shared_headings
+        The window's heading units that another window holds in its context, in
+        reading order. A record that cites one may carry on in that window, such as
+        a record of a long section cut in two.
     units
         The window's units, in reading order.
     """
@@ -233,6 +237,7 @@ class Window:
     context: tuple[str, ...]
     id: str
     nodes: dict[str, str]
+    shared_headings: tuple[str, ...]
     units: tuple[str, ...]
 
 
@@ -848,22 +853,38 @@ def make_windows(
         for placement in sent
     }
 
-    windows: list[Window] = []
+    # Each cut: its window's ID, its number and count, its units and its context.
+    found: list[tuple[str, int, int, list[str], tuple[str, ...]]] = []
     for top, unit_ids in groups.items():
         name = _BEFORE_FIRST_HEADING if top is None else f"section:{top}"
         cuts = _cut(unit_ids, headings=headings, limit=limit, sizes=sizes)
-        windows.extend(
-            Window(
-                chars=sum(sizes[unit_id] for unit_id in cut),
-                chunk=number,
-                chunks=len(cuts),
-                context=_context(cut, layout=layout),
-                id=name if len(cuts) == 1 else f"{name}#{number}",
-                nodes={unit_id: nodes[unit_id] for unit_id in cut if unit_id in nodes},
-                units=tuple(cut),
+        found.extend(
+            (
+                name if len(cuts) == 1 else f"{name}#{number}",
+                number,
+                len(cuts),
+                cut,
+                _context(cut, layout=layout),
             )
             for number, cut in enumerate(cuts, start=1)
         )
+    # The heading units that some window holds in its context: all but its furniture.
+    held = {unit_id for *_, context in found for unit_id in context} - {
+        unit.id for unit in document.furniture
+    }
+    windows = [
+        Window(
+            chars=sum(sizes[unit_id] for unit_id in cut),
+            chunk=number,
+            chunks=count,
+            context=context,
+            id=window_id,
+            nodes={unit_id: nodes[unit_id] for unit_id in cut if unit_id in nodes},
+            shared_headings=tuple(unit_id for unit_id in cut if unit_id in held),
+            units=tuple(cut),
+        )
+        for window_id, number, count, cut, context in found
+    ]
     return sorted(windows, key=lambda window: _window_position(window, layout=layout))
 
 

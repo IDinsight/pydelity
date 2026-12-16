@@ -73,6 +73,10 @@ _MAX_MESSAGE_CHARS = 200
 # How many role-map steps lead from a custom structure type to a standard one, at most.
 _MAX_ROLE_STEPS = 10
 
+# A number found in a page's text is a printed page number only when at least this
+# many pages have a number with its style and offset.
+_MIN_AGREEING_PAGES = 2
+
 # Page-label numbering styles that give a page number: decimal digits, and upper- or
 # lower-case roman numerals. Letter styles (A, a) and labels with no style give none.
 _NUMBERED_LABEL_STYLES = frozenset({"D", "R", "r"})
@@ -297,10 +301,13 @@ def _choose_text_numbers(
     """Find printed page numbers in the text of pages whose label gives no number.
 
     A candidate is a line in the top or bottom band that is a single number with
-    only non-letter decoration around it. When a page has several candidates, the
-    one chosen has the style and offset (printed number minus page index) that the
-    most pages share. This way, page numbers at the bottom are chosen over a list
-    marker near the top. On a tie, the line nearest the page's edge is chosen.
+    only non-letter decoration around it. A candidate is kept only when at least one
+    other page has a candidate with the same style and offset (printed number minus
+    page index). A number that no other page agrees with, such as a section number
+    at the top of one page, is not taken for a page number. When a page has several
+    kept candidates, the one chosen has the style and offset that the most pages
+    share. This way, page numbers at the bottom are chosen over a list marker near
+    the top. On a tie, the line nearest the page's edge is chosen.
 
     Parameters
     ----------
@@ -321,10 +328,13 @@ def _choose_text_numbers(
         agreement.update({_offset_key(index=page.index, number=n) for _, n in found})
 
     for page, found in zip(pages, candidates, strict=True):
-        scored = [
-            (-agreement[_offset_key(index=page.index, number=number)], distance, order)
-            for order, (distance, number) in enumerate(found)
-        ]
+        scored: list[tuple[int, float, int]] = []
+        for order, (distance, number) in enumerate(found):
+            # Each page adds a key once, so the count is the number of pages that
+            # have a candidate with this style and offset.
+            pages_agreeing = agreement[_offset_key(index=page.index, number=number)]
+            if pages_agreeing >= _MIN_AGREEING_PAGES:
+                scored.append((-pages_agreeing, distance, order))
         if scored:
             page.printed_number = found[min(scored)[2]][1]
 

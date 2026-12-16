@@ -7,8 +7,9 @@ the problems the verifiers of the survey, page extraction, assembly, translation
 domain schema and projection find when their corrections are not kept, the ways
 page-break verification's two judgments of a break differ, what assembly could not do
 or the outline's model reported, where projection's answers disagree or its filled
-schema fails validation, and which answers and reviews of the outline or the domain
-schema saw the document as text in place of the PDF. Each step saves its own issues
+schema fails validation, which sections the domain schema leaves out, and which
+answers and reviews of the outline or the domain schema saw the document as text in
+place of the PDF. Each step saves its own issues
 with its output, and ``run.json`` lists them all. The check and hint names are part
 of the ``run.json`` contract.
 """
@@ -91,6 +92,7 @@ type ExtractionHintName = Literal[
     "form_fields",
     "text_dropped",
     "text_added",
+    "text_outside_box",
     "images_dropped",
 ]
 
@@ -104,9 +106,12 @@ type ProjectionCheckName = Literal["shape", "places", "citations", "verbatim"]
 
 # Projection's other review issues, found once every answer is merged and never sent
 # back: two answers that give one field different values, a part of the filled schema
-# that fails validation against the domain schema, and a kept answer that cites none
-# of its window's units.
-type ProjectionIssueName = Literal["values_differ", "domain_invalid", "window_uncited"]
+# that fails validation against the domain schema, a kept answer that cites none of
+# its window's units, and a section whose content the filled schema cites in part or
+# not at all.
+type ProjectionIssueName = Literal[
+    "values_differ", "domain_invalid", "window_uncited", "section_uncited"
+]
 
 # The domain schema's checks on each answer, in the order they run: on a proposed
 # schema and its mapping of the document, or on a mapping of the document to a schema
@@ -125,6 +130,10 @@ type SchemaCheckName = Literal[
     "reach",
 ]
 
+# The domain schema's other review issue, which never sends an answer back: a section
+# of the outline that the kept proposal or mapping leaves out of the schema.
+type SchemaIssueName = Literal["section_left_out"]
+
 # The name of what found a review issue, in any step.
 type IssueName = (
     AssemblyCheckName
@@ -139,12 +148,17 @@ type IssueName = (
     | ProjectionCheckName
     | ProjectionIssueName
     | SchemaCheckName
+    | SchemaIssueName
     | SurveyCheckName
     | SurveyHintName
     | TextFormIssueName
     | TranslationCheckName
     | VerifierIssueName
 )
+
+# Why a kept answer still has a check failure. The model gave the failure again after
+# being told about it, or no retries were left.
+type LeftBecause = Literal["model_kept", "retries_ran_out"]
 
 # The steps whose problems go on the review list.
 type StepName = Literal[
@@ -204,7 +218,10 @@ class CheckFailure(_Output):
     and the profile's, such as ``{"measured": 90, "profile": 0}``. A page extraction
     check or hint gives the ref that the model's answer gave the item or container,
     or ``None`` when no single one applies, such as ``{"item_ref": "t3"}``. That ref
-    comes from the answer, and the page file's items have IDs instead. A page-break
+    comes from the answer, and the page file's items have IDs instead. The
+    ``text_outside_box`` hint also gives the ``share`` of the item's matched stored
+    text whose center lies inside the item's box, such as
+    ``{"item_ref": "t3", "share": 0.2}``. A page-break
     verification check or hint gives the IDs of the item, list entry or container it
     is about, and the row and cell of a table cell, such as ``{"item": "p0004-002"}``
     or ``{"cell": 1, "item": "p0004-002", "row": 0}``. A difference between two
@@ -224,12 +241,24 @@ class CheckFailure(_Output):
     ``places``, such as ``{"places": ["u-p0003-007.2"], "pointer": "/grades/0",
     "window": "section:u-p0002-001"}``."""
 
+    left_because: LeftBecause | None
+    """Why the kept answer still has this failure. ``model_kept`` means the model gave
+    this failure again after being told about it, so its answer was kept.
+    ``retries_ran_out`` means the answer was kept because no retries were left.
+    ``None`` for a hint difference, a difference between two verdicts, and a failure
+    on an answer that was sent back."""
+
     message: str
     """What is wrong or differs, starting with the name of the check, hint or
     comparison."""
 
     page_index: int | None
     """The page the problem is on, or ``None`` when no single page applies."""
+
+    strict: bool
+    """Whether the failure goes back to the model while retries remain even when the
+    model gives it again, because no document makes it right. False for a hint
+    difference and a difference between two verdicts."""
 
 
 class ReviewIssue(_Output):
@@ -259,10 +288,22 @@ class ReviewIssue(_Output):
     page before the break and on the page after it (``earlier``, ``later``), and the
     ``verdict`` that records it, ``kept`` or ``verifier``. A ``pages_as_text`` issue
     gives the ``agent`` whose request carried the document's text in place of the PDF
-    and the first and last page indexes it covers (``pages``)."""
+    and the first and last page indexes it covers (``pages``). A
+    ``section_left_out`` issue gives the section's heading ``unit``, its
+    ``heading_path``, the sorted page indexes of its heading and content
+    (``pages``) and the ``reason`` the answer gives for leaving it out. A
+    ``section_uncited`` issue gives the section's heading ``unit``, ``None`` for the
+    text before the first heading, its ``heading_path``, and the IDs and sorted page
+    indexes of the places the coverage report lists for it, other than those left
+    out (``places``, ``pages``)."""
 
     item_id: str | None
     """The item the problem is about, or ``None`` when no single item applies."""
+
+    left_because: LeftBecause | None
+    """Why the kept answer still has the check failure this issue comes from, as the
+    failure's ``left_because`` gives it. ``None`` for an issue that does not come
+    from a check failure on a kept answer."""
 
     message: str
     """What is wrong."""
@@ -301,6 +342,7 @@ def pages_as_text_issue(*, agent: str, page_count: int, step: StepName) -> Revie
         check="pages_as_text",
         details={"agent": agent, "pages": [0, last]},
         item_id=None,
+        left_because=None,
         message=f"pages_as_text: the {agent} saw {pages} as text, not as PDF pages, "
         "because the request with the PDF was longer than the model's context window",
         page_index=None,

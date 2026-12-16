@@ -242,8 +242,9 @@ class ContinuingPiece(_Output):
     says. Null for every other join."""
 
     earlier_entry: str | None
-    """When the piece ends in a list entry on the earlier page, that entry's ID; null
-    otherwise."""
+    """The ID of the list entry the piece ends in on the earlier page. Only
+    ``continue_entry`` sets it. Null when that piece ends in a text item, and null
+    for every other join."""
 
     earlier_item: str
     """The ID of the item where the piece ends on the earlier page."""
@@ -252,8 +253,9 @@ class ContinuingPiece(_Output):
     """How the piece joins across the break."""
 
     later_entry: str | None
-    """When the piece starts in a list entry on the later page, that entry's ID; null
-    otherwise."""
+    """The ID of the list entry the piece starts in on the later page. Only
+    ``continue_entry`` sets it. Null when that piece starts in a text item, and null
+    for every other join."""
 
     later_item: str
     """The ID of the item where the piece starts on the later page."""

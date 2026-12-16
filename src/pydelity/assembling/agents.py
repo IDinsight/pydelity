@@ -1,15 +1,16 @@
 """Assembly's agents that join, outline, write plain versions and review answers.
 
-Each agent's output validator runs every check on each answer. While retries remain,
-an answer that fails a check is sent back with a message listing every failure. The
-answer given at the last allowed attempt is accepted as it is. The caller keeps a
-chain split when its answer still fails a check, and keeps an outline or a batch of
-plain versions that still fails one with its failures listed.
+Each agent's output validator runs every check on each answer, and the request's
+`RetryRule` decides whether it goes back. The checks on a chain, a window, the outline
+and plain versions have only strict failures, so while retries remain an answer that
+fails one is sent back. The answer given at the last allowed attempt is accepted as it
+is. The caller keeps a chain split when its answer still fails a check, and keeps an
+outline or a batch of plain versions that still fails one with its failures listed.
 
-The verifier's agent, which the domain schema's verifier uses too, runs the checks on
-a verdict's correction, when it has one, and sends the verdict back while retries
-remain. A verdict whose correction still fails a check on the last attempt is accepted
-as it is, and the caller keeps the answer.
+The verifier's agent, which translation and the domain schema use too, runs the checks
+on a verdict's correction, when it has one, and the retry rule decides whether the
+verdict goes back. A verdict whose correction is kept with a check failure is
+accepted as it is, and the caller keeps the answer.
 """
 
 # Standard Library
@@ -41,6 +42,7 @@ from pydelity.providers.factory import structured_output
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import AssemblyCheckName, CheckFailure
 from pydelity.translating.schemas import TranslationVerifierVerdict
+from pydelity.utils.check_retries import RetryRule, failure_groups
 
 # What the outline's requests are called in log lines and errors.
 OUTLINE_LABEL = "Outline"
@@ -51,57 +53,34 @@ def _check(
     *,
     kept: str,
     label: str,
+    retry_rule: RetryRule[AssemblyCheckName],
     run: RunContext[None],
 ) -> None:
-    """Log an answer's check failures, and ask for a corrected one while retries remain.
+    """Send an answer back when the retry rule says so.
 
     Parameters
     ----------
     failures
         Each check's failures on the answer.
     kept
-        What happens to an answer that still fails a check when no retries are left,
-        for the log, such as ``the chain stays split``.
+        What happens to an answer kept with check failures, for the log, such as
+        ``the chain stays split``.
     label
         What the request is about and the agent, for the log.
+    retry_rule
+        The request's retry rule.
     run
         The run's context, for the retry count.
 
     Raises
     ------
     ModelRetry
-        If the answer fails a check and retries remain.
+        If the retry rule sends the answer back.
     """
 
-    count = sum(len(found) for found in failures.values())
-    number = run.retry + 1
-    if not count:
-        logger.info(
-            "{label}: answer {number} passed the checks", label=label, number=number
-        )
-        return
-
-    for found in failures.values():
-        for failure in found:
-            logger.debug("  {message}", message=failure.message)
-    if run.last_attempt:
-        logger.info(
-            "{label}: answer {number} has {count} check failures and no retries are "
-            "left; {kept}",
-            count=count,
-            kept=kept,
-            label=label,
-            number=number,
-        )
-        return
-    logger.info(
-        "{label}: answer {number} has {count} check failures; asking the model to fix "
-        "them",
-        count=count,
-        label=label,
-        number=number,
-    )
-    raise ModelRetry(retry_message(failures))
+    ruling = retry_rule.decide(failures, kept=kept, run=run, subject=f"{label}: answer")
+    if ruling.outcome == "sent_back":
+        raise ModelRetry(retry_message(ruling.send_back))
 
 
 def chain_label(context: ChainContext) -> str:
@@ -125,13 +104,14 @@ def chain_label(context: ChainContext) -> str:
     )
 
 
-def create_chain_agent(
+def create_chain_agent(  # noqa: PLR0913 - the request's parts and checks
     *,
     check_retries: int,
     checks: Callable[[ChainAnswer], Mapping[AssemblyCheckName, list[CheckFailure]]],
     instructions: str,
     label: str,
     model: LedgerModel,
+    retry_rule: RetryRule[AssemblyCheckName],
 ) -> Agent[None, ChainAnswer]:
     """Create the agent that joins one chain, or one window of a chain's pages.
 
@@ -150,6 +130,8 @@ def create_chain_agent(
         u-p0003-007 across pages 4 to 6, joiner``.
     model
         The model, wrapped for this chain and the joiner.
+    retry_rule
+        The request's retry rule, which decides whether an answer goes back.
 
     Returns
     -------
@@ -166,7 +148,7 @@ def create_chain_agent(
 
     @created.output_validator
     def check_answer(run: RunContext[None], answer: ChainAnswer) -> ChainAnswer:
-        """Run the checks on an answer and ask for a corrected one if it fails any.
+        """Run the checks on an answer and send it back if the retry rule says so.
 
         Parameters
         ----------
@@ -179,9 +161,20 @@ def create_chain_agent(
         -------
         ChainAnswer
             The answer, when it passes every check or no retries are left.
+
+        Raises
+        ------
+        ModelRetry
+            If the retry rule sends the answer back.
         """
 
-        _check(checks(answer), kept="the chain stays split", label=label, run=run)
+        _check(
+            checks(answer),
+            kept="the chain stays split",
+            label=label,
+            retry_rule=retry_rule,
+            run=run,
+        )
         return answer
 
     return created
@@ -193,6 +186,7 @@ def create_outline_agent(
     context: OutlineContext,
     instructions: str,
     model: LedgerModel,
+    retry_rule: RetryRule[AssemblyCheckName],
 ) -> Agent[None, OutlineAnswer]:
     """Create the agent that makes the outline.
 
@@ -207,6 +201,8 @@ def create_outline_agent(
         The request's instructions.
     model
         The model, wrapped for the outliner.
+    retry_rule
+        The request's retry rule, which decides whether an answer goes back.
 
     Returns
     -------
@@ -223,7 +219,7 @@ def create_outline_agent(
 
     @created.output_validator
     def check_answer(run: RunContext[None], answer: OutlineAnswer) -> OutlineAnswer:
-        """Run the checks on an answer and ask for a corrected one if it fails any.
+        """Run the checks on an answer and send it back if the retry rule says so.
 
         Parameters
         ----------
@@ -236,12 +232,18 @@ def create_outline_agent(
         -------
         OutlineAnswer
             The answer, when it passes every check or no retries are left.
+
+        Raises
+        ------
+        ModelRetry
+            If the retry rule sends the answer back.
         """
 
         _check(
             run_outline_checks(answer, context),
             kept="the outline is kept and its failures are listed",
             label=f"{OUTLINE_LABEL}, outliner",
+            retry_rule=retry_rule,
             run=run,
         )
         return answer
@@ -255,6 +257,7 @@ def create_plain_agent(
     check_retries: int,
     instructions: str,
     model: LedgerModel,
+    retry_rule: RetryRule[AssemblyCheckName],
 ) -> Agent[None, PlainAnswer]:
     """Create the agent that writes the plain versions of one batch of texts.
 
@@ -269,6 +272,8 @@ def create_plain_agent(
         The request's instructions.
     model
         The model, wrapped for this batch and the simplifier.
+    retry_rule
+        The request's retry rule, which decides whether an answer goes back.
 
     Returns
     -------
@@ -286,7 +291,7 @@ def create_plain_agent(
 
     @created.output_validator
     def check_answer(run: RunContext[None], answer: PlainAnswer) -> PlainAnswer:
-        """Run the check on an answer and ask for a corrected one if it fails.
+        """Run the check on an answer and send it back if the retry rule says so.
 
         Parameters
         ----------
@@ -299,12 +304,18 @@ def create_plain_agent(
         -------
         PlainAnswer
             The answer, when it passes the check or no retries are left.
+
+        Raises
+        ------
+        ModelRetry
+            If the retry rule sends the answer back.
         """
 
         _check(
             run_plain_checks(answer, batch.texts),
             kept="the batch is kept and its failures are listed",
             label=label,
+            retry_rule=retry_rule,
             run=run,
         )
         return answer
@@ -328,12 +339,14 @@ def create_verifier_agent[  # noqa: PLR0913 - the request's parts and checks
     instructions: str,
     label: str,
     model: LedgerModel,
+    retry_rule: RetryRule[NameT],
+    shown: str,
     verdict_type: type[VerdictT],
 ) -> Agent[None, VerdictT]:
     """Create the agent that reviews an answer of assembly, translation or the schema.
 
-    Its output validator runs every check on a verdict's correction, when it has one.
-    While retries remain, a correction that fails a check is sent back.
+    Its output validator runs every check on a verdict's correction, when it has one,
+    and the retry rule decides whether the verdict goes back.
 
     Parameters
     ----------
@@ -349,6 +362,11 @@ def create_verifier_agent[  # noqa: PLR0913 - the request's parts and checks
         u-p0003-007 across pages 4 to 6, verifier``.
     model
         The model, wrapped for the answer's page and target and the verifier.
+    retry_rule
+        The request's retry rule, which decides whether a correction goes back.
+    shown
+        What the verifier is shown, for the message that sends a correction back,
+        such as ``the pages``.
     verdict_type
         The verdict's model for the kind of answer reviewed.
 
@@ -367,7 +385,7 @@ def create_verifier_agent[  # noqa: PLR0913 - the request's parts and checks
 
     @created.output_validator
     def check_verdict(run: RunContext[None], verdict: VerdictT) -> VerdictT:
-        """Run the checks on a verdict's correction and ask again if it fails any.
+        """Check a verdict's correction and send it back if the retry rule says so.
 
         Parameters
         ----------
@@ -385,7 +403,7 @@ def create_verifier_agent[  # noqa: PLR0913 - the request's parts and checks
         Raises
         ------
         ModelRetry
-            If the correction fails a check and retries remain.
+            If the retry rule sends the correction back.
         """
 
         if verdict.corrected is None:
@@ -398,30 +416,18 @@ def create_verifier_agent[  # noqa: PLR0913 - the request's parts and checks
             )
             return verdict
 
-        failures = correction_failures(verdict)
-        lines = [
-            f"- {failure.message}" for found in failures.values() for failure in found
-        ]
-        if not lines or run.last_attempt:
-            logger.info(
-                "{label}: found {problems} problems; its correction {outcome}",
-                label=label,
-                outcome="passed the checks"
-                if not lines
-                else f"still has {len(lines)} check failures and no retries are left",
-                problems=len(verdict.problems),
+        ruling = retry_rule.decide(
+            correction_failures(verdict),
+            kept="the correction is not applied",
+            run=run,
+            subject=f"{label}: the correction in verdict",
+        )
+        if ruling.outcome == "sent_back":
+            raise ModelRetry(
+                "Your correction does not pass every check. Give the whole verdict "
+                "again.\n" + failure_groups(ruling.send_back, shown=shown)
             )
-            return verdict
-        logger.info(
-            "{label}: the correction has {count} check failures; asking the verifier "
-            "to fix them",
-            count=len(lines),
-            label=label,
-        )
-        raise ModelRetry(
-            "Your correction does not pass every check. Give the whole verdict again, "
-            "with the correction fixed:\n" + "\n".join(lines)
-        )
+        return verdict
 
     return created
 

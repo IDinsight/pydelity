@@ -1868,8 +1868,8 @@ def _issue_place(issue: ReviewIssue) -> str:
     -------
     str
         Such as ``extraction, page 4, item p0003-012`` or ``page_breaks, item
-        p0003-012``. An assembly or translation issue's place also names its unit,
-        when it has one, such as ``assembly, unit u-p0003-007``.
+        p0003-012``. The place also names the unit the issue's details give, such
+        as ``assembly, unit u-p0003-007``.
     """
 
     where = [issue.step]
@@ -3807,6 +3807,7 @@ async def _survey(
                             facts=run.facts.facts,
                             neighbor_pages=config.advanced.extraction.neighbor_pages,
                             page_indexes=run.selected,
+                            spelling_guide=config.advanced.extraction.spelling_guide,
                         ),
                     )
                 )
@@ -4374,6 +4375,7 @@ async def run_estimate(*, config: Config) -> CostEstimate:
                     facts=facts.facts,
                     neighbor_pages=config.advanced.extraction.neighbor_pages,
                     page_indexes=selected,
+                    spelling_guide=config.advanced.extraction.spelling_guide,
                 ),
             )
         )
