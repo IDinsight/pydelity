@@ -906,7 +906,7 @@ editable install).
 
 ### DEV-011 — The domain schema's evidence pack shows styles and fills
 
-`Status`: `PENDING` `Depends On`: `DEV-008` `Acceptance`: `AC-013`, `AC-017`
+`Status`: `DONE` `Depends On`: `DEV-008` `Acceptance`: `AC-013`, `AC-017`
 
 **Goal**
 
@@ -928,6 +928,56 @@ a styled `document.json`; no spending.
 **Self-Check**
 
 Full test suite, `ruff`, `ty`, the scratch run.
+
+Evidence (2026-12-16, working directory the repository root, on `d9e0f29`, plus
+this step's changes; `src` on `PYTHONPATH` since the sandbox cannot rebuild the
+editable install).
+
+- Changes: `assembling/prompts.py`: `unit_line` takes a required keyword
+  `styles`. With it on, `_content`, `_cell` and `_field_content` add the
+  stretches of each printed text that has runs (`styles` for a unit's text, an
+  entry's text, a cell's text and a figure's printed text; `prompt_styles`,
+  `value_styles` and `option_styles`, one entry per option and null for an
+  option with none, for a form field) and a cell's `fill`, through `_stretches`.
+  The outline's text form passes `styles=False`. `proposing/prompts.py`:
+  `evidence_pack` passes `styles=True`, `_box_line` adds a box's `fill`,
+  `_PACK_FIELDS` describes the stretches and fills, and `proposer_instructions`
+  adds a "Styles and fills" paragraph: styles and fills are printed, a field may
+  hold a meaning the text does not state (a boolean, a `#rrggbb` string, or a
+  value the document prints for it), its description names the style or fill,
+  and an enum lists only printed text. `costs/budget.py`:
+  `TYPICAL_PACK_CHARS_PER_PAGE` goes from 1,200 to 5,000.
+- Scratch run (`styled_pack.py`, no spending). A stand-in run (one page, a box
+  filled `#FFF2CC` holding a text with bold red `Urgent:`, a list with an
+  underlined word, a table whose header and level cells are filled, and a choice
+  field with a bold word in its prompt and an italic option, `plain_text` off,
+  `completed`) gives a pack whose box line ends `"fill": "#fff2cc"`, whose text
+  line has `"styles": [{"text": "Urgent:", "bold": true, "color": "#c00000"}]`,
+  whose second entry has `[{"text": "form", "underline": true}]`, whose cells
+  carry `fill` (`#d9d9d9`, `#ff0000`, `#00b050`) and the header's bold stretch,
+  and whose field line has `prompt_styles` and
+  `"option_styles": [null, [{"text": "Yes", "italic": true}]]`. Unstyled texts
+  and unfilled cells add no key. The unit lines with `styles=False` equal the
+  pack's lines for the same document with every style and fill removed, and
+  match byte for byte what `unit_line` gave at `4963625`
+  (`outline_lines_head.py`, run on that commit's `src`). The pack's printed
+  texts are the same with and without styles, and `check_enums` on a schema with
+  the enum `High`, `Low`, `Urgent`, `Red`, `#FF0000` gives the same two failures
+  (`Red`, `#FF0000`) both ways. The pack's SHA-256 differs, so a style change
+  proposes the schema again. The pack grows from 1,406 to 1,775 characters.
+- Pack size: the stretches a page adds are the ones measured for DEV-009 (a
+  median of 548 to 3,200 characters a page across the fixture PDFs); fills add a
+  few characters a cell or box. `TYPICAL_PACK_CHARS_PER_PAGE` adds the largest
+  median to the 1,200 before, rounded up to 5,000.
+- `scripts/generate_reference_docs.py`, run in a scratch copy: writes 21 pages;
+  `cost-jsonl.md` gives `TYPICAL_PACK_CHARS_PER_PAGE` as `5000`.
+- `pytest` (whole suite, `-n auto`): 220 passed, 341 failed, 28 errors, the same
+  as after DEV-010. In the scratch copy of `tests/` from DEV-010: 483 passed,
+  102 failed, the same tests. No test calls `unit_line`, `_box_line` or the pack
+  constant.
+- Doctests in `src`: 122 passed, 1 skipped. `ruff check`, `ruff format --check`,
+  `ty check examples scripts src`: passed. `interrogate src`: 100%.
+  `markdownlint-cli2` on the changed Markdown: passed.
 
 ---
 
@@ -1111,6 +1161,21 @@ on its output.
   translation's plain version sent with its runs, `plain_text` off keeping plain
   versions by translation and runs); `just docs-reference` brings the new fields
   into `document-json.md` and the join rule into `translation-checks.md`.
+- DEV-011's local choices: the pack's keys for stretches reuse the page answer's
+  names (`styles`, `prompt_styles`, `value_styles`, `option_styles`) and a key
+  is left out when its text has no runs, as request lines do; a figure's
+  description gets no stretches, since it is not printed; the proposer's
+  instructions also ask that a field holding a style's or fill's meaning say
+  which one in its description, so projection can fill it; the mapper's
+  instructions describe the stretches and fills through `_PACK_FIELDS` and get
+  no "Styles and fills" paragraph, since the mapper makes no fields.
+- For Tester (DEV-011): `unit_line` now needs `styles`; the pack's lines for a
+  styled `document.json` carry stretches and fills; the outline's text form is
+  unchanged.
+- For Documenter (DEV-011): the domain schema guide (what the evidence pack
+  shows, and that a field may hold what a style or fill means);
+  `just docs-reference` brings `TYPICAL_PACK_CHARS_PER_PAGE` into
+  `cost-jsonl.md`.
 - Developer does not edit tests. Tests of replaced contracts (hand-built
   answers, page files and `Text` objects) fail until Tester updates them.
 - No step spends the user's API keys. `AC-028` and `AC-029` are real runs for

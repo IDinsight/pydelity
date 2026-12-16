@@ -3,11 +3,12 @@
 The evidence pack is one text made by code from ``document.json``. It lists the
 document's outline, one section per line, then its boxes, then every unit of the
 reading flow in reading order, then the page furniture outside the reading flow. Each
-line is one JSON object. A box's line gives its ID, the box it sits in, its label and
-pages. A unit's line gives its ID, kind, role, label, pages, the box it sits in, the
-outline section it sits under and its content. Every text is the text as printed: the
-pack holds no plain versions, translations, places on the page, sources, answers or
-checks.
+line is one JSON object. A box's line gives its ID, the box it sits in, its label,
+pages and fill. A unit's line gives its ID, kind, role, label, pages, the box it sits
+in, the outline section it sits under and its content, with the styled stretches of
+each printed text and the fill of each table cell. Every text is the text as printed:
+the pack holds no plain versions, translations, places on the page, sources, answers
+or checks.
 
 The pack also lists every printed text it holds, which the ``enums`` check compares
 enum values with, and its SHA-256, which identifies the part of ``document.json`` the
@@ -69,7 +70,12 @@ when it has one, its label and its page indexes (from 0). A unit comes with its 
 kind, role, label and page indexes, the ID of the box it sits in and of the section \
 it sits under when it has them, and its content as printed: its text, a list's \
 entries, a table's rows of cells, a figure's description and printed text, or a form \
-field's prompt, value and options."""
+field's prompt, value and options. A text printed with styles also has its styled \
+stretches, under styles, or prompt_styles, value_styles or option_styles for a form \
+field (one entry per option, null for an option with none): each stretch's \
+characters as text and only the styles it has, from bold, italic, underline, \
+strikethrough, and color as #rrggbb. A box or table cell printed on a colored \
+background also has that color as fill, as #rrggbb."""
 
 # What the evidence pack lists, after the PDF.
 _PACK_LINES = """\
@@ -210,13 +216,17 @@ def _box_line(box: DocumentContainer) -> str:
     Returns
     -------
     str
-        The box's ID, the box it sits in when it has one, its label and its pages.
+        The box's ID, the box it sits in when it has one, its label, its pages and
+        its fill when it has one.
     """
 
     line: dict[str, object] = {"box": box.id}
     if box.container is not None:
         line["container"] = box.container
-    return json_line(line | {"label": box.label, "pages": box.pages})
+    line |= {"label": box.label, "pages": box.pages}
+    if box.fill is not None:
+        line["fill"] = box.fill
+    return json_line(line)
 
 
 def _heading(unit: Unit | None) -> str:
@@ -310,8 +320,8 @@ def evidence_pack(document: DocumentFile) -> EvidencePack:
     units = {unit.id: unit for unit in [*document.units, *document.furniture]}
     outline = _outline_lines(document.outline, units=units)
     boxes = [_box_line(box) for box in document.containers]
-    flow = [unit_line(unit) for unit in document.units]
-    furniture = [unit_line(unit) for unit in document.furniture]
+    flow = [unit_line(unit, styles=True) for unit in document.units]
+    furniture = [unit_line(unit, styles=True) for unit in document.furniture]
     text = (
         "The document's outline, one section per line:\n"
         + ("\n".join(outline) or "none")
@@ -555,6 +565,13 @@ def proposer_instructions(instructions: str | None, *, as_text: bool = False) ->
         'or "Sign here", is content. Give each fill-in field a field for its printed '
         "prompt next to the field for its value, so a blank form keeps its "
         "prompts.\n\n"
+        "Styles and fills. The styles and fills the lines give are printed too. When "
+        "one carries a meaning that the text does not state, such as a category, a "
+        "level or emphasis, a field may hold it: a boolean, a string with the color "
+        "as #rrggbb, or a value the document prints for it, such as the label a "
+        "legend gives a color. Say in the field's description which style or fill "
+        "it comes from. An enum still lists only values the document prints as "
+        "text.\n\n"
         "Other text. Text that fits none of the record types goes in arrays named "
         '"other_text", each with this schema: '
         f"{json_line(OTHER_TEXT_SCHEMA)}. The root's properties have one, for text "

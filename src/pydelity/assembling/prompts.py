@@ -32,8 +32,9 @@ entries, rows and text, the PDF's bookmarks and the survey's profile, under a he
 that calls them hints. The answer puts the heading units in a tree by their IDs. Its
 text form, sent with no PDF when the request with the PDF is too long for the model's
 context window, adds every unit of the document after the hints, one per line as the
-domain schema's evidence pack gives units, and its instructions say that the document
-comes only as these lines in place of the sentences about the PDF.
+domain schema's evidence pack gives units but without styles or fills, and its
+instructions say that the document comes only as these lines in place of the sentences
+about the PDF.
 
 A plain-version request carries only text: a batch of the document's texts, one per
 line as JSON with a local ID, the language, the text and, for a text printed with
@@ -371,30 +372,37 @@ def _break_text(context: ChainContext, *, earlier_page_index: int) -> str:
     )
 
 
-def _cell(cell: UnitCell) -> dict[str, object]:
+def _cell(cell: UnitCell, *, styles: bool) -> dict[str, object]:
     """Give a table cell's content for its unit's line.
 
     Parameters
     ----------
     cell
         The cell.
+    styles
+        Whether to give the cell's styled stretches and fill.
 
     Returns
     -------
     dict[str, object]
-        The cell's printed text, or ``None`` when it is empty, its spans and the
-        IDs of the figures shown in it.
+        The cell's printed text, or ``None`` when it is empty, its styled stretches
+        when asked for and it has any, its spans, the IDs of the figures shown in it,
+        and its fill when asked for and it has one.
     """
 
-    return {
+    content: dict[str, object] = {
         "text": None if cell.text is None else cell.text.text,
+        **_stretches(cell.text, key="styles", styles=styles),
         "col_span": cell.col_span,
         "row_span": cell.row_span,
         "figures": cell.figures,
     }
+    if styles and cell.fill is not None:
+        content["fill"] = cell.fill
+    return content
 
 
-def _content(unit: Unit) -> dict[str, object]:
+def _content(unit: Unit, *, styles: bool) -> dict[str, object]:
     """Give a unit's content for its line, leaving out what it does not hold.
 
     Only the field of the unit's kind is set, so each key comes from the one field
@@ -404,13 +412,17 @@ def _content(unit: Unit) -> dict[str, object]:
     ----------
     unit
         The unit.
+    styles
+        Whether to give the styled stretches of its printed texts and the fills of
+        its cells.
 
     Returns
     -------
     dict[str, object]
         The text of a text, code or formula unit, a formula's LaTeX, a list's
         entries, a table's rows, a figure's description and printed text, or a
-        field's prompt, value, options and check mark.
+        field's prompt, value, options and check mark, with the styled stretches
+        and fills when asked for.
     """
 
     content: dict[str, object] = {}
@@ -418,6 +430,7 @@ def _content(unit: Unit) -> dict[str, object]:
         content["latex"] = unit.latex
     if unit.text is not None:
         content["text"] = unit.text.text
+        content |= _stretches(unit.text, key="styles", styles=styles)
     if unit.entries is not None:
         content["entries"] = [
             {
@@ -425,43 +438,59 @@ def _content(unit: Unit) -> dict[str, object]:
                 "level": entry.level,
                 "marker": entry.marker,
                 "text": entry.text.text,
+                **_stretches(entry.text, key="styles", styles=styles),
             }
             for entry in unit.entries
         ]
     if unit.table is not None:
         content["header_rows"] = unit.table.header_rows
-        content["rows"] = [[_cell(cell) for cell in row] for row in unit.table.rows]
+        content["rows"] = [
+            [_cell(cell, styles=styles) for cell in row] for row in unit.table.rows
+        ]
     if unit.figure is not None:
         content["description"] = unit.figure.description.text
         if unit.figure.text is not None:
             content["text"] = unit.figure.text.text
+            content |= _stretches(unit.figure.text, key="styles", styles=styles)
     if unit.field is not None:
-        content |= _field_content(unit.field)
+        content |= _field_content(unit.field, styles=styles)
     return content
 
 
-def _field_content(field: UnitField) -> dict[str, object]:
+def _field_content(field: UnitField, *, styles: bool) -> dict[str, object]:
     """Give a form field's content for its unit's line, leaving out what is empty.
 
     Parameters
     ----------
     field
         The field.
+    styles
+        Whether to give the styled stretches of its prompt, value and options.
 
     Returns
     -------
     dict[str, object]
         The printed prompt, the value, the options of a choice field, and whether a
-        checkbox or radio button is marked, each only when the field has it.
+        checkbox or radio button is marked, each only when the field has it, and
+        the styled stretches of each text when asked for and it has any. The
+        options' stretches are one entry per option, ``None`` for an option with no
+        style.
     """
 
     content: dict[str, object] = {}
     if field.prompt is not None:
         content["prompt"] = field.prompt.text
+        content |= _stretches(field.prompt, key="prompt_styles", styles=styles)
     if field.value is not None:
         content["value"] = field.value.text
+        content |= _stretches(field.value, key="value_styles", styles=styles)
     if field.options:
         content["options"] = [option.text for option in field.options]
+        if styles and any(option.styles for option in field.options):
+            content["option_styles"] = [
+                stretches(option.text, runs=option.styles) if option.styles else None
+                for option in field.options
+            ]
     if field.checked is not None:
         content["checked"] = field.checked
     return content
@@ -620,6 +649,30 @@ def _page_text(context: ChainContext, *, page: PageFile) -> str:
         + "\nFigures offered to the chain on this page, one per line:\n"
         + ("\n".join(offered) or "none")
     )
+
+
+def _stretches(text: Text | None, *, key: str, styles: bool) -> dict[str, object]:
+    """Give a printed text's styled stretches under a key, for a unit's line.
+
+    Parameters
+    ----------
+    text
+        The text, or ``None`` when there is none.
+    key
+        The line's key for the stretches, such as ``styles`` or ``prompt_styles``.
+    styles
+        Whether styles are asked for.
+
+    Returns
+    -------
+    dict[str, object]
+        The text's stretches from `stretches` under ``key``, or nothing when styles
+        are not asked for or the text has none.
+    """
+
+    if not styles or text is None or not text.styles:
+        return {}
+    return {key: stretches(text.text, runs=text.styles)}
 
 
 @dataclass(frozen=True)
@@ -961,7 +1014,7 @@ def outline_request(
     )
     if as_text:
         text += "\nThe document's units in reading order, one per line:\n" + (
-            "\n".join(unit_line(unit) for unit in context.units) or "none"
+            "\n".join(unit_line(unit, styles=False) for unit in context.units) or "none"
         )
     return PromptPair(
         system_message=outliner_instructions(instructions, as_text=as_text),
@@ -1180,13 +1233,16 @@ def text_line(sent: PlainSent) -> str:
     return json_line(line)
 
 
-def unit_line(unit: Unit) -> str:
+def unit_line(unit: Unit, *, styles: bool) -> str:
     """Write a unit's line, as the evidence pack and the outline's text form give it.
 
     Parameters
     ----------
     unit
         The unit.
+    styles
+        Whether to give the styled stretches of its printed texts and the fills of
+        its cells, as the evidence pack does and the outline's text form does not.
 
     Returns
     -------
@@ -1209,7 +1265,7 @@ def unit_line(unit: Unit) -> str:
         line["section"] = unit.section_path[-1]
     if unit.caption_of is not None:
         line["caption_of"] = unit.caption_of
-    return json_line(line | _content(unit))
+    return json_line(line | _content(unit, styles=styles))
 
 
 def verifier_instructions(rules: str, *, instructions: str | None, subject: str) -> str:

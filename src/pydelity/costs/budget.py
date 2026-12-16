@@ -79,9 +79,10 @@ TYPICAL_OUTLINE_OUTPUT_TOKENS = 1_500
 TYPICAL_OUTPUT_TOKENS = 8_000
 
 # The characters each page adds to the domain schema's evidence pack beyond its text
-# layer, for unit IDs and structure, when the pack is sized before ``document.json``
-# exists.
-TYPICAL_PACK_CHARS_PER_PAGE = 1_200
+# layer, for unit IDs, structure, styled stretches and fills, when the pack is sized
+# before ``document.json`` exists. Stretches and fills add a few hundred to a few
+# thousand characters on a typical page.
+TYPICAL_PACK_CHARS_PER_PAGE = 5_000
 
 # The output tokens of a typical page extraction, thinking included, before the
 # page's text is counted, for the estimate.
