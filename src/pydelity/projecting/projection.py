@@ -140,8 +140,9 @@ _WINDOW_KIND = "window"
 # Characters of a window's text per printed character, for the estimate before
 # ``document.json`` exists. Each unit's line gives its ID, kind, pages and places
 # around its text. The windows of 11 real documents gave from 2.2 to 19, about 3.8
-# in the middle.
-_WINDOW_TEXT_CHARS_PER_PRINTED_CHAR = 4
+# in the middle, before styles. The styled stretches of the test PDFs add from 0 to
+# 1.6, about 0.3 in the middle.
+_WINDOW_TEXT_CHARS_PER_PRINTED_CHAR = 5
 
 # The coverage report's file name in the output folder.
 DOMAIN_COVERAGE_FILE_NAME = "domain_coverage.json"
@@ -225,6 +226,23 @@ async def _answer_window(
         )
         _write_answer(answer_file, folder=folder)
     return answer_file
+
+
+def _box_fills(document: DocumentFile) -> dict[str, str]:
+    """Collect the fill of each box of a document that has one, for window lines.
+
+    Parameters
+    ----------
+    document
+        The contents of ``document.json``.
+
+    Returns
+    -------
+    dict[str, str]
+        Each filled box's fill as ``#rrggbb``, by the box's ID.
+    """
+
+    return {box.id: box.fill for box in document.containers if box.fill is not None}
 
 
 def _current(
@@ -1077,6 +1095,7 @@ def plan_projection(
     furniture = place_furniture(document, notes=notes)
     places = document_places(document)
     settings = _settings(config)
+    fills = _box_fills(document)
     units = {unit.id: unit for unit in [*document.units, *document.furniture]}
     windows: list[PlannedWindow] = []
     for window in make_windows(
@@ -1085,7 +1104,9 @@ def plan_projection(
         limit=_window_limit(config),
         placements=placements,
     ):
-        prompts = window_request(window, system_message=system_message, units=units)
+        prompts = window_request(
+            window, fills=fills, system_message=system_message, units=units
+        )
         window_inputs = WindowInputs(
             answer_form_sha256=form_sha256,
             instructions=instructions,
@@ -1243,12 +1264,15 @@ def window_request_sizes_before_notes(
         Placement(outcome="placed", path=None, reason=None, section=None, unit=unit.id)
         for unit in document.units
     ]
+    fills = _box_fills(document)
     units = {unit.id: unit for unit in [*document.units, *document.furniture]}
     return [
         WindowRequestSize(
             answered=False,
             own_chars=len(
-                window_request(window, system_message="", units=units).user_message
+                window_request(
+                    window, fills=fills, system_message="", units=units
+                ).user_message
             ),
             printed_chars=window.chars,
             shared_chars=shared,

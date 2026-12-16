@@ -983,7 +983,7 @@ editable install).
 
 ### DEV-012 — Projection's windows show styles and fills
 
-`Status`: `PENDING` `Depends On`: `DEV-008` `Acceptance`: `AC-014`, `AC-017`
+`Status`: `DONE` `Depends On`: `DEV-008` `Acceptance`: `AC-014`, `AC-017`
 
 **Goal**
 
@@ -1004,6 +1004,47 @@ a styled `document.json`; no spending.
 **Self-Check**
 
 Full test suite, `ruff`, `ty`, the scratch run.
+
+Evidence (2026-12-16, working directory the repository root, on `329b8fd`, plus
+this step's changes; `src` on `PYTHONPATH` since the sandbox cannot rebuild the
+editable install).
+
+- Changes: `projecting/prompts.py`: `_content`, `_cell` and `_field_content` add
+  the stretches of each printed text that has runs, under the evidence pack's
+  keys, and a cell's `fill`, through a private `_stretches`. `_unit_line` adds
+  `container_fill` after `container` when the unit's box has a fill, from the
+  box fills `window_request` now takes as `fills`. `_EVIDENCE` describes the
+  stretches, `fill` and `container_fill`; `_FILLING` takes values from the
+  printed text "or from the styles and fills printed with it"; a new `_STYLES`
+  paragraph ("Styles and fills") follows it in `projector_instructions`, so the
+  verifier's instructions hold it too. `projecting/projection.py`: `_box_fills`
+  collects each filled box's fill for `plan_projection` and
+  `window_request_sizes_before_notes`, and `_WINDOW_TEXT_CHARS_PER_PRINTED_CHAR`
+  goes from 4 to 5.
+- Scratch run (`styled_window.py` on the `document.json` that `styled_pack.py`
+  writes, no model asked). The one window's lines give
+  `"container_fill": "#fff2cc"` on every unit in the box, bold red `Urgent:`
+  under `styles`, the underlined `form` on the second entry, each cell's `fill`
+  beside its `place`, and the field's `prompt_styles` and `option_styles`. For
+  the same document with every style and fill removed, the window's text matches
+  byte for byte what `window_request` gave at `329b8fd` (`window_head.py`, run
+  on that commit's `src`). `run_projection_checks` on an answer that copies a
+  cell, quotes `Lowest` from the `Low` cell, gives `urgent` true and a level's
+  `color` from its fill gives the same single `verbatim` failure (the quote)
+  with and without styles. The window grows from 1,575 to 2,041 characters.
+- Window size: stretches add from 0 to 1.6 characters a printed character on the
+  fixture PDFs with a text layer, about 0.3 in the middle
+  (`measure_window_ratio.py`), so the ratio's middle goes from about 3.8 to 4.1
+  and the whole-number constant from 4 to 5. The instructions' added sentences
+  are counted from the prompts.
+- `scripts/generate_reference_docs.py`, run in a scratch copy: writes 21 pages;
+  none names the changed code.
+- `pytest` (whole suite, `-n auto`): 220 passed, 341 failed, 28 errors, the same
+  as after DEV-011. In the scratch copy of `tests/` from DEV-010: 483 passed,
+  102 failed, the same tests. No test calls `window_request` or `_unit_line`.
+- Doctests in `src`: 122 passed, 1 skipped. `ruff check`, `ruff format --check`,
+  `ty check examples scripts src`: passed. `interrogate src`: 100%.
+  `markdownlint-cli2` on the changed Markdown: passed.
 
 ---
 
@@ -1176,6 +1217,16 @@ on its output.
   shows, and that a field may hold what a style or fill means);
   `just docs-reference` brings `TYPICAL_PACK_CHARS_PER_PAGE` into
   `cost-jsonl.md`.
+- DEV-012's local choices: `container_fill` is the fill of the box the unit sits
+  in, not of an outer box; the window keys reuse the evidence pack's; the
+  projector's instructions tell it to cite the place whose style or fill gives a
+  value, and that a copy or quote gives only printed text.
+- For Tester (DEV-012): `window_request` now needs `fills`; a styled
+  `document.json` gives windows with stretches, `fill` and `container_fill`;
+  every window's text hash changes for a styled document, so its answer is asked
+  for again.
+- For Documenter (DEV-012): the projection guide (what a window shows, and that
+  a field may take its value from a style or fill).
 - Developer does not edit tests. Tests of replaced contracts (hand-built
   answers, page files and `Text` objects) fail until Tester updates them.
 - No step spends the user's API keys. `AC-028` and `AC-029` are real runs for
