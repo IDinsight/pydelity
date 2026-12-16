@@ -14,7 +14,8 @@
 `.standards/docs/specs/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec.md`
 `Development`:
 `.standards/docs/development/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`The user makes the AC-028 real runs (data/imnci.pdf --pages 8,27 --styles on anthropic:claude-opus-5-5, openai:gpt-6.2-astra and google:gemini-4-neon) and the AC-029 run (all of data/imnci.pdf on google:gemini-4-neon with --styles and --translate-to fr) with the commands in the verification report, then confirms the AC-028 fills and bold treatments and accepts the AC-029 output after Tester checks them.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

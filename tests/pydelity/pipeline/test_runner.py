@@ -591,28 +591,33 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
     assert second.record.review == [issue]
 
 
-def test_turning_styles_on_extracts_every_page_again_and_reruns_every_later_step(
+@pytest.mark.parametrize(
+    ("before", "after"), [(False, True), (True, False)], ids=["on", "off"]
+)
+def test_changing_styles_extracts_every_page_again_and_reruns_every_later_step(
+    after: bool,
+    before: bool,
     canned_answers: Callable[[str], dict[str, object]],
     mock_providers: Callable[..., MockProviders],
     pdf_path: Callable[[str], Path],
 ) -> None:
     """A page file or answer made with the other ``styles`` setting is not reused.
 
-    The second run, with ``styles`` on, reuses the survey and the outline, whose
-    inputs do not hold the setting, and sends every other request again: each page,
-    the break, the plain versions, the translation and its plain versions, the
-    proposal and the projection window. Each page file's fingerprint changes, and
-    every record of the setting says which setting made it.
+    The second run, with ``styles`` turned on or off, reuses the survey and the
+    outline, whose inputs do not hold the setting, and sends every other request
+    again: each page, the break, the plain versions, the translation and its plain
+    versions, the proposal and the projection window. Each page file's fingerprint
+    changes, and every record of the setting says which setting made it.
     """
 
     mock = mock_providers(**canned_answers(_SCAN))
     first = pydelity.run(
-        pdf_path(_SCAN), output_dir="out", pause=False, translate_to="fr"
+        pdf_path(_SCAN), output_dir="out", pause=False, styles=before, translate_to="fr"
     )
     sent = len(mock.requests)
 
     second = pydelity.run(
-        pdf_path(_SCAN), output_dir="out", pause=False, styles=True, translate_to="fr"
+        pdf_path(_SCAN), output_dir="out", pause=False, styles=after, translate_to="fr"
     )
 
     assert sorted(
@@ -640,9 +645,9 @@ def test_turning_styles_on_extracts_every_page_again_and_reruns_every_later_step
         ("projection", "completed"),
     ]
     assert all(
-        (before.fingerprint != after.fingerprint)
-        and (before.inputs.context.styles, after.inputs.context.styles) == (False, True)
-        for before, after in zip(first.pages, second.pages, strict=True)
+        (old.fingerprint != new.fingerprint)
+        and (old.inputs.context.styles, new.inputs.context.styles) == (before, after)
+        for old, new in zip(first.pages, second.pages, strict=True)
     )
     assert first.document is not None
     assert first.document.translation is not None
@@ -655,12 +660,12 @@ def test_turning_styles_on_extracts_every_page_again_and_reruns_every_later_step
         first.document.translation.inputs.styles,
         second.document.assembly.inputs.styles,
         second.document.translation.inputs.styles,
-    ) == (False, False, True, True)
+    ) == (before, before, after, after)
     assert first.schema_notes is not None
     assert second.schema_notes is not None
     assert (first.schema_notes.inputs.styles, second.schema_notes.inputs.styles) == (
-        False,
-        True,
+        before,
+        after,
     )
     for pattern in (
         "assembly/plain-*.json",

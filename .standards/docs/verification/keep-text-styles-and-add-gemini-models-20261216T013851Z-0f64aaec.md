@@ -6,29 +6,35 @@ Cycle: keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec
 # Verification Report
 
 `Cycle`: `keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec`
-`Mode`: `VERIFY` `Status`: `IN_PROGRESS` `User Style`: `tony`
+`Mode`: `REVERIFY` `Status`: `BLOCKED` `User Style`: `tony`
 `Assessment Purpose`: `FULL` `Assessment Target`: `NONE`
 
 ## Assessed Inputs
 
 - Scope `77ed595c720b`, architecture `7ecd572f96dd`, development plan
-  `8994bfaae2dc` (`COMPLETE`, DEV-001 to DEV-016 `DONE`, cadence
-  `AFTER_IMPLEMENTATION`), `.standards/CONTEXT.md` `02d99ef5a6ef`,
+  `4059a47b850b` (`COMPLETE`, DEV-001 to DEV-016 `DONE`, DEV-015's correction
+  for F-1 recorded, cadence `AFTER_IMPLEMENTATION`), `.standards/CONTEXT.md`
+  `02d99ef5a6ef`,
   `artifacts/decisions_and_backlog.md` `0a74ab2ad202` (git blob hashes, first 12
   characters). Current acceptance set: `AC-002` to `AC-033`, `AC-035` to
   `AC-039`; `AC-001` and `AC-034` are retired.
-- Implementation: `a5ad987`, with no change under `src/`, `scripts/`,
-  `examples/`, `pyproject.toml` or `uv.lock` since. Active change: every commit
-  from `38f6d77` to `a5ad987` (53 files under `src/`, `scripts/`, `examples/`,
-  `pyproject.toml`, plus `uv.lock` and `tests/fixtures/mock_providers.py`).
-- Tests: uncommitted Tester changes in 26 files under `tests/` (corrections and
-  the scenarios under Scenario Budget).
+- Implementation: `bf90ed7`. Active change: every commit from `38f6d77` to
+  `a5ad987` (53 files under `src/`, `scripts/`, `examples/`, `pyproject.toml`,
+  plus `uv.lock` and `tests/fixtures/mock_providers.py`), then `bf90ed7`, which
+  changes only `_plain_key` in `src/pydelity/assembling/assembly.py` and `_key`
+  in `src/pydelity/translating/translation.py` (F-1). Scope, architecture,
+  context and the decision log are unchanged since the first pass (same hashes).
+- Tests: the Tester changes in 26 files under `tests/` are committed in
+  `9aa7adb`; one uncommitted Tester change in
+  `tests/pydelity/pipeline/test_runner.py` (the AC-037 test now runs in both
+  directions, see Scenario Budget).
 - Environment: macOS, Python 3.13.9 in `.venv` (editable install), pydantic
   2.14.4, pydantic-ai 2.81.0, google-genai 3.10.0, PyMuPDF 2.1.
-- Reason: first formal verification of the cycle, after the recovery rerun that
-  added the styles setting. Session metadata is not available. This assessment
-  is rebuilt from the persisted records and the repository, in a conversation
-  that holds no Developer implementation history.
+- Reason: reconciliation after Developer's fix for F-1 (recovery frame 1 closed,
+  `RESUME` to `TESTING`); the first pass on `a5ad987` was the cycle's first
+  formal verification. Session metadata is not available. This assessment is
+  rebuilt from the persisted records and the repository, in a conversation that
+  holds no Developer implementation history.
 - Project references loaded: `NONE` (no `.standards/project-references/`).
 
 ## Acceptance Evidence
@@ -48,7 +54,7 @@ server in `tests/fixtures/mock_providers.py`; no test reaches a real provider.
 | AC-009 | `test_assembly.py` test above | VERIFIED: cell fill and container fill kept in `document.json`. |
 | AC-010 | Same test | VERIFIED: plain `Go to hospital NOW` has a bold run on `NOW`, inside its text; an unchanged plain version keeps the text's runs. |
 | AC-011 | `translating/test_translation.py::test_styled_texts_keep_their_runs_through_translation_and_its_plain_versions` | VERIFIED: translation and translation-plain runs inside their texts; a French text is copied with its runs. |
-| AC-012 | Same test | VERIFIED: bold and unstyled `Give ORS` are sent as two texts to the simplifier and the translator. The setting's own effect on these keys is finding F-1 (AC-037). |
+| AC-012 | Same test; AC-037 test below | VERIFIED: bold and unstyled `Give ORS` are sent as two texts to the simplifier and the translator. After the F-1 fix both keys still hash the text's runs (same test passes on `bf90ed7`). |
 | AC-013 | `proposing/test_domain_schema.py::test_styles_and_fills_reach_the_proposal_and_its_enum_check_reads_only_text` | VERIFIED: the evidence pack shows cell fills and runs; the instructions' styles paragraph assumes no document type. |
 | AC-014 | `projecting/test_projection.py::test_styled_texts_show_their_stretches_and_fills_and_copies_keep_their_runs` | VERIFIED: windows show `styles`, `fill` and `container_fill`. |
 | AC-015 | Same test | VERIFIED: a cell copy keeps fill and run; a quote keeps the run at (10, 13) and the box fill; runs lie inside each string. |
@@ -62,24 +68,29 @@ server in `tests/fixtures/mock_providers.py`; no test reaches a real provider.
 | AC-023 | `test_context_window.py` long-PDF row `[google]` | VERIFIED: page-range and text fallbacks as for the other providers. |
 | AC-024 | AC-018 rows | VERIFIED: every Gemini request uses prompted output (`responseMimeType: application/json`, no `responseJsonSchema` or `responseSchema`). |
 | AC-025 | Scripted comparison of `_upright_zoom` under the current and the earlier size check (scratch script, not kept); diff inspection of the Anthropic and OpenAI profiles | VERIFIED: 3136 cases (every fixture page and a size grid, 4 rotations), 0 differ; both profiles' image limits unchanged. |
-| AC-026 | Inspection of `scripts/smoke_installed_wheel.py` (`_MODELS` holds `google:gemini-4-neon`; every provider runs) | UNRUN: the run builds the wheel and installs it with pip from PyPI, a download that needs the user's permission. To ask on resume, after F-1 is fixed. |
+| AC-026 | `just build`; `scripts/smoke_installed_wheel.py` (the CI step's command) | VERIFIED on `bf90ed7`: 19 of 19 checks passed, among them the `pydelity` command and the Python API with `google`, each completing every step with one upload and 10 model requests, all to the stand-in. |
 | AC-027 | AC-024 evidence | NOT TRIGGERED: no Gemini request carries a native answer schema, so no real schema request is required. |
-| AC-028 | Real run | PENDING the user's go-ahead (Tester, after F-1 is fixed): IMNCI `--pages 8,27` on Anthropic, OpenAI and `gemini-4-neon` with styles on; the user confirms fills and bold treatments. |
-| AC-029 | Real run | PENDING the user's go-ahead (Tester, after F-1 is fixed): every step on `gemini-4-neon`, on a PDF the user chooses; the user accepts the output. |
+| AC-028 | Real runs, made by the user (commands under Resume or Handoff) | BLOCKED on the user's runs and review: `data/imnci.pdf --pages 8,27 --styles` on `anthropic:claude-opus-5-5`, `openai:gpt-6.2-astra` and `google:gemini-4-neon`; Tester checks the page files, then the user confirms the fills and bold treatments. |
+| AC-029 | Real run, made by the user (command under Resume or Handoff) | BLOCKED on the user's run and review: all 94 pages of `data/imnci.pdf` on `google:gemini-4-neon` with `--styles` and `--translate-to fr`; Tester checks the outputs, then the user accepts them. |
 | AC-030 | None in this phase | PENDING later role: Documenter. Docs describe runs and fills in page files, `document.json` and `domain.json`; generated reference pages match the code. |
 | AC-031 | None in this phase | PENDING later role: Documenter. Docs on naming a Gemini model, known models, the key; every provider list names Gemini. |
 | AC-032 | None in this phase | PENDING later role: Documenter. `artifacts/decisions_and_backlog.md` updated as the AC states. |
 | AC-033 | `test_a_styled_answer_s_pieces_become_runs_and_its_fills_are_kept`; `extracting/test_extraction.py::test_style_pieces_that_miss_their_text_or_a_color_not_in_hex_are_sent_back` | VERIFIED: item text, entries, cells, a field's prompt, value and options, and figure text keep runs; pieces that do not join to the text, or a color not in hex, are sent back. |
 | AC-035 | `pipeline/test_runner.py::test_with_styles_off_no_request_or_output_holds_styles_or_fills` | VERIFIED: every step with every verifier and a translation sends no style or fill key or wording with the setting off; the same run with it on does. |
 | AC-036 | Same test; `test_styles_and_fills_the_answer_misses_are_hints_only_with_the_setting_on[off]` | VERIFIED: page files, `document.json` and `domain.json` hold empty runs and null fills, no style hints, and no style reads of the page. |
-| AC-037 | `pipeline/test_runner.py::test_turning_styles_on_extracts_every_page_again_and_reruns_every_later_step` | FAILED: finding F-1. Pages are extracted again and the recorded setting changes, but the plain versions and the translation made with the setting off are reused. |
+| AC-037 | `pipeline/test_runner.py::test_changing_styles_extracts_every_page_again_and_reruns_every_later_step[on]`, `[off]` | VERIFIED on `bf90ed7`: turning the setting on, and turning it off after a run with it on, extracts every page again (each fingerprint changes), sends the break, plain-version, translation, proposal and projection requests again, reuses only the survey and the outline, and every inputs record says which setting made it. Both rows fail with the pre-fix keys. |
 | AC-038 | None in this phase | PENDING later role: Documenter. Docs say the setting is off by default, how to turn it on from the CLI, config file and Python, and that changing it extracts pages again. |
 | AC-039 | `config/test_loading.py::test_styles_is_off_by_default_and_turns_on_from_a_file_or_a_keyword`; `test_cli.py::test_styles_turns_on_styles_and_fills_for_the_run[--styles, -st]`; the `styles=True` keyword in the runner and step tests | VERIFIED: off by default; a JSON or YAML file, a keyword or either CLI form turns it on; a keyword overrides the file; no field under `advanced.extraction`. |
 
 ## Scenario Budget
 
 Every row below is a new or newly parameterized scenario added in this cycle.
-Corrections of existing tests reuse their existing allocations. Each scenario is
+Corrections of existing tests reuse their existing allocations. In this
+reconciliation, the AC-037 test was renamed from
+`test_turning_styles_on_extracts_every_page_again_and_reruns_every_later_step`
+and parameterized: `[on]` is the same scenario and keeps its allocation, and
+`[off]` is one new scenario, charged to `pipeline/runner.py`,
+`assembling/assembly.py` and `translating/translation.py`. Each scenario is
 charged once to every source file whose changed behavior it verifies. No file
 exceeds five, and no user additions were requested.
 
@@ -95,7 +106,7 @@ exceeds five, and no user additions were requested.
 | `cli.py` | existing CLI tests | 3: `--styles`; `-st`; Gemini estimate lines | NONE |
 | `costs/budget.py` | existing budget tests | 2: `max_cost` `[google]`; Gemini estimate lines | NONE |
 | `costs/schemas.py` | existing ledger tests | 1: Gemini estimate lines (ledger price source) | NONE |
-| `pipeline/runner.py` | existing runner tests | 2: setting off end to end; setting changed between runs | NONE |
+| `pipeline/runner.py` | existing runner tests | 3: setting off end to end; setting turned on between runs; setting turned off between runs | NONE |
 | `styles.py` | NONE | 5: page pieces to runs; assembly joins; continuing cell; hyphen join; bold separator | NONE |
 | `extracting/extraction.py` | existing extraction tests | 4: styled answer; hints `[off]`; hints `[on]`; bad pieces sent back | NONE |
 | `extracting/validators.py` | existing validator tests | 3: bad pieces sent back; hints `[off]`; hints `[on]` | NONE |
@@ -106,19 +117,67 @@ exceeds five, and no user additions were requested.
 | `verifying/prompts.py`, `schemas.py`, `llm.py` | existing verification tests | 1 each: setting off end to end | NONE |
 | `verifying/validators.py` (unchanged boundary) | existing validator tests | 1: styled pages give the same check and hint results | NONE |
 | `assembling/chains.py` | existing chain tests | 4: assembly joins; continuing cell; hyphen join; bold separator | NONE |
-| `assembling/assembly.py` | existing assembly tests | 3: joins and plain versions; plain keys by runs (translation test); setting changed between runs | NONE |
+| `assembling/assembly.py` | existing assembly tests | 4: joins and plain versions; plain keys by runs (translation test); setting turned on between runs; setting turned off between runs | NONE |
 | `assembling/schemas.py`, `prompts.py`, `llm.py`, `agents.py`, `validators.py` | existing assembly tests | 2 each: joins and plain versions; setting off end to end | NONE |
-| `translating/translation.py` | existing translation tests | 2: styled translation; setting changed between runs | NONE |
+| `translating/translation.py` | existing translation tests | 3: styled translation; setting turned on between runs; setting turned off between runs | NONE |
 | `translating/schemas.py`, `prompts.py`, `llm.py`, `agents.py`, `validators.py` | existing translation tests | 2 each: styled translation; setting off end to end | NONE |
 | `projecting/merging.py`, `places.py`, `projection.py`, `prompts.py`, `schemas.py` | existing projection tests | 2 each: styled windows and strings; setting off end to end | NONE |
 | `proposing/domain_schema.py`, `llm.py`, `prompts.py`, `schemas.py`, `validators.py` | existing proposal tests | 2 each: styled pack and enum check; setting off end to end | NONE |
-| `scripts/smoke_installed_wheel.py` | NONE | 0: run pending (AC-026) | NONE |
+| `scripts/smoke_installed_wheel.py` | the script's own checks | 0: run as is (AC-026) | NONE |
 | `pyproject.toml`, `uv.lock` | full suite | 0 | NONE |
 
 ## Execution Evidence
 
+### Current: reconciliation on `bf90ed7`
+
+All commands ran from the repository root on 2026-12-16, on `bf90ed7` plus the
+uncommitted Tester change to `tests/pydelity/pipeline/test_runner.py`.
+
+- AC-037 test:
+  `.venv/bin/python -m pytest -q -p no:cacheprovider -p no:randomly tests/pydelity/pipeline/test_runner.py -k changing_styles`:
+  2 passed (`[on]`, `[off]`).
+- Test validity: with a scratch pytest plugin that puts back the pre-fix bodies
+  of `assembly._plain_key` and `translation._key` in memory (no source file
+  changed), the same command with `-p oldkeys_plugin` gave 2 failed. Both rows
+  fail on the missing simplifier and translator requests, so the `[off]` row
+  catches the reverse direction F-1 named, and that direction was also broken
+  before the fix.
+- Fingerprint inspection: every other fingerprint that merges an inputs record
+  (page files, break verdicts, assembly, document, translation, proposal,
+  notes, window and domain) adds only `schema_version`, and no inputs record has
+  a `schema_version` field (the six such fields belong to answer and output
+  file classes). No other key has the collision behind F-1.
+- Full suite,
+  `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`:
+  exit 0, 615 passed. The same suite in random order (`pytest-randomly` on):
+  615 passed.
+- Doctests,
+  `.venv/bin/python -m pytest -q -p no:cacheprovider -p no:randomly --doctest-modules src`:
+  123 passed, 1 skipped.
+- `.venv/bin/ruff check examples scripts src tests`: all checks passed.
+  `.venv/bin/ruff format --check examples scripts src tests`: 155 files already
+  formatted. `.venv/bin/ty check examples scripts src tests`: all checks passed.
+  `.venv/bin/interrogate examples scripts src tests`: 100.0% (passed).
+- `.venv/bin/python scripts/check_env_template.py`: exit 0.
+- AC-026: `just build` with `UV_CACHE_DIR` set under `$TMPDIR` (the sandbox
+  blocks `~/.cache/uv`): exit 0, wheel and sdist built, `twine check --strict`
+  passed. Then `uv run --locked python scripts/smoke_installed_wheel.py`, with
+  the user's permission to download dependencies from PyPI: inside the sandbox,
+  pip failed its certificate check (`OSStatus -26276`) and installed nothing;
+  outside the sandbox, exit 0, 19 of 19 checks passed (Anthropic, Google and
+  OpenAI; the command and the Python API; every request to the stand-in). Log
+  kept only in the session's temporary folder.
+- Reused without rerun: the AC-025 scripted comparison. It reads only
+  `extracting/rendering.py` and the provider profiles, which `bf90ed7` does not
+  touch.
+- Not yet run: real runs AC-028 and AC-029, which the user chose to make
+  (see Open Findings and Dependencies).
+
+### Superseded: first pass on `a5ad987`
+
 All commands ran from the repository root on `a5ad987` with the Tester test
-changes described above, on 2026-12-16.
+changes described above, on 2026-12-16. The suite and lint results below are
+superseded by the current runs, because `bf90ed7` changed two source files.
 
 - Baseline, before any test change:
   `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider --continue-on-collection-errors -p no:randomly`
@@ -153,8 +212,17 @@ changes described above, on 2026-12-16.
 
 ## Open Findings and Dependencies
 
-- F-1, `IMPLEMENTATION`, owner Developer, affects AC-037 (and the spec's rule
-  that plain-version and translation keys hash their inputs record).
+- Blocking user action (matches `Active Work.BlockedOn`): the user makes the
+  AC-028 and AC-029 real runs with the commands under Resume or Handoff, then
+  confirms the AC-028 fills and bold treatments and accepts the AC-029 output.
+  The user chose to make these runs and pause for Tester's review, with
+  `anthropic:claude-opus-5-5` and `openai:gpt-6.2-astra` beside
+  `google:gemini-4-neon` for AC-028 and all of `data/imnci.pdf` for AC-029.
+- F-1: RESOLVED and verified on `bf90ed7` (AC-037 evidence above). Kept for
+  history.
+- F-1 (history), `IMPLEMENTATION`, owner Developer, affects AC-037 (and the
+  spec's rule that plain-version and translation keys hash their inputs
+  record).
   `_plain_key` in `src/pydelity/assembling/assembly.py` and `_key` in
   `src/pydelity/translating/translation.py` merge
   `base.model_dump(exclude={"texts"})` with a dict that holds the text's runs
@@ -178,16 +246,43 @@ changes described above, on 2026-12-16.
 - N-3 (limitation for Reviewer): google-genai writes `thinking_level` and
   inline `mime_type` in snake case in the request body. The stand-in accepts
   them; AC-029 shows whether Google does.
-- Unrun required checks: AC-026 smoke run, AC-028 and AC-029 real runs (see
-  Resume or Handoff).
+- Unrun required checks: AC-028 and AC-029 real runs, waiting on the user
+  action above.
 - Later-role dependencies: AC-030, AC-031, AC-032 and AC-038, owner Documenter,
   evidence as listed under Acceptance Evidence.
 
 ## Resume or Handoff
 
-F-1 is routed to Developer as `IMPLEMENTATION` (`TESTING -> DEVELOPING`,
-recovery frame 1, `ResumeAt: TESTING`). Developer fixes the two key functions;
-the reproducer must then pass with no change to its assertions.
+Recovery frame 1 is closed and Suspended Assignment 1 below is restored: purpose
+`FULL`, target `NONE`. Its changed inputs are reconciled (plan `4059a47b850b`,
+implementation `bf90ed7`, tests `9aa7adb` plus the AC-037 parameterization).
+The reproducer passed with no change to its assertions, then gained the `[off]`
+row.
+
+AC-026 passed. The user makes the real runs from the repository root, with
+the provider keys exported (pydelity reads no `.env` file):
+
+- AC-028, page extraction only (the later steps wait for every page):
+  - `uv run pydelity data/imnci.pdf --pages 8,27 --styles --no-pause --model anthropic:claude-opus-5-5 --output-dir pydelity-output/imnci_styles_anthropic`
+  - `uv run pydelity data/imnci.pdf --pages 8,27 --styles --no-pause --model openai:gpt-6.2-astra --output-dir pydelity-output/imnci_styles_openai`
+  - `uv run pydelity data/imnci.pdf --pages 8,27 --styles --no-pause --model google:gemini-4-neon --output-dir pydelity-output/imnci_styles_gemini`
+- AC-029, every step:
+  `uv run pydelity data/imnci.pdf --config pydelity-output/imnci_config.yaml --styles --translate-to fr --no-pause --model google:gemini-4-neon --output-dir pydelity-output/imnci_gemini`
+
+Next action: when the user says the runs are done, check each folder: the run
+record's status and warnings; for AC-028, the fills of the classification rows
+and the bold runs over the pre-referral treatments in the page files for pages
+8 and 27, compared across the three providers; for AC-029, that every step
+completed on `gemini-4-neon` with styles on, the review issues, and that
+`document.json` and `domain.json` hold runs and fills. Report what was found,
+then ask the user to confirm AC-028 and accept AC-029, and clear
+`Active Work.BlockedOn` with the answer. A failed run follows normal failure
+routing.
+
+If every allowed check passes and the user accepts the real runs, the full gate
+can pass with AC-030, AC-031, AC-032 and AC-038 pending Documenter; then hand
+off to Reviewer, review kind `IMPLEMENTATION`. A check the user does not allow
+stays an unrun required check, and the gate cannot pass without it.
 
 ### Suspended Assignment 1
 
