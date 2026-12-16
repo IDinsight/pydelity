@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/IDinsight/pydelity/compare/v0.7.1...v0.8.0) (2026-12-16)
+
+
+### Features
+
+* fix the issues found in real runs and let the model keep an answer that a check sent back ([#46](https://github.com/IDinsight/pydelity/issues/46)) ([615c9f2](https://github.com/IDinsight/pydelity/commit/615c9f2b3bfdea0ea65230a51f30436452535760))
+
 ## [0.7.1](https://github.com/IDinsight/pydelity/compare/v0.7.0...v0.7.1) (2026-12-11)
 
 
