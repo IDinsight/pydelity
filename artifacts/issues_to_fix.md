@@ -1098,6 +1098,18 @@
     language.
   - Check: rerun the Afrikaans schema without instructions. Confirm that every
     record that gives a text one field per language also has a whole-text field.
+- **After the fix (issue 28):** two document-only runs of each form, in new
+  folders (`irs_form_1040a_1965_scan_fix28_1`, `_2`, `irs_form_1040_1950_fix28_1`,
+  `_2`). Both scan runs keep 9 ▶ and 1 ◀ on page index 0 and 10 ▶ on page index
+  1; the first also writes the arrow after "Check boxes which apply". Both 1950
+  runs keep issue 24's 12 symbols and the 3 pointers on page index 0, though the
+  arrow characters differ between runs (→, ⟶, ➝, ➔).vvvvvvv
+- **After the second fix (issue 25):** a schema-only rerun without instructions
+  (`afrikaans_math_grade_1_term_1_fixes3`). Section headings, blocks, list items,
+  table cells and most front-matter texts now get a whole-text (`_mixed`) field,
+  `heading_mixed` included. Four texts split by language still have none: the
+  cover title, the book type, the credits paragraph and the section label. Each
+  holds text printed in one language at a time, so no text is lost. Kept as is.
 
 ### 26. The schema and projection prompts disagree on full-width table rows
 
