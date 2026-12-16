@@ -41,9 +41,8 @@ User decisions made for this design on 2026-12-16:
 
 - The page model writes a styled text's styles as pieces that join to the text
   exactly, and code works out the offsets. The page file, `document.json` and
-  `domain.json` hold runs as offsets. AC-001 as worded says the answer itself
-  holds offsets, so it goes back to Scoper to say this before the design can be
-  completed.
+  `domain.json` hold runs as offsets. The scope states this in its constraints
+  and in `AC-033`.
 - Colors are written as lowercase sRGB hex, `#rrggbb`.
 - Every Gemini request uses prompted output.
 - The Gemini names are approved: the model prefix `google` (as in
@@ -156,9 +155,10 @@ and the hints `styles_differ` and `fills_differ`.
     margin. Developer sets the margin as a named constant: wide enough that a
     model's reading of a printed color matches the drawn value, and narrow
     enough that pink, yellow and green stay apart.
-  - Both hints are added to `ExtractionHintName` after `images_dropped`, kept in
-    `PageFile.hints` and listed under the hint rule. They never go into a retry
-    message.
+  - Both hints are added to `ExtractionHintName` after `images_dropped` and to
+    `compare_with_hints`, so the verifier sees them as it sees the other hint
+    differences. They are kept in `PageFile.hints` and listed under the hint
+    rule. They never go into a retry message.
 
 ### Assembly
 
@@ -266,11 +266,9 @@ and the hints `styles_differ` and `fills_differ`.
 
 ## Acceptance Coverage
 
-- `AC-001`: The style contract; the answer's pieces on item, entry, cell, field,
-  option and figure texts; `_item` turning pieces into runs in the page file;
-  the `content` check that pieces join to their text. Coverage assumes AC-001 is
-  reworded so that the answer gives pieces and the page file holds offsets (see
-  **Risks and Follow-up**).
+- `AC-033`: The style contract; the answer's pieces on item, entry, cell, field,
+  option and figure texts; `_item` and `_page_items` turning pieces into runs in
+  the page file; the `content` check that pieces join to their text.
 - `AC-002`, `AC-004`: Cell and box `fill` in the answer and page file, the
   prompt's fill rule, and pieces giving a bold run over a cell's line.
 - `AC-003`: Styles and fills come only from the model's reading of the page
@@ -318,7 +316,7 @@ and the hints `styles_differ` and `fills_differ`.
   `response_json_schema`.
 - `AC-028`, `AC-029`: No architectural impact. These real runs belong to
   verification and acceptance, each with the user's go-ahead and its spend
-  recorded. They depend on the work for `AC-001` to `AC-027`.
+  recorded. They depend on the work for `AC-002` to `AC-027` and `AC-033`.
 - `AC-030`, `AC-031`, `AC-032`: No architectural impact. Documentation belongs
   to Documenter. The reference pages come from code through
   `scripts/generate_reference_docs.py`, and the docs need the offset unit (code
@@ -374,7 +372,7 @@ fingerprint changes and the step runs again.
 
 ## Technical Acceptance Criteria
 
-- `AC-001`, `AC-005`: For every page-file text, `text[start:end]` of each run is
+- `AC-005`, `AC-033`: For every page-file text, `text[start:end]` of each run is
   the stretch the model's pieces styled, the runs follow the ordering and merge
   rules, and the text equals the answer's text character for character.
 - `AC-006`: Neither hint appears in a retry message or decides a check, and on a
@@ -436,9 +434,6 @@ showing plain text and must keep working with the new shapes.
 
 ## Risks and Follow-up
 
-- AC-001 says the page's answer holds runs as offsets. The user chose pieces in
-  the answer, so AC-001 goes to Scoper to say that the answer gives pieces and
-  the page file holds offsets. This design is complete only after that change.
 - What stops working: page files, `document.json`, `domain.json`, plain and
   translation answer files and `uploads.json` from 0.8.0 lose required fields or
   change shape, so every page is extracted again and every later step runs
