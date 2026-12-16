@@ -8,10 +8,11 @@ strikethrough and text color. A text's runs are sorted by ``start``, do not over
 are not empty, and each has at least one style. Text with no style has no run, and two
 touching runs with the same style are one run. `normalize_runs` puts runs in this form.
 
-A model writes styles as pieces (`StylePiece`). It splits the text in order wherever
-the style changes, so the pieces' texts joined give the text. `runs_from_pieces`
-turns pieces into runs. A model reads styles as stretches (`stretches`), each styled
-stretch's characters with only the styles it has, and no positions.
+A model writes styles as pieces (`StylePiece`). It splits the text in order wherever the
+style changes, so the pieces' texts joined give the text. `runs_from_pieces` turns
+pieces into runs, and gives none when the pieces do not join to the text. A model reads
+styles as stretches (`stretches`), each styled stretch's characters with only the styles
+it has, and no positions.
 
 A color is stored as ``#rrggbb`` with lowercase hex digits (`parse_color`). A text
 color is kept when it differs from the page's ordinary text color, and a fill when it
@@ -43,7 +44,7 @@ Examples
 ...         underline=False,
 ...     ),
 ... ]
->>> runs = runs_from_pieces(pieces)
+>>> runs = runs_from_pieces(pieces, text="URGENTLY refer")
 >>> [(run.start, run.end, run.bold) for run in runs]
 [(0, 8, True)]
 >>> stretches("URGENTLY refer", runs=runs)
@@ -606,16 +607,21 @@ def quote_runs(quote: str, *, source: StyledText) -> list[StyleRun]:
     return _runs(_style_whitespace(styles, text=quote))
 
 
-def runs_from_pieces(pieces: Sequence[StylePiece] | None) -> list[StyleRun]:
+def runs_from_pieces(
+    pieces: Sequence[StylePiece] | None, *, text: str | None
+) -> list[StyleRun]:
     """Turn a model's pieces of a text into the text's runs.
 
     Each piece starts where the one before it ends. A color that is not ``#rrggbb``
-    is left out, and pieces with no style give no run.
+    is left out, and pieces with no style give no run. Pieces that do not join to the
+    text give no runs at all, since the step's check reports them.
 
     Parameters
     ----------
     pieces
         The pieces, in order, or ``None`` for a text with no style.
+    text
+        The text they style, or ``None``, which has no runs.
 
     Returns
     -------
@@ -623,6 +629,8 @@ def runs_from_pieces(pieces: Sequence[StylePiece] | None) -> list[StyleRun]:
         The runs, in the form `normalize_runs` gives.
     """
 
+    if text is None or "".join(piece.text for piece in pieces or ()) != text:
+        return []
     runs: list[StyleRun] = []
     start = 0
     for piece in pieces or ():

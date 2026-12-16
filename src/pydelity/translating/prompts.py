@@ -1,11 +1,13 @@
 """Translation's prompts: the requests that translate a batch of texts.
 
 A translation request carries only text: a batch of the document's texts in reading
-order, one per line as JSON with a local ID, the language and the text, so each text
-comes with its neighbors as context. Its instructions say to translate each text into
-the language ``translate_to`` names, by its BCP-47 tag, keeping the text's meaning,
-numbers and names. The user's translation instructions come last. The answer gives
-each ID its translation.
+order, one per line as JSON with a local ID, the language, the text and, for a text
+printed with styles, its styled stretches, so each text comes with its neighbors as
+context. Its instructions say to translate each text into the language
+``translate_to`` names, by its BCP-47 tag, keeping the text's meaning, numbers and
+names. The user's translation instructions come last. The answer gives each ID its
+translation, and the translation's styles as pieces. The model decides which words of
+the translation carry the styles.
 
 The plain versions of translations are asked for with assembly's plain-version
 request (`pydelity.assembling.prompts.plain_request`), under the user's translation
@@ -15,9 +17,9 @@ No prompt names a language, a document type or a writing direction as a default.
 """
 
 # Package Library
-from pydelity.assembling.prompts import PlainBatch
+from pydelity.assembling.prompts import PlainBatch, text_line
 from pydelity.utils.prompts import PromptPair
-from pydelity.verifying.prompts import json_line, with_user_instructions
+from pydelity.verifying.prompts import with_user_instructions
 
 # The version of the prompts. Increase it whenever the text of the instructions or of
 # the content sent changes, so a saved answer made with the older prompts is asked for
@@ -43,13 +45,11 @@ def translation_request(
     -------
     PromptPair
         The instructions and the request's only content, whose first line names the
-        request and which lists each text as one line of JSON that starts with its ID.
+        request and which lists each text as one line of JSON that starts with its ID,
+        from `pydelity.assembling.prompts.text_line`.
     """
 
-    lines = "\n".join(
-        json_line({"id": sent.id, "language": sent.language, "text": sent.text})
-        for sent in batch.texts
-    )
+    lines = "\n".join(text_line(sent) for sent in batch.texts)
     return PromptPair(
         system_message=translator_instructions(instructions, translate_to=translate_to),
         user_message=f"Translation into {translate_to}, batch {batch.number} of "
@@ -81,9 +81,17 @@ def translator_instructions(instructions: str | None, *, translate_to: str) -> s
         "around each one as context, and keep each text's words in its own "
         "translation.\n\n"
         "What you get. The texts come one per line as JSON, each with its ID, its "
-        "language as a BCP-47 tag or null, and the text.\n\n"
+        "language as a BCP-47 tag or null, and the text. A text printed with styles "
+        "also has styles: each styled stretch, with its characters as text and only "
+        "the styles it has, from bold, italic, underline, strikethrough, and color as "
+        "#rrggbb.\n\n"
         "Your answer. Give every ID once, with the text's translation. Add no other "
-        "ID.\n\n"
+        "ID. In translation_styles, give the translation's words the styles of the "
+        "words they translate: list the translation's pieces in order, split wherever "
+        "the style changes, each with its characters and its whole style, so that the "
+        "pieces' texts joined give the translation character for character. Give "
+        "translation_styles null when no word of the translation is styled. Never "
+        "write a style as a mark in the translation.\n\n"
         "Your answer is checked by code for consistency, and you will be told what "
         "to fix if a check fails."
     )

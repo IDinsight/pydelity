@@ -29,6 +29,7 @@ from pydelity.assembling.schemas import (
     TranslationCheckResult,
     TranslationSettings,
 )
+from pydelity.styles import StylePiece
 
 
 class _Output(BaseModel):
@@ -45,6 +46,10 @@ class TranslatedText(_Output):
 
     translation: str
     """The text in the language asked for, with its meaning, numbers and names kept."""
+
+    translation_styles: list[StylePiece] | None
+    """The styles of the translation, as pieces that join to it, giving its words the
+    styles of the words they translate; null when no stretch of it is styled."""
 
 
 class TranslationAnswer(_Output):

@@ -285,7 +285,8 @@ class _FoundPlain:
     plain
         The plain version, or ``None`` when it is the text itself or not given.
     plain_styles
-        The plain version's runs, from `_plain_runs`.
+        The plain version's runs, none when the plain version is null or its pieces
+        do not join to it.
     """
 
     fingerprint: str
@@ -1287,8 +1288,8 @@ def _hold_translations(
 ) -> tuple[list[Unit], TranslationRecord | None]:
     """Give each text the translation the previous ``document.json`` held for it.
 
-    A text gets the translation, and the translation's plain version, held for the
-    same text and language.
+    A text gets the translation and the translation's plain version, with their
+    runs, held for the same text, runs and language.
 
     Parameters
     ----------
@@ -1308,13 +1309,18 @@ def _hold_translations(
     record = None if previous is None else previous.translation
     if previous is None or record is None:
         return list(units), None
-    held: dict[tuple[str, str | None], tuple[str, str | None]] = {}
+    fields = (
+        "translation",
+        "translation_plain",
+        "translation_plain_styles",
+        "translation_styles",
+    )
+    held: dict[tuple[str, str, str | None], dict[str, object]] = {}
     for unit in [*previous.units, *previous.furniture]:
         for text in unit_texts(unit):
             if text.translation is not None:
                 held.setdefault(
-                    (text.text, text.language),
-                    (text.translation, text.translation_plain),
+                    _held_key(text), {name: getattr(text, name) for name in fields}
                 )
     kept = 0
 
@@ -1322,13 +1328,11 @@ def _hold_translations(
         """Give one text its held translation, if there is one."""
 
         nonlocal kept
-        found = held.get((text.text, text.language))
+        found = held.get(_held_key(text))
         if found is None:
             return text
         kept += 1
-        return text.model_copy(
-            update={"translation": found[0], "translation_plain": found[1]}
-        )
+        return text.model_copy(update=found)
 
     changed = [map_texts(unit, keep) for unit in units]
     if not kept:
@@ -1973,7 +1977,9 @@ def _plain_index(answers: Mapping[str, PlainAnswerFile]) -> dict[str, _FoundPlai
                     fingerprint=name,
                     given=answered is not None,
                     plain=None if answered is None else answered.plain,
-                    plain_styles=[] if answered is None else _plain_runs(answered),
+                    plain_styles=[]
+                    if answered is None
+                    else runs_from_pieces(answered.plain_styles, text=answered.plain),
                 )
     return found
 
@@ -2065,27 +2071,6 @@ def _plain_key(text: Text, *, base: PlainInputs) -> str:
             "text": text.text,
         }
     )
-
-
-def _plain_runs(text: PlainText) -> list[StyleRun]:
-    """Turn a plain version's style pieces into its runs.
-
-    Parameters
-    ----------
-    text
-        The plain version as the answer gives it.
-
-    Returns
-    -------
-    list[StyleRun]
-        The runs, from `runs_from_pieces`, or none when the plain version is null
-        or its pieces do not join to it, which the ``plain_versions`` check fails.
-    """
-
-    pieces = text.plain_styles or []
-    if text.plain is None or "".join(piece.text for piece in pieces) != text.plain:
-        return []
-    return runs_from_pieces(pieces)
 
 
 def _plain_unit(

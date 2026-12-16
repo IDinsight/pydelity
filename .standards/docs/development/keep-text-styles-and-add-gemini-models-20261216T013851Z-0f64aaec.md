@@ -816,7 +816,7 @@ editable install).
 
 ### DEV-010 — Translations keep styles
 
-`Status`: `PENDING` `Depends On`: `DEV-009` `Acceptance`: `AC-011`, `AC-012`
+`Status`: `DONE` `Depends On`: `DEV-009` `Acceptance`: `AC-011`, `AC-012`
 
 **Goal**
 
@@ -841,6 +841,66 @@ spending.
 **Self-Check**
 
 Full test suite, `ruff`, `ty`, `just lint`, the scratch run.
+
+Evidence (2026-12-16, working directory the repository root, on `4963625`, plus
+this step's changes; `src` on `PYTHONPATH` since the sandbox cannot rebuild the
+editable install).
+
+- Changes: `translating/schemas.py` adds `TranslatedText.translation_styles`
+  (pieces or null). `assembling/schemas.py` adds `Text.translation_styles` and
+  `Text.translation_plain_styles` (runs, empty when none).
+  `assembling/prompts.py` makes the line writer public as `text_line`, and
+  `translation_request` uses it, so translation request lines show stretches as
+  plain-version lines do. `translator_instructions` describes the stretches and
+  asks for `translation_styles`. `translating/validators.py`:
+  `check_translations` fails pieces that do not join to the translation.
+  `translating/translation.py`: `_key` adds the runs; `_translation_index` and
+  `_plain_index` keep each answer's runs; `_translation` gives a copied text its
+  own runs and a translated one the answer's; a translation's plain version is
+  asked for with the translation's runs (`_target_text`) and stored with its
+  own; with `plain_text` off, `_held_plain` finds a held plain version and its
+  runs by translation and runs (`_held_key`). `_PAGE_CHARS` goes from 2,000 to
+  6,000. `styles.runs_from_pieces` takes the text and gives no runs when the
+  pieces do not join to it, replacing extraction's `_runs` and assembly's
+  `_plain_runs`. `assembly._hold_translations` keeps a held translation only for
+  the same text, runs and language, with its runs.
+- Scratch run (`styled_translation.py`, no spending). A batch of three texts
+  prints `{"id": "t1", ..., "styles": [{"text": "two", "bold": true}]}`, a `t2`
+  line with `{"text": "page 4", "underline": true, "color": "#0056a2"}`, and an
+  unstyled `t3` with no `styles` key. `_key` differs between the same characters
+  unstyled, bold and italic, and matches for the same runs. The check on a
+  hand-built answer fails `t3` (pieces that do not join) and passes `t1` and an
+  empty list for `t2`. On the stand-in (blank page, two English and one French
+  styled text item, `translate_to` `fr`, one canned answer, `completed`, one
+  translator request, the answer file recording each text's runs):
+  `Prendre deux comprimés par jour.¹` keeps bold `deux`;
+  `Voir la page 4 pour les doses.` keeps underlined `#0056a2` `page 4`; the
+  French `Ne pas dépasser quatre.` is copied with bold `Ne pas`. With
+  `check_retries` 0 and `t1`'s pieces not joining, `t1` keeps its translation
+  with no runs and a `translations` issue names it. With `plain_text` on (two
+  simplifier requests, assembly's then translation's), all three translations go
+  to the plain request with their runs; `Prendre deux comprimés chaque jour.`
+  keeps bold `deux`, and a null answer keeps each translation and its runs as
+  its plain version. A second run with `plain_text` off on the same folder asks
+  nothing, finds three held plain versions, and keeps each with its runs.
+- Request sizes: the translation request's instructions and answer format go
+  from 1,316 to 3,268 characters (`translation_request_sizes_before_document`
+  reads them from the prompts). The stretches a page adds are the ones measured
+  for DEV-009, so `_PAGE_CHARS` goes to 6,000 as `_PLAIN_PAGE_CHARS` did.
+- `scripts/generate_reference_docs.py`, run in a scratch copy: writes 21 pages;
+  `document-json.md` lists `translation_styles` and `translation_plain_styles`,
+  and `translation-checks.md` gives the join rule under `translations`.
+- `pytest` (whole suite, `-n auto`): 220 passed, 341 failed, 28 errors, the same
+  as after DEV-009. In a scratch copy of `tests/` from DEV-009 whose stand-in
+  also gives `translation_styles` null in its translation replies: 483 passed,
+  102 failed, the same tests as after DEV-009 plus
+  `test_a_translation_verifier_correction_that_passes_the_check_is_used`, whose
+  hand-built verifier correction lacks `translation_styles`. Without that
+  stand-in change, 127 fail, every new failure a run whose translation answer
+  lacks `translation_styles`.
+- Doctests in `src`: 122 passed, 1 skipped. `ruff check`, `ruff format --check`,
+  `ty check examples scripts src`: passed. `interrogate src`: 100%.
+  `markdownlint-cli2` on the changed Markdown: passed.
 
 ---
 
@@ -1033,6 +1093,24 @@ on its output.
   versions by text, runs and language); `just docs-reference` brings
   `plain_styles` into `document-json.md` and the join rule into
   `assembly-checks.md`.
+- DEV-010's local choices: `runs_from_pieces` checks the join itself and takes
+  the text, so extraction, plain versions and translations share one rule
+  (pieces that do not join give no runs) in place of two private copies;
+  assembly's line writer is public as `text_line`, shared by both requests; with
+  `plain_text` off, a translation's held plain version is kept only for the same
+  translation and runs; a held translation is kept only for the same text, runs
+  and language; `_PAGE_CHARS` rises to 6,000 as `_PLAIN_PAGE_CHARS` did;
+  translation batches still count text only against `PLAIN_BATCH_CHARS`.
+- For Tester (DEV-010): the stand-in's translation replies, canned translation
+  answers and verifier corrections need `translation_styles`; `Text` needs
+  `translation_styles` and `translation_plain_styles`; `runs_from_pieces` now
+  takes `text`; every saved translation answer's key changes, so a rerun on an
+  older output folder asks for translations again.
+- For Documenter (DEV-010): the translation guide (request lines with stretches,
+  `translation_styles`, the join rule, a copied text keeping its runs, a
+  translation's plain version sent with its runs, `plain_text` off keeping plain
+  versions by translation and runs); `just docs-reference` brings the new fields
+  into `document-json.md` and the join rule into `translation-checks.md`.
 - Developer does not edit tests. Tests of replaced contracts (hand-built
   answers, page files and `Text` objects) fail until Tester updates them.
 - No step spends the user's API keys. `AC-028` and `AC-029` are real runs for

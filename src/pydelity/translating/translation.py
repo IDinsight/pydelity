@@ -6,17 +6,19 @@ and prompt version. When ``document.json``'s translations have a matching finger
 and ``overwrite`` is not set, the file is used as it is.
 
 Otherwise every text gets its translation. A text whose language and script already
-match ``translate_to`` is not sent: its translation is a copy of it. Every other text's
-translation is found by a key made from the text, its language and what else a
-translation depends on, in the answers saved in ``translation/``, so a batch's other
-texts do not matter. The texts with no saved translation go to the model in batches,
-each text and language once, in reading order. A text the model misses has no
-translation and is listed.
+match ``translate_to`` is not sent: its translation is a copy of it, runs included.
+Every other text's translation is found by a key made from the text, its runs, its
+language and what else a translation depends on, in the answers saved in
+``translation/``, so a batch's other texts do not matter and a change of style asks
+again. The texts with no saved translation go to the model in batches, each text and
+language once, in reading order. A translation keeps the styles the answer gives its
+words. A text the model misses has no translation and is listed.
 
 While ``plain_text`` is on, each translation gets a plain version from assembly's
-plain-version requests, made with translation's model, settings and instructions and
-saved in ``translation/`` too. While it is off, nothing is asked, and each translation
-keeps the plain version ``document.json`` held for it unless ``overwrite`` is set.
+plain-version requests, sent with the translation's runs, made with translation's
+model, settings and instructions and saved in ``translation/`` too. While it is off,
+nothing is asked, and each translation keeps the plain version ``document.json`` held
+for the same translation and runs unless ``overwrite`` is set.
 
 While translation's verifier is on, every answer used, translations and plain
 versions alike, is reviewed right after it is accepted. A saved answer with no review
@@ -88,6 +90,7 @@ from pydelity.schema_versions import (
     DOCUMENT_SCHEMA_VERSION,
     TRANSLATION_ANSWER_SCHEMA_VERSION,
 )
+from pydelity.styles import StyledText, StyleRun, runs_from_pieces
 from pydelity.surveying.schemas import Facts
 from pydelity.translating.llm import ask_translator, verify_translations
 from pydelity.translating.prompts import (
@@ -113,8 +116,9 @@ from pydelity.utils.fingerprints import fingerprint
 
 # What one page adds to the translation requests, in characters, besides its
 # text-layer characters, for the estimate before the page files exist: the ID,
-# language and JSON of each of its texts.
-_PAGE_CHARS = 2_000
+# language and JSON of each of its texts, and the styled stretches of those printed
+# with styles, which add a few hundred to a few thousand characters on a typical page.
+_PAGE_CHARS = 6_000
 
 # The kind of the answer file of a batch of translations' plain versions, the start of
 # its name.
@@ -138,6 +142,8 @@ class _Found:
     given
         Whether the answer gives the text's ID. A text the model missed has no
         answer, and is not sent again while the answer file is kept.
+    runs
+        The runs of ``value``, from `pydelity.styles.runs_from_pieces`.
     value
         The translation or plain version, or ``None`` when it is not given, or when a
         plain version is the text itself.
@@ -145,6 +151,7 @@ class _Found:
 
     fingerprint: str
     given: bool
+    runs: list[StyleRun]
     value: str | None
 
 
@@ -172,7 +179,7 @@ class _Translator:
         *,
         base: TranslationBatchInputs,
         found: dict[str, _Found],
-        held: Mapping[str, str],
+        held: Mapping[tuple[str, str], StyledText],
         plain_base: PlainInputs,
         plain_found: dict[str, _Found],
         plain_text: bool,
@@ -187,8 +194,8 @@ class _Translator:
         found
             Each text's translation in the answers, by the text's key.
         held
-            The plain version ``document.json`` holds for each translation, used
-            while ``plain_text`` is off.
+            The plain version and its runs ``document.json`` holds for each
+            translation, by its `_held_key`, used while ``plain_text`` is off.
         plain_base
             What every batch of plain versions depends on, besides its texts.
         plain_found
@@ -211,32 +218,34 @@ class _Translator:
         self.plain_found = plain_found
         self.plain_holders: dict[str, Unit] = {}
 
-    def _plain(self, translation: str, *, unit: Unit) -> str | None:
+    def _plain(self, translation: StyledText, *, unit: Unit) -> StyledText | None:
         """Return a translation's plain version, noting the unit that holds it.
 
         Parameters
         ----------
         translation
-            The translation.
+            The translation and its runs.
         unit
             The unit that holds its text.
 
         Returns
         -------
-        str | None
-            The plain version, the translation itself when the answer gives
-            ``null``, or ``None`` when none is found or held.
+        StyledText | None
+            The plain version and its runs, the translation itself when the answer
+            gives ``null``, or ``None`` when none is found or held.
         """
 
         if not self._plain_text:
-            return self._held.get(translation)
+            return self._held.get(_held_key(translation))
         target = _target_text(translation, translate_to=self._translate_to)
         key = _key(target, base=self._plain_base)
         self.plain_holders.setdefault(key, unit)
         held = self.plain_found.get(key)
         if held is None or not held.given:
             return None
-        return translation if held.value is None else held.value
+        if held.value is None:
+            return translation
+        return StyledText(runs=tuple(held.runs), text=held.value)
 
     def changer(self, unit: Unit) -> Callable[[Text], Text]:
         """Return the change that gives each of a unit's texts its translation.
@@ -255,20 +264,31 @@ class _Translator:
         def change(text: Text) -> Text:
             """Give one text its translation and the translation's plain version."""
 
-            translation: str | None = text.text
             if _in_language(text, translate_to=self._translate_to):
                 self.copied += 1
             else:
-                key = _key(text, base=self._base)
-                self.holders.setdefault(key, unit)
-                held = self.found.get(key)
-                translation = held.value if held is not None and held.given else None
+                self.holders.setdefault(_key(text, base=self._base), unit)
+            translation = _translation(
+                text, base=self._base, found=self.found, translate_to=self._translate_to
+            )
+            if translation is None:
+                return text.model_copy(
+                    update={
+                        "translation": None,
+                        "translation_plain": None,
+                        "translation_plain_styles": [],
+                        "translation_styles": [],
+                    }
+                )
+            plain = self._plain(translation, unit=unit)
             return text.model_copy(
                 update={
-                    "translation": translation,
-                    "translation_plain": None
-                    if translation is None
-                    else self._plain(translation, unit=unit),
+                    "translation": translation.text,
+                    "translation_plain": None if plain is None else plain.text,
+                    "translation_plain_styles": []
+                    if plain is None
+                    else list(plain.runs),
+                    "translation_styles": list(translation.runs),
                 }
             )
 
@@ -651,7 +671,27 @@ def _document_fingerprint(inputs: TranslationInputs) -> str:
     )
 
 
-def _held_plain(document: DocumentFile, *, translate_to: str) -> dict[str, str]:
+def _held_key(translation: StyledText) -> tuple[str, str]:
+    """Name a translation by what its plain version depends on, to find one held.
+
+    Parameters
+    ----------
+    translation
+        The translation and its runs.
+
+    Returns
+    -------
+    tuple[str, str]
+        The translation and its runs as JSON.
+    """
+
+    runs = json.dumps([run.model_dump(mode="json") for run in translation.runs])
+    return translation.text, runs
+
+
+def _held_plain(
+    document: DocumentFile, *, translate_to: str
+) -> dict[tuple[str, str], StyledText]:
     """Collect the plain versions of translations into a language a document holds.
 
     Parameters
@@ -663,20 +703,30 @@ def _held_plain(document: DocumentFile, *, translate_to: str) -> dict[str, str]:
 
     Returns
     -------
-    dict[str, str]
-        Each held plain version, by its translation, the first one found when the
-        same translation has more than one; empty when the document's translations
-        are into another language or it has none.
+    dict[tuple[str, str], StyledText]
+        Each held plain version with its runs, by its translation's `_held_key`, the
+        first one found when the same translation and runs have more than one; empty
+        when the document's translations are into another language or it has none.
     """
 
     record = document.translation
     if record is None or record.language != translate_to:
         return {}
-    held: dict[str, str] = {}
+    held: dict[tuple[str, str], StyledText] = {}
     for unit in [*document.units, *document.furniture]:
         for text in unit_texts(unit):
-            if text.translation is not None and text.translation_plain is not None:
-                held.setdefault(text.translation, text.translation_plain)
+            if text.translation is None or text.translation_plain is None:
+                continue
+            translation = StyledText(
+                runs=tuple(text.translation_styles), text=text.translation
+            )
+            held.setdefault(
+                _held_key(translation),
+                StyledText(
+                    runs=tuple(text.translation_plain_styles),
+                    text=text.translation_plain,
+                ),
+            )
     return held
 
 
@@ -703,7 +753,8 @@ def _in_language(text: Text, *, translate_to: str) -> bool:
     --------
     >>> def text(language):
     ...     return Text(language=language, plain=None, plain_styles=[], styles=[],
-    ...                 text="x", translation=None, translation_plain=None)
+    ...                 text="x", translation=None, translation_plain=None,
+    ...                 translation_plain_styles=[], translation_styles=[])
     >>> _in_language(text("fr-CA"), translate_to="fr")
     True
     >>> _in_language(text("sr"), translate_to="sr-Latn")
@@ -726,7 +777,9 @@ def _in_language(text: Text, *, translate_to: str) -> bool:
 
 
 def _index(
-    answers: Iterable[tuple[str, Sequence[PlainSent], Mapping[str, str | None]]],
+    answers: Iterable[
+        tuple[str, Sequence[PlainSent], Mapping[str, tuple[str | None, list[StyleRun]]]]
+    ],
 ) -> dict[str, _Found]:
     """Find each text's answer in the saved answers, by the text's key.
 
@@ -734,7 +787,7 @@ def _index(
     ----------
     answers
         Each answer file's fingerprint, the texts it was sent, and what its answer
-        gives each ID, the first when an ID is given more than once.
+        gives each ID with its runs, the first when an ID is given more than once.
 
     Returns
     -------
@@ -748,8 +801,9 @@ def _index(
         for sent in sent_texts:
             held = found.get(sent.key)
             if held is None or (not held.given and sent.id in given):
+                value, runs = given.get(sent.id, (None, []))
                 found[sent.key] = _Found(
-                    fingerprint=name, given=sent.id in given, value=given.get(sent.id)
+                    fingerprint=name, given=sent.id in given, runs=runs, value=value
                 )
     return found
 
@@ -830,8 +884,8 @@ def _key(text: Text, *, base: PlainInputs | TranslationBatchInputs) -> str:
     Returns
     -------
     str
-        The ``sha256:`` fingerprint of the text, its language, ``base`` and the
-        answer file's schema version.
+        The ``sha256:`` fingerprint of the text, its runs, its language, ``base`` and
+        the answer file's schema version.
     """
 
     return fingerprint(
@@ -839,6 +893,7 @@ def _key(text: Text, *, base: PlainInputs | TranslationBatchInputs) -> str:
         | {
             "language": text.language,
             "schema_version": TRANSLATION_ANSWER_SCHEMA_VERSION,
+            "styles": [run.model_dump(mode="json") for run in text.styles],
             "text": text.text,
         }
     )
@@ -945,9 +1000,12 @@ def _plain_index(answers: Mapping[str, PlainAnswerFile]) -> dict[str, _Found]:
 
     entries = []
     for name, answer_file in answers.items():
-        given: dict[str, str | None] = {}
+        given: dict[str, tuple[str | None, list[StyleRun]]] = {}
         for text in answer_file.kept.texts:
-            given.setdefault(text.id, text.plain)
+            given.setdefault(
+                text.id,
+                (text.plain, runs_from_pieces(text.plain_styles, text=text.plain)),
+            )
         entries.append((name, answer_file.inputs.texts, given))
     return _index(entries)
 
@@ -1230,30 +1288,33 @@ def _sizes_before_document(*, facts: Facts, fixed: int) -> list[AssemblyRequestS
     return [_text_size(fixed + sent // count, answered=False) for _ in range(count)]
 
 
-def _target_text(translation: str, *, translate_to: str) -> Text:
+def _target_text(translation: StyledText, *, translate_to: str) -> Text:
     """Make a translation a text in the language it is in, for its plain version.
 
     Parameters
     ----------
     translation
-        The translation.
+        The translation and its runs.
     translate_to
         Its language, as a BCP-47 tag.
 
     Returns
     -------
     Text
-        The translation as a text, with no style, plain version or translation.
+        The translation as a text with its runs, and no plain version or
+        translation.
     """
 
     return Text(
         language=translate_to,
         plain=None,
         plain_styles=[],
-        styles=[],
-        text=translation,
+        styles=list(translation.runs),
+        text=translation.text,
         translation=None,
         translation_plain=None,
+        translation_plain_styles=[],
+        translation_styles=[],
     )
 
 
@@ -1303,7 +1364,7 @@ def _translation(
     base: TranslationBatchInputs,
     found: Mapping[str, _Found],
     translate_to: str,
-) -> str | None:
+) -> StyledText | None:
     """Return a text's translation: itself if already in the language, else its answer.
 
     Parameters
@@ -1319,14 +1380,17 @@ def _translation(
 
     Returns
     -------
-    str | None
-        The translation, or ``None`` when no answer gives one.
+    StyledText | None
+        The translation and its runs, the text's own for a copy, or ``None`` when
+        no answer gives one.
     """
 
     if _in_language(text, translate_to=translate_to):
-        return text.text
+        return StyledText(runs=tuple(text.styles), text=text.text)
     held = found.get(_key(text, base=base))
-    return held.value if held is not None and held.given else None
+    if held is None or not held.given or held.value is None:
+        return None
+    return StyledText(runs=tuple(held.runs), text=held.value)
 
 
 def _translation_index(
@@ -1347,9 +1411,10 @@ def _translation_index(
 
     entries = []
     for name, answer_file in answers.items():
-        given: dict[str, str | None] = {}
+        given: dict[str, tuple[str | None, list[StyleRun]]] = {}
         for text in answer_file.kept.texts:
-            given.setdefault(text.id, text.translation)
+            runs = runs_from_pieces(text.translation_styles, text=text.translation)
+            given.setdefault(text.id, (text.translation, runs))
         entries.append((name, answer_file.inputs.texts, given))
     return _index(entries)
 

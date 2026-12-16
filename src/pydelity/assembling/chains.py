@@ -1939,6 +1939,8 @@ def _text(text: str, *, language: str | None, styles: Sequence[StyleRun]) -> Tex
         text=text,
         translation=None,
         translation_plain=None,
+        translation_plain_styles=[],
+        translation_styles=[],
     )
 
 

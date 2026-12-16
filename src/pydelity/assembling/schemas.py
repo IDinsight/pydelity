@@ -1043,9 +1043,9 @@ class PlainSent(_Output):
     """The text's ID in its batch, such as ``t3``."""
 
     key: str
-    """``sha256:`` fingerprint of the text, its language and what else the batch's
-    answer depends on. A text whose key matches gets this answer's plain version or
-    translation, whatever the batch's other texts."""
+    """``sha256:`` fingerprint of the text, its runs, its language and what else the
+    batch's answer depends on. A text whose key matches gets this answer's plain
+    version or translation, whatever the batch's other texts."""
 
     language: str | None
     """The text's language, as sent."""
@@ -1192,6 +1192,12 @@ class Text(_Output):
 
     translation_plain: str | None
     """The translation's plain version; ``None`` when none is held."""
+
+    translation_plain_styles: list[StyleRun]
+    """The runs of ``translation_plain``; empty when it is ``None`` or has no style."""
+
+    translation_styles: list[StyleRun]
+    """The runs of ``translation``; empty when it is ``None`` or has no style."""
 
 
 class UnitCell(_Output):

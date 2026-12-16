@@ -723,7 +723,7 @@ def _compared_texts(item: AnswerItem) -> list[tuple[str | None, str, list[StyleR
     if item.field is not None:
         texts.append(("the prompt", item.field.prompt, item.field.prompt_styles))
     return [
-        (where, text, runs_from_pieces(pieces))
+        (where, text, runs_from_pieces(pieces, text=text))
         for where, text, pieces in texts
         if text and (not pieces or "".join(piece.text for piece in pieces) == text)
     ]

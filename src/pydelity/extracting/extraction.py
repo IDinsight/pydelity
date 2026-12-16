@@ -95,7 +95,7 @@ from pydelity.extracting.validators import (
 )
 from pydelity.review import CheckFailure, ExtractionCheckName, ReviewIssue
 from pydelity.schema_versions import PAGE_SCHEMA_VERSION
-from pydelity.styles import StylePiece, StyleRun, parse_color, runs_from_pieces
+from pydelity.styles import parse_color, runs_from_pieces
 from pydelity.surveying.schemas import Angle, Facts, PdfSurvey, TextFacts
 from pydelity.surveying.validators import covering_range
 from pydelity.utils.coroutines import warn
@@ -400,7 +400,7 @@ def _field(field: AnswerField) -> FieldContent:
     option_styles = [[] for _ in field.options]
     if len(field.option_styles) == len(field.options):
         option_styles = [
-            _runs(pieces, text=option)
+            runs_from_pieces(pieces, text=option)
             for option, pieces in zip(field.options, field.option_styles, strict=True)
         ]
     return FieldContent(
@@ -410,9 +410,9 @@ def _field(field: AnswerField) -> FieldContent:
         option_styles=option_styles,
         options=field.options,
         prompt=field.prompt,
-        prompt_styles=_runs(field.prompt_styles, text=field.prompt),
+        prompt_styles=runs_from_pieces(field.prompt_styles, text=field.prompt),
         value=field.value,
-        value_styles=_runs(field.value_styles, text=field.value),
+        value_styles=runs_from_pieces(field.value_styles, text=field.value),
     )
 
 
@@ -533,7 +533,7 @@ def _item(
                 id=f"{item_id}.{position}",
                 level=entry.level,
                 marker=entry.marker,
-                styles=_runs(entry.styles, text=entry.text),
+                styles=runs_from_pieces(entry.styles, text=entry.text),
                 text=entry.text,
             )
             for position, entry in enumerate(item.entries, start=1)
@@ -547,7 +547,7 @@ def _item(
             crop=f"{FIGURES_FOLDER_NAME}/{item_id}.png",
             description=item.figure.description,
             description_language=_standard_form(item.figure.description_language),
-            styles=_runs(item.figure.styles, text=item.figure.text),
+            styles=runs_from_pieces(item.figure.styles, text=item.figure.text),
             text=item.figure.text,
         )
     )
@@ -569,7 +569,7 @@ def _item(
         language=language,
         latex=item.latex,
         role=item.role,
-        styles=_runs(item.styles, text=item.text),
+        styles=runs_from_pieces(item.styles, text=item.text),
         table=None if item.table is None else _table(item.table),
         text=item.text,
     )
@@ -946,29 +946,6 @@ def _rotation(*, page_index: int, survey: PdfSurvey) -> Angle:
     return 0 if rotation is None else rotation.degrees
 
 
-def _runs(pieces: Sequence[StylePiece] | None, *, text: str | None) -> list[StyleRun]:
-    """Turn the pieces an answer gives for a text into the text's runs.
-
-    Parameters
-    ----------
-    pieces
-        The pieces, or ``None``.
-    text
-        The text they style, or ``None``.
-
-    Returns
-    -------
-    list[StyleRun]
-        The runs (see `pydelity.styles.runs_from_pieces`), or no runs when the text
-        is ``None`` or the pieces do not join to it, which the ``content`` check
-        reports.
-    """
-
-    if text is None or not pieces or "".join(piece.text for piece in pieces) != text:
-        return []
-    return runs_from_pieces(pieces)
-
-
 def _saved_page(
     *, output_folder: Path, page_index: int, quiet: bool
 ) -> PageFile | None:
@@ -1048,7 +1025,7 @@ def _table(table: AnswerTable) -> Table:
                     col_span=cell.col_span,
                     fill=_fill(cell.fill),
                     row_span=cell.row_span,
-                    styles=_runs(cell.styles, text=cell.text),
+                    styles=runs_from_pieces(cell.styles, text=cell.text),
                     text=cell.text,
                 )
                 for cell in row

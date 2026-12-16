@@ -622,31 +622,6 @@ def _page_text(context: ChainContext, *, page: PageFile) -> str:
     )
 
 
-def _plain_line(sent: PlainSent) -> str:
-    """Write one text's line in a plain-version request.
-
-    Parameters
-    ----------
-    sent
-        The text.
-
-    Returns
-    -------
-    str
-        The text's ID, language and text as one line of JSON, then its styled
-        stretches, from `stretches`, when it has any.
-    """
-
-    line: dict[str, object] = {
-        "id": sent.id,
-        "language": sent.language,
-        "text": sent.text,
-    }
-    if sent.styles:
-        line["styles"] = stretches(sent.text, runs=sent.styles)
-    return json_line(line)
-
-
 @dataclass(frozen=True)
 class ChainPrompts:
     """The instructions and text parts of one chain's request.
@@ -1097,10 +1072,10 @@ def plain_request(
     PromptPair
         The instructions and the request's only content, whose first line names the
         request and which lists each text as one line of JSON that starts with its ID,
-        from `_plain_line`.
+        from `text_line`.
     """
 
-    lines = "\n".join(_plain_line(sent) for sent in batch.texts)
+    lines = "\n".join(text_line(sent) for sent in batch.texts)
     return PromptPair(
         system_message=simplifier_instructions(instructions, subject=subject),
         user_message=f"Plain versions, batch {batch.number} of {batch.total}.\n\n"
@@ -1178,6 +1153,31 @@ def simplifier_instructions(instructions: str | None, *, subject: str) -> str:
         "to fix if a check fails."
     )
     return with_user_instructions(system_message, instructions, subject=subject)
+
+
+def text_line(sent: PlainSent) -> str:
+    """Write one text's line in a plain-version or translation request.
+
+    Parameters
+    ----------
+    sent
+        The text.
+
+    Returns
+    -------
+    str
+        The text's ID, language and text as one line of JSON, then its styled
+        stretches, from `stretches`, when it has any.
+    """
+
+    line: dict[str, object] = {
+        "id": sent.id,
+        "language": sent.language,
+        "text": sent.text,
+    }
+    if sent.styles:
+        line["styles"] = stretches(sent.text, runs=sent.styles)
+    return json_line(line)
 
 
 def unit_line(unit: Unit) -> str:
