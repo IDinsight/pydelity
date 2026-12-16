@@ -394,8 +394,7 @@ name Google. CI's smoke job needs no change, since it runs the script as is.
 
 ### DEV-005 — The style contract in one module
 
-`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-033`, `AC-005`,
-`AC-008`
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-033`, `AC-005`, `AC-008`
 
 **Goal**
 
@@ -421,9 +420,45 @@ examples, such as
 The module's docstring examples (`just test` runs them), `ruff`, `ty`,
 `interrogate`.
 
+Evidence (2026-12-16, working directory the repository root, on `ac2d96d` plus
+the new `src/pydelity/styles.py`, names approved by the user: `StyleRun`,
+`StylePiece`, `StyledText` with `slice`, `strip` and `join`, `runs_from_pieces`,
+`normalize_runs`, `stretches`, `quote_runs`, `parse_color`, `colors_alike`, and
+the private `_COLOR_MARGIN` of 32).
+
+- `PYTHONPATH=src .venv/bin/pytest --doctest-modules src -q -n 0`: 110 passed, 1
+  skipped (100 before, plus the module's 10 examples).
+- `ruff check src`, `ruff format --check src`, `ty check src`: passed.
+  `interrogate src/pydelity/styles.py`: 100%.
+- A scratch script of edge cases, all as designed: unstyled and empty pieces
+  give no run, touching pieces of one style merge, `#C00000` is stored as
+  `#c00000` and `red` is dropped; overlapping runs take the later run's style; a
+  join of two bold texts styles the added space, a join of bold and italic
+  leaves it plain; dehyphenating two bold halves gives one run over
+  `information`; a copy joined by line breaks shifts its runs; a quote with a
+  composed `é` aligns with a source holding `e` and a combining accent, and the
+  space before an unstyled word stays plain; a quote that does not match gets no
+  runs.
+- The step's demo, `PYTHONPATH=src .venv/bin/python -c ...`: pieces for
+  `URGENTLY` (bold) and ` refer` give `[{'text': 'URGENTLY', 'bold': True}]`,
+  and joining `to hospital` with a space keeps the one bold stretch.
+
 **Implementation Notes**
 
-Nothing in the steps calls it until DEV-006.
+Nothing in the steps calls it until DEV-006. Local choices: `StyledText.join` is
+a class method over a list of texts, so chain joins (two texts) and copies (a
+place's texts joined by line breaks) share it. A separator next to an empty text
+has no style. `slice` takes keyword-only `start` and `end` as a Python slice
+does, and `strip` takes `leading` and `trailing`. Where runs overlap, the later
+one gives the style. `runs_from_pieces` drops a color that is not `#rrggbb`,
+which matches keeping no color where the value was invalid. `quote_runs` puts
+each character, with the combining marks after it, in NFC form on its own, so a
+quote and its source differing only in composed and decomposed accents still
+align. Sequences that NFC joins across characters (decomposed Hangul jamo) do
+not align and get no runs. The project's editable install links each source file
+when it is installed, so a new module is not importable from `.venv` until any
+`uv run` rebuilds it. The sandbox cannot reach PyPI for that rebuild, so these
+checks put `src` on `PYTHONPATH`.
 
 ---
 

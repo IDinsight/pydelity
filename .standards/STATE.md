@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Developer: user go-ahead and name approvals for DEV-005 (src/pydelity/styles.py)`
+`Developer: user go-ahead and name approvals for DEV-006 (page answers and page files keep styles and fills)`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
