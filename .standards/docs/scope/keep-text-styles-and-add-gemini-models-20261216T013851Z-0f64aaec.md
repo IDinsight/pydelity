@@ -35,9 +35,12 @@ and every step runs on the stable Gemini 4 models.
 - That file's **Postponed work** is out of scope, except the issue 27 item: a
   provider that takes answer schemas natively needs a check that it accepts
   projection's free-form `WindowAnswer.value`. That item applies to Gemini.
-- Styles are held as runs with offsets into the text they style, never as
-  Markdown or other marks inside the text, since PDFs print literal asterisks.
-  Text stays exactly as printed.
+- Page files, `document.json` and `domain.json` hold styles as runs with offsets
+  into the text they style. The page model writes a styled text's styles as
+  pieces of that text, in order, that join to it exactly, and code works out the
+  offsets (the user's choice, 2026-12-16). No style is ever written as Markdown
+  or another mark inside a text, since PDFs print literal asterisks. Text stays
+  exactly as printed.
 - The page model decides a page's styles and fills from what it sees (the user's
   choice, 2026-12-15). On born-digital pages, code's measurements of span
   styles, text colors and drawn fills are hints, so a difference never sends an
@@ -97,11 +100,12 @@ code's measurements flag what the model may have missed.
 
 **Done when:**
 
-- `AC-001`: A page's answer and its page file give every printed text on the
-  page (item text, list entries, table cells, a field's prompt, value and
-  options, and text printed inside a figure) the bold, italic, underline,
-  strikethrough and text-color runs printed on it, each run held as offsets into
-  that text.
+- `AC-033`: For every printed text on a page (item text, list entries, table
+  cells, a field's prompt, value and options, and text printed inside a figure),
+  the page's answer gives the bold, italic, underline, strikethrough and
+  text-color styles printed on it as pieces of that text, in order, whose texts
+  join to the text exactly. The page file holds those styles as runs with
+  offsets into that text.
 - `AC-002`: A page's answer and its page file give each table cell and each box
   the fill color printed behind it, when it has one.
 - `AC-003`: A page with no text layer gets styles and fills from the model's
@@ -246,6 +250,12 @@ the project's decision log stays current.
   work.
 
 **Depends on:** 1 to 5.
+
+## Retired Acceptance Identifiers
+
+- `AC-001`: Retired because it said the page's answer holds runs as offsets. The
+  user chose (2026-12-16) that the answer gives pieces and that the page file
+  holds the offsets. Replaced by `AC-033`.
 
 ## Assumptions
 

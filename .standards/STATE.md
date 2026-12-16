@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `SCOPING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
-`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -25,18 +25,12 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FAILURE` `From`: `ARCHITECTING` `FailureType`: `SCOPING` `Reason`:
-`AC-001 says the page's answer holds runs as offsets; the user chose (2026-12-16) that the page model writes styles as pieces that join to the text and that only the page file holds offsets.`
+`Kind`: `RESUME` `From`: `SCOPING` `FailureType`: `NONE` `Reason`:
+`Scope corrected: AC-001 retired and replaced by AC-033 (the page's answer gives pieces, the page file holds offsets). No rerun needed.`
 
 ## Recovery
 
-`Active`: `true`
-
-### Frame 1
-
-`From`: `ARCHITECTING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
-`AC-001 says the page's answer holds runs as offsets; the user chose (2026-12-16) that the page model writes styles as pieces that join to the text and that only the page file holds offsets.`
-`ResumeAt`: `ARCHITECTING` `RerunThrough`: `NONE`
+`Active`: `false`
 
 ## Outstanding Obligations
 
