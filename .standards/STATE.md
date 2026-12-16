@@ -1,7 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `DEVELOPING` `CycleMode`: `STANDARD` `PendingCycleMode`:
-`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `TESTING` `CycleMode`: `STANDARD` `PendingCycleMode`: `UNSET`
+`PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -27,18 +27,12 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `ARCHITECTING` `FailureType`: `NONE` `Reason`:
-`Design covers the styles-and-fills setting (AC-035 to AC-039): off by default, unstyled answer subclasses, setting in each inputs record.`
+`Kind`: `RESUME` `From`: `DEVELOPING` `FailureType`: `NONE` `Reason`:
+`Styles setting (AC-035 to AC-039) implemented in DEV-014 to DEV-016; recovery rerun done, frame 1 popped, resuming full testing.`
 
 ## Recovery
 
-`Active`: `true`
-
-### Frame 1
-
-`From`: `TESTING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
-`User asked to add, in this cycle, a way to turn off styled text extraction (styles and fills).`
-`ResumeAt`: `TESTING` `RerunThrough`: `DEVELOPING`
+`Active`: `false`
 
 ## Outstanding Obligations
 

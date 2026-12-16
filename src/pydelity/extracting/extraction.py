@@ -80,6 +80,8 @@ from pydelity.extracting.schemas import (
     RepeatedLineUse,
     Table,
     TableCell,
+    TextOnlyPageAnswer,
+    TextOnlyVerifierVerdict,
     VerifierProblem,
     VerifierVerdict,
 )
@@ -1331,6 +1333,7 @@ def page_context(*, config: Config, page_index: int, survey: PdfSurvey) -> PageC
         rotation=_rotation(page_index=page_index, survey=survey),
         rotation_attribute=page.rotation_attribute,
         spelling_guide=config.advanced.extraction.spelling_guide,
+        styles=config.styles,
         text_quality=page.text.quality,
         width_pt=page.width_pt,
         writing_direction=(
@@ -1486,7 +1489,8 @@ def request_sizes(
 
     A page the spelling guide applies to is measured with the guide's rules, plus its
     measured text for the guide's lines. Every other page is measured with the rules
-    used when the guide is off.
+    used when the guide is off. Each page's rules and answer formats are those of its
+    ``styles`` setting.
 
     Parameters
     ----------
@@ -1501,8 +1505,18 @@ def request_sizes(
         Each page's request sizes, in the order of ``pages``.
     """
 
-    answer_format = len(json.dumps(PageAnswer.model_json_schema()))
-    verdict_format = len(json.dumps(VerifierVerdict.model_json_schema()))
+    # The answer formats with the ``styles`` setting on and off, by the setting.
+    answer_formats = {
+        styles: len(json.dumps(answer.model_json_schema()))
+        for styles, answer in ((True, PageAnswer), (False, TextOnlyPageAnswer))
+    }
+    verdict_formats = {
+        styles: len(json.dumps(verdict.model_json_schema()))
+        for styles, verdict in (
+            (True, VerifierVerdict),
+            (False, TextOnlyVerifierVerdict),
+        )
+    }
     # The verifier's own text, without the extraction it reviews, which the
     # estimate counts as the extractor's answer.
     empty = PageAnswer(column_order=None, containers=[], items=[])
@@ -1510,6 +1524,8 @@ def request_sizes(
     sizes = []
     for page in pages:
         context = page.inputs.context
+        answer_format = answer_formats[context.styles]
+        verdict_format = verdict_formats[context.styles]
         text = survey.facts.pages[context.page_index].text
         guide_chars = _guide_chars(spelling_guide=context.spelling_guide, text=text)
 

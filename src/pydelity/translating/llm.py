@@ -28,7 +28,12 @@ from pydelity.assembling.schemas import AnswerVerification
 from pydelity.review import CheckFailure, TranslationCheckName
 from pydelity.translating.agents import create_translation_agent, translation_label
 from pydelity.translating.prompts import translation_request, translator_instructions
-from pydelity.translating.schemas import TranslationAnswer, TranslationVerifierVerdict
+from pydelity.translating.schemas import (
+    TextOnlyTranslationAnswer,
+    TextOnlyTranslationVerifierVerdict,
+    TranslationAnswer,
+    TranslationVerifierVerdict,
+)
 from pydelity.translating.validators import check_results, run_checks
 from pydelity.utils.check_retries import RetryRule
 
@@ -124,7 +129,9 @@ async def verify_translations(
     Parameters
     ----------
     batch
-        The texts sent.
+        The texts sent. With its ``styles`` off, the verifier is shown the answer
+        without its style fields and answers with
+        `TextOnlyTranslationVerifierVerdict`.
     answer
         The translator's accepted answer.
     model
@@ -162,7 +169,9 @@ async def verify_translations(
         check_retries=model.settings.check_retries,
         correction_failures=check_correction,
         instructions=verifier_instructions(
-            translator_instructions(None, translate_to=translate_to),
+            translator_instructions(
+                None, styles=batch.styles, translate_to=translate_to
+            ),
             instructions=model.settings.instructions,
             subject=model.step,
         ),
@@ -172,14 +181,23 @@ async def verify_translations(
         ),
         retry_rule=retry_rule,
         shown="the texts",
-        verdict_type=TranslationVerifierVerdict,
+        verdict_type=TranslationVerifierVerdict
+        if batch.styles
+        else TextOnlyTranslationVerifierVerdict,
     )
     request = translation_request(batch, instructions=None, translate_to=translate_to)
+    # A saved answer reads back with its style fields as null, so it is shown as the
+    # answer format of the request.
+    shown = (
+        answer
+        if batch.styles
+        else TextOnlyTranslationAnswer.model_validate(answer.model_dump())
+    )
     result = await run_agent(
         created,
         content=[
             request.user_message,
-            review_text(answer, failures=run_checks(answer, batch.texts)),
+            review_text(shown, failures=run_checks(answer, batch.texts)),
             CachePoint(),
         ],
         model=model,

@@ -21,7 +21,8 @@ part in parentheses, such as a word followed by its ruby reading, is compared ei
 whole or with each part in parentheses on its own, whichever matches the text layer
 better, since a PDF can store a reading as a line of its own. Another hint lists the
 images the PDF places inside a table that no figure item covers. On a page whose text
-is compared, the last two compare styles and fills. One compares the bold, italic,
+is compared, while the run extracts styles and fills, the last two compare them. One
+compares the bold, italic,
 underline, strikethrough and color of the stored text with the answer's styles on
 the matching text. The other compares the fills drawn behind stored lines with the
 answer's cell fills, and those drawn behind boxes with its box fills. These
@@ -163,6 +164,12 @@ _OTHER_LABEL = "other"
 
 # A part of a line in parentheses, ASCII or full-width, with no parentheses inside it.
 _PARENTHESIZED = re.compile(r"\(([^()]*)\)|\uff08([^\uff08\uff09]*)\uff09")
+
+# The hints that compare the answer's styles and fills, which run only while the run
+# extracts them.
+_STYLE_HINTS: frozenset[ExtractionHintName] = frozenset(
+    {"fills_differ", "styles_differ"}
+)
 
 # The styles the style hint compares besides color, each with how its message says a
 # stretch has it.
@@ -3041,10 +3048,16 @@ def compare_with_hints(
     -------
     dict[ExtractionHintName, list[CheckFailure]]
         Each hint's differences, in the order the hints run; an empty list when the
-        answer agrees with it or, for a text hint, it did not run.
+        answer agrees with it or, for a text hint, it did not run. With the
+        ``styles`` setting off, the hints on styles and fills do not run and are
+        left out.
     """
 
-    return {name: hint(answer, context, page_text) for name, hint in HINTS.items()}
+    return {
+        name: hint(answer, context, page_text)
+        for name, hint in HINTS.items()
+        if context.styles or name not in _STYLE_HINTS
+    }
 
 
 def comparison_status(

@@ -3397,12 +3397,12 @@ def _schema_before_document(
     pack = sum(page.text.chars + TYPICAL_PACK_CHARS_PER_PAGE for page in pages)
     instructions = config.advanced.schema.instructions
     if source.schema is None:
-        fixed = len(proposer_instructions(instructions)) + len(
+        fixed = len(proposer_instructions(instructions, styles=config.styles)) + len(
             json.dumps(ProposalAnswer.model_json_schema())
         )
     else:
         fixed = (
-            len(mapper_instructions(instructions))
+            len(mapper_instructions(instructions, styles=config.styles))
             + len(json_line(source.schema))
             + len(json.dumps(MappingAnswer.model_json_schema()))
         )

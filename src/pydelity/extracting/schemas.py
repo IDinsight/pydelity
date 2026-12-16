@@ -16,7 +16,10 @@ the survey's regions and form fields are.
 
 The answer gives the styles printed in a text (`pydelity.styles`) as pieces that join
 to the text, and the color printed behind a table cell or a container as its fill. The
-page file stores styles as runs with offsets into the text, and keeps each fill.
+page file stores styles as runs with offsets into the text, and keeps each fill. With
+the ``styles`` setting off, the models answer with the text-only classes, such as
+`TextOnlyPageAnswer`, whose JSON schema has no style or fill field, and the page file
+holds no runs and no fills.
 
 Output models accept fields they do not know, so a file written by a newer pydelity
 with the same major ``schema_version`` still loads.
@@ -24,10 +27,11 @@ with the same major ``schema_version`` still loads.
 
 # Standard Library
 from datetime import datetime
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 # Third Party Library
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 # Package Library
 from pydelity.providers.profiles import Effort
@@ -37,7 +41,7 @@ from pydelity.review import (
     ExtractionHintName,
     ReviewIssue,
 )
-from pydelity.styles import StylePiece, StyleRun
+from pydelity.styles import Hidden, StylePiece, StyleRun, described
 from pydelity.surveying.schemas import (
     Angle,
     Direction,
@@ -603,6 +607,11 @@ class PageContext(_Output):
     text layer is readable (``text_quality`` is ``good``), from
     ``advanced.extraction.spelling_guide``."""
 
+    styles: bool
+    """Whether the page's requests ask for the styles printed in its text and the
+    fills of its table cells and boxes, and code compares them with the text layer,
+    from the ``styles`` setting."""
+
     text_quality: TextQuality
     """Whether the page's text layer is readable, as measured."""
 
@@ -804,3 +813,116 @@ class PageFile(_Output):
 
     writing_direction: Direction
     """The page's writing direction."""
+
+
+# The text-only answer classes, which the models answer with while the ``styles``
+# setting is off. Each leaves out the styled class's style and fill fields and holds
+# the text-only form of each answer class inside it. Their docstrings are the styled
+# classes' docstrings, which their JSON schemas show the model.
+
+
+class TextOnlyAnswerContainer(AnswerContainer):
+    """A bordered or shaded box on the page that holds items."""
+
+    fill: Hidden = None  # ty: ignore[incompatible-mutable-override]
+
+
+class TextOnlyAnswerEntry(AnswerEntry):
+    """One item of a list."""
+
+    styles: Hidden = None  # ty: ignore[incompatible-mutable-override]
+
+
+class TextOnlyAnswerField(AnswerField):
+    """A form field: a place on a form for a value, a mark or a signature."""
+
+    # Not null, unlike the other hidden fields, so that the field keeps one entry per
+    # option, as the styled class does.
+    option_styles: SkipJsonSchema[
+        Annotated[
+            list[list[StylePiece] | None],
+            BeforeValidator(lambda _value: []),
+            Field(exclude=True),
+        ]
+    ] = Field(default_factory=list)
+
+    prompt_styles: Hidden = None  # ty: ignore[incompatible-mutable-override]
+
+    value_styles: Hidden = None  # ty: ignore[incompatible-mutable-override]
+
+    @model_validator(mode="after")
+    def _unstyled_options(self) -> Self:
+        """Give every option no styles.
+
+        Returns
+        -------
+        Self
+            The field, with a null ``option_styles`` entry for each option.
+        """
+
+        self.option_styles = [None] * len(self.options)
+        return self
+
+
+class TextOnlyAnswerFigure(AnswerFigure):
+    """A picture, chart, diagram, photo or other image on the page."""
+
+    styles: Hidden = None  # ty: ignore[incompatible-mutable-override]
+
+
+class TextOnlyAnswerTableCell(AnswerTableCell):
+    """One cell of a table. A cell covered by another cell's span is left out."""
+
+    fill: Hidden = None  # ty: ignore[incompatible-mutable-override]
+
+    styles: Hidden = None  # ty: ignore[incompatible-mutable-override]
+
+
+class TextOnlyAnswerTable(AnswerTable):
+    """A table: rows of cells, with spans as in HTML."""
+
+    rows: list[list[TextOnlyAnswerTableCell]] = described(  # ty: ignore[incompatible-attribute-override]
+        AnswerTable, "rows"
+    )
+
+
+class TextOnlyAnswerItem(AnswerItem):
+    """One item on the page, such as a paragraph, a heading, a list or a table."""
+
+    entries: list[TextOnlyAnswerEntry] | None = described(  # ty: ignore[incompatible-attribute-override]
+        AnswerItem, "entries"
+    )
+
+    field: TextOnlyAnswerField | None = described(  # ty: ignore[incompatible-mutable-override]
+        AnswerItem, "field"
+    )
+
+    figure: TextOnlyAnswerFigure | None = described(  # ty: ignore[incompatible-mutable-override]
+        AnswerItem, "figure"
+    )
+
+    styles: Hidden = None  # ty: ignore[incompatible-mutable-override]
+
+    table: TextOnlyAnswerTable | None = described(  # ty: ignore[incompatible-mutable-override]
+        AnswerItem, "table"
+    )
+
+
+class TextOnlyPageAnswer(PageAnswer):
+    """The model's reading of one page: its items in reading order."""
+
+    containers: list[TextOnlyAnswerContainer] = described(  # ty: ignore[incompatible-attribute-override]
+        PageAnswer, "containers"
+    )
+
+    items: list[TextOnlyAnswerItem] = described(  # ty: ignore[incompatible-attribute-override]
+        PageAnswer, "items"
+    )
+
+
+class TextOnlyVerifierVerdict(VerifierVerdict):
+    """The verifier's verdict on one page's extraction."""
+
+    corrected: TextOnlyPageAnswer | None = described(  # ty: ignore[incompatible-mutable-override]
+        VerifierVerdict, "corrected"
+    )

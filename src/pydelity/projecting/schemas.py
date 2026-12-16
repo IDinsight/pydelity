@@ -407,6 +407,10 @@ class WindowInputs(_Output):
     settings: ProjectionSettings
     """The projection settings the answer depends on."""
 
+    styles: bool
+    """Whether the window's lines gave styles and fills and the instructions spoke of
+    them, as ``document.json`` records the ``styles`` setting."""
+
     text_sha256: str
     """``sha256:`` and the hex digest of the window's text as sent, its context
     included, from its printed text only."""

@@ -8,7 +8,8 @@ pages and fill. A unit's line gives its ID, kind, role, label, pages, the box it
 in, the outline section it sits under and its content, with the styled stretches of
 each printed text and the fill of each table cell. Every text is the text as printed:
 the pack holds no plain versions, translations, places on the page, sources, answers
-or checks.
+or checks. When ``document.json`` was made with the ``styles`` setting off, the lines
+give no stretches or fills, and no instructions mention styles or fills.
 
 The pack also lists every printed text it holds, which the ``enums`` check compares
 enum values with, and its SHA-256, which identifies the part of ``document.json`` the
@@ -70,12 +71,16 @@ when it has one, its label and its page indexes (from 0). A unit comes with its 
 kind, role, label and page indexes, the ID of the box it sits in and of the section \
 it sits under when it has them, and its content as printed: its text, a list's \
 entries, a table's rows of cells, a figure's description and printed text, or a form \
-field's prompt, value and options. A text printed with styles also has its styled \
-stretches, under styles, or prompt_styles, value_styles or option_styles for a form \
-field (one entry per option, null for an option with none): each stretch's \
-characters as text and only the styles it has, from bold, italic, underline, \
-strikethrough, and color as #rrggbb. A box or table cell printed on a colored \
-background also has that color as fill, as #rrggbb."""
+field's prompt, value and options."""
+
+# What the evidence pack's lines hold about styles and fills, while they give them.
+_PACK_STYLES = """\
+A text printed with styles also has its styled stretches, under styles, or \
+prompt_styles, value_styles or option_styles for a form field (one entry per option, \
+null for an option with none): each stretch's characters as text and only the styles \
+it has, from bold, italic, underline, strikethrough, and color as #rrggbb. A box or \
+table cell printed on a colored background also has that color as fill, as \
+#rrggbb."""
 
 # What the evidence pack lists, after the PDF.
 _PACK_LINES = """\
@@ -95,31 +100,15 @@ _CHECKED = (
     "checks found if one fails."
 )
 
-# What the mapping request gets.
-_MAPPING_EVIDENCE = (
-    f"What you get. {_PACK_LINES} The domain schema follows them, as one line of "
-    f"JSON. {_PACK_FIELDS} Other steps made the lines about the document, and they "
-    "can be wrong. The PDF overrides them."
-)
-
-# What the mapping request gets in its text form.
-_MAPPING_TEXT_EVIDENCE = (
-    f"What you get. {_PACK_TEXT_LINES} The domain schema follows them, as one line of "
-    f"JSON. {_PACK_FIELDS} Other steps made the lines about the document, and they "
-    "can be wrong. The document comes only as these lines."
-)
-
-# What the proposal request gets.
-_PROPOSAL_EVIDENCE = (
-    f"What you get. {_PACK_LINES} {_PACK_FIELDS} Other steps made this text, and it "
-    "can be wrong. The PDF overrides it, except that enum values and text to copy word "
-    "for word are copied from the printed text these lines give."
-)
-
-# What the proposal request gets in its text form.
-_PROPOSAL_TEXT_EVIDENCE = (
-    f"What you get. {_PACK_TEXT_LINES} {_PACK_FIELDS} Other steps made this text, and "
-    "it can be wrong. The document comes only as these lines."
+# What the proposer's instructions say about styles and fills, while the pack gives
+# them.
+_STYLES = (
+    "Styles and fills. The styles and fills the lines give are printed too. When one "
+    "carries a meaning that the text does not state, such as a category, a level or "
+    "emphasis, a field may hold it: a boolean, a string with the color as #rrggbb, or "
+    "a value the document prints for it, such as the label a legend gives a color. "
+    "Say in the field's description which style or fill it comes from. An enum still "
+    "lists only values the document prints as text.\n\n"
 )
 
 # How an answer says where the document's content goes in the schema.
@@ -194,6 +183,9 @@ class EvidencePack:
         Figure descriptions and LaTeX are left out, since they are not printed.
     sha256
         ``sha256:`` and the hex digest of ``text`` encoded as UTF-8.
+    styles
+        Whether the lines give styled stretches and fills, and the instructions
+        mention them, as ``document.json`` records the ``styles`` setting.
     text
         The outline, the boxes, the units in reading order and the page furniture
         outside the reading flow, one JSON line each, under a line that says what
@@ -202,31 +194,79 @@ class EvidencePack:
 
     printed: tuple[str, ...]
     sha256: str
+    styles: bool
     text: str
 
 
-def _box_line(box: DocumentContainer) -> str:
+def _box_line(box: DocumentContainer, *, styles: bool) -> str:
     """Write a box's line of the evidence pack.
 
     Parameters
     ----------
     box
         The box.
+    styles
+        Whether to give its fill.
 
     Returns
     -------
     str
         The box's ID, the box it sits in when it has one, its label, its pages and
-        its fill when it has one.
+        its fill when asked for and it has one.
     """
 
     line: dict[str, object] = {"box": box.id}
     if box.container is not None:
         line["container"] = box.container
     line |= {"label": box.label, "pages": box.pages}
-    if box.fill is not None:
+    if styles and box.fill is not None:
         line["fill"] = box.fill
     return json_line(line)
+
+
+def _evidence(*, as_text: bool, mapping: bool, styles: bool) -> str:
+    """Write what a request gets, for its instructions.
+
+    Parameters
+    ----------
+    as_text
+        Whether the request is the text form, sent with no PDF.
+    mapping
+        Whether the request is the mapping request, which also gets a schema.
+    styles
+        Whether the pack's lines give styled stretches and fills.
+
+    Returns
+    -------
+    str
+        The paragraph that says what the request holds and how far to trust it.
+    """
+
+    fields = f"{_PACK_FIELDS} {_PACK_STYLES}" if styles else _PACK_FIELDS
+    lines = _PACK_TEXT_LINES if as_text else _PACK_LINES
+    if mapping:
+        trust = (
+            "The document comes only as these lines."
+            if as_text
+            else ("The PDF overrides them.")
+        )
+        return (
+            f"What you get. {lines} The domain schema follows them, as one line of "
+            f"JSON. {fields} Other steps made the lines about the document, and they "
+            f"can be wrong. {trust}"
+        )
+    trust = (
+        "The document comes only as these lines."
+        if as_text
+        else (
+            "The PDF overrides it, except that enum values and text to copy word for "
+            "word are copied from the printed text these lines give."
+        )
+    )
+    return (
+        f"What you get. {lines} {fields} Other steps made this text, and it can be "
+        f"wrong. {trust}"
+    )
 
 
 def _heading(unit: Unit | None) -> str:
@@ -308,20 +348,22 @@ def evidence_pack(document: DocumentFile) -> EvidencePack:
     Parameters
     ----------
     document
-        The contents of ``document.json``.
+        The contents of ``document.json``. Its lines give styled stretches and fills
+        when the document was made with the ``styles`` setting on.
 
     Returns
     -------
     EvidencePack
-        The pack's text, its printed texts and its SHA-256. A list with nothing in
-        it says ``none``.
+        The pack's text, its printed texts, its SHA-256 and whether it gives styles
+        and fills. A list with nothing in it says ``none``.
     """
 
+    styles = document.assembly.inputs.styles
     units = {unit.id: unit for unit in [*document.units, *document.furniture]}
     outline = _outline_lines(document.outline, units=units)
-    boxes = [_box_line(box) for box in document.containers]
-    flow = [unit_line(unit, styles=True) for unit in document.units]
-    furniture = [unit_line(unit, styles=True) for unit in document.furniture]
+    boxes = [_box_line(box, styles=styles) for box in document.containers]
+    flow = [unit_line(unit, styles=styles) for unit in document.units]
+    furniture = [unit_line(unit, styles=styles) for unit in document.furniture]
     text = (
         "The document's outline, one section per line:\n"
         + ("\n".join(outline) or "none")
@@ -338,7 +380,9 @@ def evidence_pack(document: DocumentFile) -> EvidencePack:
         for printed in _printed(unit)
     )
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    return EvidencePack(printed=printed, sha256=f"sha256:{digest}", text=text)
+    return EvidencePack(
+        printed=printed, sha256=f"sha256:{digest}", styles=styles, text=text
+    )
 
 
 def heading_paths(document: DocumentFile) -> dict[str, list[str]]:
@@ -377,7 +421,9 @@ def heading_paths(document: DocumentFile) -> dict[str, list[str]]:
     return paths
 
 
-def mapper_instructions(instructions: str | None, *, as_text: bool = False) -> str:
+def mapper_instructions(
+    instructions: str | None, *, as_text: bool = False, styles: bool
+) -> str:
     """Write the mapping request's instructions.
 
     Parameters
@@ -386,6 +432,8 @@ def mapper_instructions(instructions: str | None, *, as_text: bool = False) -> s
         The user's domain schema instructions, or ``None``.
     as_text
         Whether the request is the text form, sent with no PDF.
+    styles
+        Whether the evidence pack gives styled stretches and fills.
 
     Returns
     -------
@@ -398,7 +446,7 @@ def mapper_instructions(instructions: str | None, *, as_text: bool = False) -> s
         "You map the content of a document, a PDF, to a JSON Schema for its content. "
         "A later step fills the schema with the document's content and puts it where "
         "you say. The schema is given, and you never change it.\n\n"
-        f"{_MAPPING_TEXT_EVIDENCE if as_text else _MAPPING_EVIDENCE}\n\n"
+        f"{_evidence(as_text=as_text, mapping=True, styles=styles)}\n\n"
         f"{_ENTRIES}\n\n"
         f"{_CHECKED}"
     )
@@ -434,7 +482,9 @@ def mapping_request(
     """
 
     return PromptPair(
-        system_message=mapper_instructions(instructions, as_text=as_text),
+        system_message=mapper_instructions(
+            instructions, as_text=as_text, styles=pack.styles
+        ),
         user_message=(
             f"Domain schema mapping.\n\n{pack.text}\nThe domain schema, as one line "
             f"of JSON:\n{json_line(schema)}"
@@ -464,12 +514,16 @@ def proposal_request(
     """
 
     return PromptPair(
-        system_message=proposer_instructions(instructions, as_text=as_text),
+        system_message=proposer_instructions(
+            instructions, as_text=as_text, styles=pack.styles
+        ),
         user_message=f"Domain schema proposal.\n\n{pack.text}",
     )
 
 
-def proposer_instructions(instructions: str | None, *, as_text: bool = False) -> str:
+def proposer_instructions(
+    instructions: str | None, *, as_text: bool = False, styles: bool
+) -> str:
     """Write the proposal request's instructions.
 
     Parameters
@@ -478,6 +532,9 @@ def proposer_instructions(instructions: str | None, *, as_text: bool = False) ->
         The user's domain schema instructions, or ``None``.
     as_text
         Whether the request is the text form, sent with no PDF.
+    styles
+        Whether the evidence pack gives styled stretches and fills, which the
+        instructions then say a field may hold.
 
     Returns
     -------
@@ -494,7 +551,7 @@ def proposer_instructions(instructions: str | None, *, as_text: bool = False) ->
         "needs a place in it. You decide from the document what kinds of record it "
         "holds and their fields. Also say where the document's content goes in the "
         "schema.\n\n"
-        f"{_PROPOSAL_TEXT_EVIDENCE if as_text else _PROPOSAL_EVIDENCE}\n\n"
+        f"{_evidence(as_text=as_text, mapping=False, styles=styles)}\n\n"
         "The schema. Give it in domain_schema as a JSON object, not as a string. Its "
         'root is an object schema, with "type": "object". Write property names and '
         "descriptions in English. Use only the keywords "
@@ -565,13 +622,7 @@ def proposer_instructions(instructions: str | None, *, as_text: bool = False) ->
         'or "Sign here", is content. Give each fill-in field a field for its printed '
         "prompt next to the field for its value, so a blank form keeps its "
         "prompts.\n\n"
-        "Styles and fills. The styles and fills the lines give are printed too. When "
-        "one carries a meaning that the text does not state, such as a category, a "
-        "level or emphasis, a field may hold it: a boolean, a string with the color "
-        "as #rrggbb, or a value the document prints for it, such as the label a "
-        "legend gives a color. Say in the field's description which style or fill "
-        "it comes from. An enum still lists only values the document prints as "
-        "text.\n\n"
+        f"{_STYLES if styles else ''}"
         "Other text. Text that fits none of the record types goes in arrays named "
         '"other_text", each with this schema: '
         f"{json_line(OTHER_TEXT_SCHEMA)}. The root's properties have one, for text "
@@ -600,8 +651,8 @@ def verifier_instructions(rules: str, *, instructions: str | None) -> str:
     ----------
     rules
         The instructions the answer to review was given, in the review's form,
-        without the user's instructions: ``proposer_instructions(None)`` or
-        ``mapper_instructions(None)``.
+        without the user's instructions: ``proposer_instructions(None, ...)`` or
+        ``mapper_instructions(None, ...)``.
     instructions
         The user's domain schema instructions, or ``None``.
 

@@ -272,6 +272,12 @@ schema: null
 # document_only also set, the run ends once document.json is written.
 schema_only: false
 
+# Whether page extraction gives the styles printed in the text (bold, italics,
+# underline, strikethrough and text color) and the colors printed behind table cells
+# and boxes, and the later steps keep them through document.json and domain.json.
+# Changing it extracts the pages again, and every later step runs again.
+styles: false
+
 # The language to translate document.json's text into, as a BCP-47 tag such as fr;
 # no translation if null. Turning it off keeps the translations document.json
 # already holds for text that has not changed.

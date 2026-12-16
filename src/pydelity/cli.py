@@ -284,6 +284,18 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
             show_default=False,
         ),
     ] = None,
+    styles: Annotated[
+        bool | None,
+        typer.Option(
+            "--styles",
+            "-st",
+            help=(
+                "Keep the styles printed in the text and the colors behind table "
+                "cells and boxes. Changing it extracts the pages again."
+            ),
+            show_default=False,
+        ),
+    ] = None,
     translate_to: Annotated[
         str | None,
         typer.Option(
@@ -390,6 +402,9 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
         output.
     verify
         Whether a verifier checks each step's answer.
+    styles
+        Whether page extraction keeps the styles printed in the text and the colors
+        behind table cells and boxes.
     translate_to
         The language to translate ``document.json``'s text into, as a BCP-47 tag.
     no_plain_text
@@ -432,6 +447,7 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
         "plain_text": False if no_plain_text else None,
         "schema": schema,
         "schema_only": schema_only,
+        "styles": styles,
         "translate_to": translate_to,
         "verify": verify,
     }

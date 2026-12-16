@@ -15,7 +15,7 @@ from pydelity.assembling.prompts import PlainBatch
 from pydelity.providers.factory import structured_output
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.review import TranslationCheckName
-from pydelity.translating.schemas import TranslationAnswer
+from pydelity.translating.schemas import TextOnlyTranslationAnswer, TranslationAnswer
 from pydelity.translating.validators import retry_message, run_checks
 from pydelity.utils.check_retries import RetryRule
 
@@ -34,10 +34,11 @@ def create_translation_agent(  # noqa: PLR0913 - the request's parts and checks
     Parameters
     ----------
     batch
-        The texts sent, which answers are checked against.
+        The texts sent, which answers are checked against. With its ``styles`` off,
+        the model answers with `TextOnlyTranslationAnswer`.
     check_retries
         How many times the model may answer again. An answer that does not match
-        `TranslationAnswer` also uses one.
+        the answer format also uses one.
     instructions
         The request's instructions.
     model
@@ -56,7 +57,9 @@ def create_translation_agent(  # noqa: PLR0913 - the request's parts and checks
     created: Agent[None, TranslationAnswer] = Agent(
         model,
         instructions=instructions,
-        output_type=structured_output(model, TranslationAnswer),
+        output_type=structured_output(
+            model, TranslationAnswer if batch.styles else TextOnlyTranslationAnswer
+        ),
         retries={"output": check_retries},
     )
     label = f"{translation_label(batch, translate_to=translate_to)}, translator"

@@ -83,7 +83,8 @@ matches nothing there, such as one kept after failing the check, has no runs. A
 string's fill is the fill of the innermost table cell or box that holds every place
 it cites, or ``None`` when that holder has none or no box holds them all. A string
 that copies a whole text also gets the runs of that text's plain version,
-translation and translation's plain version.
+translation and translation's plain version. When ``document.json`` was made with the
+``styles`` setting off, every string has no runs and no fill.
 
 Each object's ID is its key path as JSON with sorted keys and no spaces: each
 property name from the root, and for an array item, its key fields in key form,
@@ -254,6 +255,9 @@ class _Emit:
     ----------
     places
         Every place of ``document.json``, by reference.
+    styles
+        Whether the strings keep runs and fills, as ``document.json`` records the
+        ``styles`` setting.
     citations
         Each object's citations in ``domain.json``, by the object's ``id()``.
     holders
@@ -270,6 +274,7 @@ class _Emit:
     """
 
     places: Mapping[str, Place]
+    styles: bool
     citations: dict[int, list[str]] = field(default_factory=dict)
     holders: "list[tuple[_Object, str, str]]" = field(default_factory=list)
     objects: "list[tuple[_Object, str, list[str | dict[str, JsonValue]]]]" = field(
@@ -767,7 +772,9 @@ def _emit(
         ]
     if isinstance(value, _String):
         if value.text is not None:
-            emit.strings.append(_string_record(value, at=at, places=emit.places))
+            emit.strings.append(
+                _string_record(value, at=at, places=emit.places, styles=emit.styles)
+            )
             emit.texts.append((value.text, tuple(_value_citations(value, emit=emit))))
         return value.text
     text = _as_text(value.value)
@@ -1759,7 +1766,7 @@ def _sorted(items: Sequence[_Value], *, emit: _Emit) -> list[_Value]:
 
 
 def _string_record(
-    value: _String, *, at: str, places: Mapping[str, Place]
+    value: _String, *, at: str, places: Mapping[str, Place], styles: bool
 ) -> DomainString:
     """Describe a verbatim string of the merged value.
 
@@ -1771,28 +1778,43 @@ def _string_record(
         Its JSON Pointer in ``domain.json``'s ``value``.
     places
         Every place of ``document.json``, by reference.
+    styles
+        Whether to keep its runs and fill.
 
     Returns
     -------
     DomainString
         Its citations, runs and fill, and for a string that copies a whole text, that
         text's plain version, translation and translation's plain version with their
-        runs.
+        runs. Without ``styles``, every run list is empty and the fill is ``None``.
     """
 
     whole = value.whole
-    return DomainString(
+    record = DomainString(
         citations=_citations(_in_order(value.citations, places=places), places=places),
-        fill=_holder_fill(value.citations, places=places),
+        fill=None,
         plain=whole.plain if whole else None,
-        plain_styles=list(whole.plain_styles) if whole else [],
+        plain_styles=[],
         pointer=at,
-        styles=list(value.runs),
+        styles=[],
         translation=whole.translation if whole else None,
         translation_plain=whole.translation_plain if whole else None,
-        translation_plain_styles=list(whole.translation_plain_styles) if whole else [],
-        translation_styles=list(whole.translation_styles) if whole else [],
+        translation_plain_styles=[],
+        translation_styles=[],
         whole=whole is not None,
+    )
+    if not styles:
+        return record
+    return record.model_copy(
+        update={
+            "fill": _holder_fill(value.citations, places=places),
+            "plain_styles": list(whole.plain_styles) if whole else [],
+            "styles": list(value.runs),
+            "translation_plain_styles": list(whole.translation_plain_styles)
+            if whole
+            else [],
+            "translation_styles": list(whole.translation_styles) if whole else [],
+        }
     )
 
 
@@ -2007,6 +2029,7 @@ def merge_answers(
     markers: Sequence[str],
     places: Mapping[str, Place],
     schema: _Node,
+    styles: bool,
 ) -> MergedAnswers:
     """Merge the kept window answers into ``domain.json``'s content.
 
@@ -2021,6 +2044,9 @@ def merge_answers(
         Every place of ``document.json``, by reference, from `document_places`.
     schema
         The domain schema in use.
+    styles
+        Whether the strings keep runs and fills, as ``document.json`` records the
+        ``styles`` setting.
 
     Returns
     -------
@@ -2051,7 +2077,7 @@ def merge_answers(
         else:
             root = merged
     root = _fill(root, schema=schema)
-    emit = _Emit(places=places)
+    emit = _Emit(places=places, styles=styles)
     merged = None
     if root is not None:
         merged = _emit(emit, root, at="", key_path=[])

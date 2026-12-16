@@ -620,7 +620,8 @@ class PageText:
 
     fills: tuple[DrawnFill, ...]
     """The colors filled behind the page's text and boxes, from its drawings; empty
-    unless the page's text layer is readable."""
+    unless the run extracts styles and fills and the page's text layer is
+    readable."""
 
     furniture: Mapping[str, tuple[tuple[int, ...], ...]]
     """Where the page furniture the survey found sits on the upright image's grid:
@@ -637,7 +638,8 @@ class PageText:
 
     styled_lines: tuple[StyledLine, ...]
     """The page's text-layer lines with their grid boxes and styles, read apart from
-    ``lines``; empty unless the page's text layer is readable."""
+    ``lines``; empty unless the run extracts styles and fills and the page's text
+    layer is readable."""
 
 
 def comparison_form(text: str) -> str:
@@ -745,9 +747,10 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
     Each line the survey classed as page furniture is looked for among the page's
     lines as the survey's probe reads them, by the same normalized form, so stored
     text is only ever matched with stored text. Each image placement whose shorter
-    side is at least 18 points is kept. When the page's text layer is readable, that
-    is when ``text_quality`` is ``good``, its lines are also read with their styles
-    and its drawings give its fills. Run it on the PyMuPDF worker
+    side is at least 18 points is kept. When the run extracts styles and fills and
+    the page's text layer is readable, that is when ``text_quality`` is ``good``, its
+    lines are also read with their styles and its drawings give its fills. Run it on
+    the PyMuPDF worker
     (`pydelity.extracting.rendering.PdfWorker.call`).
 
     Parameters
@@ -755,7 +758,8 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
     document
         The open PDF.
     context
-        The page's context: its index, size, rotation and repeated lines.
+        The page's context: its index, size, rotation and repeated lines, and
+        whether the run extracts styles and fills.
 
     Returns
     -------
@@ -793,15 +797,15 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
         ):
             continue
         images.append(_grid_box(rect, context=context, page=page))
-    readable = context.text_quality == "good"
-    drawings = page.get_drawings() if readable else []
+    measured = context.styles and context.text_quality == "good"
+    drawings = page.get_drawings() if measured else []
     return PageText(
         fills=tuple(_fills(drawings, context=context, page=page)),
         furniture={line_id: tuple(boxes) for line_id, boxes in furniture.items()},
         images=tuple(images),
         lines=tuple(read_lines(document, context=context)),
         styled_lines=tuple(
-            _styled_lines(drawings, context=context, page=page) if readable else ()
+            _styled_lines(drawings, context=context, page=page) if measured else ()
         ),
     )
 

@@ -74,6 +74,7 @@ from pydelity.assembling.schemas import (
     PlainInputs,
     PlainSent,
     Text,
+    TextOnlyPlainAnswer,
     TranslationCheckResult,
     TranslationInputs,
     TranslationRecord,
@@ -99,6 +100,7 @@ from pydelity.translating.prompts import (
     translator_instructions,
 )
 from pydelity.translating.schemas import (
+    TextOnlyTranslationAnswer,
     TranslationAnswer,
     TranslationAnswerFile,
     TranslationBatchInputs,
@@ -489,6 +491,7 @@ def _base(config: Config, *, pdf_sha256: str) -> TranslationBatchInputs:
         pdf_sha256=pdf_sha256,
         prompt_version=PROMPT_VERSION,
         settings=_settings(config),
+        styles=config.styles,
         texts=[],
         translate_to=_language(config),
     )
@@ -532,7 +535,7 @@ def _build(
         found=_translation_index(translation_answers),
         held={}
         if config.plain_text or config.overwrite
-        else _held_plain(document, translate_to=translate_to),
+        else _held_plain(document, styles=config.styles, translate_to=translate_to),
         plain_base=_plain_base(config, pdf_sha256=document.pdf_sha256),
         plain_found=_plain_index(plain_answers),
         plain_text=config.plain_text,
@@ -690,7 +693,7 @@ def _held_key(translation: StyledText) -> tuple[str, str]:
 
 
 def _held_plain(
-    document: DocumentFile, *, translate_to: str
+    document: DocumentFile, *, styles: bool, translate_to: str
 ) -> dict[tuple[str, str], StyledText]:
     """Collect the plain versions of translations into a language a document holds.
 
@@ -698,6 +701,8 @@ def _held_plain(
     ----------
     document
         The document.
+    styles
+        The ``styles`` setting. While it is off, the plain versions keep no runs.
     translate_to
         The language, as a BCP-47 tag.
 
@@ -723,7 +728,7 @@ def _held_plain(
             held.setdefault(
                 _held_key(translation),
                 StyledText(
-                    runs=tuple(text.translation_plain_styles),
+                    runs=tuple(text.translation_plain_styles) if styles else (),
                     text=text.translation_plain,
                 ),
             )
@@ -980,6 +985,7 @@ def _plain_base(config: Config, *, pdf_sha256: str) -> PlainInputs:
         pdf_sha256=pdf_sha256,
         prompt_version=PLAIN_PROMPT_VERSION,
         settings=_settings(config),
+        styles=config.styles,
         texts=[],
     )
 
@@ -1060,7 +1066,7 @@ def _plan_plain(
             texts.setdefault(key, target)
         else:
             used.setdefault(held.fingerprint)
-    batches = plain_batches(list(texts.items()))
+    batches = plain_batches(list(texts.items()), styles=config.styles)
     to_review = [
         answers[name]
         for name in used
@@ -1083,7 +1089,10 @@ def _plan_plain(
         planned.append(
             PlannedBatch(
                 batch=PlainBatch(
-                    number=number, texts=answer_file.inputs.texts, total=total
+                    number=number,
+                    styles=answer_file.inputs.styles,
+                    texts=answer_file.inputs.texts,
+                    total=total,
                 ),
                 fingerprint=answer_file.fingerprint,
                 inputs=answer_file.inputs,
@@ -1133,7 +1142,7 @@ def _plan_translations(
             texts.setdefault(key, text)
         else:
             used.setdefault(held.fingerprint)
-    batches = plain_batches(list(texts.items()))
+    batches = plain_batches(list(texts.items()), styles=config.styles)
     to_review = [
         answers[name]
         for name in used
@@ -1156,7 +1165,10 @@ def _plan_translations(
         planned.append(
             PlannedTranslation(
                 batch=PlainBatch(
-                    number=number, texts=answer_file.inputs.texts, total=total
+                    number=number,
+                    styles=answer_file.inputs.styles,
+                    texts=answer_file.inputs.texts,
+                    total=total,
                 ),
                 fingerprint=answer_file.fingerprint,
                 inputs=answer_file.inputs,
@@ -1442,6 +1454,7 @@ def _translation_inputs(document: DocumentFile, *, config: Config) -> Translatio
         plain_text=config.plain_text,
         prompt_version=PROMPT_VERSION,
         settings=_settings(config),
+        styles=config.styles,
         translate_to=_language(config),
     )
 
@@ -1893,7 +1906,8 @@ def translation_plain_request_sizes(
 
     if not config.plain_text:
         return []
-    answer_format = len(json.dumps(PlainAnswer.model_json_schema()))
+    answer = PlainAnswer if config.styles else TextOnlyPlainAnswer
+    answer_format = len(json.dumps(answer.model_json_schema()))
     batches = [
         (planned.batch, planned.saved is not None) for planned in plan.plain_batches
     ] + [
@@ -1942,11 +1956,14 @@ def translation_plain_request_sizes_before_document(
     if config.translate_to is None or not config.plain_text:
         return []
     instructions = simplifier_instructions(
-        config.advanced.translation.instructions, subject="translation"
+        config.advanced.translation.instructions,
+        styles=config.styles,
+        subject="translation",
     )
+    answer = PlainAnswer if config.styles else TextOnlyPlainAnswer
     return _sizes_before_document(
         facts=facts,
-        fixed=len(instructions) + len(json.dumps(PlainAnswer.model_json_schema())),
+        fixed=len(instructions) + len(json.dumps(answer.model_json_schema())),
     )
 
 
@@ -1965,7 +1982,13 @@ def translation_request_sizes(plan: TranslationPlan) -> list[AssemblyRequestSize
         answer to review, marked as answered, in batch order.
     """
 
-    answer_format = len(json.dumps(TranslationAnswer.model_json_schema()))
+    answer_formats = {
+        styles: len(json.dumps(answer.model_json_schema()))
+        for styles, answer in (
+            (True, TranslationAnswer),
+            (False, TextOnlyTranslationAnswer),
+        )
+    }
     sizes = []
     for planned in plan.translation_batches:
         prompts = translation_request(
@@ -1975,7 +1998,9 @@ def translation_request_sizes(plan: TranslationPlan) -> list[AssemblyRequestSize
         )
         sizes.append(
             _text_size(
-                len(prompts.system_message) + len(prompts.user_message) + answer_format,
+                len(prompts.system_message)
+                + len(prompts.user_message)
+                + answer_formats[planned.batch.styles],
                 answered=planned.saved is not None,
             )
         )
@@ -2007,10 +2032,12 @@ def translation_request_sizes_before_document(
     if config.translate_to is None:
         return []
     instructions = translator_instructions(
-        config.advanced.translation.instructions, translate_to=config.translate_to
+        config.advanced.translation.instructions,
+        styles=config.styles,
+        translate_to=config.translate_to,
     )
+    answer = TranslationAnswer if config.styles else TextOnlyTranslationAnswer
     return _sizes_before_document(
         facts=facts,
-        fixed=len(instructions)
-        + len(json.dumps(TranslationAnswer.model_json_schema())),
+        fixed=len(instructions) + len(json.dumps(answer.model_json_schema())),
     )

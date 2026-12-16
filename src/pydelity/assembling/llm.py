@@ -97,6 +97,8 @@ from pydelity.assembling.schemas import (
     PdfAnswerVerification,
     PlainAnswer,
     PlainVerifierVerdict,
+    TextOnlyPlainAnswer,
+    TextOnlyPlainVerifierVerdict,
 )
 from pydelity.assembling.validators import (
     check_results,
@@ -1754,7 +1756,8 @@ async def verify_plain(
     Parameters
     ----------
     batch
-        The texts sent.
+        The texts sent. With its ``styles`` off, the verifier is shown the answer
+        without its style fields and answers with `TextOnlyPlainVerifierVerdict`.
     answer
         The simplifier's accepted answer.
     model
@@ -1791,7 +1794,7 @@ async def verify_plain(
         check_retries=model.settings.check_retries,
         correction_failures=check_correction,
         instructions=verifier_instructions(
-            simplifier_instructions(None, subject=model.step),
+            simplifier_instructions(None, styles=batch.styles, subject=model.step),
             instructions=model.settings.instructions,
             subject=model.step,
         ),
@@ -1801,13 +1804,22 @@ async def verify_plain(
         ),
         retry_rule=retry_rule,
         shown="the texts",
-        verdict_type=PlainVerifierVerdict,
+        verdict_type=PlainVerifierVerdict
+        if batch.styles
+        else TextOnlyPlainVerifierVerdict,
+    )
+    # A saved answer reads back with its style fields as null, so it is shown as the
+    # answer format of the request.
+    shown = (
+        answer
+        if batch.styles
+        else TextOnlyPlainAnswer.model_validate(answer.model_dump())
     )
     result = await run_agent(
         created,
         content=[
             plain_request(batch, instructions=None, subject=model.step).user_message,
-            review_text(answer, failures=run_plain_checks(answer, batch.texts)),
+            review_text(shown, failures=run_plain_checks(answer, batch.texts)),
             CachePoint(),
         ],
         model=model,

@@ -31,6 +31,7 @@ from pydelity.assembling.schemas import (
     OutlineVerifierVerdict,
     PlainAnswer,
     PlainVerifierVerdict,
+    TextOnlyPlainAnswer,
 )
 from pydelity.assembling.validators import (
     retry_message,
@@ -264,10 +265,11 @@ def create_plain_agent(
     Parameters
     ----------
     batch
-        The texts sent, which answers are checked against.
+        The texts sent, which answers are checked against. With its ``styles`` off,
+        the model answers with `TextOnlyPlainAnswer`.
     check_retries
         How many times the model may answer again. An answer that does not match
-        `PlainAnswer` also uses one.
+        the answer format also uses one.
     instructions
         The request's instructions.
     model
@@ -284,7 +286,9 @@ def create_plain_agent(
     created: Agent[None, PlainAnswer] = Agent(
         model,
         instructions=instructions,
-        output_type=structured_output(model, PlainAnswer),
+        output_type=structured_output(
+            model, PlainAnswer if batch.styles else TextOnlyPlainAnswer
+        ),
         retries={"output": check_retries},
     )
     label = f"{plain_label(batch)}, simplifier"

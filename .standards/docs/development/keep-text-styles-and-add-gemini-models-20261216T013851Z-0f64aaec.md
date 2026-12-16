@@ -6,7 +6,7 @@ Cycle: keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec
 # Development Plan
 
 `Cycle`: `keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec`
-`Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
+`Mode`: `AUTONOMOUS` `User Style`: `tony` `User Style Locked`: `true` `Status`:
 `COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
 `NONE`
 
@@ -18,7 +18,9 @@ Cycle: keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec
   `.standards/docs/specs/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec.md`
 - `Request`: Keep bold, italic, underline, strikethrough, text color and cell
   and box fills as style runs from page extraction to `domain.json` (issue 15),
-  and add Google Gemini as a third provider for every step.
+  and add Google Gemini as a third provider for every step. Styles and fills are
+  off by default, and one top-level setting, also a Python keyword and a CLI
+  option, turns them on; changing it extracts pages again.
 
 ## Build Steps
 
@@ -1126,6 +1128,311 @@ editable install).
 
 ---
 
+### DEV-014 — The styles setting, and page extraction with it off
+
+`Status`: `DONE` `Depends On`: `DEV-007` `Acceptance`: `AC-039`, `AC-035`,
+`AC-036`, `AC-037`
+
+**Goal**
+
+A top-level setting, off by default, chooses whether page extraction asks for,
+measures and stores styles and fills. It is set in the config file, as a keyword
+of the Python functions, or with a CLI flag, and a page file records it.
+
+**Affected Area**
+
+- `config/schemas.py`: `Config.styles: bool = False`, beside `plain_text` and
+  `verify`. `cli.py`: the `--styles` flag with short form `-st`, built like
+  `--verify`, and its docstring entry. `api.py` passes `**settings` to `Config`
+  already, so only the docstrings that name example settings may change.
+  `examples/config.yaml` and `examples/config.json` gain `styles: false`.
+- `extracting/schemas.py`: `PageContext.styles` (so `PageInputs` and the page
+  fingerprint record it), and the off-mode subclasses of `AnswerContainer`,
+  `AnswerEntry`, `AnswerField`, `AnswerFigure`, `AnswerTable`,
+  `AnswerTableCell`, `AnswerItem`, `PageAnswer` and `VerifierVerdict`. Each
+  re-declares its style and fill fields as hidden (left out of the JSON schema
+  and of its own dumps, null, and a value a model sends anyway is dropped) and
+  each field holding an answer class with that class's off-mode subclass.
+- `extracting/extraction.py`: `_page_context` sets `styles` from `Config`.
+- `extracting/prompts.py`: the `Styles.` paragraph and the verifier's style and
+  fill review items only with the setting on; the verifier's copy of the answer
+  is the answer's own dump, so an off-mode answer shows no style key.
+- `extracting/agents.py`, `extracting/llm.py`: the extractor and verifier use
+  the styled or off-mode classes by `context.styles`.
+- `extracting/text_layer.py`: with the setting off, `read_page_text` makes no
+  `TEXT_COLLECT_STYLES` read and no `get_drawings` call, and `fills` and
+  `styled_lines` are empty.
+- `extracting/validators.py`: `check_styles_differ` and `check_fills_differ`
+  run, and appear in `compare_with_hints` and the page file's `hints`, only with
+  the setting on.
+- The `ty` rule on narrower field overrides is silenced on each re-declared
+  field, as the codebase does for `Config.schema`.
+
+**Expected Outcome**
+
+`pydelity --help` lists `--styles, -st`; `Config(pdf=...)` gives `styles` false,
+and the config file, `pydelity.extract(..., styles=True)` and `-st` each turn it
+on. With it off, no page or verifier request body holds a style or fill key or
+the style rules, page files hold empty runs and null fills and no
+`styles_differ` or `fills_differ` hint, and no style read or drawing read runs.
+With it on, page extraction behaves as after DEV-007. A second run with the
+other setting extracts every page again. Run: a scratch script that runs page
+extraction against the stand-in on
+`tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` and a born-digital fixture
+PDF, off then on then off, printing each request body's style keys and rule
+paragraphs, the page files' runs, fills and hints, and whether each page was
+extracted again; no spending.
+
+**Self-Check**
+
+The scratch run above; `pydelity --help`; the answer schemas of both class
+families printed and compared (off has no style or fill property, on is as
+before); full test suite (existing tests that build page answers without style
+fields may pass again under the default), doctests, `ruff`, `ty`, `interrogate`,
+`just lint`'s reference pages in a scratch copy.
+
+Evidence (2026-12-16, working directory the repository root, on `f951e98`, plus
+this step's changes; `src` on `PYTHONPATH`).
+
+- Changes: `Config.styles` (default false) with its docstring; `--styles`/`-st`
+  in `cli.py`; `styles: false` in both example configs. `extracting/schemas.py`:
+  `PageContext.styles`, the hidden-field type and the `TextOnly` classes, each
+  keeping its styled class's docstring and field descriptions; the hidden
+  `option_styles` becomes one null per option, so a page file whose verdict
+  holds a text-only correction still loads. `extracting/prompts.py`: `_review`
+  and the split rules give the style and fill sentences only with the setting
+  on. `extracting/agents.py` and `extraction.py` (`page_context`,
+  `request_sizes`) pick the classes by the setting. `text_layer.py`: no style or
+  drawing read when off. `validators.py`: `styles_differ` and `fills_differ`
+  only when on.
+- Schemas: `TextOnlyVerifierVerdict`'s JSON schema has no `styles`, `color`,
+  `fill` (only `fillable_name`) or `StylePiece`; apart from those it matches the
+  styled schema. An off-mode answer given style values validates, drops them, is
+  a `PageAnswer`, and its own dump has no style key; a `PageVerification` dump
+  writes them as null and reloads.
+- Scratch run (`switch_run.py`, the 1965 scan, its fixture answers with a bold
+  red piece, container fills and cell fills added, OpenAI model): off, on, off
+  on one folder. Each switch sent 2 extractor requests again, and the
+  fingerprints alternate (`8b23ffc2ce58`/`84cd0d5f075b` off,
+  `fd48221b897a`/`0ec61803014f` on). Off: page files record `styles` false, hold
+  0 runs and 0 fills, and their hints leave out `styles_differ` and
+  `fills_differ`; the extractor requests hold no style key and no style rule.
+  On: 2 runs, 18 fills, both hints. Every run stopped at plain versions, which
+  DEV-015 covers (the stand-in's plain replies have no `plain_styles`).
+- `read_page_text` on page 1 of `caps_english_hl_pages_28_35.pdf`: off makes 0
+  drawing reads and 0 style reads (0 fills, 0 styled lines, 94 lines); on makes
+  1 of each (4 fills, 94 styled lines).
+- `pydelity --help` lists `--styles -st`. Doctests in `src`: 122 passed, 1
+  skipped. `ruff check`, `ruff format --check`, `ty check src`: passed.
+  `interrogate src`: 100%. `scripts/generate_reference_docs.py` in a scratch
+  copy: 21 pages written.
+- `pytest` (whole suite, `-n auto`): 313 failed, 28 errors; on `f951e98`'s
+  `src`, 342 failed, 28 errors. 35 tests that failed there pass now, since the
+  setting is off by default. 5 fail now that passed: they build `PageContext`
+  without `styles` in `tests/pydelity/extracting/conftest.py`. One more,
+  `test_package_loads_from_installed_tree_not_src`, fails only because `src` is
+  on `PYTHONPATH`.
+
+---
+
+### DEV-015 — Assembly, plain versions and translation follow the setting
+
+`Status`: `DONE` `Depends On`: `DEV-010`, `DEV-014` `Acceptance`: `AC-035`,
+`AC-036`, `AC-037`
+
+**Goal**
+
+With the setting off, no assembly, plain-version, translation or page-break
+request carries styles or fills or asks for them, and `document.json` holds
+none. Each of their inputs records holds the setting.
+
+**Affected Area**
+
+- `assembling/schemas.py`: `AssemblyInputs.styles`, `PlainInputs.styles`,
+  `TranslationInputs.styles`; off-mode subclasses of `PlainText`, `PlainAnswer`
+  and `PlainVerifierVerdict`.
+- `assembling/prompts.py`: plain-version request lines without stretches and the
+  simplifier's instructions without the style sentences when off; the chain
+  request's `continuing_cells` and a chain window's `continued` units dumped
+  without style and fill fields in both modes.
+- `assembling/assembly.py`, `assembling/agents.py`, `assembling/llm.py`: the
+  setting into the inputs records and the class choice; a held plain version
+  kept with the setting off is written with no runs.
+- `translating/schemas.py`: `TranslationBatchInputs.styles`; off-mode subclasses
+  of `TranslatedText`, `TranslationAnswer` and `TranslationVerifierVerdict`.
+  `translating/prompts.py`, `translating/translation.py`,
+  `translating/agents.py`, `translating/llm.py`: request lines and instructions,
+  class choice, inputs records, held versions, as for plain versions.
+- `verifying/prompts.py`: page-break verification's `field` dump without style
+  and fill fields in both modes.
+
+**Expected Outcome**
+
+With the setting off, a run through translation sends no request whose body
+holds `styles`, a `*_styles` key or `fill`, or a sentence about styles or fills,
+and `document.json` holds empty runs and null fills. With it on, requests and
+`document.json` are as after DEV-010, except that chain and page-break requests
+no longer show style and fill fields in their dumps. `assembly/record.json`'s
+inputs, each plain answer file's inputs and the translation record's inputs hold
+`styles`. Run: a scratch script that runs through translation
+(`translate_to="fr"`, `plain_text` on) against the stand-in with the setting off
+and on, printing any style key or style sentence found in each request body and
+the stored runs and fills; no spending.
+
+**Self-Check**
+
+The scratch run above; full test suite, doctests, `ruff`, `ty`, `interrogate`,
+`just lint`'s reference pages in a scratch copy.
+
+Evidence (2026-12-16, working directory the repository root, on `f951e98`, plus
+DEV-014's and this step's changes; `src` on `PYTHONPATH`).
+
+- Changes: `styles` in `AssemblyInputs`, `PlainInputs`, `TranslationInputs` and
+  `TranslationBatchInputs`. `TextOnlyPlainText`, `TextOnlyPlainAnswer`,
+  `TextOnlyPlainVerifierVerdict`, `TextOnlyTranslatedText`,
+  `TextOnlyTranslationAnswer` and `TextOnlyTranslationVerifierVerdict` at the
+  end of their modules. The hidden-field type and `described` moved from
+  `extracting/schemas.py` to `styles.py` (now `Hidden` and `described`), so the
+  three step modules share them. `styles.py` also gains `without_styles`, which
+  strips style and fill keys from a stored model's dump. `PlainBatch.styles`
+  carries the setting from `plain_batches` to `text_line`, the simplifier's and
+  translator's instructions (the style sentences, including the shared
+  `TEXT_STYLES`, only when on), the agents' answer class, and the verifiers'
+  verdict class. A saved answer is shown to its verifier as the request's answer
+  format. Assembly and translation write held `plain_styles` and translation
+  runs only when on. Request-size estimates pick the answer class by setting.
+  `join_window`'s `continued` units and page-break verification's `field` are
+  dumped through `without_styles` in both modes. The chain request's
+  `continuing_cells` dump needed no change: `ContinuingCell` has no style or
+  fill field.
+- Whole run through translation (`switch_run.py`, the 1965 scan with the
+  enriched page answers, `translate_to="fr"`, OpenAI model), off, on, off on one
+  folder. Every run finished. Off: the page-break, simplifier and translator
+  requests hold no style key and no style word, and `document.json` holds 0 runs
+  and 0 fills. On: the simplifier and translator requests carry stretches and
+  the style sentences; `document.json` holds 6 runs and 18 fills. The second off
+  run reused the first off run's plain and translation answers (same inputs),
+  and the on run made its own.
+- Each plain and translation answer file's inputs, and `document.json`'s
+  `assembly.inputs` and `translation.inputs`, hold `styles`. There is no
+  `assembly/record.json`. The assembly inputs live in `document.json`.
+- The assembly and translation verifiers, given saved off-mode answers, show no
+  style key.
+- Full suite, doctests and lint: see DEV-016's evidence, taken after both steps.
+
+---
+
+### DEV-016 — The domain schema and projection follow the setting
+
+`Status`: `DONE` `Depends On`: `DEV-013`, `DEV-015` `Acceptance`: `AC-035`,
+`AC-036`, `AC-037`
+
+**Goal**
+
+With the setting off, the evidence pack and projection's windows show no
+stretches or fills, every instruction leaves styles and fills out, and every
+`domain.json` string has empty runs and a null fill.
+
+**Affected Area**
+
+- `proposing/schemas.py`: `ProposalInputs.styles` (so `MappingInputs` holds it).
+  `proposing/prompts.py`: `evidence_pack` passes the setting to `unit_line` and
+  `_box_line`; the proposer's "Styles and fills" paragraph and `_PACK_FIELDS`'
+  style and fill wording only when on, for the proposer, mapper and verifier.
+  `proposing/domain_schema.py`: the inputs records.
+- `projecting/schemas.py`: `WindowInputs.styles`. `projecting/prompts.py`: no
+  stretches, `fill` or `container_fill` when off, and the projector's and
+  verifier's instructions without the `_STYLES` paragraph or the style and fill
+  wording in `_EVIDENCE` and `_FILLING`. `projecting/projection.py`: the inputs
+  record and the box fills. `projecting/merging.py`: no runs or fills resolved
+  when off.
+- `pipeline/runner.py` only if a step's module cannot reach `Config.styles`.
+
+**Expected Outcome**
+
+With the setting off, a whole run's requests (survey to projection, `verify` on)
+hold no style or fill key and no instructions about styles, colors or fills;
+page files, `document.json` and `domain.json` hold only empty runs and null
+fills, and no page file's hints hold `styles_differ` or `fills_differ`. With it
+on, the pack, windows and `domain.json` are as after DEV-013. A run that
+switches the setting on an existing output folder extracts every page again and
+runs every later step again. Run: a scratch script that runs every step against
+the stand-in off, then on, then off on one folder, printing for each request any
+style key or style word found, the run lists and fills in each output, and which
+steps ran again; no spending.
+
+**Self-Check**
+
+The scratch run above, which also stands as the whole-run check for DEV-014 and
+DEV-015; the outline's text form unchanged byte for byte; full test suite,
+doctests, `ruff`, `ty`, `interrogate`, `just lint`'s reference pages in a
+scratch copy.
+
+Evidence (2026-12-16, working directory the repository root, on `f951e98`, plus
+DEV-014 to DEV-016's changes; `src` on `PYTHONPATH`).
+
+- Changes: `ProposalInputs.styles`, set from the evidence pack.
+  `EvidencePack.styles`, read from `document.assembly.inputs.styles`, since
+  `load_run` builds the pack with no `Config`. `unit_line` and `_box_line` give
+  stretches and fills only when on. `_evidence` builds the pack description with
+  the style wording only when on. The proposer's styles-and-fills paragraph
+  appears only when on, for proposer, mapper and their verifiers.
+  `pipeline/runner.py` passes `config.styles` to the size estimate made before
+  `document.json` exists (the one runner change). `WindowInputs.styles`.
+  Projection's unit lines, cells and fields give stretches, `fill` and
+  `container_fill` only when on. The projector's and verifier's instructions
+  leave out `_STYLES` and the style wording in the evidence and filling
+  paragraphs when off. `merge_answers` and `_string_record` keep runs and fills
+  only when on. Projection takes the setting from `document.json`, and the
+  estimate made before it exists takes it from `Config`.
+- Prompt equality: off-mode instructions and requests are byte-identical to
+  `aabe7db^` (before this cycle), and on-mode ones to `f951e98`. This covers the
+  simplifier and translator, the page extractor and verifier (8 contexts each),
+  projector and projection verifier, and proposer and mapper (PDF and text
+  forms). The outline's text form still calls `unit_line` with styles off,
+  untouched since `f951e98`. Its requests hold the same two baseline words in
+  both modes ("style": "none" of page numbering, "the filer fills in").
+- Whole run, every step with `verify` on and `translate_to="fr"`, off, on, off
+  on one folder, OpenAI model (`$S/out6`). Every run finished. Off: no request
+  holds a style or fill key. The style words left are baseline wording, checked
+  in the samples: "the JSON Schema your answer fills" and "You fill a JSON
+  Schema" in the projector, "one unbroken stretch" and "A later step fills the
+  schema" in the proposer, "even when it is bold" in the page rules, and page
+  numbering "styles" in the outliner and verifiers. On: every step's requests
+  carry styles and fills. Page files 2 runs and 18 fills on, none off;
+  `document.json` 6 runs and 18 fills on, none off.
+- `domain.json` in that run had 0 runs and 0 fills even on, because the
+  fixture's projection answer cites none of the styled units (`u-p0000-001`,
+  `u-p0001-005`) or the filled table (`u-p0001-006`). With a projection answer
+  that quotes the bold red heading from `u-p0000-001` and "(b) Relationship"
+  from the pink cell `u-p0001-006/r0/c1` (`switch_run_cite.py`), on, off, on:
+  `domain.json` holds 2 runs and 1 fill, then 0 and 0, then 2 and 1.
+- The same off, on, off run on `google:gemini-4-neon` (verify on, French): every
+  run finished, the same pattern of keys and words, `domain.json` 4 runs and 1
+  fill on (with the translation runs), 0 and 0 off. Each switch extracted both
+  pages again, and the steps after them ran again. The last off run sent only
+  extractor and page-verifier requests, reusing every later answer from the
+  first off run.
+- The window file's and the proposal file's inputs record `styles`.
+- `pytest tests --continue-on-collection-errors`: 96 failed, 17 errors, 465
+  passed. Compared with the run after DEV-014, no test fails now that passed
+  then except two in `tests/pydelity/proposing/test_domain_schema.py`
+  (`test_the_instructions_leave_furniture_out_of_the_text_before_any_heading`,
+  `test_the_proposer_s_text_form_holds_both_rules_and_the_mapper_s_holds_neither`).
+  Both call `proposer_instructions(None)` without the now-required `styles`
+  keyword.
+  `test_page_image_is_the_largest_every_provider_reads_and_at_most_300_dpi`
+  fails as it did on `f951e98`: its `_fits` helper divides by the Google
+  profile's `image_patch_px`, which is `None`.
+- Doctests in `src`: 123 passed, 1 skipped.
+  `ruff check src examples scripts tests`, `ruff format --check`,
+  `ty check src examples scripts`: passed. `interrogate src`: 100%.
+  `pydelity --help` lists `--styles -st`. `scripts/generate_reference_docs.py`
+  in a scratch copy: 21 pages written. The configuration, CLI, Python API and
+  output reference pages change, which is Documenter's to review.
+
+---
+
 ## Plan Notes
 
 - Project references loaded: `NONE` (the folder does not exist).
@@ -1296,14 +1603,14 @@ editable install).
   `just docs-reference` brings the fields into `domain-json.md`.
 - Developer does not edit tests. Tests of replaced contracts (hand-built
   answers, page files and `Text` objects) fail until Tester updates them.
-- Handoff to Tester. Every step is `DONE`, each with its evidence above. The
-  whole suite gives 220 passed, 341 failed and 28 errors with the tests as they
-  are, every failure a test of a contract this cycle replaced (the Tester notes
-  per step list them: page answers and files, `Text` and its new fields, the
-  stand-in's plain and translation replies, which need `plain_styles` and
-  `translation_styles`, hand-built verifier corrections, `runs_from_pieces`'s
-  `text`). Without `-n auto`, pytest stops at a collection error in
-  `test_text_layer.py`, which builds `PageText` without `fills` and
+- First handoff to Tester, before the setting was added. Every step was `DONE`,
+  each with its evidence above. The whole suite gave 220 passed, 341 failed and
+  28 errors with the tests as they were, every failure a test of a contract this
+  cycle replaced (the Tester notes per step list them: page answers and files,
+  `Text` and its new fields, the stand-in's plain and translation replies, which
+  need `plain_styles` and `translation_styles`, hand-built verifier corrections,
+  `runs_from_pieces`'s `text`). Without `-n auto`, pytest stops at a collection
+  error in `test_text_layer.py`, which builds `PageText` without `fills` and
   `styled_lines`. The scratch scripts named in the evidence were in the
   session's scratch folder and may be gone; each run is described in full above.
   No real run has been made: `AC-028` and `AC-029` need the user's go-ahead,
@@ -1311,3 +1618,47 @@ editable install).
 - No step spends the user's API keys. `AC-028` and `AC-029` are real runs for
   verification and acceptance, each with the user's go-ahead. `AC-030` to
   `AC-032` are documentation, owned by Documenter.
+- Recovery rerun (frame 1: Scoper owns it, `ResumeAt` `TESTING`, `RerunThrough`
+  `DEVELOPING`). During testing the user asked for a switch that turns styled
+  text extraction off. The scope adds `AC-035` to `AC-039` and the design adds
+  build steps 9 to 11, which DEV-014 to DEV-016 follow. DEV-001 to DEV-013 stay
+  `DONE`: their outcomes hold with the setting on, which is what each describes.
+  New steps make a material change, so the plan went back to `PROPOSED`. The
+  user asked for `AUTONOMOUS` mode at this rerun. When DEV-016 is done and
+  Developer's full gate passes, Developer pops frame 1 and resumes `TESTING`.
+- Names approved by the user for DEV-014 to DEV-016, with the plan: the setting
+  `styles` (`Config.styles`, `styles: true` in the config file, `styles=True` in
+  Python), the CLI flag `--styles` with short form `-st`, and the `styles` field
+  of `PageContext`, `AssemblyInputs`, `PlainInputs`, `TranslationInputs`,
+  `TranslationBatchInputs`, `ProposalInputs` and `WindowInputs`. The off-mode
+  answer classes are new names too. Each class name becomes a `$defs` key in the
+  answer schema that every off-mode request sends (checked with pydantic 2.14: a
+  `title` in `model_config` does not change it), so names such as
+  `UnstyledAnswerItem` would put the word "styled" in requests that are meant to
+  carry nothing about styles. Developer proposes the prefix `TextOnly`
+  (`TextOnlyAnswerContainer`, `TextOnlyAnswerEntry`, `TextOnlyAnswerField`,
+  `TextOnlyAnswerFigure`, `TextOnlyAnswerTable`, `TextOnlyAnswerTableCell`,
+  `TextOnlyAnswerItem`, `TextOnlyPageAnswer`, `TextOnlyVerifierVerdict`,
+  `TextOnlyPlainText`, `TextOnlyPlainAnswer`, `TextOnlyPlainVerifierVerdict`,
+  `TextOnlyTranslatedText`, `TextOnlyTranslationAnswer`,
+  `TextOnlyTranslationVerifierVerdict`), each in the module of the class it
+  extends. The user approved the `TextOnly` prefix.
+- Checked for DEV-014 (pydantic 2.14.4): a hidden field typed
+  `SkipJsonSchema[None]` alone rejects a value the model sends ("Input should be
+  None"), so the hidden fields also drop any value before validation, as the
+  design asks. With that, an off-mode answer is an instance of the styled class,
+  its own dump leaves the hidden fields out, and a record field typed by the
+  styled class dumps them as null.
+- Second handoff to Tester, at the end of the recovery rerun. DEV-001 to DEV-016
+  are `DONE`, each with its evidence above. With the setting off by default,
+  many tests of the styled contract now need `styles=True` (a config setting, a
+  `PageContext`, or an inputs record) to test what they meant to. Tests that
+  build `PageContext`, `AssemblyInputs`, `PlainInputs`, `TranslationInputs`,
+  `TranslationBatchInputs`, `ProposalInputs`, `WindowInputs` or `PlainBatch`
+  must give `styles`. Tests that call `proposer_instructions`,
+  `mapper_instructions`, `projector_instructions`, `simplifier_instructions` or
+  `translator_instructions` must give `styles`. With the setting on, the
+  stand-in's plain and translation replies need `plain_styles` and
+  `translation_styles` (the scratch harness added them). Off mode needs no
+  change there. The new behavior to cover is `AC-035` to `AC-037` and `AC-039`;
+  `AC-038` is documentation.

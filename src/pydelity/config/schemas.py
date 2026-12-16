@@ -688,6 +688,13 @@ with warnings.catch_warnings():
         With ``document_only`` also set, the run ends once ``document.json`` is
         written."""
 
+        styles: bool = False
+        """Whether page extraction gives the styles printed in the text (bold, italics,
+        underline, strikethrough and text color) and the colors printed behind table
+        cells and boxes, and the later steps keep them through ``document.json`` and
+        ``domain.json``. Changing it extracts the pages again, and every later step
+        runs again."""
+
         translate_to: Annotated[str, AfterValidator(_check_language_tag)] | None = None
         """The language to translate ``document.json``'s text into, as a BCP-47 tag such
         as ``fr``, in standard form; no translation if unset. Turning it off keeps the

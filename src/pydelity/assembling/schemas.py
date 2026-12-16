@@ -18,7 +18,9 @@ bounds, so it fits every provider's structured output. A decision at a break who
 judgments differ is a page-break verdict (`BreakVerdict`). The outline's answer
 (`OutlineAnswer`) puts the heading units in a tree by their IDs, and a batch of
 plain versions (`PlainAnswer`) gives each text sent its plain version by a local ID.
-Each accepted answer is saved in ``assembly/`` as an answer file, such as
+With the ``styles`` setting off, the texts have no runs, the cells and boxes no fills,
+and the simplifier answers with `TextOnlyPlainAnswer`, whose JSON schema has no style
+field. Each accepted answer is saved in ``assembly/`` as an answer file, such as
 `ChainAnswerFile`, `DecisionAnswerFile`, `OutlineAnswerFile` or `PlainAnswerFile`.
 
 Translation fills each `Text`'s translation and its plain version, and records how in
@@ -53,7 +55,7 @@ from pydelity.review import (
     SchemaCheckName,
     TranslationCheckName,
 )
-from pydelity.styles import StylePiece, StyleRun
+from pydelity.styles import Hidden, StylePiece, StyleRun, described
 from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
 from pydelity.verifying.schemas import BreakCheckResult, BreakPage, BreakVerdict
 
@@ -437,6 +439,10 @@ class AssemblyInputs(_Output):
 
     settings: AssemblySettings
     """The assembly settings used."""
+
+    styles: bool
+    """Whether the page files hold styles and fills and the plain-version requests
+    ask for styles, from the ``styles`` setting."""
 
 
 class AssemblyRecord(_Output):
@@ -1083,6 +1089,10 @@ class PlainInputs(_Output):
     settings: AssemblySettings | TranslationSettings
     """The step's settings the answer depends on."""
 
+    styles: bool
+    """Whether the request sent the texts' styles and asked for the plain versions'
+    styles, from the ``styles`` setting."""
+
     texts: list[PlainSent]
     """The texts sent, in the order the request lists them."""
 
@@ -1399,6 +1409,10 @@ class TranslationInputs(_Output):
     settings: TranslationSettings
     """The translation settings used."""
 
+    styles: bool
+    """Whether the translation requests sent the texts' styles and asked for the
+    translations' styles, from the ``styles`` setting."""
+
     translate_to: str
     """The language translated into, as a BCP-47 tag."""
 
@@ -1476,3 +1490,30 @@ class DocumentFile(_Output):
 
     units: list[Unit]
     """The reading flow: the document's units in reading order."""
+
+
+# The text-only plain-version classes, which the simplifier and its verifier answer
+# with while the ``styles`` setting is off. Their docstrings are the styled classes'
+# docstrings, which their JSON schemas show the model.
+
+
+class TextOnlyPlainText(PlainText):
+    """One text's plain version."""
+
+    plain_styles: Hidden = None  # ty: ignore[incompatible-mutable-override]
+
+
+class TextOnlyPlainAnswer(PlainAnswer):
+    """The plain versions of a batch of texts."""
+
+    texts: list[TextOnlyPlainText] = described(  # ty: ignore[incompatible-attribute-override]
+        PlainAnswer, "texts"
+    )
+
+
+class TextOnlyPlainVerifierVerdict(PlainVerifierVerdict):
+    """The verifier's verdict on a batch of plain versions."""
+
+    corrected: TextOnlyPlainAnswer | None = described(  # ty: ignore[incompatible-mutable-override]
+        PlainVerifierVerdict, "corrected"
+    )

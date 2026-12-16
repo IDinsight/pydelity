@@ -23,8 +23,8 @@ A chain whose request is too long for the model's context window is joined in wi
 of pages, one request each. A window's request is the chain request for the window's
 pages and the breaks between them, with the chain's line naming the window's pages
 and what to give. A window after the first also gets, after its pages, the units of
-the earlier windows that hold an item on its first page, one per line as JSON, to
-give again whole.
+the earlier windows that hold an item on its first page, one per line as JSON without
+their styles and fills, to give again whole.
 
 The outline request carries the whole PDF and one text, which lists the document's
 heading units with their pages, boxes and text, its contents-page units with their
@@ -42,9 +42,10 @@ styles, its styled stretches. Its instructions state the aim in general terms, t
 text as plain words without the marks and notation that annotate them, and name no
 particular mark and no example. The answer gives each ID its plain version, or null
 when the text needs no change, and the plain version's styles as pieces. The model
-decides which words of the plain version carry the styles. Translation asks for the
-plain versions of translations with the same request, under the user's translation
-instructions.
+decides which words of the plain version carry the styles. With the ``styles``
+setting off, the request carries no stretches and its instructions and answer format
+say nothing of styles. Translation asks for the plain versions of translations with
+the same request, under the user's translation instructions.
 
 A verifier request is the request of the answer it reviews, with one more text part:
 "The answer to review:", the answer as JSON and the checks it still fails. Its
@@ -68,7 +69,7 @@ from pydelity.assembling.schemas import PlainSent, Text, Unit, UnitCell, UnitFie
 from pydelity.extracting.rendering import GRID, points_box_to_grid
 from pydelity.extracting.schemas import PageFile
 from pydelity.review import CheckFailure
-from pydelity.styles import stretches
+from pydelity.styles import stretches, without_styles
 from pydelity.surveying.schemas import ItemKind
 from pydelity.utils.prompts import PromptPair
 from pydelity.verifying.prompts import (
@@ -283,6 +284,14 @@ PLAIN_BATCH_TEXTS = 200
 # the content sent changes, so a saved answer made with the older prompts is asked for
 # again.
 PROMPT_VERSION = 1
+
+# What a plain-version or translation request's instructions say about the texts'
+# styled stretches, while the ``styles`` setting is on.
+TEXT_STYLES = (
+    "A text printed with styles also has styles: each styled stretch, with its "
+    "characters as text and only the styles it has, from bold, italic, underline, "
+    "strikethrough, and color as #rrggbb."
+)
 
 
 def _break_text(context: ChainContext, *, earlier_page_index: int) -> str:
@@ -733,6 +742,9 @@ class PlainBatch:
     ----------
     number
         The batch's number, from 1.
+    styles
+        Whether the request sends the texts' styled stretches and asks for the
+        answer's styles, from the ``styles`` setting.
     texts
         The texts, in reading order, each with its ID in the batch.
     total
@@ -740,6 +752,7 @@ class PlainBatch:
     """
 
     number: int
+    styles: bool
     texts: list[PlainSent]
     total: int
 
@@ -900,7 +913,8 @@ def join_window(window: WindowContext, *, instructions: str | None) -> ChainProm
             f"{first}, one per line, to give again whole:\n"
             + (
                 "\n".join(
-                    json_line(unit.model_dump(mode="json")) for unit in window.continued
+                    json_line(without_styles(unit.model_dump(mode="json")))
+                    for unit in window.continued
                 )
                 or "none"
             )
@@ -1054,7 +1068,9 @@ def outliner_instructions(instructions: str | None, *, as_text: bool = False) ->
     return with_user_instructions(system_message, instructions, subject="assembly")
 
 
-def plain_batches(texts: Sequence[tuple[str, Text]]) -> list[PlainBatch]:
+def plain_batches(
+    texts: Sequence[tuple[str, Text]], *, styles: bool
+) -> list[PlainBatch]:
     """Split texts into batches for plain-version or translation requests, in order.
 
     A batch holds at most `PLAIN_BATCH_TEXTS` texts and `PLAIN_BATCH_CHARS`
@@ -1065,6 +1081,9 @@ def plain_batches(texts: Sequence[tuple[str, Text]]) -> list[PlainBatch]:
     ----------
     texts
         Each text with its key, in reading order, each text and language once.
+    styles
+        Whether the requests send the texts' styled stretches and ask for the
+        answers' styles, from the ``styles`` setting.
 
     Returns
     -------
@@ -1089,6 +1108,7 @@ def plain_batches(texts: Sequence[tuple[str, Text]]) -> list[PlainBatch]:
     return [
         PlainBatch(
             number=number,
+            styles=styles,
             texts=[
                 PlainSent(
                     id=f"t{place}",
@@ -1128,9 +1148,11 @@ def plain_request(
         from `text_line`.
     """
 
-    lines = "\n".join(text_line(sent) for sent in batch.texts)
+    lines = "\n".join(text_line(sent, styles=batch.styles) for sent in batch.texts)
     return PromptPair(
-        system_message=simplifier_instructions(instructions, subject=subject),
+        system_message=simplifier_instructions(
+            instructions, styles=batch.styles, subject=subject
+        ),
         user_message=f"Plain versions, batch {batch.number} of {batch.total}.\n\n"
         f"The texts, one per line:\n{lines}",
     )
@@ -1165,13 +1187,18 @@ def review_text[NameT: str](
     )
 
 
-def simplifier_instructions(instructions: str | None, *, subject: str) -> str:
+def simplifier_instructions(
+    instructions: str | None, *, styles: bool, subject: str
+) -> str:
     """Write the plain-version requests' instructions, the same for every batch.
 
     Parameters
     ----------
     instructions
         The user's instructions for the step, or ``None``.
+    styles
+        Whether the texts come with their styled stretches and the answer gives the
+        plain versions' styles, from the ``styles`` setting.
     subject
         The step that asks, ``assembly`` or ``translation``, for the heading of the
         user's instructions.
@@ -1183,44 +1210,52 @@ def simplifier_instructions(instructions: str | None, *, subject: str) -> str:
         instructions when set.
     """
 
+    given = (
+        "What you get. The texts come one per line as JSON, each with its ID, its "
+        "language as a BCP-47 tag or null, and the text."
+    )
+    answer = (
+        "Your answer. Give every ID once, with the text's plain version, or with "
+        "null when the text needs no change. Add no other ID."
+    )
+    if styles:
+        given += f" {TEXT_STYLES}"
+        answer += (
+            " In plain_styles, give the plain version's words the styles their words "
+            "have in the text: list the plain version's pieces in order, split "
+            "wherever the style changes, each with its characters and its whole "
+            "style, so that the pieces' texts joined give the plain version character "
+            "for character. Give plain_styles null when no word of the plain version "
+            "is styled, and when plain is null, since the text then keeps its own "
+            "styles. Never write a style as a mark in the plain version."
+        )
     system_message = (
         "You write plain versions of texts copied from a PDF as printed. A text's "
         "plain version is the same text written as plain words, without the marks "
         "and notation that annotate them. Change nothing else, and keep the words, "
         "their order and the text's language.\n\n"
-        "What you get. The texts come one per line as JSON, each with its ID, its "
-        "language as a BCP-47 tag or null, and the text. A text printed with styles "
-        "also has styles: each styled stretch, with its characters as text and only "
-        "the styles it has, from bold, italic, underline, strikethrough, and color as "
-        "#rrggbb.\n\n"
-        "Your answer. Give every ID once, with the text's plain version, or with "
-        "null when the text needs no change. Add no other ID. In plain_styles, give "
-        "the plain version's words the styles their words have in the text: list the "
-        "plain version's pieces in order, split wherever the style changes, each with "
-        "its characters and its whole style, so that the pieces' texts joined give "
-        "the plain version character for character. Give plain_styles null when no "
-        "word of the plain version is styled, and when plain is null, since the text "
-        "then keeps its own styles. Never write a style as a mark in the plain "
-        "version.\n\n"
+        f"{given}\n\n{answer}\n\n"
         "Your answer is checked by code for consistency, and you will be told what "
         "to fix if a check fails."
     )
     return with_user_instructions(system_message, instructions, subject=subject)
 
 
-def text_line(sent: PlainSent) -> str:
+def text_line(sent: PlainSent, *, styles: bool) -> str:
     """Write one text's line in a plain-version or translation request.
 
     Parameters
     ----------
     sent
         The text.
+    styles
+        Whether to give its styled stretches, from the ``styles`` setting.
 
     Returns
     -------
     str
         The text's ID, language and text as one line of JSON, then its styled
-        stretches, from `stretches`, when it has any.
+        stretches, from `stretches`, when asked for and it has any.
     """
 
     line: dict[str, object] = {
@@ -1228,7 +1263,7 @@ def text_line(sent: PlainSent) -> str:
         "language": sent.language,
         "text": sent.text,
     }
-    if sent.styles:
+    if styles and sent.styles:
         line["styles"] = stretches(sent.text, runs=sent.styles)
     return json_line(line)
 

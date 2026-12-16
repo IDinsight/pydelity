@@ -95,6 +95,7 @@
   "plain_text": true,
   "schema": null,
   "schema_only": false,
+  "styles": false,
   "translate_to": null,
   "verify": false
 }

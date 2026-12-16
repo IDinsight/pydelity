@@ -774,6 +774,7 @@ def _write_outputs(
         markers=plan.markers,
         places=plan.places,
         schema=schema,
+        styles=plan.document.assembly.inputs.styles,
     )
     records: list[AnswerRecord] = []
     issues: list[ReviewIssue] = []
@@ -1088,8 +1089,13 @@ def plan_projection(
     form_sha256 = fingerprint(form)
     citation = citation_property(schema)
     instructions = config.advanced.projection.instructions
-    system_message = projector_instructions(instructions, citation=citation, form=form)
-    verifier_message = verifier_instructions(instructions, citation=citation, form=form)
+    styles = document.assembly.inputs.styles
+    system_message = projector_instructions(
+        instructions, citation=citation, form=form, styles=styles
+    )
+    verifier_message = verifier_instructions(
+        instructions, citation=citation, form=form, styles=styles
+    )
     markers = entry_markers(document)
     placements = place_units(document, notes=notes)
     furniture = place_furniture(document, notes=notes)
@@ -1105,7 +1111,11 @@ def plan_projection(
         placements=placements,
     ):
         prompts = window_request(
-            window, fills=fills, system_message=system_message, units=units
+            window,
+            fills=fills,
+            styles=styles,
+            system_message=system_message,
+            units=units,
         )
         window_inputs = WindowInputs(
             answer_form_sha256=form_sha256,
@@ -1113,6 +1123,7 @@ def plan_projection(
             model=config.projection_model.setting,
             prompt_version=PROMPT_VERSION,
             settings=settings,
+            styles=styles,
             text_sha256=_text_sha256(prompts),
         )
         request = WindowRequest(
@@ -1238,10 +1249,14 @@ def window_request_sizes_before_notes(
         citation, form = citation_property({}), _TYPICAL_FORM_CHARS
     else:
         citation, form = citation_property(schema), len(json_line(answer_form(schema)))
+    styles = config.styles if document is None else document.assembly.inputs.styles
     shared = (
         len(
             projector_instructions(
-                config.advanced.projection.instructions, citation=citation, form={}
+                config.advanced.projection.instructions,
+                citation=citation,
+                form={},
+                styles=styles,
             )
         )
         + form
@@ -1271,7 +1286,7 @@ def window_request_sizes_before_notes(
             answered=False,
             own_chars=len(
                 window_request(
-                    window, fills=fills, system_message="", units=units
+                    window, fills=fills, styles=styles, system_message="", units=units
                 ).user_message
             ),
             printed_chars=window.chars,

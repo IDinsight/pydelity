@@ -24,6 +24,13 @@ runs along with the characters. A separator added between two joined texts takes
 style of the characters on both sides of it when the two have the same style, and no
 style otherwise. `quote_runs` gives a quote the styles of the text it quotes.
 
+With the ``styles`` setting off, each answer class that holds styles or fills has a
+text-only subclass that declares them again as `Hidden`, so a model is neither shown
+nor asked for them, and declares each field that holds another answer class again
+with that class's text-only subclass and the same description (`described`). A
+request about text and structure that sends a stored model leaves its style and fill
+fields out (`without_styles`), whatever the setting.
+
 Examples
 --------
 >>> pieces = [
@@ -58,10 +65,11 @@ import unicodedata
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import NamedTuple, Self
+from typing import Annotated, Any, NamedTuple, Self
 
 # Third Party Library
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic.json_schema import SkipJsonSchema
 
 # A color as stored: ``#`` and six lowercase hex digits.
 _COLOR = re.compile(r"#[0-9a-f]{6}")
@@ -72,8 +80,29 @@ _COLOR = re.compile(r"#[0-9a-f]{6}")
 # margin stays below that.
 _COLOR_MARGIN = 32
 
+# The fields of pydelity's models that hold styles or fills.
+_STYLE_FIELDS = frozenset(
+    {
+        "fill",
+        "option_styles",
+        "plain_styles",
+        "prompt_styles",
+        "styles",
+        "translation_plain_styles",
+        "translation_styles",
+        "value_styles",
+    }
+)
+
 # Each run of whitespace.
 _WHITESPACE = re.compile(r"\s+")
+
+# A style or fill field that a text-only answer class leaves out. It is not in the
+# class's JSON schema or its own dumps, and a value a model gives anyway is dropped,
+# so it is always null. A record field typed by the styled class dumps it as null.
+Hidden = SkipJsonSchema[
+    Annotated[None, BeforeValidator(lambda _value: None), Field(exclude=True)]
+]
 
 
 class _Output(BaseModel):
@@ -484,6 +513,29 @@ def colors_alike(first: str, second: str) -> bool:
     )
 
 
+def described(model: type[BaseModel], name: str) -> Any:  # noqa: ANN401 - as pydantic.Field
+    """Declare a required field with the description of a field of another class.
+
+    A text-only answer class declares again each field that holds another answer
+    class, and keeps its description, so its JSON schema describes it as the styled
+    class's schema does.
+
+    Parameters
+    ----------
+    model
+        The styled class.
+    name
+        The field's name.
+
+    Returns
+    -------
+    Any
+        The field's `pydantic.Field`, with no default.
+    """
+
+    return Field(description=model.model_fields[name].description)
+
+
 def normalize_runs(runs: Iterable[StyleRun]) -> list[StyleRun]:
     """Put a text's runs in the stored form.
 
@@ -695,3 +747,33 @@ def stretches(text: str, *, runs: Sequence[StyleRun]) -> list[dict[str, bool | s
             stretch["color"] = run.color
         shown.append(stretch)
     return shown
+
+
+def without_styles(value: object) -> object:
+    """Leave out every style and fill field of a model's dump, at any depth.
+
+    Parameters
+    ----------
+    value
+        A model's dump, from ``model_dump(mode="json")``, or any part of one.
+
+    Returns
+    -------
+    object
+        The same value without the keys that hold styles or fills.
+
+    Examples
+    --------
+    >>> without_styles({"text": "Yes", "styles": [], "cells": [{"fill": None}]})
+    {'text': 'Yes', 'cells': [{}]}
+    """
+
+    if isinstance(value, dict):
+        return {
+            key: without_styles(item)
+            for key, item in value.items()
+            if key not in _STYLE_FIELDS
+        }
+    if isinstance(value, list):
+        return [without_styles(item) for item in value]
+    return value

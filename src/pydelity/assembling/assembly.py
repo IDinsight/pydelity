@@ -166,6 +166,7 @@ from pydelity.assembling.schemas import (
     PlainText,
     PlainVerifierVerdict,
     Text,
+    TextOnlyPlainAnswer,
     TranslationRecord,
     Unit,
     VerifierOutcome,
@@ -372,7 +373,7 @@ def _apply_plain(
     the plan's answer files, and the check runs again on each answer used, the
     verifier's correction when it is used. While it is off, each text keeps the
     plain version and its runs that the previous ``document.json`` held for the same
-    text, runs and language.
+    text, runs and language, without the runs while ``styles`` is off.
 
     Parameters
     ----------
@@ -400,7 +401,10 @@ def _apply_plain(
 
             plain, plain_styles = held.get(_held_key(text), (None, []))
             return text.model_copy(
-                update={"plain": plain, "plain_styles": plain_styles}
+                update={
+                    "plain": plain,
+                    "plain_styles": plain_styles if config.styles else [],
+                }
             )
 
         return [map_texts(unit, keep) for unit in units], [], []
@@ -747,6 +751,7 @@ def _assembly_inputs(
         prompt_version=PROMPT_VERSION,
         rendering=RENDERING_SETTINGS,
         settings=_settings(config),
+        styles=config.styles,
     )
 
 
@@ -868,7 +873,9 @@ def _build(
     units, plain_records, plain_issues = _apply_plain(
         section_paths(joined.units, outline=found), config=config, plan=plan
     )
-    units, translation = _hold_translations(units, previous=plan.previous)
+    units, translation = _hold_translations(
+        units, previous=plan.previous, styles=config.styles
+    )
     issues += plain_issues
     records += plain_records
     keep_furniture = config.advanced.assembly.keep_page_furniture
@@ -1284,12 +1291,12 @@ def _held_plain(
 
 
 def _hold_translations(
-    units: Sequence[Unit], *, previous: DocumentFile | None
+    units: Sequence[Unit], *, previous: DocumentFile | None, styles: bool
 ) -> tuple[list[Unit], TranslationRecord | None]:
     """Give each text the translation the previous ``document.json`` held for it.
 
     A text gets the translation and the translation's plain version, with their
-    runs, held for the same text, runs and language.
+    runs while ``styles`` is on, held for the same text, runs and language.
 
     Parameters
     ----------
@@ -1297,6 +1304,8 @@ def _hold_translations(
         Every unit, in reading order.
     previous
         The previous document, or ``None`` with ``overwrite`` or when there is none.
+    styles
+        The ``styles`` setting. While it is off, the held texts keep no runs.
 
     Returns
     -------
@@ -1319,9 +1328,13 @@ def _hold_translations(
     for unit in [*previous.units, *previous.furniture]:
         for text in unit_texts(unit):
             if text.translation is not None:
-                held.setdefault(
-                    _held_key(text), {name: getattr(text, name) for name in fields}
-                )
+                found = {name: getattr(text, name) for name in fields}
+                if not styles:
+                    found |= {
+                        "translation_plain_styles": [],
+                        "translation_styles": [],
+                    }
+                held.setdefault(_held_key(text), found)
     kept = 0
 
     def keep(text: Text) -> Text:
@@ -1944,6 +1957,7 @@ def _plain_base(config: Config, *, pdf_sha256: str) -> PlainInputs:
         pdf_sha256=pdf_sha256,
         prompt_version=PROMPT_VERSION,
         settings=_settings(config),
+        styles=config.styles,
         texts=[],
     )
 
@@ -2363,7 +2377,7 @@ def _plan_plain(
                 texts.setdefault(key, text)
             else:
                 used.setdefault(held.fingerprint)
-    batches = plain_batches(list(texts.items()))
+    batches = plain_batches(list(texts.items()), styles=config.styles)
     to_review = [
         answers[name]
         for name in used
@@ -2385,7 +2399,10 @@ def _plan_plain(
         planned.append(
             PlannedBatch(
                 batch=PlainBatch(
-                    number=number, texts=answer_file.inputs.texts, total=total
+                    number=number,
+                    styles=answer_file.inputs.styles,
+                    texts=answer_file.inputs.texts,
+                    total=total,
                 ),
                 fingerprint=answer_file.fingerprint,
                 inputs=answer_file.inputs,
@@ -3346,7 +3363,10 @@ def plain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
         The request size of each batch, in batch order.
     """
 
-    answer_format = len(json.dumps(PlainAnswer.model_json_schema()))
+    answer_formats = {
+        styles: len(json.dumps(answer.model_json_schema()))
+        for styles, answer in ((True, PlainAnswer), (False, TextOnlyPlainAnswer))
+    }
     sizes = []
     for planned in plan.plain_batches:
         prompts = plain_request(
@@ -3357,7 +3377,7 @@ def plain_request_sizes(plan: AssemblyPlan) -> list[AssemblyRequestSize]:
                 answered=planned.saved is not None,
                 chars=len(prompts.system_message)
                 + len(prompts.user_message)
-                + answer_format,
+                + answer_formats[planned.batch.styles],
                 images=0,
                 pdf_pages=0,
             )
@@ -3393,9 +3413,10 @@ def plain_request_sizes_before_verdicts(
     sent = sum(_PLAIN_PAGE_CHARS + page.text.chars for page in facts.pages)
     count = math.ceil(sent / PLAIN_BATCH_CHARS)
     instructions = simplifier_instructions(
-        config.advanced.assembly.instructions, subject="assembly"
+        config.advanced.assembly.instructions, styles=config.styles, subject="assembly"
     )
-    fixed = len(instructions) + len(json.dumps(PlainAnswer.model_json_schema()))
+    answer = PlainAnswer if config.styles else TextOnlyPlainAnswer
+    fixed = len(instructions) + len(json.dumps(answer.model_json_schema()))
     return [
         AssemblyRequestSize(
             answered=False, chars=fixed + sent // count, images=0, pdf_pages=0
