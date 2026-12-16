@@ -1,6 +1,6 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_FINAL` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`WorkflowState`: `SYNCHRONIZING` `CycleMode`: `STANDARD` `PendingCycleMode`:
 `UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
@@ -27,18 +27,12 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `DOCUMENTING` `FailureType`: `NONE` `Reason`:
-`Documentation gate passed: guides state the every-page symbol and field-prompt rules and the whole-text examples (AC-053, AC-052).`
+`Kind`: `RESUME` `From`: `REVIEWING_FINAL` `FailureType`: `NONE` `Reason`:
+`Final review passed at frame 1's rerun boundary: issue 25's update and issue 28 are built, verified and documented (AC-050 to AC-053).`
 
 ## Recovery
 
-`Active`: `true`
-
-### Frame 1
-
-`From`: `SYNCHRONIZING` `Owner`: `SCOPING` `FailureType`: `SCOPING` `Reason`:
-`User added issue 28 and updated issue 25 for this cycle; both need scope decisions.`
-`ResumeAt`: `SYNCHRONIZING` `RerunThrough`: `REVIEWING_FINAL`
+`Active`: `false`
 
 ## Outstanding Obligations
 
