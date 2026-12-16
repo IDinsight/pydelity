@@ -6,7 +6,7 @@ Cycle: keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec
 # Development Plan
 
 `Cycle`: `keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec`
-`Mode`: `AUTONOMOUS` `User Style`: `tony` `User Style Locked`: `true` `Status`:
+`Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
 `COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
 `NONE`
 
@@ -1320,6 +1320,59 @@ DEV-014's and this step's changes; `src` on `PYTHONPATH`).
   style key.
 - Full suite, doctests and lint: see DEV-016's evidence, taken after both steps.
 
+**Correction (recovery frame 1, Tester finding F-1)**
+
+Reopened because its outcome is not met: the plain-version and translation keys
+must change with the setting (AC-037, and the design's rule that both keys hash
+their inputs record). `_plain_key` in `assembling/assembly.py` and `_key` in
+`translating/translation.py` merge the inputs record's dump with a dict whose
+`"styles"` entry holds the text's runs, which replaces the record's `styles`
+setting. A text with no runs gets the same key with the setting on or off, so a
+run reuses plain versions and translations made with the other setting. Fix:
+keep the inputs record under its own `"inputs"` entry in both keys, so no entry
+of the text can replace one of the record's. Every saved plain and translation
+answer's key changes, so a rerun on an older output folder asks for them again.
+Self-check: Tester's reproducer
+`.venv/bin/python -m pytest -q -p no:cacheprovider -p no:randomly tests/pydelity/pipeline/test_runner.py -k turning_styles`
+passes with no test change; an in-process check that both keys differ between
+the two settings for a text with no runs and for one with runs; the full suite,
+doctests, `ruff`, `ty`, `interrogate`.
+
+Correction evidence (2026-12-16, working directory the repository root, on
+`9aa7adb`, which holds Tester's test changes, plus this correction's uncommitted
+changes to `src/pydelity/assembling/assembly.py` and
+`src/pydelity/translating/translation.py`; no test file changed).
+
+- Change: `_plain_key` and `_key` now fingerprint
+  `{"inputs": <inputs record without texts>, "language", "schema_version", "styles": <the text's runs>, "text"}`,
+  with a comment saying why the record has its own entry. Their docstrings still
+  hold.
+- Tester's reproducer (the command above): 1 passed, 15 deselected. It failed
+  before the change, with no simplifier or translator request on the second run.
+- In-process key check (scratch script
+  `/private/tmp/claude-501/s/028183417122/scratchpad/key_check.py`, not kept in
+  the repository; it builds `PlainInputs` and `TranslationBatchInputs` with
+  `model_construct`): for `_plain_key` with a `PlainInputs`, `_key` with a
+  `PlainInputs` and `_key` with a `TranslationBatchInputs` (`translate_to`
+  `fr`), the key differs between `styles` false and true for a text with no runs
+  and for the same characters with a bold run, and with the setting on the two
+  texts still get different keys (AC-012). Exit 0. This also covers the other
+  direction Tester named: a run with the setting off no longer finds an answer
+  made with it on.
+- Full suite,
+  `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`:
+  614 passed, 71 warnings. The same suite in random order: 614 passed.
+- Doctests,
+  `.venv/bin/python -m pytest -q -p no:cacheprovider -p no:randomly --doctest-modules src`:
+  123 passed, 1 skipped.
+- `ruff check examples scripts src tests`: passed.
+  `ruff format --check examples scripts src tests`: 155 files formatted.
+  `ty check examples scripts src tests`: passed.
+  `interrogate examples scripts src tests`: 100%.
+- Limitation: the keys of answers saved in older output folders change, so a
+  rerun there asks for plain versions and translations again. Nothing reads the
+  old keys.
+
 ---
 
 ### DEV-016 — The domain schema and projection follow the setting
@@ -1662,3 +1715,19 @@ DEV-014 to DEV-016's changes; `src` on `PYTHONPATH`).
   `translation_styles` (the scratch harness added them). Off mode needs no
   change there. The new behavior to cover is `AC-035` to `AC-037` and `AC-039`;
   `AC-038` is documentation.
+- Recovery frame 1 (`IMPLEMENTATION`, owner Developer, `ResumeAt` `TESTING`):
+  Tester's finding F-1 in
+  `.standards/docs/verification/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec.md`.
+  DEV-015 is reopened for the key fix, within its approved intent, so no new
+  approval of the plan is needed. The other steps stay `DONE`: the four
+  fingerprints that merge a whole inputs record add only `schema_version`, which
+  no inputs record holds. The user switched the mode to `STEPWISE` for this
+  recovery and kept the locked style `tony`. When the correction passes and the
+  full gate holds, no rerun is needed: Developer pops frame 1 and resumes
+  `TESTING`.
+- Third handoff to Tester, at the end of recovery frame 1. DEV-001 to DEV-016
+  are `DONE`; DEV-015's correction and its evidence are under DEV-015. Only the
+  two key functions changed, so Tester's suspended full assessment resumes with
+  the implementation now on `9aa7adb` plus that correction. The unrun checks
+  from the verification report remain: the AC-026 smoke run (a PyPI download)
+  and the AC-028 and AC-029 real runs, each needing the user's go-ahead.

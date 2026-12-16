@@ -893,9 +893,11 @@ def _key(text: Text, *, base: PlainInputs | TranslationBatchInputs) -> str:
         the answer file's schema version.
     """
 
+    # The inputs record has its own entry, so the text's runs under "styles" cannot
+    # replace the record's own ``styles`` setting.
     return fingerprint(
-        base.model_dump(mode="json", exclude={"texts"})
-        | {
+        {
+            "inputs": base.model_dump(mode="json", exclude={"texts"}),
             "language": text.language,
             "schema_version": TRANSLATION_ANSWER_SCHEMA_VERSION,
             "styles": [run.model_dump(mode="json") for run in text.styles],
