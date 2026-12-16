@@ -688,6 +688,15 @@ The 0.8.0 cycle fixed issues 1–14 and 16–28 and left these parts out.
   - The HTML report does not show styles this cycle (see **Postponed work**).
   - Acceptance includes real runs: IMNCI's extraction with `--pages 8,27` on
     Anthropic, OpenAI and `gemini-4-neon`, each with the user's go-ahead.
+- **Decided during development (2026-12-16):**
+  - The style hint counts a span that PyMuPDF flags as underlined or struck
+    through only when a drawn line under or through it ends within a few points
+    of the text's ends. In the test PDFs the flags alone mostly mark table
+    rules, box borders and dash leaders.
+  - Style and fill differences stay hints and never send an answer back. The
+    user weighed a non-strict check that the model could overrule on retry, and
+    kept hints: each retry costs a full page request, and a wrong measurement
+    can talk the model into a wrong answer.
 
 ### Gemini models
 

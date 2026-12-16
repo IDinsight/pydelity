@@ -562,7 +562,7 @@ sandbox cannot rebuild the editable install).
 
 ### DEV-007 — Style and fill hints on born-digital pages
 
-`Status`: `PENDING` `Depends On`: `DEV-006` `Acceptance`: `AC-006`
+`Status`: `DONE` `Depends On`: `DEV-006` `Acceptance`: `AC-006`
 
 **Goal**
 
@@ -588,6 +588,66 @@ fills, printing the measured spans and fills and the hints; no spending.
 
 Full test suite, `ruff`, `ty`, `just lint`, the scratch run, and the measured
 spans and fills on the fixture PDFs to set the color margin.
+
+Evidence (2026-12-16, working directory the repository root, on `aabe7db`, plus
+this step's changes; `src` on `PYTHONPATH` since the sandbox cannot rebuild the
+editable install).
+
+- Changes: `extracting/text_layer.py` reads a page's lines a second time with
+  `TEXT_FLAGS | TEXT_COLLECT_STYLES` as `rawdict` (`TEXT_FLAGS` and
+  `PROBE_VERSION` unchanged) into `StyledLine`s (box, runs, text), and its
+  drawings into `DrawnFill`s (box, color); `PageText` gains `fills` and
+  `styled_lines`, both empty unless `text_quality` is `good`. Bold and italic
+  come from the span's font flags; color is the span's color when it is not
+  alike the page's main text color; underline and strikethrough need PyMuPDF's
+  mark and a thin drawn line in the band below the baseline (underline -0.1 to
+  0.4 font sizes, strikethrough -0.6 to -0.1) whose ends lie within 2 points of
+  the ends of the characters it runs along. Fills leave out shapes 2.5 points
+  thick or less, white, and any color of a shape covering 90% of the page.
+  `read_lines` and the image boxes now share `_grid_box`, and lines join through
+  `_visual_lines`, with the same results. `extracting/validators.py` adds
+  `check_styles_differ` and `check_fills_differ` to `HINTS` after
+  `images_dropped`; `review.py` adds `styles_differ` and `fills_differ` to
+  `ExtractionHintName`. Retry messages come from `run_checks` only, so neither
+  hint reaches one; both reach the verifier's prompt and the page file through
+  `compare_with_hints`.
+- Measured on the fixture PDFs (`measure_styles.py`, `measure_hints.py`):
+  PyMuPDF's underline mark alone hits 56 spans in CAPS, 77 in Form 1040 (1950),
+  34 in Form W-9 and 63 in the W-9 instructions, and its strikethrough mark 13
+  in Form 1040, nearly all table rules, box edges and dashed leaders. With the
+  drawn-line rule: CAPS 0 underline runs, Form 1040 4 (dashed leaders over a
+  rule, which comparison form drops), Form W-9 5 on two lines that fill their
+  column over a rule, the W-9 instructions 31, all on the blue links; no
+  strikethrough. Text colors other than the main one: `#a7a9ac`, `#939598`,
+  `#ffffff` (CAPS), `#0056a2`, `#000000` on `#231f20` pages (7 characters),
+  `#034e7d`. Fills: `#e6e7e8`, `#a7a9ac`, `#d1d3d4` (CAPS), `#dfdfdf` (Form
+  1040), `#000000`, `#231f20` (W-9 forms), `#034e7d` (Pub 1), `#f2f2f2` (BLS
+  slides). `_COLOR_MARGIN` stays 32: `#999999` read for `#a7a9ac` is alike, and
+  the 7 near-black characters are the only colors the margin splits.
+- Scratch run (`style_hints.py`, hand-built answers from each page's own stored
+  lines, no model calls): CAPS page 4 with pieces copying the measured runs, the
+  grade column's cells at `#d1d3d4` and the header box at `#e6e7e8`: no
+  difference. With no pieces and no fills: 19 `styles_differ` (the gray header
+  `#a7a9ac`, the white footer, each bold heading and "because"), and
+  `fills_differ` for the table's four cells and the header box. With the header
+  text at `#999999` and the cells at `#ff0000`: only the cells' fill difference.
+  W-9 instructions page 3 with no pieces: 32 `styles_differ`, the links as
+  "italic and underlined in the text layer but not in the answer and #0056a2 in
+  the text layer but the main text color in the answer". The 1965 scan: no
+  styled lines, no fills, both hints empty (`no_text_layer`). Each difference
+  becomes a review issue with the item's ID and step `extraction`. Each new hint
+  takes about as long as `text_outside_box` on the same page (143 and 79 ms
+  against 115 ms on CAPS page 4 with 118 items).
+- `scripts/generate_reference_docs.py`, run in a scratch copy: writes 21 pages;
+  `extraction-checks.md` lists both hints with their docstrings.
+- `pytest` (whole suite): 220 passed, 341 failed, 28 errors. In the scratch copy
+  of `tests/` from DEV-006 (stand-in filling the new answer fields with null)
+  with `fills=(), styled_lines=()` added to every `PageText(...)`: 101 failed,
+  the same count as after DEV-006, none naming either hint; without that
+  change, 115.
+- Doctests in `src`: 122 passed, 1 skipped. `ruff check`, `ruff format --check`,
+  `ty check examples scripts src`: passed. `interrogate src`: 100%.
+  `markdownlint-cli2` on the changed Markdown: passed.
 
 ---
 
@@ -825,6 +885,27 @@ on its output.
   connection errors, not 409 or other 5xx, and ignores `retry-after-ms`. It
   waits about 1 second, then doubles, with up to 1 second of jitter, so a
   stand-in test that makes Gemini retry takes seconds.
+- Decided by the user during DEV-007: a span PyMuPDF marks as underlined or
+  struck through counts only when a thin drawn line under or through it ends
+  within 2 points of the ends of the text it runs along, since the mark alone
+  fell on table rules, box edges and dashed leaders in the fixture PDFs. Text
+  that fills its cell over a rule can still count. Both differences stay hints
+  (`AC-006`): the user weighed a non-strict check the model could overrule on
+  retry and kept hints, since each retry costs a page request and a wrong
+  measurement can talk the model into a wrong answer.
+- DEV-007's local choices: a fill counts as missing only when exactly white or
+  exactly a background's color, so light grays such as `#e6e7e8` stay fills; a
+  cell whose matched lines sit on a fill behind the whole table is not compared,
+  since either reading is right; a style difference names up to five stretches
+  and a fill difference up to five cells, then how many more.
+- For Tester (DEV-007): `PageText` now needs `fills` and `styled_lines`
+  (`conftest.py`'s `no_page_text` and each `PageText(...)` in tests), and
+  `compare_with_hints` and the page file's `hints` have nine hints, ending with
+  `styles_differ` and `fills_differ`.
+- For Documenter (DEV-007): the guides that list the extraction hints
+  (verifiers, page extraction, outputs) need the two new ones;
+  `just docs-reference` brings them into `extraction-checks.md` and the `check`
+  lists.
 - Developer does not edit tests. Tests of replaced contracts (hand-built
   answers, page files and `Text` objects) fail until Tester updates them.
 - No step spends the user's API keys. `AC-028` and `AC-029` are real runs for

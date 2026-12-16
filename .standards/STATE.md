@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Developer: user go-ahead and name approvals for DEV-007 (style and fill hints)`
+`Developer: user go-ahead for DEV-008 (document.json runs and fills)`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
