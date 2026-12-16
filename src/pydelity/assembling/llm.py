@@ -1384,6 +1384,7 @@ async def run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the 
         model=model.model,
         output_folder=config.output_folder,
         pdf=pdf,
+        request_timeout_seconds=model.settings.request_timeout_seconds,
     )
     on_attached(attachment.transport)
     try:
@@ -1404,6 +1405,7 @@ async def run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the 
         model=model.model,
         output_folder=config.output_folder,
         pdf=pdf,
+        request_timeout_seconds=model.settings.request_timeout_seconds,
     )
     on_attached(attachment.transport)
     return await run_agent(

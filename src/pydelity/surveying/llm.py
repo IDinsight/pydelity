@@ -176,6 +176,7 @@ async def _run_with_upload[OutputT](  # noqa: PLR0913 - the run's parts and its 
             model=step.model,
             output_folder=step.config.output_folder,
             pdf=pdf,
+            request_timeout_seconds=step.config.advanced.survey.request_timeout_seconds,
         )
         step.on_attached(attachment.transport)
         result = await _run_agent(
@@ -480,6 +481,7 @@ async def attach(step: SurveyStep, *, pdf: PdfInfo) -> PdfAttachment:
         model=step.model,
         output_folder=config.output_folder,
         pdf=pdf,
+        request_timeout_seconds=config.advanced.survey.request_timeout_seconds,
     )
     step.on_attached(attachment.transport)
     return attachment

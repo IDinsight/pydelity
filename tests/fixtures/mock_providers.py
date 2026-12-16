@@ -7,7 +7,9 @@ nothing. The server answers:
 
 - Anthropic: ``POST /v1/messages`` (Messages API) and ``POST /v1/files`` (Files API);
 - Google: ``POST /<version>/models/<model>:generateContent`` and
-  ``:streamGenerateContent`` (Gemini API, any version such as ``v1beta``);
+  ``:streamGenerateContent``, ``POST /upload/<version>/files`` (a resumable upload:
+  one request starts it, the next sends the file's bytes) and
+  ``GET /<version>/files/<id>`` (Gemini API, any version such as ``v1beta``);
 - OpenAI: ``POST /v1/responses`` (Responses API) and ``POST /v1/files`` (Files API).
 
 A model request gets the next survey answer the caller gave, as the reply's text, with
@@ -48,14 +50,17 @@ The answer `REFUSAL` makes the reply a refusal with no text, and `OUTPUT_LIMIT` 
 cut off at the output token limit. A model request that the caller's ``too_long`` test
 says is too long, from its agent and the PDF pages and images it carries, gets the
 provider's HTTP 400 for a request longer than the model's context window, and uses up
-no answer. An upload succeeds and gets a new file ID. A model
-request that names a file ID the server does not hold gets HTTP 404 naming that ID,
-which is how the providers answer once an upload has expired. Faults the caller adds
-make requests fail; temporary ones (408, 409, 429 and 5xx) carry a ``retry-after-ms``
-header of one millisecond, which the Anthropic and OpenAI SDKs honor, so their retries
-do not wait. The Google SDK ignores it and waits its own back-off. Every request
-is logged without its headers, apart from the read timeout the SDK states in one, so
-no key is ever recorded.
+no answer. An upload succeeds and gets a new file ID; a Gemini upload is logged once,
+when its bytes are in, and its file is ``ACTIVE`` from then on. A model request that
+names a file the server does not hold gets HTTP 404 naming its ID, or Google's HTTP 403
+naming the file's ID, which is how the providers answer once an upload has expired.
+Gemini's requests for a file's state are answered from the files the server holds and
+are not logged. Faults the caller adds make requests fail; an upload fault stops the
+request that starts a Gemini upload. Temporary faults (408, 409, 429 and 5xx) carry a
+``retry-after-ms`` header of one millisecond, which the Anthropic and OpenAI SDKs
+honor, so their retries do not wait. The Google SDK ignores it and waits its own
+back-off. Every request is logged without its headers, apart from the read timeout the
+SDK states in one, so no key is ever recorded.
 
 A model request with ``"stream": true``, or a Gemini request to
 ``:streamGenerateContent``, gets the same reply as server-sent events: Anthropic's
@@ -116,7 +121,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import TracebackType
 from typing import Literal, Self, cast
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 # Text that only assembly's, translation's, the domain schema's and projection's
 # verifier requests hold: the heading of the answer they review.
@@ -213,11 +218,33 @@ _GOOGLE_ERROR_STATUSES = {
     504: "DEADLINE_EXCEEDED",
 }
 
+# How long Google keeps an uploaded file, in hours.
+_GOOGLE_FILE_HOURS = 48
+
+# The path of a request for a Gemini file's state, after the server's address: the API
+# version, then the file's name, ``files/<id>``.
+_GOOGLE_FILE_PATH = re.compile(r"/google/v1[a-z0-9]*/(files/[^/]+)")
+
+# What comes before a Gemini file's name, ``files/<id>``, in its URI. Model requests
+# name an uploaded file by this URI.
+_GOOGLE_FILE_URI = "https://generativelanguage.googleapis.com/v1beta/"
+
+# Google's message for a file it does not hold, as it answers once an upload expires,
+# with the file's ID in place of ``{}``.
+_GOOGLE_MISSING_FILE = (
+    "You do not have permission to access the File {} or it may not exist."
+)
+
 # The path of a Gemini model request, after the server's address: the API version, the
 # model, then ``generateContent``, or ``streamGenerateContent`` for a streamed reply.
 _GOOGLE_MODEL_PATH = re.compile(
     r"/google/v1[a-z0-9]*/models/([^/:]+):(generateContent|streamGenerateContent)"
 )
+
+# The path of a Gemini upload, after the server's address. The request that starts an
+# upload has no query string; the request that sends the file's bytes names the upload
+# with ``upload_id``.
+_GOOGLE_UPLOAD_PATH = re.compile(r"/google/upload/v1[a-z0-9]*/files")
 
 # The interface the server listens on.
 _HOST = "127.0.0.1"
@@ -406,6 +433,30 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
         self.wfile.write(b"0\r\n\r\n")
 
+    def _send_json(self, reply: "_Reply") -> None:
+        """Send a reply with its JSON body.
+
+        Parameters
+        ----------
+        reply
+            The reply.
+        """
+
+        data = json.dumps(reply.payload).encode()
+        self.send_response(reply.status)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Type", "application/json")
+        for name, value in reply.headers.items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:
+        """Answer a GET request, which only asks for a Gemini file's state."""
+
+        mock = cast("_Server", self.server).mock
+        self._send_json(mock._google_file_reply(self.path))
+
     def do_POST(self) -> None:
         """Read a POST request, get the stand-in's reply and send it."""
 
@@ -418,18 +469,10 @@ class _Handler(BaseHTTPRequestHandler):
             path=self.path,
             read_timeout=self.headers.get("x-stainless-read-timeout"),
         )
-        if reply.events is not None:
+        if reply.events is None:
+            self._send_json(reply)
+        else:
             self._send_events(reply)
-            return
-
-        data = json.dumps(reply.payload).encode()
-        self.send_response(reply.status)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Content-Type", "application/json")
-        for name, value in reply.headers.items():
-            self.send_header(name, value)
-        self.end_headers()
-        self.wfile.write(data)
 
     def log_message(self, format: str, *args: object) -> None:
         """Print the request line to stderr only when the stand-in is verbose.
@@ -806,7 +849,10 @@ def _error(
 
 
 def _file_ids(value: object) -> list[str]:
-    """Find every ``file_id`` value in a request body, at any depth.
+    """Find every file a request body names, at any depth.
+
+    Anthropic and OpenAI name a file by its ``file_id``, Gemini by its ``file_uri``
+    (``fileUri`` in the API's own spelling).
 
     Parameters
     ----------
@@ -816,7 +862,7 @@ def _file_ids(value: object) -> list[str]:
     Returns
     -------
     list[str]
-        The file IDs, in the order they appear.
+        The file IDs and URIs, in the order they appear.
 
     Examples
     --------
@@ -825,7 +871,11 @@ def _file_ids(value: object) -> list[str]:
     """
 
     if isinstance(value, dict):
-        found = [value["file_id"]] if isinstance(value.get("file_id"), str) else []
+        found = [
+            value[key]
+            for key in ("fileUri", "file_id", "file_uri")
+            if isinstance(value.get(key), str)
+        ]
         return found + [
             file_id for item in value.values() for file_id in _file_ids(item)
         ]
@@ -894,6 +944,40 @@ def _google_events(response: Mapping[str, object]) -> list[_Event]:
             chunk["finishReason"] = candidate["finishReason"]
         events.append(("", dict(response) | {"candidates": [chunk]}))
     return events
+
+
+def _google_file(*, display_name: str, mime_type: str, size: int) -> dict[str, object]:
+    """Make a Gemini ``File`` body for a finished upload, with a new ID.
+
+    Parameters
+    ----------
+    display_name
+        The name the upload gave the file.
+    mime_type
+        The file's media type.
+    size
+        The file's size in bytes.
+
+    Returns
+    -------
+    dict[str, object]
+        The file, ``ACTIVE`` and ready for model requests until it expires.
+    """
+
+    now = datetime.now(UTC)
+    name = f"files/{_new_id('')}"
+    return {
+        "createTime": now.isoformat(),
+        "displayName": display_name,
+        "expirationTime": (now + timedelta(hours=_GOOGLE_FILE_HOURS)).isoformat(),
+        "mimeType": mime_type,
+        "name": name,
+        "sizeBytes": str(size),
+        "source": "UPLOADED",
+        "state": "ACTIVE",
+        "updateTime": now.isoformat(),
+        "uri": f"{_GOOGLE_FILE_URI}{name}",
+    }
 
 
 def _google_response(*, answer: str, model: str, usage: tuple[int, int]) -> _Reply:
@@ -1437,6 +1521,8 @@ def _route(path: str) -> tuple[Provider, Route] | None:
 
     if _google_call(path) is not None:
         return "google", "model"
+    if _GOOGLE_UPLOAD_PATH.fullmatch(urlsplit(path).path):
+        return "google", "upload"
     return _ROUTES.get(urlsplit(path).path)
 
 
@@ -1545,6 +1631,43 @@ def _strings(value: object) -> list[str]:
     return []
 
 
+def _upload_request(
+    *, body: dict[str, object], path: str, provider: Provider, status: int
+) -> "RecordedRequest":
+    """Make the log entry for an upload.
+
+    Parameters
+    ----------
+    body
+        The upload's fields and file summary.
+    path
+        The request's path, with any query string.
+    provider
+        The provider the upload is for.
+    status
+        The HTTP status the server replied with.
+
+    Returns
+    -------
+    RecordedRequest
+        The entry, with no agent or target.
+    """
+
+    return RecordedRequest(
+        agent=None,
+        body=body,
+        break_index=None,
+        page_index=None,
+        path=path,
+        provider=provider,
+        read_timeout=None,
+        reviews=None,
+        route="upload",
+        status=status,
+        target=None,
+    )
+
+
 @dataclass(frozen=True)
 class RecordedRequest:
     """One request the server received, without its headers."""
@@ -1554,8 +1677,9 @@ class RecordedRequest:
     from; otherwise ``None``."""
 
     body: dict[str, object]
-    """The JSON body of a model request. For an upload, its ``fields`` and the file's
-    ``filename``, ``content_type`` and size in ``bytes``."""
+    """The JSON body of a model request. For an upload, its ``fields`` (for Gemini, the
+    ``display_name`` and ``mime_type`` it gave) and the file's ``filename``,
+    ``content_type`` and size in ``bytes``."""
 
     break_index: int | None
     """For a page-break request, the page before its break; otherwise ``None``."""
@@ -1816,6 +1940,8 @@ class MockProviders:
             "google": set(),
             "openai": set(),
         }
+        self._google_files: dict[str, dict[str, object]] = {}
+        self._google_uploads: dict[str, tuple[dict[str, object], bytearray]] = {}
         self._lock = threading.Lock()
         self._model_request_seen = threading.Event()
         self._port = port
@@ -1909,6 +2035,8 @@ class MockProviders:
             return reply
 
         provider, route = target
+        if provider == "google" and route == "upload":
+            return self._google_upload(body=body, path=path)
         if route == "model":
             self._model_request_seen.set()
             with self._lock:
@@ -1954,6 +2082,169 @@ class MockProviders:
             )
         return reply
 
+    def _google_file_reply(self, path: str) -> _Reply:
+        """Answer a request for a Gemini file's state. Such requests are not logged.
+
+        Parameters
+        ----------
+        path
+            The request's path, which names the file.
+
+        Returns
+        -------
+        _Reply
+            The file, HTTP 403 for a file the server does not hold, as Google
+            answers once an upload expires, or HTTP 404 for any other path.
+        """
+
+        match = _GOOGLE_FILE_PATH.fullmatch(urlsplit(path).path)
+        if match is None:
+            return _Reply(
+                payload={"error": {"message": f"No such path: {path}"}}, status=404
+            )
+        with self._lock:
+            file = self._google_files.get(match[1])
+            payload = None if file is None else dict(file)
+        if payload is None:
+            message = _GOOGLE_MISSING_FILE.format(match[1].removeprefix("files/"))
+            return _error(message=message, provider="google", status=403)
+        return _Reply(payload=payload, status=200)
+
+    def _google_upload(self, *, body: bytes, path: str) -> _Reply:
+        """Answer a Gemini upload request: the start of an upload, or its bytes.
+
+        Parameters
+        ----------
+        body
+            The request body: JSON with the file's name, media type and size for
+            the start, or the file's bytes.
+        path
+            The request's path; the bytes' path names the upload with ``upload_id``.
+
+        Returns
+        -------
+        _Reply
+            The reply, from `_google_upload_start` or `_google_upload_bytes`.
+        """
+
+        upload_ids = parse_qs(urlsplit(path).query).get("upload_id")
+        if upload_ids is None:
+            return self._google_upload_start(body=body, path=path)
+        return self._google_upload_bytes(body=body, path=path, upload_id=upload_ids[0])
+
+    def _google_upload_bytes(self, *, body: bytes, path: str, upload_id: str) -> _Reply:
+        """Take the bytes of a Gemini upload, and finish it once they are all in.
+
+        The finished upload is logged as one upload request, with the file's size and
+        pages, and the server holds the file from then on.
+
+        Parameters
+        ----------
+        body
+            The next part of the file's bytes.
+        path
+            The request's path.
+        upload_id
+            The upload the bytes belong to.
+
+        Returns
+        -------
+        _Reply
+            The ``File`` body once every byte is in, with ``x-goog-upload-status``
+            ``final``; before that, ``active`` and no body. HTTP 404 for an upload
+            the server did not start.
+        """
+
+        with self._lock:
+            pending = self._google_uploads.get(upload_id)
+            if pending is None:
+                message = f"No such upload: {upload_id}"
+                return _error(message=message, provider="google", status=404)
+            summary, data = pending
+            data.extend(body)
+            if len(data) < cast("int", summary["bytes"]):
+                return _Reply(
+                    headers={"x-goog-upload-status": "active"}, payload={}, status=200
+                )
+            del self._google_uploads[upload_id]
+            file = _google_file(
+                display_name=str(summary["filename"]),
+                mime_type=str(summary["content_type"]),
+                size=len(data),
+            )
+            uri = str(file["uri"])
+            pages = len(_PDF_PAGE.findall(bytes(data)))
+            self._files["google"].add(uri)
+            self._file_pages["google"][uri] = pages
+            self._google_files[str(file["name"])] = file
+            self._requests.append(
+                _upload_request(
+                    body=summary | {"bytes": len(data), "pages": pages},
+                    path=path,
+                    provider="google",
+                    status=200,
+                )
+            )
+        return _Reply(
+            headers={"x-goog-upload-status": "final"},
+            payload={"file": file},
+            status=200,
+        )
+
+    def _google_upload_start(self, *, body: bytes, path: str) -> _Reply:
+        """Start a Gemini upload, unless an upload fault stops it.
+
+        Parameters
+        ----------
+        body
+            The JSON body, with the file's ``display_name``, ``mime_type`` and
+            ``size_bytes``.
+        path
+            The request's path.
+
+        Returns
+        -------
+        _Reply
+            The reply, whose ``x-goog-upload-url`` header gives the address for the
+            file's bytes, or the fault's error, which is logged as the upload.
+        """
+
+        given = _parse_json(body).get("file")
+        file = given if isinstance(given, dict) else {}
+        fields = {
+            "display_name": str(file.get("display_name", "")),
+            "mime_type": str(file.get("mime_type", "")),
+        }
+        summary: dict[str, object] = {
+            "bytes": int(file.get("size_bytes", 0)),
+            "content_type": fields["mime_type"],
+            "fields": fields,
+            "filename": fields["display_name"],
+            "pages": 0,
+        }
+        with self._lock:
+            fault = self._take_fault("upload")
+            if fault is None:
+                upload_id = _new_id("upload-")
+                self._google_uploads[upload_id] = (summary, bytearray())
+                url = (
+                    f"{self.google_base_url}/upload/v1beta/files"
+                    f"?upload_id={upload_id}&upload_protocol=resumable"
+                )
+                return _Reply(
+                    headers={"x-goog-upload-url": url}, payload={}, status=200
+                )
+            default = f"{responses.get(fault.status, 'Error')} (mock provider)"
+            reply = _error(
+                message=fault.message or default, provider="google", status=fault.status
+            )
+            self._requests.append(
+                _upload_request(
+                    body=summary, path=path, provider="google", status=reply.status
+                )
+            )
+        return reply
+
     def _model_reply(
         self, *, body: dict[str, object], path: str, provider: Provider
     ) -> _Reply:
@@ -1972,7 +2263,8 @@ class MockProviders:
         Returns
         -------
         _Reply
-            HTTP 404 naming the first file ID the server does not hold, HTTP 400 for
+            HTTP 404 naming the first file ID the server does not hold (HTTP 403 from
+            Google, naming the file's ID as Google does), HTTP 400 for
             a request the caller's ``too_long`` test finds too long, or else the
             answer for an assembly or translation request, the break's next answer
             for a page-break request, the page's answer for a page extraction
@@ -1986,6 +2278,10 @@ class MockProviders:
             for file_id in _file_ids(body)
             if file_id not in self._files[provider]
         ]
+        if missing and provider == "google":
+            file_id = missing[0].rsplit("/", 1)[-1]
+            message = _GOOGLE_MISSING_FILE.format(file_id)
+            return _error(message=message, provider=provider, status=403)
         if missing:
             return _error(
                 message=f"File not found: {missing[0]}", provider=provider, status=404
@@ -2297,7 +2593,8 @@ class MockProviders:
             PDF. ``None`` gives one made from the status, such as "Too Many Requests
             (mock provider)".
         route
-            ``model`` for model requests, ``upload`` for uploads.
+            ``model`` for model requests, ``upload`` for uploads. A Gemini upload
+            fails at the request that starts it.
         status
             The HTTP status, such as 429 or 503 (temporary, so the SDKs retry), 401,
             413 or 400.
@@ -2366,12 +2663,14 @@ class MockProviders:
     def forget_uploads(self) -> None:
         """Drop every uploaded file, as if each upload had expired.
 
-        A later model request that names one of them gets HTTP 404 naming its ID.
+        A later model request that names one of them gets HTTP 404 naming its ID, or
+        HTTP 403 from Google, as each provider answers for an expired upload.
         """
 
         with self._lock:
             for file_ids in self._files.values():
                 file_ids.clear()
+            self._google_files.clear()
 
     @property
     def google_base_url(self) -> str:

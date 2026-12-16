@@ -232,7 +232,7 @@ the survey's upload with
 
 ### DEV-003 — Gemini PDF uploads, reuse, fallback and errors
 
-`Status`: `PENDING` `Depends On`: `DEV-002` `Acceptance`: `AC-021`
+`Status`: `DONE` `Depends On`: `DEV-002` `Acceptance`: `AC-021`
 
 **Goal**
 
@@ -261,6 +261,87 @@ failure; no spending.
 Full test suite, `ruff`, `ty`, the scratch runs above. Google's status codes for
 a missing upload and a too-large PDF confirmed from Google's docs or the SDK
 before relying on them.
+
+Evidence (2026-12-16, working directory the repository root, on `96bb83f` plus
+the uncommitted changes below). Changed: `providers/uploads.py` (Google client,
+upload through `client.aio.files.upload`, a poll of `files.get` each second
+while the file is `PROCESSING`, within the step's `request_timeout_seconds`, the
+URI and `expirationTime` recorded, fallback on google-genai's `APIError`,
+`httpx2.TransportError` and a file Google fails or does not finish processing,
+stop on 401, 403, 413 and 400 with reason `API_KEY_INVALID`, Google's missing
+upload as 403 or 404 naming the URI's last part); `attach_pdf` and
+`replace_missing_upload` take `request_timeout_seconds`, passed by
+`surveying/llm.py` and `assembling/llm.py`; the `Upload.file_id` docstring;
+`pyproject.toml` and `uv.lock` (`httpx2>=2.18.1`, which also moved `httpcore2`
+from 2.16.2 to 2.18.1); the stand-in's Google upload and `files` routes.
+`providers/schemas.py` needed no type change, since `Upload.provider` already
+takes `ProviderName`.
+
+Facts checked before relying on them: Google's troubleshooting guide gives 404
+for a file a request refers to that does not exist, and requests naming an
+expired upload get 403 `PERMISSION_DENIED` "You do not have permission to access
+the File <id> or it may not exist." A PDF over about 50 MB uploads but fails at
+the model request with 400 `INVALID_ARGUMENT`, which pydelity reports as a
+provider error, as on the other providers; 413 is the upload's own size refusal.
+google-genai 3.10.0 starts an upload with `POST upload/<version>/files`, sends
+the bytes to the `x-goog-upload-url` it gets back, in 8 MB parts, and reads the
+file's state with `GET <version>/files/<id>`; captured against a local server.
+Its retries cover the start and the state reads (HTTP 408, 429, 5xx listed
+above, `ConnectError` and timeouts), not the bytes, so an upload's connection
+error says no retry count.
+
+Scratch script `google_uploads.py`: the survey on `google:gemini-4-neon` against
+the stand-in in a fresh folder per case,
+`tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf`.
+
+- Upload, record and reuse: one upload (2 pages, 85,909 bytes, display name the
+  PDF's name); `uploads.json` holds provider `google`, `file_id`
+  `https://generativelanguage.googleapis.com/v1beta/files/<id>` and an expiry 48
+  hours out; the survey request names that URI; `run.json` says `upload`. A
+  rerun with `overwrite=True` sends one model request naming the same URI and no
+  upload, and `uploads.json` is unchanged.
+- Missing upload: after `forget_uploads()`, a rerun gets 403 naming the file's
+  ID, uploads once more and repeats the request with the new URI:
+  `[model 403, upload 200, model 200]`, and `uploads.json` holds the new URI.
+- Upload 503 on every try with `advanced.provider_retries: 1`:
+  `[upload 503, upload 503, model 200]`, the PDF inside the request as
+  `inlineData` `application/pdf`, an `upload_fallback` warning ending "It still
+  failed after 1 retry", no `uploads.json`, run paused as usual.
+- Stops: 401, 403, 413, and 400 with reason `API_KEY_INVALID` in the error's
+  details, each `[upload <status>]` and `ProviderError` with that status,
+  `temporary=False`, run `failed`. 400 without that reason falls back.
+- Processing: a file `PROCESSING` that turns `ACTIVE` after 1.5 seconds is used
+  (run 2.3 s, `upload`). One still `PROCESSING` past
+  `advanced.survey.request_timeout_seconds: 3` falls back with "Google was still
+  processing the upload after 3 seconds". One that turns `FAILED` with an error
+  falls back with "Google could not process the upload (FAILED): <message>".
+- Connection refused for the bytes: falls back with "All connection attempts
+  failed." and no retry count.
+- The processing, invalid-key and connection cases patch the stand-in module's
+  `_google_file`, `_error` or `google_base_url` inside the script; the stand-in
+  itself has no option for them.
+
+`run_gemini.py`, without DEV-002's upload replacement: full runs complete on
+`gemini-4-neon`, `gemini-4-carbon` and `gemini-4-hydrogen`, each with one
+upload, 3 model requests naming the URI (the survey, assembly's outline and the
+domain schema proposal) and 7 without the PDF, `uploads.json` recording the URI,
+and the same generation configs and costs as DEV-002.
+
+Open finding from DEV-002, second look: the asyncio "error occurred during
+closing of asynchronous generator" traceback no longer shows. Ten dropped-stream
+runs on Neon (six with uploads, four with the PDF inside the request, one with
+`-X dev`) each stop with the usual `ProviderError` and print no traceback. The
+one change in between that touches the stream is httpx2 and httpcore2 2.16.2 to
+2.18.1, so that is the likely fix; confirming it would need httpx2 2.16.2, which
+is not in the local cache, so the cause stays unconfirmed. Closed for now.
+
+Checks: `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider`:
+578 passed, 7 failed, the same seven as after DEV-002 (no test calls
+`attach_pdf` or `replace_missing_upload` directly). Doctests in `src`: 100
+passed, 1 skipped. `ruff check` and `ruff format --check` over
+`examples scripts src tests`: passed. `ty check examples scripts src tests`: the
+same three diagnostics in `test_rendering.py`'s helper, nothing else.
+`interrogate`: 100%.
 
 ---
 
@@ -586,11 +667,31 @@ on its output.
   the Google model routes and DEV-003 the upload and `files` routes, so no
   scratch stand-in is needed, and DEV-004 adds only the smoke check's entry.
 - Names approved at DEV-002's go-ahead: `ProviderEnv.google_api_key`.
+- Decided by the user during DEV-003: google-genai raises connection errors and
+  timeouts as `httpx2` exceptions, not as its own `APIError`, so pydelity
+  declares `httpx2>=2.18.1` (its latest stable release on 2026-12-16) and
+  catches `httpx2.TransportError` beside `google.genai.errors.APIError`, so a
+  Gemini upload falls back on them as the other providers' uploads do. The user
+  approved the download of httpx2 2.18.1 with it.
 - DEV-002 added `MockProviders.google_base_url` to the stand-in, beside
   `anthropic_base_url` and `openai_base_url`, and `environment()` now sets
   `GOOGLE_API_KEY` and `GOOGLE_GEMINI_BASE_URL`. The stand-in takes any Gemini
   API version in the path, since pydantic-ai calls `v1beta` and plain
   google-genai calls `v1`.
+- DEV-003's stand-in Google uploads, for Tester: the request that starts an
+  upload takes upload faults; the bytes request is logged as the one upload
+  request, with `fields` `display_name` and `mime_type`, and the file is
+  `ACTIVE` at once; `GET <version>/files/<id>` answers from the files held, 403
+  for one it does not hold, and is not logged. A model request naming a missing
+  Google file gets 403 with Google's message. Model requests name the file as
+  `fileData.file_uri`, which `RecordedRequest.file_ids` reads. The stand-in has
+  no option for a file that stays `PROCESSING` or turns `FAILED`, or for an
+  error's `API_KEY_INVALID` reason; DEV-003's scratch checks patched them. Any
+  such option is a new name and needs the user's approval.
+- For Documenter: the generated
+  `docs/src/content/docs/reference/uploads-json.md` still gives `file_id` as
+  "The provider's ID for the file."; `just docs-reference` brings in the Google
+  URI wording from `Upload.file_id`.
 - For Tester: google-genai retries HTTP 408, 429, 500, 502, 503, 504 and 529 and
   connection errors, not 409 or other 5xx, and ignores `retry-after-ms`. It
   waits about 1 second, then doubles, with up to 1 second of jitter, so a
