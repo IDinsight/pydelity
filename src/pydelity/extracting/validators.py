@@ -2,9 +2,10 @@
 
 Pydantic checks only the answer's shape. The checks test the answer against itself
 and the page's profile. Labels fit the profile, each item holds the content its kind
-needs and has a language when it holds text, a figure shown in a table cell names a
-cell of a table item on the page, boxes are well formed and on the page, no two items
-share a box, and containers and captions point at real items. While retries remain,
+needs and has a language when it holds text, each text's style pieces join to the
+text, colors and fills are ``#rrggbb``, a figure shown in a table cell names a cell of
+a table item on the page, boxes are well formed and on the page, no two items share a
+box, and containers and captions point at real items. While retries remain,
 an answer that fails a check is sent back to the model, unless the retry rule in
 `pydelity.utils.check_retries` keeps it.
 
@@ -32,6 +33,7 @@ message and in ``details["item_ref"]``.
 """
 
 # Standard Library
+import json
 import math
 import re
 
@@ -45,12 +47,12 @@ from pydelity.config.schemas import is_language_tag
 from pydelity.extracting.schemas import (
     AnswerContainer,
     AnswerItem,
+    AnswerTable,
     ColumnOrder,
     ExtractionCheckResult,
     ExtractionHintResult,
     PageAnswer,
     PageContext,
-    Table,
     TextComparison,
 )
 from pydelity.extracting.text_layer import (
@@ -65,6 +67,7 @@ from pydelity.review import (
     ExtractionHintName,
     ReviewIssue,
 )
+from pydelity.styles import StylePiece, parse_color
 from pydelity.surveying.schemas import Direction, FormField, ItemKind, ItemRole, Label
 from pydelity.utils.check_retries import failure_groups
 from pydelity.utils.text import starts_with_bullet
@@ -701,8 +704,9 @@ def _item_content_problems(item: AnswerItem) -> list[_Problem]:
     Returns
     -------
     list[_Problem]
-        What is wrong, such as a field its kind does not use being set. Each is
-        strict except two of a table's problems (see `_table_problems`).
+        What is wrong, such as a field its kind does not use being set, then what is
+        wrong with its styles and fills (see `_style_problems`). Each is strict
+        except two of a table's problems (see `_table_problems`).
     """
 
     used = _KIND_FIELDS[item.kind]
@@ -740,7 +744,7 @@ def _item_content_problems(item: AnswerItem) -> list[_Problem]:
         and item.field.checked is None
     ):
         problems.append(_Problem(f"is a {item.field.field_type} field without checked"))
-    return problems
+    return problems + _style_problems(item)
 
 
 def _item_text(item: AnswerItem) -> str:
@@ -883,6 +887,50 @@ def _matching_labels(item: AnswerItem, labels: Sequence[Label]) -> list[Label]:
     ]
 
 
+def _piece_problems(
+    pieces: Sequence[StylePiece] | None, *, text: str | None, where: str
+) -> list[str]:
+    """List what is wrong with the pieces that give a text's styles.
+
+    An empty list of pieces counts as no styles, like null.
+
+    Parameters
+    ----------
+    pieces
+        The pieces, or ``None``.
+    text
+        The text they style, or ``None``.
+    where
+        What holds the pieces, for the message, such as ``styles``.
+
+    Returns
+    -------
+    list[str]
+        What is wrong, each as a clause after the item's name: pieces given for a
+        null text, pieces that do not join to the text, and each color that is not
+        ``#rrggbb``.
+    """
+
+    if not pieces:
+        return []
+    if text is None:
+        return [f"has {where} for a null text; give null styles for a null text"]
+    problems = []
+    joined = "".join(piece.text for piece in pieces)
+    if joined != text:
+        problems.append(
+            f"has {where} whose pieces join to {_quoted(joined)}, not to the text "
+            f"{_quoted(text)}; split the text itself into pieces, so that joined they "
+            "give the text character for character"
+        )
+    problems += [
+        f"has {where} with the color {piece.color!r}, which is not #rrggbb"
+        for piece in pieces
+        if piece.color is not None and parse_color(piece.color) is None
+    ]
+    return problems
+
+
 def _piece_trigrams(piece: str, *, stored: Counter[str]) -> Counter[str]:
     """Count a piece of answer text's runs, read whole or split at its parentheses.
 
@@ -927,7 +975,7 @@ def _piece_trigrams(piece: str, *, stored: Counter[str]) -> Counter[str]:
     return whole
 
 
-def _place_cells(table: Table) -> tuple[list[int], list[str]]:
+def _place_cells(table: AnswerTable) -> tuple[list[int], list[str]]:
     """Lay a table's cells on a grid, as HTML does, and measure each row.
 
     Each cell takes the first column in its row that no cell above covers with its
@@ -976,6 +1024,31 @@ def _place_cells(table: Table) -> tuple[list[int], list[str]]:
         for row_index in range(rows)
     ]
     return widths, problems
+
+
+def _quoted(text: str) -> str:
+    r"""Quote a text as JSON for a failure message, cut to `_LINE_SHOWN_CHARS`.
+
+    Parameters
+    ----------
+    text
+        The text.
+
+    Returns
+    -------
+    str
+        The text as a JSON string, line breaks shown as ``\n``, ending in ``...``
+        inside the quotes when it was cut.
+
+    Examples
+    --------
+    >>> print(_quoted("URGENT\nrefer"))
+    "URGENT\nrefer"
+    """
+
+    if len(text) > _LINE_SHOWN_CHARS:
+        text = text[: _LINE_SHOWN_CHARS - 3] + "..."
+    return json.dumps(text, ensure_ascii=False)
 
 
 def _review_issue(
@@ -1129,7 +1202,97 @@ def _stored_trigrams(text_lines: Sequence[StoredLine]) -> Counter[str]:
     return forward | backward
 
 
-def _table_problems(table: Table) -> list[_Problem]:
+def _style_problems(item: AnswerItem) -> list[_Problem]:
+    """List what is wrong with an item's styles and its table's fills.
+
+    Parameters
+    ----------
+    item
+        The item.
+
+    Returns
+    -------
+    list[_Problem]
+        What is wrong with each of its texts' pieces (see `_piece_problems`), an
+        ``option_styles`` without one entry per option, and each cell fill that is
+        not ``#rrggbb``. Each is strict.
+    """
+
+    problems = [
+        _Problem(problem)
+        for where, text, pieces in _styled_texts(item)
+        for problem in _piece_problems(pieces, text=text, where=where)
+    ]
+    field = item.field
+    if field is not None and len(field.option_styles) != len(field.options):
+        problems.append(
+            _Problem(
+                f"has option_styles of length {len(field.option_styles)} for "
+                f"{len(field.options)} options; give one entry per option"
+            )
+        )
+    rows = [] if item.table is None else item.table.rows
+    problems += [
+        _Problem(
+            f"has the fill {cell.fill!r} for row {row_number}, cell {cell_number}, "
+            "which is not #rrggbb"
+        )
+        for row_number, row in enumerate(rows, start=1)
+        for cell_number, cell in enumerate(row, start=1)
+        if cell.fill is not None and parse_color(cell.fill) is None
+    ]
+    return problems
+
+
+def _styled_texts(
+    item: AnswerItem,
+) -> list[tuple[str, str | None, list[StylePiece] | None]]:
+    """List an item's texts that carry styles, each with its pieces.
+
+    Parameters
+    ----------
+    item
+        The item.
+
+    Returns
+    -------
+    list[tuple[str, str | None, list[StylePiece] | None]]
+        What holds each text's pieces, for a message, the text and its pieces: the
+        item's text, then each list entry, table cell, the figure's text and the
+        field's prompt, value and options. The options are left out when
+        ``option_styles`` does not have one entry per option.
+    """
+
+    texts = [("styles", item.text, item.styles)]
+    texts += [
+        (f"styles for entry {number}", entry.text, entry.styles)
+        for number, entry in enumerate(item.entries or [], start=1)
+    ]
+    rows = [] if item.table is None else item.table.rows
+    texts += [
+        (f"styles for row {row_number}, cell {cell_number}", cell.text, cell.styles)
+        for row_number, row in enumerate(rows, start=1)
+        for cell_number, cell in enumerate(row, start=1)
+    ]
+    if item.figure is not None:
+        texts.append(("styles for the figure", item.figure.text, item.figure.styles))
+    field = item.field
+    if field is not None:
+        texts += [
+            ("prompt_styles", field.prompt, field.prompt_styles),
+            ("value_styles", field.value, field.value_styles),
+        ]
+        if len(field.option_styles) == len(field.options):
+            texts += [
+                (f"option_styles for option {number}", option, pieces)
+                for number, (option, pieces) in enumerate(
+                    zip(field.options, field.option_styles, strict=True), start=1
+                )
+            ]
+    return texts
+
+
+def _table_problems(table: AnswerTable) -> list[_Problem]:
     """List what is wrong with a table's grid.
 
     Parameters
@@ -1406,8 +1569,8 @@ def check_containers(
 ) -> list[CheckFailure]:
     """Check that containers exist, do not nest in a loop, and hold what names them.
 
-    The failure for an item or container outside its container's box is not strict.
-    The others are strict.
+    A container's fill is ``#rrggbb`` or null. The failure for an item or container
+    outside its container's box is not strict. The others are strict.
 
     Parameters
     ----------
@@ -1421,8 +1584,9 @@ def check_containers(
     Returns
     -------
     list[CheckFailure]
-        One failure per unknown container ref, per container on a nesting loop, and
-        per item or container that lies outside its container's box.
+        One failure per unknown container ref, per container on a nesting loop, per
+        item or container that lies outside its container's box, and per container
+        fill that is not ``#rrggbb``.
     """
 
     boxes = {container.ref: container.box for container in answer.containers}
@@ -1465,6 +1629,17 @@ def check_containers(
         )
         for ref in _container_cycles(answer.containers)
     ]
+    failures += [
+        _failure(
+            "containers",
+            f"container {container.ref!r} has the fill {container.fill!r}, which is "
+            "not #rrggbb",
+            context=context,
+            item_ref=container.ref,
+        )
+        for container in answer.containers
+        if container.fill is not None and parse_color(container.fill) is None
+    ]
     return failures
 
 
@@ -1473,10 +1648,12 @@ def check_content(
 ) -> list[CheckFailure]:
     """Check that refs are unique and each item holds the content its kind needs.
 
-    A figure shown in a table cell names a table item on the page and a cell that
-    table has. A table of two or more columns fails when a row is one cell across
-    every column that holds a heading line followed directly by at least two lines
-    that start with list markers, since a box whose content runs down the page as
+    Each text's style pieces join to the text, a null text has no pieces, a field has
+    one ``option_styles`` entry per option, and every style color and cell fill is
+    ``#rrggbb``. A figure shown in a table cell names a table item on the page and a
+    cell that table has. A table of two or more columns fails when a row is one cell
+    across every column that holds a heading line followed directly by at least two
+    lines that start with list markers, since a box whose content runs down the page as
     headings and lists is a container.
 
     The failures for a table with no text in any cell and for such a row are not

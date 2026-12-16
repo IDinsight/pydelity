@@ -280,8 +280,8 @@ takes `ProviderName`.
 Facts checked before relying on them: Google's troubleshooting guide gives 404
 for a file a request refers to that does not exist, and requests naming an
 expired upload get 403 `PERMISSION_DENIED` "You do not have permission to access
-the File <id> or it may not exist." A PDF over about 50 MB uploads but fails at
-the model request with 400 `INVALID_ARGUMENT`, which pydelity reports as a
+the File `<id>` or it may not exist." A PDF over about 50 MB uploads but fails
+at the model request with 400 `INVALID_ARGUMENT`, which pydelity reports as a
 provider error, as on the other providers; 413 is the upload's own size refusal.
 google-genai 3.10.0 starts an upload with `POST upload/<version>/files`, sends
 the bytes to the `x-goog-upload-url` it gets back, in 8 MB parts, and reads the
@@ -314,7 +314,7 @@ the stand-in in a fresh folder per case,
   (run 2.3 s, `upload`). One still `PROCESSING` past
   `advanced.survey.request_timeout_seconds: 3` falls back with "Google was still
   processing the upload after 3 seconds". One that turns `FAILED` with an error
-  falls back with "Google could not process the upload (FAILED): <message>".
+  falls back with "Google could not process the upload (FAILED): `<message>`".
 - Connection refused for the bytes: falls back with "All connection attempts
   failed." and no retry count.
 - The processing, invalid-key and connection cases patch the stand-in module's
@@ -440,8 +440,9 @@ the private `_COLOR_MARGIN` of 32).
   space before an unstyled word stays plain; a quote that does not match gets no
   runs.
 - The step's demo, `PYTHONPATH=src .venv/bin/python -c ...`: pieces for
-  `URGENTLY` (bold) and ` refer` give `[{'text': 'URGENTLY', 'bold': True}]`,
-  and joining `to hospital` with a space keeps the one bold stretch.
+  `URGENTLY` (bold) and an unstyled space before `refer` give
+  `[{'text': 'URGENTLY', 'bold': True}]`, and joining `to hospital` with a space
+  keeps the one bold stretch.
 
 **Implementation Notes**
 
@@ -464,7 +465,7 @@ checks put `src` on `PYTHONPATH`.
 
 ### DEV-006 — Page answers and page files keep styles and fills
 
-`Status`: `PENDING` `Depends On`: `DEV-005` `Acceptance`: `AC-033`, `AC-002`,
+`Status`: `DONE` `Depends On`: `DEV-005` `Acceptance`: `AC-033`, `AC-002`,
 `AC-003`, `AC-004`, `AC-005`, `AC-007`
 
 **Goal**
@@ -497,6 +498,65 @@ page file's runs and fills; no spending.
 Full test suite (tests that build answers by hand fail until Tester updates
 them), `ruff`, `ty`, `just lint` for the reference pages, the scratch run, and a
 report built from its output.
+
+Evidence (2026-12-16, working directory the repository root, on `ac2d96d` and
+the DEV-005 commit, plus this step's changes; `src` on `PYTHONPATH` since the
+sandbox cannot rebuild the editable install).
+
+- Changes: `extracting/schemas.py` gains `AnswerField`, `AnswerTable` and
+  `AnswerTableCell` for the answer (pieces), `styles` on `AnswerItem`,
+  `AnswerEntry`, `AnswerFigure` and `AnswerTableCell`, `fill` on
+  `AnswerTableCell` and `AnswerContainer`, `prompt_styles`, `value_styles` and
+  `option_styles` on `AnswerField`; `FieldContent`, `Table` and `TableCell` are
+  now the page file's only, with runs and fills, and `Item`, `Entry`, `Figure`
+  and `Container` gain `styles` or `fill`. `extracting/prompts.py` adds the
+  `Styles.` paragraph to the rules both models get and style and fill problems
+  to the verifier's review list (under text, tables and containers).
+  `extracting/validators.py`: `content` fails on pieces that do not join, pieces
+  for a null text, an `option_styles` without one entry per option, a color or
+  cell fill not `#rrggbb`; `containers` fails on a box fill not `#rrggbb`; all
+  strict. `extracting/extraction.py` turns pieces into runs (`_runs`, `_field`,
+  `_table`, `_fill`), keeping no runs for a text whose pieces do not join and
+  dropping a color or fill not `#rrggbb`. No reader in `verifying/`,
+  `assembling/`, `proposing/`, `projecting/` or `report/` needed a change, since
+  they read the page file's classes, which keep their names.
+- Scratch run (`styled_pages.py`, the stand-in with the fixture's page answers
+  given the new fields, `openai:gpt-6.2-astra`, no spending): page 1's heading
+  pieces `1040A` (bold, `#C00000`) give the run `(0, 5)` with `#c00000`; a text
+  starting with a printed asterisk and a space keeps the asterisk and gets one
+  italic run over it all; field `f1`'s prompt gets a bold run over `1.`; a
+  container fill `#D9EAD3` is stored `#d9ead3`; page 2's header cell gets fill
+  `#f4b6c2` and a bold run over `(a) NAME.`, the next cell `#fff2cc`; `content`
+  and `containers` pass. With `check_retries` 0 and a failing answer kept:
+  pieces that join to `1040AU.S. Individual` give no runs and a `content`
+  failure quoting both texts; a color `red` gives a failure and no color; a cell
+  fill `yellow` and a container fill `green` give failures and `None`; one
+  `option_styles` entry for no options fails; a valid run on another item is
+  kept.
+- The same styled pages through a whole run with the fixture's break, assembly
+  and schema answers: status `completed`, `report.html` written and showing the
+  cell and heading text, 31 units in `document.json`.
+- `scripts/generate_reference_docs.py`, run in a scratch copy: writes 21 pages;
+  `page-json.md` lists the runs, fills and the answer's pieces under
+  `verification.verdict.corrected`.
+- Request sizes before the survey, measured on the stand-in with the fixture's
+  five-label profile (instructions, text and answer format, Anthropic, no
+  spelling guide): extractor 18,535 characters before and 22,699 after, verifier
+  (without the extraction it reviews) 22,306 before and 26,616 after.
+  `_EXTRACTOR_ALLOWANCE_CHARS` goes from 20,000 to 24,000 and
+  `_VERIFIER_ALLOWANCE_CHARS` from 24,000 to 28,000, rounded up the same way.
+- `pytest` (whole suite): 230 passed, 355 failed. Every new failure is a
+  `PageAnswer`, `AnswerItem` or `Item` built without the new fields: the fixture
+  page answers the stand-in serves, and answers and page files built by hand in
+  tests. In a scratch copy of `tests/` whose stand-in fills the new answer
+  fields with null: 484 passed, 101 failed, each failure a hand-built
+  `AnswerItem`, `Item` or page-file dict, or one of the known failures
+  (`test_rendering.py`'s page image test, translation's model setting, the
+  page-break step's instructions, projection's settings).
+  `test_package_loads_from_installed_tree_not_src` fails only because the checks
+  put `src` on `PYTHONPATH`.
+- Doctests in `src`: 112 passed, 1 skipped. `ruff check`, `ruff format --check`,
+  `ty check src`: passed. `interrogate src`: 100%.
 
 ---
 
@@ -724,6 +784,16 @@ on its output.
   the Google model routes and DEV-003 the upload and `files` routes, so no
   scratch stand-in is needed, and DEV-004 adds only the smoke check's entry.
 - Names approved at DEV-002's go-ahead: `ProviderEnv.google_api_key`.
+- Names approved at DEV-005's go-ahead: `src/pydelity/styles.py`, `StyleRun`,
+  `StylePiece`, `StyledText` (`slice`, `strip`, `join`), `runs_from_pieces`,
+  `normalize_runs`, `stretches`, `quote_runs`, `parse_color`, `colors_alike`. At
+  DEV-006's go-ahead: `AnswerTable`, `AnswerTableCell`, `AnswerField`, and the
+  fields `styles`, `fill`, `prompt_styles`, `value_styles` and `option_styles`.
+- For Tester, from DEV-006: the page answers in
+  `tests/fixtures/extraction_answers/` and the answers, page files and page-file
+  dicts built in tests need `styles`, `fill`, `prompt_styles`, `value_styles`
+  and `option_styles` (null or empty for unstyled text). An empty pieces list
+  counts as no styles, like null, in the checks and in conversion.
 - Decided by the user during DEV-003: google-genai raises connection errors and
   timeouts as `httpx2` exceptions, not as its own `APIError`, so pydelity
   declares `httpx2>=2.18.1` (its latest stable release on 2026-12-16) and
@@ -748,7 +818,9 @@ on its output.
 - For Documenter: the generated
   `docs/src/content/docs/reference/uploads-json.md` still gives `file_id` as
   "The provider's ID for the file."; `just docs-reference` brings in the Google
-  URI wording from `Upload.file_id`.
+  URI wording from `Upload.file_id`. Since DEV-006 it also brings in
+  `page-json.md`'s runs and fills and the `content` and `containers` check
+  wording.
 - For Tester: google-genai retries HTTP 408, 429, 500, 502, 503, 504 and 529 and
   connection errors, not 409 or other 5xx, and ignores `retry-after-ms`. It
   waits about 1 second, then doubles, with up to 1 second of jitter, so a

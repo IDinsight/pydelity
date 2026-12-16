@@ -101,8 +101,8 @@ Review the extraction against the page image for:
 1. Missing content: anything on the page that no item holds, especially near the \
 edges and in the margins.
 2. Extra content: items or text that are not on the page.
-3. Text: words or lines missing, added or changed, and text translated, corrected or \
-completed.
+3. Text: words or lines missing, added or changed, text translated, corrected or \
+completed, and styles missing, added or wrong, or written as marks in the text.
 4. Merged or split items: two items run together as one, or one item cut into \
 several.
 5. Kinds, roles and labels: a table given as a figure, text or a container, a \
@@ -111,10 +111,11 @@ content, and the like; labels that do not fit.
 6. Reading order: items out of the order a reader reads the page in, for its writing \
 direction and layout.
 7. Tables: rows or columns missing or merged, a grid read as a single column, wrong \
-spans or header rows, blank cells filled in.
+spans or header rows, blank cells filled in, cell fills missing, added or wrong.
 8. Boxes on the wrong content, or far larger or smaller than it.
 9. Figures without a description or without the text inside them; form fields with \
-the wrong value or mark; containers or captions that point at the wrong items."""
+the wrong value or mark; containers or captions that point at the wrong items, and \
+container fills missing, added or wrong."""
 
 # The rules an extraction follows, which both models get, up to the paragraph on hints.
 _RULES_FIRST = f"""\
@@ -196,6 +197,20 @@ other figure has cell null.
 what is filled in, written or marked on it: value, or checked for a checkbox or radio \
 button. The prompt keeps the symbols printed with it, such as a pointer to the entry \
 space. A choice field lists its options.
+
+Styles. Give the styles printed in the text: bold, italics, underline, \
+strikethrough, and a text color that differs from the page's ordinary text color. \
+They go in styles for the text of an item, a list entry, a table cell or a figure, \
+and in prompt_styles, value_styles and option_styles for a field's prompt, value and \
+options, with one entry in option_styles per option. A text with no styled stretch, \
+and a text that is null, has its styles null. Otherwise list the text's pieces in \
+order, split wherever the style changes, each with its characters and its whole \
+style, so that the pieces' texts joined give the text character for character, \
+spaces and line breaks included. Give a color as #rrggbb, and color null for a \
+stretch in the ordinary text color. Give each table cell's and container's fill, the \
+color printed behind it, as #rrggbb when it differs from the page's background, and \
+null otherwise. Never write a style as a mark in the text. Asterisks, underscores and \
+similar characters are printed text, written only where the page prints them.
 
 Captions. A caption labels or titles a specific table, figure or other item next to \
 it: set its caption_of to a list holding that item's ref. When one caption labels a \

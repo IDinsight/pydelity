@@ -14,6 +14,10 @@ own. The page file (``pages/<NNNN>.json``, `PageFile`) holds the items with IDs
 pydelity assigns and boxes in PDF points on the displayed page, origin top left, as
 the survey's regions and form fields are.
 
+The answer gives the styles printed in a text (`pydelity.styles`) as pieces that join
+to the text, and the color printed behind a table cell or a container as its fill. The
+page file stores styles as runs with offsets into the text, and keeps each fill.
+
 Output models accept fields they do not know, so a file written by a newer pydelity
 with the same major ``schema_version`` still loads.
 """
@@ -33,6 +37,7 @@ from pydelity.review import (
     ExtractionHintName,
     ReviewIssue,
 )
+from pydelity.styles import StylePiece, StyleRun
 from pydelity.surveying.schemas import (
     Angle,
     Direction,
@@ -95,6 +100,10 @@ class AnswerContainer(_Output):
     container: str | None
     """The ref of the container this box sits inside, or null."""
 
+    fill: str | None
+    """The color printed behind the box as ``#rrggbb`` when it differs from the
+    page's background; null otherwise."""
+
     label: str
     """A label from the profile for the box."""
 
@@ -112,8 +121,49 @@ class AnswerEntry(_Output):
     """The entry's bullet or number as printed, such as ``3.`` or ``b)``; null when
     there is none."""
 
+    styles: list[StylePiece] | None
+    """The styles printed in the entry's text, as pieces that join to it; null when
+    no stretch of it is styled."""
+
     text: str
     """The entry's text as printed."""
+
+
+class AnswerField(_Output):
+    """A form field: a place on a form for a value, a mark or a signature."""
+
+    checked: bool | None
+    """Whether a checkbox or radio button is marked; null for other fields."""
+
+    field_type: FieldItemType
+    """The field's type."""
+
+    fillable_name: str | None
+    """The name of the PDF's fillable form field this is, as listed with the page;
+    null on a form that is only printed or scanned."""
+
+    option_styles: list[list[StylePiece] | None]
+    """The styles printed in each option, one entry per option in the order of
+    options: null for an option with no styled stretch, else its pieces."""
+
+    options: list[str]
+    """The choices of a choice field, as printed; empty for other fields."""
+
+    prompt: str | None
+    """The field's printed label or question, such as ``Name``; null when it has
+    none."""
+
+    prompt_styles: list[StylePiece] | None
+    """The styles printed in the prompt, as pieces that join to it; null when the
+    prompt is null or no stretch of it is styled."""
+
+    value: str | None
+    """The value filled in or written on the field, as it appears; null when it is
+    empty."""
+
+    value_styles: list[StylePiece] | None
+    """The styles printed in the value, as pieces that join to it; null when the
+    value is null or no stretch of it is styled."""
 
 
 class AnswerFigureCell(_Output):
@@ -144,55 +194,42 @@ class AnswerFigure(_Output):
     or ``ar``. It can differ from the item's language, which is the language of the
     text printed inside the figure."""
 
+    styles: list[StylePiece] | None
+    """The styles printed in the figure's text, as pieces that join to it; null when
+    the text is null or no stretch of it is styled."""
+
     text: str | None
     """Any text inside the figure, as printed; null when there is none."""
 
 
-class FieldContent(_Output):
-    """A form field: a place on a form for a value, a mark or a signature."""
-
-    checked: bool | None
-    """Whether a checkbox or radio button is marked; null for other fields."""
-
-    field_type: FieldItemType
-    """The field's type."""
-
-    fillable_name: str | None
-    """The name of the PDF's fillable form field this is, as listed with the page;
-    null on a form that is only printed or scanned."""
-
-    options: list[str]
-    """The choices of a choice field, as printed; empty for other fields."""
-
-    prompt: str | None
-    """The field's printed label or question, such as ``Name``; null when it has
-    none."""
-
-    value: str | None
-    """The value filled in or written on the field, as it appears; null when it is
-    empty."""
-
-
-class TableCell(_Output):
+class AnswerTableCell(_Output):
     """One cell of a table. A cell covered by another cell's span is left out."""
 
     col_span: int
     """How many columns the cell spans: 1 for one column."""
 
+    fill: str | None
+    """The color printed behind the cell as ``#rrggbb`` when it differs from the
+    page's background; null otherwise."""
+
     row_span: int
     """How many rows the cell spans: 1 for one row."""
+
+    styles: list[StylePiece] | None
+    """The styles printed in the cell's text, as pieces that join to it; null when
+    the text is null or no stretch of it is styled."""
 
     text: str | None
     """The cell's text as printed; null when the cell is empty."""
 
 
-class Table(_Output):
+class AnswerTable(_Output):
     """A table: rows of cells, with spans as in HTML."""
 
     header_rows: int
     """How many rows at the top are header rows."""
 
-    rows: list[list[TableCell]]
+    rows: list[list[AnswerTableCell]]
     """The rows from top to bottom, each with its cells in reading order."""
 
 
@@ -212,7 +249,7 @@ class AnswerItem(_Output):
     entries: list[AnswerEntry] | None
     """A list's entries in reading order; null for other kinds."""
 
-    field: FieldContent | None
+    field: AnswerField | None
     """A field's content; null for other kinds."""
 
     figure: AnswerFigure | None
@@ -237,7 +274,11 @@ class AnswerItem(_Output):
     role: ItemRole
     """The role the item plays on the page."""
 
-    table: Table | None
+    styles: list[StylePiece] | None
+    """The styles printed in text, as pieces that join to it; null when text is null
+    or no stretch of it is styled."""
+
+    table: AnswerTable | None
     """A table's content; null for other kinds."""
 
     text: str | None
@@ -252,6 +293,10 @@ class Container(_Output):
 
     container: str | None
     """The ID of the container this box sits inside, or ``None``."""
+
+    fill: str | None
+    """The color printed behind the box as ``#rrggbb``, or ``None`` when it is the
+    page's background."""
 
     id: str
     """The container's ID, such as ``p0003-c01``: the page index and its position
@@ -273,6 +318,9 @@ class Entry(_Output):
 
     marker: str | None
     """The entry's bullet or number as printed, or ``None``."""
+
+    styles: list[StyleRun]
+    """The runs of the entry's text; empty when it has no style."""
 
     text: str
     """The entry's text as printed."""
@@ -320,6 +368,39 @@ class ExtractionSettings(_Output):
     """The most tokens one model answer could contain, thinking included."""
 
 
+class FieldContent(_Output):
+    """A form field: a place on a form for a value, a mark or a signature."""
+
+    checked: bool | None
+    """Whether a checkbox or radio button is marked; ``None`` for other fields."""
+
+    field_type: FieldItemType
+    """The field's type."""
+
+    fillable_name: str | None
+    """The name of the PDF's fillable form field this is; ``None`` on a form that is
+    only printed or scanned."""
+
+    option_styles: list[list[StyleRun]]
+    """The runs of each option, one list per option in the order of ``options``."""
+
+    options: list[str]
+    """The choices of a choice field, as printed; empty for other fields."""
+
+    prompt: str | None
+    """The field's printed label or question, such as ``Name``, or ``None``."""
+
+    prompt_styles: list[StyleRun]
+    """The runs of the prompt; empty when it is ``None`` or has no style."""
+
+    value: str | None
+    """The value filled in or written on the field, as it appears; ``None`` when it
+    is empty."""
+
+    value_styles: list[StyleRun]
+    """The runs of the value; empty when it is ``None`` or has no style."""
+
+
 class FigureCell(_Output):
     """The table cell a figure is shown inside."""
 
@@ -354,8 +435,41 @@ class Figure(_Output):
     valid tag and as the model gave it otherwise. It can differ from the item's
     ``language``, which is the language of the text printed inside the figure."""
 
+    styles: list[StyleRun]
+    """The runs of the figure's text; empty when it is ``None`` or has no style."""
+
     text: str | None
     """Any text inside the figure, as printed, or ``None``."""
+
+
+class TableCell(_Output):
+    """One cell of a table. A cell covered by another cell's span is left out."""
+
+    col_span: int
+    """How many columns the cell spans: 1 for one column."""
+
+    fill: str | None
+    """The color printed behind the cell as ``#rrggbb``, or ``None`` when it is the
+    page's background."""
+
+    row_span: int
+    """How many rows the cell spans: 1 for one row."""
+
+    styles: list[StyleRun]
+    """The runs of the cell's text; empty when it is ``None`` or has no style."""
+
+    text: str | None
+    """The cell's text as printed; ``None`` when the cell is empty."""
+
+
+class Table(_Output):
+    """A table: rows of cells, with spans as in HTML."""
+
+    header_rows: int
+    """How many rows at the top are header rows."""
+
+    rows: list[list[TableCell]]
+    """The rows from top to bottom, each with its cells in reading order."""
 
 
 class Item(_Output):
@@ -400,6 +514,9 @@ class Item(_Output):
 
     role: ItemRole
     """The role the item plays on the page."""
+
+    styles: list[StyleRun]
+    """The runs of ``text``; empty when it is ``None`` or has no style."""
 
     table: Table | None
     """A table's content; ``None`` for other kinds."""
