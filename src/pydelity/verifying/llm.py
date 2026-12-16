@@ -6,7 +6,7 @@ upright image, and a cache point after them, so retries and the verifier's reque
 read all of it from the provider's prompt cache. The judge and the verifier send the
 same request, so the verifier judges the break without seeing the judge's verdict.
 Anthropic requests also cache the instructions, which are the same for every break
-of a run. OpenAI caches such prefixes itself.
+of a run. Google and OpenAI cache such prefixes themselves.
 """
 
 # Standard Library
@@ -94,7 +94,7 @@ def _model_settings(choice: ModelChoice) -> ModelSettings | None:
     -------
     ModelSettings | None
         Anthropic's instruction caching for Anthropic models, and ``None`` for
-        OpenAI, which caches such prefixes itself.
+        Google and OpenAI, which cache such prefixes themselves.
     """
 
     if choice.provider != "anthropic":

@@ -23,9 +23,9 @@ projection's. A verifier request carries the
 request of the answer it reviews, then a text part with that answer and the checks it
 still fails. Every request ends with a cache point, so retries read all of it from the
 provider's prompt cache. Anthropic requests also cache the instructions, which are the
-same for every request of one kind in a run. OpenAI caches such prefixes itself.
-Assembly's, the domain schema's and projection's requests stream, since an answer may
-hold up to the step's ``max_output_tokens`` tokens. Translation's do not.
+same for every request of one kind in a run. Google and OpenAI cache such prefixes
+themselves. Assembly's, the domain schema's and projection's requests stream, since an
+answer may hold up to the step's ``max_output_tokens`` tokens. Translation's do not.
 """
 
 # Standard Library
@@ -598,7 +598,7 @@ def _model_settings(choice: ModelChoice) -> ModelSettings | None:
     -------
     ModelSettings | None
         Anthropic's instruction caching for Anthropic models, and ``None`` for
-        OpenAI, which caches such prefixes itself.
+        Google and OpenAI, which cache such prefixes themselves.
     """
 
     if choice.provider != "anthropic":

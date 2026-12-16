@@ -3,7 +3,7 @@
 `PageAnswer` is what the extraction model answers for one page, and `VerifierVerdict`
 what the verifier answers about it. Like the survey's answer, they use only
 strings, integers, booleans, enums, lists and objects, with no patterns or bounds, so
-they fit both providers' structured output. Every item has the same fields, with the
+they fit every provider's structured output. Every item has the same fields, with the
 fields its kind does not use set to null; `pydelity.extracting.validators` checks
 which fields go with which kind, and everything else an answer could get partly
 wrong.

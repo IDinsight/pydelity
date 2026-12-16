@@ -39,7 +39,7 @@ class Upload(_Output):
     """The PDF's SHA-256 hex digest."""
 
     provider: ProviderName
-    """The provider, ``anthropic`` or ``openai``."""
+    """The provider, ``anthropic``, ``google`` or ``openai``."""
 
     uploaded_at: datetime
     """When the upload finished (UTC)."""

@@ -230,7 +230,7 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
             "--model",
             "-m",
             help="The model for every step, as <provider>:<model-id> with provider "
-            "anthropic or openai. If unset, the survey uses "
+            "anthropic, google or openai. If unset, the survey uses "
             f"{DEFAULT_SURVEY_MODEL}, page extraction uses "
             f"{DEFAULT_EXTRACTION_MODEL}, page-break verification uses "
             f"{DEFAULT_PAGE_BREAKS_MODEL}, assembly uses {DEFAULT_ASSEMBLY_MODEL}, "

@@ -7,8 +7,8 @@ a cache point after them all, so retries read them from the provider's prompt ca
 ``advanced.extraction.neighbor_pages`` sets how many pages before and after the page
 a request shows, and the neighboring pages are for context only. Anthropic requests
 also cache the instructions, which are the same for every page of a run that sends a
-spelling guide, and for every page that sends none. OpenAI caches such prefixes
-itself.
+spelling guide, and for every page that sends none. Google and OpenAI cache such
+prefixes themselves.
 """
 
 # Standard Library
@@ -99,8 +99,8 @@ def _model_settings(choice: ModelChoice) -> ModelSettings | None:
     Returns
     -------
     ModelSettings | None
-        Anthropic's instruction caching for Anthropic models; ``None`` for OpenAI,
-        which caches such prefixes itself.
+        Anthropic's instruction caching for Anthropic models; ``None`` for Google and
+        OpenAI, which cache such prefixes themselves.
     """
 
     if choice.provider != "anthropic":

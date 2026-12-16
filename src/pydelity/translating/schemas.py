@@ -2,7 +2,7 @@
 
 A batch of translations (`TranslationAnswer`) gives each text sent its translation by a
 local ID. Like the other steps' answers, it uses only strings, lists and objects, with
-no patterns or bounds, so it fits both providers' structured output. Each accepted
+no patterns or bounds, so it fits every provider's structured output. Each accepted
 answer is saved in ``translation/`` as a `TranslationAnswerFile`, with the verifier's
 review when translation's verifier is on (`TranslationVerifierVerdict`). The plain
 versions of translations are saved there too, as

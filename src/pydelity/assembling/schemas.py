@@ -13,7 +13,7 @@ reading flow, a page-furniture unit, or a ``left_out`` record.
 A chain's answer (`ChainAnswer`) names page content by reference and holds none of
 its text: code copies the text from the page files. Like the other steps' answers, it
 uses only strings, integers, booleans, enums, lists and objects, with no patterns or
-bounds, so it fits both providers' structured output. A decision at a break whose two
+bounds, so it fits every provider's structured output. A decision at a break whose two
 judgments differ is a page-break verdict (`BreakVerdict`). The outline's answer
 (`OutlineAnswer`) puts the heading units in a tree by their IDs, and a batch of
 plain versions (`PlainAnswer`) gives each text sent its plain version by a local ID.

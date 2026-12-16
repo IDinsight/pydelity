@@ -2,10 +2,11 @@
 
 A translation request carries one text part with a batch of texts, then a cache point,
 so retries read all of it from the provider's prompt cache. Anthropic requests also
-cache the instructions, which are the same for every batch of a run. OpenAI caches
-such prefixes itself. Requests run through assembly's `run_agent` with translation's
-`StepModel`, so their errors are `TranslationError`s. The plain versions of
-translations are asked for with assembly's `ask_simplifier`, with the same model.
+cache the instructions, which are the same for every batch of a run. Google and
+OpenAI cache such prefixes themselves. Requests run through assembly's `run_agent`
+with translation's `StepModel`, so their errors are `TranslationError`s. The plain
+versions of translations are asked for with assembly's `ask_simplifier`, with the same
+model.
 
 While translation's verifier is on, a verifier request reviews each batch's answer: the
 batch's request without its cache point, then the answer and the check failures it

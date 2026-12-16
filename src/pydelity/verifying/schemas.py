@@ -4,7 +4,7 @@
 two consecutive pages, as the judge and, when it is on, as the verifier, which judges
 the break a second time without seeing the judge's verdict. Like the other steps'
 answers, it uses only strings, integers, booleans, enums, lists and objects, with no
-patterns or bounds, so it fits both providers' structured output. Every piece has
+patterns or bounds, so it fits every provider's structured output. Every piece has
 the same fields, with the fields its join does not use set to null.
 `pydelity.verifying.validators` checks which fields go with which join, and what else
 code can decide about a verdict.

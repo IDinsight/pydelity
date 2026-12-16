@@ -115,7 +115,7 @@ request shapes were checked only through the passing tests.
 
 ### DEV-002 — Gemini models run every step's requests
 
-`Status`: `PENDING` `Depends On`: `DEV-001` `Acceptance`: `AC-018`, `AC-019`,
+`Status`: `DONE` `Depends On`: `DEV-001` `Acceptance`: `AC-018`, `AC-019`,
 `AC-020`, `AC-022`, `AC-023`, `AC-024`, `AC-025`, `AC-027`
 
 **Goal**
@@ -133,7 +133,9 @@ retries, `GoogleModel` with `GoogleProvider`, closed at step end);
 `config/schemas.py` (`ProviderEnv.google_api_key`, `Config.model` docstring);
 `config/loading.py` (`_API_KEY_VARIABLES`, `read_api_key` by name);
 `extracting/rendering.py` (`_fits_every_provider` checks only stated limits);
-`cli.py` help text; `pyproject.toml` description.
+`cli.py` help text; `pyproject.toml` description; the stand-in's Google model
+routes (`generateContent` and its streamed form) in
+`tests/fixtures/mock_providers.py`.
 
 **Expected Outcome**
 
@@ -142,8 +144,8 @@ requests with the right `thinking_level`, no `response_json_schema`, no
 `MINIMAL` and no thinking budget, writes Gemini prices to `cost.jsonl`, and
 stops with the usual missing-key error when `GOOGLE_API_KEY` is unset. Page
 images for Anthropic and OpenAI keep their pixel size. Run: a scratch script
-that runs pydelity against a stand-in serving Gemini answers, printing each
-request's generation config; no spending.
+that runs pydelity against the stand-in's Google routes, printing each request's
+generation config; no spending.
 
 **Self-Check**
 
@@ -151,6 +153,80 @@ Full test suite, `ruff`, `ty`; the scratch run on all three models; a check that
 page image sizes for Anthropic and OpenAI are unchanged on the fixture PDFs; a
 look at how google-genai's timeout behaves on streamed requests (assembly and
 the domain schema).
+
+Evidence (2026-12-16, working directory the repository root, on `1caa0c7` plus
+the uncommitted changes listed under Affected Area). The scratch scripts live in
+the session's scratchpad, not in the repository. Each runs pydelity in process
+against `tests/fixtures/mock_providers.py` on
+`tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` with the fixture survey,
+page, break, assembly and schema answers, `translate_to="fr"` and `pause=False`.
+Google uploads come in DEV-003, so the scripts replace
+`pydelity.providers.uploads._upload_or_fall_back` with one that sends the PDF
+inside each request; no shipped code is patched.
+
+- A full run completes on `google:gemini-4-neon`, `google:gemini-4-carbon` and
+  `google:gemini-4-hydrogen`: 10 Gemini requests each (survey, 2 extractor, 1
+  page-break judge, outline and plain versions streamed, translation and its
+  plain versions, proposal and projection streamed). Every request's
+  `generationConfig` holds `thinkingConfig.thinking_level` and
+  `responseMimeType: application/json`, and no request body holds
+  `response_json_schema`, `responseJsonSchema`, `responseSchema`, `MINIMAL`,
+  `thinking_budget` or `thinkingBudget`. With the defaults every step sends
+  `HIGH`; with `advanced.survey.effort` and `advanced.assembly.effort` `low` and
+  `advanced.extraction.effort` and `advanced.schema.effort` `medium` on
+  Hydrogen, those steps send `LOW` and `MEDIUM` and the rest `HIGH`.
+- `cost.jsonl` holds 10 entries per run, each with provider `google`, the model
+  ID and `price_source` `genai-prices 0.3.0`. With the stand-in's 3,000 input
+  and 600 output tokens a request costs $0.018 on Neon, $0.024 on Carbon and
+  $0.009 on Hydrogen, which matches genai-prices' per-million prices.
+- Failure paths on the survey, Gemini against Anthropic, same stand-in: with
+  `GOOGLE_API_KEY` unset,
+  `MissingApiKeyError: GOOGLE_API_KEY is not set; pydelity needs it to use google models`,
+  before any request. A refusal and an output-limit reply give the same
+  `SurveyError` messages as Anthropic's (the refusal's finish reason reads
+  `SAFETY`). A request the stand-in finds too long gives Google's
+  `INVALID_ARGUMENT` message, which pydantic-ai maps to
+  `context_window_exceeded=True`, and the survey splits and stops as on
+  Anthropic. HTTP 503 on every request with `advanced.provider_retries: 1` makes
+  2 requests and says "It still failed after 1 retry". HTTP 401 stops with the
+  provider's message.
+- A dropped stream (assembly's outline, `drop_streams(times=1)`) stops the run
+  with "The answer stopped part way. A request is not retried once its answer
+  has started.", as on Anthropic and OpenAI. See the open finding below.
+- Timeout: without `aiohttp` installed, google-genai sends through httpx with
+  the timeout on every read. A local stream that sends a chunk each second for 5
+  seconds completes with a 1,500 ms timeout, and a 500 ms timeout stops at the
+  first 1-second gap with `ReadTimeout`. So a Gemini step's
+  `request_timeout_seconds` bounds each wait for the next part of a streamed
+  answer, as on the other providers. pydantic-ai also sends `X-Server-Timeout`,
+  the larger of the timeout and 1,200 seconds.
+- Page images: `_upright_zoom` with the new check against the old Anthropic and
+  OpenAI check gives the same zoom for all 8 page sizes in `tests/fixtures/pdfs`
+  and 1,845 synthetic sizes from 36 to 3,983 points, at 0, 90, 180 and 270
+  degrees.
+- `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider`: 578
+  passed, 7 failed, 71 warnings. Six are DEV-001's. The seventh,
+  `tests/pydelity/extracting/test_rendering.py::test_page_image_is_the_largest_every_provider_reads_and_at_most_300_dpi`,
+  checks every profile with its own patch-count helper, which divides by
+  `image_patch_px`; the `google` profile states no patch size, by design.
+  `ty check` reports the same helper (lines 101 and 103) and nothing else.
+- Doctests in `src`: 100 passed, 1 skipped. `ruff check` and
+  `ruff format --check` over `examples scripts src tests`: passed.
+  `ty check src`: passed. `interrogate`: 100%.
+
+Open finding: on the dropped-stream run, asyncio also prints "an error occurred
+during closing of asynchronous generator" with a traceback through
+google-genai's stream reader (`HTTP11ConnectionByteStream.__aiter__`, "aclose():
+asynchronous generator is already running") when the run ends. The run's error
+and files are as on the other providers, which print no such traceback. It did
+not show with google-genai alone, with pydantic-ai's `run_stream` or
+`run(event_stream_handler=...)` alone, or with a canceled google-genai stream,
+so its cause is not yet known.
+
+Limitation: until DEV-003, a Gemini run without the scratch replacement fails at
+the survey's upload with
+`TypeError: GoogleModel is not a model build_model makes`, since
+`uploads._client` knows only the Anthropic and OpenAI clients.
 
 ---
 
@@ -169,7 +245,8 @@ providers.
 `providers/uploads.py` (`_client`, `_upload` with `client.aio.files.upload` and
 the wait for `ACTIVE`, `PdfAttachment.uploaded` with the file URI,
 `_provider_error` branch for google-genai's `APIError`, missing-upload
-detection); `providers/schemas.py` (`Upload.provider`).
+detection); `providers/schemas.py` (`Upload.provider`); the stand-in's Google
+upload and `files` routes.
 
 **Expected Outcome**
 
@@ -198,10 +275,8 @@ does for Anthropic and OpenAI.
 
 **Affected Area**
 
-`scripts/smoke_installed_wheel.py` (`_MODELS` and its environment list), and the
-stand-in's Google endpoints in `tests/fixtures/mock_providers.py`
-(`generateContent`, its stream form, upload and `files` routes) if the user lets
-Developer write them (see Plan Notes).
+`scripts/smoke_installed_wheel.py` (`_MODELS` and its environment list). The
+stand-in's Google routes come from DEV-002 and DEV-003 (see Plan Notes).
 
 **Expected Outcome**
 
@@ -505,10 +580,21 @@ on its output.
   hints `styles_differ` and `fills_differ`, and `src/pydelity/styles.py`.
 - The stand-in's Google endpoints in `tests/fixtures/mock_providers.py` are a
   test fixture, which Tester owns unless the user decides otherwise. The user
-  approved the plan with Developer writing them in DEV-004, since the shipped
-  smoke script imports the stand-in and Developer's self-checks need it. Tester
-  owns them after that. Until DEV-004, DEV-002 and DEV-003 self-check against a
-  scratch stand-in.
+  approved the plan with Developer writing them, since the shipped smoke script
+  imports the stand-in and Developer's self-checks need it. Tester owns them
+  after that. At DEV-002's go-ahead the user moved them earlier: DEV-002 writes
+  the Google model routes and DEV-003 the upload and `files` routes, so no
+  scratch stand-in is needed, and DEV-004 adds only the smoke check's entry.
+- Names approved at DEV-002's go-ahead: `ProviderEnv.google_api_key`.
+- DEV-002 added `MockProviders.google_base_url` to the stand-in, beside
+  `anthropic_base_url` and `openai_base_url`, and `environment()` now sets
+  `GOOGLE_API_KEY` and `GOOGLE_GEMINI_BASE_URL`. The stand-in takes any Gemini
+  API version in the path, since pydantic-ai calls `v1beta` and plain
+  google-genai calls `v1`.
+- For Tester: google-genai retries HTTP 408, 429, 500, 502, 503, 504 and 529 and
+  connection errors, not 409 or other 5xx, and ignores `retry-after-ms`. It
+  waits about 1 second, then doubles, with up to 1 second of jitter, so a
+  stand-in test that makes Gemini retry takes seconds.
 - Developer does not edit tests. Tests of replaced contracts (hand-built
   answers, page files and `Text` objects) fail until Tester updates them.
 - No step spends the user's API keys. `AC-028` and `AC-029` are real runs for

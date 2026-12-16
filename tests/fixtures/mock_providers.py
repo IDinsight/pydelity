@@ -1,10 +1,13 @@
-"""A stand-in for the Anthropic and OpenAI APIs, served on the loopback interface.
+"""A stand-in for the Anthropic, Gemini and OpenAI APIs, on the loopback interface.
 
-The provider SDKs read ``ANTHROPIC_BASE_URL`` and ``OPENAI_BASE_URL``. With both
-pointed at this server, pydelity sends its uploads and model requests here instead of
-to a provider, so a run needs no real API key and costs nothing. The server answers:
+The provider SDKs read ``ANTHROPIC_BASE_URL``, ``GOOGLE_GEMINI_BASE_URL`` and
+``OPENAI_BASE_URL``. With them pointed at this server, pydelity sends its uploads and
+model requests here instead of to a provider, so a run needs no real API key and costs
+nothing. The server answers:
 
 - Anthropic: ``POST /v1/messages`` (Messages API) and ``POST /v1/files`` (Files API);
+- Google: ``POST /<version>/models/<model>:generateContent`` and
+  ``:streamGenerateContent`` (Gemini API, any version such as ``v1beta``);
 - OpenAI: ``POST /v1/responses`` (Responses API) and ``POST /v1/files`` (Files API).
 
 A model request gets the next survey answer the caller gave, as the reply's text, with
@@ -49,21 +52,25 @@ no answer. An upload succeeds and gets a new file ID. A model
 request that names a file ID the server does not hold gets HTTP 404 naming that ID,
 which is how the providers answer once an upload has expired. Faults the caller adds
 make requests fail; temporary ones (408, 409, 429 and 5xx) carry a ``retry-after-ms``
-header of one millisecond, which both SDKs honor, so retries do not wait. Every request
+header of one millisecond, which the Anthropic and OpenAI SDKs honor, so their retries
+do not wait. The Google SDK ignores it and waits its own back-off. Every request
 is logged without its headers, apart from the read timeout the SDK states in one, so
 no key is ever recorded.
 
-A model request with ``"stream": true`` gets the same reply as server-sent events:
-Anthropic's Messages stream (``message_start`` to ``message_stop``) or OpenAI's
-Responses stream (``response.created`` to ``response.completed`` or
-``response.incomplete``), with the reply's text in several pieces and its usage in the
-events that carry usage. A stream the caller asks to drop stops part way and the
-connection closes, as a dropped connection does.
+A model request with ``"stream": true``, or a Gemini request to
+``:streamGenerateContent``, gets the same reply as server-sent events: Anthropic's
+Messages stream (``message_start`` to ``message_stop``), Gemini's stream of partial
+responses, the last with the finish reason, or OpenAI's Responses stream
+(``response.created`` to ``response.completed`` or ``response.incomplete``), with the
+reply's text in several pieces and its usage in the events that carry usage. A stream
+the caller asks to drop stops part way and the connection closes, as a dropped
+connection does.
 
-The bodies follow the response and stream event types of the installed ``anthropic``
-and ``openai`` SDKs (``Message``, ``FileMetadata``, ``Response`` and ``FileObject``)
-and their error format. The module uses the standard library only, so a script can
-start the server with any Python, before pydelity is installed.
+The bodies follow the response and stream event types of the installed ``anthropic``,
+``google-genai`` and ``openai`` SDKs (``Message``, ``FileMetadata``,
+``GenerateContentResponse``, ``Response`` and ``FileObject``) and their error formats.
+The module uses the standard library only, so a script can start the server with any
+Python, before pydelity is installed.
 
 Examples
 --------
@@ -141,6 +148,10 @@ _CHAIN_LINE = re.compile(r"Chain (u-\S+) across page indexes \d+ to \d+\.")
 # PydanticAI reads Anthropic's message and OpenAI's error code to tell them apart.
 _CONTEXT_WINDOW_MESSAGES: dict[str, str] = {
     "anthropic": "prompt is too long: 1000001 tokens > 1000000 maximum",
+    "google": (
+        "The input token count (1000001) exceeds the maximum number of tokens allowed "
+        "(1000000)."
+    ),
     "openai": (
         "Your input exceeds the context window of this model. Please adjust your input "
         "and try again."
@@ -187,6 +198,26 @@ _FIRST_SERVER_ERROR_CODE = 500
 
 # The line before the page furniture a domain schema request lists, after its units.
 _FURNITURE_HEADING = "\nPage furniture outside the reading flow, one per line:\n"
+
+# Google's error status for each HTTP status the server may send; others get UNKNOWN.
+_GOOGLE_ERROR_STATUSES = {
+    400: "INVALID_ARGUMENT",
+    401: "UNAUTHENTICATED",
+    403: "PERMISSION_DENIED",
+    404: "NOT_FOUND",
+    409: "ABORTED",
+    429: "RESOURCE_EXHAUSTED",
+    500: "INTERNAL",
+    501: "UNIMPLEMENTED",
+    503: "UNAVAILABLE",
+    504: "DEADLINE_EXCEEDED",
+}
+
+# The path of a Gemini model request, after the server's address: the API version, the
+# model, then ``generateContent``, or ``streamGenerateContent`` for a streamed reply.
+_GOOGLE_MODEL_PATH = re.compile(
+    r"/google/v1[a-z0-9]*/models/([^/:]+):(generateContent|streamGenerateContent)"
+)
 
 # The interface the server listens on.
 _HOST = "127.0.0.1"
@@ -282,7 +313,8 @@ PLACEHOLDER_KEY = "mock-provider-placeholder"
 # reason, or an OpenAI response left incomplete by its content filter.
 REFUSAL = "<mock provider: refusal>"
 
-# One server-sent event of a streamed reply: its event name and its JSON data.
+# One server-sent event of a streamed reply: its event name, empty for a stream that
+# names no events, and its JSON data.
 type _Event = tuple[str, dict[str, object]]
 
 # Which agent a model request comes from: ``surveyor`` or ``verifier`` for the survey,
@@ -310,7 +342,7 @@ type Agent = Literal[
 type Answer = Mapping[str, object] | str
 
 # Which provider's API a request is for.
-type Provider = Literal["anthropic", "openai"]
+type Provider = Literal["anthropic", "google", "openai"]
 
 # What a request does: ask the model, or upload a file.
 type Route = Literal["model", "upload"]
@@ -368,7 +400,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self.wfile.flush()
                 self.close_connection = True
                 return
-            event = f"event: {name}\ndata: {json.dumps(data)}\n\n".encode()
+            line = f"event: {name}\n" if name else ""
+            event = f"{line}data: {json.dumps(data)}\n\n".encode()
             self.wfile.write(f"{len(event):x}\r\n".encode() + event + b"\r\n")
             self.wfile.flush()
         self.wfile.write(b"0\r\n\r\n")
@@ -724,7 +757,8 @@ def _error(
     Parameters
     ----------
     code
-        OpenAI's error code, such as ``context_length_exceeded``, or ``None``.
+        OpenAI's error code, such as ``context_length_exceeded``, or ``None``. The
+        other providers' formats have no such code.
     message
         The error message.
     provider
@@ -739,12 +773,21 @@ def _error(
     """
 
     server_error = status >= _FIRST_SERVER_ERROR_CODE
+    payload: dict[str, object]
     if provider == "anthropic":
         default_type = "api_error" if server_error else "invalid_request_error"
         error_type = _ANTHROPIC_ERROR_TYPES.get(status, default_type)
-        payload: dict[str, object] = {
+        payload = {
             "error": {"message": message, "type": error_type},
             "type": "error",
+        }
+    elif provider == "google":
+        payload = {
+            "error": {
+                "code": status,
+                "message": message,
+                "status": _GOOGLE_ERROR_STATUSES.get(status, "UNKNOWN"),
+            }
         }
     else:
         error_type = "server_error" if server_error else "invalid_request_error"
@@ -789,6 +832,105 @@ def _file_ids(value: object) -> list[str]:
     if isinstance(value, list):
         return [file_id for item in value for file_id in _file_ids(item)]
     return []
+
+
+def _google_call(path: str) -> tuple[str, bool] | None:
+    """Read a Gemini model request's model and reply form from its path.
+
+    Parameters
+    ----------
+    path
+        The request's path, with any query string.
+
+    Returns
+    -------
+    tuple[str, bool] | None
+        The model, and whether the reply is streamed, or ``None`` for a path that is
+        no Gemini model request.
+
+    Examples
+    --------
+    ``_google_call("/google/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse")``
+    returns ``("gemini-4-neon", True)``.
+    """
+
+    match = _GOOGLE_MODEL_PATH.fullmatch(urlsplit(path).path)
+    if match is None:
+        return None
+    return match[1], match[2] == "streamGenerateContent"
+
+
+def _google_events(response: Mapping[str, object]) -> list[_Event]:
+    """Write a ``GenerateContentResponse`` body as the chunks of Gemini's stream.
+
+    Each chunk is a response of its own that carries the next piece of the text and
+    the usage. Only the last carries the finish reason. A response with no text is
+    one chunk. Gemini's stream names no events.
+
+    Parameters
+    ----------
+    response
+        The ``GenerateContentResponse`` body an unstreamed reply would carry.
+
+    Returns
+    -------
+    list[_Event]
+        The events, in order, each with an empty name.
+    """
+
+    candidate = cast("list[dict[str, object]]", response["candidates"])[0]
+    content = cast("dict[str, object] | None", candidate.get("content"))
+    parts = [] if content is None else cast("list[dict[str, object]]", content["parts"])
+    pieces = _pieces("".join(str(part["text"]) for part in parts))
+    if not pieces:
+        return [("", dict(response))]
+    unfinished = {
+        key: value for key, value in candidate.items() if key != "finishReason"
+    }
+    events: list[_Event] = []
+    for number, piece in enumerate(pieces, start=1):
+        chunk = unfinished | {"content": {"parts": [{"text": piece}], "role": "model"}}
+        if number == len(pieces):
+            chunk["finishReason"] = candidate["finishReason"]
+        events.append(("", dict(response) | {"candidates": [chunk]}))
+    return events
+
+
+def _google_response(*, answer: str, model: str, usage: tuple[int, int]) -> _Reply:
+    """Make the reply to a Gemini model request: a ``GenerateContentResponse`` body.
+
+    Parameters
+    ----------
+    answer
+        The reply's text, or `REFUSAL` or `OUTPUT_LIMIT` for a reply that stops with
+        no text, for safety or at the output token limit.
+    model
+        The model the request's path named.
+    usage
+        The input and output tokens to report.
+
+    Returns
+    -------
+    _Reply
+        The reply.
+    """
+
+    input_tokens, output_tokens = usage
+    finish_reason = {REFUSAL: "SAFETY", OUTPUT_LIMIT: "MAX_TOKENS"}.get(answer)
+    candidate: dict[str, object] = {"finishReason": finish_reason or "STOP", "index": 0}
+    if finish_reason is None:
+        candidate["content"] = {"parts": [{"text": answer}], "role": "model"}
+    payload: dict[str, object] = {
+        "candidates": [candidate],
+        "modelVersion": model,
+        "responseId": _new_id("resp_"),
+        "usageMetadata": {
+            "candidatesTokenCount": output_tokens,
+            "promptTokenCount": input_tokens,
+            "totalTokenCount": input_tokens + output_tokens,
+        },
+    }
+    return _Reply(payload=payload, status=200)
 
 
 def _new_id(prefix: str) -> str:
@@ -1198,7 +1340,18 @@ def _request_size(
         """Count the image parts of a body or any part of it."""
 
         if isinstance(value, dict):
-            own = 1 if value.get("type") in {"image", "input_image"} else 0
+            inline = value.get("inlineData")
+            media_type = (
+                str(inline.get("mime_type", inline.get("mimeType", "")))
+                if isinstance(inline, dict)
+                else ""
+            )
+            own = (
+                1
+                if value.get("type") in {"image", "input_image"}
+                or media_type.startswith("image/")
+                else 0
+            )
             return own + sum(images(item) for item in value.values())
         if isinstance(value, list):
             return sum(images(item) for item in value)
@@ -1268,6 +1421,25 @@ def _request_target(body: Mapping[str, object]) -> _Target:
     )
 
 
+def _route(path: str) -> tuple[Provider, Route] | None:
+    """Tell which provider and route a request's path is for.
+
+    Parameters
+    ----------
+    path
+        The request's path, with any query string.
+
+    Returns
+    -------
+    tuple[Provider, Route] | None
+        The provider and route, or ``None`` for a path the server does not answer.
+    """
+
+    if _google_call(path) is not None:
+        return "google", "model"
+    return _ROUTES.get(urlsplit(path).path)
+
+
 def _schema_target(text: str) -> tuple[Agent, str] | None:
     """Tell which domain schema agent a model request is for, from its text.
 
@@ -1320,7 +1492,8 @@ def _streamed(*, drop: bool, provider: Provider, reply: _Reply) -> _Reply:
     ----------
     drop
         Whether the stream stops part way: after its first piece of text, or after
-        its first event when it has no text.
+        its first event when it has no text. A Gemini stream's first event carries
+        its first piece of text.
     provider
         The provider whose stream format to use.
     reply
@@ -1332,7 +1505,11 @@ def _streamed(*, drop: bool, provider: Provider, reply: _Reply) -> _Reply:
         The reply, with its events.
     """
 
-    write = _anthropic_events if provider == "anthropic" else _openai_events
+    write = {
+        "anthropic": _anthropic_events,
+        "google": _google_events,
+        "openai": _openai_events,
+    }[provider]
     events = write(reply.payload)
     first_text = next(
         (count for count, (name, _) in enumerate(events) if name in _TEXT_EVENTS), 0
@@ -1423,7 +1600,10 @@ class RecordedRequest:
     def streamed(self) -> bool:
         """Whether a model request asked for its reply as a stream."""
 
-        return self.route == "model" and self.body.get("stream") is True
+        if self.route != "model":
+            return False
+        google = _google_call(self.path)
+        return self.body.get("stream") is True if google is None else google[1]
 
     @property
     def texts(self) -> list[str]:
@@ -1452,7 +1632,7 @@ class RequestSize:
 
 
 class MockProviders:
-    """A stand-in for both providers' APIs, run on a loopback port in a thread.
+    """A stand-in for the providers' APIs, run on a loopback port in a thread.
 
     Parameters
     ----------
@@ -1628,9 +1808,14 @@ class MockProviders:
         self._faults: list[_Fault] = []
         self._file_pages: dict[Provider, dict[str, int]] = {
             "anthropic": {},
+            "google": {},
             "openai": {},
         }
-        self._files: dict[Provider, set[str]] = {"anthropic": set(), "openai": set()}
+        self._files: dict[Provider, set[str]] = {
+            "anthropic": set(),
+            "google": set(),
+            "openai": set(),
+        }
         self._lock = threading.Lock()
         self._model_request_seen = threading.Event()
         self._port = port
@@ -1700,7 +1885,7 @@ class MockProviders:
         """
 
         timeout = None if read_timeout is None else float(read_timeout)
-        target = _ROUTES.get(urlsplit(path).path)
+        target = _route(path)
         if target is None:
             reply = _Reply(
                 payload={"error": {"message": f"No such path: {path}"}}, status=404
@@ -1751,7 +1936,7 @@ class MockProviders:
             elif route == "upload":
                 reply = self._upload_reply(body=parsed, provider=provider)
             else:
-                reply = self._model_reply(body=parsed, provider=provider)
+                reply = self._model_reply(body=parsed, path=path, provider=provider)
             self._requests.append(
                 RecordedRequest(
                     agent=None if target is None else target.agent,
@@ -1769,13 +1954,18 @@ class MockProviders:
             )
         return reply
 
-    def _model_reply(self, *, body: dict[str, object], provider: Provider) -> _Reply:
+    def _model_reply(
+        self, *, body: dict[str, object], path: str, provider: Provider
+    ) -> _Reply:
         """Answer a model request that no fault stops. Call with the lock held.
 
         Parameters
         ----------
         body
             The request's JSON body.
+        path
+            The request's path, which names the model and the reply's form in a
+            Gemini request.
         provider
             The provider the request is for.
 
@@ -1839,10 +2029,19 @@ class MockProviders:
             return _error(
                 message=f"No {wanted} (mock provider)", provider=provider, status=400
             )
-        model = str(body.get("model", "mock-model"))
-        make = _anthropic_message if provider == "anthropic" else _openai_response
+        google = _google_call(path)
+        model, streamed = (
+            (str(body.get("model", "mock-model")), body.get("stream") is True)
+            if google is None
+            else google
+        )
+        make = {
+            "anthropic": _anthropic_message,
+            "google": _google_response,
+            "openai": _openai_response,
+        }[provider]
         reply = make(answer=answer, model=model, usage=self._usage)
-        if body.get("stream") is not True:
+        if not streamed:
             return reply
         return _streamed(drop=self._take_drop(), provider=provider, reply=reply)
 
@@ -2147,17 +2346,19 @@ class MockProviders:
             self._drops = times
 
     def environment(self) -> dict[str, str]:
-        """Environment variables that send both SDKs to this server.
+        """Environment variables that send every provider's SDK to this server.
 
         Returns
         -------
         dict[str, str]
-            Both base URLs, and `PLACEHOLDER_KEY` as both API keys.
+            Each provider's base URL, and `PLACEHOLDER_KEY` as each API key.
         """
 
         return {
             "ANTHROPIC_API_KEY": PLACEHOLDER_KEY,
             "ANTHROPIC_BASE_URL": self.anthropic_base_url,
+            "GOOGLE_API_KEY": PLACEHOLDER_KEY,
+            "GOOGLE_GEMINI_BASE_URL": self.google_base_url,
             "OPENAI_API_KEY": PLACEHOLDER_KEY,
             "OPENAI_BASE_URL": self.openai_base_url,
         }
@@ -2171,6 +2372,12 @@ class MockProviders:
         with self._lock:
             for file_ids in self._files.values():
                 file_ids.clear()
+
+    @property
+    def google_base_url(self) -> str:
+        """The value for ``GOOGLE_GEMINI_BASE_URL``."""
+
+        return f"{self.url}/google"
 
     @property
     def max_in_flight(self) -> int:
@@ -2265,8 +2472,9 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     parser = argparse.ArgumentParser(
         description=(
-            "Serve stand-ins for the Anthropic and OpenAI APIs on 127.0.0.1 until "
-            "interrupted. Set any non-empty ANTHROPIC_API_KEY or OPENAI_API_KEY."
+            "Serve stand-ins for the Anthropic, Google Gemini and OpenAI APIs on "
+            "127.0.0.1 until interrupted. Set any non-empty ANTHROPIC_API_KEY, "
+            "GOOGLE_API_KEY or OPENAI_API_KEY."
         ),
         prog="python -m tests.fixtures.mock_providers",
     )
@@ -2330,6 +2538,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         **assembly_answers,  # ty: ignore[invalid-argument-type]
     ) as mock:
         print(f"ANTHROPIC_BASE_URL={mock.anthropic_base_url}")
+        print(f"GOOGLE_GEMINI_BASE_URL={mock.google_base_url}")
         print(f"OPENAI_BASE_URL={mock.openai_base_url}")
         print("Serving; press Ctrl+C to stop.", flush=True)
         try:

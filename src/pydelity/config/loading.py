@@ -31,6 +31,7 @@ from pydelity.providers.profiles import (
 # The environment variable that holds each provider's API key.
 _API_KEY_VARIABLES: dict[ProviderName, str] = {
     "anthropic": "ANTHROPIC_API_KEY",
+    "google": "GOOGLE_API_KEY",
     "openai": "OPENAI_API_KEY",
 }
 
@@ -366,11 +367,12 @@ def read_api_key(provider: ProviderName) -> SecretStr:
     """
 
     environment = ProviderEnv()
-    key = (
-        environment.anthropic_api_key
-        if provider == "anthropic"
-        else environment.openai_api_key
-    )
+    keys: dict[ProviderName, SecretStr | None] = {
+        "anthropic": environment.anthropic_api_key,
+        "google": environment.google_api_key,
+        "openai": environment.openai_api_key,
+    }
+    key = keys[provider]
     if key is None or not key.get_secret_value().strip():
         variable = _API_KEY_VARIABLES[provider]
         raise MissingApiKeyError(

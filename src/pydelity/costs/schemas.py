@@ -128,7 +128,7 @@ class LedgerEntry(_Record):
     ``advanced.models``), or ``None`` when unpriced."""
 
     provider: str
-    """The provider, ``anthropic`` or ``openai``."""
+    """The provider, ``anthropic``, ``google`` or ``openai``."""
 
     request: int
     """The request's number, from 1, among this run's requests by the same step, page,

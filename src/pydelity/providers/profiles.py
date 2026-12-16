@@ -16,12 +16,16 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+# Third Party Library
+from google.genai.types import ThinkingLevel
+
 if TYPE_CHECKING:
     # Standard Library
     from collections.abc import Callable
 
     # Third Party Library
     from pydantic_ai.models.anthropic import AnthropicModelSettings
+    from pydantic_ai.models.google import GoogleModelSettings
     from pydantic_ai.models.openai import OpenAIResponsesModelSettings
     from pydantic_ai.settings import ModelSettings
 
@@ -42,6 +46,30 @@ _ANTHROPIC_PDF_TEXT_TOKENS = 3_000
 # Anthropic's Files API keeps an upload for 1 hour to 90 days (3,600 to 7,776,000
 # seconds).
 _ANTHROPIC_UPLOAD_EXPIRY_HOURS = (1, 2_160)
+
+# Input tokens for one image sent to Google at its default media resolution on Gemini 3
+# and 4 models, which pydelity keeps (Google's media resolution guide). Google states no
+# pixel or patch limit for an image, so its profile states none.
+_GOOGLE_IMAGE_TOKENS = 1_120
+
+# Estimated input tokens for one PDF page sent to Google. Google bills a page as about
+# 560 tokens at the default media resolution and 1,120 at high; the estimate takes high,
+# so cost estimates err high. Google reads the page's embedded text at no extra charge
+# (Google's document understanding guide).
+_GOOGLE_PDF_IMAGE_TOKENS = 1_120
+_GOOGLE_PDF_TEXT_TOKENS = 0
+
+# Gemini's thinking level for each effort level. pydelity never sends MINIMAL, which
+# Google rejects on some Gemini 4 models, or a thinking budget, which Gemini 4 models
+# reject.
+_GOOGLE_THINKING_LEVELS: dict[Effort, ThinkingLevel] = {
+    "high": ThinkingLevel.HIGH,
+    "low": ThinkingLevel.LOW,
+    "medium": ThinkingLevel.MEDIUM,
+}
+
+# Google's Files API deletes every upload after 48 hours, with no expiry setting.
+_GOOGLE_UPLOAD_EXPIRY_HOURS = 48
 
 # Images OpenAI reads at their own size with detail "original": at most 6,000 px on the
 # long edge and 10,000 patches of 32 x 32 px on the GPT-5.4 and GPT-5.5 models, the
@@ -103,7 +131,7 @@ type OutputMode = Literal["native", "prompted"]
 type PdfTransport = Literal["upload", "request"]
 
 # The providers pydelity supports.
-type ProviderName = Literal["anthropic", "openai"]
+type ProviderName = Literal["anthropic", "google", "openai"]
 
 
 def _anthropic_effort_settings(effort: Effort) -> ModelSettings:
@@ -125,6 +153,29 @@ def _anthropic_effort_settings(effort: Effort) -> ModelSettings:
     settings: AnthropicModelSettings = {
         "anthropic_effort": effort,
         "anthropic_thinking": {"type": "adaptive"},
+    }
+    return settings
+
+
+def _google_effort_settings(effort: Effort) -> ModelSettings:
+    """Return the Google request settings for an effort level.
+
+    Gemini models always think before answering, and the thinking level sets how much.
+
+    Parameters
+    ----------
+    effort
+        pydelity's effort level, sent as Gemini's thinking level ``LOW``, ``MEDIUM``
+        or ``HIGH``.
+
+    Returns
+    -------
+    ModelSettings
+        PydanticAI model settings for the Gemini API.
+    """
+
+    settings: GoogleModelSettings = {
+        "google_thinking_config": {"thinking_level": _GOOGLE_THINKING_LEVELS[effort]}
     }
     return settings
 
@@ -194,12 +245,14 @@ class ProviderProfile:
         size, or ``None`` when the provider takes no such value.
     image_max_long_edge_px
         The longest edge, in pixels, of an image the provider reads without shrinking
-        it.
+        it, or ``None`` when the provider states no such limit.
     image_max_patches
-        The most patches an image the provider reads without shrinking it may have.
+        The most patches an image the provider reads without shrinking it may have,
+        or ``None`` when the provider states no such limit.
     image_patch_px
         The side of the square patches, in pixels, that the provider counts an image
-        in (see `image_patches`).
+        in (see `image_patches`), or ``None`` when it does not count images in
+        patches.
     image_tokens
         The most input tokens one image within these limits can cost.
     max_upload_expiry_hours
@@ -225,9 +278,9 @@ class ProviderProfile:
 
     effort_settings: Callable[[Effort], ModelSettings]
     image_detail: str | None
-    image_max_long_edge_px: int
-    image_max_patches: int
-    image_patch_px: int
+    image_max_long_edge_px: int | None
+    image_max_patches: int | None
+    image_patch_px: int | None
     image_tokens: int
     max_upload_expiry_hours: int
     min_upload_expiry_hours: int
@@ -254,6 +307,11 @@ class ProviderProfile:
             The patches across times the patches down, counting part of a patch as a
             whole one.
 
+        Raises
+        ------
+        ValueError
+            If the provider does not count images in patches.
+
         Examples
         --------
         >>> PROFILES["anthropic"].image_patches(height_px=1000, width_px=1000)
@@ -261,6 +319,8 @@ class ProviderProfile:
         """
 
         side = self.image_patch_px
+        if side is None:
+            raise ValueError(f"{self.name} does not count images in patches")
         return math.ceil(width_px / side) * math.ceil(height_px / side)
 
     @property
@@ -286,6 +346,22 @@ PROFILES: dict[ProviderName, ProviderProfile] = {
         output_mode="prompted",
         pdf_image_tokens_per_page=_ANTHROPIC_PDF_IMAGE_TOKENS,
         pdf_text_tokens_per_page=_ANTHROPIC_PDF_TEXT_TOKENS,
+        pdf_transports=("upload", "request"),
+        upload_purpose=None,
+    ),
+    "google": ProviderProfile(
+        effort_settings=_google_effort_settings,
+        image_detail=None,
+        image_max_long_edge_px=None,
+        image_max_patches=None,
+        image_patch_px=None,
+        image_tokens=_GOOGLE_IMAGE_TOKENS,
+        max_upload_expiry_hours=_GOOGLE_UPLOAD_EXPIRY_HOURS,
+        min_upload_expiry_hours=_GOOGLE_UPLOAD_EXPIRY_HOURS,
+        name="google",
+        output_mode="prompted",
+        pdf_image_tokens_per_page=_GOOGLE_PDF_IMAGE_TOKENS,
+        pdf_text_tokens_per_page=_GOOGLE_PDF_TEXT_TOKENS,
         pdf_transports=("upload", "request"),
         upload_purpose=None,
     ),
@@ -316,8 +392,8 @@ def parse_model(setting: str) -> ModelChoice:
     Parameters
     ----------
     setting
-        The model setting, ``<provider>:<model-id>``, with provider ``anthropic`` or
-        ``openai``. The model ID is sent to the provider as given.
+        The model setting, ``<provider>:<model-id>``, with provider ``anthropic``,
+        ``google`` or ``openai``. The model ID is sent to the provider as given.
 
     Returns
     -------
@@ -345,8 +421,11 @@ def parse_model(setting: str) -> ModelChoice:
         )
     if provider == "anthropic":
         return ModelChoice(model_id=model_id, provider="anthropic")
+    if provider == "google":
+        return ModelChoice(model_id=model_id, provider="google")
     if provider == "openai":
         return ModelChoice(model_id=model_id, provider="openai")
 
-    supported = " or ".join(repr(name) for name in PROFILES)
+    *others, last = (repr(name) for name in PROFILES)
+    supported = f"{', '.join(others)} or {last}"
     raise ValueError(f"provider {provider!r} is not supported; use {supported}")

@@ -8,7 +8,7 @@ fields they do not know, so a file written by a newer pydelity with the same maj
 ``schema_version`` still loads.
 
 `SurveyAnswer` is what the model answers. It uses only strings, integers, booleans,
-enums, lists and objects, with no patterns or bounds, so it fits both providers'
+enums, lists and objects, with no patterns or bounds, so it fits every provider's
 structured output; Python checks the values instead. Its region boxes are fractions of
 the displayed page, which Python converts to points.
 """

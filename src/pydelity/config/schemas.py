@@ -637,8 +637,8 @@ with warnings.catch_warnings():
         """The model for every step, as ``<provider>:<model-id>``; each step's default
         if unset.
 
-        The provider is ``anthropic`` or ``openai``, and the model ID is sent to the
-        provider as given.
+        The provider is ``anthropic``, ``google`` or ``openai``, and the model ID is
+        sent to the provider as given.
         """
 
         output_dir: Annotated[Path, AfterValidator(_check_output_dir)] | None = None
@@ -884,6 +884,9 @@ class ProviderEnv(BaseSettings):
 
     anthropic_api_key: SecretStr | None = None
     """``ANTHROPIC_API_KEY``: the key for Anthropic models."""
+
+    google_api_key: SecretStr | None = None
+    """``GOOGLE_API_KEY``: the key for Google Gemini models."""
 
     openai_api_key: SecretStr | None = None
     """``OPENAI_API_KEY``: the key for OpenAI models."""
