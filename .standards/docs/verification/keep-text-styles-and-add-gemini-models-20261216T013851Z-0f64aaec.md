@@ -6,7 +6,7 @@ Cycle: keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec
 # Verification Report
 
 `Cycle`: `keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec`
-`Mode`: `REVERIFY` `Status`: `BLOCKED` `User Style`: `tony`
+`Mode`: `REVERIFY` `Status`: `IN_PROGRESS` `User Style`: `tony`
 `Assessment Purpose`: `FULL` `Assessment Target`: `NONE`
 
 ## Assessed Inputs
@@ -48,7 +48,7 @@ server in `tests/fixtures/mock_providers.py`; no test reaches a real provider.
 | AC-003 | Same test (blank page, no text layer, styles on) | VERIFIED: runs and fills come from the model's answer; both style hints run with no differences. |
 | AC-004 | Same test | VERIFIED: pink cell keeps its fill and a bold run over its second line (19 to 34). |
 | AC-005 | Same test | VERIFIED: `* Refer URGENTLY to hospital` kept character for character; no style marks in any text. |
-| AC-006 | `extracting/test_extraction.py::test_styles_and_fills_the_answer_misses_are_hints_only_with_the_setting_on[on]`; blank-page test | VERIFIED: `styles_differ` and `fills_differ` found, one extractor request (never sent back, no retry message), kept in the page file's hints and listed as review issues. A page with no text comparison has empty style hints. |
+| AC-006 | `extracting/test_extraction.py::test_styles_and_fills_the_answer_misses_are_hints_only_with_the_setting_on[on]`; blank-page test; real run `pydelity-output/imnci_styles_anthropic` | FAILED on the real pages: findings F-2 and F-3. The fixture test still passes (hints found, never sent back, kept in hints, listed as review issues), but on IMNCI pages 8 and 27 every `fills_differ` difference (4 cells and 1 box) names a fill the page does not draw there, and the 3 `styles_differ` hints name stretches the text layer styles as the answer does. |
 | AC-007 | Same test, `[off]` and `[on]`; `verifying/test_validators.py::test_styled_pages_give_every_check_and_hint_the_results_unstyled_pages_give` | VERIFIED: text hints identical in both modes; page-break checks (passing, `markers` failing, `repeats` failing) and hints give equal results on styled and plain pages. |
 | AC-008 | `assembling/test_assembly.py::test_styles_and_fills_stay_on_their_characters_through_joins_and_plain_versions`; `assembling/test_chains.py::test_a_styled_cell_that_goes_on_past_a_break_keeps_both_pages_runs_and_its_fill`, `::test_styled_text_joined_over_a_hyphen_keeps_its_runs_on_the_same_letters`, `::test_a_space_joined_between_two_bold_stretches_is_bold_with_them` | VERIFIED: runs on the same characters across a space join, `continuing_cells`, a removed hyphen with stripped spaces; an added separator is bold only between two bold stretches. |
 | AC-009 | `test_assembly.py` test above | VERIFIED: cell fill and container fill kept in `document.json`. |
@@ -70,7 +70,7 @@ server in `tests/fixtures/mock_providers.py`; no test reaches a real provider.
 | AC-025 | Scripted comparison of `_upright_zoom` under the current and the earlier size check (scratch script, not kept); diff inspection of the Anthropic and OpenAI profiles | VERIFIED: 3136 cases (every fixture page and a size grid, 4 rotations), 0 differ; both profiles' image limits unchanged. |
 | AC-026 | `just build`; `scripts/smoke_installed_wheel.py` (the CI step's command) | VERIFIED on `bf90ed7`: 19 of 19 checks passed, among them the `pydelity` command and the Python API with `google`, each completing every step with one upload and 10 model requests, all to the stand-in. |
 | AC-027 | AC-024 evidence | NOT TRIGGERED: no Gemini request carries a native answer schema, so no real schema request is required. |
-| AC-028 | Real runs, made by the user (commands under Resume or Handoff) | BLOCKED on the user's runs and review: `data/imnci.pdf --pages 8,27 --styles` on `anthropic:claude-opus-5-5`, `openai:gpt-6.2-astra` and `google:gemini-4-neon`; Tester checks the page files, then the user confirms the fills and bold treatments. |
+| AC-028 | Real runs, made by the user (commands under Resume or Handoff); Tester inspection of `pages/0007.json` and `pages/0026.json` against the rendered pages | PARTIAL. Anthropic (`pydelity-output/imnci_styles_anthropic`): every classification row's cells have the row's fill (pink `#f97894`/`#f87a96` against drawn `#fb7998`, yellow `#ffff00`, green `#5ce05c`), the header cells are white, and the pre-referral treatments are bold (all of each severe row's treatment cell, and `Give Amoxicillin for 7 days`, `for 5 days`, `Treat dehydration before referral...`, `Give Vitamin A`, `Refer to hospital`, `Give Zinc for 10 days`, `Treat for 3 days with Ciprofloxacin`); the user has not yet confirmed. OpenAI and Gemini runs not yet made. |
 | AC-029 | Real run, made by the user (command under Resume or Handoff) | BLOCKED on the user's run and review: all 94 pages of `data/imnci.pdf` on `google:gemini-4-neon` with `--styles` and `--translate-to fr`; Tester checks the outputs, then the user accepts them. |
 | AC-030 | None in this phase | PENDING later role: Documenter. Docs describe runs and fills in page files, `document.json` and `domain.json`; generated reference pages match the code. |
 | AC-031 | None in this phase | PENDING later role: Documenter. Docs on naming a Gemini model, known models, the key; every provider list names Gemini. |
@@ -170,8 +170,25 @@ uncommitted Tester change to `tests/pydelity/pipeline/test_runner.py`.
 - Reused without rerun: the AC-025 scripted comparison. It reads only
   `extracting/rendering.py` and the provider profiles, which `bf90ed7` does not
   touch.
-- Not yet run: real runs AC-028 and AC-029, which the user chose to make
-  (see Open Findings and Dependencies).
+- AC-028, Anthropic run (made by the user,
+  `pydelity-output/imnci_styles_anthropic`, 2026-12-16): `run.json` status
+  `completed`, styles on, pages `8,27`; survey 1 request, extraction 3 requests
+  for 2 pages (one answer sent back once), later steps skipped with the expected
+  `missing_page_files` warning; cost $1.96. 10 review issues: 3
+  `text_outside_box` (an existing check), 3 `styles_differ`, 4 `fills_differ`.
+  Inspection: each page file's tables, runs and fills printed with a scratch
+  script and compared with pages 8 and 27 rendered at 110 dpi.
+- F-2 and F-3 measurement (scratch scripts, nothing kept): `read_page_text` on
+  pages 8 and 27 with each page file's context, and `_holding_fill` per line,
+  give the right drawn fill under every line (`DEHYDRATION` under `#fb7998`,
+  `#ffff00` and `#5ede5e`; the two `Fast breathing (≥60 bpm) and infant is`
+  lines under `#fb7998` and `#ffff00`). PyMuPDF flags `SEVERE` and
+  `DEHYDRATION` on page 27 bold, and `Severe chest indrawing, OR` and
+  `Pneumonia or Local Bacterial Infection` on page 8 not bold. The superscript
+  `a` after `37.5°C` and `35.5°C` on page 8 is bold in the text layer and plain
+  in the answer, the only true differences the hints name.
+- Not yet run: the OpenAI and Gemini AC-028 runs and the AC-029 run, which the
+  user chose to make.
 
 ### Superseded: first pass on `a5ad987`
 
@@ -212,12 +229,48 @@ superseded by the current runs, because `bf90ed7` changed two source files.
 
 ## Open Findings and Dependencies
 
-- Blocking user action (matches `Active Work.BlockedOn`): the user makes the
-  AC-028 and AC-029 real runs with the commands under Resume or Handoff, then
-  confirms the AC-028 fills and bold treatments and accepts the AC-029 output.
-  The user chose to make these runs and pause for Tester's review, with
-  `anthropic:claude-opus-5-5` and `openai:gpt-6.2-astra` beside
-  `google:gemini-4-neon` for AC-028 and all of `data/imnci.pdf` for AC-029.
+- F-2, `ARCHITECTURE`, owner Architect, affects AC-006 and the spec's
+  `styles_differ` and `fills_differ` rules under page extraction. A stored line
+  is matched to every table cell (or answer text) whose text holds most of its
+  trigrams, so a line whose text appears in several cells counts for each of
+  them. `_cell_fills` in `src/pydelity/extracting/validators.py` takes every
+  such line inside the table, and `_cell_fill_phrases` keeps the fill under
+  most of them, the first on a tie. On page 27 the three `DEHYDRATION` lines
+  (pink, yellow, green rows) all match `SOME\nDEHYDRATION` and
+  `NO\nDEHYDRATION` (`SOME` and `NO` are under `_MIN_TRIGRAMS`), so both cells
+  get pink; `No dehydration` also gets pink. On page 8 the two identical
+  `Fast breathing (≥60 bpm) and infant is` lines give the yellow pneumonia cell
+  pink. `styles_differ` matches the same way: the bold-italic
+  `YOUNG INFANT MUST BE CALM` note's words are found in the Look list, bold
+  `SEVERE` and `INFECTION` from the classification cells are found in the signs
+  cells, and `SEVERE\nDEHYDRATION`, bold in the layer, is reported as bold
+  only in the answer. The spec says lines are matched by text ("the stored
+  lines that its text matches", "the way the text hints match lines") and does
+  not say what happens when several cells or texts hold the same line. Result
+  on the cycle's target document: all 4 cell differences and nearly every
+  named stretch are false. Of the 7 style and fill hints on the review list,
+  one names a true difference (the bold superscript `a`, twice), beside two false
+  stretches in the same hint. Required correction: Architect decides
+  how a line that several cells or texts hold is matched (for example, to the
+  one that holds most of it or lies nearest, or not at all), then Developer.
+  Reproduce: `pydelity-output/imnci_styles_anthropic/run.json` `review`, or
+  `read_page_text` and the matching above on pages 8 and 27 of
+  `data/imnci.pdf`.
+- F-3, `ARCHITECTURE`, owner Architect, affects AC-006 and the spec's fill
+  measurement rule. White is never a fill, and a box's fill is "the filled
+  shape that best covers the box", so a white box drawn on a colored box
+  always differs: the answer's correct `#ffffff` for page 8's white Ask and
+  Look box (`c2`) is compared with the grey box behind it (`#b2b2b2`). Table
+  cells avoid this only because a fill that holds the whole table is skipped.
+  Required correction: Architect decides how white boxes and cells on a
+  colored background are measured, then Developer.
+- Pending user action, saved for the resumed assignment (not in
+  `Active Work.BlockedOn` while the defect is routed): the user makes the
+  OpenAI and Gemini AC-028 runs and the AC-029 run with the commands under
+  Resume or Handoff, then confirms the AC-028 fills and bold treatments and
+  accepts the AC-029 output. The Anthropic run is made. A saved page file keeps
+  the hints it was made with when its fingerprint still matches, so the
+  AC-029 run (94 pages) is best made after the F-2 and F-3 correction.
 - F-1: RESOLVED and verified on `bf90ed7` (AC-037 evidence above). Kept for
   history.
 - F-1 (history), `IMPLEMENTATION`, owner Developer, affects AC-037 (and the
@@ -246,15 +299,21 @@ superseded by the current runs, because `bf90ed7` changed two source files.
 - N-3 (limitation for Reviewer): google-genai writes `thinking_level` and
   inline `mime_type` in snake case in the request body. The stand-in accepts
   them; AC-029 shows whether Google does.
-- Unrun required checks: AC-028 and AC-029 real runs, waiting on the user
-  action above.
+- Unrun required checks: the OpenAI and Gemini AC-028 runs and the AC-029 run,
+  waiting on the user action above; real-page evidence for AC-006 after the
+  F-2 and F-3 correction.
 - Later-role dependencies: AC-030, AC-031, AC-032 and AC-038, owner Documenter,
   evidence as listed under Acceptance Evidence.
 
 ## Resume or Handoff
 
-Recovery frame 1 is closed and Suspended Assignment 1 below is restored: purpose
-`FULL`, target `NONE`. Its changed inputs are reconciled (plan `4059a47b850b`,
+F-2 and F-3 are routed to Architect as `ARCHITECTURE` (`TESTING ->
+ARCHITECTING`, recovery frame 1, `ResumeAt: TESTING`); see Suspended
+Assignment 2. The paragraphs below up to it describe the assessment as it stood
+when the defect was found.
+
+Earlier recovery frame 1 (F-1) is closed and Suspended Assignment 1 below was
+restored: purpose `FULL`, target `NONE`. Its changed inputs are reconciled (plan `4059a47b850b`,
 implementation `bf90ed7`, tests `9aa7adb` plus the AC-037 parameterization).
 The reproducer passed with no change to its assertions, then gained the `[off]`
 row.
@@ -291,3 +350,11 @@ stays an unrun required check, and the gate cannot pass without it.
 `Purpose`: `FULL` `Target`: `NONE` `Assessed Inputs`:
 `scope 77ed595c720b, spec 7ecd572f96dd, plan 8994bfaae2dc, CONTEXT 02d99ef5a6ef, decisions_and_backlog 0a74ab2ad202, implementation a5ad987, Tester test changes in 26 files under tests/`
 `Next Action`: `Reconcile the fix: rerun the reproducer and the full suite, lint, ty, interrogate and doctests; then ask the user for permission to run the AC-026 smoke script (pip install from PyPI) and for the go-ahead, models and PDF for the AC-028 and AC-029 real runs, persisting that question in BlockedOn.`
+
+### Suspended Assignment 2
+
+`Recovery Frame`: `1` `Recovery Reason`:
+`Style and fill hints flag correct cells, stretches and white boxes on IMNCI pages 8 and 27: a line counts for every cell or text that holds its text, and white is never a fill (AC-006).`
+`Purpose`: `FULL` `Target`: `NONE` `Assessed Inputs`:
+`scope 77ed595c720b, spec 7ecd572f96dd, plan 4059a47b850b, CONTEXT 02d99ef5a6ef, decisions_and_backlog 0a74ab2ad202, implementation bf90ed7, tests 9aa7adb plus the uncommitted AC-037 parameterization in tests/pydelity/pipeline/test_runner.py, real run pydelity-output/imnci_styles_anthropic`
+`Next Action`: `Reconcile the F-2 and F-3 correction: rerun the suite, doctests, ruff, ty and interrogate; check the corrected hints on pages 8 and 27 of the Anthropic run (and the OpenAI and Gemini runs once made), recomputing them from the saved answers or having the user rerun as the correction requires; review the AC-028 runs with the user; then have the user make the AC-029 run, re-set Active Work.BlockedOn for the user's actions, and apply the full gate.`
