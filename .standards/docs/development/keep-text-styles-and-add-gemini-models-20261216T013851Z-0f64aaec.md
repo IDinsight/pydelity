@@ -1488,7 +1488,7 @@ DEV-014 to DEV-016's changes; `src` on `PYTHONPATH`).
 
 ### DEV-017 — One matcher gives each stored line one answer text at most
 
-`Status`: `IN_PROGRESS` `Depends On`: `DEV-007` `Acceptance`: `AC-006`
+`Status`: `DONE` `Depends On`: `DEV-007` `Acceptance`: `AC-006`
 
 **Goal**
 
@@ -1524,6 +1524,46 @@ hints and, for each stored line, the text it matched or none; no spending.
 
 The scratch run above, before and after the change; full test suite, doctests,
 `ruff`, `ty`, `interrogate`, and the reference pages in a scratch copy.
+
+Evidence (2026-12-16, working directory the repository root, on `a968f99` plus
+this step's change to `src/pydelity/extracting/validators.py`).
+
+- Changes: `_best_text` picks the largest share, then the nearest item box, and
+  gives no text when two or more texts tie on both; the tie-break by earlier
+  text is gone. `_answer_texts` and `_line_matches` list the answer's texts and
+  match each styled line once, and both hints use them. `check_fills_differ` now
+  matches `page_text.styled_lines` (it read `page_text.lines` with each cell's
+  own share test), and `_cell_fill_phrases` and `_cell_fills` take the lines
+  matched with each cell. `_compared_texts` lists the texts the design names:
+  the item's text (formula items included, which it used to leave out), entries,
+  cells, the figure's text, and the field's prompt, value and options.
+  Docstrings of `_best_text`, `_compared_texts` and both hints follow the rule;
+  `_best_text` gains doctests for a tie and a match.
+- Scratch run (`page_hints.py` in the session scratchpad, not kept: rebuilds
+  each answer from its page file, runs back to pieces and boxes back to the
+  grid, reads the page with `read_page_text`, and prints both hints and each
+  styled line's match), `data/imnci.pdf` with
+  `pydelity-output/imnci_styles_anthropic`, pages 8 and 27, no model requests.
+  Before, it gives the saved run's hints exactly: page 8 `styles_differ` for
+  `infant` and `young` (Look list), `Severe`, the two `ᵃ` and `Infection`,
+  `fills_differ` for row 4, cell 1 (`#ffff00` against `#fb7998`) and box `c02`;
+  page 27 `SEVERE\nDEHYDRATION` bold only in the answer and three cell fills
+  against `#fb7998`. After: page 8 keeps the two true `ᵃ` differences and the
+  white box `c02` (DEV-018's); page 27 has no hint. 69 of the two pages' 208
+  styled lines match no text, among them both
+  `• Fast breathing (≥60 bpm) and infant is` lines, every `DEHYDRATION`,
+  `SEVERE` and `INFECTION` line, `YOUNG` and `INFANT` (the note and the Look
+  list both hold them, and the note lies inside the list's box), and treatments
+  printed in several rows, such as
+  `► Give first dose IM Ampicillin and Gentamicin`. Those go unchecked, as the
+  design accepts.
+- `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`:
+  615 passed. Doctests in `src`: 124 passed, 1 skipped. `ruff check`,
+  `ruff format --check`, `ty check` over `examples scripts src tests`: passed.
+  `interrogate`: 100%.
+- `scripts/generate_reference_docs.py` in a scratch copy, before and after: only
+  `extraction-checks.md` changes, in the `styles_differ` and `fills_differ`
+  paragraphs, with no internal function names.
 
 ---
 

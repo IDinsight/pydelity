@@ -65,6 +65,7 @@ from pydelity.extracting.text_layer import (
     DrawnFill,
     PageText,
     StoredLine,
+    StyledLine,
     comparison_form,
     trigrams,
 )
@@ -185,6 +186,15 @@ _STYLE_NAMES = {
 type Check = Callable[[PageAnswer, PageContext, PageText], list[CheckFailure]]
 
 
+# An answer text that a stored line may match: its item, where it sits in the item
+# (from `_compared_texts`), the text, and the text in comparison form with the
+# position in the text and the run of each of that form's characters (from
+# `_styled_form`).
+type _AnswerText = tuple[
+    AnswerItem, str | None, str, str, list[int], list[StyleRun | None]
+]
+
+
 # How one character's style differs between the text layer and the answer: the style's
 # name, then its value in the text layer and in the answer.
 type _Difference = tuple[str, bool | str | None, bool | str | None]
@@ -280,6 +290,28 @@ def _answer_lines(answer: PageAnswer) -> list[tuple[str, str]]:
             (item.ref, line) for piece in pieces if piece for line in piece.splitlines()
         ]
     return lines
+
+
+def _answer_texts(answer: PageAnswer) -> list[_AnswerText]:
+    """List every answer text that a stored line may match, in the answer's order.
+
+    Parameters
+    ----------
+    answer
+        The model's answer.
+
+    Returns
+    -------
+    list[_AnswerText]
+        Each item's texts from `_compared_texts`, each with its item and in
+        comparison form.
+    """
+
+    return [
+        (item, where, text, *_styled_form(text, runs))
+        for item in answer.items
+        for where, text, runs in _compared_texts(item)
+    ]
 
 
 def _answer_trigrams(answer: PageAnswer, stored: Counter[str]) -> Counter[str]:
@@ -399,10 +431,13 @@ def _best_text(
     """Pick the answer text a stored line matches, and which way the line reads.
 
     The line matches the text that holds the largest share of its three-character
-    runs, read forward or reversed as the text hints read lines. On a tie, the text
-    whose item's box is nearest the line's center wins, then the earlier text. A line
-    with fewer than `_MIN_TRIGRAMS` runs, or whose largest share is below
-    `_FOUND_SHARE`, matches no text.
+    runs, read forward or reversed as the text hints read lines. Among the texts with
+    that share, the one whose item's box is nearest the line's center matches. When
+    two or more texts have both the same share and the same distance, the line
+    matches none of them, since its text cannot tell which it belongs to. The cells of
+    one table share the table's box, so a line printed in several of its cells
+    matches none. A line with fewer than `_MIN_TRIGRAMS` runs, or whose largest share
+    is below `_FOUND_SHARE`, matches no text.
 
     Parameters
     ----------
@@ -420,6 +455,20 @@ def _best_text(
     tuple[int | None, bool]
         The position of the matching text, or ``None``, and whether the line reads
         reversed.
+
+    Examples
+    --------
+    Two cells of one table that both hold all of a line match none of it, and a cell
+    that holds more of a line than the other does matches it:
+
+    >>> table = [100, 100, 900, 500]
+    >>> held = [trigrams("somedehydration"), trigrams("nodehydration")]
+    >>> _best_text("dehydration", box=[500, 300, 600, 320], boxes=[table, table],
+    ...     held=held)
+    (None, False)
+    >>> _best_text("somedehydration", box=[500, 300, 600, 320],
+    ...     boxes=[table, table], held=held)
+    (0, False)
     """
 
     forward, backward = trigrams(line_form), trigrams(line_form[::-1])
@@ -433,14 +482,16 @@ def _best_text(
             (
                 max(ahead, behind),
                 -_distance(boxes[index], center),
-                -index,
+                index,
                 behind > ahead,
             )
         )
-    best = max(scores, default=None)
+    best = max(scores, default=None, key=lambda score: score[:2])
     if best is None or best[0] < _FOUND_SHARE:
         return None, False
-    return -best[2], best[3]
+    if sum(score[:2] == best[:2] for score in scores) > 1:
+        return None, False
+    return best[2], best[3]
 
 
 def _box_problem(box: Sequence[int]) -> str | None:
@@ -526,10 +577,8 @@ def _caption_problems(item: AnswerItem, *, roles: Mapping[str, ItemRole]) -> lis
 def _cell_fill_phrases(
     item: AnswerItem,
     *,
+    cell_lines: Mapping[str, Sequence[StyledLine]],
     fills: Sequence[DrawnFill],
-    layer: Sequence[Counter[str]],
-    lines: Sequence[StoredLine],
-    stored: Counter[str],
 ) -> list[str]:
     """Describe each cell of a table item whose fill differs from the drawn fill.
 
@@ -540,14 +589,11 @@ def _cell_fill_phrases(
     ----------
     item
         The table item.
+    cell_lines
+        The styled lines matched with each cell, by where the cell sits, such as
+        ``row 2, cell 1``, from `_line_matches`.
     fills
         The page's drawn fills.
-    layer
-        Each stored line's runs, read as `_layer_trigrams` reads them.
-    lines
-        The page's stored lines.
-    stored
-        The runs of the page's text layer, from `_stored_trigrams`.
 
     Returns
     -------
@@ -560,69 +606,46 @@ def _cell_fill_phrases(
     rows = [] if item.table is None else item.table.rows
     for row_number, row in enumerate(rows, start=1):
         for cell_number, cell in enumerate(row, start=1):
-            held = sum(
-                (
-                    _piece_trigrams(piece, stored=stored)
-                    for piece in (cell.text or "").split("\n")
-                ),
-                Counter(),
-            )
-            measured = _cell_fills(
-                held, box=item.box, fills=fills, layer=layer, lines=lines
-            )
+            place = f"row {row_number}, cell {cell_number}"
+            measured = _cell_fills(cell_lines.get(place, []), box=item.box, fills=fills)
             if not measured:
                 continue
             drawn = Counter(measured).most_common(1)[0][0]
             given = None if cell.fill is None else parse_color(cell.fill)
             if _colors_differ(drawn, given):
-                place = f"row {row_number}, cell {cell_number}"
                 phrases.append(_fill_phrase(place, drawn=drawn, given=given))
     return phrases
 
 
 def _cell_fills(
-    held: Counter[str],
-    *,
-    box: Sequence[int],
-    fills: Sequence[DrawnFill],
-    layer: Sequence[Counter[str]],
-    lines: Sequence[StoredLine],
+    lines: Sequence[StyledLine], *, box: Sequence[int], fills: Sequence[DrawnFill]
 ) -> list[str | None]:
-    """Measure the drawn fill under each stored line a table cell's text matches.
+    """Measure the drawn fill under each stored line matched with a table cell.
 
-    A stored line of at least `_MIN_TRIGRAMS` runs matches when the cell's text holds
-    at least `_FOUND_SHARE` of them and the line's center lies in the table's box,
-    within `_CONTAINER_TOLERANCE`. A line's fill is that of the smallest drawn fill
-    that holds its center. A fill that holds the whole table's box lies behind the
-    table rather than the cell, so then the cell is not measured.
+    Only lines whose center lies in the table's box, within `_CONTAINER_TOLERANCE`,
+    are measured. A line's fill is that of the smallest drawn fill that holds its
+    center. A fill that holds the whole table's box lies behind the table rather than
+    the cell, so then the cell is not measured.
 
     Parameters
     ----------
-    held
-        The runs of the cell's text, each line read as `_piece_trigrams` decides.
+    lines
+        The styled lines matched with the cell, from `_line_matches`.
     box
         The table item's box on the grid.
     fills
         The page's drawn fills.
-    layer
-        Each stored line's runs, read as `_layer_trigrams` reads them.
-    lines
-        The page's stored lines.
 
     Returns
     -------
     list[str | None]
-        The fill under each matched line, ``None`` for a line with none; empty when
-        no line matches or the cell is not measured.
+        The fill under each measured line, ``None`` for a line with none; empty when
+        no line is measured or the cell is not measured.
     """
 
     measured = []
-    for line, runs in zip(lines, layer, strict=True):
-        if (
-            runs.total() < _MIN_TRIGRAMS
-            or _found_share(runs, held) < _FOUND_SHARE
-            or not _covers(box, _center(line.box))
-        ):
+    for line in lines:
+        if not _covers(box, _center(line.box)):
             continue
         fill = _holding_fill(line.box, fills)
         if fill is not None and _inside(box, fill.box):
@@ -698,11 +721,12 @@ def _colors_differ(first: str | None, second: str | None) -> bool:
 
 
 def _compared_texts(item: AnswerItem) -> list[tuple[str | None, str, list[StyleRun]]]:
-    """List an item's texts that the text layer should hold, each with its runs.
+    """List an item's texts that a stored line may match, each with its runs.
 
-    These are the texts the text hints compare: the item's text, left out for a
-    formula, its list entries, its table cells and its field's prompt. A text whose
-    pieces do not join to it is left out too, since the content check fails it.
+    These are the item's text, its list entries, its table cells, the text printed in
+    its figure, and its field's prompt, value and options. The options are left out
+    when ``option_styles`` does not have one entry per option. A text whose pieces do
+    not join to it is left out too, since the content check fails it.
 
     Parameters
     ----------
@@ -716,7 +740,7 @@ def _compared_texts(item: AnswerItem) -> list[tuple[str | None, str, list[StyleR
         text, then the text and its runs.
     """
 
-    texts = [] if item.kind == ItemKind.FORMULA else [(None, item.text, item.styles)]
+    texts = [(None, item.text, item.styles)]
     texts += [
         (f"entry {number}", entry.text, entry.styles)
         for number, entry in enumerate(item.entries or [], start=1)
@@ -727,8 +751,21 @@ def _compared_texts(item: AnswerItem) -> list[tuple[str | None, str, list[StyleR
         for row_number, row in enumerate(rows, start=1)
         for cell_number, cell in enumerate(row, start=1)
     ]
-    if item.field is not None:
-        texts.append(("the prompt", item.field.prompt, item.field.prompt_styles))
+    if item.figure is not None:
+        texts.append(("the figure", item.figure.text, item.figure.styles))
+    field = item.field
+    if field is not None:
+        texts += [
+            ("the prompt", field.prompt, field.prompt_styles),
+            ("the value", field.value, field.value_styles),
+        ]
+        if len(field.option_styles) == len(field.options):
+            texts += [
+                (f"option {number}", option, pieces)
+                for number, (option, pieces) in enumerate(
+                    zip(field.options, field.option_styles, strict=True), start=1
+                )
+            ]
     return [
         (where, text, runs_from_pieces(pieces, text=text))
         for where, text, pieces in texts
@@ -1297,6 +1334,38 @@ def _layer_trigrams(
         found_backward = sum((backward & answer_trigrams).values())
         counted.append(backward if found_backward > found_forward else forward)
     return counted
+
+
+def _line_matches(
+    texts: Sequence[_AnswerText], lines: Sequence[StyledLine]
+) -> list[tuple[int, bool] | None]:
+    """Match each styled line of the text layer with one answer text at most.
+
+    Both the style hint and the fill hint match lines this way, as `_best_text`
+    decides.
+
+    Parameters
+    ----------
+    texts
+        The answer's texts, from `_answer_texts`.
+    lines
+        The page's styled lines.
+
+    Returns
+    -------
+    list[tuple[int, bool] | None]
+        For each line, in the lines' order, the position in ``texts`` of the text it
+        matches and whether it reads reversed, or ``None`` when it matches none.
+    """
+
+    boxes = [item.box for item, *_ in texts]
+    held = [trigrams(form) for _, _, _, form, _, _ in texts]
+    matches = []
+    for line in lines:
+        line_form = _styled_form(line.text, line.runs)[0]
+        index, reverse = _best_text(line_form, box=line.box, boxes=boxes, held=held)
+        matches.append(None if index is None else (index, reverse))
+    return matches
 
 
 def _listed_parts(phrases: Sequence[str]) -> str:
@@ -2379,10 +2448,12 @@ def check_fills_differ(
 ) -> list[CheckFailure]:
     """Find table cells and boxes whose fill differs from the page's drawn fills.
 
-    This is a hint. It runs only when `comparison_status` is ``compared``. A table
-    cell is compared with the fill drawn behind the stored lines its text matches
-    inside the table, the smallest filled shape that holds each line's center. A cell
-    whose lines sit on a fill behind the whole table is not compared, since that fill
+    This is a hint. It runs only when `comparison_status` is ``compared``. Each stored
+    line is matched with one answer text at most, as `styles_differ` matches lines, so
+    a line printed in several cells of one table is matched with none of them. A
+    table cell is compared with the fill drawn behind the lines matched with it inside
+    the table, the smallest filled shape that holds each line's center. A cell whose
+    lines sit on a fill behind the whole table is not compared, since that fill
     belongs to the table or its box. A box is compared with the smallest filled shape
     that covers at least half of it. White, the page's background and shapes that
     cover nearly the whole page are never fills. A cell or box differs when only one
@@ -2395,7 +2466,7 @@ def check_fills_differ(
     context
         The page's context, for its text quality.
     page_text
-        The page's text layer, with its lines and drawn fills.
+        The page's text layer, with its styled lines and drawn fills.
 
     Returns
     -------
@@ -2404,18 +2475,24 @@ def check_fills_differ(
         differs, then one per box whose fill differs, in the answer's order.
     """
 
-    text_lines = page_text.lines
-    if comparison_status(answer, context, text_lines) != "compared":
+    if comparison_status(answer, context, page_text.lines) != "compared":
         return []
-    stored = _stored_trigrams(text_lines)
-    layer = _layer_trigrams(text_lines, _answer_trigrams(answer, stored))
+    texts = _answer_texts(answer)
+    matched: defaultdict[int, list[StyledLine]] = defaultdict(list)
+    lines = page_text.styled_lines
+    for line, match in zip(lines, _line_matches(texts, lines), strict=True):
+        if match is not None:
+            matched[match[0]].append(line)
     failures = []
     for item in answer.items:
         if item.table is None or len(item.box) != 4:  # noqa: PLR2004 - four values
             continue
-        phrases = _cell_fill_phrases(
-            item, fills=page_text.fills, layer=layer, lines=text_lines, stored=stored
-        )
+        cell_lines = {
+            where: matched[index]
+            for index, (text_item, where, *_) in enumerate(texts)
+            if text_item is item and where is not None
+        }
+        phrases = _cell_fill_phrases(item, cell_lines=cell_lines, fills=page_text.fills)
         if phrases:
             failures.append(
                 _failure(
@@ -2770,10 +2847,12 @@ def check_styles_differ(
     """Find stretches of the answer's text styled otherwise than in the text layer.
 
     This is a hint. It runs only when `comparison_status` is ``compared``. Each stored
-    line is matched, by its runs of three characters as the text hints match lines,
-    with the answer text that holds the largest share of them, at least half. Where
-    the line and that text agree, the bold, italic, underline, strikethrough and color
-    of each letter, mark and digit are compared. Spaces and punctuation are not
+    line is matched with one answer text at most. That text holds the largest share
+    of the line's runs of three characters, at least half, and of the texts with that
+    share, its item's box lies nearest the line. A line that two or more texts hold
+    equally well, with equally near boxes, is not compared.
+    Where the line and its text agree, the bold, italic, underline, strikethrough and
+    color of each letter, mark and digit are compared. Spaces and punctuation are not
     compared. Two colors differ when only one side has a color or the two are not
     alike. A stored character counts as underlined or struck through only when a
     drawn line under it or through it ends near the ends of the text it runs along.
@@ -2796,19 +2875,14 @@ def check_styles_differ(
 
     if comparison_status(answer, context, page_text.lines) != "compared":
         return []
-    texts = [
-        (item, where, text, *_styled_form(text, runs))
-        for item in answer.items
-        for where, text, runs in _compared_texts(item)
-    ]
-    boxes = [item.box for item, *_ in texts]
-    held = [trigrams(form) for _, _, _, form, _, _ in texts]
+    texts = _answer_texts(answer)
     found: list[dict[int, list[_Difference]]] = [{} for _ in texts]
-    for line in page_text.styled_lines:
-        line_form, _, line_styles = _styled_form(line.text, line.runs)
-        index, reverse = _best_text(line_form, box=line.box, boxes=boxes, held=held)
-        if index is None:
+    lines = page_text.styled_lines
+    for line, match in zip(lines, _line_matches(texts, lines), strict=True):
+        if match is None:
             continue
+        index, reverse = match
+        line_form, _, line_styles = _styled_form(line.text, line.runs)
         if reverse:
             line_form, line_styles = line_form[::-1], line_styles[::-1]
         form, styles = texts[index][3], texts[index][5]
