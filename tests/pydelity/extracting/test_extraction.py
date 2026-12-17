@@ -1178,8 +1178,9 @@ def test_a_styled_answer_s_pieces_become_runs_and_its_fills_are_kept(
     Item text, list entries, a table cell, a field's prompt, value and options, and
     the text in a figure each get runs with offsets into their text, a pink cell
     keeps its fill and the bold line in it, and a box keeps its fill. Colors are
-    stored in lowercase, every text keeps its characters, a literal asterisk
-    included, and the page file records the setting.
+    stored in lowercase, and a white cell and a white box are stored with no fill.
+    Every text keeps its characters, a literal asterisk included, and the page file
+    records the setting.
     """
 
     cell_text = "Classify as SEVERE\nGive first dose"
@@ -1228,7 +1229,14 @@ def test_a_styled_answer_s_pieces_become_runs_and_its_fills_are_kept(
                                 style_piece("Give first dose", bold=True),
                             ],
                             "text": cell_text,
-                        }
+                        },
+                        {
+                            "col_span": 1,
+                            "fill": "#FFFFFF",
+                            "row_span": 1,
+                            "styles": None,
+                            "text": "Give ORS",
+                        },
                     ]
                 ],
             },
@@ -1275,10 +1283,17 @@ def test_a_styled_answer_s_pieces_become_runs_and_its_fills_are_kept(
         "label": "Body",
         "ref": "c1",
     }
+    white: dict[str, object] = {
+        "box": [120, 930, 880, 980],
+        "container": None,
+        "fill": "#ffffff",
+        "label": "Body",
+        "ref": "c2",
+    }
     pdf = _blank_pdf(pages=1)
     mock = mock_providers(
         answers=[_survey_answer(profile_labels, artifacts=[])],
-        page_answers={0: {"extractor": _answer(*items, containers=[container])}},
+        page_answers={0: {"extractor": _answer(*items, containers=[container, white])}},
     )
 
     (page,) = pydelity.extract(pdf, output_dir="out", styles=True)
@@ -1296,8 +1311,9 @@ def test_a_styled_answer_s_pieces_become_runs_and_its_fills_are_kept(
     (entry,) = listed.entries
     assert [(run.start, run.end, run.italic) for run in entry.styles] == [(7, 12, True)]
     assert grid.table is not None
-    (cell,) = grid.table.rows[0]
+    cell, plain = grid.table.rows[0]
     assert (cell.text, cell.fill) == (cell_text, "#f4b6c2")
+    assert (plain.text, plain.fill) == ("Give ORS", None)
     assert [(run.start, run.end, run.bold) for run in cell.styles] == [(19, 34, True)]
     assert field.field is not None
     assert [(run.start, run.end, run.bold) for run in field.field.prompt_styles] == [
@@ -1310,8 +1326,7 @@ def test_a_styled_answer_s_pieces_become_runs_and_its_fills_are_kept(
     ] == [[(3, True)], []]
     assert figure.figure is not None
     assert [(run.end, run.color) for run in figure.figure.styles] == [(4, "#ff0000")]
-    (box,) = page.containers
-    assert box.fill == "#ffff00"
+    assert [box.fill for box in page.containers] == ["#ffff00", None]
     assert page.inputs.context.styles
     assert page.text_comparison == "no_text_layer"
     assert {

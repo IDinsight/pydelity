@@ -35,11 +35,13 @@ from pydelity.extracting.validators import (
     check_captions,
     check_containers,
     check_content,
+    check_fills_differ,
     check_form_fields,
     check_images_dropped,
     check_labels,
     check_languages,
     check_reading_order,
+    check_styles_differ,
     check_text_added,
     check_text_dropped,
     check_text_outside_box,
@@ -166,6 +168,35 @@ def _cell(text: str | None, *, col_span: int = 1, row_span: int = 1) -> dict:
         "styles": None,
         "text": text,
     }
+
+
+def _classification_pdf() -> Path:
+    """Write a 1-page PDF with a three-row chart that prints one word in every row.
+
+    Returns
+    -------
+    Path
+        The PDF, ``classification.pdf`` in the current folder; its text layer is
+        good. Rows filled pink, yellow and green run from 100 to 400 points down the
+        page, each holding two lines: ``SEVERE``, ``SOME`` or ``NO``, then
+        ``DEHYDRATION``, which is bold only in the yellow row.
+    """
+
+    path = Path("classification.pdf")
+    rows = [
+        ("SEVERE", "helv", (0.98, 0.47, 0.6)),
+        ("SOME", "hebo", (1, 1, 0)),
+        ("NO", "helv", (0.36, 0.88, 0.36)),
+    ]
+    with pymupdf.open() as document:
+        page = document.new_page(height=792, width=612)
+        for number, (word, font, fill) in enumerate(rows):
+            top = 100 + 100 * number
+            page.draw_rect(pymupdf.Rect(72, top, 540, top + 100), color=None, fill=fill)
+            page.insert_text((90, top + 40), word, fontsize=12)
+            page.insert_text((90, top + 65), "DEHYDRATION", fontname=font, fontsize=12)
+        document.save(path)
+    return path
 
 
 def _container(
@@ -444,6 +475,128 @@ def _read_page(
             writing_direction=script.direction,
         )
         return context, read_page_text(document, context=context)
+
+
+def _white_box_pdf() -> Path:
+    """Write a 1-page PDF with a white box of text drawn on a grey box.
+
+    Returns
+    -------
+    Path
+        The PDF, ``white_box.pdf`` in the current folder; its text layer is good. The
+        grey box runs from 72 to 540 points across and 450 to 720 down, and the
+        white box on it from 100 to 320 across and 480 to 690 down, holding the
+        lines ``Ask the mother`` and ``Look and listen``.
+    """
+
+    path = Path("white_box.pdf")
+    with pymupdf.open() as document:
+        page = document.new_page(height=792, width=612)
+        page.draw_rect(
+            pymupdf.Rect(72, 450, 540, 720), color=None, fill=(0.7, 0.7, 0.7)
+        )
+        page.draw_rect(pymupdf.Rect(100, 480, 320, 690), color=None, fill=(1, 1, 1))
+        page.insert_text((110, 520), "Ask the mother", fontsize=12)
+        page.insert_text((110, 560), "Look and listen", fontsize=12)
+        document.save(path)
+    return path
+
+
+def test_a_line_printed_in_several_cells_of_one_table_counts_for_none_of_them(
+    answer_item: Callable[..., AnswerItem],
+    page_context: Callable[..., PageContext],
+    style_piece: Callable[..., dict[str, object]],
+) -> None:
+    """A line that two or more cells hold equally well is compared with neither.
+
+    Each row of the chart prints ``DEHYDRATION`` on a line of its own, bold in the
+    yellow row, and the answer gives every cell's text and styles as printed, with no
+    fill for the pink cell. The ``DEHYDRATION`` lines fit every cell equally well, so
+    neither hint compares them, and the yellow and green cells, whose other lines
+    are too short to match, are not measured. The ``SEVERE`` line matches the pink
+    cell alone, so ``fills_differ`` names that cell's missing fill and nothing else,
+    and ``styles_differ`` finds no difference.
+    """
+
+    cells = [
+        ("SEVERE\nDEHYDRATION", None, None),
+        (
+            "SOME\nDEHYDRATION",
+            "#ffff00",
+            [style_piece("SOME\n"), style_piece("DEHYDRATION", bold=True)],
+        ),
+        ("NO\nDEHYDRATION", "#5ce05c", None),
+    ]
+    table = answer_item(
+        box=[118, 126, 882, 505],
+        kind="table",
+        ref="tb",
+        table={
+            "header_rows": 0,
+            "rows": [
+                [_cell(text) | {"fill": fill, "styles": styles}]
+                for text, fill, styles in cells
+            ],
+        },
+        text=None,
+    )
+    answer = _answer(table)
+    context = page_context(styles=True)
+    with pymupdf.open(_classification_pdf()) as document:
+        page_text = read_page_text(document, context=context)
+
+    assert comparison_status(answer, context, page_text.lines) == "compared"
+    (difference,) = check_fills_differ(answer, context, page_text)
+    assert difference.details["item_ref"] == "tb"
+    assert "row 1, cell 1 has no fill in the answer but a drawn fill of" in (
+        difference.message
+    )
+    assert "row 2" not in difference.message
+    assert "row 3" not in difference.message
+    assert check_styles_differ(answer, context, page_text) == []
+
+
+def test_a_white_box_drawn_on_a_grey_box_has_no_fill(
+    answer_item: Callable[..., AnswerItem],
+    page_context: Callable[..., PageContext],
+) -> None:
+    """A white box on a grey box measures as no fill, and the answer's white matches.
+
+    The page's drawn fills are the grey box and the white box, which has no color.
+    The answer gives the grey box its grey and the white box ``#FFFFFF``, which
+    counts as no fill, so ``fills_differ`` finds no difference for either box.
+    """
+
+    containers = [
+        AnswerContainer(
+            box=[118, 568, 882, 909],
+            container=None,
+            fill="#b2b2b2",
+            label="Body",
+            ref="c0",
+        ),
+        AnswerContainer(
+            box=[163, 606, 523, 871],
+            container="c0",
+            fill="#FFFFFF",
+            label="Body",
+            ref="c1",
+        ),
+    ]
+    item = answer_item(
+        box=[170, 620, 515, 720],
+        container="c1",
+        ref="t1",
+        text="Ask the mother\nLook and listen",
+    )
+    answer = _answer(item, containers=containers)
+    context = page_context(styles=True)
+    with pymupdf.open(_white_box_pdf()) as document:
+        page_text = read_page_text(document, context=context)
+
+    assert [fill.color for fill in page_text.fills] == ["#b2b2b2", None]
+    assert comparison_status(answer, context, page_text.lines) == "compared"
+    assert check_fills_differ(answer, context, page_text) == []
 
 
 def test_a_page_answered_as_one_full_page_figure_passes_every_check_and_hint(

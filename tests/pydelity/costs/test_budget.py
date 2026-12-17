@@ -1119,7 +1119,9 @@ def test_the_survey_verifier_s_highest_cost_counts_the_pdf_and_stops_it_unsent(
     With each PDF page priced far above the prompts, the run's expected cost passes
     the check before spending. The survey's answer then costs more than expected, so
     the check before the verifier's request stops the run with the request unsent.
-    Without the PDF's tokens, the request would fit under ``max_cost``.
+    Without the PDF's tokens, the request would fit under ``max_cost``. The survey's
+    output-token limit is set to 32,000, so its highest output cost stays below the
+    margin and only the PDF's tokens decide the check.
     """
 
     monkeypatch.setitem(
@@ -1135,7 +1137,7 @@ def test_the_survey_verifier_s_highest_cost_counts_the_pdf_and_stops_it_unsent(
                     "output_usd_per_mtok": "1",
                 }
             },
-            "survey": {"verify": True},
+            "survey": {"max_output_tokens": 32_000, "verify": True},
         },
         "output_dir": "out",
     }
