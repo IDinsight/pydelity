@@ -1,8 +1,7 @@
 # S.T.A.N.D.A.R.D.S. Workflow State
 
-`WorkflowState`: `REVIEWING_IMPLEMENTATION` `CycleMode`: `STANDARD`
-`PendingCycleMode`: `UNSET` `PendingCycleRequest`: `UNSET`
-`PendingCycleBlockedOn`: `NONE`
+`WorkflowState`: `ARCHITECTING` `CycleMode`: `STANDARD` `PendingCycleMode`:
+`UNSET` `PendingCycleRequest`: `UNSET` `PendingCycleBlockedOn`: `NONE`
 
 ## Active Work
 
@@ -28,12 +27,20 @@ Preserve existing entries; see PROTOCOL.md, Baseline Reconciliation Format.
 
 ## Handoff
 
-`Kind`: `FORWARD` `From`: `TESTING` `FailureType`: `NONE` `Reason`:
-`Full verification is complete on cbe0a23; implementation review follows.`
+`Kind`: `FAILURE` `From`: `REVIEWING_IMPLEMENTATION` `FailureType`:
+`ARCHITECTURE` `Reason`:
+`Style and fill hints flag correct answers: two near-black text colors count as a colored stretch, and OCR'd scans get the hints (review F-001, F-002).`
 
 ## Recovery
 
-`Active`: `false`
+`Active`: `true`
+
+### Frame 1
+
+`From`: `REVIEWING_IMPLEMENTATION` `Owner`: `ARCHITECTING` `FailureType`:
+`ARCHITECTURE` `Reason`:
+`Style and fill hints flag correct answers: two near-black text colors count as a colored stretch, and OCR'd scans get the hints (review F-001, F-002).`
+`ResumeAt`: `REVIEWING_IMPLEMENTATION` `RerunThrough`: `NONE`
 
 ## Outstanding Obligations
 
