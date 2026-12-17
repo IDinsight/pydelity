@@ -532,6 +532,7 @@ def _break_labels(
     --------
     >>> from pydelity.verifying.schemas import ContinuingContainer
     >>> verdict = BreakVerdict(
+    ...     caption_links=[],
     ...     containers=[ContinuingContainer(earlier="p0000-c01", later="p0001-c01")],
     ...     continues=True,
     ...     mismatched_boxes=[],

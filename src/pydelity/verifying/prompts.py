@@ -191,6 +191,16 @@ page and the container's ID on the other, and join none of its content: no piece
 links a table to items inside a container. A box that is a container on both pages \
 goes in containers.
 
+Captions across the break. A caption that ends the page before the break and names \
+a table or figure that starts the page after it, or a table or figure that ends the \
+page before the break and whose caption, such as its title or source line, starts \
+the page after it, goes in caption_links, with the caption's ID and the IDs of the \
+tables and figures it names on the other page, in reading order. Page furniture \
+between them does not count. An item's caption_of_page says whether page extraction \
+read it as the caption of a table or figure on the page before or after, and it can \
+be wrong. A caption that names another item, or no item on the other page, gets no \
+link. A link joins no text and is not a piece.
+
 Nothing carrying on is a valid answer. Set continues to true when you list at least \
 one piece, and to false with no pieces when nothing carries on. Decide from what the \
 pages show, and in reason quote the text that decides it."""
@@ -358,10 +368,10 @@ def item_line(item: Item, page: PageFile) -> str:
     Returns
     -------
     str
-        Its ID, kind, role, label, container, caption targets and box on the grid,
-        then the content fields its kind fills, and any other content field that is
-        set, as the page file has them. A figure gives its description, its text
-        and the table cell it is shown in.
+        Its ID, kind, role, label, container, caption targets, the neighboring
+        page a caption names, and box on the grid, then the content fields its kind
+        fills, and any other content field that is set, as the page file has them.
+        A figure gives its description, its text and the table cell it is shown in.
     """
 
     line: dict[str, object] = {
@@ -371,6 +381,7 @@ def item_line(item: Item, page: PageFile) -> str:
         "label": item.label,
         "container": item.container,
         "caption_of": item.caption_of,
+        "caption_of_page": item.caption_of_page,
         "box": _box(item.bbox, page),
     }
     content: dict[str, object] = {

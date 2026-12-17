@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-003 (page-break verdicts link a caption to its table or figure across the break)?`
+`Continue with DEV-004 (page-break verdicts give the depth change of a new list entry)?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

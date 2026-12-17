@@ -5,9 +5,10 @@ page files of the two pages. Every item, entry and container it names is on the 
 it names, ``continues`` agrees with the pieces, no item ends or starts two pieces,
 each join fits the kinds of the items it joins and sets only the fields it uses, no
 text carries on into a list entry with its own marker, no piece ends or starts in
-page furniture, and repeated header rows, repeated items and
-continuation markers match text printed on the pages. While retries remain, a
-verdict that fails a check is sent back to the model.
+page furniture, repeated header rows, repeated items and continuation markers match
+text printed on the pages, and each caption link joins a caption on one page to
+tables or figures on the other. While retries remain, a verdict that fails a check
+is sent back to the model.
 
 The hint compares the verdict with the survey's start markers, text that marks where
 a new unit of content starts. A piece whose start on the later page begins with one
@@ -20,9 +21,10 @@ verdict for the break matches the kept verdict.
 The comparison of the kept verdict for a break with the verifier's gives one
 difference when only one of them says content continues, one for each piece only one
 of them gives, and one for each compared field that differs in a piece both give,
-counting each cell join and each continuing cell as a field.
-Repeated items, markers, containers, boxes in two forms and the reason are not
-compared.
+counting each cell join and each continuing cell as a field. Each caption link only
+one of them gives, or whose items differ, is a difference too, whatever they say
+about ``continues``. Repeated items, markers, containers, boxes in two forms and the
+reason are not compared.
 
 A box or table that a verdict records as a table item on one page and a container on
 the other is checked like every other ID the verdict names. Each one the kept verdict
@@ -62,6 +64,7 @@ from pydelity.verifying.schemas import (
     BreakHintResult,
     BreakVerdict,
     BreakVerification,
+    CaptionLink,
     ContinuationMarker,
     ContinuingCell,
     ContinuingPiece,
@@ -69,6 +72,9 @@ from pydelity.verifying.schemas import (
     MismatchedBox,
     TextJoin,
 )
+
+# The kinds of item a caption link can name on the page across the break.
+_CAPTIONED_KINDS = frozenset({ItemKind.FIGURE, ItemKind.TABLE})
 
 # The kinds of item each join can end in on the earlier page.
 _JOIN_END_KINDS: dict[Join, frozenset[ItemKind]] = {
@@ -121,6 +127,13 @@ _MIN_MATCH_CHARS = 3
 # How text that is not code joins across the break.
 _PROSE_JOINS: tuple[TextJoin, ...] = ("space", "no_space", "dehyphenate")
 
+# How messages name each page of the break, and the value of ``caption_of_page``
+# on a caption that names an item on the other page.
+_SIDES: dict[str, tuple[str, Literal["after", "before"]]] = {
+    "earlier": ("the page before the break", "after"),
+    "later": ("the page after the break", "before"),
+}
+
 # The joins that continue a table.
 _TABLE_JOINS: tuple[Join, ...] = ("append_rows", "merge_split_row")
 
@@ -135,6 +148,7 @@ type _Side = Literal["earlier", "later"]
 
 # The fields of two verdicts that a difference between them can be about.
 type _VerdictField = Literal[
+    "caption_links",
     "cell_joins",
     "continues",
     "continuing_cells",
@@ -499,6 +513,151 @@ def _box_key(box_id: str, page: PageFile) -> str:
     """
 
     return "item" if box_id in _items(page) else "container"
+
+
+def _caption_link_differences(
+    kept: BreakVerdict, verifier: BreakVerdict, *, page_index: int
+) -> list[CheckFailure]:
+    """Compare the caption links of two verdicts.
+
+    Each kept link is paired with the first unpaired verifier link for the same
+    caption.
+
+    Parameters
+    ----------
+    kept
+        The kept verdict.
+    verifier
+        The verifier's verdict.
+    page_index
+        The page before the break.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A difference for each pair whose items differ and for each kept link with no
+        pair, in the kept verdict's order, then one for each verifier link with no
+        pair. Each names the caption in its ``details``.
+    """
+
+    pairs: dict[int, int] = {}
+    for position, link in enumerate(kept.caption_links):
+        match = next(
+            (
+                other_position
+                for other_position, other in enumerate(verifier.caption_links)
+                if other_position not in pairs.values()
+                and other.caption == link.caption
+            ),
+            None,
+        )
+        if match is not None:
+            pairs[position] = match
+    compared: list[tuple[CaptionLink, list[str] | None, list[str] | None]] = [
+        (
+            link,
+            link.items,
+            verifier.caption_links[pairs[position]].items
+            if position in pairs
+            else None,
+        )
+        for position, link in enumerate(kept.caption_links)
+    ]
+    compared += [
+        (link, None, link.items)
+        for position, link in enumerate(verifier.caption_links)
+        if position not in pairs.values()
+    ]
+    return [
+        _difference(
+            _Compared(
+                field="caption_links",
+                kept=kept_items,
+                label="the items the caption names",
+                verifier=verifier_items,
+            ),
+            f"caption {link.caption} is linked to {_linked(kept_items)} in the kept "
+            f"verdict and to {_linked(verifier_items)} in the verifier's",
+            page_index=page_index,
+            where=link,
+        )
+        for link, kept_items, verifier_items in compared
+        if kept_items != verifier_items
+    ]
+
+
+def _caption_link_problems(
+    link: CaptionLink, *, earlier: PageFile, later: PageFile
+) -> list[CheckFailure]:
+    """Check one caption link against the page files of the break's two pages.
+
+    Parameters
+    ----------
+    link
+        The caption link.
+    earlier
+        The page file of the page before the break.
+    later
+        The page file of the page after the break.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A strict failure when the link names no item, names an item twice, or names
+        a caption that is not an item with role caption on either page, and for each
+        item that is not a table or figure on the caption's other page, or that is
+        page furniture. A failure that is not strict when the caption's
+        ``caption_of_page`` does not point across the break.
+    """
+
+    found: dict[str, tuple[_Side, PageFile, Item]] = {
+        item.id: (side, page, item)
+        for side, page in (("earlier", earlier), ("later", later))
+        for item in page.items
+    }
+    name = f"the caption link of {link.caption}"
+    failures = []
+    if not link.items:
+        failures.append(
+            _failure(
+                "caption_links",
+                f"{name} names no item. A link lists the tables and figures the "
+                "caption names on the other page of the break",
+                details={"item": link.caption},
+                page=None,
+            )
+        )
+    failures += [
+        _failure(
+            "caption_links",
+            f"{name} names {item_id} {times} times. Name each item once",
+            details={"item": item_id},
+            page=None,
+        )
+        for item_id, times in Counter(link.items).items()
+        if times > 1
+    ]
+    caption = found.get(link.caption)
+    if caption is None:
+        failures.append(
+            _failure(
+                "caption_links",
+                f"{name} names {link.caption} as its caption, which is not an item "
+                "on either page",
+                details={"item": link.caption},
+                page=None,
+            )
+        )
+    else:
+        failures += _linked_caption_problems(link, side=caption[0], page=caption[1])
+    for item_id in dict.fromkeys(link.items):
+        failures += _linked_item_problems(
+            item_id,
+            caption_side=None if caption is None else caption[0],
+            found=found.get(item_id),
+            name=name,
+        )
+    return failures
 
 
 def _cell_at(
@@ -985,7 +1144,7 @@ def _difference(
     message: str,
     *,
     page_index: int,
-    where: ContinuingPiece | None,
+    where: CaptionLink | ContinuingPiece | None,
 ) -> CheckFailure:
     """Make a difference between two verdicts, with a message naming the comparison.
 
@@ -998,8 +1157,9 @@ def _difference(
     page_index
         The page before the break.
     where
-        The piece whose end on the earlier page the difference points at, or
-        ``None`` when it points at no piece.
+        The piece whose end on the earlier page the difference points at, the
+        caption link whose caption it points at, or ``None`` when it points at
+        neither.
 
     Returns
     -------
@@ -1007,12 +1167,18 @@ def _difference(
         The difference, which is not strict, since it never goes back to a model.
     """
 
+    if isinstance(where, ContinuingPiece):
+        entry, item = where.earlier_entry, where.earlier_item
+    elif isinstance(where, CaptionLink):
+        entry, item = None, where.caption
+    else:
+        entry, item = None, None
     details: dict[str, object] = {} if value.cell is None else {"cell": value.cell}
     details |= {} if value.row is None else {"row": value.row}
     details |= {
-        "entry": None if where is None else where.earlier_entry,
+        "entry": entry,
         "field": value.field,
-        "item": None if where is None else where.earlier_item,
+        "item": item,
         "kept": value.kept,
         "verifier": value.verifier,
     }
@@ -1705,6 +1871,144 @@ def _later_value(cell: ContinuingCell | None) -> dict[str, object] | None:
     if cell is None:
         return None
     return {"later_cell": cell.later_cell, "text_join": cell.text_join}
+
+
+def _linked(items: list[str] | None) -> str:
+    """Write the items a verdict links a caption to, for a message.
+
+    Parameters
+    ----------
+    items
+        The link's items, or ``None`` when the verdict gives the caption no link.
+
+    Returns
+    -------
+    str
+        The items in brackets, or ``nothing``.
+
+    Examples
+    --------
+    >>> _linked(["p0004-001", "p0004-003"])
+    '[p0004-001, p0004-003]'
+    >>> _linked(None)
+    'nothing'
+    """
+
+    return "nothing" if items is None else _value(items)
+
+
+def _linked_caption_problems(
+    link: CaptionLink, *, page: PageFile, side: _Side
+) -> list[CheckFailure]:
+    """Check the caption of a caption link, on the page it is on.
+
+    Parameters
+    ----------
+    link
+        The caption link.
+    page
+        The page file of the page the caption is on.
+    side
+        Which page of the break that is.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A strict failure when the caption's role is not caption, else a failure that
+        is not strict when its ``caption_of_page`` does not point to the other page.
+    """
+
+    caption = _items(page)[link.caption]
+    name = f"the caption link of {link.caption}"
+    if caption.role != ItemRole.CAPTION:
+        return [
+            _failure(
+                "caption_links",
+                f"{name} names {link.caption} as its caption, but its role is "
+                f"{caption.role.value}. Only an item with role caption can be a "
+                "link's caption",
+                details={"item": link.caption},
+                page=page,
+            )
+        ]
+    flag = _SIDES[side][1]
+    if caption.caption_of_page == flag:
+        return []
+    other = _SIDES["later" if side == "earlier" else "earlier"][0]
+    return [
+        _failure(
+            "caption_links",
+            f"{name} links {link.caption}, on {_SIDES[side][0]}, to {other}, but "
+            f"page extraction gave it caption_of_page {_value(caption.caption_of_page)}"
+            f", not {flag}. Keep the link only when the pages show that the caption "
+            f"names a table or figure on {other}",
+            details={"item": link.caption},
+            page=page,
+            strict=False,
+        )
+    ]
+
+
+def _linked_item_problems(
+    item_id: str,
+    *,
+    caption_side: _Side | None,
+    found: tuple[_Side, PageFile, Item] | None,
+    name: str,
+) -> list[CheckFailure]:
+    """Check one item a caption link names.
+
+    Parameters
+    ----------
+    item_id
+        The item's ID.
+    caption_side
+        Which page of the break the link's caption is on, or ``None`` when it is on
+        neither.
+    found
+        Which page the item is on, that page's file and the item, or ``None`` when
+        neither page has it.
+    name
+        How messages name the link.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A strict failure when the item is on neither page, is on the caption's page,
+        is not a table or figure, or is page furniture.
+    """
+
+    if found is None:
+        return [
+            _failure(
+                "caption_links",
+                f"{name} names {item_id}, which is not an item on either page",
+                details={"item": item_id},
+                page=None,
+            )
+        ]
+    side, page, item = found
+    problems = []
+    if side == caption_side:
+        problems.append(
+            f"which is on {_SIDES[side][0]}, the same page as its caption. A link "
+            "names tables and figures on the other page"
+        )
+    if item.kind not in _CAPTIONED_KINDS:
+        problems.append(
+            f"which is a {item.kind.value} item. A link names only tables and figures"
+        )
+    if item.role == ItemRole.ARTIFACT:
+        problems.append("which is page furniture (role artifact)")
+    return [
+        _failure(
+            "caption_links",
+            f"{name} names {item_id}, {problem}",
+            details={"item": item_id},
+            page=page,
+        )
+        for problem in problems
+    ]
 
 
 def _marked_entry_problem(piece: _Piece) -> CheckFailure | None:
@@ -2716,6 +3020,51 @@ def _table_rows(item: Item | None) -> list[list[TableCell]] | None:
     return item.table.rows
 
 
+def _unlinked_caption_problems(
+    verdict: BreakVerdict, *, earlier: PageFile, later: PageFile
+) -> list[CheckFailure]:
+    """Find the captions flagged as naming an item across the break that no link names.
+
+    Parameters
+    ----------
+    verdict
+        The verdict.
+    earlier
+        The page file of the page before the break.
+    later
+        The page file of the page after the break.
+
+    Returns
+    -------
+    list[CheckFailure]
+        A failure that is not strict for each caption on the earlier page with
+        ``caption_of_page`` ``after``, and each on the later page with ``before``,
+        that is the caption of no link.
+    """
+
+    linked = {link.caption for link in verdict.caption_links}
+    failures = []
+    for side, page in (("earlier", earlier), ("later", later)):
+        here, flag = _SIDES[side]
+        other = _SIDES["later" if side == "earlier" else "earlier"][0]
+        failures += [
+            _failure(
+                "caption_links",
+                f"{item.id}, on {here}, is a caption with caption_of_page {flag}, but "
+                f"no caption link names it. Link it to the tables and figures it "
+                f"names on {other}, or leave it out when it names none there",
+                details={"item": item.id},
+                page=page,
+                strict=False,
+            )
+            for item in page.items
+            if item.role == ItemRole.CAPTION
+            and item.caption_of_page == flag
+            and item.id not in linked
+        ]
+    return failures
+
+
 def _value(value: object) -> str:
     """Write a verdict's value for a message, with ``null`` for a missing value.
 
@@ -2750,6 +3099,54 @@ def _value(value: object) -> str:
         parts = (f"{key}: {_value(part)}" for key, part in value.items())
         return "{" + ", ".join(parts) + "}"
     return str(value)
+
+
+def check_caption_links(
+    verdict: BreakVerdict, earlier: PageFile, later: PageFile
+) -> list[CheckFailure]:
+    """Check that each caption link joins a caption to tables or figures past the break.
+
+    A link's caption is an item with role caption on one page, and its items are
+    tables or figures on the other page, none of them page furniture, each named
+    once. No caption is in two links. These failures are strict. The links are also
+    tested against the page files' ``caption_of_page`` flags, and those failures are
+    not strict, since page extraction can be wrong.
+
+    Parameters
+    ----------
+    verdict
+        The verdict.
+    earlier
+        The page file of the page before the break.
+    later
+        The page file of the page after the break.
+
+    Returns
+    -------
+    list[CheckFailure]
+        The failures of each link in the verdict's order, then one for each caption
+        in more than one link, then one for each caption whose flag points across
+        the break that no link names.
+    """
+
+    failures = []
+    for link in verdict.caption_links:
+        failures += _caption_link_problems(link, earlier=earlier, later=later)
+    pages = {item.id: page for page in (earlier, later) for item in page.items}
+    failures += [
+        _failure(
+            "caption_links",
+            f"{caption} is the caption of {times} caption links. Give each caption one "
+            "link that lists every item it names",
+            details={"item": caption},
+            page=pages.get(caption),
+        )
+        for caption, times in Counter(
+            link.caption for link in verdict.caption_links
+        ).items()
+        if times > 1
+    ]
+    return failures + _unlinked_caption_problems(verdict, earlier=earlier, later=later)
 
 
 def check_continues(
@@ -3122,6 +3519,7 @@ CHECKS: dict[BreakCheckName, Check] = {
     "continues": check_continues,
     "duplicates": check_duplicates,
     "joins": check_joins,
+    "caption_links": check_caption_links,
     "furniture": check_furniture,
     "header_rows": check_header_rows,
     "repeats": check_repeats,
@@ -3259,14 +3657,16 @@ def compare_verdicts(
 ) -> list[CheckFailure]:
     """Compare the kept verdict for a break with the verifier's.
 
-    When only one verdict says content continues, that is the one difference, and
-    when neither does, nothing else is compared. Otherwise the pieces are paired by
-    their end, then by their start. Each piece left unpaired is a difference, the
-    kept verdict's first, and each pair is compared field by field in the kept
-    verdict's order. Continuing cells are paired by their earlier cell, and each one
-    whose later cell or text join differs, or that only one verdict names, is a
-    difference. Repeated items, markers, containers, boxes in two forms and the
-    reason are not compared.
+    When only one verdict says content continues, that is the one difference about
+    pieces, and when neither does, no piece is compared. Otherwise the pieces are
+    paired by their end, then by their start. Each piece left unpaired is a
+    difference, the kept verdict's first, and each pair is compared field by field
+    in the kept verdict's order. Continuing cells are paired by their earlier cell,
+    and each one whose later cell or text join differs, or that only one verdict
+    names, is a difference. Caption links are compared whatever ``continues`` says,
+    paired by their caption, and each link only one verdict gives, or whose items
+    differ, is a difference after those about pieces. Repeated items, markers,
+    containers, boxes in two forms and the reason are not compared.
 
     Parameters
     ----------
@@ -3281,14 +3681,15 @@ def compare_verdicts(
     -------
     list[CheckFailure]
         One ``verdicts_differ`` difference per way the verdicts differ, empty when
-        they match. Each names the field, both values and the piece's end on the
-        earlier page in its ``details``.
+        they match. Each names the field, both values, and the piece's end on the
+        earlier page or the link's caption in its ``details``.
     """
 
+    links = _caption_link_differences(kept, verifier, page_index=page_index)
     if kept.continues != verifier.continues:
-        return [_continues_difference(kept, verifier, page_index=page_index)]
+        return [_continues_difference(kept, verifier, page_index=page_index), *links]
     if not kept.continues:
-        return []
+        return links
 
     pairs = _pair_pieces(kept.pieces, verifier.pieces)
     paired = set(pairs.values())
@@ -3310,7 +3711,7 @@ def compare_verdicts(
             name=_piece_name(index + 1, piece),
             page_index=page_index,
         )
-    return differences
+    return differences + links
 
 
 def compare_with_hints(

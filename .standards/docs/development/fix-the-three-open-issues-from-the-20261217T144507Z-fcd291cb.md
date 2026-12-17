@@ -207,7 +207,7 @@ Evidence (2026-12-17, working directory the repository root, on `3df7b89`
 
 ### DEV-003 — Page-break verdicts link a caption to its table or figure across the break
 
-`Status`: `PENDING` `Depends On`: `DEV-002` `Acceptance`: `AC-008`, `AC-009`,
+`Status`: `DONE` `Depends On`: `DEV-002` `Acceptance`: `AC-008`, `AC-009`,
 `AC-006`, `AC-007`
 
 **Goal**
@@ -252,6 +252,73 @@ The scratch runs above; `ruff`, `ty`, `interrogate`, the doctests in `src`; the
 full test suite and the scratch copy of `tests/` with the canned break answers
 also given empty `caption_links`; the reference page generator in a scratch copy
 (`page-break-checks.md` lists `caption_links`).
+
+**Evidence**
+
+Evidence (2026-12-17, working directory the repository root, on `5d0a2f2`
+(DEV-002) plus this step's changes).
+
+- Changes: `verifying/schemas.py`: `CaptionLink` (`caption: str`,
+  `items: list[str]`) and `BreakVerdict.caption_links`, first in field order,
+  required; the module docstring says links are kept apart from pieces.
+  `verifying/prompts.py`: the `Captions across the break.` paragraph after
+  `Boxes in two forms.` (both directions in reading-order terms, page furniture
+  between does not count, the flag can be wrong, no link for a caption that
+  names nothing on the other page, a link joins no text and is not a piece);
+  `item_line` adds `caption_of_page` after `caption_of`. `review.py`:
+  `caption_links` in `BreakCheckName` after `joins`. `verifying/validators.py`:
+  `check_caption_links` in `CHECKS` after `joins`, with private helpers
+  `_caption_link_problems`, `_linked_caption_problems`, `_linked_item_problems`,
+  `_unlinked_caption_problems`, `_caption_link_differences` and `_linked`;
+  `compare_verdicts` adds link differences after the piece differences, also on
+  its two early returns; `_difference` takes a `CaptionLink` and names its
+  caption as the `item`; `caption_links` in `_VerdictField`; module and
+  `compare_verdicts` docstrings updated. `verifying/verification.py`:
+  `no_content` verdicts get `caption_links=[]`. `report/html.py`: the doctest's
+  verdict gets `caption_links=[]`.
+- Request sizes: the rule adds 711 characters to `VERDICT_RULES` and the field
+  806 to the verdict format, so the largest real-survey instructions measured
+  before (18,053) now measure 19,570: `_INSTRUCTIONS_ALLOWANCE_CHARS` goes from
+  19,000 to 20,000. Each item line gains 25 characters (`caption_of_page` null).
+  The 1965 scan's break pages measure 6,841 and 4,578 characters (were 6,341 and
+  4,303), 5,710 a page on average, under `_PAGE_ALLOWANCE_CHARS` (6,000,
+  unchanged; its comment now gives 5,710). The real runs behind that allowance
+  are not on this machine, so their pages were not measured again. The decision
+  model gets the paragraph through `VERDICT_RULES` in its instructions, whose
+  size the assembly estimate measures.
+- Scratch run (`dev003_caption_links.py` in the session scratchpad: the
+  stand-in, `irs_form_1040a_1965_scan.pdf`, the DEV-002 page answers with
+  caption `p0000-021` flagged `after`, scratch break answers; no spending):
+  - On `openai:gpt-6.2-astra`, `anthropic:claude-opus-5-5` and
+    `google:gemini-4-neon`, the link `p0000-021` to `[p0001-006]` (the
+    dependents table) is kept and `caption_links` passes; the judge request
+    holds the rule, and the caption's item line shows
+    `"caption_of_page": "after"`.
+  - No link, `check_retries` 1: the non-strict failure "p0000-021, on the page
+    before the break, is a caption with caption_of_page after, but no caption
+    link names it..." goes back once; the second verdict is kept and its review
+    issue has `left_because` `model_kept`.
+  - Wrong links, `check_retries` 0: eight strict failures covering each rule (an
+    item named twice, a text item, an item on the caption's page, a link with no
+    items, a caption with role body, an ID on neither page, a caption in two
+    links), with `p0000-001` failing both the same-page and the kind rule.
+  - Verifier on, giving no link while the judge links (both say nothing
+    continues): one `verdicts_differ` difference, "caption p0000-021 is linked
+    to [p0001-006] in the kept verdict and to nothing in the verifier's", with
+    `field` `caption_links` and `item` `p0000-021`.
+- `ruff check` and `ruff format --check` over `src tests`, `ty check src`,
+  `interrogate src` (100%): passed. Doctests: 125 passed, 1 skipped.
+- Full suite
+  (`pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`): 231
+  passed, 388 failed: DEV-002's 379 plus 9 verdicts built by hand or served by
+  the stand-in without `caption_links`.
+- Scratch copy of `tests/` (`make_scratch_tests.py` now also gives the canned
+  break answers and each dict with a `"continues"` key `caption_links: []`): 616
+  passed, 3 failed, the same three as DEV-002.
+- Reference pages regenerated in a scratch copy: `page-break-checks.md` gives
+  the `caption_links` check and the comparison of links; `page-break-json.md`
+  and `document-json.md` give `caption_links` and `CaptionLink`; the pages that
+  list check names add `caption_links`. Documenter commits them with DEV-002's.
 
 ---
 

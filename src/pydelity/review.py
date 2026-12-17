@@ -53,6 +53,7 @@ type BreakCheckName = Literal[
     "continues",
     "duplicates",
     "joins",
+    "caption_links",
     "furniture",
     "header_rows",
     "repeats",

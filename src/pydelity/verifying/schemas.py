@@ -12,7 +12,8 @@ code can decide about a verdict.
 A verdict names items, list entries and containers by the IDs in the two pages' page
 files. A box or table that page extraction gave as a table on one page and as a
 container on the other is recorded apart from the pieces, since no join links a
-table's content to a container's. The verdict file
+table's content to a container's. So is a caption on one page that names a table or
+figure on the other, since a caption joins no text. The verdict file
 (``page_breaks/<NNNN>-<NNNN>.json``, `BreakFile`) keeps the judge's verdict with its
 checks, hints, review issues and what it was made from, and the verifier's verdict
 with how it differs from the judge's.
@@ -164,6 +165,17 @@ class BreakInputs(_Output):
     """The page-break verification settings used."""
 
 
+class CaptionLink(_Output):
+    """A caption on one page of a break that names tables or figures on the other."""
+
+    caption: str
+    """The ID of the caption item, on either page."""
+
+    items: list[str]
+    """The IDs of the tables and figures on the other page that the caption names,
+    in reading order."""
+
+
 class ContinuationMarker(_Output):
     """Words or symbols on the continued unit that say it continues."""
 
@@ -292,6 +304,11 @@ class MismatchedBox(_Output):
 
 class BreakVerdict(_Output):
     """A verdict on one break: whether content continues across it, and how."""
+
+    caption_links: list[CaptionLink]
+    """Each caption on one page that names a table or figure on the other page.
+    A link joins no text and does not count toward ``continues``. Empty when there
+    is none."""
 
     containers: list[ContinuingContainer]
     """Each bordered or shaded box that continues across the break, also when the
