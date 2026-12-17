@@ -97,7 +97,7 @@ from pydelity.extracting.validators import (
 )
 from pydelity.review import CheckFailure, ExtractionCheckName, ReviewIssue
 from pydelity.schema_versions import PAGE_SCHEMA_VERSION
-from pydelity.styles import parse_color, runs_from_pieces
+from pydelity.styles import parse_fill, runs_from_pieces
 from pydelity.surveying.schemas import Angle, Facts, PdfSurvey, TextFacts
 from pydelity.surveying.validators import covering_range
 from pydelity.utils.coroutines import warn
@@ -441,31 +441,6 @@ def _figure_cell(
     if cell is None or cell.table not in item_ids:
         return None
     return FigureCell(cell=cell.cell, row=cell.row, table=item_ids[cell.table])
-
-
-def _fill(value: str | None) -> str | None:
-    """Read a fill or a color from an answer.
-
-    Parameters
-    ----------
-    value
-        The value the answer gives, or ``None``.
-
-    Returns
-    -------
-    str | None
-        The color as ``#rrggbb`` with lowercase hex digits, or ``None`` when the
-        answer gives none or a value in any other form.
-
-    Examples
-    --------
-    >>> _fill("#F4B6C2")
-    '#f4b6c2'
-    >>> _fill("pink") is None
-    True
-    """
-
-    return None if value is None else parse_color(value)
 
 
 def _guide_chars(*, spelling_guide: bool, text: TextFacts) -> int:
@@ -832,7 +807,7 @@ def _page_items(answer: PageAnswer, context: PageContext) -> _PageItems:
                 if container.container is None
                 else container_by_ref.get(container.container)
             ),
-            fill=_fill(container.fill),
+            fill=parse_fill(container.fill),
             id=container_id,
             label=container.label,
         )
@@ -1025,7 +1000,7 @@ def _table(table: AnswerTable) -> Table:
             [
                 TableCell(
                     col_span=cell.col_span,
-                    fill=_fill(cell.fill),
+                    fill=parse_fill(cell.fill),
                     row_span=cell.row_span,
                     styles=runs_from_pieces(cell.styles, text=cell.text),
                     text=cell.text,

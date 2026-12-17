@@ -16,10 +16,10 @@ the survey's regions and form fields are.
 
 The answer gives the styles printed in a text (`pydelity.styles`) as pieces that join
 to the text, and the color printed behind a table cell or a container as its fill. The
-page file stores styles as runs with offsets into the text, and keeps each fill. With
-the ``styles`` setting off, the models answer with the text-only classes, such as
-`TextOnlyPageAnswer`, whose JSON schema has no style or fill field, and the page file
-holds no runs and no fills.
+page file stores styles as runs with offsets into the text, and keeps each fill, with
+white stored as no fill. With the ``styles`` setting off, the models answer with the
+text-only classes, such as `TextOnlyPageAnswer`, whose JSON schema has no style or
+fill field, and the page file holds no runs and no fills.
 
 Output models accept fields they do not know, so a file written by a newer pydelity
 with the same major ``schema_version`` still loads.
@@ -105,8 +105,8 @@ class AnswerContainer(_Output):
     """The ref of the container this box sits inside, or null."""
 
     fill: str | None
-    """The color printed behind the box as ``#rrggbb`` when it differs from the
-    page's background; null otherwise."""
+    """The color printed behind the box as ``#rrggbb``; null when it is white or the
+    page's background, even for a white box inside a colored one."""
 
     label: str
     """A label from the profile for the box."""
@@ -213,8 +213,8 @@ class AnswerTableCell(_Output):
     """How many columns the cell spans: 1 for one column."""
 
     fill: str | None
-    """The color printed behind the cell as ``#rrggbb`` when it differs from the
-    page's background; null otherwise."""
+    """The color printed behind the cell as ``#rrggbb``; null when it is white or the
+    page's background, even for a white cell inside a colored box."""
 
     row_span: int
     """How many rows the cell spans: 1 for one row."""
@@ -299,8 +299,8 @@ class Container(_Output):
     """The ID of the container this box sits inside, or ``None``."""
 
     fill: str | None
-    """The color printed behind the box as ``#rrggbb``, or ``None`` when it is the
-    page's background."""
+    """The color printed behind the box as ``#rrggbb``, or ``None`` when it is white
+    or the page's background."""
 
     id: str
     """The container's ID, such as ``p0003-c01``: the page index and its position
@@ -453,8 +453,8 @@ class TableCell(_Output):
     """How many columns the cell spans: 1 for one column."""
 
     fill: str | None
-    """The color printed behind the cell as ``#rrggbb``, or ``None`` when it is the
-    page's background."""
+    """The color printed behind the cell as ``#rrggbb``, or ``None`` when it is white
+    or the page's background."""
 
     row_span: int
     """How many rows the cell spans: 1 for one row."""

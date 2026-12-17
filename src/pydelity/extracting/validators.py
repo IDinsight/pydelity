@@ -80,6 +80,7 @@ from pydelity.styles import (
     StyleRun,
     colors_alike,
     parse_color,
+    parse_fill,
     runs_from_pieces,
 )
 from pydelity.surveying.schemas import Direction, FormField, ItemKind, ItemRole, Label
@@ -112,7 +113,7 @@ _DIRECTION_NAMES: dict[Direction, str] = {
     "ttb": "top to bottom",
 }
 
-# The share of a box's area a drawn fill must cover to count as the box's fill.
+# The share of a box's area a filled shape must cover to count as the box's fill.
 _FILL_COVER = 0.5
 
 # The roles whose items make up the page's reading flow, which the reading order hint
@@ -593,7 +594,7 @@ def _cell_fill_phrases(
         The styled lines matched with each cell, by where the cell sits, such as
         ``row 2, cell 1``, from `_line_matches`.
     fills
-        The page's drawn fills.
+        The page's filled shapes.
 
     Returns
     -------
@@ -611,7 +612,7 @@ def _cell_fill_phrases(
             if not measured:
                 continue
             drawn = Counter(measured).most_common(1)[0][0]
-            given = None if cell.fill is None else parse_color(cell.fill)
+            given = parse_fill(cell.fill)
             if _colors_differ(drawn, given):
                 phrases.append(_fill_phrase(place, drawn=drawn, given=given))
     return phrases
@@ -623,9 +624,9 @@ def _cell_fills(
     """Measure the drawn fill under each stored line matched with a table cell.
 
     Only lines whose center lies in the table's box, within `_CONTAINER_TOLERANCE`,
-    are measured. A line's fill is that of the smallest drawn fill that holds its
-    center. A fill that holds the whole table's box lies behind the table rather than
-    the cell, so then the cell is not measured.
+    are measured. A line's fill is that of the smallest filled shape that holds its
+    center, ``None`` for a shape that is no fill. A fill that holds the whole table's
+    box lies behind the table rather than the cell, so then the cell is not measured.
 
     Parameters
     ----------
@@ -634,7 +635,7 @@ def _cell_fills(
     box
         The table item's box on the grid.
     fills
-        The page's drawn fills.
+        The page's filled shapes.
 
     Returns
     -------
@@ -648,7 +649,7 @@ def _cell_fills(
         if not _covers(box, _center(line.box)):
             continue
         fill = _holding_fill(line.box, fills)
-        if fill is not None and _inside(box, fill.box):
+        if fill is not None and fill.color is not None and _inside(box, fill.box):
             return []
         measured.append(None if fill is None else fill.color)
     return measured
@@ -801,20 +802,21 @@ def _container_cycles(containers: Sequence[AnswerContainer]) -> list[str]:
 
 
 def _covering_fill(box: Sequence[int], fills: Sequence[DrawnFill]) -> DrawnFill | None:
-    """Find the drawn fill behind a box.
+    """Find the filled shape behind a box.
 
     Parameters
     ----------
     box
         The box on the grid.
     fills
-        The page's drawn fills.
+        The page's filled shapes.
 
     Returns
     -------
     DrawnFill | None
-        The smallest fill that covers at least `_FILL_COVER` of the box's area, or
-        ``None`` when none does.
+        The smallest shape that covers at least `_FILL_COVER` of the box's area, or
+        ``None`` when none does. The shape has no color when it is white or the
+        color of the page's background.
     """
 
     area = _area(box)
@@ -1098,20 +1100,21 @@ def _heading_and_list(text: str) -> bool:
 
 
 def _holding_fill(box: Sequence[int], fills: Sequence[DrawnFill]) -> DrawnFill | None:
-    """Find the drawn fill behind a stored line.
+    """Find the filled shape behind a stored line.
 
     Parameters
     ----------
     box
         The line's box on the grid.
     fills
-        The page's drawn fills.
+        The page's filled shapes.
 
     Returns
     -------
     DrawnFill | None
-        The smallest fill that holds the center of the box, edges included, or
-        ``None`` when none does.
+        The smallest shape that holds the center of the box, edges included, or
+        ``None`` when none does. The shape has no color when it is white or the
+        color of the page's background.
     """
 
     center = _center(box)
@@ -2456,8 +2459,10 @@ def check_fills_differ(
     lines sit on a fill behind the whole table is not compared, since that fill
     belongs to the table or its box. A box is compared with the smallest filled shape
     that covers at least half of it. White, the page's background and shapes that
-    cover nearly the whole page are never fills. A cell or box differs when only one
-    side has a fill, or when the two colors are not alike.
+    cover nearly the whole page are never fills, in the answer or on the page. A
+    white shape still hides what is drawn behind it, so a white box drawn on a grey
+    box has no fill. A cell or box differs when only one side has a fill, or when the
+    two colors are not alike.
 
     Parameters
     ----------
@@ -2507,7 +2512,7 @@ def check_fills_differ(
     for container in answer.containers:
         fill = _covering_fill(container.box, page_text.fills)
         drawn = None if fill is None else fill.color
-        given = None if container.fill is None else parse_color(container.fill)
+        given = parse_fill(container.fill)
         if _colors_differ(drawn, given):
             failures.append(
                 _failure(

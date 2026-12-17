@@ -22,8 +22,9 @@ main text color. PyMuPDF also marks characters it finds a drawn line under or th
 but table rules, box edges and dashed leaders get those marks too. A character counts
 as underlined or struck through only when a thin drawn line under it, or through it,
 ends within two points of the ends of the text it runs along. The page's drawings
-also give its fills: filled shapes that are not white, not the page's background and
-not nearly the whole page.
+also give its fills, from the filled shapes that do not cover nearly the whole page.
+A shape that is white or the color of the page's background is no fill, but it still
+hides what is drawn behind it, so a white box drawn on a grey box has no fill.
 
 Text is compared as overlapping runs of three characters, after Unicode NFKC
 normalization and case folding, keeping only letters, marks and digits. Spaces,
@@ -104,7 +105,7 @@ _UNDERLINED = pymupdf.mupdf.FZ_STEXT_UNDERLINE
 # control, unassigned and private-use characters.
 _UNREADABLE_CATEGORIES = frozenset({"Cc", "Cn", "Co"})
 
-# White, which a filled shape is never measured as.
+# White, which is never a fill.
 _WHITE = "#ffffff"
 
 
@@ -234,12 +235,12 @@ def _drawn_lines(
 def _fills(
     drawings: Iterable[dict[str, Any]], *, context: PageContext, page: pymupdf.Page
 ) -> list["DrawnFill"]:
-    """Find the colors filled behind a page's text and boxes.
+    """Find the shapes filled behind a page's text and boxes, and their colors.
 
     A filled shape counts unless it is thinner than `_LINE_THICKNESS`, which makes it
-    a line, or covers at least `_BACKGROUND_SHARE` of the page, which makes it the
-    page's background. Shapes that are white or the color of a background are left
-    out too.
+    a line, or covers at least `_BACKGROUND_SHARE` of the page, which makes its color
+    one of the page's backgrounds. A shape that is white or the color of a background
+    is kept with no color, since it hides what is drawn behind it but is no fill.
 
     Parameters
     ----------
@@ -253,7 +254,7 @@ def _fills(
     Returns
     -------
     list[DrawnFill]
-        Each fill, in the order the page draws them.
+        Each shape, in the order the page draws them.
     """
 
     page_area = page.rect.get_area()
@@ -273,9 +274,11 @@ def _fills(
         else:
             shapes.append((rect, color))
     return [
-        DrawnFill(box=_grid_box(rect, context=context, page=page), color=color)
+        DrawnFill(
+            box=_grid_box(rect, context=context, page=page),
+            color=None if color in backgrounds else color,
+        )
         for rect, color in shapes
-        if color not in backgrounds
     ]
 
 
@@ -582,13 +585,14 @@ def _visual_lines(lines: Sequence[dict[str, Any]]) -> list[list[dict[str, Any]]]
 
 
 class DrawnFill(NamedTuple):
-    """A color filled behind part of a page, from the page's drawings."""
+    """A shape filled behind part of a page, from the page's drawings."""
 
     box: tuple[int, int, int, int]
     """The filled shape's box on the upright image's grid, as ``(x0, y0, x1, y1)``."""
 
-    color: str
-    """The fill's color, as ``#rrggbb``."""
+    color: str | None
+    """The fill's color, as ``#rrggbb``, or ``None`` for a shape that is white or the
+    color of the page's background, which is no fill."""
 
 
 class StoredLine(NamedTuple):
@@ -619,7 +623,7 @@ class PageText:
     """What a page's text layer gives the hints."""
 
     fills: tuple[DrawnFill, ...]
-    """The colors filled behind the page's text and boxes, from its drawings; empty
+    """The shapes filled behind the page's text and boxes, from its drawings; empty
     unless the run extracts styles and fills and the page's text layer is
     readable."""
 

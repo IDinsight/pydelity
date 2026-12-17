@@ -16,8 +16,11 @@ it has, and no positions.
 
 A color is stored as ``#rrggbb`` with lowercase hex digits (`parse_color`). A text
 color is kept when it differs from the page's ordinary text color, and a fill when it
-differs from the page's background. Two colors are alike when none of their red, green
-and blue values differ by more than a small margin (`colors_alike`).
+differs from the page's background. White is never a fill, even for a white cell or
+box inside a colored one, so a fill of white is stored as ``None`` (`parse_fill`). A
+text color keeps white, since white text is printed on a colored fill. Two colors are
+alike when none of their red, green and blue values differ by more than a small margin
+(`colors_alike`).
 
 Code that cuts, strips or joins a styled text works on `StyledText`, which moves the
 runs along with the characters. A separator added between two joined texts takes the
@@ -93,6 +96,9 @@ _STYLE_FIELDS = frozenset(
         "value_styles",
     }
 )
+
+# White, which is never stored as a fill.
+_WHITE = "#ffffff"
 
 # Each run of whitespace.
 _WHITESPACE = re.compile(r"\s+")
@@ -599,6 +605,35 @@ def parse_color(value: str) -> str | None:
 
     color = value.lower()
     return color if _COLOR.fullmatch(color) else None
+
+
+def parse_fill(value: str | None) -> str | None:
+    """Read the fill a model gives a table cell or a box.
+
+    White is never a fill, so a fill of white reads as no fill, the same as the
+    page's background.
+
+    Parameters
+    ----------
+    value
+        The fill as ``#rrggbb``, with hex digits in either case, or ``None``.
+
+    Returns
+    -------
+    str | None
+        The fill with lowercase hex digits, or ``None`` for no fill, for white, and
+        for a value in any other form.
+
+    Examples
+    --------
+    >>> parse_fill("#F4B6C2")
+    '#f4b6c2'
+    >>> parse_fill("#FFFFFF") is None, parse_fill("pink") is None, parse_fill(None)
+    (True, True, None)
+    """
+
+    color = None if value is None else parse_color(value)
+    return None if color == _WHITE else color
 
 
 def quote_runs(quote: str, *, source: StyledText) -> list[StyleRun]:

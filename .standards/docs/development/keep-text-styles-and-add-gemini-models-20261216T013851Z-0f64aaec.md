@@ -1569,7 +1569,7 @@ this step's change to `src/pydelity/extracting/validators.py`).
 
 ### DEV-018 — White is never a fill
 
-`Status`: `PENDING` `Depends On`: `DEV-017` `Acceptance`: `AC-002`, `AC-004`,
+`Status`: `DONE` `Depends On`: `DEV-017` `Acceptance`: `AC-002`, `AC-004`,
 `AC-006`
 
 **Goal**
@@ -1610,6 +1610,54 @@ printing the page file's fills; no spending.
 The scratch runs above; the off-mode instructions compared byte for byte with
 `bd18366`; full test suite, doctests, `ruff`, `ty`, `interrogate`, and the
 reference pages in a scratch copy.
+
+Evidence (2026-12-16, working directory the repository root, on `e8bb06f` plus
+this step's changes to `src/pydelity/styles.py` and, under
+`src/pydelity/extracting/`, `extraction.py`, `text_layer.py`, `validators.py`,
+`prompts.py` and `schemas.py`).
+
+- Changes: `parse_fill` in `styles.py` reads a fill as `parse_color` does and
+  gives null for white, with doctests; `extraction._fill` is gone and both of
+  its callers use `parse_fill`. `_fills` keeps every shape that does not cover
+  nearly the whole page and gives a white or background-colored one no color, so
+  `DrawnFill.color` is `str | None`. `fills_differ` reads the answer's fills
+  with `parse_fill` and leaves a cell unmeasured only when the shape behind the
+  whole table has a color. The on-mode fill rule in `prompts.py` and the
+  `AnswerTableCell.fill` and `AnswerContainer.fill` descriptions give null for
+  white and the page's background, even inside a colored one; the page file's
+  `TableCell.fill` and `Container.fill` descriptions say white is stored as
+  null. Module and hint docstrings follow.
+- Scratch run (`page_hints.py`, as in DEV-017), `data/imnci.pdf`, pages 8 and
+  27, no model requests. With `pydelity-output/imnci_styles_anthropic`: page 8
+  keeps only the two true `ᵃ` differences, and box `c02` gives no
+  `fills_differ`, since the shape that covers it is white and now has no color
+  (10 of page 8's 27 filled shapes have none); page 27 has no hint. With
+  `pydelity-output/imnci_styles_openai`: page 8 has no hint; page 27 has one
+  false `styles_differ` (see Plan Notes). With
+  `pydelity-output/imnci_styles_gemini`: page 27's `fills_differ` for box `c03`
+  (no fill in the answer, `#b2b2b2` drawn) is a true difference: the Classify
+  DIARRHOEA column is printed grey, and Gemini gave it `#ffffff`.
+- Stand-in run (`white_fills.py` in the session scratchpad, not kept):
+  `tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` through `pydelity.extract`
+  with `styles=True`, `verify=False` and the mock providers, each page's canned
+  answer giving its table cells `#FFFFFF`, `#ffffff`, `#F4B6C2` and null in turn
+  and two boxes `#FFFFFF` and `#D9EAD3`. Both page files hold box fills
+  `[null, "#d9ead3"]`; page 2's 18 cells hold `null, null, "#f4b6c2", null` in
+  turn; neither page file holds `#ffffff`. Page 1 has no table.
+- Instructions and answer formats (`prompt_dump.py` in the session scratchpad,
+  not kept): the extractor's and verifier's instructions, with and without a
+  spelling guide, and the answer and verdict JSON schemas, written by `bd18366`
+  and by this step. With `styles` off, the output is byte-identical. With it on,
+  only the fill sentence of the styles paragraph (four times) and the two answer
+  `fill` descriptions (twice each) change.
+- `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`:
+  615 passed. Doctests in `src`: 124 passed, 1 skipped. `ruff check`,
+  `ruff format --check`, `ty check` over `examples scripts src tests`: passed.
+  `interrogate`: 100%.
+- `scripts/generate_reference_docs.py` in a scratch copy, DEV-017 against this
+  step: `page-json.md` (the four `fill` descriptions), `extraction-checks.md`
+  (the `fills_differ` paragraph and the text-layer paragraph) and
+  `page-break-checks.md` (the same text-layer paragraph) change.
 
 ---
 
@@ -1964,3 +2012,15 @@ and the reference pages in a scratch copy.
   `styles_differ` does, and a cell still counts only lines whose center lies in
   its table's box, as built, so a line matched to a cell but printed outside its
   table measures nothing.
+- For Tester and Reviewer (DEV-018): one false `styles_differ` remains on IMNCI
+  page 27 of `pydelity-output/imnci_styles_openai`, recomputed without model
+  requests. The figure's text holds `DIARRHOEA` twice, first bold italic in
+  `Classify DIARRHOEA` and later bold. The stored bold `DIARRHOEA` line inside
+  the figure matches the figure's text, which the design now lists, and the
+  as-built alignment within that text places it on the first `DIARRHOEA`, so the
+  hint says italic only in the answer. A line whose words a text holds twice can
+  be placed on the wrong copy; the plan does not change the alignment.
+- DEV-018's Gemini result: page 27's `fills_differ` for box `c03` in
+  `pydelity-output/imnci_styles_gemini` is a true difference, also given before
+  this step. The Classify DIARRHOEA column is printed grey (`#b2b2b2`) with
+  white arrows on it, and Gemini gave the box `#ffffff`, now stored as null.

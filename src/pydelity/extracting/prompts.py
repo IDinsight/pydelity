@@ -261,8 +261,9 @@ order, split wherever the style changes, each with its characters and its whole 
 style, so that the pieces' texts joined give the text character for character, \
 spaces and line breaks included. Give a color as #rrggbb, and color null for a \
 stretch in the ordinary text color. Give each table cell's and container's fill, the \
-color printed behind it, as #rrggbb when it differs from the page's background, and \
-null otherwise. Never write a style as a mark in the text. Asterisks, underscores and \
+color printed behind it, as #rrggbb, and null when it is white or the page's \
+background, even for a white cell or container inside a colored one. Never write a \
+style as a mark in the text. Asterisks, underscores and \
 similar characters are printed text, written only where the page prints them."""
 
 # The paragraph on text from the image, for a request that sends no spelling guide.
