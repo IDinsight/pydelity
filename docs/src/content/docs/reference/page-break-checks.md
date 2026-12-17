@@ -69,12 +69,16 @@ Check that no item, entry or container is named twice where once is allowed.
 Check each piece against the rules of its join.
 
 Each join ends and starts in items of the kinds it joins, sets the fields it
-uses and leaves the others null. `continue_text` joins two items of one kind,
-`continue_entry` joins the last or first entry of a list and never starts in an
-entry with its own marker, since a printed number or bullet starts a new entry.
-The table joins keep `repeated_header_rows` and `cell_joins` within the later
-table. `new_entry` starts in a list, and ends in a list or in a text item, for a
-list whose part on the earlier page was extracted as text. `repeat` joins only
+uses and leaves the others null. Both ends of every piece have the same role, so
+a heading carries on only into a heading and is never a list entry. An end in
+page furniture is left to the `furniture` check. `continue_text` joins two items
+of one kind, `continue_entry` joins the last or first entry of a list and never
+starts in an entry with its own marker, since a printed number or bullet starts
+a new entry. The table joins keep `repeated_header_rows` and `cell_joins` within
+the later table. `new_entry` starts in a list, and ends in a list or in a text
+item, for a list whose part on the earlier page was extracted as text. Its
+`level_change` is at most 1, and goes back out no further than the entry it ends
+in sits deep on its page, unless that item opens its page. `repeat` joins only
 cells, and `newline` joins code and cells.
 
 Each continuing cell of a table join names a cell of the earlier table whose
@@ -83,8 +87,20 @@ first row after the repeated header rows. Its text join is null when it has no
 later cell, and no earlier or later cell is named twice. In `merge_split_row`, a
 named later cell's value in `cell_joins` is null.
 
-The failure for a `continue_entry` piece that starts in an entry with its own
-marker is not strict. The others are strict.
+The failures for a `continue_entry` piece that starts in an entry with its own
+marker, and for a `level_change` that goes back out too far, are not strict. The
+others are strict.
+
+### `caption_links`
+
+Check that each caption link joins a caption to tables or figures past the
+break.
+
+A link's caption is an item with role caption on one page, and its items are
+tables or figures on the other page, none of them page furniture, each named
+once. No caption is in two links. These failures are strict. The links are also
+tested against the page files' `caption_of_page` flags, and those failures are
+not strict, since page extraction can be wrong.
 
 ### `furniture`
 
@@ -153,25 +169,27 @@ three characters.
 
 Compare the kept verdict for a break with the verifier's.
 
-When only one verdict says content continues, that is the one difference, and
-when neither does, nothing else is compared. Otherwise the pieces are paired by
-their end, then by their start. Each piece left unpaired is a difference, the
-kept verdict's first, and each pair is compared field by field in the kept
-verdict's order. Continuing cells are paired by their earlier cell, and each one
-whose later cell or text join differs, or that only one verdict names, is a
-difference. Repeated items, markers, containers, boxes in two forms and the
-reason are not compared.
+When only one verdict says content continues, that is the one difference about
+pieces, and when neither does, no piece is compared. Otherwise the pieces are
+paired by their end, then by their start. Each piece left unpaired is a
+difference, the kept verdict's first, and each pair is compared field by field
+in the kept verdict's order. Continuing cells are paired by their earlier cell,
+and each one whose later cell or text join differs, or that only one verdict
+names, is a difference. Caption links are compared whatever `continues` says,
+paired by their caption, and each link only one verdict gives, or whose items
+differ, is a difference after those about pieces. Repeated items, markers,
+containers, boxes in two forms and the reason are not compared.
 
 ### `verdicts_differ`
 
 Each way the verifier's verdict differs from the judge's is a review issue. Its
-`details` hold the `field` that differs, one of `cell_joins`, `continues`,
-`continuing_cells`, `end`, `join`, `piece`, `repeated_header_rows`, `start`,
-`text_join`, each verdict's value as `kept` and `verifier`, the `item` and
-`entry` where the piece ends on the page before the break, null when no piece
-applies, the `cell` of one cell's join, and the `row` and `cell` of one
-continuing cell's cell in the earlier page's table. The verdict file's
-`verification` keeps each difference.
+`details` hold the `field` that differs, one of `caption_links`, `cell_joins`,
+`continues`, `continuing_cells`, `end`, `join`, `level_change`, `piece`,
+`repeated_header_rows`, `start`, `text_join`, each verdict's value as `kept` and
+`verifier`, the `item` and `entry` where the piece ends on the page before the
+break, null when no piece applies, the `cell` of one cell's join, and the `row`
+and `cell` of one continuing cell's cell in the earlier page's table. The
+verdict file's `verification` keeps each difference.
 
 ## Boxes in two forms
 

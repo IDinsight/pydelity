@@ -85,10 +85,12 @@ Check that each caption names the items it captions, and only captions do.
 
 A caption's `caption_of` lists at least one ref and each ref once, and names
 only items on the page that are not captions, so not the caption itself. A table
-or figure printed in parts can have each part named by one caption.
+or figure printed in parts can have each part named by one caption. A caption
+that names a table or figure on the page before or after sets `caption_of_page`
+instead, and lists in `caption_of` only what it also names on its own page.
 
-The failure for a caption that names no item is not strict. The others are
-strict.
+The failure for a caption that names no item on its page and sets no
+`caption_of_page` is not strict. The others are strict.
 
 ## Hints
 

@@ -56,8 +56,8 @@ The result of one check on a verdict for the break.
 - `failures` (list of objects ([`checks[].failures[]`](#checksfailures));
   required): The problems the check found in the verdict. A review issue made
   from a failure on the kept verdict names its item by ID in `item_id`.
-- `name` (one of `ids`, `continues`, `duplicates`, `joins`, `furniture`,
-  `header_rows`, `repeats`, `markers`; required): The check.
+- `name` (one of `ids`, `continues`, `duplicates`, `joins`, `caption_links`,
+  `furniture`, `header_rows`, `repeats`, `markers`; required): The check.
 - `passed` (boolean; required): Whether the verdict passed: `failures` is empty.
 
 ## `hints[]`
@@ -96,8 +96,8 @@ A problem a person should review.
 - `check` (one of `references`, `kinds`, `coverage`, `verdict_joins`, `tree`,
   `order`, `headings`, `navigation`, `plain_versions` or one of `chain_split`,
   `contents_unmatched`, `heading_left_out`, `verdict_not_applied` or one of
-  `ids`, `continues`, `duplicates`, `joins`, `furniture`, `header_rows`,
-  `repeats`, `markers` or `verdicts_differ` or `start_markers` or
+  `ids`, `continues`, `duplicates`, `joins`, `caption_links`, `furniture`,
+  `header_rows`, `repeats`, `markers` or `verdicts_differ` or `start_markers` or
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
   `form_fields`, `text_dropped`, `text_added`, `text_outside_box`,
@@ -151,6 +151,10 @@ A problem a person should review.
 
 A verdict on one break: whether content continues across it, and how.
 
+- `caption_links` (list of objects
+  ([`verdict.caption_links[]`](#verdictcaption_links)); required): Each caption
+  on one page that names a table or figure on the other page. A link joins no
+  text and does not count toward `continues`. Empty when there is none.
 - `containers` (list of objects ([`verdict.containers[]`](#verdictcontainers));
   required): Each bordered or shaded box that continues across the break, also
   when the content inside it starts a new unit on the later page; empty when
@@ -278,6 +282,14 @@ The page-break verification settings a verdict depends on.
 - `max_output_tokens` (integer; required): The most tokens one model answer
   could contain, thinking included.
 
+## `verdict.caption_links[]`
+
+A caption on one page of a break that names tables or figures on the other.
+
+- `caption` (string; required): The ID of the caption item, on either page.
+- `items` (list of strings; required): The IDs of the tables and figures on the
+  other page that the caption names, in reading order.
+
 ## `verdict.containers[]`
 
 A bordered or shaded box that continues across the break.
@@ -328,6 +340,12 @@ A piece of content that carries on from the earlier page to the later page.
   piece starts in a text item, and null for every other join.
 - `later_item` (string; required): The ID of the item where the piece starts on
   the later page.
+- `level_change` (integer or null; required): For `new_entry`, how many levels
+  deeper the later page's first entry sits than the entry the piece ends in on
+  the earlier page, counting a text item the piece ends in as level 0. It is 1
+  for a sub-list under that entry, 0 for the next entry of the same list, and -1
+  or less for an entry that goes back out to a list further out. Null for every
+  other join.
 - `markers` (list of objects
   ([`verdict.pieces[].markers[]`](#verdictpiecesmarkers)); required): Words or
   symbols on the continued unit on the later page that say it continues; empty
