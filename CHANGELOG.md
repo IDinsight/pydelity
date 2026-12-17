@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/IDinsight/pydelity/compare/v0.8.0...v0.9.0) (2026-12-17)
+
+
+### Features
+
+* keep text styles and fills, and run any step on Gemini models ([#48](https://github.com/IDinsight/pydelity/issues/48)) ([a049c22](https://github.com/IDinsight/pydelity/commit/a049c22087c5c2a8c323a85d19eac10aa9e9a4f0))
+
 ## [0.8.0](https://github.com/IDinsight/pydelity/compare/v0.7.1...v0.8.0) (2026-12-16)
 
 
