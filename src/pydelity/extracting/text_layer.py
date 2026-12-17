@@ -16,17 +16,20 @@ its pictures sit, so a hint can list a picture inside a table that no figure ite
 holds. A hint difference never sends an answer back.
 
 On a page whose text layer is readable, the text layer is read a second time for its
-styles, so two more hints can compare them with the answer's. A line's characters are
-bold or italic as their font is, and colored when their color is not alike the page's
-main text color. PyMuPDF also marks characters it finds a drawn line under or through,
-but table rules, box edges and dashed leaders get those marks too, and some
-underlines, such as thin filled rectangles, get none. A character counts as
-underlined or struck through only when a thin drawn line under it, or through it,
-ends within two points of the ends of the text it runs along, and either PyMuPDF
-marks the character so or nothing else is drawn at the line's ends. The page's drawings
-also give its fills, from the filled shapes that do not cover nearly the whole page.
-A shape that is white or the color of the page's background is no fill, but it still
-hides what is drawn behind it, so a white box drawn on a grey box has no fill.
+styles, so two more hints can compare them with the answer's. They are compared only
+when most of the page's characters are drawn on the page. OCR tools write a scan's
+text invisibly over the page image, with no styles, and a scan has no drawn fills, so
+an OCR'd page gets neither hint. A line's characters are bold or italic as their font
+is, and colored when their color is not alike the page's main text color. PyMuPDF
+also marks characters it finds a drawn line under or through, but table rules, box
+edges and dashed leaders get those marks too, and some underlines, such as thin
+filled rectangles, get none. A character counts as underlined or struck through only
+when a thin drawn line under it, or through it, ends within two points of the ends of
+the text it runs along, and either PyMuPDF marks the character so or nothing else is
+drawn at the line's ends. The page's drawings also give its fills, from the filled
+shapes that do not cover nearly the whole page. A shape that is white or the color of
+the page's background is no fill, but it still hides what is drawn behind it, so a
+white box drawn on a grey box has no fill.
 
 Text is compared as overlapping runs of three characters, after Unicode NFKC
 normalization and case folding, keeping only letters, marks and digits. Spaces,
@@ -58,6 +61,10 @@ from pydelity.utils.text import normalize_line
 # The share of a page's area a filled shape must cover to be taken as the page's
 # background rather than a fill.
 _BACKGROUND_SHARE = 0.9
+
+# PyMuPDF's marks for a character drawn on the page, filled or stroked. OCR tools
+# write a scan's text invisibly over the page image, so its characters have neither.
+_DRAWN = pymupdf.mupdf.FZ_STEXT_FILLED | pymupdf.mupdf.FZ_STEXT_STROKED
 
 # The Unicode categories kept for comparison: letters, marks and numbers.
 _KEPT_CATEGORIES = ("L", "M", "N")
@@ -490,6 +497,36 @@ def _main_color(blocks: Iterable[dict[str, Any]]) -> str:
     return f"#{color:06x}"
 
 
+def _mostly_drawn(blocks: Iterable[dict[str, Any]]) -> bool:
+    """Tell whether most of a page's characters are drawn on the page.
+
+    A born-digital page draws its text. A scan with an OCR text layer has its text
+    written invisibly over the page image, so PyMuPDF marks none of it as drawn.
+
+    Parameters
+    ----------
+    blocks
+        The page's text blocks, from ``page.get_text("rawdict")`` read with
+        `_STYLE_FLAGS`, which gives each span's marks in ``char_flags``.
+
+    Returns
+    -------
+    bool
+        Whether more than half of the characters that are not whitespace are in spans
+        PyMuPDF marks as filled or stroked; ``False`` for a page with none.
+    """
+
+    drawn = total = 0
+    for block in blocks:
+        for line in block.get("lines", []):
+            for span in line["spans"]:
+                count = sum(not char["c"].isspace() for char in span["chars"])
+                total += count
+                if span["char_flags"] & _DRAWN:
+                    drawn += count
+    return drawn > total / 2
+
+
 def _ruled_chars(
     chars: Sequence[tuple[dict[str, Any], dict[str, Any]]],
     *,
@@ -572,16 +609,23 @@ def _style_runs(styles: Sequence[_Style]) -> tuple[StyleRun, ...]:
 
 
 def _styled_lines(
-    drawings: Iterable[dict[str, Any]], *, context: PageContext, page: pymupdf.Page
+    blocks: Sequence[dict[str, Any]],
+    *,
+    context: PageContext,
+    drawings: Iterable[dict[str, Any]],
+    page: pymupdf.Page,
 ) -> list["StyledLine"]:
     """Read a page's text-layer lines with their styles, as `read_lines` reads lines.
 
     Parameters
     ----------
-    drawings
-        The page's drawings, from ``page.get_drawings()``.
+    blocks
+        The page's text blocks, from ``page.get_text("rawdict")`` read with
+        `_STYLE_FLAGS`.
     context
         The page's context: its size and rotation.
+    drawings
+        The page's drawings, from ``page.get_drawings()``.
     page
         The page.
 
@@ -593,7 +637,6 @@ def _styled_lines(
         box equal those of a line already read left out.
     """
 
-    blocks = page.get_text("rawdict", flags=_STYLE_FLAGS)["blocks"]
     main = _main_color(blocks)
     drawn = _drawn_lines(drawings)
     lines: list[StyledLine] = []
@@ -695,8 +738,7 @@ class PageText:
 
     fills: tuple[DrawnFill, ...]
     """The shapes filled behind the page's text and boxes, from its drawings; empty
-    unless the run extracts styles and fills and the page's text layer is
-    readable."""
+    unless the page was measured (``measured``)."""
 
     furniture: Mapping[str, tuple[tuple[int, ...], ...]]
     """Where the page furniture the survey found sits on the upright image's grid:
@@ -711,10 +753,15 @@ class PageText:
     lines: tuple[StoredLine, ...]
     """The page's text-layer lines with their grid boxes, from `read_lines`."""
 
+    measured: bool
+    """Whether the page's styles and fills were measured. They are when the run
+    extracts styles and fills, the page's text layer is readable and most of its
+    characters are drawn on the page. A scan with an OCR text layer has its text
+    written invisibly, so it is not measured."""
+
     styled_lines: tuple[StyledLine, ...]
     """The page's text-layer lines with their grid boxes and styles, read apart from
-    ``lines``; empty unless the run extracts styles and fills and the page's text
-    layer is readable."""
+    ``lines``; empty unless the page was measured (``measured``)."""
 
 
 def comparison_form(text: str) -> str:
@@ -824,8 +871,10 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
     text is only ever matched with stored text. Each image placement whose shorter
     side is at least 18 points is kept. When the run extracts styles and fills and
     the page's text layer is readable, that is when ``text_quality`` is ``good``, its
-    lines are also read with their styles and its drawings give its fills. Run it on
-    the PyMuPDF worker
+    lines are read again with their styles. When most of the page's characters are
+    drawn on the page, those styled lines are kept and the page's drawings give its
+    fills. A scan with an OCR text layer has its text written invisibly, so it keeps
+    neither. Run it on the PyMuPDF worker
     (`pydelity.extracting.rendering.PdfWorker.call`).
 
     Parameters
@@ -840,7 +889,7 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
     -------
     PageText
         The page's lines, the grid boxes of its furniture lines and of its images,
-        and its styled lines and fills.
+        whether its styles and fills were measured, and its styled lines and fills.
     """
 
     wanted = {
@@ -872,15 +921,23 @@ def read_page_text(document: pymupdf.Document, *, context: PageContext) -> PageT
         ):
             continue
         images.append(_grid_box(rect, context=context, page=page))
-    measured = context.styles and context.text_quality == "good"
+    blocks = (
+        page.get_text("rawdict", flags=_STYLE_FLAGS)["blocks"]
+        if context.styles and context.text_quality == "good"
+        else []
+    )
+    measured = _mostly_drawn(blocks)
     drawings = page.get_drawings() if measured else []
     return PageText(
         fills=tuple(_fills(drawings, context=context, page=page)),
         furniture={line_id: tuple(boxes) for line_id, boxes in furniture.items()},
         images=tuple(images),
         lines=tuple(read_lines(document, context=context)),
+        measured=measured,
         styled_lines=tuple(
-            _styled_lines(drawings, context=context, page=page) if measured else ()
+            _styled_lines(blocks, context=context, drawings=drawings, page=page)
+            if measured
+            else ()
         ),
     )
 

@@ -7,7 +7,7 @@ Cycle: keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec
 
 `Cycle`: `keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION`
 `Current Increment`: `NONE`
 
 ## Implementation Contract
@@ -1928,7 +1928,7 @@ this step's change to `src/pydelity/styles.py`).
 
 ### DEV-022 — OCR'd scans get no style or fill hints
 
-`Status`: `PENDING` `Depends On`: `DEV-021` `Acceptance`: `AC-006`
+`Status`: `DONE` `Depends On`: `DEV-021` `Acceptance`: `AC-006`
 
 **Goal**
 
@@ -1978,6 +1978,70 @@ hints; no model requests.
 The scratch runs above; full test suite, doctests, `ruff`, `ty`, `interrogate`,
 and the reference pages in a scratch copy. Tests that build `PageText` need
 `measured` and fail until Tester gives it (see Plan Notes).
+
+Evidence (2026-12-16, working directory the repository root, on `4effed4` plus
+DEV-021's change and this step's changes to
+`src/pydelity/extracting/text_layer.py` and
+`src/pydelity/extracting/validators.py`).
+
+- Changes: `_DRAWN` is `FZ_STEXT_FILLED | FZ_STEXT_STROKED`, with a comment.
+  `_mostly_drawn(blocks)` counts the characters that are not whitespace and
+  those in spans marked `_DRAWN`, and gives whether more than half are drawn
+  (`False` for a page with none). `read_page_text` reads the blocks with
+  `_STYLE_FLAGS` once when styles are on and the text quality is `good` (no
+  blocks otherwise), sets `measured` from `_mostly_drawn`, and reads drawings,
+  styled lines and fills only when measured. `_styled_lines(blocks, *, context,
+  drawings, page)` takes those blocks. `PageText.measured` sits between `lines`
+  and `styled_lines`. `check_styles_differ` and `check_fills_differ` return
+  nothing when `page_text.measured` is false, before `comparison_status`. The
+  module docstring, `read_page_text`'s, the three `PageText` field docstrings
+  and both hints' docstrings say so.
+- Scratch run (`ocr_pages.py` in the session scratchpad, not kept), no model
+  requests, about 3 seconds. It builds two OCR'd copies of IMNCI page 27: the
+  page rendered at 150 dpi with each stored span written over it in render mode
+  3 (Helvetica), and the page rendered at 300 dpi and OCR'd by the local
+  tesseract through PyMuPDF's `pdfocr_tobytes`. It also OCRs pages 20 and 40
+  with tesseract. Page 27's answer is rebuilt from
+  `pydelity-output/imnci_styles_anthropic/pages/0026.json` (10 items, 5 with
+  styles, 19 cells and boxes with a fill, runs turned back to pieces); pages 20
+  and 40 use `pydelity-output/imnci_gemini`'s page files. Each page is read with
+  its saved context (styles on, quality `good`).
+
+  | Page | Drawn characters | Before: hints | After: `measured`, styled lines, fills, hints |
+  | --- | --- | --- | --- |
+  | 27 born-digital | 1,991 of 1,991 | none | true, 101, 32, none |
+  | 27 render mode 3 | 0 of 1,991 | 9 `styles_differ`, 4 `fills_differ` (`compared`) | false, 0, 0, none |
+  | 27 tesseract | 0 of 500 | none (`text_layer_mismatch`) | false, 0, 0, none |
+  | 20 born-digital | 1,606 of 1,606 | 1 `fills_differ` | true, 76, 37, the same 1 `fills_differ` |
+  | 20 tesseract | 0 of 1,443 | 10 `styles_differ`, 1 `fills_differ` (`compared`) | false, 0, 0, none |
+  | 40 born-digital | 12 of 12 | none | true, 3, 0, none |
+  | 40 tesseract | 0 of 10 | none | false, 0, 0, none |
+
+  Page 20's remaining `fills_differ` (box `c03`, no fill in the answer, `#b2b2b2`
+  drawn) is a true difference: the Classify column is printed grey and the
+  `imnci_gemini` answer gave it `#ffffff`, as DEV-018 found on page 27.
+- Sweep (`near_black.py runs`, as in DEV-021, now also saving `measured`), all
+  1,444 pages of the 11 PDFs in `data/` and the 11 fixture PDFs, styles on and
+  quality `good`, about 57 seconds: 1,292 pages measured, 152 not. None of the
+  152 has a character that is not whitespace. Against DEV-021's sweep, every
+  page's main color, styled lines and runs are identical. One page changes: a
+  `caps_english_hl_grade_3_fs.pdf` page with no text loses its 2 fills, since a
+  page with no characters is not measured. A real run gives such a page quality
+  `none`, which was never measured.
+- `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`:
+  583 passed, 10 failed, 28 errors. All 38 are
+  `TypeError: PageText.__init__() missing 1 required positional argument: 'measured'`
+  from the 11 `PageText(...)` constructions in tests (see Plan Notes). The same
+  suite in a scratch copy of `tests/`, with `measured=True` added to each of the
+  11 constructions and the repository's `src`, gives 618 passed.
+- Doctests in `src`: 124 passed, 1 skipped. `ruff check`, `ruff format --check`
+  (155 files) and `interrogate` (100%) pass. `ty check examples scripts src tests`
+  gives 11 diagnostics, each `missing-argument` for `measured` at one of those 11
+  constructions; on the scratch copy it passes.
+- `scripts/generate_reference_docs.py` in a scratch copy, DEV-021 against this
+  step: `extraction-checks.md` (the `styles_differ` and `fills_differ`
+  paragraphs and the text-layer paragraph) and `page-break-checks.md` (the same
+  text-layer paragraph) change.
 
 ---
 
@@ -2317,3 +2381,21 @@ and the reference pages in a scratch copy. Tests that build `PageText` need
   `no_page_text`, `test_validators.py`, `test_text_layer.py`,
   `test_extraction.py`) needs `measured`, and the hint tests that expect
   `styles_differ` or `fills_differ` need `measured=True`.
+- Fifth handoff to Tester, in the rerun for recovery frame 1 (Architect's, for
+  Reviewer's
+  `.standards/docs/reviews/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec/implementation.md#F-001`
+  and
+  `.standards/docs/reviews/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec/implementation.md#F-002`).
+  DEV-021 and DEV-022 are `DONE` on `4effed4` plus their uncommitted changes to
+  `src/pydelity/styles.py`, `src/pydelity/extracting/text_layer.py` and
+  `src/pydelity/extracting/validators.py`, with evidence under each step.
+  DEV-001 to DEV-020 are unchanged. Tester's gate is the frame's
+  `RerunThrough`, so Tester pops frame 1 and resumes `REVIEWING_IMPLEMENTATION`.
+  The 11 `PageText(...)` constructions in tests need `measured` (38 tests fail
+  and `ty` reports 11 diagnostics until then). The design's new technical
+  acceptance criteria for `AC-006` are the near-black rule on `gpf_reading` and
+  empty hints on a mostly invisible page; `ocr_pages.py`'s render-mode-3 page is
+  one way to build such a page without an OCR engine. No real run is needed for
+  build step 13, as the design says. Known limits from earlier handoffs stand:
+  the false `styles_differ` on IMNCI page 27 (`imnci_styles_openai`) and page 53
+  (`imnci_gemini`) from the as-built matcher.

@@ -2451,18 +2451,19 @@ def check_fills_differ(
 ) -> list[CheckFailure]:
     """Find table cells and boxes whose fill differs from the page's drawn fills.
 
-    This is a hint. It runs only when `comparison_status` is ``compared``. Each stored
-    line is matched with one answer text at most, as `styles_differ` matches lines, so
-    a line printed in several cells of one table is matched with none of them. A
-    table cell is compared with the fill drawn behind the lines matched with it inside
-    the table, the smallest filled shape that holds each line's center. A cell whose
-    lines sit on a fill behind the whole table is not compared, since that fill
-    belongs to the table or its box. A box is compared with the smallest filled shape
-    that covers at least half of it. White, the page's background and shapes that
-    cover nearly the whole page are never fills, in the answer or on the page. A
-    white shape still hides what is drawn behind it, so a white box drawn on a grey
-    box has no fill. A cell or box differs when only one side has a fill, or when the
-    two colors are not alike.
+    This is a hint. It runs only on a page whose styles and fills were measured, which
+    leaves out a scan with an OCR text layer, and when `comparison_status` is
+    ``compared``. Each stored line is matched with one answer text at most, as
+    `styles_differ` matches lines, so a line printed in several cells of one table is
+    matched with none of them. A table cell is compared with the fill drawn behind the
+    lines matched with it inside the table, the smallest filled shape that holds each
+    line's center. A cell whose lines sit on a fill behind the whole table is not
+    compared, since that fill belongs to the table or its box. A box is compared with
+    the smallest filled shape that covers at least half of it. White, the page's
+    background and shapes that cover nearly the whole page are never fills, in the
+    answer or on the page. A white shape still hides what is drawn behind it, so a
+    white box drawn on a grey box has no fill. A cell or box differs when only one side
+    has a fill, or when the two colors are not alike.
 
     Parameters
     ----------
@@ -2471,7 +2472,8 @@ def check_fills_differ(
     context
         The page's context, for its text quality.
     page_text
-        The page's text layer, with its styled lines and drawn fills.
+        The page's text layer, with whether it was measured, its styled lines and its
+        drawn fills.
 
     Returns
     -------
@@ -2480,7 +2482,10 @@ def check_fills_differ(
         differs, then one per box whose fill differs, in the answer's order.
     """
 
-    if comparison_status(answer, context, page_text.lines) != "compared":
+    if (
+        not page_text.measured
+        or comparison_status(answer, context, page_text.lines) != "compared"
+    ):
         return []
     texts = _answer_texts(answer)
     matched: defaultdict[int, list[StyledLine]] = defaultdict(list)
@@ -2851,11 +2856,12 @@ def check_styles_differ(
 ) -> list[CheckFailure]:
     """Find stretches of the answer's text styled otherwise than in the text layer.
 
-    This is a hint. It runs only when `comparison_status` is ``compared``. Each stored
-    line is matched with one answer text at most. That text holds the largest share
-    of the line's runs of three characters, at least half, and of the texts with that
-    share, its item's box lies nearest the line. A line that two or more texts hold
-    equally well, with equally near boxes, is not compared.
+    This is a hint. It runs only on a page whose styles and fills were measured, which
+    leaves out a scan with an OCR text layer, and when `comparison_status` is
+    ``compared``. Each stored line is matched with one answer text at most. That text
+    holds the largest share of the line's runs of three characters, at least half, and
+    of the texts with that share, its item's box lies nearest the line. A line that two
+    or more texts hold equally well, with equally near boxes, is not compared.
     Where the line and its text agree, the bold, italic, underline, strikethrough and
     color of each letter, mark and digit are compared. Spaces and punctuation are not
     compared. Two colors differ when only one side has a color or the two are not
@@ -2871,7 +2877,7 @@ def check_styles_differ(
     context
         The page's context, for its text quality.
     page_text
-        The page's text layer, with its styled lines.
+        The page's text layer, with whether it was measured and its styled lines.
 
     Returns
     -------
@@ -2880,7 +2886,10 @@ def check_styles_differ(
         differs and how, in the answer's order.
     """
 
-    if comparison_status(answer, context, page_text.lines) != "compared":
+    if (
+        not page_text.measured
+        or comparison_status(answer, context, page_text.lines) != "compared"
+    ):
         return []
     texts = _answer_texts(answer)
     found: list[dict[int, list[_Difference]]] = [{} for _ in texts]
