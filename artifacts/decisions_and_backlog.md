@@ -6,7 +6,8 @@ choice was made, what was rejected, and rules for future work. How pydelity
 behaves today is in the code and the docs, and earlier versions of this file are
 in git history.
 
-Add to **Postponed work** whenever work moves out of a cycle.
+Add to **Open issues** when a real run shows a problem that is not fixed yet,
+and to **Postponed work** whenever work moves out of a cycle.
 
 ## Rules and decisions
 
@@ -283,6 +284,52 @@ The user's choices from 2026-12-15 to 2026-12-16, for issue 15:
   Progression logic; generating KG config from a pydelity schema; splitting or a
   chunked survey for PDFs a provider rejects as too large; a hosted service, a
   web UI beyond the HTML report, telemetry and other Level 4 features.
+
+## Open issues
+
+Problems seen in real runs that are not fixed yet. Each item names the step that
+would pick it up. None is scheduled.
+
+- **Section titles that also name a table (page extraction and assembly's
+  outline).** In the run on `data/machakos_county_2026_cfsp.pdf`, page
+  extraction labeled the titles of Annex I to III (page indexes 106 to 108) as
+  captions of the table under each. Annex VI to VIII (page indexes 123 to 125)
+  have the same layout, a title and then one table or figure, and came out as
+  headings. The page prompt calls a line that names a nearby item a caption and
+  a line that organizes the page a heading. It has no rule for a title that does
+  both, so the model labeled them both ways in one run. The outline receives
+  only heading units, so it left Annex I to III out even though the contents
+  page lists them. Their tables sit under "4.5 Adherence to Fiscal
+  Responsibilities" in `document.json`. A sub-title went the same way. Annex
+  IV's "ii. Development Expenditure" (page index 113) came out as a heading, and
+  Annex V's "Development Expenditure" (page index 118) as a caption, so Annex
+  V's development table sits under "i. Recurrent Expenditure". The domain
+  schema's notes place content by section, so they carry these wrong sections
+  forward. An extraction instruction can fix one document. A general fix needs a
+  rule for these titles in the page prompt. Letting the outline take a caption
+  that the contents page lists would catch Annex I to III but not Annex V's
+  sub-title, which the contents page does not list.
+- **A caption on one page and its figure on the next (page extraction and
+  page-break verification).** In the same run, Figure 2's title is the last line
+  of page index 17, and its chart is at the top of page index 18. A caption's
+  `caption_of` can name only items on its own page, and no page-break join links
+  a caption to a figure. In `document.json` the title became an ordinary text
+  unit with no link to the chart, and the chart's only caption is its source
+  line. Projection put them back together in this run. `domain.json` holds the
+  title, the chart and the source line in one figure block, with the title as
+  its caption. That came from the projection model's own reading, since nothing
+  in `document.json` links them, so another run or another document may not get
+  it back. A table whose title ends the page before it is the same case.
+- **A sub-list whose lead-in ends the page before (page extraction and
+  page-break verification).** In the same run, entry 10 of the numbered
+  paragraphs ends page index 9 with the lead-in "Specifically, the County Fiscal
+  Strategy Paper desires to;". Its sub-list, i. to iv., opens page index 10.
+  Page extraction gave the sub-list level 0, since its parent entry is not on
+  that page. The break verdict was right that no text carries on, but neither
+  list join can nest the sub-list. `continue_entry` joins text, and `new_entry`
+  would add i. to iv. as siblings of entry 10. So the sub-list stays a separate
+  list. Nesting it would need a join that puts a list under the last entry
+  before the break, with its levels shifted.
 
 ## Postponed work
 
