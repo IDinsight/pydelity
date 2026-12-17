@@ -19,9 +19,11 @@ On a page whose text layer is readable, the text layer is read a second time for
 styles, so two more hints can compare them with the answer's. A line's characters are
 bold or italic as their font is, and colored when their color is not alike the page's
 main text color. PyMuPDF also marks characters it finds a drawn line under or through,
-but table rules, box edges and dashed leaders get those marks too. A character counts
-as underlined or struck through only when a thin drawn line under it, or through it,
-ends within two points of the ends of the text it runs along. The page's drawings
+but table rules, box edges and dashed leaders get those marks too, and some
+underlines, such as thin filled rectangles, get none. A character counts as
+underlined or struck through only when a thin drawn line under it, or through it,
+ends within two points of the ends of the text it runs along, and either PyMuPDF
+marks the character so or nothing else is drawn at the line's ends. The page's drawings
 also give its fills, from the filled shapes that do not cover nearly the whole page.
 A shape that is white or the color of the page's background is no fill, but it still
 hides what is drawn behind it, so a white box drawn on a grey box has no fill.
@@ -33,8 +35,10 @@ compare the same way as others, and no word list or tokenizer is needed.
 """
 
 # Standard Library
+import math
 import unicodedata
 
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -66,6 +70,11 @@ _LINE_END_REACH = 2
 # The thickest a drawn shape may be, in points, to count as a line under or through
 # text rather than a fill.
 _LINE_THICKNESS = 2.5
+
+# How far, in points, the end of another drawn segment or the corner of another shape
+# may lie from either end of a drawn line before the line no longer counts as drawn
+# alone. A table rule or a box edge meets other drawings at its ends.
+_LONE_END_REACH = 1.5
 
 # The shorter side, in points on the displayed page, an image placement needs to
 # count as a picture. Smaller images are taken as icons, bullets, checkboxes or parts
@@ -197,14 +206,54 @@ def _continues(previous: dict[str, Any], line: dict[str, Any]) -> bool:
     )
 
 
+def _alone(
+    ends: Sequence[tuple[float, float]],
+    *,
+    own: int,
+    points: Sequence[tuple[float, float, int]],
+    xs: Sequence[float],
+) -> bool:
+    """Tell whether nothing else is drawn at the ends of a drawn line.
+
+    Parameters
+    ----------
+    ends
+        The line's two ends, as x and y on the unrotated page, in points.
+    own
+        The number of the drawn item the line is, whose own points are left out.
+    points
+        Every drawn segment end and shape corner on the page, as x, y and the number
+        of its item, sorted by x.
+    xs
+        The x of each of ``points``, in the same order.
+
+    Returns
+    -------
+    bool
+        Whether no point of another item lies within `_LONE_END_REACH` points of
+        either end.
+    """
+
+    for x, y in ends:
+        first = bisect_left(xs, x - _LONE_END_REACH)
+        last = bisect_right(xs, x + _LONE_END_REACH)
+        for point_x, point_y, item in points[first:last]:
+            near = math.hypot(point_x - x, point_y - y) <= _LONE_END_REACH
+            if item != own and near:
+                return False
+    return True
+
+
 def _drawn_lines(
     drawings: Iterable[dict[str, Any]],
-) -> list[tuple[float, float, float]]:
+) -> list[tuple[float, float, float, bool]]:
     """Find the thin lines drawn across a page, which can underline or strike text.
 
     A line counts when it is a stroked segment whose ends differ in height by at most
     `_LINE_THICKNESS` points, or a rectangle or four-sided shape at most that high and
-    wider than it is high.
+    wider than it is high. A line is drawn alone when no end of another drawn segment
+    or curve and no corner of another rectangle or four-sided shape lies within
+    `_LONE_END_REACH` points of either of its ends.
 
     Parameters
     ----------
@@ -213,23 +262,40 @@ def _drawn_lines(
 
     Returns
     -------
-    list[tuple[float, float, float]]
-        Each line's left end, right end and height on the unrotated page, in points.
+    list[tuple[float, float, float, bool]]
+        Each line's left end, right end and height on the unrotated page, in points,
+        and whether it is drawn alone.
     """
 
-    lines = []
-    for drawing in drawings:
-        for item in drawing["items"]:
-            if item[0] == "l":
-                start, end = item[1], item[2]
-                if abs(start.y - end.y) <= _LINE_THICKNESS:
-                    xs = sorted((start.x, end.x))
-                    lines.append((xs[0], xs[1], (start.y + end.y) / 2))
-            elif item[0] in {"qu", "re"}:
-                rect = item[1].rect if item[0] == "qu" else item[1]
-                if rect.height <= _LINE_THICKNESS and rect.width > rect.height:
-                    lines.append((rect.x0, rect.x1, (rect.y0 + rect.y1) / 2))
-    return lines
+    found = []
+    points = []
+    items = (item for drawing in drawings for item in drawing["items"])
+    for number, item in enumerate(items):
+        if item[0] == "l":
+            start, end = item[1], item[2]
+            points += [(start.x, start.y, number), (end.x, end.y, number)]
+            if abs(start.y - end.y) <= _LINE_THICKNESS:
+                xs = sorted((start.x, end.x))
+                found.append((xs[0], xs[1], (start.y + end.y) / 2, number))
+        elif item[0] == "c":
+            points += [(item[1].x, item[1].y, number), (item[4].x, item[4].y, number)]
+        elif item[0] in {"qu", "re"}:
+            corners = item[1] if item[0] == "qu" else item[1].quad
+            points += [(corner.x, corner.y, number) for corner in corners]
+            rect = corners.rect
+            if rect.height <= _LINE_THICKNESS and rect.width > rect.height:
+                found.append((rect.x0, rect.x1, (rect.y0 + rect.y1) / 2, number))
+    points.sort()
+    xs = [x for x, _, _ in points]
+    return [
+        (
+            left,
+            right,
+            y,
+            _alone(((left, y), (right, y)), own=number, points=points, xs=xs),
+        )
+        for left, right, y, number in found
+    ]
 
 
 def _fills(
@@ -347,13 +413,16 @@ def _guide_line(text: str) -> str:
 
 
 def _line_styles(
-    line: dict[str, Any], *, drawn: Sequence[tuple[float, float, float]], main: str
+    line: dict[str, Any],
+    *,
+    drawn: Sequence[tuple[float, float, float, bool]],
+    main: str,
 ) -> tuple[str, list[_Style]]:
     """Read a stored line's text and the style of each of its characters.
 
-    A character is underlined or struck through only when PyMuPDF marks its span so
-    and `_ruled_chars` finds the drawn line, which it looks for only on lines that run
-    left to right on the unrotated page.
+    A character is underlined or struck through only when `_ruled_chars` finds a
+    drawn line under it or through it, which it looks for only on lines that run left
+    to right on the unrotated page.
 
     Parameters
     ----------
@@ -375,8 +444,8 @@ def _line_styles(
     x0, y0, x1, y1 = line["bbox"]
     height = y1 - y0
     near = [
-        (left, right, y)
-        for left, right, y in drawn
+        (left, right, y, alone)
+        for left, right, y, alone in drawn
         if across and y0 - height <= y <= y1 + height and left < x1 and right > x0
     ]
     underlined = _ruled_chars(chars, band=_UNDERLINE_BAND, drawn=near, mark=_UNDERLINED)
@@ -425,7 +494,7 @@ def _ruled_chars(
     chars: Sequence[tuple[dict[str, Any], dict[str, Any]]],
     *,
     band: tuple[float, float],
-    drawn: Iterable[tuple[float, float, float]],
+    drawn: Iterable[tuple[float, float, float, bool]],
     mark: int,
 ) -> set[int]:
     """Find the characters of a line that a drawn line underlines or strikes through.
@@ -433,8 +502,10 @@ def _ruled_chars(
     A drawn line runs along the characters of the line whose centers lie between its
     ends, leaving out whitespace. It counts only when each of its ends lies within
     `_LINE_END_REACH` points of the ends of those characters. Then each character
-    from the first of them to the last, whitespace between them included, whose span
-    PyMuPDF marked and whose baseline puts the drawn line inside the band is ruled.
+    from the first of them to the last, whitespace between them included, whose
+    baseline puts the drawn line inside the band is ruled, when PyMuPDF marked its
+    span or the drawn line is drawn alone. PyMuPDF leaves some underlines unmarked,
+    such as thin filled rectangles.
 
     Parameters
     ----------
@@ -455,7 +526,7 @@ def _ruled_chars(
     """
 
     ruled = set()
-    for left, right, y in drawn:
+    for left, right, y, alone in drawn:
         along = [
             index
             for index, (char, _) in enumerate(chars)
@@ -470,7 +541,7 @@ def _ruled_chars(
             continue
         for index in range(along[0], along[-1] + 1):
             span = chars[index][1]
-            if span["char_flags"] & mark and span["size"] > 0:
+            if (alone or span["char_flags"] & mark) and span["size"] > 0:
                 below = (y - span["origin"][1]) / span["size"]
                 if band[0] <= below <= band[1]:
                     ruled.add(index)

@@ -2860,7 +2860,9 @@ def check_styles_differ(
     color of each letter, mark and digit are compared. Spaces and punctuation are not
     compared. Two colors differ when only one side has a color or the two are not
     alike. A stored character counts as underlined or struck through only when a
-    drawn line under it or through it ends near the ends of the text it runs along.
+    drawn line under it or through it ends near the ends of the text it runs along,
+    and either PyMuPDF marks the character so or nothing else is drawn at the drawn
+    line's ends.
 
     Parameters
     ----------

@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-019 (underlines PyMuPDF leaves unmarked)?`
+`Continue with DEV-020 (streamed requests with 128,000 output tokens)?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

@@ -1663,7 +1663,7 @@ this step's changes to `src/pydelity/styles.py` and, under
 
 ### DEV-019 — Underlines PyMuPDF leaves unmarked
 
-`Status`: `PENDING` `Depends On`: `DEV-007` `Acceptance`: `AC-006`
+`Status`: `DONE` `Depends On`: `DEV-007` `Acceptance`: `AC-006`
 
 **Goal**
 
@@ -1698,6 +1698,52 @@ recomputed from `pydelity-output/imnci_gemini`'s page files; no spending.
 The scratch run above, with every changed stretch checked against the rendered
 page; full test suite, doctests, `ruff`, `ty`, `interrogate`, and the reference
 pages in a scratch copy.
+
+Evidence (2026-12-16, working directory the repository root, on `e8bb06f` plus
+DEV-018's changes and this step's changes to
+`src/pydelity/extracting/text_layer.py` and the `check_styles_differ` docstring
+in `src/pydelity/extracting/validators.py`).
+
+- Changes: `_drawn_lines` also collects the ends of every drawn segment and
+  curve and the corners of every rectangle and four-sided shape, each with the
+  number of its drawn item, and gives each thin line a fourth value, whether it
+  is drawn alone. `_alone` tells, with the points sorted by x, whether a point
+  of another item lies within `_LONE_END_REACH` (1.5 points) of either end of
+  the line; the line's own item is left out, not its whole drawing, so a table
+  rule drawn in one path with the rules it meets still meets their ends.
+  `_ruled_chars` rules a character in the band when its span is marked or the
+  line is drawn alone. The band and `_LINE_END_REACH` rules are unchanged. The
+  module docstring and those of `_drawn_lines`, `_line_styles`, `_ruled_chars`
+  and `check_styles_differ` follow.
+- Scratch run (`ruled_stretches.py` in the session scratchpad, not kept: reads
+  every page with `read_page_text`, styles on, and prints each underlined or
+  struck stretch with its line), `data/imnci.pdf`, `data/mobayes.pdf`,
+  `data/gpf_math.pdf` and `data/cfsp_2026.pdf`, no model requests, about 13
+  seconds before and after. Before: 1,220 stretches (IMNCI 27, mobayes 16,
+  gpf_math 1,173, cfsp_2026 4), no strikethrough. After: 1,229, and the only
+  change is 9 added underlines, 8 on IMNCI page 53 (`in months & times per day`,
+  three `enriched`, `Enrich the food by adding some oil or butter every time`,
+  `Infant formula:` and `Cow’s milk`) and
+  `OUTPATIENT MANAGEMENT OF UNCOMPLICATED SAM` on page 82. Each is underlined on
+  the page rendered at 110 dpi. No stretch is lost on gpf_math or cfsp_2026, and
+  mobayes and IMNCI page 50 gain none. Mobayes keeps the marked stretches it had
+  before on pages 1, 8, 19, 28, 29 and 35.
+- Hints of IMNCI pages 53 and 82 recomputed from `pydelity-output/imnci_gemini`
+  (`page_hints.py`, as in DEV-017). Before: page 53 has four false
+  `styles_differ` (items `010`, `015`, `019` and `022`: the answer's correct
+  underlines on `enriched`, `Enrich the food…`, `Infant formula` and
+  `Cow’s milk`), page 82 one (the title). After: those five are gone. Page 53
+  gains one false `styles_differ` from the matcher, not the underline rule (see
+  Plan Notes). Page 82's `fills_differ` for box `c01` (`#f2f2f2` in the answer,
+  no drawn fill: the box is white inside a grey frame) is there before and
+  after.
+- `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`:
+  615 passed. Doctests in `src`: 124 passed, 1 skipped. `ruff check`,
+  `ruff format --check`, `ty check` over `examples scripts src tests`: passed.
+  `interrogate`: 100%.
+- `scripts/generate_reference_docs.py` in a scratch copy, DEV-018 against this
+  step: `extraction-checks.md` (the text-layer paragraph and the `styles_differ`
+  paragraph) and `page-break-checks.md` (the same text-layer paragraph) change.
 
 ---
 
@@ -2024,3 +2070,15 @@ and the reference pages in a scratch copy.
   `pydelity-output/imnci_styles_gemini` is a true difference, also given before
   this step. The Classify DIARRHOEA column is printed grey (`#b2b2b2`) with
   white arrows on it, and Gemini gave the box `#ffffff`, now stored as null.
+- For Tester and Reviewer (DEV-019): one false `styles_differ` appears on IMNCI
+  page 53 of `pydelity-output/imnci_gemini` once the header's underline is
+  measured. The stored line `in months & times per day` runs across two header
+  cells, `Age\nin months` and `Approx. amount\n& times per day`, and neither
+  holds half its runs of three characters. Entry 10 of item `010`,
+  `Give Vitamin A supplements from the age of 6 months, 2 times per year.`,
+  holds 10 of its 17, so the line is matched there and the hint says `months`
+  and `times per` are underlined in the text layer but not in the answer. The
+  header is underlined and the model left it plain, so the measurement is right
+  and the text it is matched with is wrong. A short line split across cells can
+  match an unrelated text that shares half its words; the plan does not change
+  the matcher.
