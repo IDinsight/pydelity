@@ -117,7 +117,9 @@ def no_page_text() -> PageText:
         An empty text layer, for checks that do not read it.
     """
 
-    return PageText(fills=(), furniture={}, images=(), lines=(), styled_lines=())
+    return PageText(
+        fills=(), furniture={}, images=(), lines=(), measured=False, styled_lines=()
+    )
 
 
 @pytest.fixture

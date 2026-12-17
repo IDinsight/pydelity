@@ -12,31 +12,29 @@ Cycle: keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec
 ## Assessed Inputs
 
 - Scope `77ed595c720b` (unchanged since the first pass), architecture
-  `9544bff418f1` (Architect's revision `bd18366` for F-2 and F-3: one matcher,
-  white as no fill, underlines PyMuPDF leaves unmarked, and 128,000 streamed
-  output tokens for the survey, page extraction and translation), development
-  plan `e8aa32910a08` (`COMPLETE`, DEV-001 to DEV-020 `DONE`, cadence
-  `AFTER_IMPLEMENTATION`), `.standards/CONTEXT.md` `02d99ef5a6ef`,
-  `artifacts/decisions_and_backlog.md` `ce4639cf9861` (git blob hashes, first
-  12 characters). Current acceptance set: `AC-002` to `AC-033`, `AC-035` to
-  `AC-039`; `AC-001` and `AC-034` are retired.
-- Implementation: `cbe0a23`. Active change: every commit from `38f6d77` to
-  `a5ad987`, then `bf90ed7` (F-1), then build step 12: `e8bb06f`
-  (`extracting/validators.py`), `bdc9912` (`styles.py`, and under
-  `extracting/` `extraction.py`, `prompts.py`, `schemas.py`, `text_layer.py`,
-  `validators.py`), `7ffd9d8` (`extracting/text_layer.py`,
-  `extracting/validators.py` docstring), `cbe0a23` (`config/schemas.py`,
-  `providers/factory.py`, `assembling/llm.py`, `extracting/llm.py`,
-  `surveying/llm.py`, `examples/config.json`, `examples/config.yaml`). No
-  change to `pyproject.toml`, `uv.lock`, `scripts/`, `justfile` or CI since
-  `bf90ed7`.
-- Tests: Tester changes committed in `9aa7adb` and `f472467` (the AC-037 `[off]`
-  row). Uncommitted Tester changes in this reconciliation, by blob hash:
-  `assembling/test_assembly.py` `ce639367b6d1`, `assembling/test_reruns.py`
-  `1b8f62455aa8`, `costs/test_budget.py` `1fdca7ec007a`,
-  `extracting/test_extraction.py` `319f98ce1d3e`,
-  `extracting/test_text_layer.py` `107e516e0dc8`,
-  `extracting/test_validators.py` `4e58583c703b` (all under `tests/pydelity/`).
+  `bf2ca8bef541` (Architect's revision `4effed4` for
+  `.standards/docs/reviews/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec/implementation.md#F-001` and `.standards/docs/reviews/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec/implementation.md#F-002`:
+  near-black colors alike, and no style or fill hints on a page that is not
+  mostly drawn), development plan `2b51e50adf5c` (`COMPLETE`, DEV-001 to DEV-022
+  `DONE`, cadence `AFTER_IMPLEMENTATION`), implementation review
+  `37a8986cd300` (`BLOCKED`, both findings open), `.standards/CONTEXT.md`
+  `02d99ef5a6ef`, `artifacts/decisions_and_backlog.md` `ce4639cf9861` (git blob
+  hashes, first 12 characters). Current acceptance set: `AC-002` to `AC-033`,
+  `AC-035` to `AC-039`; `AC-001` and `AC-034` are retired. The acceptance set
+  is unchanged.
+- Implementation: `572ec7c`. Active change: every commit from `38f6d77` to
+  `a5ad987`, then `bf90ed7` (F-1), then build step 12 (`e8bb06f`, `bdc9912`,
+  `7ffd9d8`, `cbe0a23`), then build step 13: `8f054fb` (`styles.py`:
+  `_NEAR_BLACK`, `colors_alike`) and `572ec7c` (`extracting/text_layer.py`:
+  `_DRAWN`, `_mostly_drawn`, `PageText.measured`; `extracting/validators.py`:
+  both style hints return nothing on a page that was not measured). No change
+  to `pyproject.toml`, `uv.lock`, `scripts/`, `examples/`, `justfile` or CI
+  since `bf90ed7`.
+- Tests: Tester changes committed in `9aa7adb`, `f472467` and `8635d2a`.
+  Uncommitted Tester changes in this reconciliation, by blob hash:
+  `extracting/conftest.py` `858718f3a771`, `extracting/test_extraction.py`
+  `4d36e153c829`, `extracting/test_text_layer.py` `207f2ecd8c70`,
+  `extracting/test_validators.py` `e5acf90fa04f` (all under `tests/pydelity/`).
 - Real runs, made by the user: `pydelity-output/imnci_styles_anthropic`,
   `imnci_styles_openai` and `imnci_styles_gemini` (AC-028, pages 8 and 27),
   made again on `cbe0a23` between 01:34 and 01:39 UTC on 2026-12-17, replacing
@@ -44,12 +42,16 @@ Cycle: keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec
   94 pages), made before build step 12 and finished at 23:18 UTC on 2026-12-16
   after the user resumed it.
 - Environment: macOS, Python 3.13.9 in `.venv` (editable install), pydantic
-  2.14.4, pydantic-ai 2.81.0, google-genai 3.10.0, PyMuPDF 2.1.
-- Reason: reconciliation after recovery frame 1 (F-2 and F-3, Architect's) closed
-  with `RESUME` to `TESTING`; Suspended Assignment 2 is restored. Session
-  metadata is not available. This assessment is rebuilt from the persisted
-  records and the repository, in a conversation that holds no Developer
-  implementation history.
+  2.14.4, pydantic-ai 2.81.0, google-genai 3.10.0, PyMuPDF 2.1 (MuPDF 1.28.6).
+- Reason: rerun in recovery frame 1 (Architect's, from
+  `REVIEWING_IMPLEMENTATION`, for
+  `.standards/docs/reviews/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec/implementation.md#F-001`
+  and `.standards/docs/reviews/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec/implementation.md#F-002`; `RerunThrough` `TESTING`, `ResumeAt`
+  `REVIEWING_IMPLEMENTATION`). The return to Reviewer needs the full gate, so
+  the purpose is `FULL`. No Tester assignment was suspended for this frame: the
+  report was `COMPLETE` when Reviewer opened it. Session metadata is not
+  available. This assessment is rebuilt from the persisted records and the
+  repository, in a conversation that holds no Developer implementation history.
 - Project references loaded: `NONE` (no `.standards/project-references/`).
 
 ## Acceptance Evidence
@@ -63,7 +65,9 @@ server in `tests/fixtures/mock_providers.py`; no test reaches a real provider.
 | AC-003 | Same extraction test (blank page, no text layer, styles on) | VERIFIED: runs and fills come from the model's answer; both style hints run with no differences. |
 | AC-004 | Same test | VERIFIED: pink cell keeps its fill and a bold run over its second line (19 to 34). |
 | AC-005 | Same test | VERIFIED: `* Refer URGENTLY to hospital` kept character for character; no style marks in any text. |
-| AC-006 | `extracting/test_extraction.py::test_styles_and_fills_the_answer_misses_are_hints_only_with_the_setting_on[off]`, `[on]`; `extracting/test_validators.py::test_a_line_printed_in_several_cells_of_one_table_counts_for_none_of_them`, `::test_a_white_box_drawn_on_a_grey_box_has_no_fill`; `extracting/test_text_layer.py::test_a_thin_line_drawn_alone_under_text_underlines_it_without_pymupdf_s_mark`; real pages recomputed from the saved page files | VERIFIED on `cbe0a23`. Hints are found, never sent back, kept in the page file and listed as review issues. A line printed in every row of a chart counts for no cell in either hint; a white box on a grey box measures as no fill and the answer's `#FFFFFF` matches; a thin rectangle drawn alone under a text underlines it without PyMuPDF's mark, and one meeting a rule at its end does not. On IMNCI pages 8 and 27 the three `DEHYDRATION` lines and both `Fast breathing (≥60 bpm) and infant is` lines match no text, and F-2's and F-3's false hints are gone on all three providers. Over all 94 pages of `imnci_gemini`, the hints fall from 252 to 45. Two false hints remain (N-4, N-5). |
+| AC-006 | `extracting/test_extraction.py::test_styles_and_fills_the_answer_misses_are_hints_only_with_the_setting_on[off]`, `[on]`; `extracting/test_validators.py::test_a_line_printed_in_several_cells_of_one_table_counts_for_none_of_them`, `::test_a_white_box_drawn_on_a_grey_box_has_no_fill`; `extracting/test_text_layer.py::test_a_thin_line_drawn_alone_under_text_underlines_it_without_pymupdf_s_mark`; real pages recomputed from the saved page files | VERIFIED on `cbe0a23`. Hints are found, never sent back, kept in the page file and listed as review issues. A line printed in every row of a chart counts for no cell in either hint; a white box on a grey box measures as no fill and the answer's `#FFFFFF` matches; a thin rectangle drawn alone under a text underlines it without PyMuPDF's mark, and one meeting a rule at its end does not. On IMNCI pages 8 and 27 the three `DEHYDRATION` lines and both `Fast breathing (≥60 bpm) and infant is` lines match no text, and F-2's and F-3's false hints are gone on all three providers. Over all 94 pages of `imnci_gemini`, the hints fall from 252 to 45. Two false hints remain (N-4, N-5). On `572ec7c` the real-page results above still hold: IMNCI's styled lines and fills are identical to `cbe0a23`'s on all 94 pages, and every IMNCI page with text is measured (sweep under Execution Evidence). |
+| AC-006 / near-black colors (design, technical criterion on `gpf_reading`) | `colors_alike` doctests in `src/pydelity/styles.py` (existing coverage); Tester scratch sweep and `styles_differ` run on `gpf_reading` pages 16 and 17 | VERIFIED on `572ec7c`. Doctests: `#000000` and `#212721` alike, `#000000` and `#002434` not, `#fff2cc` and `#d9ead3` not. Sweep of 1,444 pages: 3,547 runs lose a near-black color on a page whose main color is near-black, every other run, line and fill is unchanged, and no near-black color run is left on such a page. Pages 16 and 17 lose every `#000000` run; with answers that give no color, `styles_differ` names a near-black color 17 and 5 times on `cbe0a23` and never on `572ec7c`. No kept test checks the rule through `read_page_text` (Scenario Budget). |
+| AC-006 / mostly invisible text (design, technical criterion) | `extracting/test_validators.py::test_a_page_whose_text_is_written_invisibly_over_an_image_gets_no_style_hints`; Tester scratch run on IMNCI page 27 and an invisible-text copy of it; sweep | VERIFIED on `572ec7c`. In the test, a drawn page is measured, with its bold run and grey fill, and its scanned copy with invisible, unstyled text is not: no styled lines, no fills, and neither hint for an answer that gives the bold and the fill, though the text compares. Scratch run, with an answer built from page 27's own measurement (46 styled texts, 19 filled boxes): the born-digital page is measured and both hints give nothing; the copy, its text written in render mode 3 over the page image, gives 41 `styles_differ` and 19 `fills_differ` on `cbe0a23` and, on `572ec7c`, `measured` false, no styled lines, no fills and no hint. In the sweep, `measured` equals Tester's own count (more than half of the characters drawn) on every page. |
 | AC-007 | AC-006 extraction test `[off]` and `[on]`; `verifying/test_validators.py::test_styled_pages_give_every_check_and_hint_the_results_unstyled_pages_give` | VERIFIED on `cbe0a23`: text hints identical in both modes; page-break checks and hints give equal results on styled and plain pages. |
 | AC-008 | `assembling/test_assembly.py::test_styles_and_fills_stay_on_their_characters_through_joins_and_plain_versions`; `assembling/test_chains.py::test_a_styled_cell_that_goes_on_past_a_break_keeps_both_pages_runs_and_its_fill`, `::test_styled_text_joined_over_a_hyphen_keeps_its_runs_on_the_same_letters`, `::test_a_space_joined_between_two_bold_stretches_is_bold_with_them` | VERIFIED: runs on the same characters across a space join, `continuing_cells`, a removed hyphen with stripped spaces; an added separator is bold only between two bold stretches. |
 | AC-009 | `test_assembly.py` test above | VERIFIED: cell fill and container fill kept in `document.json`. |
@@ -101,10 +105,35 @@ server in `tests/fixtures/mock_providers.py`; no test reaches a real provider.
 
 Every row below counts new or newly parameterized scenarios added in this
 cycle, charged once to every source file whose changed behavior each one
-verifies. Corrections of existing tests reuse their allocations. No file
-exceeds five, and no user additions were requested.
+verifies. Corrections of existing tests reuse their allocations. Only
+`extracting/text_layer.py` and `extracting/validators.py` exceed five, each by
+the one scenario the user added for build step 13 (below).
 
-This reconciliation adds four scenarios: the chart line in several cells
+The reconciliation on `572ec7c` adds one scenario, with the user's increase.
+Its one correction reuses existing allocations: the 11 `PageText(...)` built in tests
+(`extracting/conftest.py`'s `no_page_text`, one in `test_extraction.py`, one
+in `test_text_layer.py`, eight in `test_validators.py`) gain `measured=False`.
+Each is used with styles off, where `read_page_text` reads no styled blocks and
+gives `measured` false. The hint tests read their pages with `read_page_text`,
+so they get `measured` from the page.
+
+Build step 13 changes `styles.py`, `extracting/text_layer.py` and
+`extracting/validators.py`, and each already had five allocations. No kept test
+covered a page whose text is mostly invisible (the design's new `AC-006`
+criterion). Tester asked for one more scenario charged to
+`extracting/text_layer.py` and `extracting/validators.py`, and the user agreed
+(2026-12-16, "Add the test"). The increase is for that one scenario in those
+two files only. It is
+`test_a_page_whose_text_is_written_invisibly_over_an_image_gets_no_style_hints`:
+a page draws a grey box and bold text, and a copy writes the same text
+invisibly over an image of it. The answer gives the bold and the fill.
+`read_page_text` measures the drawn page and not the copy, and neither hint
+finds anything on the copy. The near-black rule is covered by `colors_alike`'s
+doctests (existing coverage) and its callers did not change, so no increase
+was asked for it. The white-box test moved below the new one, to keep the
+tests in alphabetical order; it is unchanged.
+
+The reconciliation on `cbe0a23` added four scenarios: the chart line in several cells
 (`extracting/validators.py`), the white box on a grey box
 (`extracting/text_layer.py`, `extracting/validators.py`), and two in the
 underline test, a lone rectangle and a rectangle meeting a rule
@@ -136,10 +165,10 @@ underline test, a lone rectangle and a rectangle meeting a rule
 | `costs/budget.py` | existing budget tests (one corrected) | 2: `max_cost` `[google]`; Gemini estimate lines | NONE |
 | `costs/schemas.py` | existing ledger tests | 1: Gemini estimate lines (ledger price source) | NONE |
 | `pipeline/runner.py` | existing runner tests | 3: setting off end to end; setting turned on between runs; setting turned off between runs | NONE |
-| `styles.py` | `parse_fill` doctests | 5: page pieces to runs; assembly joins; continuing cell; hyphen join; bold separator | NONE |
+| `styles.py` | `parse_fill` and `colors_alike` doctests | 5: page pieces to runs; assembly joins; continuing cell; hyphen join; bold separator | NONE |
 | `extracting/extraction.py` | existing extraction tests | 4: styled answer (white stored as null since this reconciliation); hints `[off]`; hints `[on]`; bad pieces sent back | NONE |
-| `extracting/validators.py` | existing validator tests | 5: bad pieces sent back; hints `[off]`; hints `[on]`; chart line in several cells; white box on a grey box | NONE |
-| `extracting/text_layer.py` | existing text-layer tests | 5: hints `[off]` (no style reads); hints `[on]`; white box on a grey box; lone rectangle underlines; rectangle meeting a rule does not | NONE |
+| `extracting/validators.py` | existing validator tests | 5: bad pieces sent back; hints `[off]`; hints `[on]`; chart line in several cells; white box on a grey box | 1 (user, 2026-12-16, limit 6 for this file): invisible-text page gets neither hint |
+| `extracting/text_layer.py` | existing text-layer tests | 5: hints `[off]` (no style reads); hints `[on]`; white box on a grey box; lone rectangle underlines; rectangle meeting a rule does not | 1 (user, 2026-12-16, limit 6 for this file): invisible-text page is not measured |
 | `extracting/schemas.py`, `prompts.py`, `agents.py` | existing tests | 2 each: styled answer; setting off end to end | NONE |
 | `extracting/llm.py` | existing tests; streaming test (corrected) | 2: styled answer; setting off end to end | NONE |
 | `extracting/rendering.py` | existing rendering tests (`_fits` corrected) | 0: AC-025 checked by a scripted comparison outside the suite | NONE |
@@ -159,10 +188,84 @@ underline test, a lone rectangle and a rectangle meeting a rule
 
 ## Execution Evidence
 
-### Current: reconciliation on `cbe0a23`
+### Current: reconciliation on `572ec7c`
 
-All commands ran from the repository root on 2026-12-16, on `cbe0a23` plus the
+All commands ran from the repository root on 2026-12-16, on `572ec7c` plus the
 uncommitted Tester changes listed under Assessed Inputs.
+
+- Before any test change,
+  `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`:
+  exit 1, 583 passed, 10 failed, 28 errors. Every one is
+  `PageText.__init__() missing 1 required positional argument: 'measured'`, as
+  the plan's handoff says. Corrected as under Scenario Budget.
+- After the correction, the same command: exit 0, 618 passed. After adding the
+  invisible-text test: exit 0, 619 passed; in random order (`pytest-randomly`
+  on), 619 passed. Doctests,
+  `.venv/bin/python -m pytest -q -p no:cacheprovider -p no:randomly --doctest-modules src`:
+  124 passed, 1 skipped (the new `colors_alike` cases among them).
+- `.venv/bin/ruff check examples scripts src tests`: passed.
+  `.venv/bin/ruff format --check examples scripts src tests`: 155 files already
+  formatted. `.venv/bin/ty check examples scripts src tests`: passed.
+  `.venv/bin/interrogate examples scripts src tests`: 100.0%.
+  `.venv/bin/python scripts/check_env_template.py`: exit 0.
+- Sweep (`sweep.py` and `compare.py` in the session scratchpad, not kept): every
+  page of the 11 PDFs in `data/` and the 11 fixture PDFs, 1,444 pages, read with
+  `read_page_text`, styles on and quality `good`, once with `PYTHONPATH` set to
+  a `git archive cbe0a23 src` copy and once on `572ec7c`. No model requests.
+  - 1,292 pages measured, 152 not. None of the 152 has a character that is not
+    whitespace (the 1965 scan fixture has no text layer). `measured` equals
+    Tester's own count, read with `TEXT_COLLECT_STYLES`, of whether more than
+    half of the characters are marked filled or stroked, on every page.
+  - Styled lines differ on 99 pages (gpf_math 28, gpf_reading 65, the W-9
+    instructions and its rotated copy 3 each). Recoloring each near-black run
+    on a near-black-main page to none and normalizing gives the new runs
+    exactly. Runs that lost their color: `#212721` on `#000000` pages (gpf_math
+    142, gpf_reading 3,010), `#000000` on `#212721` pages (gpf_reading 389),
+    `#000000` on `#231f20` pages (W-9 instructions 3 and 3). No near-black color
+    run remains on a near-black-main page. Fills are unchanged on every measured
+    page. The only unmeasured page that had fills is a
+    `caps_english_hl_grade_3_fs.pdf` page with no text (2 fills), which a real
+    run gives quality `none` and never measured.
+  - IMNCI: identical styled lines and fills on all 94 pages, so the hints
+    recomputed on `cbe0a23` for pages 8 and 27 of the AC-028 runs, and those
+    saved in their page files, are what `572ec7c` gives.
+- `near_black_hints.py` (scratchpad, not kept): `gpf_reading` pages 16 and 17,
+  one answer text per stored line with its own text, box and bold, italic,
+  underline and strikethrough, and no color. On `cbe0a23`, `styles_differ`
+  names a near-black color 17 and 5 times (for example `"expressions" is
+  #000000 in the text layer but the main text color in the answer`). On
+  `572ec7c`, never. Page 16 keeps 6 differences for its blue, red and white
+  stretches, which the answer leaves uncolored; page 17 has none.
+- `ocr_hints.py` (scratchpad, not kept): IMNCI page 27 and a copy, the page
+  rendered at 150 dpi with every span written over it in render mode 3
+  (Helvetica). The answer is built from page 27's own measurement (101 texts,
+  46 with styles, colors included, and 19 filled boxes). Both the copy and the
+  page compare as `compared`.
+  - `cbe0a23`: page 27 gives 0 and 0 differences; the copy 41 `styles_differ`
+    and 19 `fills_differ`.
+  - `572ec7c`: page 27 `measured` true, 101 styled lines, 32 fills, 0 and 0;
+    the copy `measured` false, 0 styled lines, 0 fills, 0 and 0.
+- Test validity of the invisible-text test, with `PYTHONPATH` set to scratch
+  copies of `572ec7c`'s `src` (no source file in the repository changed). With
+  `_mostly_drawn` always true, the test fails at `assert not scan.measured`, and
+  the scan then gives 1 `styles_differ` and 1 `fills_differ` for the test's
+  answer, as the pre-fix code measured every page. With the `measured` guard
+  removed from both hints, it fails at `fills_differ`: `container 'c0' has the
+  fill #b2b2b2 in the answer but no drawn fill`.
+- Reused without rerun, each with a reason: the AC-025 scripted comparison
+  (`extracting/rendering.py` and the profiles are unchanged); the AC-026 build
+  and smoke run on `bf90ed7` (the script, stand-in, CI step, `pyproject.toml`
+  and `uv.lock` are unchanged, and step 13 changes only hint code that the full
+  suite runs); the AC-028 and AC-029 real runs and their inspection (IMNCI's
+  measurement is identical on every page, as above). The cbe0a23 Gemini
+  streaming check is reused: step 13 does not touch request code.
+
+### Superseded: reconciliation on `cbe0a23`
+
+Superseded for the suite, doctests and static checks, because step 13 changed
+three source files. Its real-page and streaming results are reused as stated
+above. All commands ran from the repository root on 2026-12-16, on `cbe0a23`
+plus the then-uncommitted Tester changes, since committed in `8635d2a`.
 
 - Before any test change,
   `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`:
@@ -252,6 +355,9 @@ runs.
 
 ## Open Findings and Dependencies
 
+- Review findings `.standards/docs/reviews/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec/implementation.md#F-001` and
+  `.standards/docs/reviews/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec/implementation.md#F-002`: corrected by build step 13 and verified on `572ec7c` (AC-006 rows
+  above). Reviewer owns closing them.
 - F-2 and F-3: RESOLVED and verified on `cbe0a23` (AC-006 evidence above). The
   findings, as routed: F-2, a stored line counted for every cell or text that
   held its text. F-3, white was never a fill, so a white box on a colored box
@@ -302,11 +408,40 @@ runs.
 
 ## Resume or Handoff
 
-Full verification is complete on `cbe0a23` plus the uncommitted Tester changes
-listed under Assessed Inputs. Recovery frame 1 (Architect's, for F-2 and F-3)
-is closed, and Suspended Assignment 2 was restored and reconciled:
-architecture `9544bff418f1`, plan `e8aa32910a08`, decision log `ce4639cf9861`
-and implementation `cbe0a23`.
+Full verification is complete on `572ec7c` plus the uncommitted Tester changes
+under Assessed Inputs. This was the rerun for recovery frame 1 (Architect's,
+for the review's two findings above), whose `RerunThrough` is `TESTING`, so
+Tester's gate closes the frame and the cycle resumes at
+`REVIEWING_IMPLEMENTATION`.
+
+Build step 13 is verified: near-black text colors are alike (`gpf_reading`
+pages 16 and 17 lose every near-black color run and every `styles_differ` that
+named one), and a page whose text is mostly invisible is not measured and gets
+neither style hint (kept test and scratch run on IMNCI page 27). The sweep of
+1,444 pages shows no other change in styled lines or fills. IMNCI's
+measurement is identical on all 94 pages, so the AC-028 and AC-029 real-run
+evidence still applies, and no real run was needed. Developer's claims for
+DEV-021 and DEV-022 match Tester's own counts (3,547 runs, 1,292 pages measured
+and 152 not). Every current acceptance condition is VERIFIED, NOT TRIGGERED
+(AC-027) or PENDING Documenter (AC-030, AC-031, AC-032, AC-038). No
+implementation, upstream or verification defect is unresolved, no required
+check is unrun, failing or flaky, and no user question is open.
+
+Handoff: Reviewer, review kind `IMPLEMENTATION`, resuming its review of
+`.standards/docs/reviews/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec/implementation.md`.
+The reference pages under `docs/src/content/docs/reference/` are not
+regenerated in this cycle; the plan's notes leave `just docs-reference` to
+Documenter (AC-030). N-2 to N-8 under Open Findings still stand as
+limitations.
+
+The rest of this section is the conclusion of the reconciliation on `cbe0a23`,
+kept for history.
+
+Full verification was complete on `cbe0a23` plus the then-uncommitted Tester
+changes. Recovery frame 1 (Architect's, for F-2 and F-3) was closed, and
+Suspended Assignment 2 was restored and reconciled: architecture
+`9544bff418f1`, plan `e8aa32910a08`, decision log `ce4639cf9861` and
+implementation `cbe0a23`.
 
 Every current acceptance condition is VERIFIED, NOT TRIGGERED (AC-027) or
 PENDING a later role. AC-030, AC-031, AC-032 and AC-038 are pending

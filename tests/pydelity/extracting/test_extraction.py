@@ -989,7 +989,12 @@ def test_a_page_s_rules_name_the_spelling_guide_only_when_it_sends_guide_lines(
 
         line = StoredLine(box=(100, 100, 400, 130), text=text)
         return PageText(
-            fills=(), furniture={}, images=(), lines=(line,), styled_lines=()
+            fills=(),
+            furniture={},
+            images=(),
+            lines=(line,),
+            measured=False,
+            styled_lines=(),
         )
 
     context = page_context()

@@ -44,6 +44,7 @@ _GUIDE_SOURCE = PageText(
         StoredLine(box=(100, 200, 400, 230), text="   "),
         StoredLine(box=(100, 300, 400, 330), text="Total due"),
     ),
+    measured=False,
     styled_lines=(),
 )
 
