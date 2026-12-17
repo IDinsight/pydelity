@@ -76,6 +76,7 @@ from pydelity.styles import StyledText, StyleRun
 from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
 from pydelity.verifying.schemas import (
     BreakVerdict,
+    CaptionLink,
     ContinuationMarker,
     ContinuingCell,
     ContinuingPiece,
@@ -622,6 +623,156 @@ def _box_problem(
             item=box.earlier,
         )
     return None
+
+
+def _caption_link_item_problem(
+    item_id: str, *, item: Item | None, number: int, times: int
+) -> str | None:
+    """Find why a caption link cannot name an item, if it cannot.
+
+    Parameters
+    ----------
+    item_id
+        The item's ID.
+    item
+        The item, or ``None`` when the page across the break from the caption does
+        not have it.
+    number
+        That page's number, from 1.
+    times
+        How many times the link names the item.
+
+    Returns
+    -------
+    str | None
+        What the link names and why it cannot, such as ``names p0004-002, which is
+        page furniture``, or ``None`` when the link can name the item.
+    """
+
+    if times > 1:
+        return f"names {item_id} {times} times"
+    if item is None:
+        return f"names {item_id}, which is not an item on page {number}"
+    if item.kind not in (ItemKind.FIGURE, ItemKind.TABLE):
+        return (
+            f"names {item_id}, a {item.kind.value} item, but a caption link names "
+            "only tables and figures"
+        )
+    if item.role == ItemRole.ARTIFACT:
+        return f"names {item_id}, which is page furniture"
+    return None
+
+
+def _caption_link_problem(
+    link: CaptionLink, *, kept: Mapping[str, int], pages: _BreakPages, position: int
+) -> ReviewIssue | None:
+    """Find why assembly cannot apply a caption link, if it cannot.
+
+    A link applies when its caption is an item with role caption on one page of the
+    break, no link before it that applies has the same caption, and it names at
+    least one item, each once, each a table or figure on the other page that is not
+    page furniture.
+
+    Parameters
+    ----------
+    link
+        The caption link.
+    kept
+        The position in ``caption_links`` of each link before it that applies, by
+        its caption.
+    pages
+        The break's pages.
+    position
+        Its position in ``caption_links``, from 0.
+
+    Returns
+    -------
+    ReviewIssue | None
+        The issue for the first problem found, or ``None`` when the link applies.
+    """
+
+    name = f"caption_links[{position}]"
+    details: dict[str, object] = {"field": name, "item": link.caption}
+    numbers = (pages.earlier.page_index + 1, pages.later.page_index + 1)
+    sides = (
+        (pages.earlier_items, pages.later_items, numbers[1]),
+        (pages.later_items, pages.earlier_items, numbers[0]),
+    )
+    found = next(
+        (
+            (own[link.caption], other, number)
+            for own, other, number in sides
+            if link.caption in own
+        ),
+        None,
+    )
+    if found is None:
+        return pages.skip(
+            f"{name} names {link.caption} as its caption, which is not an item on "
+            f"page {numbers[0]} or {numbers[1]}, so assembly skips it",
+            details=details,
+        )
+    caption, other, number = found
+    problem = None
+    if caption.role != ItemRole.CAPTION:
+        problem = (
+            f"names {link.caption} as its caption, but its role is {caption.role.value}"
+        )
+    elif link.caption in kept:
+        problem = (
+            f"names {link.caption}, the caption of caption_links[{kept[link.caption]}]"
+        )
+    elif not link.items:
+        problem = "names no item"
+    if problem is not None:
+        return pages.skip(
+            f"{name} {problem}, so assembly skips it",
+            details=details,
+            item=link.caption,
+        )
+    for item_id, times in Counter(link.items).items():
+        item = other.get(item_id)
+        problem = _caption_link_item_problem(
+            item_id, item=item, number=number, times=times
+        )
+        if problem is not None:
+            return pages.skip(
+                f"{name} {problem}, so assembly skips it",
+                details={"field": name, "item": item_id},
+                item=item_id if item is not None else link.caption,
+            )
+    return None
+
+
+def _caption_links(
+    verdict: BreakVerdict, *, pages: _BreakPages
+) -> tuple[list[CaptionLink], list[ReviewIssue]]:
+    """Keep the caption links that assembly can apply.
+
+    Parameters
+    ----------
+    verdict
+        The effective verdict.
+    pages
+        The break's pages.
+
+    Returns
+    -------
+    tuple[list[CaptionLink], list[ReviewIssue]]
+        The links that apply, in order, and an issue for each other one.
+    """
+
+    links: list[CaptionLink] = []
+    issues: list[ReviewIssue] = []
+    kept: dict[str, int] = {}
+    for position, link in enumerate(verdict.caption_links):
+        problem = _caption_link_problem(link, kept=kept, pages=pages, position=position)
+        if problem is None:
+            kept[link.caption] = position
+            links.append(link)
+        else:
+            issues.append(problem)
+    return links, issues
 
 
 def _container_links(
@@ -2165,6 +2316,9 @@ class BreakLinks:
     ----------
     boxes
         Each box in two forms, as its table item's ID and its container's ID.
+    caption_links
+        The caption links that apply, each naming a caption on one page and the
+        tables and figures it names on the other.
     containers
         Each pair of page containers, by ID, that continue across the break.
     decided
@@ -2190,6 +2344,7 @@ class BreakLinks:
     """
 
     boxes: list[tuple[str, str]]
+    caption_links: list[CaptionLink]
     containers: list[tuple[str, str]]
     decided: bool
     drops: list[LeftOut]
@@ -2899,11 +3054,14 @@ def apply_verdict(
     not give one value per cell of the merged row, the values of the cells that
     exist apply. A continuing cell is skipped when it names a cell its table, or its
     later table's first row after the repeated header rows, does not have, or a cell
-    a continuing cell before it names. A value in ``cell_joins`` that is not null
-    for a later cell a continuing cell names gives way to the continuing cell's text
-    join. A ``continue_text`` or ``continue_entry`` piece whose text join is
-    ``repeat`` still links its ends, and its text join is skipped. Each of these is
-    also listed.
+    a continuing cell before it names. A caption link is skipped when its caption is
+    not an item with role caption on one page, or is the caption of a link before it
+    that applies, or when it names no item, an item twice, or an item that is not a
+    table or figure on the other page or is page furniture. A value in
+    ``cell_joins`` that is not null for a later cell a continuing cell names gives
+    way to the continuing cell's text join. A ``continue_text`` or
+    ``continue_entry`` piece whose text join is ``repeat`` still links its ends, and
+    its text join is skipped. Each of these is also listed.
 
     Parameters
     ----------
@@ -2931,7 +3089,8 @@ def apply_verdict(
     )
     containers, container_issues = _container_links(verdict, pages=pages)
     boxes, box_containers, box_issues = _box_links(verdict, pages=pages)
-    issues = container_issues + box_issues
+    caption_links, caption_issues = _caption_links(verdict, pages=pages)
+    issues = container_issues + box_issues + caption_issues
     pieces = []
     for position, piece in enumerate(verdict.pieces):
         problem = _piece_problem(piece, pages=pages, position=position)
@@ -2960,6 +3119,7 @@ def apply_verdict(
             drops.setdefault((record.item, record.row, record.cell), record)
     return BreakLinks(
         boxes=boxes,
+        caption_links=caption_links,
         containers=containers + box_containers,
         decided=decided,
         drops=list(drops.values()),
@@ -3212,29 +3372,46 @@ def item_units(
     return units
 
 
-def link_captions(units: Sequence[Unit], *, pages: Sequence[PageFile]) -> list[Unit]:
+def link_captions(
+    units: Sequence[Unit], *, links: Sequence[BreakLinks], pages: Sequence[PageFile]
+) -> list[Unit]:
     """Point each caption unit at the units that hold the items it captions.
+
+    A caption names items on its own page in its first item's ``caption_of``, and
+    tables and figures on the page before or after in the caption links that apply.
+    A link moves no unit and joins no text.
 
     Parameters
     ----------
     units
         Every unit, page furniture included.
+    links
+        Each break's values that apply, in break order, from `apply_verdict`.
     pages
         Every page's page file.
 
     Returns
     -------
     list[Unit]
-        The units, each with ``caption_of`` set from its first item's
-        ``caption_of``: the units holding those items, each once, in the order the
-        caption lists them, or ``None`` when no unit holds any of them.
+        The units, each with ``caption_of`` set to the units holding the items its
+        first item's ``caption_of`` lists, then the units holding the items of each
+        caption link whose caption the unit holds, each unit once, in that order, or
+        ``None`` when no unit holds any of them.
     """
 
     items = {item.id: item for page in pages for item in page.items}
     unit_of = {piece.item: unit.id for unit in units for piece in unit.pieces}
+    across: dict[str, list[str]] = {}
+    for break_links in links:
+        for link in break_links.caption_links:
+            if link.caption in unit_of:
+                across.setdefault(unit_of[link.caption], []).extend(link.items)
     linked = []
     for unit in units:
-        captioned = items[unit.pieces[0].item].caption_of or []
+        captioned = [
+            *(items[unit.pieces[0].item].caption_of or []),
+            *across.get(unit.id, []),
+        ]
         # Two parts that assembly joined into one unit name that unit once.
         holders = dict.fromkeys(unit_of[item] for item in captioned if item in unit_of)
         linked.append(unit.model_copy(update={"caption_of": list(holders) or None}))

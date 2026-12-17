@@ -1418,6 +1418,7 @@ def _join_units(
     *,
     chain_answers: Mapping[str, ChainAnswerFile],
     containers: Sequence[DocumentContainer],
+    links: Sequence[BreakLinks],
     pages: Sequence[PageFile],
 ) -> _Joined:
     """Build every unit from the page files and the chains' answers.
@@ -1439,6 +1440,8 @@ def _join_units(
         The chains' answer files, by fingerprint.
     containers
         The document containers.
+    links
+        Each break's values that apply, in break order, for the caption links.
     pages
         Every page's page file, in page order.
 
@@ -1500,7 +1503,9 @@ def _join_units(
         issues=issues,
         left_out=left_out,
         records=records,
-        units=link_captions(in_reading_order(units, pages=pages), pages=pages),
+        units=link_captions(
+            in_reading_order(units, pages=pages), links=links, pages=pages
+        ),
     )
 
 
@@ -3106,6 +3111,7 @@ async def assemble_document(
         plan.chains,
         chain_answers=chain_answers,
         containers=plan.containers,
+        links=plan.links,
         pages=plan.pages,
     )
     outline = _plan_outline(
@@ -3578,6 +3584,7 @@ def plan_assembly(
             if planned.saved is not None
         },
         containers=containers,
+        links=links,
         pages=page_files,
     )
     plan = AssemblyPlan(

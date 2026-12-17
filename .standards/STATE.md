@@ -15,7 +15,7 @@
 `Development`:
 `.standards/docs/development/fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb.md`
 `PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
-`Continue with DEV-005 (document.json links a caption to its table or figure across a page break)?`
+`Continue with DEV-006 (assembly keeps a nested list's depth across page breaks)?`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

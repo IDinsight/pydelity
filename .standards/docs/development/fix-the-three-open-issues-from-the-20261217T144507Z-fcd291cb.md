@@ -430,7 +430,7 @@ Evidence (2026-12-17, working directory the repository root, on `5d0a2f2`
 
 ### DEV-005 — document.json links a caption to its table or figure across a page break
 
-`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`: `AC-006`, `AC-007`,
+`Status`: `DONE` `Depends On`: `DEV-003` `Acceptance`: `AC-006`, `AC-007`,
 `AC-009`, `AC-010`
 
 **Goal**
@@ -467,6 +467,51 @@ skipped-link issue and the window line. No spending.
 The scratch runs above; `ruff`, `ty`, `interrogate`, the doctests in `src`; the
 full test suite and the scratch copy of `tests/`; the reference page generator
 in a scratch copy.
+
+**Evidence**
+
+Evidence (2026-12-17, working directory the repository root, on `5d0a2f2`
+(DEV-002) plus DEV-003's, DEV-004's and this step's changes, none committed).
+
+- Changes: `assembling/chains.py`: `BreakLinks.caption_links`; `apply_verdict`
+  keeps a link through `_caption_links`, which skips with a
+  `verdict_not_applied` issue (first problem found) a link whose caption is not
+  an item on either page, does not have role caption or is the caption of an
+  earlier kept link, or that names no item, an item twice, or an item that is
+  not a table or figure on the other page or is page furniture
+  (`_caption_link_problem`, `_caption_link_item_problem`); `link_captions` takes
+  `links` and gives a caption's unit the units of its first item's `caption_of`,
+  then those of each kept link whose caption the unit holds, each once.
+  `find_chains` reads only pieces, so it does not see links.
+  `assembling/assembly.py`: `_join_units` takes `links` and passes them on, from
+  `plan.links` and from `_plan_chains`. `assembling/schemas.py`: the
+  `Unit.caption_of` docstring covers links across a break.
+- Scratch run (`dev005_caption_links.py` in the session scratchpad, from the
+  scratch copy's fixtures, `pydelity.run` through projection on the stand-in,
+  `check_retries` 0 for extraction and page breaks; no spending):
+  - Caption `c1` ending page 0 (`p0000-021`) linked to the dependents table on
+    page 1 (`p0001-006`), on `openai:gpt-6.2-astra`, `anthropic:claude-opus-5-5`
+    and `google:gemini-4-neon`: the run completes, `u-p0000-021` has
+    `caption_of` `['u-p0001-006']`, and the projector's and proposer's requests
+    show it on the unit's line.
+  - Figure `g1` ending page 0 (`p0000-021`) and a source line opening page 1
+    (`p0001-001`, `caption_of_page` `before`) linked to it (openai):
+    `u-p0001-001` has `caption_of` `['u-p0000-021']`, shown the same way.
+  - A link from `c1` to a figure with role artifact on page 1 (`p0001-012`):
+    `caption_of` stays null and `document.json` lists "pages 1 and 2:
+    verdict_not_applied: in the kept verdict, caption_links[0] names p0001-012,
+    which is page furniture, so assembly skips it".
+  - In each case, every unit's ID, pieces, reading order, section path and text
+    match a run of the same answers without the link.
+- `ruff check` and `ruff format --check` over `src tests`, `ty check src`,
+  `interrogate src` (100%): passed. Doctests: 125 passed, 1 skipped.
+- Full suite
+  (`pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`): 231
+  passed, 388 failed, the same tests as after DEV-003 and DEV-004.
+- Scratch copy of `tests/`: 616 passed, 3 failed, the same three as DEV-002.
+- Reference pages regenerated in a scratch copy: `document-json.md` gives the
+  new `caption_of` description; `assembly-checks.md` is unchanged, since
+  `verdict_not_applied` already covers any verdict value assembly skips.
 
 ---
 
