@@ -62,8 +62,9 @@ def _box_pages(
     Returns
     -------
     tuple[PageFile, PageFile]
-        Page index 5, with a heading, a one-column table (``p0005-002``) and the
-        text inside a container (``p0005-c01``), and page index 6, with a list
+        Page index 5, with plain text (``p0005-001``), a one-column table
+        (``p0005-002``) and the text inside a container (``p0005-c01``), and page
+        index 6, with a list
         inside a container (``p0006-c01``), a one-column table (``p0006-002``) and
         plain text (``p0006-003``). The first box is a table on page index 5 and a
         container on page index 6, and the second the other way round.
@@ -71,7 +72,7 @@ def _box_pages(
 
     earlier = page_file(
         5,
-        page_item("p0005-001", role="heading", text="Reading"),
+        page_item("p0005-001", text="Reading comes first"),
         page_item("p0005-002", rows=[["Reading"], ["Reads aloud with expression"]]),
         page_item("p0005-003", container="p0005-c01", text="Writes a short note"),
         containers=[("p0005-c01", "Writing box")],
@@ -1298,6 +1299,38 @@ def test_a_continuing_cell_that_breaks_its_rules_fails_the_joins_check(  # noqa:
     ]
 
 
+def test_a_title_cut_by_the_break_joins_two_headings_and_passes_every_check(
+    page_file: Callable[..., PageFile], page_item: Callable[..., Item]
+) -> None:
+    """A heading carries on into the heading that opens the later page.
+
+    The break cuts a two-line title. Its first line ends the earlier page and its
+    second line opens the later page, both with role heading. Joining them with
+    ``continue_text`` fails no check.
+    """
+
+    earlier = page_file(
+        11,
+        page_item("p0011-001", text="Revenue rose in every quarter."),
+        page_item(
+            "p0011-002",
+            label="Heading",
+            role="heading",
+            text="Revenue by County and",
+        ),
+    )
+    later = page_file(
+        12,
+        page_item("p0012-001", label="Heading", role="heading", text="Sector, 2025"),
+        page_item("p0012-002", text="Each county reports its own revenue."),
+    )
+    verdict = _verdict(
+        _piece("p0011-002", "p0012-001", "continue_text", text_join="space")
+    )
+
+    assert run_checks(verdict, earlier, later) == _NO_FAILURES
+
+
 def test_a_piece_that_ends_in_page_furniture_fails_the_furniture_check(
     page_file: Callable[..., PageFile], page_item: Callable[..., Item]
 ) -> None:
@@ -2048,12 +2081,12 @@ def test_a_box_only_the_verifier_records_is_listed_after_the_kept_boxes(
 ) -> None:
     """A box only a differing verifier records follows the kept boxes.
 
-    The kept verdict joins the heading to the later page's text, which starts with
-    a start marker, and records the first box. The verifier's verdict joins
-    nothing and records both boxes. The issues are the hint difference, the kept
-    box, the box only the verifier records, which names its table and says only
-    the second judgment records it, then the difference on whether content
-    continues. The box both record is listed once.
+    The kept verdict joins the earlier page's plain text to the later page's text,
+    which starts with a start marker, and records the first box. The verifier's
+    verdict joins nothing and records both boxes. The issues are the hint
+    difference, the kept box, the box only the verifier records, which names its
+    table and says only the second judgment records it, then the difference on
+    whether content continues. The box both record is listed once.
     """
 
     earlier, later = _box_pages(page_file, page_item)

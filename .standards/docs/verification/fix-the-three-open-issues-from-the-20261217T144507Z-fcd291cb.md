@@ -6,10 +6,33 @@ Cycle: fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb
 # Verification Report
 
 `Cycle`: `fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb` `Mode`:
-`VERIFY` `Status`: `BLOCKED` `User Style`: `tony` `Assessment Purpose`:
+`REVERIFY` `Status`: `BLOCKED` `User Style`: `tony` `Assessment Purpose`:
 `FULL` `Assessment Target`: `NONE`
 
 ## Assessed Inputs
+
+Reverification after recovery frame 1 (Decision 4, DEV-008). The bullets below
+this one describe the first pass and stay as its history.
+
+- Current inputs: scope `de9ecaf46325` (unchanged), architecture
+  `b726f2c0e1f2` (Decision 4, build step 6, technical criterion for `AC-014`,
+  `AC-030`, `AC-031`, `AC-024`), development plan `7e9524421932` (`COMPLETE`,
+  DEV-001 to DEV-008 `DONE`, cadence `AFTER_IMPLEMENTATION`, `Current Increment`
+  `NONE`), `.standards/CONTEXT.md` `e424dd34f19f` and
+  `artifacts/decisions_and_backlog.md` `720c4bd84807` (both unchanged).
+  Acceptance set unchanged.
+- Implementation: `db90d62`. Since the first pass (`537863f`), DEV-008 changed
+  `verifying/prompts.py` (`Roles.` paragraph), `verifying/validators.py`
+  (`_join_role_problems` in `check_joins`), `assembling/chains.py`
+  (`_piece_problem` skips a piece between two roles) and
+  `verifying/verification.py` (`_INSTRUCTIONS_ALLOWANCE_CHARS` 22,000 to 29,000).
+  The first pass's test changes are committed in `89f8cfc`. Tester's changes in
+  this pass are uncommitted: 3 files under `tests/` (215 insertions, 9
+  deletions, diff sha256 `98972e8e15e4`), listed under Scenario Budget.
+- Reason: Developer's `RESUME` after the `ARCHITECTURE` correction. Same session
+  limits as the first pass. Tester restores Suspended Assignment 1.
+
+First pass:
 
 - Scope `de9ecaf46325`, architecture `aaa5577653af`, development plan
   `1afe4f95dc1c` (`COMPLETE`, DEV-001 to DEV-007 `DONE`, cadence
@@ -57,6 +80,7 @@ Test paths are under `tests/pydelity/`. "Gemini end-to-end" is
 | AC-013 | `test_a_sub_list_that_runs_over_two_breaks_keeps_its_depth_on_each_page`; `test_a_nested_entry_cut_by_the_break_keeps_its_depth_after_the_break`; Gemini end-to-end | VERIFIED: shifted entries keep their page file's marker and text. |
 | AC-028 | `test_a_sub_list_that_runs_over_two_breaks_keeps_its_depth_on_each_page` | VERIFIED: the sub-list keeps level 1 on the third page, and a list nested there sits at level 2 (shifts composed in break order). |
 | AC-029 | `test_a_nested_list_carried_on_by_a_new_entry_keeps_its_depth_after_the_break`; `test_a_nested_entry_cut_by_the_break_keeps_its_depth_after_the_break` | VERIFIED for `new_entry` and `continue_entry`. |
+| AC-014, AC-030, AC-031, AC-024 / Decision 4 role rule | `verifying/test_prompts.py::test_the_verdict_rules_keep_each_piece_between_items_of_one_role`; `assembling/test_chains.py::test_a_list_under_a_heading_that_ends_the_page_stays_out_of_the_heading`; `verifying/test_validators.py::test_a_title_cut_by_the_break_joins_two_headings_and_passes_every_check`; existing `verifying/test_validators.py::test_a_piece_that_ends_in_page_furniture_fails_the_furniture_check` | VERIFIED: the judge, verifier (same request) and decision model get the `Roles.` paragraph, which names no document type, language, printed word or page side, and item lines give each role. On the stand-in with `check_retries` 0, a `new_entry` from a heading ending page 1 to the bullets opening page 2 fails only `joins`, strictly, naming both items and roles; assembly lists it once as `verdict_not_applied` (`pieces[0]`); the heading stays a heading unit and outline node, and the bullets stay a list of their own at levels 0 in its section. `continue_text` between two headings passes every check. A piece from page furniture still fails only `furniture`. Caption links are unaffected (AC-008 tests, rerun). |
 | AC-014, AC-030 | The verifying prompt test above; `verifying/test_validators.py::test_a_level_change_outside_its_limits_fails_the_joins_check` (5 rows) | VERIFIED: the rules reach every model that decides a verdict; `level_change` missing on `new_entry` or set elsewhere fails strictly, above 1 strictly, below the earlier end's depth non-strictly, and the same value passes when the earlier item opens its page. |
 | AC-031 | Existing `assembling/test_chains.py::test_a_list_continues_an_entry_and_starts_a_new_one_across_a_break` (now with `level_change` 0); existing `verifying/test_validators.py::test_a_lead_in_joined_into_a_numbered_entry_fails_the_joins_check` | VERIFIED by reuse: page levels stay as they are, and a lead-in still does not carry on into an entry with its own marker. |
 | AC-016 | Gemini end-to-end; `providers/test_ledger_model.py::test_every_step_and_its_verifier_run_on_a_gemini_model_at_its_thinking_level`; OpenAI: `extracting/test_extraction.py::test_each_page_request_sends_its_page_between_its_neighbors_and_own_instructions`, `verifying/test_verification.py::test_the_step_s_instructions_reach_only_its_requests_and_rerun_only_it`, `assembling/test_assembly.py::test_every_request_but_page_breaks_streams_with_room_for_the_longest_answer`; Anthropic: every other test; schema inspection | VERIFIED: every changed request runs on each provider with the new fields. Inspection: `caption_of_page`, `caption_links`, `CaptionLink` and `level_change` have no pattern, bound or default, are required, and `OpenAIJsonSchemaTransformer(strict=True)` finds both answer schemas strict-compatible. The stand-in does not check request schemas, so this rests on the inspection. |
@@ -67,7 +91,8 @@ Test paths are under `tests/pydelity/`. "Gemini end-to-end" is
 | AC-021 | `document.json`, `schema_notes.json`, `domain.json`, Tester inspection; the user's review | VERIFIED: in `document.json` the tables at 106, 107 and 108 sit under their own annex and the table at 118 under "Development Expenditure" (earlier under "4.5 Adherence to Fiscal Responsibilities" and "i. Recurrent Expenditure"); in `schema_notes.json` Annex I to III map to `/properties/chapters/items`, like Annex IV to VIII, and "Development Expenditure" (118) to a subsection of Annex V, like Annex IV's sub-titles, so their tables go with their own annex or sub-title (earlier, Annex I to III were not sections and their tables went with 4.5). in `domain.json` each of Annex I to III is a chapter holding its own table, "4.5 Adherence to Fiscal Responsibilities" holds no table (earlier it ended with all three), and Annex V's "i. Recurrent Expenditure" and "Development Expenditure" hold one table each (earlier both under "i. Recurrent Expenditure"). The user confirmed the placements on review. |
 | AC-022 | `document.json`, Tester inspection | VERIFIED: caption `u-p0017-005` ("Figure 2: East Africa Growth Projections") has `caption_of` `["u-p0018-001"]`, the chart that opens index 18 (earlier no link, role `other`). |
 | AC-023 | `document.json`, Tester inspection | VERIFIED: list unit `u-p0009-008` holds entry 10 (index 9) at level 0 and i. to iv. (index 10) at level 1. |
-| AC-024 | The user's review; Tester comparison under Open Findings | BLOCKED: on review the user counts only the break 74-75 regression as worse and accepts every other change listed under Open Findings. The regression goes to Architect; AC-024 needs a new run after the correction and the user's acceptance of it. |
+| AC-019 to AC-024 after Decision 4 | A new acceptance run with `db90d62` in `pydelity-output/machakos_county_2026_cfsp_fixes2/` | BLOCKED on the user's run: the user chose to reuse the survey and page files of `machakos_county_2026_cfsp_fixes` (2026-12-17). Tester seeded the new folder with them. The run made on `537863f` stays the evidence for AC-019 to AC-023 until the new run replaces it. |
+| AC-024 | The user's review; Tester comparison under Open Findings | BLOCKED: on review the user counts only the break 74-75 regression as worse and accepts every other change listed under Open Findings. The regression went to Architect and is corrected by Decision 4 and DEV-008; AC-024 needs the new run and the user's acceptance of it. |
 | AC-032 | `just docs-reference` output | PENDING (Documenter): the generator already writes `caption_of_page`, `caption_links`, `level_change` and the `caption_links` check into 9 reference pages; Documenter must commit them and update the guides. |
 | AC-026 | `artifacts/decisions_and_backlog.md` | PENDING (Documenter): remove the three open issues, record the lasting decisions, list postponed work. |
 
@@ -80,6 +105,11 @@ nothing is a correction of an existing scenario.
 
 | Source file | Reused coverage | Active-change allocations | User additions |
 | --- | --- | --- | --- |
+| `verifying/prompts.py` (DEV-008) | see the row below | 1 more, 3 in all: `Roles.` rule for the judge, verifier and decision model | none |
+| `assembling/prompts.py` (DEV-008) | see the row below | 1 more, 5 in all: the same scenario through `arbiter_instructions` | none |
+| `verifying/validators.py` (DEV-008) | furniture-only test (reused) | 2 more, 20 in all: a piece between two roles fails `joins` strictly (cross-file, below); `continue_text` between two headings passes every check | raised to 20 for these 2 scenarios only (user, 2026-12-17, "Raise both") |
+| `assembling/chains.py` (DEV-008) | none | 1 more, 10 in all: Machakos 74-75 shape on the stand-in, `check_retries` 0: strict `joins` failure in the break file, `verdict_not_applied`, heading unit kept as a node, list at page levels under it | raised to 10 for this scenario only (user, 2026-12-17, "Raise both") |
+| `verifying/verification.py` (DEV-008) | estimate tests | 0: the allowance is checked by measurement | none |
 | `extracting/prompts.py` | page-request tests | 2: heading and kept caption rules; `caption_of_page` rule in direction-free wording | none |
 | `extracting/validators.py` | existing captions rows | 3: only `caption_of_page` passes; both fields pass; a non-caption setting it fails strictly | none |
 | `extracting/extraction.py` | OpenAI page tests | 1: Gemini end-to-end (page file keeps the flag) | none |
@@ -95,13 +125,59 @@ nothing is a correction of an existing scenario.
 | `assembling/schemas.py` | docstrings only | 0 | none |
 | `report/html.py` | break-card and unit-card tests | 1: report from a folder with a link and shifted entries | none |
 
+DEV-008 made the hand-built kept verdict of
+`verifying/test_validators.py::test_a_box_only_the_verifier_records_is_listed_after_the_kept_boxes`
+join a heading to body text, which Decision 4 forbids. Its page helper
+`_box_pages` now gives `p0005-001` as body text. That corrects the test for the
+replaced contract and uses no allocation; no other test uses `p0005-001`.
+
 The report test repeats the chains scenarios for a figure-then-caption link and
 a sub-list after a lead-in in a report setting, so it uses no further
 `chains.py` allocation.
 
 ## Execution Evidence
 
-All commands ran in the repository root on 2026-12-17, on `537863f` plus the
+Reverification, 2026-12-17, repository root, on `db90d62` plus Tester's
+uncommitted test changes:
+
+- Before any test change,
+  `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`:
+  648 passed, 1 failed
+  (`test_a_box_only_the_verifier_records_is_listed_after_the_kept_boxes`, as
+  DEV-008 recorded). After the correction, `tests/pydelity/verifying/test_validators.py`:
+  62 passed. The new prompt scenario, `tests/pydelity/verifying/test_prompts.py`:
+  3 passed.
+- `just test` on 3.13, run as its commands as in the first pass: 652 passed;
+  doctests 125 passed, 1 skipped; coverage 95%; `write_coverage_badge.py` exit
+  0, `coverage_badge.svg` unchanged.
+- `just test` on 3.14.10 (`/private/tmp/claude-501/venv314`, editable install
+  of this tree, `COVERAGE_FILE` in the scratchpad): 652 passed; 125 passed, 1
+  skipped; coverage 95%.
+- `just lint-python` on 3.13 and 3.14 (check mode): `ruff check` passed; `ruff
+  format --check` first found the new prompt test unformatted, Tester ran `ruff
+  format` on it, then 155 files formatted; `ty check` passed; `interrogate`
+  100%.
+- `just docs-reference` and `lint-markdown`'s prettier step (`PREK_HOME`
+  `/private/tmp/claude-501/prek`; prek fetched its hook from github.com): both
+  exit 0; 9 Documenter-owned reference pages change (122 insertions, 54
+  deletions), now with `page-break-checks.md` giving the role rule
+  ("Both ends of every piece have the same role"). Tester restored them with
+  `git checkout -- docs` for AC-032. `prek run markdownlint-cli2 --all-files`:
+  passed. `zizmor --persona=auditor .`: no findings.
+- Test validity: 6 mutations on a scratch copy of `src` loaded through
+  `PYTHONPATH` (import path checked), each caught by its target test and no
+  other: role check not called, a role failure that is not strict, and
+  assembly applying a two-role piece (the chains scenario); a furniture end
+  also failing `joins` (furniture test); headings never joining (heading
+  test); no `Roles.` paragraph (prompt test).
+- Instructions allowance (Tester measurement, scratch script): page-break
+  instructions with no user instructions plus the verdict format, on the 46
+  local surveys under `pydelity-output/` that load (7 do not): largest 28,618
+  (`mobayes`), then 27,946 and 27,648; verdict format 9,864. The new
+  `_INSTRUCTIONS_ALLOWANCE_CHARS`, 29,000, is above every one, and its comment
+  gives the largest. Estimate tests pass in the runs above.
+
+First pass. All commands ran in the repository root on 2026-12-17, on `537863f` plus the
 test changes above.
 
 - Before any test change, on `537863f`,
@@ -152,6 +228,20 @@ Limits: the stand-in provider does not validate request schemas; the
 
 ## Open Findings and Dependencies
 
+- Reverification, 2026-12-17: the user raised the budget for the role-rule
+  scenarios and chose to reuse the survey and page files for the new run.
+  Tester made `pydelity-output/machakos_county_2026_cfsp_fixes2/` (git-ignored)
+  with `pdf_facts.json`, `pdf_survey.json`, `pages/` (146 files, identical to
+  the source) and `figures/` copied from
+  `pydelity-output/machakos_county_2026_cfsp_fixes/`. Page and survey
+  fingerprints cover their inputs, not the output folder, and survey and page
+  extraction code are unchanged since `537863f`, so the run reuses them and
+  judges every break again. Blocking user action (matches
+  `Active Work.BlockedOn`): run
+  `uv run pydelity data/machakos_county_2026_cfsp.pdf -d pydelity-output/machakos_county_2026_cfsp_fixes2 -np`
+  on `db90d62` (the earlier run's settings with this folder), about $40 from
+  page breaks on, then review it for AC-024. Tester then inspects break 74-75
+  and the outputs against the earlier runs for AC-019 to AC-024.
 - Acceptance run for AC-019 to AC-024: the user chose to make it now, before
   the implementation review, rather than rework the scope. The user's run
   `20261217T193659Z-0c13a2e7` writes to
@@ -277,7 +367,7 @@ Limits: the stand-in provider does not validate request schemas; the
   invocation stopped at 20:58 UTC. The second invocation's took 3 minutes. The
   schema step is unchanged in this cycle; the repeated request accounts for
   most of the difference from the earlier run.
-- Blocking user action (matches `Active Work.BlockedOn`): the user's review of
+- First pass, resolved by the user's review below: the user's review of
   the run for AC-024, and the user's confirmation of the table sections in
   `schema_notes.json` and `domain.json` for AC-021.
 - Later-role dependencies: AC-032 and AC-026, owner Documenter, evidence as in
@@ -294,7 +384,16 @@ Limits: the stand-in provider does not validate request schemas; the
 
 ## Resume or Handoff
 
-Tester's assessment is suspended for an `ARCHITECTURE` correction. Every
+Recovery frame 1 is closed and Suspended Assignment 1 (`FULL`, target `NONE`)
+is restored. Decision 4's tests, the full checks on 3.13 and 3.14 and the
+allowance measurement are done (Execution Evidence). Next action: after the
+user's run in `pydelity-output/machakos_county_2026_cfsp_fixes2/`, check that
+it completed and reused the survey and page files, inspect break 74-75, the
+outline under sector 3.1.8, and AC-020 to AC-023 in the new outputs, compare
+with `machakos_county_2026_cfsp_fixes` for AC-024, get the user's acceptance,
+then apply the full gate and hand off to Reviewer (IMPLEMENTATION).
+
+Earlier: Tester's assessment was suspended for an `ARCHITECTURE` correction. Every
 current condition is VERIFIED except AC-024 (blocked on the correction, a new
 run and the user's acceptance) and AC-032 and AC-026 (pending Documenter).
 

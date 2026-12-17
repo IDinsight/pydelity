@@ -14,7 +14,8 @@
 `.standards/docs/specs/fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb.md`
 `Development`:
 `.standards/docs/development/fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb.md`
-`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`: `NONE`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Tester waits for the user's acceptance run with db90d62 in pydelity-output/machakos_county_2026_cfsp_fixes2 (seeded with the survey and page files of machakos_county_2026_cfsp_fixes, as the user chose) and the user's review of it for AC-024.`
 `PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`

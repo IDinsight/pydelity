@@ -2562,6 +2562,113 @@ def test_a_sub_list_under_a_nested_entry_goes_back_out_to_each_outer_list(  # no
     assert document.issues == []
 
 
+def test_a_list_under_a_heading_that_ends_the_page_stays_out_of_the_heading(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """A piece from a heading into the list after the break fails and is skipped.
+
+    The first page ends with the lettered heading "i) Industrial Deepening", and
+    the second page opens with its bullets at level 0, then the next heading "ii)
+    Agro-processing". The kept verdict, with no retry, joins the heading to the
+    bullets as a new entry one level deeper. ``joins`` fails strictly, naming both
+    roles, and no other check fails. Assembly skips the piece with one
+    ``verdict_not_applied`` issue. The heading stays a heading unit and an outline
+    node, and the bullets stay a list of their own at their page levels, in the
+    heading's section.
+    """
+
+    pages = [
+        page_answer(
+            page_item(label="Heading", role="heading", text="3.1.8 Priorities"),
+            page_item(text="The sector has five priorities."),
+            page_item(label="Heading", role="heading", text="i) Industrial Deepening"),
+        ),
+        page_answer(
+            page_item(
+                "list",
+                entries=_entries(
+                    ("•", 0, "Build two industrial parks."),
+                    ("•", 0, "Open a leather plant."),
+                ),
+            ),
+            page_item(label="Heading", role="heading", text="ii) Agro-processing"),
+            page_item(text="Value addition grows."),
+        ),
+    ]
+    verdict = continuing(piece("new_entry", "p0000-003", "p0001-001", level_change=1))
+    outline = {
+        "left_out": [],
+        "nodes": [
+            {"parent": None, "unit": "u-p0000-001"},
+            {"parent": "u-p0000-001", "unit": "u-p0000-003"},
+            {"parent": "u-p0000-001", "unit": "u-p0001-002"},
+        ],
+        "unmatched": [],
+    }
+
+    _, document = assemble_pdf(
+        pages,
+        {0: verdict},
+        outline_answers=[outline],
+        run={"advanced": {"page_breaks": {"check_retries": 0}}},
+    )
+
+    break_file = json.loads(
+        Path("out/page_breaks/0000-0001.json").read_text(encoding="utf-8")
+    )
+    failed = {
+        check["name"]: check["failures"]
+        for check in break_file["checks"]
+        if not check["passed"]
+    }
+    assert list(failed) == ["joins"]
+    ((failure,),) = failed.values()
+    assert failure["strict"] is True
+    assert failure["message"].startswith(
+        "joins: piece 1 (p0000-003 to p0001-001) ends in p0000-003, a heading item, "
+        "and starts in p0001-001, a body item, but a piece joins items of one role"
+    )
+    assert [
+        (issue.check, issue.details, issue.message)
+        for issue in document.issues
+        if issue.step == "assembly"
+    ] == [
+        (
+            "verdict_not_applied",
+            {
+                "field": "pieces[0]",
+                "item": "p0000-003",
+                "pages": [0, 1],
+                "verdict": "kept",
+            },
+            "pages 1 and 2: verdict_not_applied: in the kept verdict, pieces[0] ends "
+            "in p0000-003, a heading item, and starts in p0001-001, a body item, but "
+            "a piece joins items of one role, so assembly skips the piece",
+        )
+    ]
+    assert [
+        (unit.id, unit.role, unit.joined, unit.section_path) for unit in document.units
+    ] == [
+        ("u-p0000-001", "heading", False, []),
+        ("u-p0000-002", "body", False, ["u-p0000-001"]),
+        ("u-p0000-003", "heading", False, ["u-p0000-001"]),
+        ("u-p0001-001", "body", False, ["u-p0000-001", "u-p0000-003"]),
+        ("u-p0001-002", "heading", False, ["u-p0000-001"]),
+        ("u-p0001-003", "body", False, ["u-p0000-001", "u-p0001-002"]),
+    ]
+    bullets = find_unit(document, "u-p0001-001")
+    assert bullets.entries is not None
+    assert [(entry.level, entry.text.text) for entry in bullets.entries] == [
+        (0, "Build two industrial parks."),
+        (0, "Open a leather plant."),
+    ]
+
+
 @pytest.mark.parametrize(
     ("earlier", "level_change", "message"),
     [
