@@ -304,7 +304,7 @@ schema completed (user schema; 2 sections mapped, 0 left out; 0 units and boxes 
 
 ### Write a schema
 
-A domain schema uses a small part of JSON Schema that both providers accept.
+A domain schema uses a small part of JSON Schema that every provider accepts.
 This schema for a school report passes the `keywords`, `keys` and `verbatim`
 checks, the ones a user schema gets:
 
@@ -438,6 +438,23 @@ every unit of the reading flow in reading order, then the page furniture, each
 with its ID, kind, role, label, pages, the box it sits in, its section and its
 content. The text is the text as printed. The pack holds no plain versions,
 translations, positions on the page or model answers.
+
+With the `styles` setting on, each printed text in the pack also has its styled
+stretches, each stretch's characters with only the styles it has, and each table
+cell and box has the color printed behind it as `fill`. A row of a
+classification chart, with each cell's text shortened, reads:
+
+```text
+{"unit": "u-p0009-014", "kind": "table", "role": "body", "label": "clinical_table", "pages": [9], "container": "c-p0009-c01", "section": "u-p0009-001", "header_rows": 0, "rows": [[{"text": "• Blood in stool", "col_span": 1, "row_span": 1, "figures": [], "fill": "#f47a94"}, {"text": "DYSENTERY", "styles": [{"text": "DYSENTERY", "bold": true}], "col_span": 1, "row_span": 1, "figures": [], "fill": "#f47a94"}, {"text": "► Refer to hospital", "styles": [{"text": "► Refer to hospital", "bold": true}], "col_span": 1, "row_span": 1, "figures": [], "fill": "#f47a94"}]]}
+```
+
+The instructions then let a proposal give a field to what a style or fill means,
+when the text doesn't say it, such as a level of urgency that a row's color
+shows. Such a field holds a boolean, the color as `#rrggbb`, or a value the
+document prints for it, such as the label a legend gives a color, and its
+description says which style or fill it comes from. An enum still lists only
+values the document prints as text. With `styles` off, the pack gives no
+stretches or fills and the instructions don't mention them.
 
 The mapping request, for a schema of yours, carries the same PDF and evidence
 pack and your schema. Its answer gives the same three kinds of entry as a

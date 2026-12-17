@@ -25,6 +25,7 @@ from pydelity.extracting.text_layer import (
     read_lines,
     read_page_text,
 )
+from pydelity.styles import StyleRun
 from pydelity.surveying.schemas import Angle, Facts
 
 # The boxes on the upright grid of the images on the page `_images_pdf` writes that
@@ -35,6 +36,7 @@ _PICTURE_BOXES = ((163, 253, 490, 328), (654, 253, 683, 275))
 # replacement character and a control character, a line of only spaces, and a plain
 # line. Their boxes play no part in the guide.
 _GUIDE_SOURCE = PageText(
+    fills=(),
     furniture={},
     images=(),
     lines=(
@@ -42,6 +44,8 @@ _GUIDE_SOURCE = PageText(
         StoredLine(box=(100, 200, 400, 230), text="   "),
         StoredLine(box=(100, 300, 400, 330), text="Total due"),
     ),
+    measured=False,
+    styled_lines=(),
 )
 
 # The copy of `_UPRIGHT` whose second page the PDF shows a quarter turn clockwise.
@@ -141,6 +145,66 @@ def test_a_line_stored_twice_in_one_place_is_read_once(
     assert [line.text for line in lines] == ["Total due", "Total due", "Signed"]
     assert lines[0].box != lines[1].box
     assert len(set(lines)) == len(lines)
+
+
+def test_a_thin_line_drawn_alone_under_text_underlines_it_without_pymupdf_s_mark(
+    monkeypatch: pytest.MonkeyPatch, page_context: Callable[..., PageContext]
+) -> None:
+    """A thin rectangle under text, with nothing drawn at its ends, underlines it.
+
+    PyMuPDF leaves its underline mark off some drawn underlines, such as thin filled
+    rectangles in some PDFs. It marks the ones this test draws, so the test clears
+    the mark from every span it reads. The first line's rectangle runs from the
+    text's start to its end with nothing else drawn there, so the whole line is
+    underlined. The second line's rectangle meets a rule drawn down from its right
+    end, as a table's rules meet, so without the mark its line is not underlined.
+    """
+
+    get_text = pymupdf.Page.get_text
+
+    def unmarked(self: pymupdf.Page, *args: object, **kwargs: object) -> object:
+        """Read the page's text, then clear PyMuPDF's underline mark from each span."""
+
+        read = get_text(self, *args, **kwargs)
+        if isinstance(read, dict):
+            for block in read.get("blocks", []):
+                for line in block.get("lines", []):
+                    for span in line["spans"]:
+                        if "char_flags" in span:
+                            span["char_flags"] &= ~pymupdf.mupdf.FZ_STEXT_UNDERLINE
+        return read
+
+    monkeypatch.setattr(pymupdf.Page, "get_text", unmarked)
+    texts = [("Infant formula:", 120.0), ("Cow milk portion", 200.0)]
+    with pymupdf.open() as document:
+        page = document.new_page(height=792, width=612)
+        for text, baseline in texts:
+            page.insert_text((72, baseline), text, fontsize=12)
+            right = 72 + pymupdf.get_text_length(text, fontsize=12)
+            page.draw_rect(
+                pymupdf.Rect(72, baseline + 1.2, right, baseline + 2),
+                color=None,
+                fill=(0, 0, 0),
+            )
+        # The rule starts at the right end of the second line's rectangle.
+        page.draw_line((right, baseline + 1.6), (right, baseline + 60), width=0.5)
+        page_text = read_page_text(document, context=page_context(styles=True))
+
+    runs = {line.text: line.runs for line in page_text.styled_lines}
+    assert runs == {
+        "Infant formula:": (
+            StyleRun(
+                bold=False,
+                color=None,
+                end=15,
+                italic=False,
+                start=0,
+                strikethrough=False,
+                underline=True,
+            ),
+        ),
+        "Cow milk portion": (),
+    }
 
 
 def test_furniture_on_a_turned_page_is_found_at_its_upright_place(

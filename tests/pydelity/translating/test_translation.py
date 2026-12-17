@@ -18,6 +18,7 @@ from pydelity.assembling.chains import unit_texts
 from pydelity.assembling.schemas import DocumentFile, Text
 from pydelity.costs.schemas import CostEstimate, MaxCostWarning
 from pydelity.pipeline.schemas import RunResult
+from pydelity.styles import StyleRun
 from tests.fixtures.mock_providers import MISSING, MockProviders, RecordedRequest
 
 # The sentence that starts at the end of the first page and carries on at the top of
@@ -877,6 +878,94 @@ def test_a_run_pauses_after_assembly_before_translation(
     assert len(_with_agent(mock, "proposer")) == 1
 
 
+def test_styled_texts_keep_their_runs_through_translation_and_its_plain_versions(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    style_piece: Callable[..., dict[str, object]],
+) -> None:
+    """With ``styles`` on, translations and their plain versions carry the runs given.
+
+    Three English texts read ``Give ORS``: one with ``ORS`` in bold, two with no
+    style. The bold one and the plain one are sent as two texts, since their styles
+    differ, and the copy shares the plain one's answers. The bold one's translation
+    and its plain version carry the bold run on ``SRO``, inside their own text. A
+    French text in italics is copied as its own translation, runs included.
+    """
+
+    bold = [style_piece("Give "), style_piece("ORS", bold=True)]
+    italic = [style_piece("Urgence", italic=True)]
+    pages = [
+        page_answer(
+            page_item(styles=bold, text="Give ORS"),
+            page_item(text="Give ORS"),
+            page_item(text="Give ORS"),
+            page_item(language="fr", styles=italic, text="Urgence"),
+        )
+    ]
+    unchanged = {"plain": None, "plain_styles": None}
+    sro = [style_piece("Donner la "), style_piece("SRO", bold=True)]
+    translations = {
+        "texts": [
+            {"id": "t1", "translation": "Donner la SRO", "translation_styles": sro},
+            {"id": "t2", "translation": "Donner la SRO", "translation_styles": None},
+        ]
+    }
+    plain_translation = {
+        "texts": [
+            {
+                "id": "t1",
+                "plain": "Donner SRO",
+                "plain_styles": [style_piece("Donner "), style_piece("SRO", bold=True)],
+            },
+            {"id": "t2"} | unchanged,
+            {"id": "t3"} | unchanged,
+        ]
+    }
+    english_plain = {
+        "texts": [{"id": f"t{number}"} | unchanged for number in range(1, 4)]
+    }
+
+    mock, document = assemble_pdf(
+        pages,
+        plain_answers=[english_plain, plain_translation],
+        run={"styles": True, "translate_to": "fr"},
+        translation_answers=[translations],
+    )
+
+    (request,) = _with_agent(mock, "translator")
+    assert _texts_sent(request) == ["Give ORS", "Give ORS"]
+    english, translated = _with_agent(mock, "simplifier")
+    assert _texts_sent(english) == ["Give ORS", "Give ORS", "Urgence"]
+    assert _texts_sent(translated) == ["Donner la SRO", "Donner la SRO", "Urgence"]
+    styled, unstyled, copy, french = _texts(document)
+
+    def marked(text: str | None, runs: list[StyleRun]) -> list[tuple[str, bool]]:
+        """Give the characters and boldness of each run."""
+
+        assert text is not None
+        return [(text[run.start : run.end], run.bold) for run in runs]
+
+    assert styled.translation == "Donner la SRO"
+    assert marked(styled.translation, styled.translation_styles) == [("SRO", True)]
+    assert styled.translation_plain == "Donner SRO"
+    assert marked(styled.translation_plain, styled.translation_plain_styles) == [
+        ("SRO", True)
+    ]
+    for text in (unstyled, copy):
+        assert (text.translation, text.translation_styles) == ("Donner la SRO", [])
+        assert (text.translation_plain, text.translation_plain_styles) == (
+            "Donner la SRO",
+            [],
+        )
+    assert [run.italic for run in french.styles] == [True]
+    assert (french.translation, french.translation_styles) == (
+        "Urgence",
+        french.styles,
+    )
+    assert french.translation_plain_styles == french.styles
+
+
 def test_translate_runs_every_step_without_pausing_and_then_reuses_the_document(
     blank_pdf: Callable[..., Path],
     mock_providers: Callable[..., MockProviders],
@@ -1121,7 +1210,7 @@ def test_translation_s_model_setting_chooses_its_model_and_effort(
     assert [request.agent for request in translation] == ["translator", "simplifier"]
     assert all(
         request.body["model"] == "gpt-6.2-astra"
-        and request.body["reasoning"] == {"effort": "low"}
+        and request.body["reasoning"] == {"context": "auto", "effort": "low"}
         for request in translation
     )
     assert {

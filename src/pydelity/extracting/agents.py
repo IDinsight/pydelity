@@ -7,6 +7,10 @@ and its new ones, unless each of its failures is non-strict and was on the answe
 before. Such an answer, and the answer given at the last allowed attempt, are kept as
 they are, and the caller records the checks they still fail. The validators never
 compare an answer with the hints, so a hint difference never sends an answer back.
+
+With the ``styles`` setting off, the agents answer with the text-only classes,
+`TextOnlyPageAnswer` and `TextOnlyVerifierVerdict`, whose JSON schemas have no style
+or fill field.
 """
 
 # Standard Library
@@ -16,7 +20,13 @@ from loguru import logger
 from pydantic_ai import Agent, ModelRetry, RunContext
 
 # Package Library
-from pydelity.extracting.schemas import PageAnswer, PageContext, VerifierVerdict
+from pydelity.extracting.schemas import (
+    PageAnswer,
+    PageContext,
+    TextOnlyPageAnswer,
+    TextOnlyVerifierVerdict,
+    VerifierVerdict,
+)
 from pydelity.extracting.text_layer import PageText
 from pydelity.extracting.validators import retry_message, run_checks
 from pydelity.providers.factory import structured_output
@@ -57,9 +67,11 @@ def create_extraction_agent(  # noqa: PLR0913 - the model, its checks and its re
     ----------
     check_retries
         How many times the model may answer again. An answer that does not match
-        `PageAnswer` also uses one.
+        `PageAnswer`, or `TextOnlyPageAnswer` with the ``styles`` setting off, also
+        uses one.
     context
-        The page's context, which the answers are checked against.
+        The page's context, which the answers are checked against and which says
+        whether the run extracts styles and fills.
     instructions
         The extraction model's instructions.
     model
@@ -79,7 +91,9 @@ def create_extraction_agent(  # noqa: PLR0913 - the model, its checks and its re
     agent: Agent[None, PageAnswer] = Agent(
         model,
         instructions=instructions,
-        output_type=structured_output(model, PageAnswer),
+        output_type=structured_output(
+            model, PageAnswer if context.styles else TextOnlyPageAnswer
+        ),
         retries={"output": check_retries},
     )
 
@@ -139,9 +153,11 @@ def create_verifier_agent(  # noqa: PLR0913 - the model, its checks and its retr
     ----------
     check_retries
         How many times the verifier may answer again. A verdict that does not match
-        `VerifierVerdict` also uses one.
+        `VerifierVerdict`, or `TextOnlyVerifierVerdict` with the ``styles`` setting
+        off, also uses one.
     context
-        The page's context, which corrections are checked against.
+        The page's context, which corrections are checked against and which says
+        whether the run extracts styles and fills.
     instructions
         The verifier's instructions.
     model
@@ -161,7 +177,9 @@ def create_verifier_agent(  # noqa: PLR0913 - the model, its checks and its retr
     agent: Agent[None, VerifierVerdict] = Agent(
         model,
         instructions=instructions,
-        output_type=structured_output(model, VerifierVerdict),
+        output_type=structured_output(
+            model, VerifierVerdict if context.styles else TextOnlyVerifierVerdict
+        ),
         retries={"output": check_retries},
     )
 

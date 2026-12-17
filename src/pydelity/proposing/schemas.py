@@ -178,6 +178,10 @@ class ProposalInputs(_Output):
     settings: SchemaSettings
     """The domain schema settings the answer depends on."""
 
+    styles: bool
+    """Whether the evidence pack gave styles and fills and the instructions spoke of
+    them, as ``document.json`` records the ``styles`` setting."""
+
 
 class MappingInputs(ProposalInputs):
     """What a mapping of the document to a given domain schema depends on.

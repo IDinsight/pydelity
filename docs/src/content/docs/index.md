@@ -3,11 +3,12 @@ title: pydelity
 description:
   Survey any PDF, extract each page's content, verify its page breaks, assemble
   it into one document, translate it, make a JSON Schema for its content and
-  fill it with Anthropic or OpenAI models, as faithful, structured JSON.
+  fill it with Anthropic, Google Gemini or OpenAI models, as faithful,
+  structured JSON.
 ---
 
-pydelity turns PDFs into structured JSON with Anthropic or OpenAI models. It
-works in steps:
+pydelity turns PDFs into structured JSON with Anthropic, Google Gemini or OpenAI
+models. It works in steps:
 
 - **The survey** reads the whole PDF and records how its pages are laid out:
   page numbers, rotation, writing direction, languages and the lines that repeat

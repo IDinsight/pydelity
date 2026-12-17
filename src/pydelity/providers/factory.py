@@ -3,22 +3,31 @@
 `build_model` builds the provider's SDK client itself, with the run's retry count and
 request timeout, so one setting governs every retry and pydelity adds none of its own.
 It also closes the client when the step is done with the model. The SDKs read
-``ANTHROPIC_BASE_URL`` and ``OPENAI_BASE_URL`` when set. Every model is wrapped in
-`pydelity.providers.ledger_model.LedgerModel`.
+``ANTHROPIC_BASE_URL``, ``GOOGLE_GEMINI_BASE_URL`` and ``OPENAI_BASE_URL`` when set.
+Every model is wrapped in `pydelity.providers.ledger_model.LedgerModel`. A step whose
+answers may be long gives its agent runs `ignore_events`, which makes their requests
+stream.
 """
 
 # Standard Library
-from collections.abc import AsyncGenerator
+import math
+
+from collections.abc import AsyncGenerator, AsyncIterable
 from contextlib import asynccontextmanager
 
 # Third Party Library
 from anthropic import AsyncAnthropic
+from google.genai import Client
+from google.genai.types import HttpOptions, HttpRetryOptions
 from openai import AsyncOpenAI
-from pydantic_ai import NativeOutput, PromptedOutput
+from pydantic_ai import NativeOutput, PromptedOutput, RunContext
+from pydantic_ai.messages import AgentStreamEvent
 from pydantic_ai.models import Model
 from pydantic_ai.models.anthropic import AnthropicModel
+from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.openai import OpenAIResponsesModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
+from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings
 
@@ -37,11 +46,31 @@ from pydelity.config.schemas import (
 from pydelity.providers.ledger_model import LedgerContext, LedgerModel
 from pydelity.providers.profiles import PROFILES, ModelChoice, OutputMode
 
+# Milliseconds in a second, for google-genai's timeout.
+_MS_PER_SECOND = 1_000
+
+
+async def _close(client: AsyncAnthropic | AsyncOpenAI | Client) -> None:
+    """Close a provider's SDK client.
+
+    Parameters
+    ----------
+    client
+        The client, from `_sdk_client`. Google's client has a part for plain calls
+        and a part for async calls, and each closes on its own, so both are closed.
+    """
+
+    if isinstance(client, Client):
+        client.close()
+        await client.aio.aclose()
+        return
+    await client.close()
+
 
 def _provider_model(
     *,
     choice: ModelChoice,
-    client: AsyncAnthropic | AsyncOpenAI,
+    client: AsyncAnthropic | AsyncOpenAI | Client,
     settings: ModelSettings,
 ) -> Model:
     """Build the provider's model on its SDK client.
@@ -58,7 +87,7 @@ def _provider_model(
     Returns
     -------
     Model
-        The Anthropic model, or the OpenAI Responses model.
+        The Anthropic model, the Gemini model, or the OpenAI Responses model.
     """
 
     if isinstance(client, AsyncAnthropic):
@@ -66,6 +95,10 @@ def _provider_model(
             choice.model_id,
             provider=AnthropicProvider(anthropic_client=client),
             settings=settings,
+        )
+    if isinstance(client, Client):
+        return GoogleModel(
+            choice.model_id, provider=GoogleProvider(client=client), settings=settings
         )
     return OpenAIResponsesModel(
         choice.model_id,
@@ -76,7 +109,7 @@ def _provider_model(
 
 def _sdk_client(
     *, choice: ModelChoice, config: Config, request_timeout_seconds: float
-) -> AsyncAnthropic | AsyncOpenAI:
+) -> AsyncAnthropic | AsyncOpenAI | Client:
     """Build the provider's SDK client with the run's retry count and timeout.
 
     Parameters
@@ -90,8 +123,9 @@ def _sdk_client(
 
     Returns
     -------
-    AsyncAnthropic | AsyncOpenAI
-        The client. The caller closes it.
+    AsyncAnthropic | AsyncOpenAI | Client
+        The client. The caller closes it. Google's client always uses the Gemini
+        API, never Google Cloud's, whatever ``GOOGLE_GENAI_USE_ENTERPRISE`` says.
 
     Raises
     ------
@@ -104,6 +138,17 @@ def _sdk_client(
     if choice.provider == "anthropic":
         return AsyncAnthropic(
             api_key=api_key, max_retries=retries, timeout=request_timeout_seconds
+        )
+    if choice.provider == "google":
+        # google-genai counts the first attempt among its attempts, and takes the
+        # timeout in whole milliseconds.
+        return Client(
+            api_key=api_key,
+            enterprise=False,
+            http_options=HttpOptions(
+                retry_options=HttpRetryOptions(attempts=retries + 1),
+                timeout=math.ceil(request_timeout_seconds * _MS_PER_SECOND),
+            ),
         )
     return AsyncOpenAI(
         api_key=api_key, max_retries=retries, timeout=request_timeout_seconds
@@ -141,9 +186,10 @@ async def build_model(
     context
         The guard, ledger, PDF, run and step the requests belong to.
     step_settings
-        The step's settings: its effort (Anthropic's adaptive-thinking effort, or
-        OpenAI's reasoning effort), the most tokens one answer may contain, thinking
-        included, and how long one attempt at a request may take.
+        The step's settings: its effort (Anthropic's adaptive-thinking effort,
+        Gemini's thinking level, or OpenAI's reasoning effort), the most tokens one
+        answer may contain, thinking included, and how long one attempt at a request
+        may take.
 
     Yields
     ------
@@ -172,9 +218,32 @@ async def build_model(
         config=config,
         request_timeout_seconds=step_settings.request_timeout_seconds,
     )
-    async with client:
+    try:
         model = _provider_model(choice=choice, client=client, settings=settings)
         yield LedgerModel(model, choice=choice, config=config, context=context)
+    finally:
+        await _close(client)
+
+
+async def ignore_events(
+    _context: RunContext[None], events: AsyncIterable[AgentStreamEvent]
+) -> None:
+    """Read a streamed answer's events and drop them.
+
+    Giving `Agent.run` this handler makes PydanticAI stream the run's requests. The
+    answer and its usage come from the whole response once its stream ends, so the
+    events themselves are not needed.
+
+    Parameters
+    ----------
+    _context
+        The agent run's context. It is not used.
+    events
+        The events of the model's streamed response.
+    """
+
+    async for _event in events:
+        pass
 
 
 def output_mode(model: Model) -> OutputMode:
@@ -188,8 +257,8 @@ def output_mode(model: Model) -> OutputMode:
     Returns
     -------
     OutputMode
-        ``prompted`` when the provider's profile asks for it (Anthropic) or the model
-        has no JSON-schema output, otherwise ``native``.
+        ``prompted`` when the provider's profile asks for it (Anthropic and Google)
+        or the model has no JSON-schema output, otherwise ``native``.
     """
 
     provider = PROFILES.get(model.system)

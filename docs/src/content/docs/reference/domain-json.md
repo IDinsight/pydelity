@@ -110,11 +110,11 @@ A problem a person should review.
   `box_forms_differ` or one of `labels`, `content`, `languages`, `boxes`,
   `containers`, `captions` or one of `reading_order`, `artifacts`,
   `form_fields`, `text_dropped`, `text_added`, `text_outside_box`,
-  `images_dropped` or `no_matching_label` or one of `shape`, `places`,
-  `citations`, `verbatim` or one of `values_differ`, `domain_invalid`,
-  `window_uncited`, `section_uncited` or one of `keywords`, `keys`,
-  `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`, `parts`,
-  `paths`, `reach` or `section_left_out` or one of `labels`, `regions`,
+  `images_dropped`, `styles_differ`, `fills_differ` or `no_matching_label` or
+  one of `shape`, `places`, `citations`, `verbatim` or one of `values_differ`,
+  `domain_invalid`, `window_uncited`, `section_uncited` or one of `keywords`,
+  `keys`, `printed_keys`, `verbatim`, `enums`, `other_text`, `sections`,
+  `parts`, `paths`, `reach` or `section_left_out` or one of `labels`, `regions`,
   `rotation`, `page_numbering`, `artifacts`, `writing_direction`, `languages`,
   `artifact_label` or one of `rotation_differs`, `page_number_differs` or
   `pages_as_text` or one of `translations`, `plain_versions` or `verifier`;
@@ -179,18 +179,37 @@ An object in `domain.json`'s `value`, with its identity and citations.
 
 ## `strings[]`
 
-A verbatim string in `domain.json`'s `value`, with its citations.
+A verbatim string in `domain.json`'s `value`, with its citations and styles.
 
 - `citations` (list of objects ([`objects[].citations[]`](#objectscitations));
   required): The places whose printed text the string copies, in reading order.
+- `fill` (string or null; required): The fill, as `#rrggbb`, of the innermost
+  table cell or box that holds every place the string cites; `None` when that
+  holder has no fill or no box holds them all.
 - `plain` (string or null; required): The plain version of the copied text, as
   `document.json` holds it, when the string copies a whole text; else `None`.
+- `plain_styles` (list of objects
+  ([`strings[].plain_styles[]`](#stringsplain_styles)); required): The runs of
+  `plain`, as `document.json` holds them; empty when `plain` is `None` or has no
+  style.
 - `pointer` (string; required): The JSON Pointer of the string in `value`.
+- `styles` (list of objects
+  ([`strings[].plain_styles[]`](#stringsplain_styles)); required): The string's
+  runs. A copy takes them from its place's texts, and a quote from the printed
+  characters it matches. Empty when it has no style or a quote matches none.
 - `translation` (string or null; required): The translation of the copied text,
   as `document.json` holds it, when the string copies a whole text; else `None`.
 - `translation_plain` (string or null; required): The plain version of that
   translation, as `document.json` holds it, when the string copies a whole text;
   else `None`.
+- `translation_plain_styles` (list of objects
+  ([`strings[].plain_styles[]`](#stringsplain_styles)); required): The runs of
+  `translation_plain`, as `document.json` holds them; empty when it is `None` or
+  has no style.
+- `translation_styles` (list of objects
+  ([`strings[].plain_styles[]`](#stringsplain_styles)); required): The runs of
+  `translation`, as `document.json` holds them; empty when it is `None` or has
+  no style.
 - `whole` (boolean; required): Whether the string copies the whole printed text
   of one place.
 
@@ -294,6 +313,21 @@ A place in `document.json` that a value came from, with its pages.
   list entry's ID, such as `u-p0003-007.2`, a table row, such as
   `u-p0003-007/r2`, or a table cell, such as `u-p0003-007/r2/c1`. Rows and cells
   count from 0.
+
+## `strings[].plain_styles[]`
+
+A stretch of a text printed in one style, by its place in the text.
+
+- `bold` (boolean; required): Whether the stretch is bold.
+- `color` (string or null; required): The stretch's text color as `#rrggbb`, or
+  `None` when it is the page's ordinary text color.
+- `end` (integer; required): Where the stretch ends: the index of the first
+  character after it, counted in Unicode code points from 0.
+- `italic` (boolean; required): Whether the stretch is italic.
+- `start` (integer; required): Where the stretch starts: the index of its first
+  character, counted in Unicode code points from 0.
+- `strikethrough` (boolean; required): Whether the stretch is struck through.
+- `underline` (boolean; required): Whether the stretch is underlined.
 
 ## `answers[].checks[].failures[]`
 

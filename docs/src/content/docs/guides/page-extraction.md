@@ -32,6 +32,9 @@ item has:
   formula's LaTeX; a code block's exact spacing; a field's value or whether it
   is checked; and for a figure, any text printed inside it, a description of
   what it shows and an image of it in `figures/`
+- with the `styles` setting on, the styles printed in its text, such as bold or
+  a color, and the color printed behind each table cell. See
+  [Styles and fills](#styles-and-fills).
 
 Page extraction's instructions ask the model to write every symbol the image
 shows, with the character the image shows, such as a check box, an arrow, a
@@ -54,11 +57,11 @@ row counts only the cells it lists, not those another cell's span covers. Every
 other figure has `cell` set to `null`.
 
 Bordered or shaded boxes on the page are recorded as containers. Items inside a
-box keep their own kind and role and name the box they sit in. A caption names
-the items it captions in `caption_of`, a list of item IDs. Most captions name
-one item. A caption of a table or figure printed in parts, such as a table split
-into two blocks or a figure made of several pictures, names each part in reading
-order.
+box keep their own kind and role and name the box they sit in. With `styles` on,
+a container also has the color printed behind it. A caption names the items it
+captions in `caption_of`, a list of item IDs. Most captions name one item. A
+caption of a table or figure printed in parts, such as a table split into two
+blocks or a figure made of several pictures, names each part in reading order.
 
 A table has cells lined up in two or more columns. A box whose content runs down
 the page in one column as headings, paragraphs and lists is a container, not a
@@ -306,15 +309,102 @@ page again. It doesn't redo the survey. The guide's lines and its rules add to
 each request's size, and the estimate counts them. See
 [The estimate](../costs/#the-estimate).
 
+## Styles and fills
+
+Page extraction can keep the styles printed in the text and the colors printed
+behind table cells and boxes. Some documents carry meaning in them, such as a
+chart that colors each row by how urgent it is and prints urgent treatments in
+bold. This is off by default. Turn it on with `--styles` (`-st`) on the command
+line, `styles: true` in a config file or `styles=True` in Python:
+
+```sh
+pydelity document.pdf --styles
+```
+
+```yaml
+# In a config file
+styles: true
+```
+
+```python
+import pydelity
+
+result = await pydelity.arun("document.pdf", styles=True)
+```
+
+With `styles` on, the model gives the stretches of each text that are printed in
+bold, in italics, underlined, struck through or in a color other than the page's
+ordinary text color. Every text the page prints counts: an item's text, a list's
+entries, a table's cells, a field's prompt, value and options, and text printed
+inside a figure. A figure's description and other text the model writes itself
+get no styles. The model also gives the color printed behind each table cell and
+each box. It reads all of this from the page image, so a scanned page gets them
+too.
+
+Each text stays as printed. No mark such as `**` is added for bold, so an
+asterisk in the text is one the page prints. The styles sit beside the text as
+runs, in the text's `styles` list, and for a field in `prompt_styles`,
+`value_styles` and `option_styles`, which holds one list per option. A run has:
+
+- `start` and `end`: where the stretch starts and ends in the text, counted in
+  Unicode code points from 0, so that `text[start:end]` in Python is the
+  stretch.
+- `bold`, `italic`, `underline` and `strikethrough`: `true` or `false`.
+- `color`: the stretch's text color as `#rrggbb`, or `null` when it is the
+  page's ordinary text color.
+
+A text's runs are sorted, don't overlap and each has at least one style. Text
+with no style has no runs, so its list is empty. A table cell's or box's `fill`
+is the color behind it as `#rrggbb`, or `null` when it is white or the page's
+background, also for a white cell inside a colored box. For example, a cell
+printed in bold on a red background:
+
+```json
+{
+  "col_span": 1,
+  "fill": "#fa7896",
+  "row_span": 1,
+  "styles": [
+    {
+      "bold": true,
+      "color": null,
+      "end": 16,
+      "italic": false,
+      "start": 0,
+      "strikethrough": false,
+      "underline": false
+    }
+  ],
+  "text": "CRITICAL ILLNESS"
+}
+```
+
+The model writes a text's styles as pieces of the text, in order, each with its
+style, and code works out each run's `start` and `end`. When the pieces don't
+join to give the text, the answer fails the `content` check and goes back to the
+model.
+
+On pages that store their text, pydelity also measures the styles and fills in
+the PDF and compares them with the answer. See
+[Styles compared with the PDF](#styles-compared-with-the-pdf). Assembly,
+translation, the domain schema and projection keep the styles, so they reach
+`document.json` and `domain.json`. See [document.json](../outputs/#documentjson)
+and [domain.json](../outputs/#domainjson).
+
+Each page file records the setting it was made with, so changing `styles`
+extracts every selected page again, and every later step runs again on the new
+page files. It doesn't redo the survey. With `styles` off, page files have no
+runs and no fills, and no request asks for them.
+
 ## How a page is read
 
 For each page, pydelity:
 
 1. Draws the page and its neighboring pages as images, and turns each one
    upright, using the rotation the survey gave for each page. Sideways tables
-   and rotated pages are read the right way up. Each image is as large as both
-   providers accept without shrinking it, and never more than 300 DPI: about
-   2,200 pixels on the long edge for a Letter or A4 page.
+   and rotated pages are read the right way up. Each image is as large as
+   Anthropic and OpenAI both accept without shrinking it, and never more than
+   300 DPI: about 2,200 pixels on the long edge for a Letter or A4 page.
 2. Sends the images to the model in page order: the pages before, the page to
    extract, then the pages after. A short text before each image says which page
    it shows. The neighboring pages are for context only, to show how content
@@ -411,6 +501,10 @@ survey found:
 - `images_dropped`: images the PDF places inside a table that no figure item
   covers, such as pictures in a table's cells that the answer left out. See
   [Pictures inside tables](#pictures-inside-tables).
+- `styles_differ` and `fills_differ`, with `styles` on: stretches of text styled
+  differently from the PDF's stored text, and table cells and boxes whose color
+  differs from what the PDF draws behind them. See
+  [Styles compared with the PDF](#styles-compared-with-the-pdf).
 
 Measurements and the survey can be wrong, so the model's reading of the page
 image decides. A difference from a hint is never sent back to the model and
@@ -463,6 +557,43 @@ when less than half of the stored text that belongs to it sits inside its box,
 judged by the center of each line's box. `details.share` gives that share. A
 listed box may sit on other content, or a stored line may be joined wrongly, so
 check the page in the report.
+
+## Styles compared with the PDF
+
+With `styles` on, pydelity reads the PDF's stored text a second time for its
+styles, and the page's drawings for its fills, and compares them with the
+answer. A page gets these two hints only when its stored text is compared with
+the answer, as above, and most of its stored characters are drawn on the page. A
+scan with an OCR text layer has its text written invisibly over the page image,
+with no styles, and draws no fills, so it gets neither hint. Its styles and
+fills still come from the model's reading of the image.
+
+- `styles_differ` matches each stored line with the answer text that holds the
+  most of it, and compares the bold, italics, underline, strikethrough and color
+  of each letter and digit they share. Spaces and punctuation aren't compared. A
+  stored character is bold or italic as its font is. It has a color when its
+  color isn't like the page's main text color, the color of most of the page's
+  characters. It counts as underlined or struck through only when a thin drawn
+  line runs under it or through it and ends within two points of the ends of the
+  text it runs along, so table rules and box edges don't count.
+- `fills_differ` compares each table cell with the filled shape drawn behind its
+  text, and each box with the smallest filled shape that covers at least half of
+  it. White, the page's background and shapes that cover nearly the whole page
+  are never fills.
+
+Two colors are alike when none of their red, green and blue values, from 0 to
+255, differ by more than 32, or when both are near-black, with no value
+above 48. So a model's reading of a printed color can be a little off, and the
+different blacks PDFs print text in, such as `#000000` and `#231f20`, match.
+
+The model's reading of the page image decides. A difference is never sent back
+to the model, and it goes on the review list like the other hints. The
+measurement can be wrong too. A short line split across table cells can be
+matched with another text that shares half its words. A line whose words a text
+holds twice can be compared with the wrong copy. On a page printed mostly in a
+color, black text counts as colored. Check such differences against the page in
+the report. The [page extraction checks](../../reference/extraction-checks/)
+reference gives the exact rules.
 
 ## Pictures inside tables
 

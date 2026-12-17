@@ -385,6 +385,7 @@ def _inputs(
         pdf_sha256=pdf_sha256,
         prompt_version=PROMPT_VERSION,
         settings=_settings(config),
+        styles=pack.styles,
     )
     if source.sha256 is None:
         return inputs

@@ -30,7 +30,8 @@ class Upload(_Output):
     """When the provider deletes the file (UTC), or ``None`` when it sets no expiry."""
 
     file_id: str
-    """The provider's ID for the file."""
+    """The provider's ID for the file; for Google, the file's URI, which requests name
+    it by."""
 
     pdf_name: str
     """The PDF's file name."""
@@ -39,7 +40,7 @@ class Upload(_Output):
     """The PDF's SHA-256 hex digest."""
 
     provider: ProviderName
-    """The provider, ``anthropic`` or ``openai``."""
+    """The provider, ``anthropic``, ``google`` or ``openai``."""
 
     uploaded_at: datetime
     """When the upload finished (UTC)."""

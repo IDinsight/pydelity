@@ -176,13 +176,15 @@ def grades_pdf(
     -------
     Callable[..., MockProviders]
         Takes the stand-in's other options, such as ``projection_answers``, as ``run``
-        other settings for the run, and as ``schema`` a user's schema in place of the
-        grades schema. It writes the schema to ``schema.json``, runs ``blank.pdf``
-        into ``out`` without pauses and returns the stand-in.
+        other settings for the run, as ``schema`` a user's schema in place of the
+        grades schema, and as ``pages`` page answers with the same items in place of
+        the grades document's. It writes the schema to ``schema.json``, runs
+        ``blank.pdf`` into ``out`` without pauses and returns the stand-in.
     """
 
     def run(
         *,
+        pages: list[dict[str, object]] | None = None,
         run: dict[str, object] | None = None,
         schema: dict[str, object] | None = None,
         **options: object,
@@ -192,7 +194,7 @@ def grades_pdf(
         Path("schema.json").write_text(
             json.dumps(schema or _GRADES_SCHEMA), encoding="utf-8"
         )
-        pages = [
+        pages = pages or [
             page_answer(
                 page_item(label="Heading", role="heading", text="Grades"),
                 page_item(

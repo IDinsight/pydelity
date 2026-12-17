@@ -3,7 +3,8 @@
 `DocumentFile` is the whole PDF as one document. Its units hold the page files' items
 in reading order, each with the pages, items, list entries and boxes it was copied
 from. Every string of the document's words is a `Text`, which keeps the text as
-printed and leaves room for a plain version and a translation.
+printed with its style runs (`pydelity.styles`) and leaves room for a plain version and
+a translation. A table cell and a box keep the color printed behind them as their fill.
 
 Page content is counted in atoms: a list entry of a list item, a cell of a table
 item, and every other item whole. A list with no entries and a table with no cells
@@ -13,11 +14,13 @@ reading flow, a page-furniture unit, or a ``left_out`` record.
 A chain's answer (`ChainAnswer`) names page content by reference and holds none of
 its text: code copies the text from the page files. Like the other steps' answers, it
 uses only strings, integers, booleans, enums, lists and objects, with no patterns or
-bounds, so it fits both providers' structured output. A decision at a break whose two
+bounds, so it fits every provider's structured output. A decision at a break whose two
 judgments differ is a page-break verdict (`BreakVerdict`). The outline's answer
 (`OutlineAnswer`) puts the heading units in a tree by their IDs, and a batch of
 plain versions (`PlainAnswer`) gives each text sent its plain version by a local ID.
-Each accepted answer is saved in ``assembly/`` as an answer file, such as
+With the ``styles`` setting off, the texts have no runs, the cells and boxes no fills,
+and the simplifier answers with `TextOnlyPlainAnswer`, whose JSON schema has no style
+field. Each accepted answer is saved in ``assembly/`` as an answer file, such as
 `ChainAnswerFile`, `DecisionAnswerFile`, `OutlineAnswerFile` or `PlainAnswerFile`.
 
 Translation fills each `Text`'s translation and its plain version, and records how in
@@ -52,6 +55,7 @@ from pydelity.review import (
     SchemaCheckName,
     TranslationCheckName,
 )
+from pydelity.styles import Hidden, StylePiece, StyleRun, described
 from pydelity.surveying.schemas import Bookmark, ItemKind, ItemRole, Profile
 from pydelity.verifying.schemas import BreakCheckResult, BreakPage, BreakVerdict
 
@@ -436,6 +440,10 @@ class AssemblyInputs(_Output):
     settings: AssemblySettings
     """The assembly settings used."""
 
+    styles: bool
+    """Whether the page files hold styles and fills and the plain-version requests
+    ask for styles, from the ``styles`` setting."""
+
 
 class AssemblyRecord(_Output):
     """How ``document.json`` was assembled."""
@@ -808,6 +816,10 @@ class DocumentContainer(_Output):
     container: str | None
     """The ID of the document container this one sits inside, or ``None``."""
 
+    fill: str | None
+    """The color printed behind its first page container as ``#rrggbb``, or ``None``
+    when it is the page's background."""
+
     id: str
     """The container's ID: ``c-`` and the ID of its first page container, such as
     ``c-p0003-c01``."""
@@ -1017,6 +1029,11 @@ class PlainText(_Output):
     """The text as plain words without the marks and notation that annotate them, or
     null when the text needs no change."""
 
+    plain_styles: list[StylePiece] | None
+    """The styles of the plain version, as pieces that join to it, giving its words
+    the styles they have in the text; null when plain is null or no stretch of it is
+    styled."""
+
 
 class PlainAnswer(_Output):
     """The plain versions of a batch of texts."""
@@ -1032,12 +1049,15 @@ class PlainSent(_Output):
     """The text's ID in its batch, such as ``t3``."""
 
     key: str
-    """``sha256:`` fingerprint of the text, its language and what else the batch's
-    answer depends on. A text whose key matches gets this answer's plain version or
-    translation, whatever the batch's other texts."""
+    """``sha256:`` fingerprint of the text, its runs, its language and what else the
+    batch's answer depends on. A text whose key matches gets this answer's plain
+    version or translation, whatever the batch's other texts."""
 
     language: str | None
     """The text's language, as sent."""
+
+    styles: list[StyleRun]
+    """The text's runs, as sent; empty when it has no style."""
 
     text: str
     """The text, as sent."""
@@ -1068,6 +1088,10 @@ class PlainInputs(_Output):
     # AssemblySettings for either. Only the fingerprint depends on them.
     settings: AssemblySettings | TranslationSettings
     """The step's settings the answer depends on."""
+
+    styles: bool
+    """Whether the request sent the texts' styles and asked for the plain versions'
+    styles, from the ``styles`` setting."""
 
     texts: list[PlainSent]
     """The texts sent, in the order the request lists them."""
@@ -1163,6 +1187,12 @@ class Text(_Output):
     """The text without the marks and notation that annotate it; ``None`` when no
     plain version is held."""
 
+    plain_styles: list[StyleRun]
+    """The runs of ``plain``; empty when it is ``None`` or has no style."""
+
+    styles: list[StyleRun]
+    """The runs of ``text``; empty when it has no style."""
+
     text: str
     """The text as printed."""
 
@@ -1172,6 +1202,12 @@ class Text(_Output):
 
     translation_plain: str | None
     """The translation's plain version; ``None`` when none is held."""
+
+    translation_plain_styles: list[StyleRun]
+    """The runs of ``translation_plain``; empty when it is ``None`` or has no style."""
+
+    translation_styles: list[StyleRun]
+    """The runs of ``translation``; empty when it is ``None`` or has no style."""
 
 
 class UnitCell(_Output):
@@ -1184,6 +1220,10 @@ class UnitCell(_Output):
     """The IDs of the figure units shown in the cell: those the chain's answer
     gives, then those page extraction placed in the page cells it holds, in reading
     order."""
+
+    fill: str | None
+    """The color printed behind its first source cell as ``#rrggbb``, or ``None``
+    when it is the page's background or its first source is not a table cell."""
 
     row_span: int
     """How many rows the cell spans: 1 for one row."""
@@ -1369,6 +1409,10 @@ class TranslationInputs(_Output):
     settings: TranslationSettings
     """The translation settings used."""
 
+    styles: bool
+    """Whether the translation requests sent the texts' styles and asked for the
+    translations' styles, from the ``styles`` setting."""
+
     translate_to: str
     """The language translated into, as a BCP-47 tag."""
 
@@ -1446,3 +1490,30 @@ class DocumentFile(_Output):
 
     units: list[Unit]
     """The reading flow: the document's units in reading order."""
+
+
+# The text-only plain-version classes, which the simplifier and its verifier answer
+# with while the ``styles`` setting is off. Their docstrings are the styled classes'
+# docstrings, which their JSON schemas show the model.
+
+
+class TextOnlyPlainText(PlainText):
+    """One text's plain version."""
+
+    plain_styles: Hidden = None  # ty: ignore[incompatible-mutable-override]
+
+
+class TextOnlyPlainAnswer(PlainAnswer):
+    """The plain versions of a batch of texts."""
+
+    texts: list[TextOnlyPlainText] = described(  # ty: ignore[incompatible-attribute-override]
+        PlainAnswer, "texts"
+    )
+
+
+class TextOnlyPlainVerifierVerdict(PlainVerifierVerdict):
+    """The verifier's verdict on a batch of plain versions."""
+
+    corrected: TextOnlyPlainAnswer | None = described(  # ty: ignore[incompatible-mutable-override]
+        PlainVerifierVerdict, "corrected"
+    )

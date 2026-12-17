@@ -3,7 +3,8 @@
 Each request carries the PDF, or a PDF of a range of its pages, the text sent with it
 and a cache point after them. The verifier's requests carry the PDF as the survey's
 last request did, so they make no upload of their own unless the provider no longer
-has the file.
+has the file. Every request streams, since an answer may hold up to
+``advanced.survey.max_output_tokens`` tokens.
 """
 
 # Standard Library
@@ -22,6 +23,7 @@ from pydantic_ai.messages import CachePoint, UserContent
 # Package Library
 from pydelity.config.schemas import Config
 from pydelity.errors import ProviderError, SurveyError
+from pydelity.providers.factory import ignore_events
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import PdfTransport
 from pydelity.providers.uploads import (
@@ -99,7 +101,7 @@ async def _run_agent[OutputT](
         CachePoint(),
     ]
     try:
-        return await agent.run(content)
+        return await agent.run(content, event_stream_handler=ignore_events)
     except ProviderError as error:
         if attachment.upload_error is None:
             raise
@@ -176,6 +178,7 @@ async def _run_with_upload[OutputT](  # noqa: PLR0913 - the run's parts and its 
             model=step.model,
             output_folder=step.config.output_folder,
             pdf=pdf,
+            request_timeout_seconds=step.config.advanced.survey.request_timeout_seconds,
         )
         step.on_attached(attachment.transport)
         result = await _run_agent(
@@ -480,6 +483,7 @@ async def attach(step: SurveyStep, *, pdf: PdfInfo) -> PdfAttachment:
         model=step.model,
         output_folder=config.output_folder,
         pdf=pdf,
+        request_timeout_seconds=config.advanced.survey.request_timeout_seconds,
     )
     step.on_attached(attachment.transport)
     return attachment

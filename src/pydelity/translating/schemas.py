@@ -2,11 +2,12 @@
 
 A batch of translations (`TranslationAnswer`) gives each text sent its translation by a
 local ID. Like the other steps' answers, it uses only strings, lists and objects, with
-no patterns or bounds, so it fits both providers' structured output. Each accepted
+no patterns or bounds, so it fits every provider's structured output. Each accepted
 answer is saved in ``translation/`` as a `TranslationAnswerFile`, with the verifier's
-review when translation's verifier is on (`TranslationVerifierVerdict`). The plain
-versions of translations are saved there too, as
-`pydelity.assembling.schemas.PlainAnswerFile`s.
+review when translation's verifier is on (`TranslationVerifierVerdict`). With the
+``styles`` setting off, the translator answers with `TextOnlyTranslationAnswer`, whose
+JSON schema has no style field. The plain versions of translations are saved there
+too, as `pydelity.assembling.schemas.PlainAnswerFile`s.
 The translations themselves, and how they were made, are in ``document.json``
 (`pydelity.assembling.schemas.DocumentFile`).
 
@@ -29,6 +30,7 @@ from pydelity.assembling.schemas import (
     TranslationCheckResult,
     TranslationSettings,
 )
+from pydelity.styles import Hidden, StylePiece, described
 
 
 class _Output(BaseModel):
@@ -45,6 +47,10 @@ class TranslatedText(_Output):
 
     translation: str
     """The text in the language asked for, with its meaning, numbers and names kept."""
+
+    translation_styles: list[StylePiece] | None
+    """The styles of the translation, as pieces that join to it, giving its words the
+    styles of the words they translate; null when no stretch of it is styled."""
 
 
 class TranslationAnswer(_Output):
@@ -71,6 +77,10 @@ class TranslationBatchInputs(_Output):
 
     settings: TranslationSettings
     """The translation settings the answer depends on."""
+
+    styles: bool
+    """Whether the request sent the texts' styles and asked for the translations'
+    styles, from the ``styles`` setting."""
 
     texts: list[PlainSent]
     """The texts sent, in the order the request lists them."""
@@ -131,3 +141,30 @@ class TranslationAnswerFile(_Output):
         if verification is None or not verification.correction_applied:
             return self.answer
         return verification.verdict.corrected or self.answer
+
+
+# The text-only translation classes, which the translator and its verifier answer with
+# while the ``styles`` setting is off. Their docstrings are the styled classes'
+# docstrings, which their JSON schemas show the model.
+
+
+class TextOnlyTranslatedText(TranslatedText):
+    """One text's translation."""
+
+    translation_styles: Hidden = None  # ty: ignore[incompatible-mutable-override]
+
+
+class TextOnlyTranslationAnswer(TranslationAnswer):
+    """The translations of a batch of texts."""
+
+    texts: list[TextOnlyTranslatedText] = described(  # ty: ignore[incompatible-attribute-override]
+        TranslationAnswer, "texts"
+    )
+
+
+class TextOnlyTranslationVerifierVerdict(TranslationVerifierVerdict):
+    """The verifier's verdict on a batch of translations."""
+
+    corrected: TextOnlyTranslationAnswer | None = described(  # ty: ignore[incompatible-mutable-override]
+        TranslationVerifierVerdict, "corrected"
+    )

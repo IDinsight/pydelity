@@ -1,6 +1,6 @@
 """The domain schema's checks, and reading a schema file.
 
-A domain schema uses a small part of JSON Schema that both providers accept, so code
+A domain schema uses a small part of JSON Schema that every provider accepts, so code
 checks every keyword's value itself. Its schema nodes are the JSON objects at the
 root, at each value of ``properties`` and of the root's ``$defs``, at ``items``, and
 at each member of ``anyOf``. Each node is named by its JSON Pointer (RFC 6901), such

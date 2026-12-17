@@ -45,10 +45,12 @@ page's extraction was made from is unchanged:
   default
 - `advanced.extraction.instructions`, `neighbor_pages` and `spelling_guide`
 - `advanced.extraction.effort`, `check_retries` and `max_output_tokens`
+- `styles`
 - the page extraction instructions and the page image settings built into
   pydelity, which a newer release may change
 
 So a new survey reruns only the pages whose results it changed. Changing
+`styles` extracts every page again, and so runs every later step again. Changing
 `concurrent_pages`, `request_timeout_seconds` or `max_cost` reruns no page. A
 page file that names a figure image no longer in `figures/` counts as damaged
 and is extracted again.
@@ -81,6 +83,7 @@ assembled from is unchanged:
 - assembly's model: `advanced.assembly.model`, else `model`, else the default
 - `advanced.assembly.instructions` and `keep_page_furniture`, and `plain_text`
 - `advanced.assembly.effort`, `check_retries` and `max_output_tokens`
+- `styles`
 - the assembly instructions and the page image settings built into pydelity,
   which a newer release may change
 
@@ -90,18 +93,18 @@ decision and chain is asked about again only when its own pages, verdicts or
 assembly's settings change, so a page extracted again asks again only about the
 decisions and chains on that page. The outline is asked for again when a
 heading, a contents page, a bookmark or the survey's profile changes. A plain
-version is reused for the same text and language. Changing assembly's model,
-instructions, `effort`, `check_retries` or `max_output_tokens` asks for every
-answer again. Changing `keep_page_furniture` asks the model for nothing again,
-and turning `plain_text` on asks only for the plain versions that aren't saved.
-See [Assemble the document](../assembly/#answers-are-saved-as-they-come).
+version is reused for the same text, styles and language. Changing assembly's
+model, instructions, `effort`, `check_retries` or `max_output_tokens` asks for
+every answer again. Changing `keep_page_furniture` asks the model for nothing
+again, and turning `plain_text` on asks only for the plain versions that aren't
+saved. See [Assemble the document](../assembly/#answers-are-saved-as-they-come).
 
 **The translations** in `document.json` are reused as long as the document they
-were made for, `translate_to`, `plain_text` and translation's model,
+were made for, `translate_to`, `plain_text`, `styles` and translation's model,
 `instructions`, `effort`, `check_retries` and `max_output_tokens` are unchanged.
 Otherwise translation reuses each answer saved in `translation/` for the same
-text and language, and sends only the other texts. A document assembled again
-therefore sends only its new or changed texts.
+text, styles and language, and sends only the other texts. A document assembled
+again therefore sends only its new or changed texts.
 
 Turning `plain_text` off, or leaving `translate_to` unset, keeps the plain
 versions and translations `document.json` already holds for the text that has
@@ -112,7 +115,8 @@ not changed. See [Plain versions](../assembly/#plain-versions) and
 as long as everything it was made from is unchanged:
 
 - the evidence pack pydelity makes from `document.json`: its outline, boxes,
-  units and page furniture, with the text as printed
+  units and page furniture, with the text as printed, and with `styles` on, the
+  styles and fills
 - the PDF's content
 - the domain schema's model: `advanced.schema.model`, else `model`, else the
   default
@@ -136,7 +140,8 @@ which needs the pause off. See
 it as long as everything the window's request was made from is unchanged:
 
 - the window's printed text, with each unit's schema node, and which window of
-  its section it is when the section is cut
+  its section it is when the section is cut, and with `styles` on, its styles
+  and fills
 - its context: the headings above its first unit, and the page furniture printed
   on its pages
 - the answer form, which pydelity makes from the domain schema

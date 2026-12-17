@@ -125,7 +125,7 @@ class ProviderError(PydelityError):
     model
         The model ID the request was for.
     provider
-        The provider, ``anthropic`` or ``openai``.
+        The provider, ``anthropic``, ``google`` or ``openai``.
     provider_message
         The provider's own error message, unchanged, or the exception's text when the
         provider sent none.

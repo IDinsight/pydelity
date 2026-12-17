@@ -94,6 +94,8 @@ type ExtractionHintName = Literal[
     "text_added",
     "text_outside_box",
     "images_dropped",
+    "styles_differ",
+    "fills_differ",
 ]
 
 # Page extraction's other review issue, which is recorded without sending the answer

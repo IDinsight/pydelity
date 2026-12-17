@@ -118,10 +118,10 @@ Most runs never need them.
 | `advanced.extraction.concurrent_pages`         | `8`      | How many pages are extracted at the same time, from 1 to 32                                    |
 | `advanced.extraction.effort`                   | `high`   | How hard the models think: `low`, `medium` or `high`                                           |
 | `advanced.extraction.instructions`             | not set  | What is unusual about the PDF, in your words, for page extraction                              |
-| `advanced.extraction.max_output_tokens`        | `32000`  | The longest answer a model may give for one page, thinking included                            |
+| `advanced.extraction.max_output_tokens`        | `128000` | The longest answer a model may give for one page, thinking included                            |
 | `advanced.extraction.model`                    | not set  | The model for page extraction only, in place of `model`                                        |
 | `advanced.extraction.neighbor_pages`           | `1`      | How many pages on each side of a page its requests show, from 0 to 2                           |
-| `advanced.extraction.request_timeout_seconds`  | `600`    | How long to wait for one page request                                                          |
+| `advanced.extraction.request_timeout_seconds`  | `3600`   | How long to wait for each part of one page's answer                                            |
 | `advanced.extraction.spelling_guide`           | `true`   | Sends a page's stored text as a spelling guide when it is readable                             |
 | `advanced.extraction.verify`                   | not set  | Turns page extraction's verifier on or off, in place of `verify`                               |
 | `advanced.models`                              | none     | Your own prices for a model                                                                    |
@@ -152,29 +152,29 @@ Most runs never need them.
 | `advanced.survey.check_retries`                | `2`      | How often the model may try again after failing the survey checks                              |
 | `advanced.survey.effort`                       | `high`   | How hard the model thinks: `low`, `medium` or `high`                                           |
 | `advanced.survey.instructions`                 | not set  | What is unusual about the PDF, in your words, for the survey                                   |
-| `advanced.survey.max_output_tokens`            | `32000`  | The longest answer the model may give, thinking included                                       |
-| `advanced.survey.request_timeout_seconds`      | `900`    | How long to wait for one survey request                                                        |
+| `advanced.survey.max_output_tokens`            | `128000` | The longest answer the model may give, thinking included                                       |
+| `advanced.survey.request_timeout_seconds`      | `3600`   | How long to wait for each part of the survey's answer                                          |
 | `advanced.survey.verify`                       | not set  | Turns the survey's verifier on or off, in place of `verify`                                    |
 | `advanced.translation.check_retries`           | `2`      | How often a model may try again after failing translation's checks                             |
 | `advanced.translation.concurrent_requests`     | `8`      | How many of translation's requests run at the same time, from 1 to 32                          |
 | `advanced.translation.effort`                  | `high`   | How hard the model thinks: `low`, `medium` or `high`                                           |
 | `advanced.translation.instructions`            | not set  | What the translation should keep or how it should read, in your words                          |
-| `advanced.translation.max_output_tokens`       | `32000`  | The longest answer a model may give for one batch, thinking included                           |
+| `advanced.translation.max_output_tokens`       | `128000` | The longest answer a model may give for one batch, thinking included                           |
 | `advanced.translation.model`                   | not set  | The model for translation only, in place of `model`                                            |
-| `advanced.translation.request_timeout_seconds` | `600`    | How long to wait for one of translation's requests                                             |
+| `advanced.translation.request_timeout_seconds` | `3600`   | How long to wait for each part of one of translation's answers                                 |
 | `advanced.translation.verify`                  | not set  | Turns translation's verifier on or off, in place of `verify`                                   |
 | `advanced.uploads.expiry_hours`                | not set  | How long the provider keeps the PDF uploaded for the survey, the outline and the domain schema |
 
 Lowering `effort` or `check_retries` makes a run cheaper and faster, and can
-make the answer less reliable. Assembly, the domain schema and projection allow
-longer answers than the other steps, since assembly's outline answer lists every
+make the answer less reliable. Every step but page-break verification allows
+answers of up to 128,000 tokens, since assembly's outline answer lists every
 heading in the PDF, the domain schema's answer holds a whole schema and each of
 projection's answers fills that schema with one window of the document. A window
 holds at most half as many printed characters as projection's
 `max_output_tokens`, so a lower value sends more, smaller windows.
 [Choose the model](../assembly/#choose-the-model) says when to lower
 `advanced.assembly.max_output_tokens`. [Extract pages](../page-extraction/)
-covers page extraction's settings and instructions,
+covers page extraction's settings, instructions and `styles`,
 [Verify page breaks](../page-breaks/) covers page-break verification's,
 [Assemble the document](../assembly/) covers assembly's and `plain_text`,
 [Translate the document](../translation/) covers translation's and

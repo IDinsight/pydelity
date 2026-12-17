@@ -1,11 +1,12 @@
 """Translation's check on a batch of translations.
 
 Pydantic checks only an answer's shape. The ``translations`` check tests only that
-every text sent gets exactly one translation and that no translation names a text not
-sent. Nothing checks what a translation says. Each list entry and table cell is a text
-of its own, so a list or table keeps its entries and cells. A batch that still fails
-the check when the retries run out is used, and a text it gives no translation keeps
-none and is listed.
+every text sent gets exactly one translation, that no translation names a text not
+sent, and that each translation's style pieces join to it. Nothing checks what a
+translation says or which of its words carry styles. Each list entry and table cell is
+a text of its own, so a list or table keeps its entries and cells. A batch that still
+fails the check when the retries run out is used. A text it gives no translation keeps
+none and is listed, and a translation whose pieces do not join to it keeps no styles.
 
 The plain versions of translations get assembly's ``plain_versions`` check
 (`pydelity.assembling.validators.run_plain_checks`).
@@ -85,6 +86,9 @@ def check_translations(
 ) -> list[CheckFailure]:
     """Check that every text sent gets one translation, and no other text does.
 
+    The style pieces of each translation must join to it. An empty list of pieces
+    counts as none.
+
     Parameters
     ----------
     answer
@@ -96,7 +100,8 @@ def check_translations(
     -------
     list[CheckFailure]
         One failure per translation for an ID not sent, then one per ID sent that is
-        given more than once or not at all, in the order the texts were sent.
+        given more than once or not at all, in the order the texts were sent, then
+        one per translation whose pieces do not join to it, in the answer's order.
     """
 
     sent = [text.id for text in texts]
@@ -127,6 +132,17 @@ def check_translations(
                     text_id=text_id,
                 )
             )
+    failures += [
+        _failure(
+            f"{text.id} has translation_styles whose pieces do not join to its "
+            "translation. Split the translation itself into pieces, so that joined "
+            "they give it character for character, spaces and line breaks included",
+            text_id=text.id,
+        )
+        for text in answer.texts
+        if text.translation_styles
+        and "".join(piece.text for piece in text.translation_styles) != text.translation
+    ]
     return failures
 
 

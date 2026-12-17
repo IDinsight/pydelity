@@ -18,6 +18,10 @@ rules. The image decides what text the page holds, and the guide helps with the
 characters of that text. Pages the guide does not apply to get no other stored text,
 and the same instructions as with the setting off.
 
+With the ``styles`` setting on, the rules also ask for the styles printed in the text
+and the colors printed behind table cells and containers, and the verifier's review
+list asks about them. With it off, no prompt mentions them.
+
 Each request also shows up to ``advanced.extraction.neighbor_pages`` pages before the
 page and as many after it, where the PDF has them, for context only. A short label
 before each of their images says which page it is.
@@ -95,27 +99,6 @@ _NEIGHBORS_SHOWN = {
     "before it and up to two pages after it, where the PDF has them, in page order.",
 }
 
-# The verifier's review list.
-_REVIEW = """\
-Review the extraction against the page image for:
-1. Missing content: anything on the page that no item holds, especially near the \
-edges and in the margins.
-2. Extra content: items or text that are not on the page.
-3. Text: words or lines missing, added or changed, and text translated, corrected or \
-completed.
-4. Merged or split items: two items run together as one, or one item cut into \
-several.
-5. Kinds, roles and labels: a table given as a figure, text or a container, a \
-container given as a table, a caption given as a heading, page furniture given as \
-content, and the like; labels that do not fit.
-6. Reading order: items out of the order a reader reads the page in, for its writing \
-direction and layout.
-7. Tables: rows or columns missing or merged, a grid read as a single column, wrong \
-spans or header rows, blank cells filled in.
-8. Boxes on the wrong content, or far larger or smaller than it.
-9. Figures without a description or without the text inside them; form fields with \
-the wrong value or mark; containers or captions that point at the wrong items."""
-
 # The rules an extraction follows, which both models get, up to the paragraph on hints.
 _RULES_FIRST = f"""\
 Items. Every piece of content on the page is one item: a paragraph, a heading, a \
@@ -154,49 +137,9 @@ order the script reads them, and set column_order to that order. On any other pa
 set column_order to null. A heading comes before what it heads. Put asides, \
 captions, footnotes and page furniture where a reader meets them."""
 
-# The rules an extraction follows, which both models get, after the paragraph on
-# neighboring pages and before the paragraph on text from the image.
+# The rules an extraction follows, which both models get, after the rules on text and
+# the paragraph on styles, and before the paragraph on text from the image.
 _RULES_LAST = f"""\
-Text. Transcribe text exactly as printed, in its own script: keep its spelling, \
-mistakes, punctuation, numbers and dot leaders. Do not translate, correct, sum up or \
-complete text, including text cut off at the edge of the page, and add no text that \
-is not on the page. Write every symbol the image shows, with the character the image \
-shows, such as a check box, an arrow, a pointer or a star drawn as a graphic.
-
-Notation. Write notation as printed. A raised or lowered digit, sign or letter takes \
-its Unicode superscript or subscript form, such as 8², 10⁻², m³, CO₂ and aₙ, also when \
-it wraps onto the next line. A symbol keeps its own character, such as \u00d7, \
-\u2212, ±, √, ≤, °, π and ½, never a look-alike letter or a word spelled out. A \
-formula set apart from the text is a formula item, with its text as printed and its \
-LaTeX. Inline notation that has no Unicode form, such as a stacked fraction or a root \
-over an expression, is a formula item of its own, with its text as printed and its \
-LaTeX, between the text items before and after it. Ruby, a small reading printed \
-beside a word, goes in parentheses right after the word it belongs to, such as \
-令和\uff08れいわ\uff09, never as a line or an item of its own.
-
-Content. Fill only the fields an item's kind uses, and set the others to null:
-- text and code items fill text; code keeps its exact spacing and line breaks.
-- formula items fill text, as printed, and latex.
-- list items fill entries: one entry per list item, in order, with its bullet or \
-number exactly as printed in marker (null when there is none; never invent one), and \
-its nesting level, 0 for the top level.
-- table items fill table: its rows from the top down, each row's cells in reading \
-order. Give each cell's row_span and col_span as in HTML and leave out the cells that \
-another cell's span covers. Use spans only for merged cells you can see. An empty \
-cell has null text. Numbered or bulleted lines inside a cell stay in that cell. \
-header_rows counts the header rows at the top. The table ends where its grid ends: a \
-heading or paragraph outside the grid is an item of its own.
-- figure items fill figure: what the figure shows, in description, and any text \
-inside it, as printed, in text. A picture shown inside a table cell is a figure item \
-of its own, after its table in reading order, with its description, its \
-description's language and the text printed in it: set its cell to the table's ref \
-and the positions, from 0, of the row and of the cell in that row's cells. Every \
-other figure has cell null.
-- field items fill field: its type, its printed label or question as prompt, and \
-what is filled in, written or marked on it: value, or checked for a checkbox or radio \
-button. The prompt keeps the symbols printed with it, such as a pointer to the entry \
-space. A choice field lists its options.
-
 Captions. A caption labels or titles a specific table, figure or other item next to \
 it: set its caption_of to a list holding that item's ref. When one caption labels a \
 table or figure printed in parts, such as a table split into two blocks or a figure \
@@ -246,6 +189,50 @@ characters may be an item with role {ItemRole.ARTIFACT.value}. A page that is on
 figure, such as a page made of a single picture, is one figure item, with a box that \
 may cover the whole page."""
 
+# The rules on text, which both models get, after the paragraph on neighboring pages
+# and before the paragraph on styles, or before the last rules when the rules have no
+# paragraph on styles.
+_RULES_TEXT = """\
+Text. Transcribe text exactly as printed, in its own script: keep its spelling, \
+mistakes, punctuation, numbers and dot leaders. Do not translate, correct, sum up or \
+complete text, including text cut off at the edge of the page, and add no text that \
+is not on the page. Write every symbol the image shows, with the character the image \
+shows, such as a check box, an arrow, a pointer or a star drawn as a graphic.
+
+Notation. Write notation as printed. A raised or lowered digit, sign or letter takes \
+its Unicode superscript or subscript form, such as 8², 10⁻², m³, CO₂ and aₙ, also when \
+it wraps onto the next line. A symbol keeps its own character, such as \u00d7, \
+\u2212, ±, √, ≤, °, π and ½, never a look-alike letter or a word spelled out. A \
+formula set apart from the text is a formula item, with its text as printed and its \
+LaTeX. Inline notation that has no Unicode form, such as a stacked fraction or a root \
+over an expression, is a formula item of its own, with its text as printed and its \
+LaTeX, between the text items before and after it. Ruby, a small reading printed \
+beside a word, goes in parentheses right after the word it belongs to, such as \
+令和\uff08れいわ\uff09, never as a line or an item of its own.
+
+Content. Fill only the fields an item's kind uses, and set the others to null:
+- text and code items fill text; code keeps its exact spacing and line breaks.
+- formula items fill text, as printed, and latex.
+- list items fill entries: one entry per list item, in order, with its bullet or \
+number exactly as printed in marker (null when there is none; never invent one), and \
+its nesting level, 0 for the top level.
+- table items fill table: its rows from the top down, each row's cells in reading \
+order. Give each cell's row_span and col_span as in HTML and leave out the cells that \
+another cell's span covers. Use spans only for merged cells you can see. An empty \
+cell has null text. Numbered or bulleted lines inside a cell stay in that cell. \
+header_rows counts the header rows at the top. The table ends where its grid ends: a \
+heading or paragraph outside the grid is an item of its own.
+- figure items fill figure: what the figure shows, in description, and any text \
+inside it, as printed, in text. A picture shown inside a table cell is a figure item \
+of its own, after its table in reading order, with its description, its \
+description's language and the text printed in it: set its cell to the table's ref \
+and the positions, from 0, of the row and of the cell in that row's cells. Every \
+other figure has cell null.
+- field items fill field: its type, its printed label or question as prompt, and \
+what is filled in, written or marked on it: value, or checked for a checkbox or radio \
+button. The prompt keeps the symbols printed with it, such as a pointer to the entry \
+space. A choice field lists its options."""
+
 # The paragraph on the spelling guide, which the rules end with when the request
 # sends a spelling guide.
 _SPELLING_GUIDE = """\
@@ -260,6 +247,24 @@ box, an arrow or a star drawn as a graphic, is still written, with the character
 image shows. The notation rule still decides \
 the form of raised and lowered text, so a stored 82 for a printed 8² is written 8². \
 Never copy stored text that the image does not show."""
+
+# The paragraph on styles and fills, which the rules have while the run extracts
+# them.
+_STYLES = """\
+Styles. Give the styles printed in the text: bold, italics, underline, \
+strikethrough, and a text color that differs from the page's ordinary text color. \
+They go in styles for the text of an item, a list entry, a table cell or a figure, \
+and in prompt_styles, value_styles and option_styles for a field's prompt, value and \
+options, with one entry in option_styles per option. A text with no styled stretch, \
+and a text that is null, has its styles null. Otherwise list the text's pieces in \
+order, split wherever the style changes, each with its characters and its whole \
+style, so that the pieces' texts joined give the text character for character, \
+spaces and line breaks included. Give a color as #rrggbb, and color null for a \
+stretch in the ordinary text color. Give each table cell's and container's fill, the \
+color printed behind it, as #rrggbb, and null when it is white or the page's \
+background, even for a white cell or container inside a colored one. Never write a \
+style as a mark in the text. Asterisks, underscores and \
+similar characters are printed text, written only where the page prints them."""
 
 # The paragraph on text from the image, for a request that sends no spelling guide.
 _TEXT_FROM_IMAGE = """\
@@ -467,6 +472,51 @@ def _page_text(context: PageContext, *, guide: Sequence[str]) -> list[str]:
     return sections
 
 
+def _review(*, styles: bool) -> str:
+    """Write the verifier's review list.
+
+    Parameters
+    ----------
+    styles
+        Whether the run extracts styles and fills. With it on, the list also asks
+        about styles in text and the fills of table cells and containers.
+
+    Returns
+    -------
+    str
+        The review list, in nine points.
+    """
+
+    text = (
+        "words or lines missing, added or changed, text translated, corrected or "
+        "completed, and styles missing, added or wrong, or written as marks in the text"
+        if styles
+        else "words or lines missing, added or changed, and text translated, corrected "
+        "or completed"
+    )
+    cell_fills = ", cell fills missing, added or wrong" if styles else ""
+    container_fills = ", and container fills missing, added or wrong" if styles else ""
+    return f"""\
+Review the extraction against the page image for:
+1. Missing content: anything on the page that no item holds, especially near the \
+edges and in the margins.
+2. Extra content: items or text that are not on the page.
+3. Text: {text}.
+4. Merged or split items: two items run together as one, or one item cut into \
+several.
+5. Kinds, roles and labels: a table given as a figure, text or a container, a \
+container given as a table, a caption given as a heading, page furniture given as \
+content, and the like; labels that do not fit.
+6. Reading order: items out of the order a reader reads the page in, for its writing \
+direction and layout.
+7. Tables: rows or columns missing or merged, a grid read as a single column, wrong \
+spans or header rows, blank cells filled in{cell_fills}.
+8. Boxes on the wrong content, or far larger or smaller than it.
+9. Figures without a description or without the text inside them; form fields with \
+the wrong value or mark; containers or captions that point at the wrong \
+items{container_fills}."""
+
+
 def _rules(context: PageContext, *, guided: bool) -> str:
     """Write the rules an extraction follows, which both models get.
 
@@ -474,7 +524,9 @@ def _rules(context: PageContext, *, guided: bool) -> str:
     ----------
     context
         The page's context, for how many pages before and after the page each
-        request shows. With no neighboring pages the rules have no paragraph on them.
+        request shows, and whether the run extracts styles and fills. With no
+        neighboring pages the rules have no paragraph on them, and with the
+        ``styles`` setting off they have no paragraph on styles.
     guided
         Whether the request sends a spelling guide. With one, the paragraphs on hints
         and on text from the image say the guide comes with the page, and the rules
@@ -498,6 +550,9 @@ def _rules(context: PageContext, *, guided: bool) -> str:
             "on. Give only the content of the page to extract, with no item, text, ref "
             "or box from a neighboring page."
         )
+    paragraphs.append(_RULES_TEXT)
+    if context.styles:
+        paragraphs.append(_STYLES)
     paragraphs.append(_RULES_LAST)
     if guided:
         paragraphs.extend([_TEXT_FROM_IMAGE_WITH_GUIDE, _SPELLING_GUIDE])
@@ -682,7 +737,7 @@ def verify_page(
         "You review one page's extraction, made by another model, against an image "
         "of the page. You are not extracting the page from scratch: you are checking "
         "someone else's work and correcting it where it is wrong.\n\n"
-        f"{_REVIEW}\n\n{_VERDICT}\n\n"
+        f"{_review(styles=context.styles)}\n\n{_VERDICT}\n\n"
         f"The rules the extraction follows, which a correction follows too:\n\n"
         f"{_rules(context, guided=bool(guide))}\n\n{_labels(context.labels)}"
     )

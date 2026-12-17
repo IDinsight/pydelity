@@ -89,15 +89,21 @@ def _fits_every_provider(*, height_px: int, width_px: int) -> bool:
     -------
     bool
         Whether the image is within every provider profile's long-edge and patch
-        limits.
+        limits. A limit that a profile does not state is not checked.
     """
 
-    return all(
-        max(height_px, width_px) <= profile.image_max_long_edge_px
-        and profile.image_patches(height_px=height_px, width_px=width_px)
-        <= profile.image_max_patches
-        for profile in PROFILES.values()
-    )
+    for profile in PROFILES.values():
+        max_long_edge = profile.image_max_long_edge_px
+        if max_long_edge is not None and max(height_px, width_px) > max_long_edge:
+            return False
+        max_patches = profile.image_max_patches
+        if (
+            max_patches is not None
+            and profile.image_patches(height_px=height_px, width_px=width_px)
+            > max_patches
+        ):
+            return False
+    return True
 
 
 def _render_crop(

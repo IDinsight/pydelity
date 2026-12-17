@@ -9,6 +9,20 @@ Code merges the answers in window order and decides no content:
   object given for a verbatim string that is neither a copy nor a quote, resolve to
   ``null``. Places that are not in ``document.json`` are dropped from citations.
   Each record remembers the windows whose answers gave it.
+- Each verbatim string keeps the styles of the characters it copies, as runs. A copy's
+  runs are its place's texts' runs, moved to where each text starts in the copy, and
+  each line break between two texts takes their style when both have the same one. A
+  quote's characters other than whitespace are matched with the printed lines of its
+  places, in reading order, as the ``verbatim`` check compares them without whitespace,
+  and each takes the style of the character it matches (`pydelity.styles.quote_runs`).
+  Whitespace in the quote takes the style of the characters on both sides of it when the
+  two have the same style. A quote that matches nothing there, such as one kept after
+  failing the check, has no runs. A string's fill is the fill of the innermost table
+  cell or box that holds every place it cites, or ``None`` when that holder has none or
+  no box holds them all. A string that copies a whole text also gets the runs of that
+  text's plain version, translation and translation's plain version. When
+  ``document.json`` was made with the ``styles`` setting off, every string has no runs
+  and no fill.
 - Objects at the same location merge property by property.
 - Two arrays at one location merge item by item when either holds a record,
   whatever schema node describes the items. An item that is not a record stays an
@@ -135,6 +149,7 @@ from pydelity.projecting.validators import (
 from pydelity.proposing.prompts import heading_paths
 from pydelity.proposing.validators import escape
 from pydelity.review import ReviewIssue
+from pydelity.styles import StyledText, StyleRun, quote_runs
 from pydelity.utils.fingerprints import canonical_json
 
 # A JSON Schema node: a JSON object of a domain schema.
@@ -239,6 +254,9 @@ class _Emit:
     ----------
     places
         Every place of ``document.json``, by reference.
+    styles
+        Whether the strings keep runs and fills, as ``document.json`` records the
+        ``styles`` setting.
     citations
         Each object's citations in ``domain.json``, by the object's ``id()``.
     holders
@@ -255,6 +273,7 @@ class _Emit:
     """
 
     places: Mapping[str, Place]
+    styles: bool
     citations: dict[int, list[str]] = field(default_factory=dict)
     holders: "list[tuple[_Object, str, str]]" = field(default_factory=list)
     objects: "list[tuple[_Object, str, list[str | dict[str, JsonValue]]]]" = field(
@@ -352,6 +371,8 @@ class _String:
         The places it copies or quotes that are in ``document.json``.
     ordering
         For an item of an array, its ordering places, in the order first given.
+    runs
+        The runs of ``text``, from the printed characters it copies or quotes.
     text
         The text, or ``None`` for a copy of a place that is not in
         ``document.json`` or an object that is neither a copy nor a quote.
@@ -363,6 +384,7 @@ class _String:
 
     citations: tuple[str, ...]
     ordering: tuple[str, ...]
+    runs: tuple[StyleRun, ...]
     text: str | None
     whole: Text | None
     window: str
@@ -749,7 +771,9 @@ def _emit(
         ]
     if isinstance(value, _String):
         if value.text is not None:
-            emit.strings.append(_string_record(value, at=at, places=emit.places))
+            emit.strings.append(
+                _string_record(value, at=at, places=emit.places, styles=emit.styles)
+            )
             emit.texts.append((value.text, tuple(_value_citations(value, emit=emit))))
         return value.text
     text = _as_text(value.value)
@@ -893,6 +917,37 @@ def _groups(items: Sequence[_Value], *, rule: ArrayItems) -> list[list[int]]:
             if key is None:
                 group.places.update(item.identifying)
     return [group.indexes for group in groups]
+
+
+def _holder_fill(
+    references: Sequence[str], *, places: Mapping[str, Place]
+) -> str | None:
+    """Give the fill of the innermost table cell or box that holds every given place.
+
+    Parameters
+    ----------
+    references
+        The places, each in ``places``.
+    places
+        Every place of ``document.json``, by reference.
+
+    Returns
+    -------
+    str | None
+        The innermost common holder's fill, or ``None`` when it has none, when no
+        cell or box holds every place, or when no place is given.
+    """
+
+    if not references:
+        return None
+    others = [
+        {holder for holder, _ in places[reference].holders}
+        for reference in references[1:]
+    ]
+    for holder, fill in places[references[0]].holders:
+        if all(holder in held for held in others):
+            return fill
+    return None
 
 
 def _holds_records(value: _Array) -> bool:
@@ -1395,6 +1450,40 @@ def _place_unit(reference: str, *, places: Mapping[str, Place]) -> str:
     return place.within[0] if place.within else place.id
 
 
+def _printed_lines(sources: Sequence[Place]) -> StyledText:
+    """Give places' printed lines with their runs, as a quote of them is checked.
+
+    Parameters
+    ----------
+    sources
+        The places.
+
+    Returns
+    -------
+    StyledText
+        Their printed lines, in reading order, joined by line breaks. Each line keeps
+        its text's runs after the list marker that starts it, and a line that does
+        not end with its text has none.
+    """
+
+    lines = []
+    for place in sorted(sources, key=lambda place: place.position):
+        texts = place.texts if len(place.texts) == len(place.lines) else ()
+        for number, line in enumerate(place.lines):
+            printed = texts[number] if texts else None
+            if printed is None or not line.endswith(printed.text):
+                lines.append(StyledText(line))
+                continue
+            marker = StyledText(line[: len(line) - len(printed.text)])
+            lines.append(
+                StyledText.join(
+                    [marker, StyledText(runs=tuple(printed.styles), text=printed.text)],
+                    separator="",
+                )
+            )
+    return StyledText.join(lines, separator="\n")
+
+
 def _read(
     value: JsonValue, *, at: str, context: _Context, holder: tuple[str, ...]
 ) -> _Value:
@@ -1424,7 +1513,12 @@ def _read(
         return _resolve(found, context=context)
     if at in context.walk.bad_forms:
         return _String(
-            citations=(), ordering=(), text=None, whole=None, window=context.window
+            citations=(),
+            ordering=(),
+            runs=(),
+            text=None,
+            whole=None,
+            window=context.window,
         )
     if isinstance(value, dict):
         own = tuple(
@@ -1503,9 +1597,10 @@ def _resolve(cited: Cited, *, context: _Context) -> _String:
     -------
     _String
         A copy's place's printed text, or ``None`` when the place is not in
-        ``document.json``, or a quote's text as given, with the places that are.
-        It copies a whole text when it is a copy of a place with one printed text,
-        or a quote of one such place that equals its text in the comparison form.
+        ``document.json``, or a quote's text as given, with the places that are and
+        the text's runs. It copies a whole text when it is a copy of a place with one
+        printed text, or a quote of one such place that equals its text in the
+        comparison form.
     """
 
     places = context.places
@@ -1519,10 +1614,27 @@ def _resolve(cited: Cited, *, context: _Context) -> _String:
         else None
     )
     if cited.kind == "copy":
-        text = sources[0].text if sources else None
+        copied = (
+            StyledText.join(
+                [
+                    StyledText(runs=tuple(printed.styles), text=printed.text)
+                    for printed in sources[0].texts
+                ],
+                separator="\n",
+            )
+            if sources
+            else None
+        )
+        text = None if copied is None else copied.text
+        runs = () if copied is None else copied.runs
         whole = single
     else:
         text = cited.quote
+        runs = (
+            tuple(quote_runs(text, source=_printed_lines(sources)))
+            if text and sources
+            else ()
+        )
         whole = (
             single
             if single is not None
@@ -1534,6 +1646,7 @@ def _resolve(cited: Cited, *, context: _Context) -> _String:
     return _String(
         citations=references,
         ordering=(),
+        runs=runs,
         text=text,
         whole=whole,
         window=context.window,
@@ -1652,7 +1765,7 @@ def _sorted(items: Sequence[_Value], *, emit: _Emit) -> list[_Value]:
 
 
 def _string_record(
-    value: _String, *, at: str, places: Mapping[str, Place]
+    value: _String, *, at: str, places: Mapping[str, Place], styles: bool
 ) -> DomainString:
     """Describe a verbatim string of the merged value.
 
@@ -1664,22 +1777,43 @@ def _string_record(
         Its JSON Pointer in ``domain.json``'s ``value``.
     places
         Every place of ``document.json``, by reference.
+    styles
+        Whether to keep its runs and fill.
 
     Returns
     -------
     DomainString
-        Its citations, and for a string that copies a whole text, that text's plain
-        version and translation.
+        Its citations, runs and fill, and for a string that copies a whole text, that
+        text's plain version, translation and translation's plain version with their
+        runs. Without ``styles``, every run list is empty and the fill is ``None``.
     """
 
     whole = value.whole
-    return DomainString(
+    record = DomainString(
         citations=_citations(_in_order(value.citations, places=places), places=places),
+        fill=None,
         plain=whole.plain if whole else None,
+        plain_styles=[],
         pointer=at,
+        styles=[],
         translation=whole.translation if whole else None,
         translation_plain=whole.translation_plain if whole else None,
+        translation_plain_styles=[],
+        translation_styles=[],
         whole=whole is not None,
+    )
+    if not styles:
+        return record
+    return record.model_copy(
+        update={
+            "fill": _holder_fill(value.citations, places=places),
+            "plain_styles": list(whole.plain_styles) if whole else [],
+            "styles": list(value.runs),
+            "translation_plain_styles": list(whole.translation_plain_styles)
+            if whole
+            else [],
+            "translation_styles": list(whole.translation_styles) if whole else [],
+        }
     )
 
 
@@ -1894,6 +2028,7 @@ def merge_answers(
     markers: Sequence[str],
     places: Mapping[str, Place],
     schema: _Node,
+    styles: bool,
 ) -> MergedAnswers:
     """Merge the kept window answers into ``domain.json``'s content.
 
@@ -1908,6 +2043,9 @@ def merge_answers(
         Every place of ``document.json``, by reference, from `document_places`.
     schema
         The domain schema in use.
+    styles
+        Whether the strings keep runs and fills, as ``document.json`` records the
+        ``styles`` setting.
 
     Returns
     -------
@@ -1938,7 +2076,7 @@ def merge_answers(
         else:
             root = merged
     root = _fill(root, schema=schema)
-    emit = _Emit(places=places)
+    emit = _Emit(places=places, styles=styles)
     merged = None
     if root is not None:
         merged = _emit(emit, root, at="", key_path=[])

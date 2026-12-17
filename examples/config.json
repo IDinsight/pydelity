@@ -16,10 +16,10 @@
       "concurrent_pages": 8,
       "effort": "high",
       "instructions": null,
-      "max_output_tokens": 32000,
+      "max_output_tokens": 128000,
       "model": null,
       "neighbor_pages": 1,
-      "request_timeout_seconds": 600,
+      "request_timeout_seconds": 3600,
       "spelling_guide": true,
       "verify": null
     },
@@ -65,8 +65,8 @@
       "check_retries": 2,
       "effort": "high",
       "instructions": null,
-      "max_output_tokens": 32000,
-      "request_timeout_seconds": 900,
+      "max_output_tokens": 128000,
+      "request_timeout_seconds": 3600,
       "verify": null
     },
     "translation": {
@@ -74,9 +74,9 @@
       "concurrent_requests": 8,
       "effort": "high",
       "instructions": null,
-      "max_output_tokens": 32000,
+      "max_output_tokens": 128000,
       "model": null,
-      "request_timeout_seconds": 600,
+      "request_timeout_seconds": 3600,
       "verify": null
     },
     "uploads": {
@@ -95,6 +95,7 @@
   "plain_text": true,
   "schema": null,
   "schema_only": false,
+  "styles": false,
   "translate_to": null,
   "verify": false
 }

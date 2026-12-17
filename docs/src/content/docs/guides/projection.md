@@ -126,13 +126,88 @@ printed prompt, so they get none:
 ```json
 {
   "citations": [{ "pages": [0], "place": "u-p0000-003" }],
+  "fill": null,
   "plain": null,
+  "plain_styles": [],
   "pointer": "/lines/0/number",
+  "styles": [],
   "translation": null,
   "translation_plain": null,
+  "translation_plain_styles": [],
+  "translation_styles": [],
   "whole": false
 }
 ```
+
+With the `styles` setting on, each string also carries the styles of the printed
+characters it copies or quotes, as runs in `styles`, with `start` and `end`
+counted in Unicode code points from 0 in the string. A quote takes the styles of
+the printed characters it matches. Its `fill` is the color behind the innermost
+table cell or box that holds every place it cites, or `null` when that holder
+has none. A string that copies a whole text also gets the runs of that text's
+plain version and translation, in `plain_styles`, `translation_styles` and
+`translation_plain_styles`. A copy of a bold classification printed in a red
+cell, from a run that also translated the document into French, reads:
+
+```json
+{
+  "citations": [{ "pages": [9], "place": "u-p0009-014/r0/c1" }],
+  "fill": "#f47a94",
+  "plain": "DYSENTERY",
+  "plain_styles": [
+    {
+      "bold": true,
+      "color": null,
+      "end": 9,
+      "italic": false,
+      "start": 0,
+      "strikethrough": false,
+      "underline": false
+    }
+  ],
+  "pointer": "/assessment_charts/4/classification_tables/2/rows/0/classification",
+  "styles": [
+    {
+      "bold": true,
+      "color": null,
+      "end": 9,
+      "italic": false,
+      "start": 0,
+      "strikethrough": false,
+      "underline": false
+    }
+  ],
+  "translation": "DYSENTERIE",
+  "translation_plain": "DYSENTERIE",
+  "translation_plain_styles": [
+    {
+      "bold": true,
+      "color": null,
+      "end": 10,
+      "italic": false,
+      "start": 0,
+      "strikethrough": false,
+      "underline": false
+    }
+  ],
+  "translation_styles": [
+    {
+      "bold": true,
+      "color": null,
+      "end": 10,
+      "italic": false,
+      "start": 0,
+      "strikethrough": false,
+      "underline": false
+    }
+  ],
+  "whole": true
+}
+```
+
+`value` holds only the strings' text. To use a style or fill, read the string
+with the same `pointer` in `strings`. With `styles` off, every string has no
+runs and no fill.
 
 `report.html` shows the same in its Projection section: the number of windows,
 objects, copied strings, uncited places and review issues, what the verifier
@@ -324,6 +399,15 @@ printed text, so it can fill a field that describes the figure but is never
 copied or quoted. The request holds no PDF, page images, plain versions,
 translations or LaTeX of formulas. So new plain versions or translations don't
 change what is sent.
+
+With the `styles` setting on, each printed text in a line also has its styled
+stretches, each table cell the color behind it as `fill`, and a unit in a box
+the box's color as `container_fill`, as in the domain schema's
+[evidence pack](../domain-schema/#what-is-sent). The instructions tell the model
+to cite the place whose style or fill gives a value, and that a copy or quote
+gives only the printed text. So the projector can fill a field that holds what a
+style or fill means, such as a level of urgency, from the color of the row that
+shows it.
 
 The answer form is the domain schema rewritten for the model. Each object gets a
 citation property, `$cites`, that lists the places its values come from. Each

@@ -23,31 +23,26 @@ projection's. A verifier request carries the
 request of the answer it reviews, then a text part with that answer and the checks it
 still fails. Every request ends with a cache point, so retries read all of it from the
 provider's prompt cache. Anthropic requests also cache the instructions, which are the
-same for every request of one kind in a run. OpenAI caches such prefixes itself.
-Assembly's, the domain schema's and projection's requests stream, since an answer may
-hold up to the step's ``max_output_tokens`` tokens. Translation's do not.
+same for every request of one kind in a run. Google and OpenAI cache such prefixes
+themselves. Every request streams, since an answer may hold up to the step's
+``max_output_tokens`` tokens.
 """
 
 # Standard Library
-from collections.abc import AsyncIterable, Callable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Literal
 
 # Third Party Library
 from loguru import logger
-from pydantic_ai import Agent, AgentRunResult, RunContext
+from pydantic_ai import Agent, AgentRunResult
 from pydantic_ai.exceptions import (
     ContentFilterError,
     OutputTokenLimitExceeded,
     UnexpectedModelBehavior,
 )
-from pydantic_ai.messages import (
-    AgentStreamEvent,
-    BinaryContent,
-    CachePoint,
-    UserContent,
-)
+from pydantic_ai.messages import BinaryContent, CachePoint, UserContent
 from pydantic_ai.models.anthropic import AnthropicModelSettings
 from pydantic_ai.settings import ModelSettings
 
@@ -97,6 +92,8 @@ from pydelity.assembling.schemas import (
     PdfAnswerVerification,
     PlainAnswer,
     PlainVerifierVerdict,
+    TextOnlyPlainAnswer,
+    TextOnlyPlainVerifierVerdict,
 )
 from pydelity.assembling.validators import (
     check_results,
@@ -121,6 +118,7 @@ from pydelity.errors import (
 )
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageFile
+from pydelity.providers.factory import ignore_events
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import ModelChoice, PdfTransport
 from pydelity.providers.uploads import (
@@ -542,27 +540,6 @@ def _decision_content(
     ]
 
 
-async def _ignore_events(
-    _context: RunContext[None], events: AsyncIterable[AgentStreamEvent]
-) -> None:
-    """Read a streamed answer's events and drop them.
-
-    Giving `Agent.run` this handler makes PydanticAI stream the run's requests. The
-    answer and its usage come from the whole response once its stream ends, so the
-    events themselves are not needed.
-
-    Parameters
-    ----------
-    _context
-        The agent run's context. It is not used.
-    events
-        The events of the model's streamed response.
-    """
-
-    async for _event in events:
-        pass
-
-
 def _image(*, choice: ModelChoice, image: UprightImage) -> BinaryContent:
     """Wrap a page image for a request, with the provider's detail value.
 
@@ -598,7 +575,7 @@ def _model_settings(choice: ModelChoice) -> ModelSettings | None:
     -------
     ModelSettings | None
         Anthropic's instruction caching for Anthropic models, and ``None`` for
-        OpenAI, which caches such prefixes itself.
+        Google and OpenAI, which cache such prefixes themselves.
     """
 
     if choice.provider != "anthropic":
@@ -1259,8 +1236,7 @@ async def run_agent[OutputT](
 ) -> AgentRunResult[OutputT]:
     """Run an agent once, turning a failed answer into the step's error.
 
-    Assembly's, the domain schema's and projection's requests stream, since their
-    answers may be long. Translation's do not.
+    Every request streams, since its answer may be long.
 
     Parameters
     ----------
@@ -1300,11 +1276,10 @@ async def run_agent[OutputT](
     """
 
     error_type = _ERROR_TYPES[model.step]
-    handler = None if model.step == "translation" else _ignore_events
     try:
         return await agent.run(
             content,
-            event_stream_handler=handler,
+            event_stream_handler=ignore_events,
             model_settings=_model_settings(model.choice),
         )
     except ProviderError as error:
@@ -1384,6 +1359,7 @@ async def run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the 
         model=model.model,
         output_folder=config.output_folder,
         pdf=pdf,
+        request_timeout_seconds=model.settings.request_timeout_seconds,
     )
     on_attached(attachment.transport)
     try:
@@ -1404,6 +1380,7 @@ async def run_with_pdf[OutputT](  # noqa: PLR0913 - the request's parts and the 
         model=model.model,
         output_folder=config.output_folder,
         pdf=pdf,
+        request_timeout_seconds=model.settings.request_timeout_seconds,
     )
     on_attached(attachment.transport)
     return await run_agent(
@@ -1752,7 +1729,8 @@ async def verify_plain(
     Parameters
     ----------
     batch
-        The texts sent.
+        The texts sent. With its ``styles`` off, the verifier is shown the answer
+        without its style fields and answers with `TextOnlyPlainVerifierVerdict`.
     answer
         The simplifier's accepted answer.
     model
@@ -1789,7 +1767,7 @@ async def verify_plain(
         check_retries=model.settings.check_retries,
         correction_failures=check_correction,
         instructions=verifier_instructions(
-            simplifier_instructions(None, subject=model.step),
+            simplifier_instructions(None, styles=batch.styles, subject=model.step),
             instructions=model.settings.instructions,
             subject=model.step,
         ),
@@ -1799,13 +1777,22 @@ async def verify_plain(
         ),
         retry_rule=retry_rule,
         shown="the texts",
-        verdict_type=PlainVerifierVerdict,
+        verdict_type=PlainVerifierVerdict
+        if batch.styles
+        else TextOnlyPlainVerifierVerdict,
+    )
+    # A saved answer reads back with its style fields as null, so it is shown as the
+    # answer format of the request.
+    shown = (
+        answer
+        if batch.styles
+        else TextOnlyPlainAnswer.model_validate(answer.model_dump())
     )
     result = await run_agent(
         created,
         content=[
             plain_request(batch, instructions=None, subject=model.step).user_message,
-            review_text(answer, failures=run_plain_checks(answer, batch.texts)),
+            review_text(shown, failures=run_plain_checks(answer, batch.texts)),
             CachePoint(),
         ],
         model=model,

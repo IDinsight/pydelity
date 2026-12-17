@@ -367,10 +367,11 @@ def test_an_assembly_answer_cut_off_part_way_is_recorded_and_asked_again_next_ru
 ) -> None:
     """A streamed answer cut off part way is recorded, not retried, and asked again.
 
-    The joiner's answer stops after its first text. The run raises the provider's
-    error without sending the request again, records it once with the usage its
-    stream gave until then, ends ``failed`` and writes no ``document.json``. The
-    next run asks for the chain again and finishes.
+    The survey and page extraction run first, since their requests stream too. In
+    the run after them, the joiner's answer stops after its first text. The run
+    raises the provider's error without sending the request again, records it once
+    with the usage its stream gave until then, ends ``failed`` and writes no
+    ``document.json``. The next run asks for the chain again and finishes.
     """
 
     pages = [
@@ -387,11 +388,12 @@ def test_an_assembly_answer_cut_off_part_way_is_recorded_and_asked_again_next_ru
         chain_answers={"u-p0000-001": _text_chain("p0000-001", "p0001-001")},
         page_answers={index: {"extractor": page} for index, page in enumerate(pages)},
     )
-    mock.drop_streams()
     settings = _SETTINGS | (
         {} if model is None else {"advanced": {"assembly": {"model": model}}}
     )
     blank_pdf(2)
+    pydelity.extract(_PDF, config=settings)
+    mock.drop_streams()
 
     with pytest.raises(ProviderError) as raised:
         pydelity.run(_PDF, config=settings)

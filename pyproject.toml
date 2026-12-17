@@ -43,15 +43,17 @@ classifiers = [
 # Macs, Windows ARM, 32-bit Windows or musl Linux.
 dependencies = [
     "genai-prices>=0.2.4",
+    "google-genai>=3.10.0",
+    "httpx2>=2.18.1",
     "langcodes>=3.5.1",
     "loguru>=0.8.0",
     "pydantic>=2.14.3",
-    "pydantic-ai-slim[anthropic,openai]>=2.69.0",
+    "pydantic-ai-slim[anthropic,google,openai]>=2.81.0",
     "pydantic-settings[yaml]>=2.16.3",
     "pymupdf>=2.1",
     "typer>=0.29.1",
 ]
-description = "Survey any PDF, extract its pages, verify its page breaks, assemble it into one document, translate it, propose a domain schema for it or check and map yours, and fill that schema with its content, with Anthropic or OpenAI models and an optional verifier for each step."
+description = "Survey any PDF, extract its pages, verify its page breaks, assemble it into one document, translate it, propose a domain schema for it or check and map yours, and fill that schema with its content, with Anthropic, Google Gemini or OpenAI models and an optional verifier for each step."
 keywords = ["agents", "genai", "JSON", "JSON Schema", "llm", "PDF", "structured"]
 license = "MIT"
 license-files = ["LICENSE"]

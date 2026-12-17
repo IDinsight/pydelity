@@ -79,13 +79,19 @@ if notes is None or notes.schema_source != "proposed" or not notes.sections:
 """
 
 # The model each provider's runs use.
-_MODELS = {"anthropic": "anthropic:claude-opus-5-5", "openai": "openai:gpt-6.2-astra"}
+_MODELS = {
+    "anthropic": "anthropic:claude-opus-5-5",
+    "google": "google:gemini-4-neon",
+    "openai": "openai:gpt-6.2-astra",
+}
 
 # Environment variables removed before the child processes start, so that only the
 # stand-in's base URLs and placeholder keys reach them.
 _PROVIDER_VARIABLES = (
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_BASE_URL",
+    "GOOGLE_API_KEY",
+    "GOOGLE_GEMINI_BASE_URL",
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
 )
@@ -261,7 +267,7 @@ def _check_api(*, provider: str, smoke: _Smoke) -> None:
     Parameters
     ----------
     provider
-        ``anthropic`` or ``openai``.
+        ``anthropic``, ``google`` or ``openai``.
     smoke
         The environment, folder, stand-in and results the runs share.
     """
@@ -304,7 +310,7 @@ def _check_command(*, provider: str, smoke: _Smoke) -> None:
     Parameters
     ----------
     provider
-        ``anthropic`` or ``openai``.
+        ``anthropic``, ``google`` or ``openai``.
     smoke
         The environment, folder, stand-in and results the runs share.
     """

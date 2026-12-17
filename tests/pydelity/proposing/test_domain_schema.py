@@ -1492,6 +1492,88 @@ def test_overwrite_with_a_user_schema_removes_only_pydelity_s_proposal(  # noqa:
     assert json.loads(path.read_text(encoding="utf-8")) == expected
 
 
+def test_styles_and_fills_reach_the_proposal_and_its_enum_check_reads_only_text(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    style_piece: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """With ``styles`` on, the evidence pack shows styles and fills, and checks pass.
+
+    A table's pink cell and its bold red ``URGENT`` reach the proposer in the pack,
+    and its instructions say a field may hold what a style or fill means. A
+    proposal with a field for the fill and an enum of the styled word passes every
+    check on its first answer.
+    """
+
+    grid: dict[str, Any] = table(
+        [["Sign", "Action"], ["Chest indrawing", "Refer URGENT"]]
+    )
+    grid["rows"][1][0]["fill"] = "#F4B6C2"
+    grid["rows"][1][1]["styles"] = [
+        style_piece("Refer "),
+        style_piece("URGENT", bold=True, color="#C00000"),
+    ]
+    page = page_answer(
+        page_item(label="Heading", role="heading", text="Danger signs"),
+        page_item("table", table=grid),
+    )
+    outline = {
+        "left_out": [],
+        "nodes": [{"parent": None, "unit": "u-p0000-001"}],
+        "unmatched": [],
+    }
+    signs: dict[str, Any] = _record("sign")
+    signs["items"]["properties"] |= {
+        "row_color": {
+            "description": "The fill printed behind the sign's cell, as #rrggbb.",
+            "type": "string",
+        },
+        "urgency": {"enum": ["URGENT"], "type": "string"},
+    }
+    proposal = {
+        "before_first_heading": None,
+        "domain_schema": {
+            "additionalProperties": False,
+            "properties": {"other_text": OTHER_TEXT_SCHEMA, "signs": signs},
+            "required": ["other_text", "signs"],
+            "type": "object",
+        },
+        "parts": [],
+        "sections": [
+            {"path": "/properties/signs/items", "reason": None, "unit": "u-p0000-001"}
+        ],
+    }
+
+    mock, _ = assemble_pdf(
+        [page],
+        outline_answers=[outline],
+        proposal_answers=[proposal],
+        run={"schema_only": True, "styles": True},
+    )
+
+    (request,) = [r for r in mock.requests if r.agent == "proposer"]
+    assert any(
+        "Styles and fills. The styles and fills the lines give are printed too." in text
+        for text in request.texts
+    )
+    lines: list[dict[str, Any]] = [
+        line
+        for text in request.texts
+        for line in _pack_lines(text)
+        if line.get("unit") == "u-p0000-002"
+    ]
+    (line,) = lines
+    cells = [cell for row in line["rows"] for cell in row]
+    assert cells[2]["fill"] == "#f4b6c2"
+    assert cells[3]["styles"] == [{"text": "URGENT", "bold": True, "color": "#c00000"}]
+    notes = pydelity.load("out").schema_notes
+    assert notes is not None
+    assert "enums" in {check.name for check in notes.checks}
+    assert all(check.passed and check.attempts == 1 for check in notes.checks)
+
+
 def test_the_instructions_leave_furniture_out_of_the_text_before_any_heading() -> None:
     """The proposer's and mapper's instructions count no page furniture there.
 
@@ -1501,7 +1583,10 @@ def test_the_instructions_leave_furniture_out_of_the_text_before_any_heading() -
     it. The verifiers' instructions quote these.
     """
 
-    for instructions in (proposer_instructions(None), mapper_instructions(None)):
+    for instructions in (
+        proposer_instructions(None, styles=False),
+        mapper_instructions(None, styles=False),
+    ):
         assert (
             "The units in reading order that have no section and are not a section's "
             "heading are the text before the first heading"
@@ -1687,11 +1772,12 @@ def test_the_proposer_s_text_form_holds_both_rules_and_the_mapper_s_holds_neithe
     """
 
     assert _holds_in_order(
-        proposer_instructions(None, as_text=True), parts=_PROPOSAL_RULES
+        proposer_instructions(None, as_text=True, styles=False),
+        parts=_PROPOSAL_RULES,
     )
     for instructions in (
-        mapper_instructions(None),
-        mapper_instructions(None, as_text=True),
+        mapper_instructions(None, styles=False),
+        mapper_instructions(None, as_text=True, styles=False),
     ):
         assert not any(rule in instructions for rule in _PROPOSAL_RULES[1:-1])
 

@@ -230,7 +230,7 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
             "--model",
             "-m",
             help="The model for every step, as <provider>:<model-id> with provider "
-            "anthropic or openai. If unset, the survey uses "
+            "anthropic, google or openai. If unset, the survey uses "
             f"{DEFAULT_SURVEY_MODEL}, page extraction uses "
             f"{DEFAULT_EXTRACTION_MODEL}, page-break verification uses "
             f"{DEFAULT_PAGE_BREAKS_MODEL}, assembly uses {DEFAULT_ASSEMBLY_MODEL}, "
@@ -280,6 +280,18 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
             help=(
                 "Have a verifier check each step's answer, at extra cost. Page breaks "
                 "are judged a second time and the two verdicts compared."
+            ),
+            show_default=False,
+        ),
+    ] = None,
+    styles: Annotated[
+        bool | None,
+        typer.Option(
+            "--styles",
+            "-st",
+            help=(
+                "Keep the styles printed in the text and the colors behind table "
+                "cells and boxes. Changing it extracts the pages again."
             ),
             show_default=False,
         ),
@@ -390,6 +402,9 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
         output.
     verify
         Whether a verifier checks each step's answer.
+    styles
+        Whether page extraction keeps the styles printed in the text and the colors
+        behind table cells and boxes.
     translate_to
         The language to translate ``document.json``'s text into, as a BCP-47 tag.
     no_plain_text
@@ -432,6 +447,7 @@ def _pydelity(  # noqa: PLR0913, PLR0917 - Typer makes each parameter an option
         "plain_text": False if no_plain_text else None,
         "schema": schema,
         "schema_only": schema_only,
+        "styles": styles,
         "translate_to": translate_to,
         "verify": verify,
     }

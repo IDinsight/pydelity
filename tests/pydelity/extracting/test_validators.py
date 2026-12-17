@@ -35,11 +35,13 @@ from pydelity.extracting.validators import (
     check_captions,
     check_containers,
     check_content,
+    check_fills_differ,
     check_form_fields,
     check_images_dropped,
     check_labels,
     check_languages,
     check_reading_order,
+    check_styles_differ,
     check_text_added,
     check_text_dropped,
     check_text_outside_box,
@@ -159,7 +161,42 @@ def _cell(text: str | None, *, col_span: int = 1, row_span: int = 1) -> dict:
         The cell.
     """
 
-    return {"col_span": col_span, "row_span": row_span, "text": text}
+    return {
+        "col_span": col_span,
+        "fill": None,
+        "row_span": row_span,
+        "styles": None,
+        "text": text,
+    }
+
+
+def _classification_pdf() -> Path:
+    """Write a 1-page PDF with a three-row chart that prints one word in every row.
+
+    Returns
+    -------
+    Path
+        The PDF, ``classification.pdf`` in the current folder; its text layer is
+        good. Rows filled pink, yellow and green run from 100 to 400 points down the
+        page, each holding two lines: ``SEVERE``, ``SOME`` or ``NO``, then
+        ``DEHYDRATION``, which is bold only in the yellow row.
+    """
+
+    path = Path("classification.pdf")
+    rows = [
+        ("SEVERE", "helv", (0.98, 0.47, 0.6)),
+        ("SOME", "hebo", (1, 1, 0)),
+        ("NO", "helv", (0.36, 0.88, 0.36)),
+    ]
+    with pymupdf.open() as document:
+        page = document.new_page(height=792, width=612)
+        for number, (word, font, fill) in enumerate(rows):
+            top = 100 + 100 * number
+            page.draw_rect(pymupdf.Rect(72, top, 540, top + 100), color=None, fill=fill)
+            page.insert_text((90, top + 40), word, fontsize=12)
+            page.insert_text((90, top + 65), "DEHYDRATION", fontname=font, fontsize=12)
+        document.save(path)
+    return path
 
 
 def _container(
@@ -182,7 +219,9 @@ def _container(
         The container.
     """
 
-    return AnswerContainer(box=box, container=container, label="Body", ref=ref)
+    return AnswerContainer(
+        box=box, container=container, fill=None, label="Body", ref=ref
+    )
 
 
 def _correct_answer(
@@ -249,9 +288,12 @@ def _field(
         "checked": checked,
         "field_type": field_type,
         "fillable_name": fillable_name,
+        "option_styles": [],
         "options": [],
         "prompt": None,
+        "prompt_styles": None,
         "value": value,
+        "value_styles": None,
     }
 
 
@@ -287,6 +329,7 @@ def _figure_in(
             "cell": cell,
             "description": "A drawing of a cat.",
             "description_language": "en",
+            "styles": None,
             "text": None,
         },
         kind="figure",
@@ -351,6 +394,44 @@ def _found(failures: list[CheckFailure]) -> list[tuple[object, str]]:
     """
 
     return [(failure.details.get("item_ref"), failure.message) for failure in failures]
+
+
+def _invisible_text_pdf() -> Path:
+    """Write a 2-page PDF: a drawn page, then a scan of it with invisible text.
+
+    The first page draws a grey box from 72 to 540 points across and 450 to 720
+    down, holding the bold line ``Refer URGENTLY to hospital`` and the line ``Give
+    the first dose of the antibiotic``. The second page is an image of the first,
+    with the same lines written over it invisibly and unstyled, as OCR tools write a
+    scan's text layer.
+
+    Returns
+    -------
+    Path
+        The PDF, ``invisible_text.pdf`` in the current folder; both text layers are
+        good.
+    """
+
+    path = Path("invisible_text.pdf")
+    lines = [
+        ((110, 520), "Refer URGENTLY to hospital", "hebo"),
+        ((110, 560), "Give the first dose of the antibiotic", "helv"),
+    ]
+    with pymupdf.open() as document:
+        drawn = document.new_page(height=792, width=612)
+        drawn.draw_rect(
+            pymupdf.Rect(72, 450, 540, 720), color=None, fill=(0.7, 0.7, 0.7)
+        )
+        for origin, text, font in lines:
+            drawn.insert_text(origin, text, fontname=font, fontsize=12)
+        image = drawn.get_pixmap(dpi=150)
+
+        scan = document.new_page(height=792, width=612)
+        scan.insert_image(scan.rect, pixmap=image)
+        for origin, text, _ in lines:
+            scan.insert_text(origin, text, fontsize=12, render_mode=3)
+        document.save(path)
+    return path
 
 
 def _items(
@@ -434,6 +515,85 @@ def _read_page(
         return context, read_page_text(document, context=context)
 
 
+def _white_box_pdf() -> Path:
+    """Write a 1-page PDF with a white box of text drawn on a grey box.
+
+    Returns
+    -------
+    Path
+        The PDF, ``white_box.pdf`` in the current folder; its text layer is good. The
+        grey box runs from 72 to 540 points across and 450 to 720 down, and the
+        white box on it from 100 to 320 across and 480 to 690 down, holding the
+        lines ``Ask the mother`` and ``Look and listen``.
+    """
+
+    path = Path("white_box.pdf")
+    with pymupdf.open() as document:
+        page = document.new_page(height=792, width=612)
+        page.draw_rect(
+            pymupdf.Rect(72, 450, 540, 720), color=None, fill=(0.7, 0.7, 0.7)
+        )
+        page.draw_rect(pymupdf.Rect(100, 480, 320, 690), color=None, fill=(1, 1, 1))
+        page.insert_text((110, 520), "Ask the mother", fontsize=12)
+        page.insert_text((110, 560), "Look and listen", fontsize=12)
+        document.save(path)
+    return path
+
+
+def test_a_line_printed_in_several_cells_of_one_table_counts_for_none_of_them(
+    answer_item: Callable[..., AnswerItem],
+    page_context: Callable[..., PageContext],
+    style_piece: Callable[..., dict[str, object]],
+) -> None:
+    """A line that two or more cells hold equally well is compared with neither.
+
+    Each row of the chart prints ``DEHYDRATION`` on a line of its own, bold in the
+    yellow row, and the answer gives every cell's text and styles as printed, with no
+    fill for the pink cell. The ``DEHYDRATION`` lines fit every cell equally well, so
+    neither hint compares them, and the yellow and green cells, whose other lines
+    are too short to match, are not measured. The ``SEVERE`` line matches the pink
+    cell alone, so ``fills_differ`` names that cell's missing fill and nothing else,
+    and ``styles_differ`` finds no difference.
+    """
+
+    cells = [
+        ("SEVERE\nDEHYDRATION", None, None),
+        (
+            "SOME\nDEHYDRATION",
+            "#ffff00",
+            [style_piece("SOME\n"), style_piece("DEHYDRATION", bold=True)],
+        ),
+        ("NO\nDEHYDRATION", "#5ce05c", None),
+    ]
+    table = answer_item(
+        box=[118, 126, 882, 505],
+        kind="table",
+        ref="tb",
+        table={
+            "header_rows": 0,
+            "rows": [
+                [_cell(text) | {"fill": fill, "styles": styles}]
+                for text, fill, styles in cells
+            ],
+        },
+        text=None,
+    )
+    answer = _answer(table)
+    context = page_context(styles=True)
+    with pymupdf.open(_classification_pdf()) as document:
+        page_text = read_page_text(document, context=context)
+
+    assert comparison_status(answer, context, page_text.lines) == "compared"
+    (difference,) = check_fills_differ(answer, context, page_text)
+    assert difference.details["item_ref"] == "tb"
+    assert "row 1, cell 1 has no fill in the answer but a drawn fill of" in (
+        difference.message
+    )
+    assert "row 2" not in difference.message
+    assert "row 3" not in difference.message
+    assert check_styles_differ(answer, context, page_text) == []
+
+
 def test_a_page_answered_as_one_full_page_figure_passes_every_check_and_hint(
     answer_item: Callable[..., AnswerItem],
     no_page_text: PageText,
@@ -450,6 +610,7 @@ def test_a_page_answered_as_one_full_page_figure_passes_every_check_and_hint(
             "cell": None,
             "description": "A photograph of a harbor at dawn.",
             "description_language": "en",
+            "styles": None,
             "text": None,
         },
         kind="figure",
@@ -478,6 +639,95 @@ def test_a_page_answered_as_one_full_page_figure_passes_every_check_and_hint(
         "text_outside_box": [],
         "images_dropped": [],
     }
+
+
+def test_a_page_whose_text_is_written_invisibly_over_an_image_gets_no_style_hints(
+    answer_item: Callable[..., AnswerItem],
+    page_context: Callable[..., PageContext],
+    style_piece: Callable[..., dict[str, object]],
+) -> None:
+    """A scan with an invisible text layer is not measured, so neither hint runs.
+
+    The answer gives both pages' grey box its grey and the bold line its bold, as
+    printed. The drawn page is measured: its text layer has the bold run and the grey
+    fill. The scanned copy's text is written invisibly and unstyled, as OCR tools
+    write it, so the page is not measured, keeps no styled lines or fills, and
+    neither ``styles_differ`` nor ``fills_differ`` finds a difference, though its
+    text compares with the answer's.
+    """
+
+    bold = "Refer URGENTLY to hospital"
+    plain = "\nGive the first dose of the antibiotic"
+    container = AnswerContainer(
+        box=[118, 568, 882, 909], container=None, fill="#b2b2b2", label="Body", ref="c0"
+    )
+    item = answer_item(
+        box=[175, 635, 560, 715],
+        container="c0",
+        ref="t1",
+        styles=[style_piece(bold, bold=True), style_piece(plain)],
+        text=bold + plain,
+    )
+    answer = _answer(item, containers=[container])
+    path = _invisible_text_pdf()
+    pages = []
+    for index in (0, 1):
+        context = page_context(page_count=2, page_index=index, styles=True)
+        with pymupdf.open(path) as document:
+            pages.append((context, read_page_text(document, context=context)))
+    (_, drawn), (scan_context, scan) = pages
+
+    assert drawn.measured
+    assert [line.runs[0].bold for line in drawn.styled_lines if line.runs] == [True]
+    assert [fill.color for fill in drawn.fills] == ["#b2b2b2"]
+    assert not scan.measured
+    assert (scan.styled_lines, scan.fills) == ((), ())
+    assert comparison_status(answer, scan_context, scan.lines) == "compared"
+    assert check_styles_differ(answer, scan_context, scan) == []
+    assert check_fills_differ(answer, scan_context, scan) == []
+
+
+def test_a_white_box_drawn_on_a_grey_box_has_no_fill(
+    answer_item: Callable[..., AnswerItem],
+    page_context: Callable[..., PageContext],
+) -> None:
+    """A white box on a grey box measures as no fill, and the answer's white matches.
+
+    The page's drawn fills are the grey box and the white box, which has no color.
+    The answer gives the grey box its grey and the white box ``#FFFFFF``, which
+    counts as no fill, so ``fills_differ`` finds no difference for either box.
+    """
+
+    containers = [
+        AnswerContainer(
+            box=[118, 568, 882, 909],
+            container=None,
+            fill="#b2b2b2",
+            label="Body",
+            ref="c0",
+        ),
+        AnswerContainer(
+            box=[163, 606, 523, 871],
+            container="c0",
+            fill="#FFFFFF",
+            label="Body",
+            ref="c1",
+        ),
+    ]
+    item = answer_item(
+        box=[170, 620, 515, 720],
+        container="c1",
+        ref="t1",
+        text="Ask the mother\nLook and listen",
+    )
+    answer = _answer(item, containers=containers)
+    context = page_context(styles=True)
+    with pymupdf.open(_white_box_pdf()) as document:
+        page_text = read_page_text(document, context=context)
+
+    assert [fill.color for fill in page_text.fills] == ["#b2b2b2", None]
+    assert comparison_status(answer, context, page_text.lines) == "compared"
+    assert check_fills_differ(answer, context, page_text) == []
 
 
 @pytest.mark.parametrize(
@@ -561,11 +811,14 @@ def test_artifacts_hint_agrees_when_furniture_is_covered_at_one_of_its_places(
         ]
     )
     page_text = PageText(
+        fills=(),
         furniture={
             "R1": ((100, 30, 300, 45), (420, 480, 580, 495), (700, 955, 900, 970))
         },
         images=(),
         lines=(),
+        measured=False,
+        styled_lines=(),
     )
     answer = _answer(
         answer_item(
@@ -605,6 +858,7 @@ def test_artifacts_hint_names_uncovered_furniture_and_skips_what_it_cannot_judge
         ]
     )
     page_text = PageText(
+        fills=(),
         furniture={
             "R1": (
                 (480, 960, 520, 975),
@@ -615,6 +869,8 @@ def test_artifacts_hint_names_uncovered_furniture_and_skips_what_it_cannot_judge
         },
         images=(),
         lines=(),
+        measured=False,
+        styled_lines=(),
     )
     answer = _answer(
         answer_item(box=[100, 280, 900, 420], ref="numbers"),
@@ -704,6 +960,7 @@ def test_captions_check_needs_each_caption_to_name_a_non_caption_item(
         "cell": None,
         "description": "A bar chart of rainfall by month.",
         "description_language": "en",
+        "styles": None,
         "text": None,
     }
     answer = _answer(
@@ -914,6 +1171,7 @@ def test_content_check_finds_wrong_fields_for_the_kind_and_bad_table_grids(
                 "cell": None,
                 "description": "  ",
                 "description_language": "en",
+                "styles": None,
                 "text": None,
             },
             kind="figure",
@@ -1083,6 +1341,7 @@ def test_every_hint_difference_is_a_review_issue_and_never_a_check_failure(
         ],
     )
     page_text = PageText(
+        fills=(),
         furniture={"R1": ((100, 20, 600, 60),)},
         images=(),
         lines=tuple(
@@ -1098,6 +1357,8 @@ def test_every_hint_difference_is_a_review_issue_and_never_a_check_failure(
                 strict=True,
             )
         ),
+        measured=False,
+        styled_lines=(),
     )
     answer = _answer(
         answer_item(box=[100, 20, 600, 60], ref="h", text=header),
@@ -1265,7 +1526,9 @@ def test_images_dropped_hint_lists_no_covered_whole_page_or_outside_image(
         if figure_box is None
         else [_figure_in(None, answer_item=answer_item, box=figure_box, ref="f1")]
     )
-    page_text = PageText(furniture={}, images=images, lines=())
+    page_text = PageText(
+        fills=(), furniture={}, images=images, lines=(), measured=False, styled_lines=()
+    )
 
     differences = check_images_dropped(
         _answer(table, *figures), page_context(), page_text
@@ -1294,7 +1557,9 @@ def test_labels_check_names_misfit_labels_and_lets_other_stand_in_for_missing_on
         answer_item(box=[100, 280, 900, 330], label="Figure", ref="wrong_kind"),
         answer_item(
             box=[100, 340, 900, 390],
-            entries=[{"level": 0, "marker": "-", "text": "Bring water."}],
+            entries=[
+                {"level": 0, "marker": "-", "styles": None, "text": "Bring water."}
+            ],
             kind="list",
             label="other",
             ref="other_list",
@@ -1363,6 +1628,7 @@ def test_languages_check_finds_invalid_tags_and_text_without_a_language(
                 "cell": None,
                 "description": "A map of the river.",
                 "description_language": "EN",
+                "styles": None,
                 "text": None,
             },
             kind="figure",
@@ -1377,6 +1643,7 @@ def test_languages_check_finds_invalid_tags_and_text_without_a_language(
                 "cell": None,
                 "description": "A round seal.",
                 "description_language": "not a tag",
+                "styles": None,
                 "text": "OFFICIAL",
             },
             kind="figure",
@@ -1417,6 +1684,7 @@ def test_notation_and_ruby_written_by_the_rules_raise_no_text_hint(
     """
 
     layer = PageText(
+        fills=(),
         furniture={},
         images=(),
         lines=(
@@ -1427,6 +1695,8 @@ def test_notation_and_ruby_written_by_the_rules_raise_no_text_hint(
             StoredLine(box=(100, 200, 900, 240), text="令和元年から始まる新しい時代"),
             StoredLine(box=(100, 160, 300, 190), text="れいわがんねん"),
         ),
+        measured=False,
+        styled_lines=(),
     )
     answer = _answer(
         answer_item(
@@ -1646,6 +1916,7 @@ def test_text_hints_are_skipped_when_the_text_layer_cannot_be_compared(
     """
 
     layer = PageText(
+        fills=(),
         furniture={},
         images=(),
         lines=(
@@ -1657,14 +1928,19 @@ def test_text_hints_are_skipped_when_the_text_layer_cannot_be_compared(
                 text="Late payments add a penalty of five percent.",
             ),
         ),
+        measured=False,
+        styled_lines=(),
     )
     blank = PageText(
+        fills=(),
         furniture={},
         images=(),
         lines=(
             StoredLine(box=(100, 100, 900, 150), text="   "),
             StoredLine(box=(100, 200, 900, 250), text="* * *"),
         ),
+        measured=False,
+        styled_lines=(),
     )
     partial = _answer(answer_item(text="Payments are due by the end of March."))
     unrelated = _answer(answer_item(text="Bring a packed lunch on Thursday."))
@@ -1725,12 +2001,15 @@ def test_text_outside_box_hint_lists_a_text_item_whose_box_misses_its_stored_lin
     first = "The council meets on the first Monday of each month."
     second = "Members vote on every motion in the order it was raised."
     layer = PageText(
+        fills=(),
         furniture={},
         images=(),
         lines=(
             StoredLine(box=(100, 100, 900, 140), text=first),
             StoredLine(box=(100, 300, 900, 340), text=second),
         ),
+        measured=False,
+        styled_lines=(),
     )
     answer = _answer(
         answer_item(box=[100, 100, 900, 140], ref="held", text=first),

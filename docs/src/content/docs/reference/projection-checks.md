@@ -48,9 +48,10 @@ table cell as `<unit id>/r<row>/c<cell>`. Rows count from 0 in the table's rows,
 and a cell is its position in its row's list of cells, from 0. A place's printed
 lines are its printed texts with each list entry's starting with its marker and
 a space, when `document.json` records one. Quotes are checked against them. A
-unit of page furniture sorts just before the first unit of the reading flow
-printed on its first page or a later one, so a page's header sorts at the start
-of that page's content.
+place's holders are the table cell it is, when it is one, then the boxes that
+hold its unit, innermost first, each with its fill. A unit of page furniture
+sorts just before the first unit of the reading flow printed on its first page
+or a later one, so a page's header sorts at the start of that page's content.
 
 Each unit of the reading flow goes where the most specific entry of
 `schema_notes.json` puts it. A unit of page furniture is sent only when its own
@@ -193,6 +194,21 @@ Code merges the answers in window order and decides no content:
   given for a verbatim string that is neither a copy nor a quote, resolve to
   `null`. Places that are not in `document.json` are dropped from citations.
   Each record remembers the windows whose answers gave it.
+- Each verbatim string keeps the styles of the characters it copies, as runs. A
+  copy's runs are its place's texts' runs, moved to where each text starts in
+  the copy, and each line break between two texts takes their style when both
+  have the same one. A quote's characters other than whitespace are matched with
+  the printed lines of its places, in reading order, as the `verbatim` check
+  compares them without whitespace, and each takes the style of the character it
+  matches (`pydelity.styles.quote_runs`). Whitespace in the quote takes the
+  style of the characters on both sides of it when the two have the same style.
+  A quote that matches nothing there, such as one kept after failing the check,
+  has no runs. A string's fill is the fill of the innermost table cell or box
+  that holds every place it cites, or `None` when that holder has none or no box
+  holds them all. A string that copies a whole text also gets the runs of that
+  text's plain version, translation and translation's plain version. When
+  `document.json` was made with the `styles` setting off, every string has no
+  runs and no fill.
 - Objects at the same location merge property by property.
 - Two arrays at one location merge item by item when either holds a record,
   whatever schema node describes the items. An item that is not a record stays

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 # Package Library
 from pydelity.extracting.rendering import GRID, points_box_to_grid
 from pydelity.extracting.schemas import Container, Entry, Item, PageFile, Table
+from pydelity.styles import without_styles
 from pydelity.surveying.schemas import ItemKind, ItemRole
 from pydelity.verifying.schemas import BreakContext
 
@@ -392,7 +393,9 @@ def item_line(item: Item, page: PageFile) -> str:
                 "cell": item.figure.cell.cell,
             },
         },
-        "field": None if item.field is None else item.field.model_dump(mode="json"),
+        "field": None
+        if item.field is None
+        else without_styles(item.field.model_dump(mode="json")),
     }
     kind_fields = _CONTENT_FIELDS.get(item.kind, ())
     for name, value in content.items():

@@ -266,6 +266,15 @@ model's reading:
   covers. `item_id` is the table's item ID, and `details.box` gives the image's
   box on the 0–1000 grid of the upright page image. See
   [Pictures inside tables](../page-extraction/#pictures-inside-tables).
+- `styles_differ`, with `styles` on: stretches of an item's text whose bold,
+  italics, underline, strikethrough or color differ from the PDF's stored text.
+  `item_id` names the item.
+- `fills_differ`, with `styles` on: table cells or a box whose color differs
+  from what the PDF draws behind it. `item_id` names the table or the box.
+
+The message of `styles_differ` and `fills_differ` names up to five stretches or
+cells, then says how many more there are. See
+[Styles compared with the PDF](../page-extraction/#styles-compared-with-the-pdf).
 
 These are listed on every page no verifier reviewed. On a page the verifier
 reviewed, they are listed only when it didn't pass the page and its correction
@@ -423,6 +432,14 @@ Each page file in `pages/` holds one extracted page:
 A figure item's `figure.crop` names its image in `figures/`, cut from the page
 with a 12-point margin around its box and turned upright.
 
+With the `styles` setting on, each text in a page file has its styles as runs
+beside it, such as an item's `styles` or a field's `prompt_styles`, and each
+table cell and container has its `fill`. A run gives a stretch's `start` and
+`end` in the text, counted in Unicode code points from 0, and its `bold`,
+`italic`, `underline`, `strikethrough` and `color`. A color is `#rrggbb`. With
+`styles` off, every list of runs is empty and every `fill` is `null`. See
+[Styles and fills](../page-extraction/#styles-and-fills).
+
 Every page file a verifier reviewed keeps its verdict, so you can count how
 often the verifier passed pages, found problems and had its correction used.
 
@@ -490,6 +507,16 @@ each of those figures is also a unit of its own. `section_path_text` gives the
 headings a unit sits under as printed. To find where a unit came from, look up
 each of its `pieces` in the page files and in the report.
 
+With the `styles` setting on, each text object also holds the runs of each of
+its four texts, in `styles`, `plain_styles`, `translation_styles` and
+`translation_plain_styles`, in the same form as in the page files. A text joined
+from pieces on several pages keeps each piece's runs on the same characters. A
+table cell's `fill` is the color behind it, and a container's `fill` the color
+behind it on its first page. Plain versions and translations get their runs from
+the model, which marks the words that match the styled words of the text they
+come from. With `styles` off, every list of runs is empty and every `fill` is
+`null`.
+
 ## schema_notes.json
 
 `schema_notes.json` holds the domain schema in use and where the document's
@@ -531,7 +558,12 @@ written when projection runs.
   (`citations`)
 - `strings`: each verbatim string in `value`, with its JSON Pointer, the places
   it copies, whether it copies a whole text (`whole`), and that text's plain
-  version and translation when it does
+  version and translation when it does. With the `styles` setting on, each
+  string also has its runs (`styles`), with offsets into the string, and the
+  `fill` of the innermost table cell or box that holds what it cites. A string
+  that copies a whole text also has the runs of that text's plain version and
+  translation (`plain_styles`, `translation_styles` and
+  `translation_plain_styles`). See [What you get](../projection/#what-you-get).
 - `domain_schema`, `schema_source` and `translation_language`: the schema that
   was filled, where it came from, and the language of the translations in
   `strings`

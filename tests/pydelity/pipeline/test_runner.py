@@ -6,6 +6,7 @@ provider server, and checks what the later run reuses or redoes.
 
 # Standard Library
 import json
+import re
 
 from collections.abc import Callable
 from pathlib import Path
@@ -21,6 +22,15 @@ from tests.fixtures.mock_providers import MockProviders
 
 # The 2-page scanned test PDF, with no text layer.
 _SCAN = "irs_form_1040a_1965_scan.pdf"
+
+# A style or fill key in a request body, such as ``"prompt_styles":`` or
+# ``"container_fill":``, with its quotes escaped or not.
+_STYLE_KEYS = re.compile(r'\\?"(?:[a-z_]+_)?(?:styles|fill)\\?":')
+
+# Words that only instructions about text styles and colors use.
+_STYLE_WORDS = re.compile(
+    r"(?i)\b(?:colou?rs?|italics?|rrggbb|strikethrough|styled|underlined?)\b"
+)
 
 
 def _model_requests(mock: MockProviders) -> int:
@@ -38,6 +48,69 @@ def _model_requests(mock: MockProviders) -> int:
     """
 
     return sum(1 for request in mock.requests if request.route == "model")
+
+
+def _style_mentions(
+    mock: MockProviders, *, end: int | None = None, start: int = 0
+) -> set[str]:
+    """Find the style and fill keys and words in the stand-in's model requests.
+
+    Parameters
+    ----------
+    mock
+        The stand-in server.
+    end
+        How many of its requests to look through, or ``None`` for all of them.
+    start
+        How many of its requests to skip.
+
+    Returns
+    -------
+    set[str]
+        Each style or fill key, without escapes, and each style word in lowercase.
+    """
+
+    found: set[str] = set()
+    for request in mock.requests[start:end]:
+        if request.route == "model":
+            body = json.dumps(request.body, ensure_ascii=False)
+            found |= {
+                match[0].replace("\\", "") for match in _STYLE_KEYS.finditer(body)
+            }
+            found |= {match[0].lower() for match in _STYLE_WORDS.finditer(body)}
+    return found
+
+
+def _unstyled(value: object) -> bool:
+    """Tell whether stored data holds no style run and no fill.
+
+    Parameters
+    ----------
+    value
+        Data loaded from an output file.
+
+    Returns
+    -------
+    bool
+        Whether every recorded ``styles`` setting is false, every style list is
+        empty or a list of empty lists, and every fill is null.
+    """
+
+    if isinstance(value, list):
+        return all(_unstyled(item) for item in value)
+    if not isinstance(value, dict):
+        return True
+    for key, item in value.items():
+        if key.endswith("styles"):
+            empty = isinstance(item, list) and all(entry == [] for entry in item)
+            if item is not False and not empty:
+                return False
+        elif key.endswith("fill"):
+            if item is not None:
+                return False
+        elif not _unstyled(item):
+            return False
+    return True
 
 
 def test_a_failed_survey_saves_no_survey_and_its_spend_counts_next_time(
@@ -516,3 +589,143 @@ def test_run_json_records_each_step_its_pages_cost_and_review_issues(
     assert projection_step.status == "skipped"
     # Assembly did not run, so the issue from the earlier document.json is not listed.
     assert second.record.review == [issue]
+
+
+@pytest.mark.parametrize(
+    ("before", "after"), [(False, True), (True, False)], ids=["on", "off"]
+)
+def test_changing_styles_extracts_every_page_again_and_reruns_every_later_step(
+    after: bool,
+    before: bool,
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+) -> None:
+    """A page file or answer made with the other ``styles`` setting is not reused.
+
+    The second run, with ``styles`` turned on or off, reuses the survey and the
+    outline, whose inputs do not hold the setting, and sends every other request
+    again: each page, the break, the plain versions, the translation and its plain
+    versions, the proposal and the projection window. Each page file's fingerprint
+    changes, and every record of the setting says which setting made it.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN))
+    first = pydelity.run(
+        pdf_path(_SCAN), output_dir="out", pause=False, styles=before, translate_to="fr"
+    )
+    sent = len(mock.requests)
+
+    second = pydelity.run(
+        pdf_path(_SCAN), output_dir="out", pause=False, styles=after, translate_to="fr"
+    )
+
+    assert sorted(
+        str(request.agent)
+        for request in mock.requests[sent:]
+        if request.route == "model"
+    ) == [
+        "None",
+        "extractor",
+        "extractor",
+        "projector",
+        "proposer",
+        "simplifier",
+        "simplifier",
+        "translator",
+    ]
+    assert second.record is not None
+    assert [(step.name, step.status) for step in second.record.steps] == [
+        ("survey", "reused"),
+        ("extraction", "completed"),
+        ("page_breaks", "completed"),
+        ("assembly", "completed"),
+        ("translation", "completed"),
+        ("schema", "completed"),
+        ("projection", "completed"),
+    ]
+    assert all(
+        (old.fingerprint != new.fingerprint)
+        and (old.inputs.context.styles, new.inputs.context.styles) == (before, after)
+        for old, new in zip(first.pages, second.pages, strict=True)
+    )
+    assert first.document is not None
+    assert first.document.translation is not None
+    assert first.document.translation.inputs is not None
+    assert second.document is not None
+    assert second.document.translation is not None
+    assert second.document.translation.inputs is not None
+    assert (
+        first.document.assembly.inputs.styles,
+        first.document.translation.inputs.styles,
+        second.document.assembly.inputs.styles,
+        second.document.translation.inputs.styles,
+    ) == (before, before, after, after)
+    assert first.schema_notes is not None
+    assert second.schema_notes is not None
+    assert (first.schema_notes.inputs.styles, second.schema_notes.inputs.styles) == (
+        before,
+        after,
+    )
+    for pattern in (
+        "assembly/plain-*.json",
+        "projection/window-*.json",
+        "schema/proposal-*.json",
+        "translation/plain-*.json",
+        "translation/translation-*.json",
+    ):
+        recorded = sorted(
+            json.loads(path.read_text(encoding="utf-8"))["inputs"]["styles"]
+            for path in Path("out").glob(pattern)
+        )
+        assert recorded == [False, True], pattern
+
+
+def test_with_styles_off_no_request_or_output_holds_styles_or_fills(
+    canned_answers: Callable[[str], dict[str, object]],
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    survey_verdict: Callable[..., dict],
+) -> None:
+    """With ``styles`` off, by default, nothing asks for or keeps styles or fills.
+
+    A run of every step with every verifier and a translation sends no request with
+    a style or fill key, in what it sends or in an answer schema, and no instruction
+    about styles or colors. Every page file, ``document.json`` and ``domain.json``
+    holds only empty style lists and null fills, and no page file has a style or
+    fill hint. The same run with ``styles`` on, in another folder, sends them.
+    """
+
+    mock = mock_providers(**canned_answers(_SCAN), survey_verdicts=[survey_verdict()])
+
+    off = pydelity.run(
+        pdf_path(_SCAN), output_dir="out", pause=False, translate_to="fr", verify=True
+    )
+    sent = len(mock.requests)
+    pydelity.run(
+        pdf_path(_SCAN),
+        output_dir="on",
+        pause=False,
+        styles=True,
+        translate_to="fr",
+        verify=True,
+    )
+
+    assert off.record is not None
+    assert off.record.status == "completed"
+    assert _style_mentions(mock, end=sent) == set()
+    assert {'"styles":', '"prompt_styles":', '"fill":', "rrggbb", "underline"} <= (
+        _style_mentions(mock, start=sent)
+    )
+    stored = [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in [
+            *sorted(Path("out/pages").glob("*.json")),
+            Path("out/document.json"),
+            Path("out/domain.json"),
+        ]
+    ]
+    assert all(_unstyled(data) for data in stored)
+    assert not {"fills_differ", "styles_differ"} & {
+        hint.name for page in off.pages for hint in page.hints
+    }

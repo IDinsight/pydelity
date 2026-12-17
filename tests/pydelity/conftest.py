@@ -276,6 +276,7 @@ def page_answer() -> Callable[..., dict[str, object]]:
                 {
                     "box": [50, 50, 950, 950],
                     "container": None,
+                    "fill": None,
                     "label": label,
                     "ref": ref,
                 }
@@ -312,6 +313,7 @@ def page_item() -> Callable[..., dict[str, object]]:
             "language": "en",
             "latex": None,
             "role": "body",
+            "styles": None,
             "table": None,
             "text": None,
         }
@@ -358,6 +360,32 @@ def piece() -> Callable[..., dict[str, object]]:
 
 
 @pytest.fixture
+def style_piece() -> Callable[..., dict[str, object]]:
+    """Return a function that writes one style piece of a model's answer.
+
+    Returns
+    -------
+    Callable[..., dict[str, object]]
+        Takes the piece's text and the styles it has, such as ``bold=True`` or
+        ``color="#c00000"``, and returns the piece, with every other style off.
+    """
+
+    def write(text: str, **styles: object) -> dict[str, object]:
+        """Write the piece."""
+
+        unstyled: dict[str, object] = {
+            "bold": False,
+            "color": None,
+            "italic": False,
+            "strikethrough": False,
+            "underline": False,
+        }
+        return unstyled | styles | {"text": text}
+
+    return write
+
+
+@pytest.fixture
 def table() -> Callable[..., dict[str, object]]:
     """Return a function that writes a table for a page answer's item.
 
@@ -374,7 +402,16 @@ def table() -> Callable[..., dict[str, object]]:
         return {
             "header_rows": header_rows,
             "rows": [
-                [{"col_span": 1, "row_span": 1, "text": text} for text in row]
+                [
+                    {
+                        "col_span": 1,
+                        "fill": None,
+                        "row_span": 1,
+                        "styles": None,
+                        "text": text,
+                    }
+                    for text in row
+                ]
                 for row in rows
             ],
         }

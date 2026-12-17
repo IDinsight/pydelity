@@ -15,6 +15,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 # Third Party Library
 import pymupdf
@@ -1251,7 +1252,7 @@ def test_assembly_instructions_reach_only_assembly_requests(
         pytest.param("assembly", "openai", id="assembly on OpenAI"),
     ],
 )
-def test_assembly_requests_stream_with_room_for_the_longest_answer(  # noqa: PLR0913, PLR0917 - fixtures
+def test_every_request_but_page_breaks_streams_with_room_for_the_longest_answer(  # noqa: PLR0913, PLR0917 - fixtures
     assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
     continuing: Callable[..., dict[str, object]],
     page_answer: Callable[..., dict[str, object]],
@@ -1260,13 +1261,14 @@ def test_assembly_requests_stream_with_room_for_the_longest_answer(  # noqa: PLR
     openai_step: str,
     assembly_provider: str,
 ) -> None:
-    """Every assembly request streams and may use 128,000 output tokens.
+    """Every request but page-break verification's streams with 128,000 output tokens.
 
-    With every verifier on and a translation, each request of assembly and its
-    verifier streams, with 128,000 output tokens and a one-hour read timeout, on
-    either provider, and so do the domain schema's proposal and projection's request
-    on Anthropic. The earlier steps and translation send whole requests with their
-    own limits and timeouts, and every request is recorded once.
+    With every verifier on and a translation, each request of the survey, page
+    extraction, assembly and its verifier, and translation streams, with 128,000
+    output tokens and a one-hour read timeout, on either provider, and so do the
+    domain schema's proposal and projection's request on Anthropic. Page-break
+    verification sends whole requests with 32,000 output tokens and a 600-second
+    timeout, and every request is recorded once.
     """
 
     joined = continuing(
@@ -1307,6 +1309,8 @@ def test_assembly_requests_stream_with_room_for_the_longest_answer(  # noqa: PLR
     projection = [request for request in sent if request.agent == "projector"]
     sent = [request for request in sent if request.agent != "projector"]
     earlier = [request for request in sent if request.target is None]
+    breaks = [request for request in earlier if request.agent is None]
+    earlier = [request for request in earlier if request.agent is not None]
     schema = [request for request in sent if request.target == "proposal"]
     assembly = [
         request
@@ -1321,18 +1325,21 @@ def test_assembly_requests_stream_with_room_for_the_longest_answer(  # noqa: PLR
         and request.provider != assembly_provider
     ]
     assert (
+        len(breaks),
         len(earlier),
         len(assembly),
         len(translation),
         len(schema),
         len(projection),
-    ) == (5, 8, 2, 1, 1)
+    ) == (2, 3, 8, 2, 1, 1)
+    assert {str(request.agent) for request in earlier} == {"extractor", "surveyor"}
     assert {request.provider for request in projection} == {"anthropic"}
+    assert _limits(earlier) == {(True, 128_000, 3_600.0)}
     assert _limits(assembly) == {(True, 128_000, 3_600.0)}
+    assert _limits(translation) == {(True, 128_000, 3_600.0)}
     assert _limits(schema) == {(True, 128_000, 3_600.0)}
     assert _limits(projection) == {(True, 128_000, 3_600.0)}
-    assert _limits(earlier) == {(False, 32_000, 900.0), (False, 32_000, 600.0)}
-    assert _limits(translation) == {(False, 32_000, 600.0)}
+    assert _limits(breaks) == {(False, 32_000, 600.0)}
     ledger = pydelity.load("out").ledger
     assert Counter(line.step for line in ledger) == {
         "assembly": 8,
@@ -1823,6 +1830,108 @@ def test_the_outline_request_carries_the_pdf_headings_contents_and_bookmarks(
     assert "u-p0000-001" in sent
     assert "Getting started" in sent
     assert "Bookmarked start" in sent
+
+
+def test_styles_and_fills_stay_on_their_characters_through_joins_and_plain_versions(  # noqa: PLR0913, PLR0917 - fixtures
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    find_unit: Callable[[DocumentFile, str], Unit],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+    style_piece: Callable[..., dict[str, object]],
+    table: Callable[..., dict[str, object]],
+) -> None:
+    """With ``styles`` on, ``document.json`` keeps each source's runs and fills.
+
+    A text joined across the break with a space keeps the bold red word from the
+    first page and the italic word from the second, each on the same characters. A
+    table cell and the box around the table keep their fills. The plain-version
+    request shows each styled text's stretches, and each plain version carries the
+    runs its answer gives, inside its own text, or the text's runs when the answer
+    leaves the text unchanged (``t2`` to ``t5``: the four cells).
+    """
+
+    grid: dict[str, Any] = table([["Sign", "Action"], ["Fast breathing", "Give ORS"]])
+    grid["rows"][1][0]["fill"] = "#F4B6C2"
+    grid["rows"][1][1]["styles"] = [style_piece("Give "), style_piece("ORS", bold=True)]
+    first: dict[str, Any] = page_answer(
+        page_item(
+            styles=[
+                style_piece("Refer "),
+                style_piece("URGENTLY", bold=True, color="#C00000"),
+                style_piece(" to"),
+            ],
+            text="Refer URGENTLY to",
+        ),
+        page_item("table", container="c1", table=grid),
+        containers=[("c1", "Body")],
+    )
+    first["containers"][0]["fill"] = "#FFFF00"
+    second = page_answer(
+        page_item(
+            styles=[style_piece("hospital "), style_piece("now", italic=True)],
+            text="hospital now",
+        )
+    )
+    plain = {
+        "texts": [
+            {
+                "id": "t1",
+                "plain": "Go to hospital NOW",
+                "plain_styles": [
+                    style_piece("Go to hospital "),
+                    style_piece("NOW", bold=True),
+                ],
+            },
+            *(
+                {"id": f"t{number}", "plain": None, "plain_styles": None}
+                for number in range(2, 6)
+            ),
+        ]
+    }
+
+    mock, document = assemble_pdf(
+        [first, second],
+        {
+            0: continuing(
+                piece("continue_text", "p0000-001", "p0001-001", text_join="space")
+            )
+        },
+        chain_answers={"u-p0000-001": _text_chain("p0000-001", "p0001-001")},
+        plain_answers=[plain],
+        run={"styles": True},
+    )
+
+    (request,) = _requests(mock, "simplifier")
+    messages = request.body["messages"]
+    assert isinstance(messages, list)
+    sent = "".join(
+        part["text"] for part in messages[0]["content"] if part["type"] == "text"
+    )
+    assert '"styles": [{"text": "URGENTLY", "bold": true, "color": "#c00000"}' in sent
+    joined = find_unit(document, "u-p0000-001").text
+    assert joined is not None
+    assert joined.text == "Refer URGENTLY to hospital now"
+    assert [
+        (joined.text[run.start : run.end], run.bold, run.italic, run.color)
+        for run in joined.styles
+    ] == [("URGENTLY", True, False, "#c00000"), ("now", False, True, None)]
+    assert joined.plain == "Go to hospital NOW"
+    assert [
+        (joined.plain[run.start : run.end], run.bold) for run in joined.plain_styles
+    ] == [("NOW", True)]
+    unit = find_unit(document, "u-p0000-002")
+    assert unit.table is not None
+    breathing, ors = unit.table.rows[1]
+    assert (breathing.fill, unit.table.rows[0][0].fill) == ("#f4b6c2", None)
+    assert ors.text is not None
+    assert [
+        (ors.text.text[run.start : run.end], run.bold) for run in ors.text.styles
+    ] == [("ORS", True)]
+    assert ors.text.plain_styles == ors.text.styles
+    (box,) = document.containers
+    assert (box.id, box.fill) == (unit.container, "#ffff00")
 
 
 def test_turning_plain_text_off_and_on_asks_only_for_texts_without_one(  # noqa: PLR0913, PLR0917 - fixtures

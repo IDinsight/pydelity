@@ -193,8 +193,14 @@ def test_a_possible_decision_counts_in_requests_and_not_in_the_expected_cost(
     assert (with_decisions.reused, with_decisions.verifier) == (False, verify)
 
 
+@pytest.mark.parametrize(
+    "model",
+    ["anthropic:claude-opus-5-5", "google:gemini-4-neon"],
+    ids=["anthropic", "google"],
+)
 def test_a_request_that_would_go_over_max_cost_stops_before_it_is_sent(
     mock_providers: Callable[..., MockProviders],
+    model: str,
     pdf_path: Callable[[str], Path],
     survey_answer: Callable[..., dict],
 ) -> None:
@@ -208,15 +214,12 @@ def test_a_request_that_would_go_over_max_cost_stops_before_it_is_sent(
     """
 
     advanced = {
-        "models": {
-            "anthropic:claude-opus-5-5": {
-                "input_usd_per_mtok": "1",
-                "output_usd_per_mtok": "1",
-            }
-        },
+        "models": {model: {"input_usd_per_mtok": "1", "output_usd_per_mtok": "1"}},
         "survey": {"check_retries": 1},
     }
-    estimate = pydelity.estimate(pdf_path(_SCAN), advanced=advanced, output_dir="out")
+    estimate = pydelity.estimate(
+        pdf_path(_SCAN), advanced=advanced, model=model, output_dir="out"
+    )
     assert estimate.expected_usd is not None
     assert estimate.expected_usd < 1
     mock = mock_providers(
@@ -227,13 +230,23 @@ def test_a_request_that_would_go_over_max_cost_stops_before_it_is_sent(
         pytest.raises(BudgetExceededError),
         pytest.warns(PydelityWarning, match="could go over max_cost"),
     ):
-        pydelity.run(pdf_path(_SCAN), advanced=advanced, max_cost="1", output_dir="out")
+        pydelity.run(
+            pdf_path(_SCAN),
+            advanced=advanced,
+            max_cost="1",
+            model=model,
+            output_dir="out",
+        )
 
     assert _sent(mock) == ["upload", "model"]
-    record = pydelity.load("out").record
-    assert record is not None
-    assert record.status == "stopped"
-    assert record.warnings[0].details["check"] == "request"
+    loaded = pydelity.load("out")
+    assert loaded.record is not None
+    assert loaded.record.status == "stopped"
+    assert loaded.record.warnings[0].details["check"] == "request"
+    (line,) = loaded.ledger
+    assert (line.provider, line.price_source) == (model.partition(":")[0], "config")
+    assert line.cost_usd is not None
+    assert line.cost_usd > 5
 
 
 def test_an_allowed_run_logs_and_records_the_max_cost_warning(
@@ -1106,7 +1119,9 @@ def test_the_survey_verifier_s_highest_cost_counts_the_pdf_and_stops_it_unsent(
     With each PDF page priced far above the prompts, the run's expected cost passes
     the check before spending. The survey's answer then costs more than expected, so
     the check before the verifier's request stops the run with the request unsent.
-    Without the PDF's tokens, the request would fit under ``max_cost``.
+    Without the PDF's tokens, the request would fit under ``max_cost``. The survey's
+    output-token limit is set to 32,000, so its highest output cost stays below the
+    margin and only the PDF's tokens decide the check.
     """
 
     monkeypatch.setitem(
@@ -1122,7 +1137,7 @@ def test_the_survey_verifier_s_highest_cost_counts_the_pdf_and_stops_it_unsent(
                     "output_usd_per_mtok": "1",
                 }
             },
-            "survey": {"verify": True},
+            "survey": {"max_output_tokens": 32_000, "verify": True},
         },
         "output_dir": "out",
     }

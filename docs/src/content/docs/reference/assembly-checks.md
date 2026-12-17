@@ -164,6 +164,10 @@ rows.
 
 Check that every text sent gets one plain version, and no other text does.
 
+The style pieces of each plain version must join to it, and a null plain version
+has none, since its text keeps its own styles. An empty list of pieces counts as
+none.
+
 Nothing checks what a plain version says. The plain versions of translations get
 this check too, as translation's.
 

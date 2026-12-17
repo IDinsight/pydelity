@@ -1,9 +1,10 @@
 """Shared pytest fixtures for the pydelity test suite.
 
-Every test runs with dummy provider API keys and with both provider base URLs pointed
-at a closed loopback port, so no test can reach a real provider or spend money. Tests
-that need a provider start the stand-in server from `tests.fixtures.mock_providers`
-with the ``mock_providers`` fixture, which points the base URLs at it instead.
+Every test runs with dummy provider API keys and with every provider's base URL
+pointed at a closed loopback port, so no test can reach a real provider or spend
+money. Tests that need a provider start the stand-in server from
+`tests.fixtures.mock_providers` with the ``mock_providers`` fixture, which points the
+base URLs at it instead.
 """
 
 # Standard Library
@@ -48,6 +49,8 @@ _PROVIDER_VARIABLES = (
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "ANTHROPIC_BASE_URL",
+    "GOOGLE_API_KEY",
+    "GOOGLE_GEMINI_BASE_URL",
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "OPENAI_ORG_ID",
@@ -78,9 +81,9 @@ def _no_provider_access(
 ) -> Iterator[None]:
     """Keep every test away from real providers, the repo folder and stray logs.
 
-    Real provider keys are replaced by a dummy one, both base URLs point at a closed
-    loopback port, and the current folder is the test's temporary folder, so the
-    default output folder never lands in the repo. PydanticAI's first-run banner is
+    Real provider keys are replaced by a dummy one, every provider's base URL points at
+    a closed loopback port, and the current folder is the test's temporary folder, so
+    the default output folder never lands in the repo. PydanticAI's first-run banner is
     turned off. pydelity's logging is turned off again afterwards.
     """
 
@@ -89,6 +92,8 @@ def _no_provider_access(
     port = _closed_port()
     monkeypatch.setenv("ANTHROPIC_API_KEY", DUMMY_API_KEY)
     monkeypatch.setenv("ANTHROPIC_BASE_URL", f"http://127.0.0.1:{port}")
+    monkeypatch.setenv("GOOGLE_API_KEY", DUMMY_API_KEY)
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", f"http://127.0.0.1:{port}")
     monkeypatch.setenv("OPENAI_API_KEY", DUMMY_API_KEY)
     monkeypatch.setenv("OPENAI_BASE_URL", f"http://127.0.0.1:{port}/v1")
     monkeypatch.setenv("PYDANTIC_AI_NO_BANNER", "1")

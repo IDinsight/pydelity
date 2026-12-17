@@ -24,6 +24,10 @@ from pydelity.errors import ProviderError, PydelityWarning
 from pydelity.providers.schemas import Uploads
 from tests.fixtures.mock_providers import MockProviders, RecordedRequest
 
+# The models the provider-specific tests run on.
+_ANTHROPIC = "anthropic:claude-opus-5-5"
+_GOOGLE = "google:gemini-4-neon"
+
 # The 2-page scanned test PDF, with no text layer.
 _SCAN = "irs_form_1040a_1965_scan.pdf"
 
@@ -101,8 +105,18 @@ def test_a_damaged_uploads_file_counts_as_empty(
     assert result.record.warnings[0].details == {"file": "uploads.json"}
 
 
+@pytest.mark.parametrize(
+    ("model", "inline_pdf"),
+    [
+        (_ANTHROPIC, ['"media_type": "application/pdf"', '"type": "base64"']),
+        (_GOOGLE, ['"inlineData": {"data": ', '"mime_type": "application/pdf"']),
+    ],
+    ids=["anthropic", "google"],
+)
 def test_a_failed_upload_falls_back_to_sending_the_pdf_in_the_request(
+    inline_pdf: list[str],
     mock_providers: Callable[..., MockProviders],
+    model: str,
     pdf_path: Callable[[str], Path],
     survey_answer: Callable[..., dict],
 ) -> None:
@@ -117,14 +131,16 @@ def test_a_failed_upload_falls_back_to_sending_the_pdf_in_the_request(
 
     with pytest.warns(PydelityWarning, match="sent inside each request instead"):
         result = pydelity.run(
-            pdf_path(_SCAN), advanced={"provider_retries": 1}, output_dir="out"
+            pdf_path(_SCAN),
+            advanced={"provider_retries": 1},
+            model=model,
+            output_dir="out",
         )
 
     assert _routes(mock) == [("upload", 503), ("upload", 503), ("model", 200)]
     request = json.dumps(mock.requests[-1].body)
     assert mock.requests[-1].file_ids == []
-    assert '"media_type": "application/pdf"' in request
-    assert '"type": "base64"' in request
+    assert all(part in request for part in inline_pdf)
     assert result.record is not None
     assert result.record.status == "paused"
     assert result.record.steps[0].pdf_transport == "request"
@@ -162,21 +178,33 @@ def test_a_fallback_request_the_provider_rejects_reports_both_errors(
     assert sum(1 for r in mock.requests if r.route == "model") == 1
 
 
+@pytest.mark.parametrize(
+    ("model", "status"),
+    [(_ANTHROPIC, 404), (_GOOGLE, 403)],
+    ids=["anthropic", "google"],
+)
 def test_a_file_the_provider_no_longer_has_is_uploaded_again_once(
     mock_providers: Callable[..., MockProviders],
+    model: str,
     pdf_path: Callable[[str], Path],
+    status: int,
     survey_answer: Callable[..., dict],
 ) -> None:
-    """A 404 naming the recorded file leads to one new upload, recorded in its place."""
+    """An error naming the recorded file leads to one new upload in its place.
+
+    Anthropic answers 404 for a file it no longer has, and Google answers 403.
+    """
 
     mock = mock_providers(answers=[survey_answer()])
-    pydelity.run(pdf_path(_SCAN), output_dir="out")
+    pydelity.run(pdf_path(_SCAN), model=model, output_dir="out")
     (old,) = _uploads().uploads
     mock.forget_uploads()
 
-    result = pydelity.run(pdf_path(_SCAN), output_dir="out", overwrite=True)
+    result = pydelity.run(
+        pdf_path(_SCAN), model=model, output_dir="out", overwrite=True
+    )
 
-    assert _routes(mock)[2:] == [("model", 404), ("upload", 200), ("model", 200)]
+    assert _routes(mock)[2:] == [("model", status), ("upload", 200), ("model", 200)]
     (new,) = _uploads().uploads
     assert new.file_id != old.file_id
     assert mock.requests[-1].file_ids == [new.file_id]
@@ -184,17 +212,19 @@ def test_a_file_the_provider_no_longer_has_is_uploaded_again_once(
     assert result.record.status == "paused"
 
 
+@pytest.mark.parametrize("model", [_ANTHROPIC, _GOOGLE], ids=["anthropic", "google"])
 def test_a_recorded_upload_is_reused_by_a_rerun(
     mock_providers: Callable[..., MockProviders],
+    model: str,
     pdf_path: Callable[[str], Path],
     survey_answer: Callable[..., dict],
 ) -> None:
     """A rerun of the survey refers to the recorded upload instead of uploading."""
 
     mock = mock_providers(answers=[survey_answer()])
-    pydelity.run(pdf_path(_SCAN), output_dir="out")
+    pydelity.run(pdf_path(_SCAN), model=model, output_dir="out")
 
-    pydelity.run(pdf_path(_SCAN), output_dir="out", overwrite=True)
+    pydelity.run(pdf_path(_SCAN), model=model, output_dir="out", overwrite=True)
 
     (record,) = _uploads().uploads
     assert len(_uploads_of(mock)) == 1
@@ -272,6 +302,39 @@ def test_the_pdf_is_uploaded_once_recorded_and_referenced(  # noqa: PLR0913, PLR
     assert record.expires_at is not None
     expected = datetime.now(UTC) + timedelta(hours=hours)
     assert abs(record.expires_at - expected) < timedelta(minutes=5)
+    model_request = next(r for r in mock.requests if r.route == "model")
+    assert model_request.file_ids == [record.file_id]
+    assert result.record is not None
+    assert result.record.steps[0].pdf_transport == "upload"
+
+
+def test_the_pdf_is_uploaded_to_gemini_once_and_recorded_for_48_hours(
+    mock_providers: Callable[..., MockProviders],
+    pdf_path: Callable[[str], Path],
+    survey_answer: Callable[..., dict],
+) -> None:
+    """Gemini's upload goes through its file API and expires after its fixed 48 hours.
+
+    ``uploads.json`` records the file's URI, which the model request names, and
+    ``run.json`` says the PDF went by upload.
+    """
+
+    mock = mock_providers(answers=[survey_answer()])
+
+    result = pydelity.run(pdf_path(_SCAN), model=_GOOGLE, output_dir="out")
+
+    (upload,) = _uploads_of(mock)
+    assert upload.path.startswith("/google/upload/v1beta/files")
+    assert upload.body["fields"] == {
+        "display_name": _SCAN,
+        "mime_type": "application/pdf",
+    }
+    (record,) = _uploads().uploads
+    assert record.provider == "google"
+    assert record.file_id.startswith("https://generativelanguage.googleapis.com/")
+    assert record.expires_at is not None
+    expected = record.uploaded_at + timedelta(hours=48)
+    assert abs(record.expires_at - expected) < timedelta(minutes=1)
     model_request = next(r for r in mock.requests if r.route == "model")
     assert model_request.file_ids == [record.file_id]
     assert result.record is not None

@@ -10,8 +10,10 @@ Pages to extract run several at a time, at most
 reads the page, shown between images of the pages before and after it for context,
 up to ``advanced.extraction.neighbor_pages`` on each side. When page extraction's
 verifier is on, a second request to the same model, with the same images, reviews the
-reading. Python then assigns item IDs, maps boxes to points, and writes the figure
-crops and then the page file. When one page fails, the others are canceled and the
+reading. Python then assigns item IDs, maps boxes to points, turns the style pieces of
+each text into runs, and writes the figure crops and then the page file. A text whose
+pieces do not join to it keeps no runs, and a color or fill that is not ``#rrggbb`` is
+left out. When one page fails, the others are canceled and the
 first error ends the step; page files already written stay valid.
 """
 
@@ -55,13 +57,16 @@ from pydelity.extracting.rendering import (
     grid_box_to_points,
 )
 from pydelity.extracting.schemas import (
+    AnswerField,
     AnswerFigureCell,
     AnswerItem,
+    AnswerTable,
     Container,
     Entry,
     ExtractionCheckResult,
     ExtractionHintResult,
     ExtractionSettings,
+    FieldContent,
     Figure,
     FigureCell,
     Item,
@@ -73,6 +78,10 @@ from pydelity.extracting.schemas import (
     PageRepeatedLine,
     PageVerification,
     RepeatedLineUse,
+    Table,
+    TableCell,
+    TextOnlyPageAnswer,
+    TextOnlyVerifierVerdict,
     VerifierProblem,
     VerifierVerdict,
 )
@@ -88,6 +97,7 @@ from pydelity.extracting.validators import (
 )
 from pydelity.review import CheckFailure, ExtractionCheckName, ReviewIssue
 from pydelity.schema_versions import PAGE_SCHEMA_VERSION
+from pydelity.styles import parse_fill, runs_from_pieces
 from pydelity.surveying.schemas import Angle, Facts, PdfSurvey, TextFacts
 from pydelity.surveying.validators import covering_range
 from pydelity.utils.coroutines import warn
@@ -104,8 +114,8 @@ from pydelity.utils.fingerprints import fingerprint
 # the page's details, the labels of one page before and one page after (the default
 # neighbor_pages), and the answer or verdict format. Rounded up from the measured
 # requests with a small profile. They stay the same whatever neighbor_pages is.
-_EXTRACTOR_ALLOWANCE_CHARS = 20_000
-_VERIFIER_ALLOWANCE_CHARS = 24_000
+_EXTRACTOR_ALLOWANCE_CHARS = 24_000
+_VERIFIER_ALLOWANCE_CHARS = 28_000
 
 # The folder in the output folder that holds the figure crops,
 # ``figures/<item ID>.png``.
@@ -374,6 +384,40 @@ async def _extract_page(page: "PlannedPage", *, run: _StepRun) -> PageFile:
     return page_file
 
 
+def _field(field: AnswerField) -> FieldContent:
+    """Turn an answer's form field into the page file's form, with runs.
+
+    Parameters
+    ----------
+    field
+        The answer's field.
+
+    Returns
+    -------
+    FieldContent
+        The field, with the runs of its prompt, value and options. Every option has
+        no runs when ``option_styles`` does not give one entry per option.
+    """
+
+    option_styles = [[] for _ in field.options]
+    if len(field.option_styles) == len(field.options):
+        option_styles = [
+            runs_from_pieces(pieces, text=option)
+            for option, pieces in zip(field.options, field.option_styles, strict=True)
+        ]
+    return FieldContent(
+        checked=field.checked,
+        field_type=field.field_type,
+        fillable_name=field.fillable_name,
+        option_styles=option_styles,
+        options=field.options,
+        prompt=field.prompt,
+        prompt_styles=runs_from_pieces(field.prompt_styles, text=field.prompt),
+        value=field.value,
+        value_styles=runs_from_pieces(field.value_styles, text=field.value),
+    )
+
+
 def _figure_cell(
     cell: AnswerFigureCell | None, *, item_ids: Mapping[str, str]
 ) -> FigureCell | None:
@@ -453,8 +497,9 @@ def _item(
     -------
     Item
         The item, with its ID, its box in points, the IDs it refers to, its
-        language tag in standard form and, for a figure, its crop's path and its
-        description's language tag in standard form.
+        language tag in standard form, its texts' runs and its cells' fills and, for
+        a figure, its crop's path and its description's language tag in standard
+        form.
     """
 
     entries = (
@@ -465,6 +510,7 @@ def _item(
                 id=f"{item_id}.{position}",
                 level=entry.level,
                 marker=entry.marker,
+                styles=runs_from_pieces(entry.styles, text=entry.text),
                 text=entry.text,
             )
             for position, entry in enumerate(item.entries, start=1)
@@ -478,6 +524,7 @@ def _item(
             crop=f"{FIGURES_FOLDER_NAME}/{item_id}.png",
             description=item.figure.description,
             description_language=_standard_form(item.figure.description_language),
+            styles=runs_from_pieces(item.figure.styles, text=item.figure.text),
             text=item.figure.text,
         )
     )
@@ -491,7 +538,7 @@ def _item(
         caption_of=captioned or None,
         container=None if item.container is None else container_ids.get(item.container),
         entries=entries,
-        field=item.field,
+        field=None if item.field is None else _field(item.field),
         figure=figure,
         id=item_id,
         kind=item.kind,
@@ -499,7 +546,8 @@ def _item(
         language=language,
         latex=item.latex,
         role=item.role,
-        table=item.table,
+        styles=runs_from_pieces(item.styles, text=item.text),
+        table=None if item.table is None else _table(item.table),
         text=item.text,
     )
 
@@ -759,6 +807,7 @@ def _page_items(answer: PageAnswer, context: PageContext) -> _PageItems:
                 if container.container is None
                 else container_by_ref.get(container.container)
             ),
+            fill=parse_fill(container.fill),
             id=container_id,
             label=container.label,
         )
@@ -929,6 +978,38 @@ def _standard_form(tag: str) -> str:
     """
 
     return standard_language_tag(tag) if is_language_tag(tag) else tag
+
+
+def _table(table: AnswerTable) -> Table:
+    """Turn an answer's table into the page file's form, with runs and fills.
+
+    Parameters
+    ----------
+    table
+        The answer's table.
+
+    Returns
+    -------
+    Table
+        The table, each cell with the runs of its text and its fill.
+    """
+
+    return Table(
+        header_rows=table.header_rows,
+        rows=[
+            [
+                TableCell(
+                    col_span=cell.col_span,
+                    fill=parse_fill(cell.fill),
+                    row_span=cell.row_span,
+                    styles=runs_from_pieces(cell.styles, text=cell.text),
+                    text=cell.text,
+                )
+                for cell in row
+            ]
+            for row in table.rows
+        ],
+    )
 
 
 def _verifier_issue(
@@ -1227,6 +1308,7 @@ def page_context(*, config: Config, page_index: int, survey: PdfSurvey) -> PageC
         rotation=_rotation(page_index=page_index, survey=survey),
         rotation_attribute=page.rotation_attribute,
         spelling_guide=config.advanced.extraction.spelling_guide,
+        styles=config.styles,
         text_quality=page.text.quality,
         width_pt=page.width_pt,
         writing_direction=(
@@ -1382,7 +1464,8 @@ def request_sizes(
 
     A page the spelling guide applies to is measured with the guide's rules, plus its
     measured text for the guide's lines. Every other page is measured with the rules
-    used when the guide is off.
+    used when the guide is off. Each page's rules and answer formats are those of its
+    ``styles`` setting.
 
     Parameters
     ----------
@@ -1397,8 +1480,18 @@ def request_sizes(
         Each page's request sizes, in the order of ``pages``.
     """
 
-    answer_format = len(json.dumps(PageAnswer.model_json_schema()))
-    verdict_format = len(json.dumps(VerifierVerdict.model_json_schema()))
+    # The answer formats with the ``styles`` setting on and off, by the setting.
+    answer_formats = {
+        styles: len(json.dumps(answer.model_json_schema()))
+        for styles, answer in ((True, PageAnswer), (False, TextOnlyPageAnswer))
+    }
+    verdict_formats = {
+        styles: len(json.dumps(verdict.model_json_schema()))
+        for styles, verdict in (
+            (True, VerifierVerdict),
+            (False, TextOnlyVerifierVerdict),
+        )
+    }
     # The verifier's own text, without the extraction it reviews, which the
     # estimate counts as the extractor's answer.
     empty = PageAnswer(column_order=None, containers=[], items=[])
@@ -1406,6 +1499,8 @@ def request_sizes(
     sizes = []
     for page in pages:
         context = page.inputs.context
+        answer_format = answer_formats[context.styles]
+        verdict_format = verdict_formats[context.styles]
         text = survey.facts.pages[context.page_index].text
         guide_chars = _guide_chars(spelling_guide=context.spelling_guide, text=text)
 

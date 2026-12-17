@@ -18,9 +18,11 @@ bookmark (``navigation``). An outline that still fails one is used, and its fail
 are listed.
 
 The check on a batch of plain versions tests only that every text sent gets exactly
-one plain version and that no plain version names a text not sent
-(``plain_versions``). Nothing checks what a plain version says. A batch that still
-fails it is used, and a text it gives no plain version keeps none and is listed.
+one plain version, that no plain version names a text not sent, and that each plain
+version's style pieces join to it (``plain_versions``). Nothing checks what a plain
+version says or which of its words carry styles. A batch that still fails it is used.
+A text it gives no plain version keeps none and is listed, and a plain version whose
+pieces do not join to it keeps no styles.
 
 While retries remain, an answer that fails a check is sent back to the model. Nothing
 is compared with the survey, and no text is compared with the contents pages or the
@@ -2070,6 +2072,10 @@ def check_plain_versions(
 ) -> list[CheckFailure]:
     """Check that every text sent gets one plain version, and no other text does.
 
+    The style pieces of each plain version must join to it, and a null plain version
+    has none, since its text keeps its own styles. An empty list of pieces counts as
+    none.
+
     Parameters
     ----------
     answer
@@ -2081,7 +2087,9 @@ def check_plain_versions(
     -------
     list[CheckFailure]
         One failure per plain version for an ID not sent, then one per ID sent that
-        is given more than once or not at all, in the order the texts were sent.
+        is given more than once or not at all, in the order the texts were sent, then
+        one per plain version whose pieces are given for a null plain version or do
+        not join to it, in the answer's order.
     """
 
     sent = [text.id for text in texts]
@@ -2116,6 +2124,33 @@ def check_plain_versions(
                     f"{text_id} has no plain version. Give every ID listed, with null "
                     "when the text needs no change",
                     details={"id": text_id},
+                    page_index=None,
+                )
+            )
+    for text in answer.texts:
+        pieces = text.plain_styles or []
+        if not pieces:
+            continue
+        if text.plain is None:
+            failures.append(
+                _failure(
+                    "plain_versions",
+                    f"{text.id} has plain_styles for a null plain version. Give null "
+                    "plain_styles when plain is null, since the text keeps its own "
+                    "styles",
+                    details={"id": text.id},
+                    page_index=None,
+                )
+            )
+        elif "".join(piece.text for piece in pieces) != text.plain:
+            failures.append(
+                _failure(
+                    "plain_versions",
+                    f"{text.id} has plain_styles whose pieces do not join to its plain "
+                    "version. Split the plain version itself into pieces, so that "
+                    "joined they give it character for character, spaces and line "
+                    "breaks included",
+                    details={"id": text.id},
                     page_index=None,
                 )
             )

@@ -453,7 +453,7 @@ async def verify_mapping(  # noqa: PLR0913 - the mapping's parts and the PDF
             check_retries=model.settings.check_retries,
             correction_failures=check_correction,
             instructions=verifier_instructions(
-                mapper_instructions(None, as_text=as_text),
+                mapper_instructions(None, as_text=as_text, styles=pack.styles),
                 instructions=model.settings.instructions,
             ),
             label=label,
@@ -567,7 +567,7 @@ async def verify_proposal(  # noqa: PLR0913 - the proposal's parts and the PDF
             check_retries=model.settings.check_retries,
             correction_failures=check_correction,
             instructions=verifier_instructions(
-                proposer_instructions(None, as_text=as_text),
+                proposer_instructions(None, as_text=as_text, styles=pack.styles),
                 instructions=model.settings.instructions,
             ),
             label=label,

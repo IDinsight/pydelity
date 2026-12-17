@@ -92,13 +92,14 @@ Installing pydelity also installs the `pydelity` command in that environment.
 
 ## Set your API key
 
-pydelity sends the PDF and images of its pages to Anthropic or OpenAI, so you
-need an API key from the provider whose model you use. It reads the key from an
-environment variable:
+pydelity sends the PDF and images of its pages to Anthropic, Google or OpenAI,
+so you need an API key from the provider whose model you use. It reads the key
+from an environment variable:
 
 | Provider  | Environment variable | Used for                                            |
 | --------- | -------------------- | --------------------------------------------------- |
 | Anthropic | `ANTHROPIC_API_KEY`  | Models named `anthropic:...`, including the default |
+| Google    | `GOOGLE_API_KEY`     | Gemini models, named `google:...`                   |
 | OpenAI    | `OPENAI_API_KEY`     | Models named `openai:...`                           |
 
 pydelity does not read `.env` files, and it never writes your key to its output

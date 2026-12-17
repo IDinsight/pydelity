@@ -7,8 +7,9 @@ a cache point after them all, so retries read them from the provider's prompt ca
 ``advanced.extraction.neighbor_pages`` sets how many pages before and after the page
 a request shows, and the neighboring pages are for context only. Anthropic requests
 also cache the instructions, which are the same for every page of a run that sends a
-spelling guide, and for every page that sends none. OpenAI caches such prefixes
-itself.
+spelling guide, and for every page that sends none. Google and OpenAI cache such
+prefixes themselves. Every request streams, since an answer may hold up to
+``advanced.extraction.max_output_tokens`` tokens.
 """
 
 # Standard Library
@@ -39,6 +40,7 @@ from pydelity.extracting.prompts import (
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageAnswer, PageContext, VerifierVerdict
 from pydelity.extracting.text_layer import PageText, guide_lines
+from pydelity.providers.factory import ignore_events
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import ModelChoice
 from pydelity.review import CheckFailure, ExtractionCheckName, ExtractionHintName
@@ -99,8 +101,8 @@ def _model_settings(choice: ModelChoice) -> ModelSettings | None:
     Returns
     -------
     ModelSettings | None
-        Anthropic's instruction caching for Anthropic models; ``None`` for OpenAI,
-        which caches such prefixes itself.
+        Anthropic's instruction caching for Anthropic models; ``None`` for Google and
+        OpenAI, which cache such prefixes themselves.
     """
 
     if choice.provider != "anthropic":
@@ -173,7 +175,11 @@ async def _run[OutputT](
     index = page.context.page_index
     where = f"Page {index + 1} (index {index}), {agent_name}"
     try:
-        return await agent.run(content, model_settings=_model_settings(model.choice))
+        return await agent.run(
+            content,
+            event_stream_handler=ignore_events,
+            model_settings=_model_settings(model.choice),
+        )
     except ContentFilterError as error:
         raise ExtractionError(f"{where}: the model refused. {error.message}") from error
     except OutputTokenLimitExceeded as error:

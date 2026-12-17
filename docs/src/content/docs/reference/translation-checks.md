@@ -37,6 +37,9 @@ file in `translation/` as `file` and the answer's `kind`: `translation` or
 
 Check that every text sent gets one translation, and no other text does.
 
+The style pieces of each translation must join to it. An empty list of pieces
+counts as none.
+
 Nothing checks what a translation says. Each list entry and table cell is a text
 of its own, so a list or table keeps its entries and cells.
 

@@ -54,8 +54,12 @@ advanced:
     # What is particular, different or nuanced about this PDF, in your own words,
     # for page extraction's model and its verifier; none if null.
     instructions: null
-    # The most tokens one model answer may contain, thinking included.
-    max_output_tokens: 32000
+    # The most tokens one of page extraction's answers may contain, thinking
+    # included. The default is the most that page extraction's default model gives
+    # in one answer. A model that allows fewer needs this lowered to that model's
+    # maximum. The spend held against max_cost counts this many output tokens for
+    # each of page extraction's requests.
+    max_output_tokens: 128000
     # The model for page extraction, as <provider>:<model-id>; model, or else page
     # extraction's default (anthropic:claude-opus-5-5), if null.
     model: null
@@ -63,8 +67,12 @@ advanced:
     # 0 to 2. At 0 a request shows only its own page. Changing it makes page
     # extraction extract the pages again.
     neighbor_pages: 1
-    # How many seconds to wait for one model request before it counts as failed.
-    request_timeout_seconds: 600
+    # How many seconds to wait for each part of one of page extraction's requests.
+    # Page extraction's requests stream, so this limits each wait for the provider
+    # to connect, to take the request or to send the next part of the answer, not
+    # the time the whole answer takes. The model sends nothing while it thinks, so
+    # one wait can last as long as its thinking.
+    request_timeout_seconds: 3600
     # Whether page extraction's requests send a page's stored text as a spelling
     # guide when the page's text layer is readable. The page image still decides
     # what the text is. Changing it makes page extraction extract the pages again.
@@ -187,10 +195,18 @@ advanced:
     # What is particular, different or nuanced about this PDF, in your own words,
     # for the survey's model and its verifier; none if null.
     instructions: null
-    # The most tokens one model answer may contain, thinking included.
-    max_output_tokens: 32000
-    # How many seconds to wait for one model request before it counts as failed.
-    request_timeout_seconds: 900
+    # The most tokens one of the survey's answers may contain, thinking included.
+    # The default is the most that the survey's default model gives in one answer. A
+    # model that allows fewer needs this lowered to that model's maximum. The spend
+    # held against max_cost counts this many output tokens for each of the survey's
+    # requests.
+    max_output_tokens: 128000
+    # How many seconds to wait for each part of one of the survey's requests. The
+    # survey's requests stream, so this limits each wait for the provider to
+    # connect, to take the request or to send the next part of the answer, not the
+    # time the whole answer takes. The model sends nothing while it thinks, so one
+    # wait can last as long as its thinking.
+    request_timeout_seconds: 3600
     # Whether a verifier reviews the survey's answer, at extra cost; verify if null.
     verify: null
   # Settings for translation, which adds translations to document.json. They apply
@@ -208,13 +224,21 @@ advanced:
     # or what else the plain versions of translations should leave out; none if
     # null.
     instructions: null
-    # The most tokens one model answer may contain, thinking included.
-    max_output_tokens: 32000
+    # The most tokens one of translation's answers may contain, thinking included.
+    # The default is the most that translation's default model gives in one answer.
+    # A model that allows fewer needs this lowered to that model's maximum. The
+    # spend held against max_cost counts this many output tokens for each of
+    # translation's requests.
+    max_output_tokens: 128000
     # The model for translation, as <provider>:<model-id>; model, or else
     # translation's default (anthropic:claude-opus-5-5), if null.
     model: null
-    # How many seconds to wait for one model request before it counts as failed.
-    request_timeout_seconds: 600
+    # How many seconds to wait for each part of one of translation's requests.
+    # Translation's requests stream, so this limits each wait for the provider to
+    # connect, to take the request or to send the next part of the answer, not the
+    # time the whole answer takes. The model sends nothing while it thinks, so one
+    # wait can last as long as its thinking.
+    request_timeout_seconds: 3600
     # Whether a verifier reviews each of translation's answers, at extra cost; verify
     # if null.
     verify: null
@@ -235,7 +259,8 @@ languages: []
 # null.
 max_cost: null
 
-# The model for every step, as <provider>:<model-id>; provider anthropic or openai.
+# The model for every step, as <provider>:<model-id>; provider anthropic, google or
+# openai.
 # If null, each step uses its default, anthropic:claude-opus-5-5.
 model: null
 
@@ -271,6 +296,12 @@ schema: null
 # Whether to end the run once the domain schema is made, with no projection. With
 # document_only also set, the run ends once document.json is written.
 schema_only: false
+
+# Whether page extraction gives the styles printed in the text (bold, italics,
+# underline, strikethrough and text color) and the colors printed behind table cells
+# and boxes, and the later steps keep them through document.json and domain.json.
+# Changing it extracts the pages again, and every later step runs again.
+styles: false
 
 # The language to translate document.json's text into, as a BCP-47 tag such as fr;
 # no translation if null. Turning it off keeps the translations document.json

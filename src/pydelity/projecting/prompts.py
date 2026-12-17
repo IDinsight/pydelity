@@ -7,12 +7,15 @@ citation property, so they are the same for every window of a run. Its text star
 section is cut into several, and gives its context (the headings above its first unit
 that it does not hold, then the page furniture printed on its pages) and its units in
 reading order. Each heading and unit is one line of JSON, as in the domain schema's
-evidence pack, with ``place`` on each list entry, table row and cell, its printed
-text, and a figure's description. A formula's LaTeX is left out. A unit of page
-furniture is a line like any other, with the role ``artifact``. A unit's line gives
+evidence pack, with ``place`` on each list entry, table row and cell, its printed text
+with its styled stretches, each cell's fill, the fill of the box it sits in as
+``container_fill``, and a figure's description. A formula's LaTeX is left out. A unit of
+page furniture is a line like any other, with the role ``artifact``. A unit's line gives
 the schema node its content goes at as ``node``, unless that is the root. A verifier
-request's instructions hold the projector's, answer form included, and its text is
-the window's text, then the answer to review with the checks it still fails.
+request's instructions hold the projector's, answer form included, and its text is the
+window's text, then the answer to review with the checks it still fails. When
+``document.json`` was made with the ``styles`` setting off, the lines give no stretches
+or fills, and the instructions say nothing of styles or fills.
 
 The answer form is the domain schema in use, rewritten for the model. Code makes it
 from a deep copy of the schema, so the schema itself never changes:
@@ -46,9 +49,10 @@ from collections.abc import Mapping
 from pydantic import JsonValue
 
 # Package Library
-from pydelity.assembling.schemas import Unit, UnitCell, UnitField
+from pydelity.assembling.schemas import Text, Unit, UnitCell, UnitField
 from pydelity.projecting.places import Window
 from pydelity.proposing.validators import POSITION_KEY, node_types, schema_nodes
+from pydelity.styles import stretches
 from pydelity.utils.prompts import PromptPair
 from pydelity.verifying.prompts import json_line, with_user_instructions
 
@@ -125,25 +129,37 @@ and unit is one line of JSON, with its ID, kind, role, label and page indexes (f
 0), the ID of the box it sits in and of the heading of the section it sits under when \
 it has them, and its content: its printed text, a list's entries, a table's rows of \
 cells, a figure's description and the text printed in it, or a form field's prompt, \
-value and options. A unit's line gives the JSON Pointer of the schema node its \
-content goes at as "node", unless that is the root. A line whose role is "artifact" \
-is page furniture, such as a running header, footer, page tab or page number, which \
-may be among the window's units or in its context. Other steps read these lines from \
-the PDF, and they are all you have of it."""
+value and options."""
 
-# How the answer fills the form.
+# What the window's request holds, after what its lines give about styles and fills.
+_EVIDENCE_NODES = """\
+A unit's line gives the JSON Pointer of the schema node its content goes at as \
+"node", unless that is the root. A line whose role is "artifact" is page furniture, \
+such as a running header, footer, page tab or page number, which may be among the \
+window's units or in its context. Other steps read these lines from the PDF, and they \
+are all you have of it."""
+
+# What the window's lines give about styles and fills, while they give them.
+_EVIDENCE_STYLES = """\
+A text printed with styles also has its styled stretches, under styles, or \
+prompt_styles, value_styles or option_styles for a form field (one entry per option, \
+null for an option with none): each stretch's characters as text and only the styles \
+it has, from bold, italic, underline, strikethrough, and color as #rrggbb. A table \
+cell printed on a colored background also has that color as fill, and a unit in a box \
+printed on one has the box's color as container_fill, as #rrggbb."""
+
+# How the answer fills the form, after the sentence that says where values come from.
 _FILLING = """\
-Filling. Take every value from the window's printed text, and fill every field the \
-window gives a value for. When the window does not give a field's value, leave the \
-field out, even when the answer form marks it required. Code completes each record \
-from the other windows' answers. The exception is an item of an array whose items are \
-told apart by the places they cite, when every place it cites is in the window's \
-units and none is in its context. No other window's answer completes such an item, \
-so give it every field the answer form marks required, such as the heading it falls \
-under, copied or quoted as printed. Always give the key fields of each item of an \
-array whose items are told apart by their key fields. Never guess or make up a value. \
-Follow each node's description and enum. Give each piece of the window's content \
-once, in the most specific place the schema has for it."""
+When the window does not give a field's value, leave the field out, even when the \
+answer form marks it required. Code completes each record from the other windows' \
+answers. The exception is an item of an array whose items are told apart by the \
+places they cite, when every place it cites is in the window's units and none is in \
+its context. No other window's answer completes such an item, so give it every field \
+the answer form marks required, such as the heading it falls under, copied or quoted \
+as printed. Always give the key fields of each item of an array whose items are told \
+apart by their key fields. Never guess or make up a value. Follow each node's \
+description and enum. Give each piece of the window's content once, in the most \
+specific place the schema has for it."""
 
 # What a place is, and which places an answer may name.
 _PLACES = """\
@@ -190,6 +206,16 @@ against the answer form and the document's text, and a correction must pass them
 Your correction is checked by code too, and you will be told what the checks found \
 if one fails."""
 
+# How a style or fill gives a field's value.
+_STYLES = """\
+Styles and fills. The styles and fills the lines give are printed too. When one \
+carries a meaning that the text does not state, such as a category, a level or \
+emphasis, it gives the value of a field that holds that meaning, as the field's \
+description says: a boolean, a string with the color as #rrggbb, or a value the \
+document prints for it, such as the label a legend gives a color. Cite the place \
+whose style or fill gives the value. A copy or quote gives only printed text, never \
+a style or fill."""
+
 # How a table's rows are given, cell by cell.
 _TABLE_ROWS = """\
 Table rows. Where the answer form gives a table row as a list of cells, give one \
@@ -221,7 +247,7 @@ that describes the figure, but it is never copied or quoted."""
 PROMPT_VERSION = 1
 
 
-def _cell(cell: UnitCell, *, place: str) -> dict[str, object]:
+def _cell(cell: UnitCell, *, place: str, styles: bool) -> dict[str, object]:
     """Give a table cell's content for its unit's line.
 
     Parameters
@@ -230,20 +256,27 @@ def _cell(cell: UnitCell, *, place: str) -> dict[str, object]:
         The cell.
     place
         The cell's place, ``<unit id>/r<row>/c<cell>``.
+    styles
+        Whether to give the cell's styled stretches and fill.
 
     Returns
     -------
     dict[str, object]
-        The cell's place, its printed text, or ``None`` when it is empty, and its
-        spans.
+        The cell's place, its printed text, or ``None`` when it is empty, its styled
+        stretches when asked for and it has any, its spans, and its fill when asked
+        for and it has one.
     """
 
-    return {
+    content: dict[str, object] = {
         "place": place,
         "text": None if cell.text is None else cell.text.text,
+        **_stretches(cell.text, key="styles", styles=styles),
         "col_span": cell.col_span,
         "row_span": cell.row_span,
     }
+    if styles and cell.fill is not None:
+        content["fill"] = cell.fill
+    return content
 
 
 def _cite(node: dict[str, JsonValue], *, name: str) -> None:
@@ -266,13 +299,16 @@ def _cite(node: dict[str, JsonValue], *, name: str) -> None:
     node["required"] = [name, *(required if isinstance(required, list) else [])]
 
 
-def _content(unit: Unit) -> dict[str, object]:
+def _content(unit: Unit, *, styles: bool) -> dict[str, object]:
     """Give a unit's content for its line, leaving out what it does not hold.
 
     Parameters
     ----------
     unit
         The unit.
+    styles
+        Whether to give the styled stretches of its printed texts and the fills of
+        its cells.
 
     Returns
     -------
@@ -280,12 +316,14 @@ def _content(unit: Unit) -> dict[str, object]:
         The text of a text, code or formula unit, a list's entries, a table's rows of
         cells, a figure's description and the text printed in it, or a field's
         prompt, value, options and check mark. Each entry, row and cell gives its
-        place.
+        place. When asked for, each printed text gives its styled stretches when it
+        has any, and each cell its fill when it has one.
     """
 
     content: dict[str, object] = {}
     if unit.text is not None:
         content["text"] = unit.text.text
+        content |= _stretches(unit.text, key="styles", styles=styles)
     if unit.entries is not None:
         content["entries"] = [
             {
@@ -293,6 +331,7 @@ def _content(unit: Unit) -> dict[str, object]:
                 "level": entry.level,
                 "marker": entry.marker,
                 "text": entry.text.text,
+                **_stretches(entry.text, key="styles", styles=styles),
             }
             for entry in unit.entries
         ]
@@ -302,7 +341,11 @@ def _content(unit: Unit) -> dict[str, object]:
             {
                 "place": f"{unit.id}/r{row_index}",
                 "cells": [
-                    _cell(cell, place=f"{unit.id}/r{row_index}/c{cell_index}")
+                    _cell(
+                        cell,
+                        place=f"{unit.id}/r{row_index}/c{cell_index}",
+                        styles=styles,
+                    )
                     for cell_index, cell in enumerate(row)
                 ],
             }
@@ -313,8 +356,9 @@ def _content(unit: Unit) -> dict[str, object]:
         content["description"] = unit.figure.description.text
         if unit.figure.text is not None:
             content["text"] = unit.figure.text.text
+            content |= _stretches(unit.figure.text, key="styles", styles=styles)
     if unit.field is not None:
-        content |= _field_content(unit.field)
+        content |= _field_content(unit.field, styles=styles)
     return content
 
 
@@ -335,31 +379,65 @@ def _describe(node: dict[str, JsonValue], sentence: str) -> None:
     node["description"] = sentence
 
 
-def _field_content(field: UnitField) -> dict[str, object]:
+def _field_content(field: UnitField, *, styles: bool) -> dict[str, object]:
     """Give a form field's content for its unit's line, leaving out what is empty.
 
     Parameters
     ----------
     field
         The field.
+    styles
+        Whether to give the styled stretches of its prompt, value and options.
 
     Returns
     -------
     dict[str, object]
         The printed prompt, the value, the options of a choice field, and whether a
-        checkbox or radio button is marked, each only when the field has it.
+        checkbox or radio button is marked, each only when the field has it, and the
+        styled stretches of each text that has any when asked for. The options'
+        stretches are one entry per option, ``None`` for an option with no style.
     """
 
     content: dict[str, object] = {}
     if field.prompt is not None:
         content["prompt"] = field.prompt.text
+        content |= _stretches(field.prompt, key="prompt_styles", styles=styles)
     if field.value is not None:
         content["value"] = field.value.text
+        content |= _stretches(field.value, key="value_styles", styles=styles)
     if field.options:
         content["options"] = [option.text for option in field.options]
+        if styles and any(option.styles for option in field.options):
+            content["option_styles"] = [
+                stretches(option.text, runs=option.styles) if option.styles else None
+                for option in field.options
+            ]
     if field.checked is not None:
         content["checked"] = field.checked
     return content
+
+
+def _filling(*, styles: bool) -> str:
+    """Write how the answer fills the form.
+
+    Parameters
+    ----------
+    styles
+        Whether the lines give styles and fills, which values may then come from.
+
+    Returns
+    -------
+    str
+        Where values come from, then the rest of how the answer fills the form.
+    """
+
+    source = "the window's printed text"
+    if styles:
+        source += ", or from the styles and fills printed with it"
+    return (
+        f"Filling. Take every value from {source}, and fill every field the window "
+        f"gives a value for. {_FILLING}"
+    )
 
 
 def _key_sentence(key: JsonValue) -> str | None:
@@ -396,23 +474,31 @@ def _key_sentence(key: JsonValue) -> str | None:
     return f"Items are told apart by their {listed} {noun}."
 
 
-def _unit_line(unit: Unit, *, node: str | None) -> str:
+def _unit_line(
+    unit: Unit, *, fills: Mapping[str, str], node: str | None, styles: bool
+) -> str:
     """Write a unit's line of a window's request.
 
     Parameters
     ----------
     unit
         The unit.
+    fills
+        The fill of each box that has one, by the box's ID.
     node
         The JSON Pointer of the schema node the unit's content goes at, or ``None``
         for the root and for a line of the context.
+    styles
+        Whether to give the styled stretches of its printed texts and the fills of
+        its cells and of its box.
 
     Returns
     -------
     str
-        The unit's ID, kind, role, label and pages, then the box it sits in, the
-        section it sits under, the units it captions and its node when it has them,
-        then its content: its printed text, and a figure's description.
+        The unit's ID, kind, role, label and pages, then the box it sits in and, when
+        asked for, that box's fill, the section it sits under, the units it captions
+        and its node when it has them, then its content: its printed text, with its
+        styled stretches and fills when asked for, and a figure's description.
     """
 
     line: dict[str, object] = {
@@ -424,13 +510,39 @@ def _unit_line(unit: Unit, *, node: str | None) -> str:
     }
     if unit.container is not None:
         line["container"] = unit.container
+        if styles and unit.container in fills:
+            line["container_fill"] = fills[unit.container]
     if unit.section_path:
         line["section"] = unit.section_path[-1]
     if unit.caption_of is not None:
         line["caption_of"] = unit.caption_of
     if node is not None:
         line["node"] = node
-    return json_line(line | _content(unit))
+    return json_line(line | _content(unit, styles=styles))
+
+
+def _stretches(text: Text | None, *, key: str, styles: bool) -> dict[str, object]:
+    """Give a printed text's styled stretches under a key, for a unit's line.
+
+    Parameters
+    ----------
+    text
+        The text, or ``None`` when there is none.
+    key
+        The line's key for the stretches, such as ``styles`` or ``prompt_styles``.
+    styles
+        Whether styles are asked for.
+
+    Returns
+    -------
+    dict[str, object]
+        The text's stretches from `stretches` under ``key``, or nothing when styles
+        are not asked for or the text has none.
+    """
+
+    if not styles or text is None or not text.styles:
+        return {}
+    return {key: stretches(text.text, runs=text.styles)}
 
 
 def _verbatim(node: dict[str, JsonValue]) -> None:
@@ -568,7 +680,11 @@ def object_node(node: _Node) -> bool:
 
 
 def projector_instructions(
-    instructions: str | None, *, citation: str, form: Mapping[str, JsonValue]
+    instructions: str | None,
+    *,
+    citation: str,
+    form: Mapping[str, JsonValue],
+    styles: bool,
 ) -> str:
     """Write the projector's instructions, the same for every window of a run.
 
@@ -580,15 +696,24 @@ def projector_instructions(
         The name of the citation property, from `citation_property`.
     form
         The answer form, from `answer_form`.
+    styles
+        Whether the windows' lines give styles and fills, which the instructions
+        then describe and let values come from.
 
     Returns
     -------
     str
         The task, what the request holds, the places, how the answer fills the form,
-        cites places, copies text and gives table rows, then the answer form as one
-        line of JSON, and the user's instructions when set.
+        takes values from styles and fills when the lines give them, cites places,
+        copies text and gives table rows, then the answer form as one line of JSON,
+        and the user's instructions when set.
     """
 
+    evidence = f"{_EVIDENCE} {_EVIDENCE_NODES}"
+    styled = ""
+    if styles:
+        evidence = f"{_EVIDENCE} {_EVIDENCE_STYLES} {_EVIDENCE_NODES}"
+        styled = f"{_STYLES}\n\n"
     system_message = (
         "You fill a JSON Schema with the content of one part of a document, a PDF. "
         "The schema describes the document's records and fields. A part, called a "
@@ -596,10 +721,11 @@ def projector_instructions(
         "section of the document, in reading order. You copy the document's content "
         "into the schema, from its root, and say where each value comes from. You "
         "never change the schema.\n\n"
-        f"{_EVIDENCE}\n\n"
+        f"{evidence}\n\n"
         f"{_PLACES}\n\n"
         f"{_ANSWER}\n\n"
-        f"{_FILLING}\n\n"
+        f"{_filling(styles=styles)}\n\n"
+        f"{styled}"
         f"{_CITING}\n\n"
         f"{_VERBATIM}\n\n"
         f"{_TABLE_ROWS}\n\n"
@@ -611,7 +737,11 @@ def projector_instructions(
 
 
 def verifier_instructions(
-    instructions: str | None, *, citation: str, form: Mapping[str, JsonValue]
+    instructions: str | None,
+    *,
+    citation: str,
+    form: Mapping[str, JsonValue],
+    styles: bool,
 ) -> str:
     """Write the verifier's instructions, the same for every window of a run.
 
@@ -623,6 +753,8 @@ def verifier_instructions(
         The name of the citation property, from `citation_property`.
     form
         The answer form, from `answer_form`.
+    styles
+        Whether the windows' lines give styles and fills.
 
     Returns
     -------
@@ -631,7 +763,7 @@ def verifier_instructions(
         included, how to review, and the user's instructions when set.
     """
 
-    rules = projector_instructions(None, citation=citation, form=form)
+    rules = projector_instructions(None, citation=citation, form=form, styles=styles)
     system_message = (
         "You review an answer that another model gave to the request that follows, "
         "and correct it where it is wrong. You check that model's work and do not "
@@ -643,7 +775,12 @@ def verifier_instructions(
 
 
 def window_request(
-    window: Window, *, system_message: str, units: Mapping[str, Unit]
+    window: Window,
+    *,
+    fills: Mapping[str, str],
+    styles: bool,
+    system_message: str,
+    units: Mapping[str, Unit],
 ) -> PromptPair:
     """Write the messages of a window's projector request.
 
@@ -651,6 +788,11 @@ def window_request(
     ----------
     window
         The window.
+    fills
+        The fill of each box that has one, by the box's ID.
+    styles
+        Whether the lines give the styled stretches of printed texts and the fills
+        of cells and boxes.
     system_message
         The projector's instructions, from `projector_instructions`, the same for
         every window of a run.
@@ -666,9 +808,14 @@ def window_request(
         the root. A list with nothing in it says ``none``.
     """
 
-    context = [_unit_line(units[unit_id], node=None) for unit_id in window.context]
+    context = [
+        _unit_line(units[unit_id], fills=fills, node=None, styles=styles)
+        for unit_id in window.context
+    ]
     lines = [
-        _unit_line(units[unit_id], node=window.nodes.get(unit_id))
+        _unit_line(
+            units[unit_id], fills=fills, node=window.nodes.get(unit_id), styles=styles
+        )
         for unit_id in window.units
     ]
     part = ""

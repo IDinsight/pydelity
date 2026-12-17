@@ -29,8 +29,8 @@ All the settings for a pydelity run.
 - `model` (string or null; default `null`): The model for every step, as
   `<provider>:<model-id>`; each step's default if unset.
 
-  The provider is `anthropic` or `openai`, and the model ID is sent to the
-  provider as given.
+  The provider is `anthropic`, `google` or `openai`, and the model ID is sent to
+  the provider as given.
 
 - `output_dir` (path or null; default `null`): The output folder;
   `pydelity-output/<PDF name>` in the current folder if unset.
@@ -60,6 +60,11 @@ All the settings for a pydelity run.
 - `schema_only` (boolean; default `false`): Whether to end the run once the
   domain schema is made, with no projection. With `document_only` also set, the
   run ends once `document.json` is written.
+- `styles` (boolean; default `false`): Whether page extraction gives the styles
+  printed in the text (bold, italics, underline, strikethrough and text color)
+  and the colors printed behind table cells and boxes, and the later steps keep
+  them through `document.json` and `domain.json`. Changing it extracts the pages
+  again, and every later step runs again.
 - `translate_to` (string or null; default `null`): The language to translate
   `document.json`'s text into, as a BCP-47 tag such as `fr`, in standard form;
   no translation if unset. Turning it off keeps the translations `document.json`
@@ -156,16 +161,24 @@ Settings for page extraction.
 - `instructions` (string or null; default `null`): What is particular, different
   or nuanced about this PDF, in your own words, for page extraction's model and
   its verifier. Blank text counts as unset.
-- `max_output_tokens` (integer; more than 0; default `32000`): The most tokens
-  one model answer may contain, thinking included.
+- `max_output_tokens` (integer; more than 0; default `128000`): The most tokens
+  one of page extraction's answers may contain, thinking included. The default
+  is the most that page extraction's default model gives in one answer. A model
+  that allows fewer needs this lowered to that model's maximum. The spend held
+  against `max_cost` counts this many output tokens for each of page
+  extraction's requests.
 - `model` (string or null; default `null`): The model for page extraction, as
   `<provider>:<model-id>`; `model`, or else page extraction's default, if unset.
 - `neighbor_pages` (integer; at least 0; at most 2; default `1`): How many pages
   before the page and how many after it each page extraction request shows for
   context, from 0 to 2. At 0 a request shows only its own page. Changing it
   makes page extraction extract the pages again.
-- `request_timeout_seconds` (number; more than 0; default `600`): How long to
-  wait for one model request before it counts as failed.
+- `request_timeout_seconds` (number; more than 0; default `3600`): How long to
+  wait, in seconds, for each part of one of page extraction's requests. Page
+  extraction's requests stream, so this limits each wait for the provider to
+  connect, to take the request or to send the next part of the answer, not the
+  time the whole answer takes. The model sends nothing while it thinks, so one
+  wait can last as long as its thinking.
 - `spelling_guide` (boolean; default `true`): Whether page extraction's requests
   send a page's stored text as a spelling guide when the page's text layer is
   readable. The page image still decides what the text is. Changing it makes
@@ -290,10 +303,17 @@ Settings for the survey step.
 - `instructions` (string or null; default `null`): What is particular, different
   or nuanced about this PDF, in your own words, for the survey's model and its
   verifier. Blank text counts as unset.
-- `max_output_tokens` (integer; more than 0; default `32000`): The most tokens
-  one model answer may contain, thinking included.
-- `request_timeout_seconds` (number; more than 0; default `900`): How long to
-  wait for one model request before it counts as failed.
+- `max_output_tokens` (integer; more than 0; default `128000`): The most tokens
+  one of the survey's answers may contain, thinking included. The default is the
+  most that the survey's default model gives in one answer. A model that allows
+  fewer needs this lowered to that model's maximum. The spend held against
+  `max_cost` counts this many output tokens for each of the survey's requests.
+- `request_timeout_seconds` (number; more than 0; default `3600`): How long to
+  wait, in seconds, for each part of one of the survey's requests. The survey's
+  requests stream, so this limits each wait for the provider to connect, to take
+  the request or to send the next part of the answer, not the time the whole
+  answer takes. The model sends nothing while it thinks, so one wait can last as
+  long as its thinking.
 - `verify` (boolean or null; default `null`): Whether a verifier reviews the
   survey's answer; `verify` if unset.
 
@@ -313,12 +333,20 @@ Settings for translation, which adds translations to `document.json`.
   or nuanced about this PDF, in your own words, for translation's model and its
   verifier, such as terms to keep untranslated, or what else the plain versions
   of translations should leave out. Blank text counts as unset.
-- `max_output_tokens` (integer; more than 0; default `32000`): The most tokens
-  one model answer may contain, thinking included.
+- `max_output_tokens` (integer; more than 0; default `128000`): The most tokens
+  one of translation's answers may contain, thinking included. The default is
+  the most that translation's default model gives in one answer. A model that
+  allows fewer needs this lowered to that model's maximum. The spend held
+  against `max_cost` counts this many output tokens for each of translation's
+  requests.
 - `model` (string or null; default `null`): The model for translation, as
   `<provider>:<model-id>`; `model`, or else translation's default, if unset.
-- `request_timeout_seconds` (number; more than 0; default `600`): How long to
-  wait for one model request before it counts as failed.
+- `request_timeout_seconds` (number; more than 0; default `3600`): How long to
+  wait, in seconds, for each part of one of translation's requests.
+  Translation's requests stream, so this limits each wait for the provider to
+  connect, to take the request or to send the next part of the answer, not the
+  time the whole answer takes. The model sends nothing while it thinks, so one
+  wait can last as long as its thinking.
 - `verify` (boolean or null; default `null`): Whether a verifier reviews each of
   translation's answers; `verify` if unset.
 

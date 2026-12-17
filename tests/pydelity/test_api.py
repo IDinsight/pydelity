@@ -383,6 +383,7 @@ def test_load_leaves_out_the_page_files_of_another_pdf(
         "crop": "figures/p0003-001.png",
         "description": "A seal.",
         "description_language": "en",
+        "styles": [],
         "text": None,
     }
     for index, with_figure in ((3, True), (4, False)):

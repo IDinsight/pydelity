@@ -94,15 +94,18 @@ def _fits(profile: ProviderProfile, *, height_px: int, width_px: int) -> bool:
     -------
     bool
         Whether the long edge and the count of square patches, part patches counted
-        whole, are within the provider's limits.
+        whole, are within the limits the provider's profile states. A limit the
+        profile does not state is not checked.
     """
 
+    long_edge = profile.image_max_long_edge_px
+    if long_edge is not None and max(height_px, width_px) > long_edge:
+        return False
     side = profile.image_patch_px
+    if side is None or profile.image_max_patches is None:
+        return True
     patches = math.ceil(width_px / side) * math.ceil(height_px / side)
-    return (
-        max(height_px, width_px) <= profile.image_max_long_edge_px
-        and patches <= profile.image_max_patches
-    )
+    return patches <= profile.image_max_patches
 
 
 def _gray(data: bytes, *, clip: pymupdf.IRect | None = None) -> pymupdf.Pixmap:
