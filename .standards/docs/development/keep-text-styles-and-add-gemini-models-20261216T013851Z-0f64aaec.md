@@ -7,8 +7,8 @@ Cycle: keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec
 
 `Cycle`: `keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
-`NONE`
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -1830,6 +1830,157 @@ this step's changes to `src/pydelity/config/schemas.py`,
 
 ---
 
+### DEV-021 — Near-black colors count as alike
+
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-006`
+
+**Goal**
+
+Two colors whose red, green and blue values are all 48 or less are alike, so a
+page that prints text in two blacks, such as `#000000` and `#212721`, stores no
+color run for either, and an answer that gives that text no color gets no
+`styles_differ` for it. Pale yellow `#fff2cc` and pale green `#d9ead3` stay
+apart, and so do dark navy, dark green and greys from `#3f3f3f` up.
+
+**Affected Area**
+
+`src/pydelity/styles.py`: a private constant `_NEAR_BLACK = 48` beside
+`_COLOR_MARGIN`, with a comment giving its reason; `colors_alike` gives `True`
+when both colors are near-black or no channel differs by more than
+`_COLOR_MARGIN`, its docstring and doctests (`#000000` and `#212721` alike,
+`#000000` and `#002434` not); the module docstring's sentence on alike colors.
+`colors_alike` already serves all three comparisons the design names (a span's
+color with the page's main text color in `extracting/text_layer.py`, and the
+answer's text color and fill with the measured ones through `_colors_differ` in
+`extracting/validators.py`), so neither caller changes. The docstrings in those
+modules that describe alike colors are checked and follow if they name the
+margin alone.
+
+**Expected Outcome**
+
+With styles on, `read_page_text` on `data/gpf_reading.pdf` pages 16 and 17,
+which print text in both `#000000` and `#212721`, stores no line with a color
+run for either. Over every page of the 11 PDFs in `data/` and the fixture PDFs,
+the only color runs that go away are those whose color and the page's main text
+color are both near-black, and no other run changes. `styles_differ` on
+`gpf_reading` pages 6, 7, 16 and 17, with answers rebuilt from the page files in
+`pydelity-output/gpf_reading` (made before styles, so their text has no styles),
+names no near-black color. Run: a scratch script that reads those pages with
+`read_page_text` and prints each stored color run, before and after; no model
+requests.
+
+**Self-Check**
+
+The scratch runs above, before and after the change; full test suite, doctests,
+`ruff`, `ty`, `interrogate`, and the reference pages in a scratch copy.
+
+Evidence (2026-12-16, working directory the repository root, on `4effed4` plus
+this step's change to `src/pydelity/styles.py`).
+
+- Changes: `_NEAR_BLACK = 48` beside `_COLOR_MARGIN`, with a comment giving its
+  reason. `colors_alike` gives `True` when no red, green or blue value of either
+  color is above 48, and otherwise applies the margin as before. Its docstring
+  says so and gains doctests: `#000000` and `#212721` alike, `#000000` and
+  `#002434` not; the `#fff2cc` and `#d9ead3` doctest still gives `False`. The
+  module docstring's sentence on alike colors names near-black. Neither caller
+  changes, and no docstring in `extracting/` names the margin alone.
+- Scratch run (`near_black.py` in the session scratchpad, not kept: reads every
+  page of the 11 PDFs in `data/` and the 11 fixture PDFs, 1,444 pages, with
+  `read_page_text`, styles on and quality `good`, and saves each page's styled
+  lines, main text color and fill count), before and after, no model requests,
+  about 57 seconds each. Before: 13,896 lines with a color run; after: 11,503.
+  3,547 runs lost their color: `#212721` on pages whose main color is `#000000`
+  (gpf_math, gpf_reading), `#000000` on pages whose main color is `#212721`
+  (gpf_reading) and `#000000` on pages whose main color is `#231f20`
+  (`irs_w9_instructions.pdf` and its rotated copy). Every other line's text, box
+  and runs, and every page's main color and fill count, are unchanged (each
+  before run with a near-black color on a near-black page, recolored to none and
+  normalized, gives the after runs exactly).
+- `gpf_reading` pages 16 and 17 (indexes 15 and 16) store 17 and 6 lines with a
+  near-black color run before and none after. Pages 6 and 7 store 31 and 14 such
+  lines before and after. Their main text color is blue `#0067a5` (3,189 and
+  1,874 characters), they print no `#212721`, and their `#000000` runs cover
+  only spaces, so the design's rule rightly leaves them. Spaces are not compared
+  by `styles_differ`. The plan's expected outcome named pages 6 and 7 from the
+  review's counts; it now names pages 16 and 17, which mix the two blacks.
+- Black runs left after the change all lie on pages whose main text color is not
+  near-black: 337 runs over spaces only and 1,582 over text (gpf_math 1,151,
+  `guide_enseignant_lecture_tome1_ci_pulaar` 370, `ci_wolof_weeks_12_13` 53 and
+  a few on 3 other PDFs, 52 pages in all, with main colors such as `#8d2846` and
+  `#40ad49`). The page's main color is the color of most of its characters, as
+  the design states, so black text there stays a colored stretch.
+- `styles_differ` on `gpf_reading` pages 6, 7, 16 and 17, with answers rebuilt
+  from `pydelity-output/gpf_reading`'s page files (no styles or fills, refs and
+  grid boxes from the saved items): before, 2 differences name a near-black
+  color, both "`#000000` in the text layer but the main text color in the
+  answer" (item `p0015-002`, the "An “x” means there are global proficiency
+  descriptors" paragraph, and item `p0016-001`, cell `expressions` of row 1);
+  after, none. The other differences are the bold, underline and blue the
+  rebuilt answers leave out.
+- `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`:
+  618 passed. Doctests in `src`: 124 passed, 1 skipped. `ruff check`,
+  `ruff format --check` (155 files), `ty check` over
+  `examples scripts src tests`: passed. `interrogate`: 100%.
+- `scripts/generate_reference_docs.py` in a scratch copy, `4effed4`'s `src`
+  against this step: all 21 reference pages identical.
+
+---
+
+### DEV-022 — OCR'd scans get no style or fill hints
+
+`Status`: `PENDING` `Depends On`: `DEV-021` `Acceptance`: `AC-006`
+
+**Goal**
+
+A page counts as born-digital for the two style hints when more than half of its
+text layer's characters, whitespace left out, are drawn, meaning PyMuPDF marks
+their span `FZ_STEXT_FILLED` or `FZ_STEXT_STROKED` in `char_flags`. A page that
+is not, such as a scan with an invisible OCR text layer, keeps no styled lines
+and reads no drawings, and both `styles_differ` and `fills_differ` give nothing
+for it, even when the answer gives styles and fills. Every other hint, and both
+hints on born-digital pages, stay as they are.
+
+**Affected Area**
+
+- `src/pydelity/extracting/text_layer.py`: `read_page_text` reads the page's
+  blocks with `_STYLE_FLAGS` once, when styles are on and the text quality is
+  `good`, and counts drawn characters in them (a private `_DRAWN` mask of the
+  two PyMuPDF marks and a private `_mostly_drawn(blocks)`). Only a page that is
+  mostly drawn has its drawings read and its styled lines and fills built.
+  `_styled_lines` takes those blocks in place of reading them again. `PageText`
+  gains `measured: bool`, whether the page's styles and fills were measured. The
+  module docstring, `read_page_text`'s and the `fills` and `styled_lines` field
+  docstrings change with the rule.
+- `src/pydelity/extracting/validators.py`: `check_styles_differ` and
+  `check_fills_differ` return nothing when `page_text.measured` is false, so a
+  page that was not measured is told from a page with no drawn fills; their
+  docstrings say so.
+
+No prompt, setting, output field, hint or file changes.
+
+**Expected Outcome**
+
+A scratch PDF made with PyMuPDF from IMNCI page 27: the page rendered as an
+image, with its stored lines written over it invisibly (render mode 3), as OCR
+tools write them. Read with styles on and quality `good`, that page gives
+`measured` false, no styled lines and no fills, and both hints give nothing for
+the saved Anthropic answer of page 27 in
+`pydelity-output/imnci_styles_anthropic`, whose cells and boxes give fills. The
+born-digital page 27 gives `measured` true and its hints as after DEV-021. Over
+every page of the 11 PDFs in `data/` and the fixture PDFs, read with styles on
+and quality `good`, every page with text is measured and its styled lines and
+fills equal DEV-021's. Run: a scratch script that builds the OCR'd page, reads
+both pages and prints `measured`, the counts of styled lines and fills, and both
+hints; no model requests.
+
+**Self-Check**
+
+The scratch runs above; full test suite, doctests, `ruff`, `ty`, `interrogate`,
+and the reference pages in a scratch copy. Tests that build `PageText` need
+`measured` and fail until Tester gives it (see Plan Notes).
+
+---
+
 ## Plan Notes
 
 - Project references loaded: `NONE` (the folder does not exist).
@@ -2142,3 +2293,27 @@ this step's changes to `src/pydelity/config/schemas.py`,
   matcher. The unrun checks from the verification report remain, each needing
   the user's go-ahead for real runs; the design keeps the AC-029 `imnci_gemini`
   run as made.
+- Recovery rerun (frame 1: Architect owns it, from `REVIEWING_IMPLEMENTATION`,
+  `ResumeAt` `REVIEWING_IMPLEMENTATION`, `RerunThrough` `TESTING`). Reviewer's
+  findings
+  `.standards/docs/reviews/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec/implementation.md#F-001`
+  (two near-black text colors read as a colored stretch) and
+  `.standards/docs/reviews/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec/implementation.md#F-002`
+  (style and fill hints on OCR'd scans) went to Architect, whose design revision
+  (`4effed4`) adds build step 13. DEV-021 and DEV-022 follow it. DEV-001 to
+  DEV-020 stay `DONE`: the new steps add rules to the hints DEV-007, DEV-017 and
+  DEV-019 built rather than undo what those steps describe. The new steps are a
+  material change, so the plan went back to `PROPOSED`. Mode stays `STEPWISE`
+  and the locked style `tony`. When DEV-022 is done and the full gate holds,
+  Developer hands off forward to `TESTING` with frame 1 kept; the frame's owner
+  set `RerunThrough` to `TESTING`, so Tester's gate closes it.
+- New names for DEV-021 and DEV-022, approved by the user with the plan: the
+  private constant `_NEAR_BLACK` in `pydelity/styles.py`; the field
+  `PageText.measured`, the private constant `_DRAWN` and the private function
+  `_mostly_drawn` in `extracting/text_layer.py`. No setting, CLI option, output
+  field, hint, review issue or file is added or renamed. `PageText` is internal
+  and is not written to any output file.
+- For Tester (DEV-022): every `PageText(...)` in tests (`conftest.py`'s
+  `no_page_text`, `test_validators.py`, `test_text_layer.py`,
+  `test_extraction.py`) needs `measured`, and the hint tests that expect
+  `styles_differ` or `fills_differ` need `measured=True`.

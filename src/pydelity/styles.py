@@ -19,8 +19,8 @@ color is kept when it differs from the page's ordinary text color, and a fill wh
 differs from the page's background. White is never a fill, even for a white cell or
 box inside a colored one, so a fill of white is stored as ``None`` (`parse_fill`). A
 text color keeps white, since white text is printed on a colored fill. Two colors are
-alike when none of their red, green and blue values differ by more than a small margin
-(`colors_alike`).
+alike when none of their red, green and blue values differ by more than a small margin,
+or when both are near-black (`colors_alike`).
 
 Code that cuts, strips or joins a styled text works on `StyledText`, which moves the
 runs along with the characters. A separator added between two joined texts takes the
@@ -82,6 +82,12 @@ _COLOR = re.compile(r"#[0-9a-f]{6}")
 # off. Pale yellow (#fff2cc) and pale green (#d9ead3) differ by 38 in red, so the
 # margin stays below that.
 _COLOR_MARGIN = 32
+
+# The highest red, green and blue value of a near-black color. PDFs print black text
+# in several near-blacks, such as #000000, #212721 and #231f20, which differ by more
+# than the margin. Dark navy (#002434) and dark green (#0d3512) have a value of 51 or
+# more, and dark grey (#3f3f3f) 63, so they stay colors.
+_NEAR_BLACK = 48
 
 # The fields of pydelity's models that hold styles or fills.
 _STYLE_FIELDS = frozenset(
@@ -502,7 +508,7 @@ def colors_alike(first: str, second: str) -> bool:
     -------
     bool
         Whether none of their red, green and blue values differ by more than 32, out
-        of 255.
+        of 255, or both colors are near-black, with no value above 48.
 
     Examples
     --------
@@ -510,12 +516,20 @@ def colors_alike(first: str, second: str) -> bool:
     True
     >>> colors_alike("#fff2cc", "#d9ead3")
     False
+    >>> colors_alike("#000000", "#212721")
+    True
+    >>> colors_alike("#000000", "#002434")
+    False
     """
 
+    first_values = [int(first[index : index + 2], 16) for index in (1, 3, 5)]
+    second_values = [int(second[index : index + 2], 16) for index in (1, 3, 5)]
+
+    if max(first_values + second_values) <= _NEAR_BLACK:
+        return True
     return all(
-        abs(int(first[index : index + 2], 16) - int(second[index : index + 2], 16))
-        <= _COLOR_MARGIN
-        for index in (1, 3, 5)
+        abs(first_value - second_value) <= _COLOR_MARGIN
+        for first_value, second_value in zip(first_values, second_values, strict=True)
     )
 
 
