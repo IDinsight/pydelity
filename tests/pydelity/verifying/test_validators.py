@@ -88,6 +88,87 @@ def _box_pages(
     return earlier, later
 
 
+def _caption_pages(
+    page_file: Callable[..., PageFile],
+    page_item: Callable[..., Item],
+    *,
+    flag: str | None = "after",
+) -> tuple[PageFile, PageFile]:
+    """Build the pages on either side of a break in an economic report with charts.
+
+    Parameters
+    ----------
+    page_file
+        The fixture that builds a page file.
+    page_item
+        The fixture that builds an item.
+    flag
+        The ``caption_of_page`` of the caption at the foot of the earlier page.
+
+    Returns
+    -------
+    tuple[PageFile, PageFile]
+        Page index 17: a paragraph (``p0017-001``), a table (``p0017-002``), the
+        caption "Figure 2: Growth projections" (``p0017-003``, with ``flag``) and the
+        page number (``p0017-004``). Page index 18: a running header
+        (``p0018-001``), the source line of the earlier page's table
+        (``p0018-002``, ``caption_of_page`` ``before``), the chart Figure 2 names
+        (``p0018-003``), a paragraph (``p0018-004``) and a logo drawn as a figure
+        that is page furniture (``p0018-005``).
+    """
+
+    def figure(item_id: str, description: str, **fields: object) -> Item:
+        """Build a figure item."""
+
+        return page_item(
+            item_id,
+            **{
+                "figure": {
+                    "cell": None,
+                    "crop": f"figures/{item_id}.png",
+                    "description": description,
+                    "description_language": "en",
+                    "styles": [],
+                    "text": None,
+                },
+                "kind": "figure",
+                "label": "Figure",
+                "language": None,
+                "text": None,
+            }
+            | fields,
+        )
+
+    earlier = page_file(
+        17,
+        page_item("p0017-001", text="Growth is expected to pick up next year."),
+        page_item("p0017-002", rows=[["Year", "Growth"], ["2025", "5.1"]]),
+        page_item(
+            "p0017-003",
+            caption_of_page=flag,
+            label="Caption",
+            role="caption",
+            text="Figure 2: Growth projections",
+        ),
+        page_item("p0017-004", label="Page number", role="artifact", text="17"),
+    )
+    later = page_file(
+        18,
+        page_item("p0018-001", label="Header", role="artifact", text="Fiscal paper"),
+        page_item(
+            "p0018-002",
+            caption_of_page="before",
+            label="Caption",
+            role="caption",
+            text="Source: National Treasury",
+        ),
+        figure("p0018-003", "A line chart of growth by country."),
+        page_item("p0018-004", text="The region grows faster than the world."),
+        figure("p0018-005", "The county's logo.", label="Logo", role="artifact"),
+    )
+    return earlier, later
+
+
 def _code_and_list_pages(
     page_file: Callable[..., PageFile], page_item: Callable[..., Item]
 ) -> tuple[PageFile, PageFile]:
@@ -181,6 +262,90 @@ def _curriculum_pages(
     return earlier, later
 
 
+def _found(failures: list[CheckFailure]) -> list[tuple[object, bool, str]]:
+    """Reduce one check's failures to the item each names, its strictness and message.
+
+    Parameters
+    ----------
+    failures
+        The failures.
+
+    Returns
+    -------
+    list[tuple[object, bool, str]]
+        Each failure's item, whether it is strict, and its message.
+    """
+
+    return [
+        (failure.details.get("item"), failure.strict, failure.message)
+        for failure in failures
+    ]
+
+
+def _nested_list_pages(
+    page_file: Callable[..., PageFile],
+    page_item: Callable[..., Item],
+    *,
+    opens_page: bool = False,
+) -> tuple[PageFile, PageFile]:
+    """Build the pages on either side of a break in a nested list.
+
+    Parameters
+    ----------
+    page_file
+        The fixture that builds a page file.
+    page_item
+        The fixture that builds an item.
+    opens_page
+        Whether the earlier page's list opens its page, after only its running
+        header. Otherwise a paragraph comes first.
+
+    Returns
+    -------
+    tuple[PageFile, PageFile]
+        Page index 9, ending in a list (``p0009-002``) whose entry "1." is at level 0
+        and its sub-entry "a." at level 1. Page index 10, opening with a list
+        (``p0010-001``) whose entries "b." and "c." are at level 0 there.
+    """
+
+    def entries(item: Item, markers: list[tuple[str, int]]) -> Item:
+        """Give the list item's entries these markers and levels."""
+
+        assert item.entries is not None
+        return item.model_copy(
+            update={
+                "entries": [
+                    entry.model_copy(update={"level": level, "marker": marker})
+                    for entry, (marker, level) in zip(
+                        item.entries, markers, strict=True
+                    )
+                ]
+            }
+        )
+
+    lead = (
+        page_item("p0009-001", label="Header", role="artifact", text="Fiscal paper")
+        if opens_page
+        else page_item("p0009-001", text="The paper sets these aims.")
+    )
+    earlier = page_file(
+        9,
+        lead,
+        entries(
+            page_item("p0009-002", entries=["Collect revenue:", "Raise local taxes."]),
+            [("1.", 0), ("a.", 1)],
+        ),
+    )
+    later = page_file(
+        10,
+        entries(
+            page_item("p0010-001", entries=["Collect fees.", "Report each quarter."]),
+            [("b.", 0), ("c.", 0)],
+        ),
+    )
+    return earlier, later
+
+
 def _piece(
     earlier_item: str, later_item: str, join: str, **changes: object
 ) -> dict[str, object]:
@@ -211,6 +376,7 @@ def _piece(
         "join": join,
         "later_entry": None,
         "later_item": later_item,
+        "level_change": 0 if join == "new_entry" else None,
         "markers": [],
         "repeated_header_rows": None,
         "repeated_items": [],
@@ -427,15 +593,18 @@ def _table_piece(**changes: object) -> dict[str, object]:
 
 def _verdict(
     *pieces: dict[str, object],
+    caption_links: Sequence[tuple[str, list[str]]] | None = None,
     containers: list[tuple[str, str]] | None = None,
     mismatched_boxes: list[tuple[str, str]] | None = None,
 ) -> BreakVerdict:
-    """Write a verdict with these pieces, containers and boxes in two forms.
+    """Write a verdict with these pieces, caption links, containers and boxes.
 
     Parameters
     ----------
     *pieces
         The continuing pieces, from `_piece`.
+    caption_links
+        The caption links, as ``(caption, items)`` pairs.
     containers
         The continuing containers, as ``(earlier, later)`` ID pairs.
     mismatched_boxes
@@ -450,6 +619,10 @@ def _verdict(
 
     return BreakVerdict.model_validate(
         {
+            "caption_links": [
+                {"caption": caption, "items": items}
+                for caption, items in caption_links or []
+            ],
             "containers": [
                 {"earlier": earlier, "later": later}
                 for earlier, later in containers or []
@@ -710,6 +883,276 @@ def test_a_lead_in_joined_into_a_numbered_entry_fails_the_joins_check(
         ]
     )
     assert run_checks(verdict, earlier, later) == _NO_FAILURES | {"joins": expected}
+
+
+@pytest.mark.parametrize(
+    ("join", "fields", "opens_page", "expected"),
+    [
+        pytest.param(
+            "new_entry",
+            {"level_change": None},
+            False,
+            [("p0009-002", True, "uses new_entry, so level_change must be set")],
+            id="new-entry-without-a-level-change",
+        ),
+        pytest.param(
+            "continue_entry",
+            {
+                "earlier_entry": "p0009-002.2",
+                "later_entry": "p0010-001.1",
+                "level_change": 0,
+                "text_join": "space",
+            },
+            False,
+            [
+                (
+                    "p0009-002",
+                    True,
+                    "uses continue_entry, so level_change must be null",
+                ),
+                ("p0010-001", False, "but p0010-001.1 has its own marker 'b.'"),
+            ],
+            id="level-change-on-another-join",
+        ),
+        pytest.param(
+            "new_entry",
+            {"level_change": 2},
+            False,
+            [
+                (
+                    "p0010-001",
+                    True,
+                    "has level_change 2, but an entry sits at most one level below "
+                    "the entry before it, so level_change is at most 1",
+                )
+            ],
+            id="two-levels-deeper",
+        ),
+        pytest.param(
+            "new_entry",
+            {"level_change": -2},
+            False,
+            [
+                (
+                    "p0009-002",
+                    False,
+                    "has level_change -2, but the entry it ends in, in p0009-002, is "
+                    "at level 1 on its page, so the entry after the break goes back "
+                    "out at most 1 level and level_change is at least -1",
+                )
+            ],
+            id="out-past-the-page-s-outermost-list",
+        ),
+        pytest.param(
+            "new_entry",
+            {"level_change": -2},
+            True,
+            [],
+            id="out-past-a-list-that-opens-its-page",
+        ),
+    ],
+)
+def test_a_level_change_outside_its_limits_fails_the_joins_check(  # noqa: PLR0913, PLR0917 - fixtures and parameters
+    expected: list[tuple[object, bool, str]],
+    fields: dict[str, object],
+    join: str,
+    opens_page: bool,
+    page_file: Callable[..., PageFile],
+    page_item: Callable[..., Item],
+) -> None:
+    """``level_change`` is set on ``new_entry`` only, and within the page's depth.
+
+    The earlier page's list ends in the sub-entry "a.", at level 1, and the later
+    page's list opens with "b." at level 0. A ``new_entry`` with no level change, or
+    a level change on ``continue_entry``, fails ``joins`` strictly, as does a new
+    entry two levels deeper. Going back out two levels from an entry at level 1
+    fails ``joins``, but not strictly, unless the earlier list opens its page after
+    only page furniture, since that list may carry on from the page before.
+    """
+
+    earlier, later = _nested_list_pages(page_file, page_item, opens_page=opens_page)
+    verdict = _verdict(_piece("p0009-002", "p0010-001", join, **fields))
+
+    failures = run_checks(verdict, earlier, later)
+
+    assert failures | {"joins": []} == _NO_FAILURES
+    found = _found(failures["joins"])
+    assert len(found) == len(expected), found
+    for (item, strict, message), (want_item, want_strict, words) in zip(
+        found, expected, strict=True
+    ):
+        assert (item, strict) == (want_item, want_strict), message
+        assert words in message
+
+
+def test_caption_links_in_either_direction_pass_every_check(
+    page_file: Callable[..., PageFile], page_item: Callable[..., Item]
+) -> None:
+    """A caption on either page can be linked to a table or figure on the other.
+
+    "Figure 2: Growth projections", at the foot of the earlier page and flagged
+    ``after``, names the chart on the later page, and the source line at the top
+    of the later page, flagged ``before``, names the earlier page's table. Page
+    furniture sits between them on both pages. Nothing continues, and no check
+    fails.
+    """
+
+    earlier, later = _caption_pages(page_file, page_item)
+    verdict = _verdict(
+        caption_links=[("p0017-003", ["p0018-003"]), ("p0018-002", ["p0017-002"])]
+    )
+
+    assert run_checks(verdict, earlier, later) == _NO_FAILURES
+
+
+@pytest.mark.parametrize(
+    ("links", "flag", "expected"),
+    [
+        pytest.param(
+            [("p0017-003", [])],
+            "after",
+            [("p0017-003", True, "the caption link of p0017-003 names no item")],
+            id="no-items",
+        ),
+        pytest.param(
+            [("p0017-003", ["p0018-003", "p0018-003"])],
+            "after",
+            [("p0018-003", True, "names p0018-003 2 times. Name each item once")],
+            id="an-item-twice",
+        ),
+        pytest.param(
+            [("p0017-099", ["p0018-003"])],
+            "after",
+            [
+                (
+                    "p0017-099",
+                    True,
+                    "names p0017-099 as its caption, which is not an item on either "
+                    "page",
+                ),
+                ("p0017-003", False, "no caption link names it"),
+            ],
+            id="a-caption-on-neither-page",
+        ),
+        pytest.param(
+            [("p0017-001", ["p0018-003"])],
+            "after",
+            [
+                ("p0017-001", True, "but its role is body. Only an item with role"),
+                ("p0017-003", False, "no caption link names it"),
+            ],
+            id="a-caption-that-is-body-text",
+        ),
+        pytest.param(
+            [("p0017-003", ["p0018-099"])],
+            "after",
+            [
+                (
+                    "p0018-099",
+                    True,
+                    "names p0018-099, which is not an item on either page",
+                )
+            ],
+            id="an-item-on-neither-page",
+        ),
+        pytest.param(
+            [("p0017-003", ["p0017-002"])],
+            "after",
+            [
+                (
+                    "p0017-002",
+                    True,
+                    "names p0017-002, which is on the page before the break, the "
+                    "same page as its caption",
+                )
+            ],
+            id="an-item-on-the-caption-s-page",
+        ),
+        pytest.param(
+            [("p0017-003", ["p0018-004"])],
+            "after",
+            [
+                (
+                    "p0018-004",
+                    True,
+                    "names p0018-004, which is a text item. A link names only tables "
+                    "and figures",
+                )
+            ],
+            id="a-text-item",
+        ),
+        pytest.param(
+            [("p0017-003", ["p0018-005"])],
+            "after",
+            [("p0018-005", True, "which is page furniture (role artifact)")],
+            id="page-furniture",
+        ),
+        pytest.param(
+            [("p0017-003", ["p0018-003"]), ("p0017-003", ["p0018-003"])],
+            "after",
+            [("p0017-003", True, "p0017-003 is the caption of 2 caption links")],
+            id="a-caption-in-two-links",
+        ),
+        pytest.param(
+            [("p0017-003", ["p0018-003"])],
+            None,
+            [
+                (
+                    "p0017-003",
+                    False,
+                    "links p0017-003, on the page before the break, to the page "
+                    "after the break, but page extraction gave it caption_of_page "
+                    "null, not after",
+                )
+            ],
+            id="a-caption-not-flagged-across-the-break",
+        ),
+        pytest.param(
+            [],
+            "after",
+            [
+                (
+                    "p0017-003",
+                    False,
+                    "p0017-003, on the page before the break, is a caption with "
+                    "caption_of_page after, but no caption link names it",
+                )
+            ],
+            id="a-flagged-caption-with-no-link",
+        ),
+    ],
+)
+def test_a_caption_link_that_breaks_a_rule_fails_the_caption_links_check(
+    expected: list[tuple[object, bool, str]],
+    flag: str | None,
+    links: list[tuple[str, list[str]]],
+    page_file: Callable[..., PageFile],
+    page_item: Callable[..., Item],
+) -> None:
+    """Each broken rule of a caption link is one ``caption_links`` failure.
+
+    A link must name items, each once, and its caption must be an item with role
+    caption on either page, in one link only. Each item must be a table or figure
+    on the caption's other page that is not page furniture. These failures are
+    strict. A caption whose ``caption_of_page`` does not point across the break, and
+    a caption flagged across the break that no link names, fail but not strictly.
+    The source line at the top of the later page is linked to its table in every
+    verdict, and no other check fails.
+    """
+
+    earlier, later = _caption_pages(page_file, page_item, flag=flag)
+    verdict = _verdict(caption_links=[*links, ("p0018-002", ["p0017-002"])])
+
+    failures = run_checks(verdict, earlier, later)
+
+    assert failures | {"caption_links": []} == _NO_FAILURES
+    found = _found(failures["caption_links"])
+    assert len(found) == len(expected), found
+    for (item, strict, message), (want_item, want_strict, words) in zip(
+        found, expected, strict=True
+    ):
+        assert (item, strict) == (want_item, want_strict), message
+        assert words in message
 
 
 @pytest.mark.parametrize(
@@ -1388,6 +1831,7 @@ def test_a_piece_that_starts_with_a_start_marker_is_a_hint_difference_only(
     earlier, later = _statistics_pages(page_file, page_item)
     verdict = BreakVerdict.model_validate(
         {
+            "caption_links": [],
             "containers": [],
             "continues": False,
             "mismatched_boxes": [],

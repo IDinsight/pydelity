@@ -14,6 +14,7 @@ from pathlib import Path
 # Package Library
 import pydelity
 
+from pydelity.assembling.schemas import DocumentFile
 from pydelity.surveying.schemas import Facts
 from tests.fixtures.mock_providers import MockProviders
 
@@ -41,6 +42,7 @@ _SCAN = "irs_form_1040a_1965_scan.pdf"
 
 # A verdict that the second item of a page carries on as the next page's first item.
 _SENTENCE_CONTINUES = {
+    "caption_links": [],
     "containers": [],
     "continues": True,
     "mismatched_boxes": [],
@@ -53,6 +55,7 @@ _SENTENCE_CONTINUES = {
             "join": "continue_text",
             "later_entry": None,
             "later_item": "p0001-001",
+            "level_change": None,
             "markers": [],
             "repeated_header_rows": None,
             "repeated_items": [],
@@ -242,6 +245,7 @@ def _break_answers_page(title: str, rows: list[list[str]]) -> dict[str, object]:
 
     item: dict[str, object] = {
         "caption_of": None,
+        "caption_of_page": None,
         "container": "c1",
         "entries": None,
         "field": None,
@@ -368,6 +372,7 @@ def _lines_page(*lines: tuple[str, str]) -> dict[str, object]:
         {
             "box": [100, 100 + 100 * index, 900, 150 + 100 * index],
             "caption_of": None,
+            "caption_of_page": None,
             "container": None,
             "entries": None,
             "field": None,
@@ -490,6 +495,7 @@ def test_a_break_card_shows_its_pieces_beside_both_pages_with_links_from_issues(
         "join": "append_rows",
         "later_entry": None,
         "later_item": "p0001-002",
+        "level_change": None,
         "markers": [
             {"cell": None, "item": "p0001-001", "row": None, "text": "(continued)"}
         ],
@@ -498,6 +504,7 @@ def test_a_break_card_shows_its_pieces_beside_both_pages_with_links_from_issues(
         "text_join": None,
     }
     verdict = {
+        "caption_links": [],
         "containers": [{"earlier": "p0000-c01", "later": "p0001-c01"}],
         "continues": True,
         "mismatched_boxes": [],
@@ -569,6 +576,7 @@ def test_a_break_with_an_empty_page_and_markup_in_a_verdict_show_safely(
         answers=[survey_answer(labels=_BREAK_LABELS)],
         break_answers={
             0: {
+                "caption_links": [],
                 "containers": [],
                 "continues": False,
                 "mismatched_boxes": [],
@@ -711,7 +719,16 @@ def test_a_header_cell_spanning_into_the_body_keeps_each_body_cell_in_its_column
         ],
     }
     item = dict.fromkeys(
-        ["caption_of", "container", "entries", "field", "figure", "latex", "text"]
+        [
+            "caption_of",
+            "caption_of_page",
+            "container",
+            "entries",
+            "field",
+            "figure",
+            "latex",
+            "text",
+        ]
     ) | {
         "box": [100, 100, 900, 400],
         "kind": "table",
@@ -914,7 +931,16 @@ def test_report_draws_extracted_items_numbered_with_links_from_their_issues(
         """Write one answer item: body text unless the fields say otherwise."""
 
         empty = dict.fromkeys(
-            ["caption_of", "container", "entries", "field", "figure", "latex", "table"]
+            [
+                "caption_of",
+                "caption_of_page",
+                "container",
+                "entries",
+                "field",
+                "figure",
+                "latex",
+                "table",
+            ]
         )
         return (
             empty
@@ -1031,6 +1057,162 @@ def test_report_escapes_text_from_the_pdf_the_user_and_the_model(
     assert "&lt;b&gt;Bold&lt;/b&gt;" in html
     assert "x" not in parsed.images
     assert "script" not in parsed.tags
+
+
+def test_report_shows_caption_links_and_level_changes_across_breaks(
+    assemble_pdf: Callable[..., tuple[MockProviders, DocumentFile]],
+    continuing: Callable[..., dict[str, object]],
+    page_answer: Callable[..., dict[str, object]],
+    page_item: Callable[..., dict[str, object]],
+    piece: Callable[..., dict[str, object]],
+) -> None:
+    """The report shows a caption linked across a break and a list's level change.
+
+    The second page opens with the source line of the chart that ends the first
+    page, flagged and linked across the break, and holds a second chart with its
+    caption beside it. A sub-list opens the third page at level 0 below the lead-in
+    that ends the second, with a level change of 1. The flagged item says which
+    page its table or figure is on, the break card lists the caption link and the
+    level change, the caption's unit names the chart's unit as the on-page
+    caption's unit names its chart's, and the sub-list's entries sit one level in.
+    """
+
+    def figure(description: str) -> dict[str, object]:
+        """Write a chart."""
+
+        return page_item(
+            "figure",
+            figure={
+                "cell": None,
+                "description": description,
+                "description_language": "en",
+                "text": None,
+            },
+            label="Figure",
+            language=None,
+            text=None,
+        )
+
+    pages = [
+        page_answer(
+            page_item(label="Heading", role="heading", text="Outlook"),
+            page_item(text="Growth picks up next year."),
+            figure("A line chart of growth by country."),
+        ),
+        page_answer(
+            page_item(
+                caption_of_page="before",
+                label="other",
+                role="caption",
+                text="Source: National Treasury",
+            ),
+            page_item(
+                caption_of=["t3"],
+                label="other",
+                role="caption",
+                text="Figure 3: Revenue by year",
+            ),
+            figure("A bar chart of revenue by year."),
+            page_item(
+                "list",
+                entries=[
+                    {"level": 0, "marker": "9.", "text": "Raise revenue."},
+                    {"level": 0, "marker": "10.", "text": "The paper aims to:"},
+                ],
+            ),
+        ),
+        page_answer(
+            page_item(
+                "list",
+                entries=[
+                    {"level": 0, "marker": "i.", "text": "cut waste;"},
+                    {"level": 0, "marker": "ii.", "text": "pay arrears."},
+                ],
+            )
+        ),
+    ]
+    verdicts = {
+        0: {
+            "caption_links": [{"caption": "p0001-001", "items": ["p0000-003"]}],
+            "containers": [],
+            "continues": False,
+            "mismatched_boxes": [],
+            "pieces": [],
+            "reason": "The source line names the chart on the page before.",
+        },
+        1: continuing(piece("new_entry", "p0001-004", "p0002-001", level_change=1)),
+    }
+    chain = {
+        "joined": True,
+        "reason": "The list carries on.",
+        "units": [
+            {
+                "entries": [
+                    {"separator": None, "sources": [source]}
+                    for source in (
+                        "p0001-004.1",
+                        "p0001-004.2",
+                        "p0002-001.1",
+                        "p0002-001.2",
+                    )
+                ],
+                "item": None,
+                "kind": "list",
+                "table": None,
+                "text": None,
+            }
+        ],
+    }
+
+    assemble_pdf(
+        pages,
+        verdicts,
+        chain_answers={"u-p0001-004": chain},
+        outline_answers=[
+            {
+                "left_out": [],
+                "nodes": [{"parent": None, "unit": "u-p0000-001"}],
+                "unmatched": [],
+            }
+        ],
+    )
+
+    html = Path("out/report.html").read_text(encoding="utf-8")
+
+    def section(anchor: str, end: str) -> str:
+        """Return the report's HTML from an element's id to the end tag after it."""
+
+        start = html.index(f'id="{anchor}"')
+        return html[start : html.index(end, start)]
+
+    assert (
+        '<a href="#box-p0001-001">p0001-001</a>, text, caption, other, en, caption of '
+        "a table or figure on the page before</p>" in html
+    )
+    first = section("break-0000", "</article>")
+    assert first.count('<span class="box-label">caption link 1</span>') == 2
+    assert (
+        "<h4>Caption links</h4><ul><li>caption link 1: p0001-001 on page 2 names "
+        "p0000-003 on page 1</li></ul>" in first
+    )
+    assert "<dt>Level change</dt><dd>1</dd>" in section("break-0001", "</article>")
+    for caption, chart in (
+        ("u-p0001-001", "u-p0000-003"),
+        ("u-p0001-002", "u-p0001-003"),
+    ):
+        assert (
+            f'page 2, caption of <a class="ref" href="#unit-{chart}">{chart}</a>, in '
+            in section(f"unit-{caption}", "</p>")
+        )
+    entries = section("unit-u-p0001-004", "</ul>")
+    assert re.findall(
+        r'--level:(\d)"[^>]*><span class="marker">([^<]+)</span>', entries
+    ) == [
+        ("0", "9."),
+        ("0", "10."),
+        ("1", "i."),
+        ("1", "ii."),
+    ]
 
 
 def test_report_shows_each_unit_s_translations(

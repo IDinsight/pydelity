@@ -61,6 +61,7 @@ _LABELS = [
 
 # A verdict that nothing continues.
 _NOTHING_CONTINUES = {
+    "caption_links": [],
     "containers": [],
     "continues": False,
     "mismatched_boxes": [],
@@ -203,6 +204,7 @@ def _joined(earlier_page_index: int, **changes: object) -> dict[str, object]:
         "join": "continue_text",
         "later_entry": None,
         "later_item": f"p{earlier_page_index + 1:04d}-001",
+        "level_change": None,
         "markers": [],
         "repeated_header_rows": None,
         "repeated_items": [],
@@ -210,6 +212,7 @@ def _joined(earlier_page_index: int, **changes: object) -> dict[str, object]:
     }
     piece.update(changes)
     return {
+        "caption_links": [],
         "containers": [],
         "continues": True,
         "mismatched_boxes": [],
@@ -236,6 +239,7 @@ def _page_answer(*texts: str) -> dict[str, object]:
         {
             "box": [100, 100 + 100 * index, 900, 150 + 100 * index],
             "caption_of": None,
+            "caption_of_page": None,
             "container": None,
             "entries": None,
             "field": None,
@@ -372,6 +376,7 @@ def test_a_box_in_two_forms_both_judgments_record_is_listed_once_and_drawn(
     item: dict[str, object] = {
         "box": [100, 100, 900, 400],
         "caption_of": None,
+        "caption_of_page": None,
         "container": None,
         "entries": None,
         "field": None,
@@ -936,6 +941,7 @@ def test_a_page_with_no_content_items_and_turning_on_the_step_s_verifier(
     no_content = first.breaks[1]
     assert (no_content.judgment, no_content.verification) == ("no_content", None)
     assert no_content.verdict.model_dump() == {
+        "caption_links": [],
         "containers": [],
         "continues": False,
         "mismatched_boxes": [],

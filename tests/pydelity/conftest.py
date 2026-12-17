@@ -63,6 +63,7 @@ _LONG_OUTLINE: dict[str, object] = {
 
 # A verdict that nothing continues.
 _NOTHING_CONTINUES = {
+    "caption_links": [],
     "containers": [],
     "continues": False,
     "mismatched_boxes": [],
@@ -136,6 +137,7 @@ def continuing() -> Callable[..., dict[str, object]]:
         """Write the verdict."""
 
         data: dict[str, object] = {
+            "caption_links": [],
             "containers": [],
             "continues": True,
             "mismatched_boxes": [],
@@ -304,6 +306,7 @@ def page_item() -> Callable[..., dict[str, object]]:
 
         item: dict[str, object] = {
             "caption_of": None,
+            "caption_of_page": None,
             "container": None,
             "entries": None,
             "field": None,
@@ -349,6 +352,7 @@ def piece() -> Callable[..., dict[str, object]]:
             "join": join,
             "later_entry": None,
             "later_item": later_item,
+            "level_change": 0 if join == "new_entry" else None,
             "markers": [],
             "repeated_header_rows": None,
             "repeated_items": [],
