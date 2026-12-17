@@ -56,10 +56,9 @@ Cycle: keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec
   - Underlines: on page 53 the underlines are thin filled rectangles that
     PyMuPDF does not mark in `char_flags` (16 or 24, filled and bold, never 2),
     so `styles_differ` flagged 4 correct items there and one on page 82. Drawn
-    lines alone, tried on IMNCI, mobayes, gpf_math and cfsp_2026, find every
-    one of them and the underlined header on page 53 that the model missed, but
-    also mid-word pieces of table rules on mobayes (17) and a box edge on page
-    50.
+    lines alone, tried on IMNCI, mobayes, gpf_math and cfsp_2026, find every one
+    of them and the underlined header on page 53 that the model missed, but also
+    mid-word pieces of table rules on mobayes (17) and a box edge on page 50.
   - Output tokens: in `imnci_gemini`, a French plain-version batch used all
     32,000 of translation's output tokens and stopped the run, and translation
     requests reached 30,967 and 27,078. Gemini's page extraction reached 28,269
@@ -68,6 +67,24 @@ Cycle: keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec
     against at most 10,928 on Anthropic (mobayes), and its saved answer holds
     about 16,000 characters, so most of that is thinking. Page-break
     verification reached at most 10,549, with a median of 783.
+- A third revision corrects the hints after the implementation review
+  (`.standards/docs/reviews/keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec/implementation.md#F-001`
+  and `#F-002`). Checked for it on 2026-12-16 with PyMuPDF 2.1 (MuPDF 1.28.6)
+  over the 11 PDFs in `data/` (1,388 pages) and the test fixture PDFs:
+  - Near-black: `gpf_reading` prints text in `#000000` and `#212721`, which
+    differ by 39 in green, so the 32 margin reads one of them as colored. Every
+    text color and fill in those PDFs whose red, green and blue values are all
+    48 or less prints as black: `#000000`, `#000001`, `#030404`, `#001522`,
+    `#211f24`, `#212721`, `#222222` and `#231f20`. The darkest colored text and
+    fills (`#002434`, `#122734`, `#042233`, `#0d3512`) have a value of 51 or
+    more, and the darkest greys (`#3f3f3f`, `#404040`) 63 and 64.
+  - OCR'd scans: OCR tools write the text layer invisibly over the scan (PDF
+    text render mode 3). Read with `TEXT_COLLECT_STYLES`, PyMuPDF marks every
+    drawn character `FZ_STEXT_FILLED` or `FZ_STEXT_STROKED` in its span's
+    `char_flags`, and an invisible character neither. IMNCI pages 20 and 27,
+    rendered and OCR'd with tesseract through PyMuPDF, give 1,479 and 501
+    characters with neither mark and none with one. Every character of the 11
+    PDFs and of the fixture PDFs has one of the marks.
 
 User decisions made for this design on 2026-12-16:
 
@@ -105,8 +122,8 @@ User decisions made for this design on 2026-12-16:
   the page's ordinary text color (usually black), and null otherwise. A fill is
   the color printed behind a table cell or a box when it differs from the page's
   background, and null otherwise. White is never a fill, even for a white cell
-  or box inside a colored one, so a fill of null means the text sits on white
-  or on the page's background. Code lowercases hex digits and rejects any other
+  or box inside a colored one, so a fill of null means the text sits on white or
+  on the page's background. Code lowercases hex digits and rejects any other
   form, and stores a fill of exactly `#ffffff` as null. A run's color keeps
   white, since white text is printed on a colored fill.
 - **Piece** (the form a model writes): an object with `text`, `bold`, `italic`,
@@ -175,13 +192,23 @@ with the page file are `AnswerTable`, `AnswerTableCell` and `AnswerField`.
   storing a fill of `#ffffff` as null. The answer classes' `fill` descriptions,
   which models read as the answer format, say that white and the page's
   background are null, as the prompt does.
-- Hints, on pages whose text comparison status is `compared` (the same pages the
-  text hints run on), read on `PdfWorker`:
+- Hints, on born-digital pages whose text comparison status is `compared` (the
+  status the text hints use), read on `PdfWorker`:
+  - Born-digital: a page counts as born-digital for these two hints when most of
+    its text layer's characters, whitespace left out, are drawn, meaning PyMuPDF
+    marks their span `FZ_STEXT_FILLED` or `FZ_STEXT_STROKED` in `char_flags`.
+    OCR tools write their text invisibly over the scan, so an OCR'd page's
+    characters carry neither mark and the page gets neither hint. The count
+    comes from the styled read below. On a page that is not born-digital,
+    `read_page_text` keeps no styled lines and reads no drawings, and `PageText`
+    records that the page was not measured, so both hints tell a page that was
+    not measured from a page with no drawn fills and return nothing for it. The
+    text hints and every other hint do not change.
   - Measurement reads spans with `TEXT_FLAGS | TEXT_COLLECT_STYLES` in a read of
     its own. `TEXT_FLAGS` itself does not change, so every existing reading of
     stored text, and `PROBE_VERSION`, stay as they are. A span is bold when
     PyMuPDF flags it bold, italic when flagged italic, and colored when its
-    color differs from the page's main text color, the color of most of the
+    color is not alike the page's main text color, the color of most of the
     page's characters.
   - Underline and strikethrough: a character is underlined, or struck through,
     when a thin drawn line runs along it in the underline band, or the
@@ -193,15 +220,15 @@ with the page file are `AnswerTable`, `AnswerTableCell` and `AnswerField`.
     PyMuPDF leaves unmarked, such as thin filled rectangles. The first keeps
     marked underlines that meet other drawings. Developer sets the reach as a
     named constant (1.5 points worked on the PDFs tried).
-  - Fills come from `get_drawings()`: every filled shape except those that
-    cover nearly the whole page, whose colors are the page's backgrounds. A
-    shape that is white or a background color measures as no fill, but it still
-    hides what is drawn behind it, so a white box drawn on a grey box measures
-    as no fill. A stored line's fill is that of the smallest shape that holds
-    the line's center, and a box's fill that of the smallest shape that covers
-    at least half of it. A cell is not measured when the shape under its line
-    holds the whole table's box and has a fill, since that fill belongs to the
-    table or its box.
+  - Fills come from `get_drawings()`: every filled shape except those that cover
+    nearly the whole page, whose colors are the page's backgrounds. A shape that
+    is white or a background color measures as no fill, but it still hides what
+    is drawn behind it, so a white box drawn on a grey box measures as no fill.
+    A stored line's fill is that of the smallest shape that holds the line's
+    center, and a box's fill that of the smallest shape that covers at least
+    half of it. A cell is not measured when the shape under its line holds the
+    whole table's box and has a fill, since that fill belongs to the table or
+    its box.
   - Matching a stored line: both hints use one matcher. A stored line of at
     least `_MIN_TRIGRAMS` runs, read forward or reversed, is compared with one
     answer text at most (an item's text, a list entry, a table cell, a field's
@@ -224,25 +251,33 @@ with the page file are `AnswerTable`, `AnswerTableCell` and `AnswerField`.
     box's fill with its measured fill. A difference is one side with a fill and
     the other without, or two fills that are not alike.
   - Two colors are alike when no sRGB channel differs by more than a fixed
-    margin. Developer sets the margin as a named constant: wide enough that a
+    margin, or when both are near-black. The margin stays 32, wide enough that a
     model's reading of a printed color matches the drawn value, and narrow
-    enough that pink, yellow and green stay apart.
+    enough that pink, yellow and green stay apart (pale yellow `#fff2cc` and
+    pale green `#d9ead3` differ by 38). A color is near-black when none of its
+    red, green and blue values is above 48, so `#000000`, `#212721`, `#231f20`
+    and the other blacks of the user's PDFs are alike, while dark navy and green
+    (`#002434`, `#0d3512`) and greys from `#3f3f3f` up stay colors. Developer
+    sets 48 as a named constant beside the margin. `colors_alike` holds both
+    rules, so they apply wherever colors are compared: a span's color with the
+    page's main text color, an answer's text color with the measured one, and an
+    answer's fill with the drawn one.
   - Both hints are added to `ExtractionHintName` after `images_dropped` and to
     `compare_with_hints`, so the verifier sees them as it sees the other hint
     differences. They are kept in `PageFile.hints` and listed under the hint
     rule. They never go into a retry message.
-- Output tokens (the user's choice, 2026-12-16): page extraction and the
-  survey get the output tokens and wait that assembly has.
-  `advanced.extraction` and `advanced.survey` default `max_output_tokens` to
-  128,000 and `request_timeout_seconds` to 3,600, from 600 and 900. Their
-  requests, the verifiers' included, stream as assembly's do: extraction's
-  through its `_run`, the survey's in `surveying/llm.py`. Thinking counts as
-  output on every provider. On IMNCI, Gemini at effort `high` reached 28,269
-  tokens on one page and 18,834 on the survey, most of it thinking, and the
-  survey's thinking grows with the PDF it reads. A stream keeps a long answer
-  from waiting on one silent response, and Gemini's timeout covers the whole
-  request, so it needs the longer wait. Page-break verification keeps 32,000
-  and 600 seconds, since each of its requests judges one break.
+- Output tokens (the user's choice, 2026-12-16): page extraction and the survey
+  get the output tokens and wait that assembly has. `advanced.extraction` and
+  `advanced.survey` default `max_output_tokens` to 128,000 and
+  `request_timeout_seconds` to 3,600, from 600 and 900. Their requests, the
+  verifiers' included, stream as assembly's do: extraction's through its `_run`,
+  the survey's in `surveying/llm.py`. Thinking counts as output on every
+  provider. On IMNCI, Gemini at effort `high` reached 28,269 tokens on one page
+  and 18,834 on the survey, most of it thinking, and the survey's thinking grows
+  with the PDF it reads. A stream keeps a long answer from waiting on one silent
+  response, and Gemini's timeout covers the whole request, so it needs the
+  longer wait. Page-break verification keeps 32,000 and 600 seconds, since each
+  of its requests judges one break.
 
 ### Assembly
 
@@ -271,10 +306,10 @@ with the page file are `AnswerTable`, `AnswerTableCell` and `AnswerField`.
 - Output tokens: `advanced.translation.max_output_tokens` defaults to 128,000,
   as assembly's, the domain schema's and projection's do, and
   `advanced.translation.request_timeout_seconds` defaults to 3,600, as
-  assembly's does. Translation's requests stream like assembly's, so
-  `run_agent` no longer leaves translation out. The reasons are page
-  extraction's: Gemini at effort `high` passed 32,000 on one batch. The
-  estimate's typical answer sizes do not change.
+  assembly's does. Translation's requests stream like assembly's, so `run_agent`
+  no longer leaves translation out. The reasons are page extraction's: Gemini at
+  effort `high` passed 32,000 on one batch. The estimate's typical answer sizes
+  do not change.
 
 ### Domain schema and projection
 
@@ -438,7 +473,9 @@ user's approval: the setting `styles`, the CLI option `--styles` with short form
   text exactly. No mark is added anywhere.
 - `AC-006`: The `styles_differ` and `fills_differ` hints, their measurement
   (underlines by either route, white shapes measured as no fill), the matcher
-  that gives each stored line one text at most, and the existing hint path.
+  that gives each stored line one text at most, near-black colors counted as
+  alike, the drawn-character test that keeps OCR'd scans out, and the existing
+  hint path.
 - `AC-007`: Styles are separate fields. Text hints and page-break checks keep
   reading `.text` only.
 - `AC-008`: Styled-string joins with the separator rule, `UnitCell` and
@@ -457,10 +494,9 @@ user's approval: the setting `styles`, the CLI option `--styles` with short form
   whole texts.
 - `AC-017`: `check_enums` and the verbatim checks read text only.
 - `AC-018`: The `google` provider in profiles, `parse_model`, the factory and
-  uploads. Every step's request path is provider-neutral once those exist.
-  The survey's, page extraction's and translation's 128,000 output tokens,
-  streamed requests and 3,600-second waits let Gemini's long-thinking answers
-  finish.
+  uploads. Every step's request path is provider-neutral once those exist. The
+  survey's, page extraction's and translation's 128,000 output tokens, streamed
+  requests and 3,600-second waits let Gemini's long-thinking answers finish.
 - `AC-019`: The effort-to-`thinking_level` mapping.
 - `AC-020`: `GOOGLE_API_KEY` in `ProviderEnv`, `_API_KEY_VARIABLES` and
   `read_api_key`, with the existing missing-key error.
@@ -484,10 +520,13 @@ user's approval: the setting `styles`, the CLI option `--styles` with short form
   recorded, and both turn the setting on. They depend on the work for `AC-002`
   to `AC-027`, `AC-033` and `AC-039`. The `AC-029` run (`imnci_gemini`, all 94
   pages) stands as made and is not made again after build step 12 (the user's
-  choice, 2026-12-16). Tester decides whether the `AC-028` runs (pages 8 and
-  27) are made again, in new output folders or with `overwrite`, or their fills
-  and hints are worked out again from the saved page files, since a saved page
-  file keeps its fills and hints while its fingerprint matches.
+  choice, 2026-12-16). Tester decides whether the `AC-028` runs (pages 8 and 27)
+  are made again, in new output folders or with `overwrite`, or their fills and
+  hints are worked out again from the saved page files, since a saved page file
+  keeps its fills and hints while its fingerprint matches. Build step 13 needs
+  no new real run: IMNCI's text and fills hold no two near-blacks that were not
+  already alike, and no invisible character, so its hints on pages 8 and 27 can
+  be worked out again from the saved page files and answers.
 - `AC-030`, `AC-031`, `AC-032`, `AC-038`: No architectural impact. Documentation
   belongs to Documenter. The reference pages come from code through
   `scripts/generate_reference_docs.py`, and the docs need the offset unit (code
@@ -539,9 +578,9 @@ user's approval: the setting `styles`, the CLI option `--styles` with short form
 - Stretch (prompts only): `{text, <each style the stretch has>}`.
 - Color and fill: `^#[0-9a-f]{6}$` once stored. A stored fill is never
   `#ffffff`.
-- Survey, page extraction and translation defaults: `max_output_tokens`
-  128,000 and `request_timeout_seconds` 3,600 in all three. No setting is added
-  or renamed.
+- Survey, page extraction and translation defaults: `max_output_tokens` 128,000
+  and `request_timeout_seconds` 3,600 in all three. No setting is added or
+  renamed.
 - Output files: page files, `document.json` and `domain.json` gain the fields in
   the table. `schema_version`, `PROMPT_VERSION` and `PROBE_VERSION` keep their
   values. A page file without the new required fields loads as damaged and is
@@ -566,11 +605,11 @@ runs and fill → `domain.json`. A change in runs changes page-file bytes,
 `document.json` bytes, the evidence pack and window text, so every later step's
 fingerprint changes and the step runs again.
 
-The setting flows from `Config` into each step's inputs record. With it off,
-the same path runs with unstyled answer classes and no stretches, so every run
-list stays empty and every fill null. A change of the setting changes
-`PageContext`, so every page it covers is extracted again, and the later steps'
-inputs records change with it.
+The setting flows from `Config` into each step's inputs record. With it off, the
+same path runs with unstyled answer classes and no stretches, so every run list
+stays empty and every fill null. A change of the setting changes `PageContext`,
+so every page it covers is extracted again, and the later steps' inputs records
+change with it.
 
 ## Technical Acceptance Criteria
 
@@ -579,21 +618,28 @@ inputs records change with it.
   rules, and the text equals the answer's text character for character.
 - `AC-006`: Neither hint appears in a retry message or decides a check, and on a
   page whose text comparison is not `compared` both hints are empty.
+- `AC-006`: On a page where most characters of the text layer are drawn
+  invisibly, as on a scan with an OCR text layer, both hints are empty, even
+  when the answer gives styles and fills. On a page whose characters are all
+  drawn, both hints run as before.
+- `AC-006`: On `gpf_reading`'s pages that mix `#000000` and `#212721` text, no
+  stored line has a color run for either, and an answer that gives that text no
+  color has no `styles_differ` difference for it. `#fff2cc` and `#d9ead3` are
+  still not alike.
 - `AC-006`: A stored line held equally well by two or more answer texts, with
-  their items' boxes equally near it, counts for none of them in either hint.
-  On IMNCI's page 27, the three `DEHYDRATION` lines give no cell a fill, and on
+  their items' boxes equally near it, counts for none of them in either hint. On
+  IMNCI's page 27, the three `DEHYDRATION` lines give no cell a fill, and on
   page 8 the two `Fast breathing (≥60 bpm) and infant is` lines give no cell a
   fill.
 - `AC-006`: A white box drawn on a colored box measures as no fill, and an
   answer that gives it no fill has no `fills_differ` difference for it.
-- `AC-006`: A thin drawn line under a text, with its ends at the text's ends
-  and nothing else drawn at either end, underlines that text even when
-  PyMuPDF's `char_flags` has no underline mark, as on IMNCI's page 53.
+- `AC-006`: A thin drawn line under a text, with its ends at the text's ends and
+  nothing else drawn at either end, underlines that text even when PyMuPDF's
+  `char_flags` has no underline mark, as on IMNCI's page 53.
 - `AC-002`: No stored fill in a page file, `document.json` or `domain.json` is
   `#ffffff`.
 - `AC-018`: The survey's, page extraction's and translation's requests stream,
-  and an answer longer than 32,000 output tokens fits under each step's
-  default.
+  and an answer longer than 32,000 output tokens fits under each step's default.
 - `AC-007`, `AC-017`: Each of these checks returns the same result for a page
   file, `document.json` or answer whose runs and fills are removed.
 - `AC-008`: For every joined `Text`, each run covers the same characters as the
@@ -627,9 +673,11 @@ inputs records change with it.
 
 Gemini (steps 1–2) and styles (steps 3–8) do not depend on each other. Styles
 are the critical path. Before each step, Developer lists the names it creates
-for the user's approval. Steps 1 to 8 are built (DEV-001 to DEV-013). Steps 9
-to 11 add the setting and depend on them. Step 12 corrects the hints, white
-fills and translation's output tokens after steps 1 to 11, and adds no name.
+for the user's approval. Steps 1 to 8 are built (DEV-001 to DEV-013). Steps 9 to
+11 add the setting and depend on them. Step 12 corrects the hints, white fills
+and translation's output tokens after steps 1 to 11, and adds no name. Step 13
+corrects the hints again after step 12. It adds no setting, option, output
+field, hint, review issue or file.
 
 1. Dependencies: `pyproject.toml` (MODIFY), `uv.lock` (MODIFY). Raise
    pydantic-ai-slim to its latest release with the `google` extra and add
@@ -676,19 +724,28 @@ fills and translation's output tokens after steps 1 to 11, and adds no name.
     `projecting/merging.py` (all MODIFY), with `pipeline/runner.py` or the
     steps' modules (CANDIDATE) passing the setting into each inputs record.
 12. Hints, white fills, and the survey's, page extraction's and translation's
-    output tokens:
-    `extracting/text_layer.py` (underline routes, white and background shapes
-    kept as shapes that measure as no fill), `extracting/validators.py` (one
-    matcher for both hints, with no tie-break by earlier text; `_cell_fills`
-    and `_cell_fill_phrases` use it), `extracting/extraction.py` (`#ffffff`
-    stored as null), `extracting/prompts.py` and `extracting/schemas.py` (the
-    fill rule and `fill` descriptions), `config/schemas.py` (the survey's,
-    page extraction's and translation's two defaults each), `extracting/llm.py`
-    (`_run` streams the extractor's and verifier's requests),
-    `surveying/llm.py` (the surveyor's and verifier's requests stream),
-    `assembling/llm.py` (`run_agent` streams translation's requests and its
-    docstrings say so) (all MODIFY). The style-hint docstrings and the module
-    docstring of `text_layer.py` change with the rules.
+    output tokens: `extracting/text_layer.py` (underline routes, white and
+    background shapes kept as shapes that measure as no fill),
+    `extracting/validators.py` (one matcher for both hints, with no tie-break by
+    earlier text; `_cell_fills` and `_cell_fill_phrases` use it),
+    `extracting/extraction.py` (`#ffffff` stored as null),
+    `extracting/prompts.py` and `extracting/schemas.py` (the fill rule and
+    `fill` descriptions), `config/schemas.py` (the survey's, page extraction's
+    and translation's two defaults each), `extracting/llm.py` (`_run` streams
+    the extractor's and verifier's requests), `surveying/llm.py` (the surveyor's
+    and verifier's requests stream), `assembling/llm.py` (`run_agent` streams
+    translation's requests and its docstrings say so) (all MODIFY). The
+    style-hint docstrings and the module docstring of `text_layer.py` change
+    with the rules.
+13. Near-black colors and OCR'd scans in the hints: `styles.py` (`colors_alike`
+    and its near-black bound, the module docstring), `extracting/text_layer.py`
+    (the drawn-character count, no styled lines or drawings on a page that is
+    not born-digital, `PageText` recording whether the page was measured, the
+    module and `read_page_text` docstrings), `extracting/validators.py`
+    (`check_styles_differ` and `check_fills_differ` return nothing on a page
+    that was not measured, their docstrings) (all MODIFY). No prompt changes.
+    PyMuPDF writes invisible text with render mode 3, so a page like an OCR'd
+    scan can be made without an OCR engine.
 
 Each step regenerates the reference pages (`just lint`). The HTML report keeps
 showing plain text and must keep working with the new shapes.
@@ -707,9 +764,9 @@ showing plain text and must keep working with the new shapes.
   `max_output_tokens` (128,000 by default for extraction), which stops the run
   as output tokens used up. Gemini reached 28,269 on one IMNCI page.
 - The style hints depend on PyMuPDF's flags and drawings, measured so far on
-  IMNCI and, for underlines, on mobayes, gpf_math and cfsp_2026. Synthetic
-  bold, text drawn as outlines, and fills drawn as many small shapes can give
-  false differences. They are hints, so they never fail a page.
+  IMNCI and, for underlines, on mobayes, gpf_math and cfsp_2026. Synthetic bold,
+  text drawn as outlines, and fills drawn as many small shapes can give false
+  differences. They are hints, so they never fail a page.
 - Google's status for a request naming a missing upload, and for a PDF that is
   too large, are not documented in the facts gathered so far. Developer confirms
   them before relying on them.
@@ -732,16 +789,26 @@ showing plain text and must keep working with the new shapes.
   `#ffffff` fills and old hints while their fingerprints match, since
   `PROMPT_VERSION` keeps its first value. `imnci_gemini` keeps them, since its
   run is not made again.
-- The matcher gives no hint for a line printed in several texts that lie
-  equally near it, as in classification charts that repeat words row after
-  row. Such cells and texts go unchecked, which is safer than flagging correct
-  ones.
+- The matcher gives no hint for a line printed in several texts that lie equally
+  near it, as in classification charts that repeat words row after row. Such
+  cells and texts go unchecked, which is safer than flagging correct ones.
 - The second underline route can still take a short drawn piece whose ends
   happen to meet a text's ends, with nothing drawn beside it, for an underline.
-  None was found on the four PDFs tried. It is a hint, so it never fails a
+  None was found on the four PDFs tried. It is a hint, so it never fails a page.
+- On a page whose background is not white, a white cell or box reads as no fill,
+  the same as the background around it.
+- A page that mixes drawn text with OCR text, such as a born-digital page with
+  an OCR'd scan pasted in, keeps both hints when most of its characters are
+  drawn, and its OCR'd lines are measured as unstyled. A scan whose OCR text
+  is drawn under the page image, which some OCR tools offer, counts as
+  born-digital, and its fills, inside the image, measure as none. Neither kind
+  is among the user's PDFs or the fixtures. They are hints, so they never fail a
   page.
-- On a page whose background is not white, a white cell or box reads as no
-  fill, the same as the background around it.
+- Dark greys above the near-black bound, such as `#404040` (616 characters in
+  mobayes), still count as colored beside black text, and a model may read them
+  as black.
+- Page files made before step 13 keep their hints while their fingerprints
+  match, as after step 12.
 - During page extraction and translation, `max_cost` holds up to
   `concurrent_pages` or `concurrent_requests` (8 by default) times 128,000
   output tokens at once, as assembly and projection already do. A tight
@@ -778,10 +845,23 @@ showing plain text and must keep working with the new shapes.
 - Underlines from drawn lines alone, without PyMuPDF's mark or the
   nothing-at-the-ends condition. It found mid-word pieces of table rules as
   underlines and strikethroughs on mobayes and a box edge on IMNCI's page 50.
-- Underlines from drawn lines with nothing at their ends, without PyMuPDF's
-  mark as a second route. It lost marked underlines that meet other drawings on
+- Underlines from drawn lines with nothing at their ends, without PyMuPDF's mark
+  as a second route. It lost marked underlines that meet other drawings on
   gpf_math and cfsp_2026.
 - Breaking a tie between texts by reading order, or by sharing the line between
   them. Either one names a wrong cell or stretch on IMNCI's pages 8 and 27.
 - Turning off only the style hints and checks while still asking for styles.
   Requests would still ask for styles, which `AC-035` forbids.
+- A wider margin for every color. 39 makes `#000000` and `#212721` alike, but
+  pale yellow and pale green, 38 apart, would be alike too.
+- A perceptual distance in CIELAB. Black and `#212721` lie about 16 apart, and
+  pale yellow and pale green about 14, so no threshold keeps the first pair
+  together and the second apart.
+- A wider margin for text colors only. It loosens every comparison of colored
+  text, not only blacks, and gives text and fills two rules where one serves.
+- Taking a page as a scan when an image covers nearly all of it. Born-digital
+  pages printed over a full-page picture would lose their hints, and the OCR'd
+  scans that tools write are already known by their invisible text.
+- Leaving invisible characters out of the styled lines, with no page test. A
+  scan's boxes would still be compared with drawn fills, which a scan has none
+  of.
