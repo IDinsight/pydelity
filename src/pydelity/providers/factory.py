@@ -4,13 +4,15 @@
 request timeout, so one setting governs every retry and pydelity adds none of its own.
 It also closes the client when the step is done with the model. The SDKs read
 ``ANTHROPIC_BASE_URL``, ``GOOGLE_GEMINI_BASE_URL`` and ``OPENAI_BASE_URL`` when set.
-Every model is wrapped in `pydelity.providers.ledger_model.LedgerModel`.
+Every model is wrapped in `pydelity.providers.ledger_model.LedgerModel`. A step whose
+answers may be long gives its agent runs `ignore_events`, which makes their requests
+stream.
 """
 
 # Standard Library
 import math
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, AsyncIterable
 from contextlib import asynccontextmanager
 
 # Third Party Library
@@ -18,7 +20,8 @@ from anthropic import AsyncAnthropic
 from google.genai import Client
 from google.genai.types import HttpOptions, HttpRetryOptions
 from openai import AsyncOpenAI
-from pydantic_ai import NativeOutput, PromptedOutput
+from pydantic_ai import NativeOutput, PromptedOutput, RunContext
+from pydantic_ai.messages import AgentStreamEvent
 from pydantic_ai.models import Model
 from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.models.google import GoogleModel
@@ -220,6 +223,27 @@ async def build_model(
         yield LedgerModel(model, choice=choice, config=config, context=context)
     finally:
         await _close(client)
+
+
+async def ignore_events(
+    _context: RunContext[None], events: AsyncIterable[AgentStreamEvent]
+) -> None:
+    """Read a streamed answer's events and drop them.
+
+    Giving `Agent.run` this handler makes PydanticAI stream the run's requests. The
+    answer and its usage come from the whole response once its stream ends, so the
+    events themselves are not needed.
+
+    Parameters
+    ----------
+    _context
+        The agent run's context. It is not used.
+    events
+        The events of the model's streamed response.
+    """
+
+    async for _event in events:
+        pass
 
 
 def output_mode(model: Model) -> OutputMode:

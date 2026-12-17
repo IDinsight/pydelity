@@ -305,8 +305,12 @@ class ExtractionConfig(BaseModel):
     """What is particular, different or nuanced about this PDF, in your own words, for
     page extraction's model and its verifier. Blank text counts as unset."""
 
-    max_output_tokens: Annotated[int, Field(gt=0)] = 32_000
-    """The most tokens one model answer may contain, thinking included."""
+    max_output_tokens: Annotated[int, Field(gt=0)] = 128_000
+    """The most tokens one of page extraction's answers may contain, thinking included.
+    The default is the most that page extraction's default model gives in one answer. A
+    model that allows fewer needs this lowered to that model's maximum. The spend held
+    against ``max_cost`` counts this many output tokens for each of page extraction's
+    requests."""
 
     model: Annotated[str, AfterValidator(_check_model_setting)] | None = None
     """The model for page extraction, as ``<provider>:<model-id>``; ``model``, or else
@@ -317,8 +321,12 @@ class ExtractionConfig(BaseModel):
     request shows for context, from 0 to 2. At 0 a request shows only its own page.
     Changing it makes page extraction extract the pages again."""
 
-    request_timeout_seconds: Annotated[float, Field(gt=0)] = 600
-    """How long to wait for one model request before it counts as failed."""
+    request_timeout_seconds: Annotated[float, Field(gt=0)] = 3_600
+    """How long to wait, in seconds, for each part of one of page extraction's requests.
+    Page extraction's requests stream, so this limits each wait for the provider to
+    connect, to take the request or to send the next part of the answer, not the time
+    the whole answer takes. The model sends nothing while it thinks, so one wait can
+    last as long as its thinking."""
 
     spelling_guide: bool = True
     """Whether page extraction's requests send a page's stored text as a spelling
@@ -503,11 +511,18 @@ class SurveyConfig(BaseModel):
     """What is particular, different or nuanced about this PDF, in your own words, for
     the survey's model and its verifier. Blank text counts as unset."""
 
-    max_output_tokens: Annotated[int, Field(gt=0)] = 32_000
-    """The most tokens one model answer may contain, thinking included."""
+    max_output_tokens: Annotated[int, Field(gt=0)] = 128_000
+    """The most tokens one of the survey's answers may contain, thinking included. The
+    default is the most that the survey's default model gives in one answer. A model
+    that allows fewer needs this lowered to that model's maximum. The spend held against
+    ``max_cost`` counts this many output tokens for each of the survey's requests."""
 
-    request_timeout_seconds: Annotated[float, Field(gt=0)] = 900
-    """How long to wait for one model request before it counts as failed."""
+    request_timeout_seconds: Annotated[float, Field(gt=0)] = 3_600
+    """How long to wait, in seconds, for each part of one of the survey's requests. The
+    survey's requests stream, so this limits each wait for the provider to connect, to
+    take the request or to send the next part of the answer, not the time the whole
+    answer takes. The model sends nothing while it thinks, so one wait can last as long
+    as its thinking."""
 
     verify: bool | None = None
     """Whether a verifier reviews the survey's answer; ``verify`` if unset."""
@@ -538,15 +553,22 @@ class TranslationConfig(BaseModel):
     else the plain versions of translations should leave out. Blank text counts as
     unset."""
 
-    max_output_tokens: Annotated[int, Field(gt=0)] = 32_000
-    """The most tokens one model answer may contain, thinking included."""
+    max_output_tokens: Annotated[int, Field(gt=0)] = 128_000
+    """The most tokens one of translation's answers may contain, thinking included. The
+    default is the most that translation's default model gives in one answer. A model
+    that allows fewer needs this lowered to that model's maximum. The spend held against
+    ``max_cost`` counts this many output tokens for each of translation's requests."""
 
     model: Annotated[str, AfterValidator(_check_model_setting)] | None = None
     """The model for translation, as ``<provider>:<model-id>``; ``model``, or else
     translation's default, if unset."""
 
-    request_timeout_seconds: Annotated[float, Field(gt=0)] = 600
-    """How long to wait for one model request before it counts as failed."""
+    request_timeout_seconds: Annotated[float, Field(gt=0)] = 3_600
+    """How long to wait, in seconds, for each part of one of translation's requests.
+    Translation's requests stream, so this limits each wait for the provider to connect,
+    to take the request or to send the next part of the answer, not the time the whole
+    answer takes. The model sends nothing while it thinks, so one wait can last as long
+    as its thinking."""
 
     verify: bool | None = None
     """Whether a verifier reviews each of translation's answers; ``verify`` if unset."""

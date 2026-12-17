@@ -7,8 +7,8 @@ Cycle: keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec
 
 `Cycle`: `keep-text-styles-and-add-gemini-models-20261216T013851Z-0f64aaec`
 `Mode`: `STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`COMPLETE` `Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`:
+`NONE`
 
 ## Implementation Contract
 
@@ -1749,7 +1749,7 @@ in `src/pydelity/extracting/validators.py`).
 
 ### DEV-020 — The survey, page extraction and translation stream with 128,000 output tokens
 
-`Status`: `PENDING` `Depends On`: `DEV-001` `Acceptance`: `AC-018`
+`Status`: `DONE` `Depends On`: `DEV-001` `Acceptance`: `AC-018`
 
 **Goal**
 
@@ -1789,6 +1789,44 @@ output-token limit; no spending.
 
 The scratch run above; full test suite, doctests, `ruff`, `ty`, `interrogate`,
 and the reference pages in a scratch copy.
+
+Evidence (2026-12-16, working directory the repository root, on `7ffd9d8` plus
+this step's changes to `src/pydelity/config/schemas.py`,
+`src/pydelity/providers/factory.py`, `src/pydelity/assembling/llm.py`,
+`src/pydelity/extracting/llm.py`, `src/pydelity/surveying/llm.py`,
+`examples/config.yaml`, `examples/config.json` and
+`artifacts/decisions_and_backlog.md`).
+
+- Changes: `SurveyConfig`, `ExtractionConfig` and `TranslationConfig` default
+  `max_output_tokens` to 128,000 and `request_timeout_seconds` to 3,600, with
+  docstrings worded as assembly's. `ignore_events` moved from
+  `assembling/llm.py` to `providers/factory.py`. `run_agent` passes it for every
+  step, translation included; the extraction `_run` and the survey `_run_agent`
+  pass it too. Page-break verification (`verifying/llm.py`) is unchanged. Module
+  docstrings of the three runners and `run_agent`'s docstring say every request
+  streams. Both example configs hold the new defaults and comments, which the
+  example-config test needs. In `artifacts/decisions_and_backlog.md`, the rule
+  that kept the earlier steps and translation at 32,000 unstreamed gives the
+  2026-12-16 decision.
+- Stand-in run (`test_scratch_stream_limits.py` in a scratch copy of `tests/` in
+  the session scratchpad, not kept): `pydelity.run` on a blank two-page PDF with
+  `verify` on and `translate_to="fr"`, with `model` set to
+  `anthropic:claude-opus-5-5`, `openai:gpt-6.2-astra` and `google:gemini-4-neon`
+  in turn, no model requests leave the machine. On each provider, the surveyor,
+  the survey verifier, both extractors and page verifiers, the translator and
+  its verifier, and every assembly, schema and projection request stream (Gemini
+  through `:streamGenerateContent`) with 128,000 output tokens and a
+  3,600-second timeout. Both page-break requests are unstreamed with 32,000
+  tokens and 600 seconds. In a copy of the stand-in that also records Gemini's
+  `X-Server-Timeout`, Gemini's streamed requests ask for 3,600; its page-break
+  requests ask for 1,200, PydanticAI's floor for Google's server deadline, as
+  before this step.
+- `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`:
+  610 passed, 5 failed. Each failure asserts the old limits (see Plan Notes).
+  Doctests in `src`: 124 passed, 1 skipped. `ruff check`, `ruff format --check`,
+  `ty check` over `examples scripts src tests`: passed. `interrogate`: 100%.
+- `scripts/generate_reference_docs.py` in a scratch copy, DEV-019 against this
+  step: only `configuration.md` changes, in the six descriptions and defaults.
 
 ---
 
@@ -2082,3 +2120,25 @@ and the reference pages in a scratch copy.
   and the text it is matched with is wrong. A short line split across cells can
   match an unrelated text that shares half its words; the plan does not change
   the matcher.
+- For Tester (DEV-020): five tests assert the limits this step changed, and
+  fail. `test_assembly_requests_stream_with_room_for_the_longest_answer` (both
+  parameters) expects the earlier steps and translation unstreamed at 32,000.
+  `test_an_assembly_answer_cut_off_part_way_is_recorded_and_asked_again_next_run`
+  (both parameters) drops every streamed answer part way, which now stops the
+  survey before the joiner is asked. In
+  `test_the_survey_verifier_s_highest_cost_counts_the_pdf_and_stops_it_unsent`,
+  the survey verifier's highest cost now counts 128,000 output tokens, so the
+  `projected - pdf_usd <= max_cost` margin no longer holds.
+- For Documenter (DEV-020): `guides/configuration.md` lists 32,000 for
+  extraction, the survey and translation; `guides/models-and-providers.md` says
+  only assembly, the domain schema and projection stream and gives the survey's
+  900 seconds. `just docs-reference` brings the new defaults into
+  `configuration.md`.
+- Fourth handoff to Tester, at the end of recovery frame 1 (Architect's, for
+  Tester's F-2 and F-3). DEV-017 to DEV-020 are `DONE` on `7ffd9d8` plus
+  DEV-020's changes, with evidence under each step. Known limitations for Tester
+  and Reviewer: the false `styles_differ` on IMNCI page 27
+  (`imnci_styles_openai`) and page 53 (`imnci_gemini`) above, from the as-built
+  matcher. The unrun checks from the verification report remain, each needing
+  the user's go-ahead for real runs; the design keeps the AC-029 `imnci_gemini`
+  run as made.

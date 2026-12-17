@@ -183,8 +183,13 @@ The user's choices from 2026-11-29 to 2026-12-03:
   (a design choice). Assembly's requests stream, as Anthropic asks for a large
   `max_tokens`, and `advanced.assembly.request_timeout_seconds`, 3,600 by
   default, limits each wait for the next part of an answer rather than the whole
-  answer (design choices). Translation's and the earlier steps' limits stay at
-  32,000, and their requests are not streamed.
+  answer (design choices). The survey, page extraction and translation, their
+  verifiers included, have the same limits as assembly: 128,000 output tokens,
+  streamed requests and a 3,600-second wait by default (2026-12-16). On IMNCI,
+  Gemini at effort `high` passed 32,000 tokens on a translation batch and came
+  close on a page, most of it thinking. Page-break verification keeps 32,000
+  tokens and 600 seconds and does not stream, since each request judges one
+  break.
 - A table cell that spans rows can go on past a page break while the rows beside
   it end there, such as a construct label in a curriculum table (2026-12-02). A
   verdict's `append_rows` or `merge_split_row` piece names each such cell in

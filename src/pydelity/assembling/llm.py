@@ -24,30 +24,25 @@ request of the answer it reviews, then a text part with that answer and the chec
 still fails. Every request ends with a cache point, so retries read all of it from the
 provider's prompt cache. Anthropic requests also cache the instructions, which are the
 same for every request of one kind in a run. Google and OpenAI cache such prefixes
-themselves. Assembly's, the domain schema's and projection's requests stream, since an
-answer may hold up to the step's ``max_output_tokens`` tokens. Translation's do not.
+themselves. Every request streams, since an answer may hold up to the step's
+``max_output_tokens`` tokens.
 """
 
 # Standard Library
-from collections.abc import AsyncIterable, Callable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Literal
 
 # Third Party Library
 from loguru import logger
-from pydantic_ai import Agent, AgentRunResult, RunContext
+from pydantic_ai import Agent, AgentRunResult
 from pydantic_ai.exceptions import (
     ContentFilterError,
     OutputTokenLimitExceeded,
     UnexpectedModelBehavior,
 )
-from pydantic_ai.messages import (
-    AgentStreamEvent,
-    BinaryContent,
-    CachePoint,
-    UserContent,
-)
+from pydantic_ai.messages import BinaryContent, CachePoint, UserContent
 from pydantic_ai.models.anthropic import AnthropicModelSettings
 from pydantic_ai.settings import ModelSettings
 
@@ -123,6 +118,7 @@ from pydelity.errors import (
 )
 from pydelity.extracting.rendering import UprightImage
 from pydelity.extracting.schemas import PageFile
+from pydelity.providers.factory import ignore_events
 from pydelity.providers.ledger_model import LedgerModel
 from pydelity.providers.profiles import ModelChoice, PdfTransport
 from pydelity.providers.uploads import (
@@ -542,27 +538,6 @@ def _decision_content(
         _image(choice=choice, image=later_image),
         prompts.judgments_text,
     ]
-
-
-async def _ignore_events(
-    _context: RunContext[None], events: AsyncIterable[AgentStreamEvent]
-) -> None:
-    """Read a streamed answer's events and drop them.
-
-    Giving `Agent.run` this handler makes PydanticAI stream the run's requests. The
-    answer and its usage come from the whole response once its stream ends, so the
-    events themselves are not needed.
-
-    Parameters
-    ----------
-    _context
-        The agent run's context. It is not used.
-    events
-        The events of the model's streamed response.
-    """
-
-    async for _event in events:
-        pass
 
 
 def _image(*, choice: ModelChoice, image: UprightImage) -> BinaryContent:
@@ -1261,8 +1236,7 @@ async def run_agent[OutputT](
 ) -> AgentRunResult[OutputT]:
     """Run an agent once, turning a failed answer into the step's error.
 
-    Assembly's, the domain schema's and projection's requests stream, since their
-    answers may be long. Translation's do not.
+    Every request streams, since its answer may be long.
 
     Parameters
     ----------
@@ -1302,11 +1276,10 @@ async def run_agent[OutputT](
     """
 
     error_type = _ERROR_TYPES[model.step]
-    handler = None if model.step == "translation" else _ignore_events
     try:
         return await agent.run(
             content,
-            event_stream_handler=handler,
+            event_stream_handler=ignore_events,
             model_settings=_model_settings(model.choice),
         )
     except ProviderError as error:
