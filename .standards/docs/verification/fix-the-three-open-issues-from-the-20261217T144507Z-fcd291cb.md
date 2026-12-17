@@ -6,7 +6,7 @@ Cycle: fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb
 # Verification Report
 
 `Cycle`: `fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb` `Mode`:
-`REVERIFY` `Status`: `BLOCKED` `User Style`: `tony` `Assessment Purpose`:
+`REVERIFY` `Status`: `COMPLETE` `User Style`: `tony` `Assessment Purpose`:
 `FULL` `Assessment Target`: `NONE`
 
 ## Assessed Inputs
@@ -26,9 +26,11 @@ this one describe the first pass and stay as its history.
   (`_join_role_problems` in `check_joins`), `assembling/chains.py`
   (`_piece_problem` skips a piece between two roles) and
   `verifying/verification.py` (`_INSTRUCTIONS_ALLOWANCE_CHARS` 22,000 to 29,000).
-  The first pass's test changes are committed in `89f8cfc`. Tester's changes in
-  this pass are uncommitted: 3 files under `tests/` (215 insertions, 9
-  deletions, diff sha256 `98972e8e15e4`), listed under Scenario Budget.
+  The first pass's test changes are committed in `89f8cfc`. This pass's test
+  changes, 3 files under `tests/` (215 insertions, 9 deletions, diff sha256
+  `98972e8e15e4`, listed under Scenario Budget), were committed by the user in
+  `9acdeb8`, unchanged. The user then committed the regenerated reference pages
+  in `799be6c`. Assessed HEAD: `799be6c`, whose `src/` equals `db90d62`.
 - Reason: Developer's `RESUME` after the `ARCHITECTURE` correction. Same session
   limits as the first pass. Tester restores Suspended Assignment 1.
 
@@ -61,6 +63,10 @@ First pass:
 
 ## Acceptance Evidence
 
+Superseded: the first acceptance run (`machakos_county_2026_cfsp_fixes`, on
+`537863f`) was the evidence for AC-019 to AC-023 before Decision 4. The new run
+replaces it; its findings stay under Open Findings as history.
+
 Test paths are under `tests/pydelity/`. "Gemini end-to-end" is
 `assembling/test_assembly.py::test_caption_links_and_level_changes_run_end_to_end_on_a_gemini_model`.
 
@@ -86,14 +92,13 @@ Test paths are under `tests/pydelity/`. "Gemini end-to-end" is
 | AC-016 | Gemini end-to-end; `providers/test_ledger_model.py::test_every_step_and_its_verifier_run_on_a_gemini_model_at_its_thinking_level`; OpenAI: `extracting/test_extraction.py::test_each_page_request_sends_its_page_between_its_neighbors_and_own_instructions`, `verifying/test_verification.py::test_the_step_s_instructions_reach_only_its_requests_and_rerun_only_it`, `assembling/test_assembly.py::test_every_request_but_page_breaks_streams_with_room_for_the_longest_answer`; Anthropic: every other test; schema inspection | VERIFIED: every changed request runs on each provider with the new fields. Inspection: `caption_of_page`, `caption_links`, `CaptionLink` and `level_change` have no pattern, bound or default, are required, and `OpenAIJsonSchemaTransformer(strict=True)` finds both answer schemas strict-compatible. The stand-in does not check request schemas, so this rests on the inspection. |
 | AC-017 | `report/test_html.py::test_report_shows_caption_links_and_level_changes_across_breaks` | VERIFIED: the flagged item's line, the break card's caption link and box labels, `Level change`, the cross-break link in the same form as an on-page one, and shifted entry levels. |
 | AC-018 | `just test` and `just lint` commands under Execution Evidence | VERIFIED on 3.13 and 3.14; coverage 95%, `coverage_badge.svg` current (95%, unchanged). |
-| AC-019 | User's runs `20261217T193659Z-0c13a2e7` and `20261217T205823Z-c2e1d659`, `run.json`, `cost.jsonl` | VERIFIED: the output folder holds a `completed` run of all 146 pages with the earlier run's settings, no warnings and no unpriced requests; it records $60.30 (earlier $57.53). The first invocation ran survey to assembly and stopped in the schema step; the second reused those steps and ran schema and projection. |
-| AC-020 | `document.json` outline, Tester inspection | VERIFIED: Annex I to III (106 to 108) and Annex VI, VI and VIII (123 to 125) are top-level nodes, the same level as Annex IV; "ii. Development Expenditure" (113) is under Annex IV and "Development Expenditure" (118) under Annex V; the contents entries for Annex I to III are no longer unmatched (earlier: unmatched as captions). |
-| AC-021 | `document.json`, `schema_notes.json`, `domain.json`, Tester inspection; the user's review | VERIFIED: in `document.json` the tables at 106, 107 and 108 sit under their own annex and the table at 118 under "Development Expenditure" (earlier under "4.5 Adherence to Fiscal Responsibilities" and "i. Recurrent Expenditure"); in `schema_notes.json` Annex I to III map to `/properties/chapters/items`, like Annex IV to VIII, and "Development Expenditure" (118) to a subsection of Annex V, like Annex IV's sub-titles, so their tables go with their own annex or sub-title (earlier, Annex I to III were not sections and their tables went with 4.5). in `domain.json` each of Annex I to III is a chapter holding its own table, "4.5 Adherence to Fiscal Responsibilities" holds no table (earlier it ended with all three), and Annex V's "i. Recurrent Expenditure" and "Development Expenditure" hold one table each (earlier both under "i. Recurrent Expenditure"). The user confirmed the placements on review. |
-| AC-022 | `document.json`, Tester inspection | VERIFIED: caption `u-p0017-005` ("Figure 2: East Africa Growth Projections") has `caption_of` `["u-p0018-001"]`, the chart that opens index 18 (earlier no link, role `other`). |
-| AC-023 | `document.json`, Tester inspection | VERIFIED: list unit `u-p0009-008` holds entry 10 (index 9) at level 0 and i. to iv. (index 10) at level 1. |
-| AC-019 to AC-024 after Decision 4 | A new acceptance run with `db90d62` in `pydelity-output/machakos_county_2026_cfsp_fixes2/` | BLOCKED on the user's run: the user chose to reuse the survey and page files of `machakos_county_2026_cfsp_fixes` (2026-12-17). Tester seeded the new folder with them. The run made on `537863f` stays the evidence for AC-019 to AC-023 until the new run replaces it. |
-| AC-024 | The user's review; Tester comparison under Open Findings | BLOCKED: on review the user counts only the break 74-75 regression as worse and accepts every other change listed under Open Findings. The regression went to Architect and is corrected by Decision 4 and DEV-008; AC-024 needs the new run and the user's acceptance of it. |
-| AC-032 | `just docs-reference` output | PENDING (Documenter): the generator already writes `caption_of_page`, `caption_links`, `level_change` and the `caption_links` check into 9 reference pages; Documenter must commit them and update the guides. |
+| AC-019 | Run `20261217T230935Z-b51c3b42` in `pydelity-output/machakos_county_2026_cfsp_fixes2/`, `run.json`, `cost.jsonl` | VERIFIED: `completed`, all 146 pages, on `db90d62` source (unchanged through `799be6c`), the earlier run's settings with this folder, no warnings, no unpriced requests. Survey and page extraction `reused` from the seeded files (as the user chose), page breaks to projection `completed`; it records $36.26 (page breaks $11.86, assembly $10.03, schema $3.55, projection $10.83). The reused steps cost $19.99 in `machakos_county_2026_cfsp_fixes`. |
+| AC-020 | `document.json` outline of the new run, Tester inspection | VERIFIED: Annex I to III (106 to 108) and Annex VI, VI and VIII (123 to 125) are top-level nodes like Annex IV; "ii. Development Expenditure" (113) is under Annex IV and "Development Expenditure" (118) under Annex V; no `contents_unmatched` issue names an annex. |
+| AC-021 | New run's `document.json`, `schema_notes.json`, `domain.json`, Tester inspection; the user's review | VERIFIED, and the user accepted the run on review (2026-12-17): in `document.json` the tables at 106, 107 and 108 end their `section_path` at their own annex and the table at 118 at "Development Expenditure"; no table sits under 4.5. `schema_notes.json` maps every section, the annexes and sub-titles included, to `/properties/document_sections/items`, a flat list (see Open Findings). In `domain.json` Annex I to III each hold one table (31, 45 and 106 rows), "4.5 Adherence to Fiscal Responsibilities" holds none, and Annex V's "i. Recurrent Expenditure" and "Development Expenditure" hold one table each (123 and 98 rows). |
+| AC-022 | New run's `document.json`, Tester inspection | VERIFIED: caption `u-p0017-005` ("Figure 2: East Africa Growth Projections") has `caption_of` `["u-p0018-001"]`, the chart that opens index 18. |
+| AC-023 | New run's `document.json`, Tester inspection | VERIFIED: list unit `u-p0009-008` (indexes 9 and 10) holds entry 10 at level 0 and i. to iv. at level 1. |
+| AC-024 | The user's review of the new run; Tester comparison under Open Findings | VERIFIED: the user accepted the run on review (2026-12-17), with the differences listed under Open Findings (flat `document_sections` schema, the index 53 node, the "Vision" and "Mission" nodes). Break 74-75 is fixed in every output, and Tester found no other heading, caption, list or section change caused by this cycle. |
+| AC-032 | `just docs-reference` output; commit `799be6c` | PENDING (Documenter): the generator writes `caption_of_page`, `caption_links`, `level_change`, the `caption_links` check and the role rule into 9 reference pages. The user committed them in `799be6c`, and the generator and prettier step at HEAD change nothing. Documenter must check them against the guides and update the guides. |
 | AC-026 | `artifacts/decisions_and_backlog.md` | PENDING (Documenter): remove the three open issues, record the lasting decisions, list postponed work. |
 
 ## Scenario Budget
@@ -177,6 +182,10 @@ uncommitted test changes:
   `_INSTRUCTIONS_ALLOWANCE_CHARS`, 29,000, is above every one, and its comment
   gives the largest. Estimate tests pass in the runs above.
 
+- Reference pages at HEAD `799be6c` (2026-12-17, after the user's run):
+  `generate_reference_docs.py` then the prettier step: exit 0, no file
+  changed, so the committed pages are the generator's output.
+
 First pass. All commands ran in the repository root on 2026-12-17, on `537863f` plus the
 test changes above.
 
@@ -228,6 +237,49 @@ Limits: the stand-in provider does not validate request schemas; the
 
 ## Open Findings and Dependencies
 
+- New acceptance run check (Tester inspection, 2026-12-17, against
+  `machakos_county_2026_cfsp_fixes` and the earlier run
+  `machakos_county_2026_cfsp`):
+  - Page breaks: only break 74-75 changed. It now has no piece and `continues`
+    false. Its reason says the heading is complete and a heading carries on
+    only into another heading, so the list follows it in reading order. No check
+    failed and nothing went back, so the `Roles.` rule alone settled it; the
+    `joins` check had nothing to catch. 87 breaks continue (earlier 88).
+    Breaks 81-82 and 84-85 again went back once and kept the non-strict
+    `caption_links` issue, as in the first acceptance run.
+  - `document.json`: 562 units (first acceptance run 561). Unit
+    `u-p0074-010` is now a heading unit and outline node, and `u-p0075-001`
+    is its own list of bullets at level 0 with that heading at the end of its
+    `section_path`. Every other unit keeps its kind, role, pages, joins, entry
+    levels and caption links. The other section path changes come only from
+    outline nodes the outline model added.
+  - Outline: 156 nodes (earlier run 150, first acceptance run 139). Against
+    the earlier run, no node is lost. Added: the annex titles and sub-title
+    (AC-020), "RE: 2026 COUNTY FISCAL STRATEGY PAPER (CFSP)" (accepted on the
+    first review), and "Over the medium term , the department will implement
+    the following programs" (index 53, under "Public Works"). The earlier run
+    left that heading out, so its list now sits under it. The 15 "Vision" and
+    "Mission" labels are nodes again, as in the earlier run (the first
+    acceptance run left them out). `heading_left_out`: 6 (earlier 5): the title
+    page lines and the theme line accepted on the first review.
+  - `schema_notes.json`: no issues, every check passed on the first try, 156
+    sections. The schema model chose a flat `document_sections` array: each
+    record holds a heading and only the content printed directly under it,
+    with no nesting (both earlier runs nested chapters and subsections).
+    Numbered headings keep their numbers, but in `domain.json` an unnumbered
+    sub-title, such as "Development Expenditure" (118) or "Vision", no longer
+    shows which section it belongs to. `document.json`'s outline keeps the
+    nesting. Annex VI, VII (printed "VI") and VIII get their own typed
+    properties, and the cover letter and title page get their own (as in the
+    first acceptance run). The schema step is unchanged in this cycle.
+  - `domain.json`: no issues, no coverage conflicts, no verbatim retries, 22
+    projection answers. Under "Strategic Priorities for FY 2026/2027 and the
+    Medium Term" (3.1.8), i) to vii) are each a section with its own list, as
+    in the earlier run. Paragraph 10 is a numbered paragraph followed by its
+    sub-list i. to iv. at level 1 (first acceptance run: one list; earlier run:
+    two lists at level 0). Figure 2 is one figure block with its caption and
+    source note. Annex VIII has 449 rows, as before. "122" no longer appears in
+    Annex VI.
 - Reverification, 2026-12-17: the user raised the budget for the role-rule
   scenarios and chose to reuse the survey and page files for the new run.
   Tester made `pydelity-output/machakos_county_2026_cfsp_fixes2/` (git-ignored)
@@ -384,14 +436,17 @@ Limits: the stand-in provider does not validate request schemas; the
 
 ## Resume or Handoff
 
-Recovery frame 1 is closed and Suspended Assignment 1 (`FULL`, target `NONE`)
-is restored. Decision 4's tests, the full checks on 3.13 and 3.14 and the
-allowance measurement are done (Execution Evidence). Next action: after the
-user's run in `pydelity-output/machakos_county_2026_cfsp_fixes2/`, check that
-it completed and reused the survey and page files, inspect break 74-75, the
-outline under sector 3.1.8, and AC-020 to AC-023 in the new outputs, compare
-with `machakos_county_2026_cfsp_fixes` for AC-024, get the user's acceptance,
-then apply the full gate and hand off to Reviewer (IMPLEMENTATION).
+Testing is complete (full gate, 2026-12-17). Recovery frame 1 is closed and
+Suspended Assignment 1 (`FULL`, target `NONE`) was restored and finished. Every
+current condition is VERIFIED on `799be6c` (`src/` as `db90d62`) and the
+acceptance run in `pydelity-output/machakos_county_2026_cfsp_fixes2/`, except
+AC-032 and AC-026, which are pending Documenter with the evidence named in
+Acceptance Evidence. Developer's `COMPLETE` plan (DEV-001 to DEV-008) was checked
+against the design, the source and the tests. No implementation, upstream or
+verification defect is open. Hand-off: Reviewer, review kind `IMPLEMENTATION`.
+The reviewer can rebuild the evidence from the commands under Execution
+Evidence, the comparison scripts' results under Open Findings, and the two
+acceptance run folders (git-ignored, on this machine only).
 
 Earlier: Tester's assessment was suspended for an `ARCHITECTURE` correction. Every
 current condition is VERIFIED except AC-024 (blocked on the correction, a new
