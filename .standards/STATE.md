@@ -12,8 +12,11 @@
 `.standards/docs/scope/fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb.md`
 `Architecture`:
 `.standards/docs/specs/fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb.md`
-`Development`: `NONE` `PromotionReason`: `NONE` `AuditTarget`: `NONE`
-`BlockedOn`: `NONE` `PendingVerificationCadence`: `NONE`
+`Development`:
+`.standards/docs/development/fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb.md`
+`PromotionReason`: `NONE` `AuditTarget`: `NONE` `BlockedOn`:
+`Continue with DEV-002 (page extraction flags a caption whose item is on the page before or after)?`
+`PendingVerificationCadence`: `NONE`
 
 `BaselineReconciliation`: `NONE`
 

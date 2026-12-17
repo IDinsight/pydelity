@@ -134,8 +134,10 @@ bookmarks show."""
 # The rules the outline's answer follows, after what the request gets.
 _OUTLINE_RULES = """\
 Left out. List in left_out, with a reason, each heading unit that heads no section of \
-the document, such as the title of a box, a table or a figure. Every heading unit \
-goes in nodes or in left_out, once.
+the document, such as the title of a box, or the title of a table or figure inside a \
+section. A heading unit that titles a section of the document goes in nodes, even when \
+all its section holds is the one table or figure it names. Every heading unit goes in \
+nodes or in left_out, once.
 
 Unmatched. List in unmatched, with a reason, each entry of the contents pages and \
 each bookmark that matches no heading in nodes. Name a contents-page unit by its ID, \

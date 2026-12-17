@@ -146,7 +146,12 @@ table or figure printed in parts, such as a table split into two blocks or a fig
 made of several pictures, list the ref of each part, in reading order. Tell a caption \
 from a heading by what it does, not by how it looks. A line that names a specific \
 nearby item is a caption even when it is bold, centered or numbered; a line that \
-organizes the page's content is a heading.
+organizes the page's content is a heading. A line that titles a section of the \
+document, one that takes its place in the document's run of sections beside or under \
+other headings, is a heading even when all its section holds is one table or figure \
+and the line names it. Such a heading sets caption_of to null. A line that only names \
+a nearby item inside a section, such as a numbered table or figure title or a source \
+line, is a caption.
 
 Page furniture. Running headers and footers, page numbers and other content that \
 repeats from page to page to frame the content are items with role \
@@ -505,8 +510,8 @@ edges and in the margins.
 4. Merged or split items: two items run together as one, or one item cut into \
 several.
 5. Kinds, roles and labels: a table given as a figure, text or a container, a \
-container given as a table, a caption given as a heading, page furniture given as \
-content, and the like; labels that do not fit.
+container given as a table, a caption given as a heading, a section title given as a \
+caption, page furniture given as content, and the like; labels that do not fit.
 6. Reading order: items out of the order a reader reads the page in, for its writing \
 direction and layout.
 7. Tables: rows or columns missing or merged, a grid read as a single column, wrong \

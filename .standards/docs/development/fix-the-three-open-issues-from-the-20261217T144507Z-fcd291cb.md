@@ -1,0 +1,394 @@
+<!-- STANDARDS
+Artifact: DEVELOPMENT
+Cycle: fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb
+-->
+
+# Development Plan
+
+`Cycle`: `fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb` `Mode`:
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
+`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
+`Current Increment`: `NONE`
+
+## Implementation Contract
+
+- `Scope`:
+  `.standards/docs/scope/fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb.md`
+- `Architecture`:
+  `.standards/docs/specs/fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb.md`
+- `Request`: Fix the three open issues from the Machakos county run: a section
+  title that names its table or figure is labeled a heading and heads its own
+  section; a caption links to its table or figure across a page break; a nested
+  list keeps its depth across a page break.
+
+## Build Steps
+
+### DEV-001 — A section title that names its table or figure heads its own section
+
+`Status`: `DONE` `Depends On`: `NONE` `Acceptance`: `AC-001`, `AC-002`,
+`AC-003`, `AC-004`
+
+**Goal**
+
+Page extraction labels a line that titles a section and names the one table or
+figure under it as a heading, and the outline makes that heading a node, so the
+table or figure gets a `section_path` that ends at it (Decision 1).
+
+**Affected Area**
+
+- `src/pydelity/extracting/prompts.py`: the `Captions.` paragraph of
+  `_RULES_LAST` gains the heading sentence and keeps the caption rule for a line
+  that only names a nearby item; `_review` point 5 adds "a section title given
+  as a caption".
+- `src/pydelity/assembling/prompts.py`: the `Left out.` rule of `_OUTLINE_RULES`
+  says a heading unit that titles a section is a node even when its section
+  holds only the table or figure it names.
+- `src/pydelity/extracting/extraction.py`: `_EXTRACTOR_ALLOWANCE_CHARS` and
+  `_VERIFIER_ALLOWANCE_CHARS` only if the measured request sizes pass them.
+
+**Expected Outcome**
+
+Both page prompts (extractor and verifier, through `_rules`) and the outline's
+instructions hold the new wording, which names no document type, language,
+script or printed word. `check_headings`, `section_paths`, the evidence pack and
+projection's windows are unchanged. Run: a scratch script prints the changed
+paragraphs from the extractor's, verifier's and outline's instructions, then
+runs the fixture PDF `tests/fixtures/pdfs/irs_form_1040a_1965_scan.pdf` through
+assembly on the stand-in provider with scratch answers in which a heading names
+the table under it and the outline makes it a node, and prints that table unit's
+`section_path`. No spending.
+
+**Self-Check**
+
+The scratch run above; `ruff check`, `ruff format --check`, `ty check`,
+`interrogate`, the doctests in `src`; the request sizes against the allowances;
+the full test suite (expect the same results as before, since no answer class
+changes).
+
+Evidence (2026-12-17, working directory the repository root, on `35cc3d2` plus
+this step's changes to `src/pydelity/extracting/prompts.py` and
+`src/pydelity/assembling/prompts.py`; the editable install links to `src`).
+
+- Changes: the `Captions.` paragraph of `_RULES_LAST` adds that a line that
+  titles a section of the document, in its run of sections beside or under other
+  headings, is a heading even when all its section holds is one table or figure
+  it names, that such a heading sets `caption_of` to null, and that a line that
+  only names a nearby item inside a section, such as a numbered table or figure
+  title or a source line, is a caption. `_review` point 5 adds "a section title
+  given as a caption". `_OUTLINE_RULES`' `Left out.` rule gives "the title of a
+  table or figure inside a section" as its example and puts a heading unit that
+  titles a section in nodes even when its section holds only the table or figure
+  it names. Both outline forms share `_OUTLINE_RULES`.
+- Scratch run (`dev001_section_titles.py` in the session scratchpad, the
+  stand-in with the fixture answers for `irs_form_1040a_1965_scan.pdf`,
+  `document_only`, no spending): prints the new paragraphs from `_RULES_LAST`
+  (both page models get it through `_rules`), the verifier's point 5 and the
+  outline's `Left out.` rule in both forms. With page 1's title "14. DEPENDENTS
+  OTHER THAN THOSE CLAIMED IN ITEM 13." given as a caption of its table, as in
+  the Machakos run, the outline has one node and the table `u-p0001-006` has
+  `section_path` `["u-p0000-001"]`. With the title a heading that the outline
+  makes a node, the table has `["u-p0000-001", "u-p0001-005"]`, ending at its
+  title. Run before the change, the two runs gave the same units and paths.
+- Request sizes on the stand-in (Anthropic, fixture profile, no spelling guide):
+  extractor 19,057 characters, under `_EXTRACTOR_ALLOWANCE_CHARS` (24,000);
+  verifier 22,776 without the extraction it reviews, under
+  `_VERIFIER_ALLOWANCE_CHARS` (28,000). Allowances unchanged.
+- `ruff check` and `ruff format --check` over `examples scripts src tests`,
+  `ty check examples scripts src tests`, `interrogate src` (100%): passed.
+- `.venv/bin/python -m pytest -q --numprocesses auto -p no:cacheprovider`: 619
+  passed, 71 warnings, as on `35cc3d2` before the change. Doctests
+  (`pytest --doctest-modules src`): 124 passed, 1 skipped.
+
+---
+
+### DEV-002 — Page extraction flags a caption whose table or figure is on the page before or after
+
+`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-005`
+
+**Goal**
+
+A caption can say its item is on the neighboring page with `caption_of_page`,
+and page extraction's checks accept that (Decision 2, page extraction part).
+
+**Affected Area**
+
+- `src/pydelity/extracting/schemas.py`: `caption_of_page`
+  (`Literal["before", "after"] | None`, required, no default) on `AnswerItem`
+  and `Item`, after `caption_of`.
+- `src/pydelity/extracting/prompts.py`: the role line for captions and the
+  `Captions.` paragraph say when to set it, and that such a caption leaves
+  `caption_of` null or lists only the items it also names on its own page.
+- `src/pydelity/extracting/extraction.py`: `_item` copies the value to the page
+  file, kept on a caption only, as `caption_of` is.
+- `src/pydelity/extracting/validators.py`: `check_captions` and
+  `_caption_problems`. A non-caption that sets `caption_of_page` is a strict
+  failure. A caption with neither `caption_of` items nor `caption_of_page` is
+  the existing non-strict failure, and its message names both fields. A caption
+  with only `caption_of_page` passes.
+- The allowances in `extraction.py` if the measured sizes pass them.
+
+**Expected Outcome**
+
+A page answer whose caption sets `caption_of_page` `after` and `caption_of` null
+gives a page file with that flag and no `captions` failure; a body item that
+sets it gives a strict `captions` failure. Run: a scratch script runs page
+extraction on the fixture PDF against the stand-in, with a scratch copy of the
+fixture page answers that gives every item the new field and one caption the
+flag, on `openai:gpt-6.2-astra`, `anthropic:claude-opus-5-5` and
+`google:gemini-4-neon`, and prints the caption items of each page file and the
+`captions` check results; with `check_retries` 0, a body item with the flag
+gives the strict failure. No spending.
+
+**Self-Check**
+
+The scratch runs above; `ruff`, `ty`, `interrogate`, the doctests in `src`; the
+full test suite, where tests that use the canned page answers or build answers
+and page files by hand fail until Tester gives them the new field, and the same
+suite in a scratch copy of `tests/` whose canned page answers set
+`caption_of_page` to null; the reference page generator in a scratch copy.
+
+---
+
+### DEV-003 — Page-break verdicts link a caption to its table or figure across the break
+
+`Status`: `PENDING` `Depends On`: `DEV-002` `Acceptance`: `AC-008`, `AC-009`,
+`AC-006`, `AC-007`
+
+**Goal**
+
+The judge, the verifier and assembly's decision model can give caption links,
+and code checks and compares them (Decision 2, page-break part).
+
+**Affected Area**
+
+- `src/pydelity/verifying/schemas.py`: `CaptionLink` (`caption`, `items`) and
+  `BreakVerdict.caption_links`.
+- `src/pydelity/verifying/prompts.py`: the `Captions across the break.`
+  paragraph in `VERDICT_RULES`; `item_line` adds `caption_of_page`, which the
+  chain request's item lines then also show.
+- `src/pydelity/verifying/validators.py`: `check_caption_links`, registered as
+  `caption_links` in `CHECKS` after `joins`, with the strict and non-strict
+  failures of Decision 2; `compare_verdicts` compares links before its early
+  returns, pairing them by caption ID (`field: "caption_links"`).
+- `src/pydelity/review.py`: `caption_links` in `BreakCheckName` after `joins`.
+- `src/pydelity/verifying/verification.py`: `no_content` verdicts get empty
+  links; `_INSTRUCTIONS_ALLOWANCE_CHARS` if the measured size passes it.
+- `src/pydelity/report/html.py`: the doctest that builds a `BreakVerdict` gets
+  the new field so the doctests still run.
+
+**Expected Outcome**
+
+A verdict that links a caption ending the earlier page to a figure opening the
+later page passes every check; a link to an item on the caption's own page, a
+caption that is not a caption, an item that is not a table or figure, or a
+caption in two links fails strictly; a link whose caption's flag does not point
+across the break, and a flagged caption no link names, fail non-strictly. Two
+verdicts that differ only in links give a `verdicts_differ` difference even when
+neither continues. Run: a scratch script runs the checks and the comparison on
+hand-built verdicts against two scratch page files and prints the failures, then
+runs page-break verification on the fixture PDF against the stand-in with a
+scratch break answer holding a link, on the three providers, and prints the
+verdict file's links and checks. No spending.
+
+**Self-Check**
+
+The scratch runs above; `ruff`, `ty`, `interrogate`, the doctests in `src`; the
+full test suite and the scratch copy of `tests/` with the canned break answers
+also given empty `caption_links`; the reference page generator in a scratch copy
+(`page-break-checks.md` lists `caption_links`).
+
+---
+
+### DEV-004 — Page-break verdicts give the depth change of a new list entry
+
+`Status`: `PENDING` `Depends On`: `NONE` `Acceptance`: `AC-014`, `AC-030`,
+`AC-031`
+
+**Goal**
+
+A `new_entry` piece states how many levels deeper the later page's first entry
+sits, and code checks and compares it (Decision 3, page-break part).
+
+**Affected Area**
+
+- `src/pydelity/verifying/schemas.py`: `ContinuingPiece.level_change`
+  (`int | None`, no bounds) and the `Join` comment.
+- `src/pydelity/verifying/prompts.py`: the `new_entry` bullet sets
+  `level_change`; a `Nested lists.` paragraph on page-local levels, a sub-list
+  under a lead-in (level change 1), entries after the break keeping the depth of
+  the list they continue, and `continue_entry` keeping the entry's depth.
+- `src/pydelity/verifying/validators.py`: `level_change` in `_JOIN_ONLY_FIELDS`
+  and `_JOIN_FIELDS["new_entry"]`; a `new_entry` rule in `_JOIN_RULES` that
+  fails a value above 1 strictly and a value below minus the earlier end's depth
+  non-strictly, unless the earlier item is the first item of its page that is
+  not page furniture; `_pair_differences` compares `level_change`
+  (`field: "level_change"`).
+- `src/pydelity/report/html.py`: the doctest's `ContinuingPiece` gets the new
+  field.
+
+**Expected Outcome**
+
+On scratch page files shaped like Machakos pages 9 and 10 (a list whose last
+entry ends with a lead-in, then a list of four entries at level 0), a
+`new_entry` with `level_change` 1 passes `joins`; null on `new_entry` or a value
+on another join fails strictly; 2 fails strictly; -3 after an entry at level 1
+fails non-strictly, and passes when that list opens its page. Paired pieces that
+differ only in `level_change` give a `verdicts_differ` difference. Run: a
+scratch script that prints these check and comparison results. No spending.
+
+**Self-Check**
+
+The scratch run above; a stand-in page-break run on the three providers with a
+scratch break answer holding a `new_entry` piece; `ruff`, `ty`, `interrogate`,
+the doctests in `src`; the full test suite and the scratch copy of `tests/` with
+the canned break answers also given `level_change`; the reference page generator
+in a scratch copy.
+
+---
+
+### DEV-005 — document.json links a caption to its table or figure across a page break
+
+`Status`: `PENDING` `Depends On`: `DEV-003` `Acceptance`: `AC-006`, `AC-007`,
+`AC-009`, `AC-010`
+
+**Goal**
+
+Assembly keeps each caption link it can apply and adds the linked units to the
+caption unit's `caption_of`, in either direction, without moving or joining
+anything (Decision 2, assembly part).
+
+**Affected Area**
+
+- `src/pydelity/assembling/chains.py`: `BreakLinks` holds the kept links;
+  `apply_verdict` keeps a link only when every strict rule holds and lists any
+  other as `verdict_not_applied`; `link_captions` takes the links and gives the
+  caption's unit the units of the linked items after those from its first item's
+  `caption_of`, each once. `find_chains` does not see links.
+- `src/pydelity/assembling/assembly.py`: passes the links to `link_captions`.
+- `src/pydelity/assembling/schemas.py`: the `Unit.caption_of` docstring covers
+  links across a break.
+
+**Expected Outcome**
+
+With a caption ending page 0 linked to a table opening page 1, and on another
+run a figure ending page 0 linked to a source line opening page 1,
+`document.json` gives the caption's unit a `caption_of` naming the other unit;
+units, pieces, text, reading order and `section_path` are as without the link; a
+link that names a page-furniture item is skipped with `verdict_not_applied`;
+projection's window lines show the link as they show an on-page one. Run: a
+scratch script runs the fixture PDF through projection on the stand-in with
+scratch page, break and assembly answers and prints the caption units, the
+skipped-link issue and the window line. No spending.
+
+**Self-Check**
+
+The scratch runs above; `ruff`, `ty`, `interrogate`, the doctests in `src`; the
+full test suite and the scratch copy of `tests/`; the reference page generator
+in a scratch copy.
+
+---
+
+### DEV-006 — Assembly keeps a nested list's depth across page breaks
+
+`Status`: `PENDING` `Depends On`: `DEV-004` `Acceptance`: `AC-011`, `AC-027`,
+`AC-028`, `AC-029`, `AC-013`, `AC-031`
+
+**Goal**
+
+Assembly gives each list item a level shift from the kept `new_entry` and
+`continue_entry` pieces, in break order, and builds each entry at its page level
+plus its item's shift (Decision 3, assembly part).
+
+**Affected Area**
+
+- `src/pydelity/assembling/chains.py`: a function that computes each list item's
+  shift from the links in break order with the formulas of Decision 3, leaving
+  shift 0 and adding a `verdict_not_applied` issue to the break when a level
+  change above 1 or a shift below level 0 cannot apply; `ChainContext` carries
+  its items' shifts; `_answer_entry` adds the first source's shift. Marker and
+  text still come from the sources.
+- `src/pydelity/assembling/assembly.py`: computes the shifts after every
+  `apply_verdict` and before `chain_context`.
+- `src/pydelity/assembling/prompts.py`: `_break_text` adds each piece's
+  `level_change`; the chain prompt's `Slots.` sentence says the program sets an
+  entry's level from its first source and the depth changes.
+- `src/pydelity/assembling/schemas.py`: the `UnitEntry.level` docstring.
+
+**Expected Outcome**
+
+On a three-page scratch PDF made from a fixture PDF (scratch only), with scratch
+answers where entry 10 ends page 0 with a lead-in, its sub-list i. to iv. opens
+page 1 at level 0 followed by entry 11, and the sub-list's entry v. opens page
+2: `document.json` holds one list unit with i. to iv. at level 1, entry 11 at
+level 0 and v. at level 1, each with the marker and text of its page file; a
+`new_entry` with `level_change` 0 between same-level lists keeps page levels; a
+`level_change` of 2 is listed as `verdict_not_applied` and keeps page levels.
+Run: a scratch script runs assembly on the stand-in and prints the entries and
+issues. No spending.
+
+**Self-Check**
+
+The scratch runs above; `ruff`, `ty`, `interrogate`, the doctests in `src`; the
+full test suite and the scratch copy of `tests/`; the reference page generator
+in a scratch copy.
+
+---
+
+### DEV-007 — report.html shows cross-page caption flags, caption links and depth changes
+
+`Status`: `PENDING` `Depends On`: `DEV-002`, `DEV-005`, `DEV-006` `Acceptance`:
+`AC-017`
+
+**Goal**
+
+The report shows an item's `caption_of_page`, a break card's caption links under
+their own heading and each piece's `level_change`, and units show cross-break
+links and shifted levels as they show on-page ones.
+
+**Affected Area**
+
+`src/pydelity/report/html.py`: the item meta, the break card and the piece
+display.
+
+**Expected Outcome**
+
+`report.html` builds from the scratch output folders of DEV-005 and DEV-006 and
+shows the flag on the caption item, the link in the break card, the piece's
+level change, the caption unit's `caption_of` and the shifted entry levels. Run:
+build the report from those folders and open it. No spending.
+
+**Self-Check**
+
+The report build above; `ruff`, `ty`, `interrogate`, the doctests in `src`; the
+full test suite and the scratch copy of `tests/`; before the handoff, `ruff`,
+`ty`, `interrogate` and the doctests on Python 3.13 and 3.14.
+
+---
+
+## Plan Notes
+
+- Names. The plan's approval covers these names from the technical design, each
+  created in the step shown: `caption_of_page` on `AnswerItem` and `Item`
+  (DEV-002); `CaptionLink` with `caption` and `items`, `BreakVerdict`'s
+  `caption_links`, the `caption_links` check in `BreakCheckName` and the
+  `caption_links` field of a `verdicts_differ` difference (DEV-003);
+  `ContinuingPiece`'s `level_change` and the `level_change` field of a
+  `verdicts_differ` difference (DEV-004). No setting, file, folder, hint or
+  review issue is added. Private code names, such as the function that computes
+  shifts, are local choices.
+- Tests and canned answers are Tester's. From DEV-002 on, tests that use the
+  canned answers in `tests/fixtures/` or build answers, page files or verdicts
+  by hand fail until Tester gives them the new fields. Each step records the
+  full suite's results and those of a scratch copy of `tests/` whose canned
+  answers get the new fields as null or empty, naming any failure that is not a
+  missing field. `examples/` and `scripts/` are updated with the step that
+  breaks them.
+- The generated reference pages are rebuilt in a scratch copy as a self-check.
+  Documenter regenerates and commits them with the guides (`AC-032`), and Tester
+  commits the coverage badge (`AC-018`), as in the previous cycle.
+- The Machakos acceptance run (`AC-019` to `AC-024`) is not a Developer step. It
+  needs the user's go-ahead and records its spend.
+- Steps run in numeric order. DEV-001 and DEV-002 edit the same paragraph, and
+  DEV-003 and DEV-004 the same files.
+- Project references loaded: `NONE` (`.standards/project-references/developer/`
+  does not exist).
