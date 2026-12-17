@@ -6,9 +6,8 @@ Cycle: fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb
 # Development Plan
 
 `Cycle`: `fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb` `Mode`:
-`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`:
-`IN_PROGRESS` `Verification Cadence`: `AFTER_IMPLEMENTATION`
-`Current Increment`: `NONE`
+`STEPWISE` `User Style`: `tony` `User Style Locked`: `true` `Status`: `COMPLETE`
+`Verification Cadence`: `AFTER_IMPLEMENTATION` `Current Increment`: `NONE`
 
 ## Implementation Contract
 
@@ -617,7 +616,7 @@ Evidence (2026-12-17, working directory the repository root, on `5d0a2f2`
 
 ### DEV-007 — report.html shows cross-page caption flags, caption links and depth changes
 
-`Status`: `PENDING` `Depends On`: `DEV-002`, `DEV-005`, `DEV-006` `Acceptance`:
+`Status`: `DONE` `Depends On`: `DEV-002`, `DEV-005`, `DEV-006` `Acceptance`:
 `AC-017`
 
 **Goal**
@@ -643,6 +642,58 @@ build the report from those folders and open it. No spending.
 The report build above; `ruff`, `ty`, `interrogate`, the doctests in `src`; the
 full test suite and the scratch copy of `tests/`; before the handoff, `ruff`,
 `ty`, `interrogate` and the doctests on Python 3.13 and 3.14.
+
+**Evidence**
+
+Evidence (2026-12-17, working directory the repository root, on `09a8b83`
+(DEV-006) plus this step's change, not committed).
+
+- Changes, all in `report/html.py`: an item's meta adds "caption of a table or
+  figure on the page before" (or "after") when `caption_of_page` is set. A break
+  card lists `caption link N: CAPTION on page X names ITEMS on page Y` under a
+  "Caption links" heading, between "Boxes in two forms" and "Reason" ("None."
+  when the verdict has none), and its figure caption mentions caption links.
+  `_break_labels` takes the earlier page's item IDs and boxes a link's caption
+  and its items, on whichever page each is, with "caption link N". A piece shows
+  a "Level change" line when `level_change` is set. Units already showed
+  `caption_of` and each entry's `level`, so cross-break links and shifted levels
+  show with no change there.
+- Report build (`dev007_report.py` in the session scratchpad: the DEV-005 and
+  DEV-006 cases run with `pydelity.run` on the stand-in into kept folders under
+  `$TMPDIR/dev007`, with `openai:gpt-6.2-astra`; no spending; each run completed
+  and wrote `report.html`):
+  - caption_before: item p0000-021 reads "caption of a table or figure on the
+    page after"; the break card lists "caption link 1: p0000-021 on page 1 names
+    p0001-006 on page 2" and boxes the caption at the foot of page 1 and the
+    table on page 2 with "caption link 1"; unit u-p0000-021 reads "caption of
+    u-p0001-006".
+  - figure_before: item p0001-001 reads "caption of a table or figure on the
+    page before"; the card lists "caption link 1: p0001-001 on page 2 names
+    p0000-021 on page 1" and boxes the figure on page 1 and the source line on
+    page 2; unit u-p0001-001 reads "caption of u-p0000-021".
+  - nested: the pieces show "Level change" 1 and 0; the page items show i. to
+    iv. at level 0, and the document's list unit shows 9 and 10 at level 0, i.
+    to v. at level 1 and 11 at level 0. Each card shows "Caption links: None."
+  - too_deep: the pieces show "Level change" 2 and 0, and the list unit keeps
+    the page levels.
+- On Python 3.13 (`.venv`) and 3.14.10 (a scratch environment built with
+  `uv sync --frozen --all-groups`): `ruff check` and `ruff format --check` over
+  `src`, `ty check src`, `interrogate src` (100%): passed. Doctests in `src`:
+  125 passed, 1 skipped.
+- Full suite
+  (`pytest -q --numprocesses auto -p no:cacheprovider -p no:randomly`) on 3.13:
+  231 passed, 388 failed, the same tests as after DEV-003; each fails on a
+  canned or hand-built answer without the new fields.
+- Scratch copy of `tests/`, rebuilt from the current tests: 616 passed, 3 failed
+  on both 3.13 and 3.14, the same three as DEV-002:
+  `test_captions_check_needs_each_caption_to_name_a_non_caption_item` (the
+  captions check's message changed in DEV-002) and two `test_html.py` tests
+  whose one-line answers the scratch rewrite misses (`items.N.caption_of_page`
+  field required).
+- Reference pages regenerated in a scratch copy: no change from this step. The
+  cycle's changes there are `caption_of_page`, `caption_links` with its check
+  name, `level_change`, and the new `Unit.caption_of` and `UnitEntry.level`
+  descriptions.
 
 ---
 
