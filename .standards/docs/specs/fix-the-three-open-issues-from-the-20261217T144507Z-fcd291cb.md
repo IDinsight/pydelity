@@ -135,7 +135,9 @@ Cycle: fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb
   earlier page with a lead-in is a `new_entry` with level change 1; that entries
   after the break keep the depth of the list they continue; and that
   `continue_entry`'s later entry is the same entry, so it keeps that entry's
-  depth. The existing lead-in sentence for `continue_entry` stays.
+  depth. The entry with the lead-in has the role of the list under it (Decision
+  4), so a heading never leads into a sub-list. The existing lead-in sentence
+  for `continue_entry` stays.
 - **Checks, in `joins`.** `_JOIN_FIELDS["new_entry"]` holds `level_change`, so
   the existing field rule (strict) needs it set for `new_entry` and null for
   every other join. A `level_change` above 1 is a strict failure, since an entry
@@ -171,6 +173,47 @@ Cycle: fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb
   level.
 - Page extraction's list rule does not change. Within one page, entries keep
   their levels relative to each other.
+
+### 4. A piece joins items of one role
+
+In the acceptance run, break 74-75 gave a `new_entry` from the heading "i)
+Industrial Deepening and Special Economic Zone (SEZ) Development" to the bullets
+that open the next page, with `level_change` 1. Assembly made the heading the
+first entry of a list unit, which takes the list's role, so the heading left the
+outline and the bullets left its section. The rules allowed it: `new_entry` may
+end in a text item, and nothing tested the item's role. The same happens to any
+piece between two roles, since a unit has one role, taken from one of its items
+(`_answer_unit`): a caption joined into a list loses its link, and footnote or
+sidebar text joined into body text becomes main text.
+
+- **The rule.** A piece's two ends have the same role. Page furniture stays out
+  of every piece, as today. So a heading carries on only into a heading, by
+  `continue_text`, such as a title the break cuts, and a heading is never a list
+  entry, even when it is numbered or lettered like one. A caption carries on
+  only into a caption, a footnote only into a footnote, and so on. Content that
+  opens the later page under an item of another role, such as a list under a
+  heading that ends the earlier page, starts there with no piece and sits under
+  that heading by reading order, as tables and figures do.
+- **What the rule covers.** Only `pieces`. Caption links, repeated items,
+  markers, containers and boxes are not pieces and keep their own rules, so a
+  caption still links to a table or figure of another role.
+- **Rules text.** `VERDICT_RULES` gains a `Roles.` paragraph that says this in
+  words that name no document type, language or printed word, and spells out the
+  heading case, the one seen in a run. Each item line in the page text already
+  gives the item's role.
+- **Check, in `joins`.** A piece whose two ends have different roles is a strict
+  failure. A piece with an end in page furniture is left to `furniture`, so it
+  fails once. Strict because the verdict cannot change page extraction's roles,
+  and assembly cannot apply the piece without giving part of a unit the wrong
+  role. Page furniture in a piece and a caption link whose caption is not a
+  caption are strict for the same reason. No new check name.
+- **Comparison.** No change. Pieces are compared as today.
+- **Assembly.** `_piece_problem` skips such a piece and lists it once as
+  `verdict_not_applied`, as it does a piece that ends or starts in page
+  furniture, since a strict failure can stay when `check_retries` runs out. Each
+  end then stays in its own unit with its own role, and a skipped `new_entry`
+  gives its list no level shift.
+- The docstrings of `check_joins`, `_piece_problem` and `apply_verdict` say so.
 
 ### Readers and output files
 
@@ -210,16 +253,22 @@ Cycle: fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb
   sources.
 - `AC-014`, `AC-030`: Decision 3: the `new_entry` and `Nested lists.` rules for
   every model that decides a verdict, and the `joins` checks on `level_change`.
+  Decision 4: the `Roles.` rule and the `joins` check that keep every piece,
+  list joins included, between items of one role.
 - `AC-031`: Decision 3: a non-nested continuation has `level_change` 0 and a
   shift of 0, other joins keep today's levels, and the non-strict lead-in check
-  for `continue_entry` stays.
+  for `continue_entry` stays. Decision 4: a list that opens a page under a
+  heading is a separate list, kept apart with its page levels.
 - `AC-016`: Every changed answer class follows the structured-output rule in
   Context; mocked tests on each provider are Tester's evidence.
 - `AC-017`: Readers: report changes; the unit view needs none.
 - `AC-018`: No architectural impact; Developer's and Tester's `just lint` and
   `just test` on Python 3.13 and 3.14 and the committed coverage badge.
-- `AC-019`, `AC-024`: No architectural impact; the acceptance run the user
-  approves and reviews, in a new output folder.
+- `AC-019`: No architectural impact; the acceptance run the user approves, in a
+  new output folder.
+- `AC-024`: Decision 4 keeps every piece between items of one role, so break
+  74-75's heading stays an outline node with its bullets under it. Acceptance
+  rests on a new run and the user's review.
 - `AC-020`, `AC-021`: Decision 1, shown by the acceptance run.
 - `AC-022`: Decision 2, shown by the acceptance run.
 - `AC-023`: Decision 3, shown by the acceptance run.
@@ -230,20 +279,22 @@ Cycle: fix-the-three-open-issues-from-the-20261217T144507Z-fcd291cb
   `artifacts/decisions_and_backlog.md`. Lasting design choices to record:
   section titles are headings rather than captions; cross-break caption links
   are verdict links, not pieces; depth across a break is a per-piece level
-  change that code composes.
+  change that code composes; a piece joins only items of the same role, and a
+  piece that breaks that rule is a strict failure.
 
 ## Components
 
 - `extracting/` (`prompts.py`, `schemas.py`, `extraction.py`, `validators.py`):
   heading and caption rules, `caption_of_page`, `check_captions`.
 - `verifying/` (`schemas.py`, `prompts.py`, `validators.py`, `verification.py`):
-  `CaptionLink`, `caption_links`, `level_change`, the rules, the `caption_links`
-  and `joins` checks, `compare_verdicts`, and the empty links of `no_content`
-  verdicts.
+  `CaptionLink`, `caption_links`, `level_change`, the rules, the role rule, the
+  `caption_links` and `joins` checks, `compare_verdicts`, and the empty links of
+  `no_content` verdicts.
 - `review.py`: `caption_links` in `BreakCheckName`.
 - `assembling/` (`chains.py`, `prompts.py`, `schemas.py` docstrings,
-  `assembly.py`): keeping links and level changes, level shifts,
-  `_answer_entry`, `link_captions`, the chain request and the outline rule.
+  `assembly.py`): keeping links and level changes, skipping a piece that joins
+  items of two roles, level shifts, `_answer_entry`, `link_captions`, the chain
+  request and the outline rule.
 - `report/html.py`: the item, break-card and piece displays.
 
 ## Interfaces and Contracts
@@ -262,7 +313,8 @@ Proposed names. The user approves each before the build step that creates it.
 | `level_change` (compared field) | `verdicts_differ` `details`  | field value                                |
 
 - No new setting, file, folder, hint or review issue. Skipped values use
-  `verdict_not_applied`; differences use `verdicts_differ`.
+  `verdict_not_applied`; differences use `verdicts_differ`. Decision 4 adds no
+  name: its failure is part of `joins`.
 - Page files, verdict files, decision answer files and `document.json` with
   decisions gain required fields with no defaults. Files written before the
   change no longer load and are made again, as a damaged file is today.
@@ -273,12 +325,12 @@ Proposed names. The user approves each before the build step that creates it.
    item is on a neighboring page with `caption_of_page`.
 2. Page-break verification sends both page files, flags included, and gets a
    verdict with `caption_links` and, on `new_entry` pieces, `level_change`. The
-   checks test both against the two page files, and the verifier's comparison
-   counts differences in either.
-3. Assembly takes each break's effective verdict, keeps the links and level
-   changes it can apply, computes each list item's shift in break order, joins
-   chains, builds entries at page level plus shift, then links captions, makes
-   the outline and gives section paths.
+   checks test both, and each piece's end roles, against the two page files, and
+   the verifier's comparison counts differences in either.
+3. Assembly takes each break's effective verdict, keeps the pieces, links and
+   level changes it can apply, computes each list item's shift in break order,
+   joins chains, builds entries at page level plus shift, then links captions,
+   makes the outline and gives section paths.
 4. Proposing, projection and the report read `document.json` as today.
 
 ## Technical Acceptance Criteria
@@ -311,6 +363,15 @@ Proposed names. The user approves each before the build step that creates it.
 - `AC-031`: A `new_entry` with `level_change` 0 between lists whose ends share a
   level, and every piece that does not start in a list, leaves page levels as
   they are.
+- `AC-014`, `AC-030`, `AC-031`, `AC-024`: The verdict rules hold the role rule
+  of Decision 4 for the judge, the verifier and the decision model, and name no
+  document type, language or printed word. The `joins` check fails strictly a
+  piece whose two ends have different roles, neither of them page furniture, and
+  passes `continue_text` between two headings. `apply_verdict` skips such a
+  piece as `verdict_not_applied`, so a heading that ends the earlier page stays
+  a heading unit of its own, and the list that opens the later page keeps its
+  page levels and sits in the heading's section. Caption links between a caption
+  and a table or figure still apply.
 - `AC-016`: The new answer fields have no pattern, bound or default, and the
   stand-in provider accepts every changed request on Anthropic, OpenAI and
   Gemini.
@@ -338,6 +399,13 @@ Proposed names. The user approves each before the build step that creates it.
 5. **Reference pages and checks.** Run `just lint` (which regenerates the
    reference pages under `docs/src/content/docs/reference/`) and `just test` on
    Python 3.13 and 3.14, and commit the coverage badge.
+
+6. **One role per piece (Decision 4).** `MODIFY`
+   `src/pydelity/verifying/prompts.py` (`VERDICT_RULES`),
+   `src/pydelity/verifying/validators.py` (`check_joins`) and
+   `src/pydelity/assembling/chains.py` (`_piece_problem`, `apply_verdict`
+   docstring), with their tests. Then repeat step 5's checks. Depends on steps 2
+   and 3, which are done.
 
 Steps 1 to 3 are the critical path. Step 4 can follow step 2. The decision
 prompt needs no step of its own, since `arbiter_instructions` embeds
@@ -367,6 +435,30 @@ prompt needs no step of its own, since `arbiter_instructions` embeds
   the new required fields.
 - The acceptance run costs about as much as the earlier run's $57.53 and needs
   the user's go-ahead.
+- **A new acceptance run after Decision 4.** `AC-019` to `AC-024` need a run
+  made with the correction. `PROMPT_VERSION` stays 1 and a break's fingerprint
+  covers the prompt version, not the rules text, so resuming
+  `pydelity-output/machakos_county_2026_cfsp_fixes/` would reuse its old
+  verdicts. The run needs a new output folder or `--overwrite` (the last run
+  recorded $60.30). Page extraction does not change, so a run that reuses that
+  folder's survey and page files would spend about $40 on page breaks onward;
+  whether that meets `AC-019` is for Tester and the user.
+- **A role that differs across a break splits content.** If page extraction
+  gives one passage different roles on two pages, such as a boxed passage that
+  is an aside on one page and body text on the next, the piece fails and the
+  passage stays two units at the break, as before cross-page joins. Each such
+  break goes back until `check_retries` runs out, at about $0.08 a request in
+  the Machakos run. Across the 53 local runs' 3,682 page breaks, 2,353 have
+  items of different roles on either side, and the models joined across one only
+  at break 74-75. So the rule changes no other saved verdict.
+- **The fix depends on page extraction's labels.** If page extraction labels a
+  list entry as a heading, no list join can reach it, and its sub-list across
+  the break stays a separate list at its page levels, as before this cycle. If
+  it labels "i) Industrial Deepening..." as body text in a fresh run, the join
+  is legal again and the regression returns, with no check to catch it. In the
+  acceptance run, page extraction gave ii) to v) on index 75 role `heading` too,
+  so i) is labeled the same way as its siblings. A run that reuses the
+  acceptance run's page files keeps those labels.
 
 ## Alternatives
 
@@ -386,3 +478,17 @@ prompt needs no step of its own, since `arbiter_instructions` embeds
   started further back. The chain model sees every page, but the scope asks for
   depth decisions checked against the two pages of a break, and the chain answer
   would repeat the verdict's decision.
+- **A non-strict heading failure, with the model's final say.** If the model
+  kept the join, assembly would apply it and take the heading out of the
+  outline, the regression the user rejected. If assembly skipped it anyway, the
+  model's final say would mean nothing.
+- **Keep the heading as its own unit and still nest the list under it.** A
+  heading is not a list entry, and the settled rule already puts content under
+  the heading before it by reading order.
+- **Bar only `new_entry` from headings.** `continue_entry` from a heading takes
+  it out of the outline in the same way, and `continue_text` between a heading
+  and body text either does that or puts body text into a heading node.
+- **Keep headings out of pieces but allow other mixed roles.** A caption joined
+  into a list would lose its link, and footnote or sidebar text joined into body
+  text would become main text. The same-role rule costs the same code and
+  changes no saved verdict (the user's choice).
